@@ -69,6 +69,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     EdgeExpandHintAutoHideDelayText.Text =
                         string.Format(CanvasStrings.Canvas_SecondsFormat, EdgeExpandHintAutoHideDelaySlider.Value);
 
+                    // 加载扩展画布提示"避让书写位置"设置（两个避让方向下拉由 SettingsBinder 自动加载）
+                    LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidLeftRightDistanceSlider,
+                        EdgeExpandHintAvoidLeftRightDistanceText, settings.Canvas.EdgeExpandAvoidLeftRightEdgeDistance);
+                    LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidLeftRightReverseDistanceSlider,
+                        EdgeExpandHintAvoidLeftRightReverseDistanceText, settings.Canvas.EdgeExpandAvoidLeftRightEdgeReverseDistance);
+                    LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidTopBottomDistanceSlider,
+                        EdgeExpandHintAvoidTopBottomDistanceText, settings.Canvas.EdgeExpandAvoidTopBottomEdgeDistance);
+                    LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidTopBottomReverseDistanceSlider,
+                        EdgeExpandHintAvoidTopBottomReverseDistanceText, settings.Canvas.EdgeExpandAvoidTopBottomEdgeReverseDistance);
+
                     // 加载批注状态点提示设置
                     AnnotationDotHintClusterRadiusSlider.Value = settings.Canvas.AnnotationDotHintClusterRadius;
                     AnnotationDotHintClusterRadiusText.Text = $"{settings.Canvas.AnnotationDotHintClusterRadius:F0} px";
@@ -199,6 +209,50 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             double seconds = Math.Round(e.NewValue);
             EdgeExpandHintAutoHideDelayText.Text = string.Format(CanvasStrings.Canvas_SecondsFormat, seconds);
             SettingsManager.Settings.Canvas.EdgeExpandAutoHideMs = seconds * 1000;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        /// <summary>把避让距离设置载入滑块并同步文本显示（超出滑块范围时按范围夹取，仅影响显示）。</summary>
+        private static void LoadEdgeExpandHintAvoidDistance(Slider slider, TextBlock text, double value)
+        {
+            if (slider == null) return;
+            slider.Value = Math.Min(Math.Max(value, slider.Minimum), slider.Maximum);
+            if (text != null) text.Text = $"{slider.Value:F0} px";
+        }
+
+        private void EdgeExpandHintAvoidLeftRightDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_isLoaded) return;
+            double value = Math.Round(e.NewValue);
+            EdgeExpandHintAvoidLeftRightDistanceText.Text = $"{value:F0} px";
+            SettingsManager.Settings.Canvas.EdgeExpandAvoidLeftRightEdgeDistance = value;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void EdgeExpandHintAvoidLeftRightReverseDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_isLoaded) return;
+            double value = Math.Round(e.NewValue);
+            EdgeExpandHintAvoidLeftRightReverseDistanceText.Text = $"{value:F0} px";
+            SettingsManager.Settings.Canvas.EdgeExpandAvoidLeftRightEdgeReverseDistance = value;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void EdgeExpandHintAvoidTopBottomDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_isLoaded) return;
+            double value = Math.Round(e.NewValue);
+            EdgeExpandHintAvoidTopBottomDistanceText.Text = $"{value:F0} px";
+            SettingsManager.Settings.Canvas.EdgeExpandAvoidTopBottomEdgeDistance = value;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void EdgeExpandHintAvoidTopBottomReverseDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_isLoaded) return;
+            double value = Math.Round(e.NewValue);
+            EdgeExpandHintAvoidTopBottomReverseDistanceText.Text = $"{value:F0} px";
+            SettingsManager.Settings.Canvas.EdgeExpandAvoidTopBottomEdgeReverseDistance = value;
             SettingsManager.SaveSettingsToFile();
         }
 

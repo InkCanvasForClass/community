@@ -482,6 +482,42 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_EdgeExpandHint_Settings_AutoHideDelayHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AutoHideDelayHint), _resourceCulture);
 
+        public static string Canvas_EdgeExpandHint_Settings_AvoidWritingPosition => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidWritingPosition), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidWritingPositionHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidWritingPositionHint), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirection => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirection), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirectionHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirectionHint), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistance => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistance), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistanceHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistanceHint), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistance => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistance), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistanceHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistanceHint), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirection => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirection), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirectionHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirectionHint), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistance => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistance), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistanceHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistanceHint), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistance => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistance), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistanceHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistanceHint), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidDirection_Up => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidDirection_Up), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidDirection_Down => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidDirection_Down), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidDirection_Left => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidDirection_Left), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_AvoidDirection_Right => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_AvoidDirection_Right), _resourceCulture);
+
         public static string Canvas_AnnotationDotHint_Text => ResourceManager.GetString(nameof(Canvas_AnnotationDotHint_Text), _resourceCulture);
 
         public static string Canvas_AnnotationDotHint_Keep => ResourceManager.GetString(nameof(Canvas_AnnotationDotHint_Keep), _resourceCulture);

@@ -681,6 +681,60 @@
   <data name="Canvas_EdgeExpandHint_Settings_AutoHideDelayHint" xml:space="preserve">
     <value>停笔之后提示按钮再待多久就消失；接着写会重新计时，鼠标放上去先不数。</value>
   </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidWritingPosition" xml:space="preserve">
+    <value>别挡住正在写字的地方</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidWritingPositionHint" xml:space="preserve">
+    <value>开了之后按钮会自己挪一挪，不压住笔尖；先朝你选的方向挪，挪出屏幕了就反着挪回来。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirection" xml:space="preserve">
+    <value>在左右边时先往哪边躲</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirectionHint" xml:space="preserve">
+    <value>按钮出现在屏幕左右边时，先往上或往下挪开，别挡着笔尖。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistance" xml:space="preserve">
+    <value>在左右边挪多远（像素）</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistanceHint" xml:space="preserve">
+    <value>朝首选方向挪的距离；挪出屏幕了就改用反向距离。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistance" xml:space="preserve">
+    <value>在左右边反着挪多远（像素）</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistanceHint" xml:space="preserve">
+    <value>首选方向挪出屏幕时，朝反方向挪的距离。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirection" xml:space="preserve">
+    <value>在上下边时先往哪边躲</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirectionHint" xml:space="preserve">
+    <value>按钮出现在屏幕上下边时，先往左或往右挪开，别挡着笔尖。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistance" xml:space="preserve">
+    <value>在上下边挪多远（像素）</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistanceHint" xml:space="preserve">
+    <value>朝首选方向挪的距离；挪出屏幕了就改用反向距离。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistance" xml:space="preserve">
+    <value>在上下边反着挪多远（像素）</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistanceHint" xml:space="preserve">
+    <value>首选方向挪出屏幕时，朝反方向挪的距离。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidDirection_Up" xml:space="preserve">
+    <value>往上</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidDirection_Down" xml:space="preserve">
+    <value>往下</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidDirection_Left" xml:space="preserve">
+    <value>往左</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidDirection_Right" xml:space="preserve">
+    <value>往右</value>
+  </data>
   <data name="Canvas_AnnotationDotHint_Text" xml:space="preserve">
     <value>现在是在屏幕批注中哦&#xA;要与其它应用交互，需要先退出批注状态</value>
   </data>

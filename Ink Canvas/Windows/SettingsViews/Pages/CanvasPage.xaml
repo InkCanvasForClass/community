@@ -17,6 +17,7 @@
             <FrameworkElement.Resources>
                 <sys:Double x:Key="SettingsCardSpacing">4</sys:Double>
                 <c:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+                <helpers:AllTrueConverter x:Key="AllTrueConverter" />
                 <Style x:Key="SettingsSectionHeaderTextBlockStyle"
                        BasedOn="{StaticResource BodyStrongTextBlockStyle}"
                        TargetType="TextBlock">
@@ -227,6 +228,110 @@
                                             Minimum="1" Maximum="30" Value="5"
                                             TickFrequency="1" IsSnapToTickEnabled="True"
                                             ValueChanged="EdgeExpandHintAutoHideDelaySlider_ValueChanged" />
+                                </ikw:SimpleStackPanel>
+                            </ui:SettingsCard>
+                            <!-- 避让书写位置：主开关 + 左右/上下边缘的避让方向与避让距离。
+                                 子选项同时依赖功能总开关与避让开关（AllTrueConverter）。 -->
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidWritingPosition}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidWritingPositionHint}"
+                                    IsEnabled="{Binding IsOn, ElementName=ToggleSwitchEdgeExpandHint}">
+                                <ui:ToggleSwitch x:Name="ToggleSwitchEdgeExpandHintAvoidWritingPosition"
+                                        helpers:SettingsBinder.PropertyPath="Canvas.IsEnableEdgeExpandAvoidWritingPosition" />
+                            </ui:SettingsCard>
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirection}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirectionHint}">
+                                <ui:SettingsCard.IsEnabled>
+                                    <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHint" />
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHintAvoidWritingPosition" />
+                                    </MultiBinding>
+                                </ui:SettingsCard.IsEnabled>
+                                <ComboBox x:Name="ComboBoxEdgeExpandHintAvoidLeftRightDirection" MinWidth="120"
+                                        helpers:SettingsBinder.PropertyPath="Canvas.EdgeExpandAvoidLeftRightEdgeDirection">
+                                    <ComboBoxItem Content="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidDirection_Up}" />
+                                    <ComboBoxItem Content="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidDirection_Down}" />
+                                </ComboBox>
+                            </ui:SettingsCard>
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistance}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistanceHint}">
+                                <ui:SettingsCard.IsEnabled>
+                                    <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHint" />
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHintAvoidWritingPosition" />
+                                    </MultiBinding>
+                                </ui:SettingsCard.IsEnabled>
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="EdgeExpandHintAvoidLeftRightDistanceText"
+                                               VerticalAlignment="Center" FontFamily="Consolas" TextAlignment="Right"/>
+                                    <Slider x:Name="EdgeExpandHintAvoidLeftRightDistanceSlider" Width="200"
+                                            Minimum="0" Maximum="300" Value="60"
+                                            TickFrequency="10" IsSnapToTickEnabled="True"
+                                            ValueChanged="EdgeExpandHintAvoidLeftRightDistanceSlider_ValueChanged" />
+                                </ikw:SimpleStackPanel>
+                            </ui:SettingsCard>
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistance}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistanceHint}">
+                                <ui:SettingsCard.IsEnabled>
+                                    <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHint" />
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHintAvoidWritingPosition" />
+                                    </MultiBinding>
+                                </ui:SettingsCard.IsEnabled>
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="EdgeExpandHintAvoidLeftRightReverseDistanceText"
+                                               VerticalAlignment="Center" FontFamily="Consolas" TextAlignment="Right"/>
+                                    <Slider x:Name="EdgeExpandHintAvoidLeftRightReverseDistanceSlider" Width="200"
+                                            Minimum="0" Maximum="300" Value="120"
+                                            TickFrequency="10" IsSnapToTickEnabled="True"
+                                            ValueChanged="EdgeExpandHintAvoidLeftRightReverseDistanceSlider_ValueChanged" />
+                                </ikw:SimpleStackPanel>
+                            </ui:SettingsCard>
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirection}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirectionHint}">
+                                <ui:SettingsCard.IsEnabled>
+                                    <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHint" />
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHintAvoidWritingPosition" />
+                                    </MultiBinding>
+                                </ui:SettingsCard.IsEnabled>
+                                <ComboBox x:Name="ComboBoxEdgeExpandHintAvoidTopBottomDirection" MinWidth="120"
+                                        helpers:SettingsBinder.PropertyPath="Canvas.EdgeExpandAvoidTopBottomEdgeDirection">
+                                    <ComboBoxItem Content="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidDirection_Left}" />
+                                    <ComboBoxItem Content="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidDirection_Right}" />
+                                </ComboBox>
+                            </ui:SettingsCard>
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistance}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistanceHint}">
+                                <ui:SettingsCard.IsEnabled>
+                                    <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHint" />
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHintAvoidWritingPosition" />
+                                    </MultiBinding>
+                                </ui:SettingsCard.IsEnabled>
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="EdgeExpandHintAvoidTopBottomDistanceText"
+                                               VerticalAlignment="Center" FontFamily="Consolas" TextAlignment="Right"/>
+                                    <Slider x:Name="EdgeExpandHintAvoidTopBottomDistanceSlider" Width="200"
+                                            Minimum="0" Maximum="300" Value="60"
+                                            TickFrequency="10" IsSnapToTickEnabled="True"
+                                            ValueChanged="EdgeExpandHintAvoidTopBottomDistanceSlider_ValueChanged" />
+                                </ikw:SimpleStackPanel>
+                            </ui:SettingsCard>
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistance}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistanceHint}">
+                                <ui:SettingsCard.IsEnabled>
+                                    <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHint" />
+                                        <Binding Path="IsOn" ElementName="ToggleSwitchEdgeExpandHintAvoidWritingPosition" />
+                                    </MultiBinding>
+                                </ui:SettingsCard.IsEnabled>
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="EdgeExpandHintAvoidTopBottomReverseDistanceText"
+                                               VerticalAlignment="Center" FontFamily="Consolas" TextAlignment="Right"/>
+                                    <Slider x:Name="EdgeExpandHintAvoidTopBottomReverseDistanceSlider" Width="200"
+                                            Minimum="0" Maximum="300" Value="120"
+                                            TickFrequency="10" IsSnapToTickEnabled="True"
+                                            ValueChanged="EdgeExpandHintAvoidTopBottomReverseDistanceSlider_ValueChanged" />
                                 </ikw:SimpleStackPanel>
                             </ui:SettingsCard>
                         </ui:SettingsExpander.Items>
