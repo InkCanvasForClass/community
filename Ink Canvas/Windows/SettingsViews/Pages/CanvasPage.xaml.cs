@@ -22,6 +22,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             InitializeComponent();
             Loaded += CanvasPage_Loaded;
+
+            // "避让书写位置"子卡片启用状态联动（总开关 × 避让开关）。
+            // 不用 MultiBinding：其 ElementName 子绑定在 SettingsExpander.Items 容器内
+            // 解析时序不稳（源为 UnsetValue 后不再重估），会导致子卡片永久置灰。
+            if (ToggleSwitchEdgeExpandHint != null)
+                ToggleSwitchEdgeExpandHint.Toggled += (_, _) => UpdateEdgeExpandHintAvoidCardsEnabled();
+            if (ToggleSwitchEdgeExpandHintAvoidWritingPosition != null)
+                ToggleSwitchEdgeExpandHintAvoidWritingPosition.Toggled += (_, _) => UpdateEdgeExpandHintAvoidCardsEnabled();
         }
 
         private void CanvasPage_Loaded(object sender, RoutedEventArgs e)
@@ -78,6 +86,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                         EdgeExpandHintAvoidTopBottomDistanceText, settings.Canvas.EdgeExpandAvoidTopBottomEdgeDistance);
                     LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidTopBottomReverseDistanceSlider,
                         EdgeExpandHintAvoidTopBottomReverseDistanceText, settings.Canvas.EdgeExpandAvoidTopBottomEdgeReverseDistance);
+
+                    // 同步避让子卡片的可用状态（SettingsBinder 已在子元素 Loaded 时把开关 IsOn 置好）
+                    UpdateEdgeExpandHintAvoidCardsEnabled();
 
                     // 加载批注状态点提示设置
                     AnnotationDotHintClusterRadiusSlider.Value = settings.Canvas.AnnotationDotHintClusterRadius;
@@ -218,6 +229,30 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (slider == null) return;
             slider.Value = Math.Min(Math.Max(value, slider.Minimum), slider.Maximum);
             if (text != null) text.Text = $"{slider.Value:F0} px";
+        }
+
+        /// <summary>
+        /// 同步"避让书写位置"6 张子卡片的可用状态：
+        /// 需要同时满足「书写贴近边缘时提示扩展画布」总开关与「避让书写位置」子开关都开启。
+        /// 采用与 UpdateVideoBoothModeUI 相同的代码联动模式，替代 MultiBinding。
+        /// </summary>
+        private void UpdateEdgeExpandHintAvoidCardsEnabled()
+        {
+            bool enabled = ToggleSwitchEdgeExpandHint?.IsOn == true
+                && ToggleSwitchEdgeExpandHintAvoidWritingPosition?.IsOn == true;
+
+            if (CardEdgeExpandHintAvoidLeftRightDirection != null)
+                CardEdgeExpandHintAvoidLeftRightDirection.IsEnabled = enabled;
+            if (CardEdgeExpandHintAvoidLeftRightDistance != null)
+                CardEdgeExpandHintAvoidLeftRightDistance.IsEnabled = enabled;
+            if (CardEdgeExpandHintAvoidLeftRightReverseDistance != null)
+                CardEdgeExpandHintAvoidLeftRightReverseDistance.IsEnabled = enabled;
+            if (CardEdgeExpandHintAvoidTopBottomDirection != null)
+                CardEdgeExpandHintAvoidTopBottomDirection.IsEnabled = enabled;
+            if (CardEdgeExpandHintAvoidTopBottomDistance != null)
+                CardEdgeExpandHintAvoidTopBottomDistance.IsEnabled = enabled;
+            if (CardEdgeExpandHintAvoidTopBottomReverseDistance != null)
+                CardEdgeExpandHintAvoidTopBottomReverseDistance.IsEnabled = enabled;
         }
 
         private void EdgeExpandHintAvoidLeftRightDistanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
