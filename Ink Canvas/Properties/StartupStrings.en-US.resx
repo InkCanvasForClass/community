@@ -210,4 +210,22 @@
   <data name="ExternalProtocol_Shortcut_Failed" xml:space="preserve">
     <value>Failed to create shortcut, check logs for details</value>
   </data>
+  <data name="UpdatePackageRuntime" xml:space="preserve">
+    <value>Runtime</value>
+  </data>
+  <data name="UpdatePackageRuntimeHint" xml:space="preserve">
+    <value>Choose whether the update package includes the .NET runtime. Defaults to the current installation.</value>
+  </data>
+  <data name="UpdatePackageDotNetVersion" xml:space="preserve">
+    <value>.NET version</value>
+  </data>
+  <data name="UpdatePackageDotNetVersionHint" xml:space="preserve">
+    <value>Choose which .NET major version the update package follows. Defaults to the current app version.</value>
+  </data>
+  <data name="CurrentBuild" xml:space="preserve">
+    <value>Current build</value>
+  </data>
+  <data name="CurrentBuildHint" xml:space="preserve">
+    <value>Architecture, .NET version and runtime of the currently running package.</value>
+  </data>
 </root>

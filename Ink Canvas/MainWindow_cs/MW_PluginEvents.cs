@@ -26,6 +26,9 @@ namespace Ink_Canvas
             set
             {
                 if (_currentMode == value) return;
+                if (_canvasGestureOwnsTouchInput) ResetCanvasGestureInput();
+
+                EndBoardTouchpadGesture();
 
                 bool wasWhiteboardMode = _currentMode == 1;
                 _currentMode = value;
@@ -43,6 +46,7 @@ namespace Ink_Canvas
 
         private void NotifyPluginPenModeChanged(InkCanvasEditingMode editingMode)
         {
+            if (_changingPalmMode) return;
             bool? isPenMode = editingMode switch
             {
                 InkCanvasEditingMode.Ink => true,

@@ -1,4 +1,4 @@
-using Ink_Canvas.Helpers;
+﻿using Ink_Canvas.Helpers;
 using System;
 using System.Runtime.InteropServices;
 using System.Windows.Input;
@@ -39,6 +39,13 @@ namespace Ink_Canvas
             if (_isVideoPresenterSpecialMode)
             {
                 VideoPresenterSpecialMode_MouseWheel(sender, e);
+                return;
+            }
+
+            // 白板滚轮由原生触控板入口处理；未命中画布的事件也不能穿透到底层应用。
+            if (currentMode == 1)
+            {
+                e.Handled = true;
                 return;
             }
 
@@ -243,6 +250,11 @@ namespace Ink_Canvas
         /// <param name="e">键盘事件参数</param>
         private void Main_Grid_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (!e.IsRepeat && (e.Key == Key.LeftShift || e.Key == Key.RightShift))
+            {
+                RefreshLineShapeDrawingOnShiftToggle();
+            }
+
             if (!IsInPPTPresentationMode || currentMode != 0) return;
 
             if (e.Key == Key.Down || e.Key == Key.PageDown || e.Key == Key.Right || e.Key == Key.N || e.Key == Key.Space)
@@ -252,6 +264,14 @@ namespace Ink_Canvas
             if (e.Key == Key.Up || e.Key == Key.PageUp || e.Key == Key.Left || e.Key == Key.P)
             {
                 BtnPPTSlidesUp_Click(null, null);
+            }
+        }
+
+        private void Main_Grid_PreviewKeyUp(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.LeftShift || e.Key == Key.RightShift)
+            {
+                RefreshLineShapeDrawingOnShiftToggle();
             }
         }
 
@@ -320,7 +340,7 @@ namespace Ink_Canvas
         {
             if (isFloatingBarFolded)
             {
-                await UnFoldFloatingBar(new object());
+                await UnFoldFloatingBarByUser();
             }
             PenIcon_Click(lastBorderMouseDownObject, null);
         }
@@ -373,7 +393,7 @@ namespace Ink_Canvas
         {
             if (isFloatingBarFolded)
             {
-                await UnFoldFloatingBar(new object());
+                await UnFoldFloatingBarByUser();
             }
 
             if (!IsAnnotating)
@@ -422,7 +442,7 @@ namespace Ink_Canvas
         {
             if (isFloatingBarFolded)
             {
-                await UnFoldFloatingBar(new object());
+                await UnFoldFloatingBarByUser();
             }
 
             if (!IsAnnotating)
@@ -437,7 +457,7 @@ namespace Ink_Canvas
         {
             if (isFloatingBarFolded)
             {
-                await UnFoldFloatingBar(new object());
+                await UnFoldFloatingBarByUser();
             }
 
             if (!IsAnnotating)
@@ -452,7 +472,7 @@ namespace Ink_Canvas
         {
             if (isFloatingBarFolded)
             {
-                await UnFoldFloatingBar(new object());
+                await UnFoldFloatingBarByUser();
             }
 
             if (!IsAnnotating)

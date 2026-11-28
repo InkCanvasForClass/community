@@ -152,7 +152,37 @@ namespace Ink_Canvas
             }
 
             // Migrate legacy chicken soup source setting to new multi-source format
-            SettingsManager.MigrateChickenSoupSettings();
+            if (SettingsManager.MigrateChickenSoupSettings() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[ChickenSoup] 迁移名言设置后保存失败", LogHelper.LogType.Warning);
+            }
+            SettingsManager.MigrateVideoBoothSettings();
+
+            if (SettingsManager.MigrateAutoStartSetting() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[AutoStart] 迁移后的开机自启设置保存失败", LogHelper.LogType.Warning);
+            }
+
+            if (SettingsManager.MigrateUpdatePackageDefaults() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Update] 迁移更新包默认设置后保存失败", LogHelper.LogType.Warning);
+            }
+
+            if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))
+            {
+                LogHelper.WriteLogToFile("[AutoStart] 启动时校验或修复开机自启快捷方式失败", LogHelper.LogType.Warning);
+            }
+            if (SettingsManager.MigrateExitFoldModeSettings() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Fold] 迁移退出白板/PPT 后的浮动栏形态设置失败", LogHelper.LogType.Warning);
+            }
+
+            SettingsManager.MigrateAutoStartSetting();
+
+            if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))
+            {
+                LogHelper.WriteLogToFile("[AutoStart] 启动时校验或修复开机自启快捷方式失败", LogHelper.LogType.Warning);
+            }
 
             try
             {
@@ -168,6 +198,16 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"从配置应用界面语言失败: {ex.Message}", LogHelper.LogType.Error);
+            }
+
+            try
+            {
+                GlobalFontHelper.Apply(Settings?.Appearance?.GlobalUIFontFamily);
+                GlobalFontHelper.CleanupOrphanedFonts(Settings?.Appearance?.ImportedUIFonts);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"从配置应用界面字体失败: {ex.Message}", LogHelper.LogType.Error);
             }
 
             try
@@ -413,17 +453,13 @@ namespace Ink_Canvas
                 if (Settings.Canvas.UsingWhiteboard)
                 {
                     GridBackgroundCover.Background = new SolidColorBrush(Color.FromRgb(234, 235, 237));
-                    WaterMarkTime.Foreground = new SolidColorBrush(Color.FromRgb(22, 41, 36));
-                    WaterMarkDate.Foreground = new SolidColorBrush(Color.FromRgb(22, 41, 36));
-                    BlackBoardWaterMark.Foreground = new SolidColorBrush(Color.FromRgb(22, 41, 36));
+                    UpdateWatermarkForegroundByBackground();
                     isUselightThemeColor = false;
                 }
                 else
                 {
                     GridBackgroundCover.Background = new SolidColorBrush(Color.FromRgb(22, 41, 36));
-                    WaterMarkTime.Foreground = new SolidColorBrush(Color.FromRgb(234, 235, 237));
-                    WaterMarkDate.Foreground = new SolidColorBrush(Color.FromRgb(234, 235, 237));
-                    BlackBoardWaterMark.Foreground = new SolidColorBrush(Color.FromRgb(234, 235, 237));
+                    UpdateWatermarkForegroundByBackground();
                     isUselightThemeColor = true;
                 }
 
@@ -634,10 +670,10 @@ namespace Ink_Canvas
 
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (IsInPPTPresentationMode)
-                    ViewboxFloatingBarMarginAnimation(60);
-                else
-                    ViewboxFloatingBarMarginAnimation(100, true);
+                // 折叠态下保持折叠位置，不执行展开居中：
+                // 本回调在 ApplicationIdle 优先级执行，晚于启动折叠，
+                // 无保护时会把工具栏拉回屏幕内（折叠标志仍为 true，用户看到"自动收纳失效"）。
+                ApplyFloatingBarPlacementForCurrentMode();
             }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
             Dispatcher.BeginInvoke(new Action(() =>
@@ -756,10 +792,22 @@ namespace Ink_Canvas
                 if (hasChanges)
                 {
                     string cleanedJson = userConfigObj.ToString(Formatting.Indented);
+                    var previousSettings = Settings;
                     Settings = JsonConvert.DeserializeObject<Settings>(cleanedJson);
-                    SaveSettingsToFile();
-                    App.UpdateCachedSettingsJson(cleanedJson);
-                    LogHelper.WriteLogToFile("已清理过期配置项", LogHelper.LogType.Event);
+                    if (SettingsManager.TrySaveSettingsToFile())
+                    {
+                        App.UpdateCachedSettingsJson(cleanedJson);
+                        LogHelper.WriteLogToFile("已清理过期配置项", LogHelper.LogType.Event);
+                    }
+                    else
+                    {
+                        // 写盘失败时回退清理结果，避免内存/启动缓存与磁盘配置分叉，
+                        // 否则后续重载会再次触发同样的替换失败而持续无法保存。
+                        Settings = previousSettings;
+                        LogHelper.WriteLogToFile(
+                            $"清理过期配置项未写入磁盘，已回退为原配置: {SettingsManager.LastSaveError}",
+                            LogHelper.LogType.Warning);
+                    }
                 }
             }
             catch (Exception ex)
@@ -887,6 +935,9 @@ namespace Ink_Canvas
             RightSidePanel.BeginAnimation(FrameworkElement.MarginProperty, null);
             LeftUnFoldButtonQuickPanel.BeginAnimation(FrameworkElement.MarginProperty, null);
             RightUnFoldButtonQuickPanel.BeginAnimation(FrameworkElement.MarginProperty, null);
+
+            // 这里按 Margin 直接改位置（拖动、加载设置都会走到）：先清掉弹簧偏移再写
+            SnapFloatingBarMotionToLayout();
 
             var leftPanelMargin = LeftSidePanel.Margin;
             LeftSidePanel.Margin = new Thickness(leftPanelMargin.Left, leftPanelMargin.Top, leftPanelMargin.Right, offset);

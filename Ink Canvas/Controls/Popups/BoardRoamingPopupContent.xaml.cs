@@ -18,6 +18,7 @@ namespace Ink_Canvas.Controls
 
         private bool _isDragging;
         private DragInputDevice _dragInputDevice;
+        private int _dragStylusId = -1;
         private Point _lastDragPoint;
         private Rect _viewportMovementBounds;
 
@@ -43,10 +44,21 @@ namespace Ink_Canvas.Controls
             PreviewCanvas.StylusMove += PreviewCanvas_StylusMove;
             PreviewCanvas.StylusUp += PreviewCanvas_StylusUp;
             PreviewCanvas.LostStylusCapture += PreviewCanvas_LostStylusCapture;
+            Unloaded += (s, e) => EndDrag();
         }
+
+        internal void CompleteViewportDrag() => EndDrag();
 
         public void SetViewport(Rect viewport, Rect movementBounds, string hint)
         {
+            if (viewport.IsEmpty || movementBounds.IsEmpty
+                || !double.IsFinite(viewport.X) || !double.IsFinite(viewport.Y)
+                || !double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height)
+                || !double.IsFinite(movementBounds.X) || !double.IsFinite(movementBounds.Y)
+                || !double.IsFinite(movementBounds.Width) || !double.IsFinite(movementBounds.Height)
+                || viewport.Width <= 0 || viewport.Height <= 0
+                || movementBounds.Width <= 0 || movementBounds.Height <= 0) return;
+
             _viewportMovementBounds = movementBounds;
             ViewportBorder.Width = Math.Max(1, Math.Min(PreviewCanvas.Width, viewport.Width));
             ViewportBorder.Height = Math.Max(1, Math.Min(PreviewCanvas.Height, viewport.Height));
@@ -57,20 +69,21 @@ namespace Ink_Canvas.Controls
 
         private void PreviewCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            BeginDrag(e.GetPosition(PreviewCanvas), DragInputDevice.Mouse);
+            if (e.StylusDevice == null)
+                BeginDrag(e.GetPosition(PreviewCanvas), DragInputDevice.Mouse);
             e.Handled = true;
         }
 
         private void PreviewCanvas_MouseMove(object sender, MouseEventArgs e)
         {
-            if (_dragInputDevice != DragInputDevice.Mouse || !PreviewCanvas.IsMouseCaptured) return;
+            if (e.StylusDevice != null || _dragInputDevice != DragInputDevice.Mouse || !PreviewCanvas.IsMouseCaptured) return;
             MoveDrag(e.GetPosition(PreviewCanvas));
             e.Handled = true;
         }
 
         private void PreviewCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
-            if (_dragInputDevice == DragInputDevice.Mouse)
+            if (e.StylusDevice == null && _dragInputDevice == DragInputDevice.Mouse)
                 EndDrag();
             e.Handled = true;
         }
@@ -83,27 +96,32 @@ namespace Ink_Canvas.Controls
 
         private void PreviewCanvas_StylusDown(object sender, StylusDownEventArgs e)
         {
-            BeginDrag(e.GetPosition(PreviewCanvas), DragInputDevice.Stylus);
+            if (!_isDragging)
+            {
+                _dragStylusId = e.StylusDevice.Id;
+                BeginDrag(e.GetPosition(PreviewCanvas), DragInputDevice.Stylus);
+            }
             e.Handled = true;
         }
 
         private void PreviewCanvas_StylusMove(object sender, StylusEventArgs e)
         {
-            if (_dragInputDevice != DragInputDevice.Stylus || !PreviewCanvas.IsStylusCaptured) return;
+            if (_dragInputDevice != DragInputDevice.Stylus || e.StylusDevice.Id != _dragStylusId
+                || !PreviewCanvas.IsStylusCaptured) return;
             MoveDrag(e.GetPosition(PreviewCanvas));
             e.Handled = true;
         }
 
         private void PreviewCanvas_StylusUp(object sender, StylusEventArgs e)
         {
-            if (_dragInputDevice == DragInputDevice.Stylus)
+            if (_dragInputDevice == DragInputDevice.Stylus && e.StylusDevice.Id == _dragStylusId)
                 EndDrag();
             e.Handled = true;
         }
 
         private void PreviewCanvas_LostStylusCapture(object sender, StylusEventArgs e)
         {
-            if (_dragInputDevice == DragInputDevice.Stylus)
+            if (_dragInputDevice == DragInputDevice.Stylus && e.StylusDevice.Id == _dragStylusId)
                 EndDrag();
         }
 
@@ -119,11 +137,12 @@ namespace Ink_Canvas.Controls
 
         private void BeginDrag(Point point, DragInputDevice inputDevice)
         {
-            if (_isDragging) return;
+            if (_isDragging || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return;
 
             _isDragging = true;
             _dragInputDevice = inputDevice;
             _lastDragPoint = point;
+            ViewportDragStarted?.Invoke();
             if (!IsInsideViewport(point))
             {
                 SetViewportPosition(
@@ -131,12 +150,10 @@ namespace Ink_Canvas.Controls
                     point.Y - GetViewportHeight() / 2);
             }
 
-            ViewportDragStarted?.Invoke();
-
-            if (inputDevice == DragInputDevice.Mouse)
-                PreviewCanvas.CaptureMouse();
-            else
-                PreviewCanvas.CaptureStylus();
+            var captured = inputDevice == DragInputDevice.Mouse
+                ? PreviewCanvas.CaptureMouse()
+                : PreviewCanvas.CaptureStylus();
+            if (!captured) EndDrag();
         }
 
         private void MoveDrag(Point point)
@@ -158,6 +175,7 @@ namespace Ink_Canvas.Controls
 
         private void SetViewportPosition(double left, double top)
         {
+            if (!double.IsFinite(left) || !double.IsFinite(top)) return;
             var viewportWidth = GetViewportWidth();
             var viewportHeight = GetViewportHeight();
             var minX = _viewportMovementBounds.IsEmpty ? 0 : _viewportMovementBounds.X;
@@ -177,10 +195,10 @@ namespace Ink_Canvas.Controls
         }
 
         private double GetViewportWidth()
-            => ViewportBorder.ActualWidth > 0 ? ViewportBorder.ActualWidth : ViewportBorder.Width;
+            => double.IsFinite(ViewportBorder.Width) ? ViewportBorder.Width : ViewportBorder.ActualWidth;
 
         private double GetViewportHeight()
-            => ViewportBorder.ActualHeight > 0 ? ViewportBorder.ActualHeight : ViewportBorder.Height;
+            => double.IsFinite(ViewportBorder.Height) ? ViewportBorder.Height : ViewportBorder.ActualHeight;
 
         private void EndDrag()
         {
@@ -188,6 +206,7 @@ namespace Ink_Canvas.Controls
 
             _isDragging = false;
             _dragInputDevice = DragInputDevice.None;
+            _dragStylusId = -1;
             if (PreviewCanvas.IsMouseCaptured)
                 PreviewCanvas.ReleaseMouseCapture();
             if (PreviewCanvas.IsStylusCaptured)

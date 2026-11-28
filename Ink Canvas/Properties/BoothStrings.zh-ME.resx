@@ -48,6 +48,18 @@
   <data name="Capture" xml:space="preserve">
     <value>咔嚓留念</value>
   </data>
+  <data name="BackToCapture" xml:space="preserve">
+    <value>回到咔嚓现场</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>收入相簿</value>
+  </data>
+  <data name="ToolbarMenu" xml:space="preserve">
+    <value>投影法阵菜单</value>
+  </data>
+  <data name="ExpandAlbum" xml:space="preserve">
+    <value>展开相簿</value>
+  </data>
   <data name="Acceleration" xml:space="preserve">
     <value>加速模式</value>
   </data>
@@ -143,5 +155,20 @@
   </data>
   <data name="MirrorVertical" xml:space="preserve">
     <value>垂直鏡像</value>
+  </data>
+  <data name="Scan" xml:space="preserve">
+    <value>掃描</value>
+  </data>
+  <data name="ScanMode" xml:space="preserve">
+    <value>掃描方案</value>
+  </data>
+  <data name="ScanModeEnhancedColor" xml:space="preserve">
+    <value>增效彩色</value>
+  </data>
+  <data name="ScanModeEnhancedBlackWhite" xml:space="preserve">
+    <value>增效黑白</value>
+  </data>
+  <data name="ScanModeGrayscale" xml:space="preserve">
+    <value>灰階模式</value>
   </data>
 </root>

@@ -5,6 +5,8 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
 namespace Ink_Canvas
 {
     public partial class MainWindow
@@ -295,6 +297,7 @@ namespace Ink_Canvas
             {
                 ToolbarRegistry.EnsureDefaultConfigExists();
                 ToolbarHost = new ToolbarHost(this);
+
                 var layout = ToolbarRegistry.LoadActiveConfig();
 
                 // 根据设置确定工具栏方向
@@ -313,11 +316,22 @@ namespace Ink_Canvas
                 // 填充工具栏组件
                 ToolbarRegistry.Populate(ToolbarHost, StackPanelFloatingBarRoot, layout, orientation);
 
+                // 跨度逐帧变化时让整条栏保持居中（幂等，重建工具栏时不会重复挂）
+                // 显隐动画收尾后补一次选中高光（动画途中量到的按钮位置是中间态）
+                HookFloatingBarHighlightRefresh();
+
+                // 跨度变化（展开/收起/切模式）过程中让整条栏在居中轴上不动
+                HookFloatingBarCenterFollow();
+
                 // 根据位置设置拖动图标的位置
                 SetToolbarHeadPosition(position);
 
                 ApplyHideFloatingBarBorder(Settings.Appearance.HideFloatingBarBorder);
                 ApplyFloatingBarBorderColor();
+                ApplyFloatingBarShadow();
+                // 动画期间让阴影让路：跨度的逐帧回调是最早知道"这一轮在动"的地方
+                HookFloatingBarShadowMotion();
+                ApplyPPTNavBarShadow();
             }
             catch (Exception ex)
             {
@@ -441,6 +455,17 @@ namespace Ink_Canvas
                 {
                     UpdateQuickColorPaletteIndicator(inkCanvas.DefaultDrawingAttributes.Color);
                 }), System.Windows.Threading.DispatcherPriority.Loaded);
+
+                // 折叠态保护：插件延迟加载会在启动折叠之后触发本方法，
+                // 重建浮动栏会让已折叠的位置失效（工具栏被拉回屏幕内，直到启动校验才被纠正，
+                // 用户看到的就是"启动后工具栏赖在屏幕上几秒才收起"）。
+                // 重建完成后如果仍处于折叠状态，立即重新应用折叠位置（无动画，用户不可见）。
+                // 注：ApplyCompactFloatingBarMode → ApplyRawFloatingBarScale 内部也有同样保护。
+                if (ReapplyFoldPositionIfFolded())
+                {
+                    LogHelper.WriteLogToFile("MW_Toolbar: 重建后已恢复折叠位置", LogHelper.LogType.Info);
+                }
+
                 LogHelper.WriteLogToFile("MW_Toolbar: RebuildToolbar 完成", LogHelper.LogType.Info);
             }
             catch (Exception ex)
@@ -491,12 +516,15 @@ namespace Ink_Canvas
             _userHasDraggedFloatingBar = false;
             pointDesktop = new Point(-1, -1);
             pointPPT = new Point(-1, -1);
+            // 重新落位即回到居中模式
+            _floatingBarCenteredMode = true;
             ViewboxFloatingBarScaleTransform.ScaleX = scale;
             ViewboxFloatingBarScaleTransform.ScaleY = scale;
-            if (IsInPPTPresentationMode)
-                ViewboxFloatingBarMarginAnimation(60);
-            else
-                ViewboxFloatingBarMarginAnimation(100, true);
+
+            // 折叠态下不执行展开居中：本方法在启动/重建流程中会被多次调用，
+            // 若无条件居中，会把已折叠的工具栏拉回屏幕内
+            // （折叠标志保持 true，但工具栏可见——"自动收纳失效"的直接原因）。
+            ApplyFloatingBarPlacementForCurrentMode();
         }
 
         /// <summary>
@@ -588,6 +616,103 @@ namespace Ink_Canvas
             }
         }
 
+        private static DropShadowEffect _floatingBarShadowEffect;
+
+        private static DropShadowEffect FloatingBarShadowEffect
+        {
+            get
+            {
+                if (_floatingBarShadowEffect == null)
+                {
+                    // ShadowDepth=0 表示四周等距的柔和阴影，让边框在白色背景下依然可辨
+                    _floatingBarShadowEffect = new DropShadowEffect
+                    {
+                        Color = Colors.Black,
+                        ShadowDepth = 0,
+                        Opacity = 0.6
+                    };
+                }
+                return _floatingBarShadowEffect;
+            }
+        }
+
+        /// <summary>
+        /// 应用/移除浮动工具栏的四边投影阴影（Issue #569）。阴影大小取自设置里的滑块值。
+        /// </summary>
+        internal void ApplyFloatingBarShadow()
+        {
+            if (StackPanelFloatingBarRoot == null) return;
+
+            if (Settings.Appearance.EnableFloatingBarShadow)
+            {
+                var effect = FloatingBarShadowEffect;
+                effect.BlurRadius = Settings.Appearance.FloatingBarShadowSize;
+                StackPanelFloatingBarRoot.Effect = effect;
+            }
+            else
+            {
+                StackPanelFloatingBarRoot.Effect = null;
+            }
+        }
+
+        /// <summary>逐帧回调是否已挂（事件是静态的，重复挂会重复触发）。</summary>
+        private bool _floatingBarShadowMotionHooked;
+
+        /// <summary>恢复阴影的渲染帧回调是否已挂。</summary>
+        private bool _floatingBarShadowRestoreHooked;
+
+        private void HookFloatingBarShadowMotion()
+        {
+            if (_floatingBarShadowMotionHooked) return;
+            _floatingBarShadowMotionHooked = true;
+            ToolbarRegistry.ExtentFrame += SuspendFloatingBarShadowForMotion;
+        }
+
+        /// <summary>
+        /// 动画期间先摘掉整条工具栏的阴影，落定后再按设置恢复。
+        /// </summary>
+        /// <remarks>
+        /// DropShadowEffect 挂在整棵子树的最外层：动画每帧都在改跨度，于是每帧都要把
+        /// 整条栏重新栅格化、再跑一遍模糊。4K（200% 缩放）下这一笔比动画本身还贵，
+        /// 而阴影在运动过程中本来就很难被注意到——所以让它在动画期间让路。
+        /// 恢复不用定时器：动画本身就跑在 <see cref="CompositionTarget.Rendering"/> 上，
+        /// 在同一处帧回调里等 <see cref="ToolbarRegistry.IsMotionActive"/> 变 false 即可，
+        /// 帧一停就摘钩，既没有轮询间隔也没有兜底时长。
+        /// </remarks>
+        private void SuspendFloatingBarShadowForMotion()
+        {
+            if (StackPanelFloatingBarRoot == null) return;
+            if (!Settings.Appearance.EnableFloatingBarShadow) return;
+
+            StackPanelFloatingBarRoot.Effect = null;
+
+            if (_floatingBarShadowRestoreHooked) return;
+            _floatingBarShadowRestoreHooked = true;
+            CompositionTarget.Rendering += RestoreFloatingBarShadowWhenIdle;
+        }
+
+        private void RestoreFloatingBarShadowWhenIdle(object sender, EventArgs e)
+        {
+            if (ToolbarRegistry.IsMotionActive) return;
+
+            CompositionTarget.Rendering -= RestoreFloatingBarShadowWhenIdle;
+            _floatingBarShadowRestoreHooked = false;
+            ApplyFloatingBarShadow();
+        }
+
+        /// <summary>
+        /// 应用/移除 PPT 翻页按钮的四边投影阴影（Issue #569）。与浮动栏阴影相互独立，
+        /// 在"翻页按钮的外观与位置"页面单独设置。
+        /// </summary>
+        internal void ApplyPPTNavBarShadow()
+        {
+            var ppt = Settings.PowerPointSettings;
+            LeftSidePanelForPPTNavigation?.ApplyShadowSettings(ppt);
+            RightSidePanelForPPTNavigation?.ApplyShadowSettings(ppt);
+            LeftBottomPanelForPPTNavigation?.ApplyShadowSettings(ppt);
+            RightBottomPanelForPPTNavigation?.ApplyShadowSettings(ppt);
+        }
+
         /// <summary>
         /// 解析用户保存的浮动栏边框颜色 hex 字符串，失败返回 null。
         /// </summary>
@@ -613,6 +738,12 @@ namespace Ink_Canvas
         internal void UpdateToolbarComponentVisibility()
         {
             var isPPT = IsInPPTPresentationMode;
+
+            // 「禁止工具栏动画」在这里一并生效：它是本方法唯一的下游入口，
+            // 放在这里就不必在每个调用点各同步一次。
+            Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
+                !Settings.Appearance.DisableToolbarAnimation);
+
             ToolbarRegistry.UpdateVisibilityByMode(StackPanelFloatingBarRoot, IsAnnotating, isPPT);
         }
 

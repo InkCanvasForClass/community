@@ -190,6 +190,16 @@ namespace Ink_Canvas
                         }
                     }
                 }
+                if (item.DrawingAttributes != null)
+                    foreach (var attributes in item.DrawingAttributes)
+                        if (canvas.Strokes.Contains(attributes.Key))
+                            attributes.Key.DrawingAttributes = (item.StrokeHasBeenCleared
+                                ? attributes.Value.Item1 : attributes.Value.Item2).Clone();
+                if (item.ElementTransforms != null)
+                    foreach (var transform in item.ElementTransforms)
+                        if (canvas.Children.Contains(transform.Key))
+                            transform.Key.SetCurrentValue(UIElement.RenderTransformProperty,
+                                (item.StrokeHasBeenCleared ? transform.Value.Item1 : transform.Value.Item2).CloneCurrentValue());
             }
             else if (item.CommitType == TimeMachineHistoryType.DrawingAttributes)
             {
@@ -713,6 +723,19 @@ namespace Ink_Canvas
                 ResetRotationBaseline();
             }
 
+            if (e?.Removed != null && e.Removed.Count > 0 && inkCanvas != null)
+            {
+                var remainingSelected = inkCanvas.GetSelectedStrokes();
+                if (remainingSelected.Count == 0 && currentSelectedElement == null)
+                {
+                    HideSelectionDisplay();
+                }
+                else if (remainingSelected.Count > 0)
+                {
+                    UpdateSelectionDisplay();
+                }
+            }
+
             foreach (var stroke in e?.Removed)
             {
                 stroke.StylusPointsChanged -= Stroke_StylusPointsChanged;
@@ -791,6 +814,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void Stroke_DrawingAttributesChanged(object sender, PropertyDataChangedEventArgs e)
         {
+            if (_isApplyingCanvasGesture) return;
             if (IsCurrentPageFrozen && _currentCommitType != CommitReason.CodeInput)
             {
                 TryBlockFrozenPageMutation("修改冻结页面");
@@ -874,6 +898,9 @@ namespace Ink_Canvas
         /// </remarks>
         private void Stroke_StylusPointsChanged(object sender, EventArgs e)
         {
+            // 漫游和原始双指手势在收尾时统一提交历史，不重复克隆点集。
+            if (_isCommittingBoardRoaming || _isApplyingCanvasGesture) return;
+
             if (IsCurrentPageFrozen && _currentCommitType != CommitReason.CodeInput)
             {
                 TryBlockFrozenPageMutation("修改冻结页面");
@@ -909,8 +936,7 @@ namespace Ink_Canvas
                 new Tuple<StylusPointCollection, StylusPointCollection>(StrokeInitialHistory[sender as Stroke],
                     (sender as Stroke).StylusPoints.Clone());
             if ((StrokeManipulationHistory.Count == count || sender == null)
-                && dec.Count == 0
-                && !_isStrokeRotationOverlayActive)
+                && dec.Count == 0)
             {
                 CommitPendingStrokeManipulationHistory();
             }
