@@ -1725,29 +1725,60 @@ namespace Ink_Canvas.Helpers
             return Volatile.Read(ref _cachedPresentationPath) ?? string.Empty;
         }
 
+        /// <summary>
+       ///打开了缩略图返回true,没打开和读不到都返回false
+       /// </summary>
         public bool TryShowSlideNavigationState()
         {
+            object slideShowWindows = null;
+            object slideShowWindow = null;
+            object slideNavigation = null;
             try
             {
-                var activePresentation = GetCurrentActivePresentation();
-                if (activePresentation == null) return false;
-                if (activePresentation.SlideShowWindow.SlideNavigation.Visible) return true;
+                if (!IsConnected || !IsInSlideShow || PPTApplication == null) return false;
+                if (!Marshal.IsComObject(PPTApplication)) return false;
+
+                slideShowWindows = PPTApplication.SlideShowWindows;
+                if (slideShowWindows == null) return false;
+                if (Convert.ToInt32(((dynamic)slideShowWindows).Count) < 1) return false;
+
+                slideShowWindow = ((dynamic)slideShowWindows)[1];
+                if (slideShowWindow == null) return false;
+
+                slideNavigation = ((dynamic)slideShowWindow).SlideNavigation;
+                if (slideNavigation == null) return false;   // WPS 常见：成员存在但返回空
+
+                // 部分版本返回 -1/0（MsoTriState），用 Convert 而不是强转 bool
+                return Convert.ToBoolean(((dynamic)slideNavigation).Visible);
             }
             catch (COMException comEx)
             {
                 var hr = (uint)comEx.HResult;
                 if (hr == 0x80020006)
                 {
+                    // WPS / PowerPoint 2010 及更早版本没有 SlideNavigation 成员
                     LogHelper.WriteLogToFile("WPS不支持SlideNavigation功能", LogHelper.LogType.Warning);
                     return false;
                 }
-            }
-            catch
-             {
-                LogHelper.WriteLogToFile("读取PowerPoint缩略图状态失败", LogHelper.LogType.Warning);
+                if (hr == 0x8001010E || hr == 0x80004005)
+                {
+                    DisconnectFromPPT();
+                }
+                LogHelper.WriteLogToFile($"读取幻灯片导航状态COM异常: {comEx.Message} (HRESULT: 0x{hr:X8})", LogHelper.LogType.Error);
                 return false;
             }
-            return false;
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"读取幻灯片导航状态失败: {ex}", LogHelper.LogType.Warning);
+                return false;
+            }
+            finally
+            {
+                // 后创建的先释放；轮询每 250ms 调一次，漏放会让 PowerPoint 退出不干净
+                SafeReleaseComObject(slideNavigation);
+                SafeReleaseComObject(slideShowWindow);
+                SafeReleaseComObject(slideShowWindows);
+            }
         }
         public bool TryShowSlideNavigation()
         {
