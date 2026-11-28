@@ -28,15 +28,25 @@
                 </DoubleAnimation>
             </Storyboard>
 
+            <!-- 快速面板配色：由 ApplyTheme 按「深色 / 浅色 / 跟随软件主题」切换 -->
+            <SolidColorBrush x:Key="SubPanelBackgroundBrush" Color="#1AFFFFFF"/>
+            <SolidColorBrush x:Key="FlatButtonForegroundBrush" Color="White"/>
+            <SolidColorBrush x:Key="FlatButtonBackgroundBrush" Color="#28FFFFFF"/>
+            <SolidColorBrush x:Key="FlatButtonHoverBackgroundBrush" Color="#40FFFFFF"/>
+            <SolidColorBrush x:Key="FlatButtonPressedBackgroundBrush" Color="#55FFFFFF"/>
+            <SolidColorBrush x:Key="IconButtonHoverBackgroundBrush" Color="#33FFFFFF"/>
+            <SolidColorBrush x:Key="LabelForegroundBrush" Color="White"/>
+            <SolidColorBrush x:Key="ValueForegroundBrush" Color="#E6FFFFFF"/>
+
             <!-- Game Bar 风格扁平按钮 -->
             <Style x:Key="GameBarFlatButton" TargetType="Button">
-                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="Foreground" Value="{DynamicResource FlatButtonForegroundBrush}"/>
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="BorderThickness" Value="0"/>
                 <Setter Property="Padding" Value="10,0"/>
                 <Setter Property="Height" Value="34"/>
-                <Setter Property="Background" Value="#28FFFFFF"/>
+                <Setter Property="Background" Value="{DynamicResource FlatButtonBackgroundBrush}"/>
                 <Setter Property="HorizontalContentAlignment" Value="Center"/>
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
                 <Setter Property="Template">
@@ -51,10 +61,10 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#40FFFFFF"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FlatButtonHoverBackgroundBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#55FFFFFF"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FlatButtonPressedBackgroundBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -156,7 +166,7 @@
                                 </TextBlock.Foreground>
                             </TextBlock>
 
-                            <Border CornerRadius="8" Background="#1AFFFFFF" Padding="6" Margin="0,0,0,12">
+                            <Border CornerRadius="8" Background="{DynamicResource SubPanelBackgroundBrush}" Padding="6" Margin="0,0,0,12">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -185,7 +195,7 @@
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Bd" Property="Background" Value="#33FFFFFF"/>
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource IconButtonHoverBackgroundBrush}"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -283,7 +293,7 @@
                                             Margin="0,0,0,6"
                                             Click="MagnifierToggleButton_Click"/>
 
-                                    <Border CornerRadius="8" Background="#1AFFFFFF" Padding="6" Margin="0,0,0,4">
+                                    <Border CornerRadius="8" Background="{DynamicResource SubPanelBackgroundBrush}" Padding="6" Margin="0,0,0,4">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -295,7 +305,7 @@
                                                        FontSize="11"
                                                        VerticalAlignment="Center"
                                                        Margin="4,0,8,0"
-                                                       Foreground="White"/>
+                                                       Foreground="{DynamicResource LabelForegroundBrush}"/>
                                             <Slider x:Name="MagnifierZoomSlider"
                                                     Grid.Column="1"
                                                     VerticalAlignment="Center"
@@ -314,7 +324,7 @@
                                                        VerticalAlignment="Center"
                                                        MinWidth="36"
                                                        TextAlignment="Right"
-                                                       Foreground="#E6FFFFFF"/>
+                                                       Foreground="{DynamicResource ValueForegroundBrush}"/>
                                         </Grid>
                                     </Border>
 

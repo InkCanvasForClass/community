@@ -248,11 +248,15 @@ namespace Ink_Canvas.Properties
 
         public static string NavBarThemeHint => ResourceManager.GetString(nameof(NavBarThemeHint), _resourceCulture);
 
-        public static string NavBarTheme_Dark => ResourceManager.GetString(nameof(NavBarTheme_Dark), _resourceCulture);
+        public static string ColorTheme_Dark => ResourceManager.GetString(nameof(ColorTheme_Dark), _resourceCulture);
 
-        public static string NavBarTheme_Light => ResourceManager.GetString(nameof(NavBarTheme_Light), _resourceCulture);
+        public static string ColorTheme_Light => ResourceManager.GetString(nameof(ColorTheme_Light), _resourceCulture);
 
-        public static string NavBarTheme_FollowAppTheme => ResourceManager.GetString(nameof(NavBarTheme_FollowAppTheme), _resourceCulture);
+        public static string ColorTheme_FollowAppTheme => ResourceManager.GetString(nameof(ColorTheme_FollowAppTheme), _resourceCulture);
+
+        public static string QuickPanelTheme => ResourceManager.GetString(nameof(QuickPanelTheme), _resourceCulture);
+
+        public static string QuickPanelThemeHint => ResourceManager.GetString(nameof(QuickPanelThemeHint), _resourceCulture);
 
         public static string Offset => ResourceManager.GetString(nameof(Offset), _resourceCulture);
 

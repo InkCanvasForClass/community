@@ -70,7 +70,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             CardEnableFingerGestureSlideShowControl.IsOn = ppt.IsEnableFingerGestureSlideShowControl;
             CardEnablePPTTimeCapsule.IsOn = ppt.EnablePPTTimeCapsule;
             ComboBoxPPTTimeCapsulePosition.SelectedIndex = ppt.PPTTimeCapsulePosition;
-            CardShowPPTSidebarByDefault.IsOn = ppt.ShowPPTSidebarByDefault;
+            ToggleSwitchShowPPTSidebarByDefault.IsOn = ppt.ShowPPTSidebarByDefault;
+            ComboBoxQuickPanelTheme.SelectedIndex = Math.Max(0, Math.Min(2, (int)ppt.PPTQuickPanelTheme));
             CardShowPPTModePrompt.IsOn = ppt.ShowPPTModePrompt;
 
             CardAutoSaveScreenShotInPowerPoint.IsOn = ppt.IsAutoSaveScreenShotInPowerPoint;
@@ -199,9 +200,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void ToggleSwitchShowPPTSidebarByDefault_Toggled(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded) return;
-            SettingsManager.Settings.PowerPointSettings.ShowPPTSidebarByDefault = CardShowPPTSidebarByDefault.IsOn;
+            SettingsManager.Settings.PowerPointSettings.ShowPPTSidebarByDefault = ToggleSwitchShowPPTSidebarByDefault.IsOn;
             SettingsManager.SaveSettingsToFile();
             SettingsActionHub.OnShowPPTSidebarByDefaultChanged();
+        }
+
+        private void ComboBoxQuickPanelTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            SettingsManager.Settings.PowerPointSettings.PPTQuickPanelTheme =
+                (PPTColorTheme)Math.Max(0, Math.Min(2, ComboBoxQuickPanelTheme.SelectedIndex));
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnPPTQuickPanelThemeChanged();
         }
 
         private void ToggleSwitchShowPPTModePrompt_Toggled(object sender, RoutedEventArgs e)

@@ -354,14 +354,20 @@
   <data name="NavBarThemeHint" xml:space="preserve">
     <value>深色=黑化滤镜，浅色=素颜模式，跟随软件主题=软件换色它立刻跟风</value>
   </data>
-  <data name="NavBarTheme_Dark" xml:space="preserve">
+  <data name="ColorTheme_Dark" xml:space="preserve">
     <value>深色</value>
   </data>
-  <data name="NavBarTheme_Light" xml:space="preserve">
+  <data name="ColorTheme_Light" xml:space="preserve">
     <value>浅色</value>
   </data>
-  <data name="NavBarTheme_FollowAppTheme" xml:space="preserve">
+  <data name="ColorTheme_FollowAppTheme" xml:space="preserve">
     <value>跟风软件主题</value>
+  </data>
+  <data name="QuickPanelTheme" xml:space="preserve">
+    <value>快速面板皮肤</value>
+  </data>
+  <data name="QuickPanelThemeHint" xml:space="preserve">
+    <value>深色=Game Bar 黑化外壳，浅色=素颜外壳，跟随软件主题=软件换色它立刻跟风</value>
   </data>
   <data name="Offset" xml:space="preserve">
     <value>身高差</value>

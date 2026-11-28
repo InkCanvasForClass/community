@@ -1119,10 +1119,10 @@ namespace Ink_Canvas
     }
 
     /// <summary>
-    /// PPT 翻页按钮配色：深色 / 浅色 / 跟随软件主题。
-    /// 数值与「翻页按钮配色」下拉框的选项顺序一一对应。
+    /// PPT 放映相关面板的配色：深色 / 浅色 / 跟随软件主题。
+    /// 数值与「配色」下拉框的选项顺序一一对应；翻页按钮、放映快速面板等共用此枚举。
     /// </summary>
-    public enum PPTNavBarTheme
+    public enum PPTColorTheme
     {
         /// <summary>深色半透明背景。</summary>
         Dark = 0,
@@ -1270,7 +1270,7 @@ namespace Ink_Canvas
         /// <summary>
         /// 取某位置的有效配色：该位置关闭"使用全局设置"时用位置自身值，否则用全局值。
         /// </summary>
-        public PPTNavBarTheme GetPPTNavBarTheme(Controls.PPTNavBar.NavDirection direction)
+        public PPTColorTheme GetPPTNavBarTheme(Controls.PPTNavBar.NavDirection direction)
         {
             return direction switch
             {
@@ -1293,13 +1293,13 @@ namespace Ink_Canvas
         {
             return GetPPTNavBarTheme(direction) switch
             {
-                PPTNavBarTheme.Dark => true,
-                PPTNavBarTheme.Light => false,
+                PPTColorTheme.Dark => true,
+                PPTColorTheme.Light => false,
                 _ => appThemeIsDark
             };
         }
 
-        public void SetPPTNavBarTheme(Controls.PPTNavBar.NavDirection direction, PPTNavBarTheme theme)
+        public void SetPPTNavBarTheme(Controls.PPTNavBar.NavDirection direction, PPTColorTheme theme)
         {
             switch (direction)
             {
@@ -1318,6 +1318,19 @@ namespace Ink_Canvas
             }
         }
 
+        /// <summary>
+        /// 把快速面板配色解析成深/浅色：跟随软件主题时取应用当前有效主题。
+        /// </summary>
+        public bool GetPPTQuickPanelDark(bool appThemeIsDark)
+        {
+            return PPTQuickPanelTheme switch
+            {
+                PPTColorTheme.Dark => true,
+                PPTColorTheme.Light => false,
+                _ => appThemeIsDark
+            };
+        }
+
         // 全局默认设置（各位置"使用全局设置"开启时引用这些值）
         [JsonProperty("pptGlobalButtonEnabled")]
         public bool PPTGlobalButtonEnabled { get; set; } = true;
@@ -1331,7 +1344,7 @@ namespace Ink_Canvas
 
         // 全局默认配色：深色 / 浅色 / 跟随软件主题
         [JsonProperty("pptGlobalNavBarTheme")]
-        public PPTNavBarTheme PPTGlobalNavBarTheme { get; set; } = PPTNavBarTheme.FollowAppTheme;
+        public PPTColorTheme PPTGlobalNavBarTheme { get; set; } = PPTColorTheme.FollowAppTheme;
 
         [JsonProperty("pptGlobalSideButtonPosition")]
         public int PPTGlobalSideButtonPosition { get; set; } = 0;
@@ -1436,10 +1449,10 @@ namespace Ink_Canvas
         [JsonProperty("pptLSBlackBackground")]
         public bool? PPTLSBlackBackground { get; set; }
 
-        private PPTNavBarTheme? _pptLSNavBarTheme;
+        private PPTColorTheme? _pptLSNavBarTheme;
         // 新键缺失时继续兼容更早版本的 pptSButtonsOption 第 3 位数字
         [JsonProperty("pptLSNavBarTheme")]
-        public PPTNavBarTheme? PPTLSNavBarTheme
+        public PPTColorTheme? PPTLSNavBarTheme
         {
             get
             {
@@ -1447,8 +1460,8 @@ namespace Ink_Canvas
                 {
                     string sOpt = PPTSButtonsOption.ToString();
                     _pptLSNavBarTheme = sOpt.Length > 2 && sOpt[2] == '2'
-                        ? PPTNavBarTheme.Dark
-                        : PPTNavBarTheme.Light;
+                        ? PPTColorTheme.Dark
+                        : PPTColorTheme.Light;
                 }
                 return _pptLSNavBarTheme;
             }
@@ -1458,9 +1471,9 @@ namespace Ink_Canvas
         [JsonProperty("pptRSBlackBackground")]
         public bool? PPTRSBlackBackground { get; set; }
 
-        private PPTNavBarTheme? _pptRSNavBarTheme;
+        private PPTColorTheme? _pptRSNavBarTheme;
         [JsonProperty("pptRSNavBarTheme")]
-        public PPTNavBarTheme? PPTRSNavBarTheme
+        public PPTColorTheme? PPTRSNavBarTheme
         {
             get
             {
@@ -1468,8 +1481,8 @@ namespace Ink_Canvas
                 {
                     string sOpt = PPTSButtonsOption.ToString();
                     _pptRSNavBarTheme = sOpt.Length > 2 && sOpt[2] == '2'
-                        ? PPTNavBarTheme.Dark
-                        : PPTNavBarTheme.Light;
+                        ? PPTColorTheme.Dark
+                        : PPTColorTheme.Light;
                 }
                 return _pptRSNavBarTheme;
             }
@@ -1479,9 +1492,9 @@ namespace Ink_Canvas
         [JsonProperty("pptLBBlackBackground")]
         public bool? PPTLBBlackBackground { get; set; }
 
-        private PPTNavBarTheme? _pptLBNavBarTheme;
+        private PPTColorTheme? _pptLBNavBarTheme;
         [JsonProperty("pptLBNavBarTheme")]
-        public PPTNavBarTheme? PPTLBNavBarTheme
+        public PPTColorTheme? PPTLBNavBarTheme
         {
             get
             {
@@ -1489,8 +1502,8 @@ namespace Ink_Canvas
                 {
                     string bOpt = PPTBButtonsOption.ToString();
                     _pptLBNavBarTheme = bOpt.Length > 2 && bOpt[2] == '2'
-                        ? PPTNavBarTheme.Dark
-                        : PPTNavBarTheme.Light;
+                        ? PPTColorTheme.Dark
+                        : PPTColorTheme.Light;
                 }
                 return _pptLBNavBarTheme;
             }
@@ -1500,9 +1513,9 @@ namespace Ink_Canvas
         [JsonProperty("pptRBBlackBackground")]
         public bool? PPTRBBlackBackground { get; set; }
 
-        private PPTNavBarTheme? _pptRBNavBarTheme;
+        private PPTColorTheme? _pptRBNavBarTheme;
         [JsonProperty("pptRBNavBarTheme")]
-        public PPTNavBarTheme? PPTRBNavBarTheme
+        public PPTColorTheme? PPTRBNavBarTheme
         {
             get
             {
@@ -1510,8 +1523,8 @@ namespace Ink_Canvas
                 {
                     string bOpt = PPTBButtonsOption.ToString();
                     _pptRBNavBarTheme = bOpt.Length > 2 && bOpt[2] == '2'
-                        ? PPTNavBarTheme.Dark
-                        : PPTNavBarTheme.Light;
+                        ? PPTColorTheme.Dark
+                        : PPTColorTheme.Light;
                 }
                 return _pptRBNavBarTheme;
             }
@@ -1568,6 +1581,13 @@ namespace Ink_Canvas
         public PPTLinkMode PPTLinkMode { get; set; } = PPTLinkMode.Com;
         [JsonProperty("showPPTSidebarByDefault")]
         public bool ShowPPTSidebarByDefault { get; set; } = false;
+
+        /// <summary>
+        /// PPT 放映快速面板的配色：深色 / 浅色 / 跟随软件主题。
+        /// 默认深色，保持原有 Game Bar 风格外观。
+        /// </summary>
+        [JsonProperty("pptQuickPanelTheme")]
+        public PPTColorTheme PPTQuickPanelTheme { get; set; } = PPTColorTheme.Dark;
         [JsonProperty("showPPTModePrompt")]
         public bool ShowPPTModePrompt { get; set; } = false;
         [JsonProperty("enableSmartMode")]

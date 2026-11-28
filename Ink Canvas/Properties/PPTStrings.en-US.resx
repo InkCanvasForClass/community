@@ -354,14 +354,20 @@
   <data name="NavBarThemeHint" xml:space="preserve">
     <value>Dark: black translucent background; Light: light gray background; Follow app theme: switches with the app's dark/light theme</value>
   </data>
-  <data name="NavBarTheme_Dark" xml:space="preserve">
+  <data name="ColorTheme_Dark" xml:space="preserve">
     <value>Dark</value>
   </data>
-  <data name="NavBarTheme_Light" xml:space="preserve">
+  <data name="ColorTheme_Light" xml:space="preserve">
     <value>Light</value>
   </data>
-  <data name="NavBarTheme_FollowAppTheme" xml:space="preserve">
+  <data name="ColorTheme_FollowAppTheme" xml:space="preserve">
     <value>Follow app theme</value>
+  </data>
+  <data name="QuickPanelTheme" xml:space="preserve">
+    <value>Quick panel colors</value>
+  </data>
+  <data name="QuickPanelThemeHint" xml:space="preserve">
+    <value>Dark: Game Bar dark translucent shell; Light: light translucent shell; Follow app theme: switches with the app's dark/light theme</value>
   </data>
   <data name="Offset" xml:space="preserve">
     <value>Offset</value>

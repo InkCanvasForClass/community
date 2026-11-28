@@ -364,6 +364,7 @@ namespace Ink_Canvas
             ViewboxFloatingBar.Opacity = 1.0;
             // 翻页按钮的"跟随软件主题"要跟着软件主题一起翻转
             ApplyPPTNavBarTheme();
+            ApplyPPTQuickPanelTheme();
             RefreshNotificationColors();
         }
 

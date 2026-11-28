@@ -370,8 +370,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         }
 
         // 旧布尔 → 三态配色：true（黑色背景开）= 深色，false = 浅色。
-        private static PPTNavBarTheme LegacyBlackBackgroundToTheme(bool? legacyBlackBackground)
-            => legacyBlackBackground == true ? PPTNavBarTheme.Dark : PPTNavBarTheme.Light;
+        private static PPTColorTheme LegacyBlackBackgroundToTheme(bool? legacyBlackBackground)
+            => legacyBlackBackground == true ? PPTColorTheme.Dark : PPTColorTheme.Light;
 
         // 旧版"退出白板 / 退出 PPT 时自动收纳"都是布尔开关，新版改成三选一的形态策略。
         // 只在用户从未写过新字段（仍是默认的"跟随进入前形态"）时把旧值映射成"收纳"，

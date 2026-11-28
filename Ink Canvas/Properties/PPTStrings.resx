@@ -354,14 +354,20 @@
   <data name="NavBarThemeHint" xml:space="preserve">
     <value>深色：黑色半透明背景；浅色：浅灰背景；跟随软件主题：随软件深色/浅色主题自动切换</value>
   </data>
-  <data name="NavBarTheme_Dark" xml:space="preserve">
+  <data name="ColorTheme_Dark" xml:space="preserve">
     <value>深色</value>
   </data>
-  <data name="NavBarTheme_Light" xml:space="preserve">
+  <data name="ColorTheme_Light" xml:space="preserve">
     <value>浅色</value>
   </data>
-  <data name="NavBarTheme_FollowAppTheme" xml:space="preserve">
+  <data name="ColorTheme_FollowAppTheme" xml:space="preserve">
     <value>跟随软件主题</value>
+  </data>
+  <data name="QuickPanelTheme" xml:space="preserve">
+    <value>快速面板配色</value>
+  </data>
+  <data name="QuickPanelThemeHint" xml:space="preserve">
+    <value>深色：Game Bar 深色半透明外壳；浅色：浅灰半透明外壳；跟随软件主题：随软件深色/浅色主题自动切换</value>
   </data>
   <data name="Offset" xml:space="preserve">
     <value>偏移</value>

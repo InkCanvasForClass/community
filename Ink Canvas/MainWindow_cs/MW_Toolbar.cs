@@ -732,6 +732,15 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 应用/刷新 PPT 放映快速面板的配色（深色 / 浅色 / 跟随软件主题）。
+        /// 面板自身会在显示和系统主题变化时重新取色，这里用于设置改动和应用主题切换后的即时刷新。
+        /// </summary>
+        internal void ApplyPPTQuickPanelTheme()
+        {
+            PPTQuickPanel?.RefreshTheme();
+        }
+
+        /// <summary>
         /// 解析用户保存的浮动栏边框颜色 hex 字符串，失败返回 null。
         /// </summary>
         private static System.Windows.Media.Color? TryParseFloatingBarBorderColor(string saved)

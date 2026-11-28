@@ -142,9 +142,9 @@
                                                  Description="{x:Static props:PPTStrings.NavBarThemeHint}">
                                     <ComboBox x:Name="ComboBoxNavBarTheme" MinWidth="160"
                                               SelectionChanged="ComboBoxNavBarTheme_SelectionChanged">
-                                        <ComboBoxItem Content="{x:Static props:PPTStrings.NavBarTheme_Dark}" Tag="0"/>
-                                        <ComboBoxItem Content="{x:Static props:PPTStrings.NavBarTheme_Light}" Tag="1"/>
-                                        <ComboBoxItem Content="{x:Static props:PPTStrings.NavBarTheme_FollowAppTheme}" Tag="2"/>
+                                        <ComboBoxItem Content="{x:Static props:PPTStrings.ColorTheme_Dark}" Tag="0"/>
+                                        <ComboBoxItem Content="{x:Static props:PPTStrings.ColorTheme_Light}" Tag="1"/>
+                                        <ComboBoxItem Content="{x:Static props:PPTStrings.ColorTheme_FollowAppTheme}" Tag="2"/>
                                     </ComboBox>
                                 </ui:SettingsCard>
 

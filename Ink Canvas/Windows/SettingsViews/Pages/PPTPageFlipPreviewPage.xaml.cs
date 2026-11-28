@@ -700,7 +700,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (!_isLoaded) return;
 
             var ppt = SettingsManager.Settings.PowerPointSettings;
-            var theme = (PPTNavBarTheme)Math.Max(0, Math.Min(2, ComboBoxNavBarTheme.SelectedIndex));
+            var theme = (PPTColorTheme)Math.Max(0, Math.Min(2, ComboBoxNavBarTheme.SelectedIndex));
 
             if (IsGlobalTabSelected)
             {
