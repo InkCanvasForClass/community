@@ -91,10 +91,6 @@ namespace Ink_Canvas.Helpers
             if (ppt.PPTRSUseGlobalSettings) ppt.PPTRSShowPageNumber = ppt.PPTGlobalShowPageNumber;
             if (ppt.PPTLBUseGlobalSettings) ppt.PPTLBShowPageNumber = ppt.PPTGlobalShowPageNumber;
             if (ppt.PPTRBUseGlobalSettings) ppt.PPTRBShowPageNumber = ppt.PPTGlobalShowPageNumber;
-            if (ppt.PPTLSUseGlobalSettings) ppt.PPTLSBlackBackground = ppt.PPTGlobalBlackBackground;
-            if (ppt.PPTRSUseGlobalSettings) ppt.PPTRSBlackBackground = ppt.PPTGlobalBlackBackground;
-            if (ppt.PPTLBUseGlobalSettings) ppt.PPTLBBlackBackground = ppt.PPTGlobalBlackBackground;
-            if (ppt.PPTRBUseGlobalSettings) ppt.PPTRBBlackBackground = ppt.PPTGlobalBlackBackground;
         }
         #endregion
 
@@ -472,21 +468,20 @@ namespace Ink_Canvas.Helpers
             try
             {
                 var ppt = MainWindow.Settings.PowerPointSettings;
+                bool appThemeIsDark = _mainWindow.IsCurrentThemeDark();
 
                 bool lsShowPage = ppt.PPTLSUseGlobalSettings ? ppt.PPTGlobalShowPageNumber : ppt.PPTLSShowPageNumber;
                 bool rsShowPage = ppt.PPTRSUseGlobalSettings ? ppt.PPTGlobalShowPageNumber : ppt.PPTRSShowPageNumber;
-                bool lsBlackBg = ppt.PPTLSUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTLSBlackBackground;
-                bool rsBlackBg = ppt.PPTRSUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTRSBlackBackground;
 
                 // 左侧
                 _mainWindow.LeftSidePanelForPPTNavigation.SetPageButtonVisibility(lsShowPage ? Visibility.Visible : Visibility.Collapsed);
                 _mainWindow.LeftSidePanelForPPTNavigation.SetBarOpacity(PPTLSButtonOpacity);
-                _mainWindow.LeftSidePanelForPPTNavigation.ApplyTheme(lsBlackBg);
+                _mainWindow.LeftSidePanelForPPTNavigation.ApplyThemeSettings(ppt, appThemeIsDark);
 
                 // 右侧
                 _mainWindow.RightSidePanelForPPTNavigation.SetPageButtonVisibility(rsShowPage ? Visibility.Visible : Visibility.Collapsed);
                 _mainWindow.RightSidePanelForPPTNavigation.SetBarOpacity(PPTRSButtonOpacity);
-                _mainWindow.RightSidePanelForPPTNavigation.ApplyTheme(rsBlackBg);
+                _mainWindow.RightSidePanelForPPTNavigation.ApplyThemeSettings(ppt, appThemeIsDark);
             }
             catch (Exception ex)
             {
@@ -499,21 +494,20 @@ namespace Ink_Canvas.Helpers
             try
             {
                 var ppt = MainWindow.Settings.PowerPointSettings;
+                bool appThemeIsDark = _mainWindow.IsCurrentThemeDark();
 
                 bool lbShowPage = ppt.PPTLBUseGlobalSettings ? ppt.PPTGlobalShowPageNumber : ppt.PPTLBShowPageNumber;
                 bool rbShowPage = ppt.PPTRBUseGlobalSettings ? ppt.PPTGlobalShowPageNumber : ppt.PPTRBShowPageNumber;
-                bool lbBlackBg = ppt.PPTLBUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTLBBlackBackground;
-                bool rbBlackBg = ppt.PPTRBUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTRBBlackBackground;
 
                 // 左下
                 _mainWindow.LeftBottomPanelForPPTNavigation.SetPageButtonVisibility(lbShowPage ? Visibility.Visible : Visibility.Collapsed);
                 _mainWindow.LeftBottomPanelForPPTNavigation.SetBarOpacity(PPTLBButtonOpacity);
-                _mainWindow.LeftBottomPanelForPPTNavigation.ApplyTheme(lbBlackBg);
+                _mainWindow.LeftBottomPanelForPPTNavigation.ApplyThemeSettings(ppt, appThemeIsDark);
 
                 // 右下
                 _mainWindow.RightBottomPanelForPPTNavigation.SetPageButtonVisibility(rbShowPage ? Visibility.Visible : Visibility.Collapsed);
                 _mainWindow.RightBottomPanelForPPTNavigation.SetBarOpacity(PPTRBButtonOpacity);
-                _mainWindow.RightBottomPanelForPPTNavigation.ApplyTheme(rbBlackBg);
+                _mainWindow.RightBottomPanelForPPTNavigation.ApplyThemeSettings(ppt, appThemeIsDark);
             }
             catch (Exception ex)
             {

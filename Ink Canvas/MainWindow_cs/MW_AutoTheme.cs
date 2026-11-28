@@ -169,7 +169,7 @@ namespace Ink_Canvas
             }
         }
 
-        private bool IsCurrentThemeDark()
+        internal bool IsCurrentThemeDark()
         {
             return Settings.Appearance.Theme == 1 ||
                    (Settings.Appearance.Theme == 2 && !ThemeHelper.IsSystemThemeLight());
@@ -362,6 +362,8 @@ namespace Ink_Canvas
             ThemeManager.Current.ApplicationTheme = systemLight ? ApplicationTheme.Light : ApplicationTheme.Dark;
             SetTheme(systemLight ? ThemeLight : ThemeDark, autoSwitchIcon: true);
             ViewboxFloatingBar.Opacity = 1.0;
+            // 翻页按钮的"跟随软件主题"要跟着软件主题一起翻转
+            ApplyPPTNavBarTheme();
             RefreshNotificationColors();
         }
 

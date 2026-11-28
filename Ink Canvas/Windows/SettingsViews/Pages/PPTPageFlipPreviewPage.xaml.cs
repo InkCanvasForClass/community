@@ -255,7 +255,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var ppt = SettingsManager.Settings.PowerPointSettings;
             var shadow = IsGlobalTabSelected
                 ? (Enabled: ppt.EnablePPTNavBarShadow, Size: ppt.PPTNavBarShadowSize)
-                : ppt.GetPPTNavBarShadow(GetSelectedShadowDirection());
+                : ppt.GetPPTNavBarShadow(GetSelectedPositionDirection());
             ToggleSwitchPPTNavBarShadow.IsOn = shadow.Enabled;
             SliderPPTNavBarShadowSize.Value = shadow.Size;
             UpdateSliderText(SliderPPTNavBarShadowSize, TextBlockPPTNavBarShadowSizeValue, "{0:F0}");
@@ -281,7 +281,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _sliderDelayAction.DebounceAction(2000, null, () => SettingsManager.SaveSettingsToFile());
         }
 
-        private NavDirection GetSelectedShadowDirection() => GetSelectedPositionIndex() switch
+        private NavDirection GetSelectedPositionDirection() => GetSelectedPositionIndex() switch
         {
             0 => NavDirection.LeftSide,
             1 => NavDirection.RightSide,
@@ -300,7 +300,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
             else
             {
-                ppt.SetPPTNavBarShadow(GetSelectedShadowDirection(),
+                ppt.SetPPTNavBarShadow(GetSelectedPositionDirection(),
                     ToggleSwitchPPTNavBarShadow.IsOn, SliderPPTNavBarShadowSize.Value);
             }
         }
@@ -343,9 +343,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             ToggleSwitchShowPageNumber.IsOn = isGlobal ? ppt.PPTGlobalShowPageNumber
                 : (useGlobal ? ppt.PPTGlobalShowPageNumber : GetPositionShowPageNumber(selectedIndex, ppt));
 
-            // 3. Black Background ToggleSwitch
-            ToggleSwitchBlackBackground.IsOn = isGlobal ? ppt.PPTGlobalBlackBackground
-                : (useGlobal ? ppt.PPTGlobalBlackBackground : GetPositionBlackBackground(selectedIndex, ppt));
+            // 3. 配色（深色 / 浅色 / 跟随软件主题）
+            var effectiveTheme = (isGlobal || useGlobal)
+                ? ppt.PPTGlobalNavBarTheme
+                : ppt.GetPPTNavBarTheme(GetSelectedPositionDirection());
+            ComboBoxNavBarTheme.SelectedIndex = Math.Max(0, Math.Min(2, (int)effectiveTheme));
 
             // 4. Offset Sliders (Side + Bottom)
             //    全局 tab: 两个都显示；侧边位置: 仅 CardOffset；底部位置: 仅 CardOffsetBottom
@@ -428,29 +430,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 case 1: ppt.PPTRSShowPageNumber = val; break;
                 case 2: ppt.PPTLBShowPageNumber = val; break;
                 case 3: ppt.PPTRBShowPageNumber = val; break;
-            }
-        }
-
-        private bool GetPositionBlackBackground(int index, PowerPointSettings ppt)
-        {
-            switch (index)
-            {
-                case 0: return ppt.PPTLSBlackBackground;
-                case 1: return ppt.PPTRSBlackBackground;
-                case 2: return ppt.PPTLBBlackBackground;
-                case 3: return ppt.PPTRBBlackBackground;
-                default: return false;
-            }
-        }
-
-        private void SetPositionBlackBackground(int index, PowerPointSettings ppt, bool val)
-        {
-            switch (index)
-            {
-                case 0: ppt.PPTLSBlackBackground = val; break;
-                case 1: ppt.PPTRSBlackBackground = val; break;
-                case 2: ppt.PPTLBBlackBackground = val; break;
-                case 3: ppt.PPTRBBlackBackground = val; break;
             }
         }
 
@@ -581,10 +560,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             bool lbShowPage = ppt.PPTLBUseGlobalSettings ? ppt.PPTGlobalShowPageNumber : ppt.PPTLBShowPageNumber;
             bool rbShowPage = ppt.PPTRBUseGlobalSettings ? ppt.PPTGlobalShowPageNumber : ppt.PPTRBShowPageNumber;
 
-            bool lsBlackBg = ppt.PPTLSUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTLSBlackBackground;
-            bool rsBlackBg = ppt.PPTRSUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTRSBlackBackground;
-            bool lbBlackBg = ppt.PPTLBUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTLBBlackBackground;
-            bool rbBlackBg = ppt.PPTRBUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTRBBlackBackground;
+            // "跟随软件主题"按软件当前生效主题解析
+            bool appThemeIsDark = ThemeHelper.IsAppThemeDark(SettingsManager.Settings);
 
             // 1. Set scale for all 4 bars
             PreviewLS.SetBarScale(lsScale);
@@ -626,11 +603,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             PreviewLB.SetBarOpacity(lbOpacity);
             PreviewRB.SetBarOpacity(rbOpacity);
 
-            // 6. Set theme (Black Background)
-            PreviewLS.ApplyTheme(lsBlackBg);
-            PreviewRS.ApplyTheme(rsBlackBg);
-            PreviewLB.ApplyTheme(lbBlackBg);
-            PreviewRB.ApplyTheme(rbBlackBg);
+            // 6. Set theme (深色 / 浅色 / 跟随软件主题)
+            PreviewLS.ApplyThemeSettings(ppt, appThemeIsDark);
+            PreviewRS.ApplyThemeSettings(ppt, appThemeIsDark);
+            PreviewLB.ApplyThemeSettings(ppt, appThemeIsDark);
+            PreviewRB.ApplyThemeSettings(ppt, appThemeIsDark);
 
             // 7. Apply shadow (Issue #569)
             PreviewLS.ApplyShadowSettings(ppt);
@@ -717,29 +694,27 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             UpdatePreviews();
         }
 
-        private void ToggleSwitchBlackBackground_Toggled(object sender, RoutedEventArgs e)
+        private void ComboBoxNavBarTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isLoaded) return;
 
             var ppt = SettingsManager.Settings.PowerPointSettings;
+            var theme = (PPTNavBarTheme)Math.Max(0, Math.Min(2, ComboBoxNavBarTheme.SelectedIndex));
 
             if (IsGlobalTabSelected)
             {
-                ppt.PPTGlobalBlackBackground = ToggleSwitchBlackBackground.IsOn;
+                ppt.PPTGlobalNavBarTheme = theme;
                 SettingsManager.SaveSettingsToFile();
                 SettingsActionHub.OnPPTGlobalSettingsChanged();
                 UpdatePreviews();
                 return;
             }
 
-            int selectedIndex = GetSelectedPositionIndex();
-            bool isOn = ToggleSwitchBlackBackground.IsOn;
-
-            SetPositionBlackBackground(selectedIndex, ppt, isOn);
+            ppt.SetPPTNavBarTheme(GetSelectedPositionDirection(), theme);
             SettingsManager.SaveSettingsToFile();
 
             // Trigger UI and preview refresh
-            SettingsActionHub.OnPPTButtonPositionChanged();
+            SettingsActionHub.OnPPTNavBarThemeChanged();
             UpdatePreviews();
         }
 

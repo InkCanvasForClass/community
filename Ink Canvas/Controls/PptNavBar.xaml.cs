@@ -121,6 +121,16 @@ namespace Ink_Canvas.Controls
             SetShadow(shadow.Enabled, shadow.Size);
         }
 
+        /// <summary>
+        /// 按设置里该位置的配色（深色 / 浅色 / 跟随软件主题）应用配色。
+        /// appThemeIsDark 为软件当前生效主题是否为深色，仅在"跟随软件主题"时参与解析。
+        /// </summary>
+        public void ApplyThemeSettings(PowerPointSettings settings, bool appThemeIsDark)
+        {
+            if (settings == null) return;
+            ApplyTheme(settings.GetPPTNavBarDark(Direction, appThemeIsDark));
+        }
+
         private static void OnDirectionChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             if (d is PPTNavBar bar) bar.ApplyDirection((NavDirection)e.NewValue);

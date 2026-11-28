@@ -137,10 +137,15 @@
                                     <ui:ToggleSwitch x:Name="ToggleSwitchShowPageNumber" Toggled="ToggleSwitchShowPageNumber_Toggled"/>
                                 </ui:SettingsCard>
 
-                                <!-- Black Background ToggleSwitch -->
-                                <ui:SettingsCard x:Name="CardBlackBackground" Header="黑色背景"
-                                                 Description="使用黑色半透明背景代替默认的主题透明背景">
-                                    <ui:ToggleSwitch x:Name="ToggleSwitchBlackBackground" Toggled="ToggleSwitchBlackBackground_Toggled"/>
+                                <!-- 翻页按钮配色（深色 / 浅色 / 跟随软件主题） -->
+                                <ui:SettingsCard x:Name="CardNavBarTheme" Header="翻页按钮配色"
+                                                 Description="深色：黑色半透明背景；浅色：浅灰背景；跟随软件主题：随软件深色/浅色主题自动切换">
+                                    <ComboBox x:Name="ComboBoxNavBarTheme" MinWidth="160"
+                                              SelectionChanged="ComboBoxNavBarTheme_SelectionChanged">
+                                        <ComboBoxItem Content="深色" Tag="0"/>
+                                        <ComboBoxItem Content="浅色" Tag="1"/>
+                                        <ComboBoxItem Content="跟随软件主题" Tag="2"/>
+                                    </ComboBox>
                                 </ui:SettingsCard>
 
                                 <!-- Offset Slider with Reset Button (Side: 左侧/右侧) -->

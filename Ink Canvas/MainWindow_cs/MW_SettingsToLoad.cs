@@ -177,6 +177,11 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile("[Fold] 迁移退出白板/PPT 后的浮动栏形态设置失败", LogHelper.LogType.Warning);
             }
 
+            if (SettingsManager.MigratePPTNavBarThemeSettings() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[PPT] 迁移翻页按钮配色设置失败", LogHelper.LogType.Warning);
+            }
+
             SettingsManager.MigrateAutoStartSetting();
 
             if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))

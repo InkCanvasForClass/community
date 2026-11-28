@@ -1118,6 +1118,22 @@ namespace Ink_Canvas
         ProcessToken = 1
     }
 
+    /// <summary>
+    /// PPT 翻页按钮配色：深色 / 浅色 / 跟随软件主题。
+    /// 数值与「翻页按钮配色」下拉框的选项顺序一一对应。
+    /// </summary>
+    public enum PPTNavBarTheme
+    {
+        /// <summary>深色半透明背景。</summary>
+        Dark = 0,
+
+        /// <summary>浅灰背景。</summary>
+        Light = 1,
+
+        /// <summary>跟随软件主题：应用为深色主题时用深色，浅色主题时用浅色。</summary>
+        FollowAppTheme = 2
+    }
+
     public class PowerPointSettings
     {
         [JsonProperty("showPPTButton")]
@@ -1251,6 +1267,57 @@ namespace Ink_Canvas
             }
         }
 
+        /// <summary>
+        /// 取某位置的有效配色：该位置关闭"使用全局设置"时用位置自身值，否则用全局值。
+        /// </summary>
+        public PPTNavBarTheme GetPPTNavBarTheme(Controls.PPTNavBar.NavDirection direction)
+        {
+            return direction switch
+            {
+                Controls.PPTNavBar.NavDirection.LeftSide when !PPTLSUseGlobalSettings =>
+                    PPTLSNavBarTheme ?? PPTGlobalNavBarTheme,
+                Controls.PPTNavBar.NavDirection.RightSide when !PPTRSUseGlobalSettings =>
+                    PPTRSNavBarTheme ?? PPTGlobalNavBarTheme,
+                Controls.PPTNavBar.NavDirection.LeftBottom when !PPTLBUseGlobalSettings =>
+                    PPTLBNavBarTheme ?? PPTGlobalNavBarTheme,
+                Controls.PPTNavBar.NavDirection.RightBottom when !PPTRBUseGlobalSettings =>
+                    PPTRBNavBarTheme ?? PPTGlobalNavBarTheme,
+                _ => PPTGlobalNavBarTheme
+            };
+        }
+
+        /// <summary>
+        /// 把有效配色解析成翻页按钮要用的深/浅色：跟随软件主题时取应用当前有效主题。
+        /// </summary>
+        public bool GetPPTNavBarDark(Controls.PPTNavBar.NavDirection direction, bool appThemeIsDark)
+        {
+            return GetPPTNavBarTheme(direction) switch
+            {
+                PPTNavBarTheme.Dark => true,
+                PPTNavBarTheme.Light => false,
+                _ => appThemeIsDark
+            };
+        }
+
+        public void SetPPTNavBarTheme(Controls.PPTNavBar.NavDirection direction, PPTNavBarTheme theme)
+        {
+            switch (direction)
+            {
+                case Controls.PPTNavBar.NavDirection.LeftSide:
+                    PPTLSNavBarTheme = theme;
+                    break;
+                case Controls.PPTNavBar.NavDirection.RightSide:
+                    PPTRSNavBarTheme = theme;
+                    break;
+                case Controls.PPTNavBar.NavDirection.LeftBottom:
+                    PPTLBNavBarTheme = theme;
+                    break;
+                case Controls.PPTNavBar.NavDirection.RightBottom:
+                    PPTRBNavBarTheme = theme;
+                    break;
+            }
+        }
+
         // 全局默认设置（各位置"使用全局设置"开启时引用这些值）
         [JsonProperty("pptGlobalButtonEnabled")]
         public bool PPTGlobalButtonEnabled { get; set; } = true;
@@ -1258,8 +1325,13 @@ namespace Ink_Canvas
         [JsonProperty("pptGlobalShowPageNumber")]
         public bool PPTGlobalShowPageNumber { get; set; } = true;
 
+        // 旧版布尔开关，仅用于迁移到 PPTGlobalNavBarTheme，迁移后置 null 不再写回。
         [JsonProperty("pptGlobalBlackBackground")]
-        public bool PPTGlobalBlackBackground { get; set; } = false;
+        public bool? PPTGlobalBlackBackground { get; set; }
+
+        // 全局默认配色：深色 / 浅色 / 跟随软件主题
+        [JsonProperty("pptGlobalNavBarTheme")]
+        public PPTNavBarTheme PPTGlobalNavBarTheme { get; set; } = PPTNavBarTheme.FollowAppTheme;
 
         [JsonProperty("pptGlobalSideButtonPosition")]
         public int PPTGlobalSideButtonPosition { get; set; } = 0;
@@ -1360,68 +1432,90 @@ namespace Ink_Canvas
             set => _pptRBShowPageNumber = value;
         }
 
-        private bool? _pptLSBlackBackground;
+        // 旧版布尔开关，仅用于迁移到 PPT*NavBarTheme，迁移后置 null 不再写回。
         [JsonProperty("pptLSBlackBackground")]
-        public bool PPTLSBlackBackground
+        public bool? PPTLSBlackBackground { get; set; }
+
+        private PPTNavBarTheme? _pptLSNavBarTheme;
+        // 新键缺失时继续兼容更早版本的 pptSButtonsOption 第 3 位数字
+        [JsonProperty("pptLSNavBarTheme")]
+        public PPTNavBarTheme? PPTLSNavBarTheme
         {
             get
             {
-                if (_pptLSBlackBackground == null)
+                if (_pptLSNavBarTheme == null)
                 {
                     string sOpt = PPTSButtonsOption.ToString();
-                    _pptLSBlackBackground = sOpt.Length > 2 && sOpt[2] == '2';
+                    _pptLSNavBarTheme = sOpt.Length > 2 && sOpt[2] == '2'
+                        ? PPTNavBarTheme.Dark
+                        : PPTNavBarTheme.Light;
                 }
-                return _pptLSBlackBackground.Value;
+                return _pptLSNavBarTheme;
             }
-            set => _pptLSBlackBackground = value;
+            set => _pptLSNavBarTheme = value;
         }
 
-        private bool? _pptRSBlackBackground;
         [JsonProperty("pptRSBlackBackground")]
-        public bool PPTRSBlackBackground
+        public bool? PPTRSBlackBackground { get; set; }
+
+        private PPTNavBarTheme? _pptRSNavBarTheme;
+        [JsonProperty("pptRSNavBarTheme")]
+        public PPTNavBarTheme? PPTRSNavBarTheme
         {
             get
             {
-                if (_pptRSBlackBackground == null)
+                if (_pptRSNavBarTheme == null)
                 {
                     string sOpt = PPTSButtonsOption.ToString();
-                    _pptRSBlackBackground = sOpt.Length > 2 && sOpt[2] == '2';
+                    _pptRSNavBarTheme = sOpt.Length > 2 && sOpt[2] == '2'
+                        ? PPTNavBarTheme.Dark
+                        : PPTNavBarTheme.Light;
                 }
-                return _pptRSBlackBackground.Value;
+                return _pptRSNavBarTheme;
             }
-            set => _pptRSBlackBackground = value;
+            set => _pptRSNavBarTheme = value;
         }
 
-        private bool? _pptLBBlackBackground;
         [JsonProperty("pptLBBlackBackground")]
-        public bool PPTLBBlackBackground
+        public bool? PPTLBBlackBackground { get; set; }
+
+        private PPTNavBarTheme? _pptLBNavBarTheme;
+        [JsonProperty("pptLBNavBarTheme")]
+        public PPTNavBarTheme? PPTLBNavBarTheme
         {
             get
             {
-                if (_pptLBBlackBackground == null)
+                if (_pptLBNavBarTheme == null)
                 {
                     string bOpt = PPTBButtonsOption.ToString();
-                    _pptLBBlackBackground = bOpt.Length > 2 && bOpt[2] == '2';
+                    _pptLBNavBarTheme = bOpt.Length > 2 && bOpt[2] == '2'
+                        ? PPTNavBarTheme.Dark
+                        : PPTNavBarTheme.Light;
                 }
-                return _pptLBBlackBackground.Value;
+                return _pptLBNavBarTheme;
             }
-            set => _pptLBBlackBackground = value;
+            set => _pptLBNavBarTheme = value;
         }
 
-        private bool? _pptRBBlackBackground;
         [JsonProperty("pptRBBlackBackground")]
-        public bool PPTRBBlackBackground
+        public bool? PPTRBBlackBackground { get; set; }
+
+        private PPTNavBarTheme? _pptRBNavBarTheme;
+        [JsonProperty("pptRBNavBarTheme")]
+        public PPTNavBarTheme? PPTRBNavBarTheme
         {
             get
             {
-                if (_pptRBBlackBackground == null)
+                if (_pptRBNavBarTheme == null)
                 {
                     string bOpt = PPTBButtonsOption.ToString();
-                    _pptRBBlackBackground = bOpt.Length > 2 && bOpt[2] == '2';
+                    _pptRBNavBarTheme = bOpt.Length > 2 && bOpt[2] == '2'
+                        ? PPTNavBarTheme.Dark
+                        : PPTNavBarTheme.Light;
                 }
-                return _pptRBBlackBackground.Value;
+                return _pptRBNavBarTheme;
             }
-            set => _pptRBBlackBackground = value;
+            set => _pptRBNavBarTheme = value;
         }
 
         // -- new --
