@@ -696,6 +696,12 @@
   <data name="Canvas_EdgeExpandHint_Settings_TranslateStep" xml:space="preserve">
     <value>Expand step (px)</value>
   </data>
+  <data name="Canvas_EdgeExpandHint_Settings_ThresholdHint" xml:space="preserve">
+    <value>The hint button appears when a writing point comes within this distance of the canvas edge.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_TranslateStepHint" xml:space="preserve">
+    <value>How far the canvas content shifts inward when the button is clicked; larger values free up more writing space at once.</value>
+  </data>
   <data name="Canvas_EdgeExpandHint_Settings_WhiteboardOnly" xml:space="preserve">
     <value>Only in whiteboard mode</value>
   </data>

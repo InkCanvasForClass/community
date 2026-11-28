@@ -217,6 +217,30 @@
                                     IsEnabled="{Binding IsOn, ElementName=ToggleSwitchEdgeExpandHint}">
                                 <ui:ToggleSwitch helpers:SettingsBinder.PropertyPath="Canvas.IsEnableEdgeExpandHintWhiteboardOnly" />
                             </ui:SettingsCard>
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_Threshold}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_ThresholdHint}"
+                                    IsEnabled="{Binding IsOn, ElementName=ToggleSwitchEdgeExpandHint}">
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="EdgeExpandHintThresholdText"
+                                               VerticalAlignment="Center" FontFamily="Consolas" TextAlignment="Right"/>
+                                    <Slider x:Name="EdgeExpandHintThresholdSlider" Width="200"
+                                            Minimum="10" Maximum="400" Value="80"
+                                            TickFrequency="10" IsSnapToTickEnabled="True"
+                                            ValueChanged="EdgeExpandHintThresholdSlider_ValueChanged" />
+                                </ikw:SimpleStackPanel>
+                            </ui:SettingsCard>
+                            <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_TranslateStep}"
+                                    Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_TranslateStepHint}"
+                                    IsEnabled="{Binding IsOn, ElementName=ToggleSwitchEdgeExpandHint}">
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="EdgeExpandHintTranslateStepText"
+                                               VerticalAlignment="Center" FontFamily="Consolas" TextAlignment="Right"/>
+                                    <Slider x:Name="EdgeExpandHintTranslateStepSlider" Width="200"
+                                            Minimum="20" Maximum="2000" Value="220"
+                                            TickFrequency="10" IsSnapToTickEnabled="True"
+                                            ValueChanged="EdgeExpandHintTranslateStepSlider_ValueChanged" />
+                                </ikw:SimpleStackPanel>
+                            </ui:SettingsCard>
                             <ui:SettingsCard Header="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AutoHideDelay}"
                                     Description="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Settings_AutoHideDelayHint}"
                                     IsEnabled="{Binding IsOn, ElementName=ToggleSwitchEdgeExpandHint}">

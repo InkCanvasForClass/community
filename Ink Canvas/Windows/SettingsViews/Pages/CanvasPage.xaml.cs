@@ -77,14 +77,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     EdgeExpandHintAutoHideDelayText.Text =
                         string.Format(CanvasStrings.Canvas_SecondsFormat, EdgeExpandHintAutoHideDelaySlider.Value);
 
+                    // 加载扩展画布提示触发阈值与单次扩展像素
+                    LoadEdgeExpandHintSliderValue(EdgeExpandHintThresholdSlider,
+                        EdgeExpandHintThresholdText, settings.Canvas.EdgeExpandThreshold);
+                    LoadEdgeExpandHintSliderValue(EdgeExpandHintTranslateStepSlider,
+                        EdgeExpandHintTranslateStepText, settings.Canvas.EdgeExpandTranslateStep);
+
                     // 加载扩展画布提示"避让书写位置"设置（两个避让方向下拉由 SettingsBinder 自动加载）
-                    LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidLeftRightDistanceSlider,
+                    LoadEdgeExpandHintSliderValue(EdgeExpandHintAvoidLeftRightDistanceSlider,
                         EdgeExpandHintAvoidLeftRightDistanceText, settings.Canvas.EdgeExpandAvoidLeftRightEdgeDistance);
-                    LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidLeftRightReverseDistanceSlider,
+                    LoadEdgeExpandHintSliderValue(EdgeExpandHintAvoidLeftRightReverseDistanceSlider,
                         EdgeExpandHintAvoidLeftRightReverseDistanceText, settings.Canvas.EdgeExpandAvoidLeftRightEdgeReverseDistance);
-                    LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidTopBottomDistanceSlider,
+                    LoadEdgeExpandHintSliderValue(EdgeExpandHintAvoidTopBottomDistanceSlider,
                         EdgeExpandHintAvoidTopBottomDistanceText, settings.Canvas.EdgeExpandAvoidTopBottomEdgeDistance);
-                    LoadEdgeExpandHintAvoidDistance(EdgeExpandHintAvoidTopBottomReverseDistanceSlider,
+                    LoadEdgeExpandHintSliderValue(EdgeExpandHintAvoidTopBottomReverseDistanceSlider,
                         EdgeExpandHintAvoidTopBottomReverseDistanceText, settings.Canvas.EdgeExpandAvoidTopBottomEdgeReverseDistance);
 
                     // 同步避让子卡片的可用状态（SettingsBinder 已在子元素 Loaded 时把开关 IsOn 置好）
@@ -223,8 +229,26 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsManager.SaveSettingsToFile();
         }
 
-        /// <summary>把避让距离设置载入滑块并同步文本显示（超出滑块范围时按范围夹取，仅影响显示）。</summary>
-        private static void LoadEdgeExpandHintAvoidDistance(Slider slider, TextBlock text, double value)
+        private void EdgeExpandHintThresholdSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_isLoaded) return;
+            double value = Math.Round(e.NewValue);
+            EdgeExpandHintThresholdText.Text = $"{value:F0} px";
+            SettingsManager.Settings.Canvas.EdgeExpandThreshold = value;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void EdgeExpandHintTranslateStepSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_isLoaded) return;
+            double value = Math.Round(e.NewValue);
+            EdgeExpandHintTranslateStepText.Text = $"{value:F0} px";
+            SettingsManager.Settings.Canvas.EdgeExpandTranslateStep = value;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        /// <summary>把像素类设置载入滑块并同步文本显示（超出滑块范围时按范围夹取，仅影响显示）。</summary>
+        private static void LoadEdgeExpandHintSliderValue(Slider slider, TextBlock text, double value)
         {
             if (slider == null) return;
             slider.Value = Math.Min(Math.Max(value, slider.Minimum), slider.Maximum);

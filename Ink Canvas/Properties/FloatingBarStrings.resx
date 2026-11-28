@@ -696,6 +696,12 @@
   <data name="Canvas_EdgeExpandHint_Settings_TranslateStep" xml:space="preserve">
     <value>单次扩展像素</value>
   </data>
+  <data name="Canvas_EdgeExpandHint_Settings_ThresholdHint" xml:space="preserve">
+    <value>书写触点距画布边缘小于该值时，"扩展画布"提示按钮浮现。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_TranslateStepHint" xml:space="preserve">
+    <value>点击提示按钮后，画布内容向内侧平移的距离；值越大，一次腾出的书写空间越大。</value>
+  </data>
   <data name="Canvas_EdgeExpandHint_Settings_WhiteboardOnly" xml:space="preserve">
     <value>仅在白板模式启用</value>
   </data>

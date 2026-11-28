@@ -474,6 +474,10 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_EdgeExpandHint_Settings_TranslateStep => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_TranslateStep), _resourceCulture);
 
+        public static string Canvas_EdgeExpandHint_Settings_ThresholdHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_ThresholdHint), _resourceCulture);
+
+        public static string Canvas_EdgeExpandHint_Settings_TranslateStepHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_TranslateStepHint), _resourceCulture);
+
         public static string Canvas_EdgeExpandHint_Settings_WhiteboardOnly => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_WhiteboardOnly), _resourceCulture);
 
         public static string Canvas_EdgeExpandHint_Settings_WhiteboardOnlyHint => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_WhiteboardOnlyHint), _resourceCulture);

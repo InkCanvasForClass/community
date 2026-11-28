@@ -669,6 +669,12 @@
   <data name="Canvas_EdgeExpandHint_Settings_TranslateStep" xml:space="preserve">
     <value>一下腾出多少地方（像素）</value>
   </data>
+  <data name="Canvas_EdgeExpandHint_Settings_ThresholdHint" xml:space="preserve">
+    <value>笔尖离屏幕边这么近的时候，按钮就冒出来。</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_TranslateStepHint" xml:space="preserve">
+    <value>点一下按钮，画布就往里挪这么多；值越大，一次腾出来的地方越大。</value>
+  </data>
   <data name="Canvas_EdgeExpandHint_Settings_WhiteboardOnly" xml:space="preserve">
     <value>只在白板里才提示</value>
   </data>
