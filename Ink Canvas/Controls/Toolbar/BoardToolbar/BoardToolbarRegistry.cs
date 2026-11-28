@@ -33,6 +33,9 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         public const string BoothExpandItemId = "board.boothExpand";
         public const string BoothImportItemId = "board.boothImport";
 
+        /// <summary>白板工具栏「恢复」组件（实时墨迹按天恢复）。</summary>
+        public const string RestoreItemId = "board.restore";
+
         /// <summary>是否属于"仅视频展台模式显示"的组件。</summary>
         public static bool IsBoothItem(string id)
             => !string.IsNullOrEmpty(id)
@@ -877,6 +880,63 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"BoardToolbarRegistry: 播种「导入」组件失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+        }
+
+        /// <summary>把「恢复」组件播种到中间栏 tools 分组，放在「重做」之后（仅一次）。</summary>
+        public static void EnsureRestoreSeeded()
+        {
+            try
+            {
+                if (SettingsManager.Settings == null) return;
+                if (SettingsManager.Settings.RestoreToolbarSeeded) return;
+
+                var configName = SettingsManager.Settings.BoardToolbarConfigName;
+                if (string.IsNullOrWhiteSpace(configName)) configName = "default";
+
+                var layout = LoadConfigFile(configName);
+                if (layout == null) return;
+                layout.Areas ??= new List<BoardToolbarAreaEntry>();
+
+                var centerArea = layout.Areas.FirstOrDefault(a => string.Equals(a.Id, "center", StringComparison.OrdinalIgnoreCase));
+                if (centerArea == null)
+                {
+                    centerArea = new BoardToolbarAreaEntry { Id = "center", Groups = new List<BoardToolbarGroupEntry>() };
+                    layout.Areas.Add(centerArea);
+                }
+                centerArea.Groups ??= new List<BoardToolbarGroupEntry>();
+
+                var group = centerArea.Groups.FirstOrDefault(g => string.Equals(g.Id, "tools", StringComparison.OrdinalIgnoreCase));
+                if (group == null)
+                {
+                    group = new BoardToolbarGroupEntry
+                    {
+                        Id = "tools",
+                        Components = new List<BoardToolbarComponentEntry>()
+                    };
+                    centerArea.Groups.Add(group);
+                }
+                group.Components ??= new List<BoardToolbarComponentEntry>();
+
+                if (!group.Components.Any(c => string.Equals(c.Id, RestoreItemId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    int insertIndex = group.Components.FindIndex(
+                        c => string.Equals(c.Id, "board.redo", StringComparison.OrdinalIgnoreCase));
+                    if (insertIndex < 0) insertIndex = group.Components.Count;
+                    else insertIndex++;
+                    group.Components.Insert(insertIndex, new BoardToolbarComponentEntry { Id = RestoreItemId });
+                }
+
+                SaveConfigFile(configName, layout);
+                SettingsManager.Settings.RestoreToolbarSeeded = true;
+                SettingsManager.SaveSettingsToFile();
+                LogHelper.WriteLogToFile(
+                    $"BoardToolbarRegistry: 已把「恢复」组件播种到 center→tools (配置={configName})",
+                    LogHelper.LogType.Info);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"BoardToolbarRegistry: 播种「恢复」组件失败: {ex.Message}", LogHelper.LogType.Warning);
             }
         }
 

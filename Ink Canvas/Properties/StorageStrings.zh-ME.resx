@@ -241,6 +241,15 @@
   <data name="Storage_Plugins_Hint" xml:space="preserve">
     <value>插件请去插件管理页面卸载，这里删不了。</value>
   </data>
+  <data name="Storage_RealtimeInkSave" xml:space="preserve">
+    <value>即刻存墨（白板／螢幕畫筆）</value>
+  </data>
+  <data name="Storage_RealtimeInkSaveDesc" xml:space="preserve">
+    <value>停筆就自動把所有頁面存成 UInk 檔（檔名精確到分鐘），放在下面資料夾；舊紀錄會留著給你還原</value>
+  </data>
+  <data name="Storage_RealtimeInkSaveFolder" xml:space="preserve">
+    <value>存墨資料夾</value>
+  </data>
   <data name="Storage_Refresh" xml:space="preserve">
     <value>F5 一下</value>
   </data>

@@ -24,7 +24,7 @@ namespace Ink_Canvas
         // ==================== 保存 ====================
 
         /// <summary>把当前 ICC 状态保存为 .uink（多页白板/PPT 幻灯片逐页、单页批注单页）。</summary>
-        internal void SaveCurrentStateToUInk(string path, bool newNotice)
+        internal bool SaveCurrentStateToUInk(string path, bool newNotice, bool silent = false, bool directWrite = false)
         {
             try
             {
@@ -102,7 +102,21 @@ namespace Ink_Canvas
                 foreach (var (m, src) in currentMedia)
                     resources.Add((m.Path, src));
 
-                UInkSaveService.SaveFull(doc, path, resources);
+                if (directWrite)
+                {
+                    // 实时快照直接写目标文件：绕开两阶段原子替换，避免文件被占用时
+                    // 反复失败导致状态点一直是红色。快照本身可覆盖、可丢弃，不追求原子性。
+                    UInkWriter.WriteDocument(doc, path);
+                    var extraPath = path + ".extra";
+                    if (resources.Count > 0)
+                        UInkExtraArchive.WriteArchive(extraPath, resources);
+                    else if (File.Exists(extraPath))
+                        File.Delete(extraPath);
+                }
+                else
+                {
+                    UInkSaveService.SaveFull(doc, path, resources);
+                }
                 LogHelper.WriteLogToFile(
                     $"[UInk] 保存完成: {path}, {pages.Count} 页, 资源 {resources.Count} 个, 媒体 {currentMedia.Count} 个",
                     LogHelper.LogType.Info);
@@ -117,11 +131,14 @@ namespace Ink_Canvas
                         });
                     });
                 }
+                return true;
             }
             catch (Exception ex)
             {
-                ShowNotification(MainWindowStrings.Main_Strokes_SaveUInkFailed);
+                // 实时保存是静默后台行为，失败只写日志，不打扰用户。
+                if (!silent) ShowNotification(MainWindowStrings.Main_Strokes_SaveUInkFailed);
                 LogHelper.WriteLogToFile($"UInk 保存失败 | {ex}", LogHelper.LogType.Error);
+                return false;
             }
         }
 
@@ -193,7 +210,7 @@ namespace Ink_Canvas
         // ==================== 打开 ====================
 
         /// <summary>打开 .uink 主文件（含 .uink.extra 资源包）。</summary>
-        private void OpenUInkFile(string path)
+        internal void OpenUInkFile(string path)
         {
             if (TryBlockFrozenPageMutation("打开 UInk 文件")) return;
             try

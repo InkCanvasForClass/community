@@ -413,5 +413,21 @@ namespace Ink_Canvas.Properties
         public static string Main_ExitVerifyWithTotp => ResourceManager.GetString(nameof(Main_ExitVerifyWithTotp), _resourceCulture);
 
         public static string Main_ExitVerifyPasswordOnly => ResourceManager.GetString(nameof(Main_ExitVerifyPasswordOnly), _resourceCulture);
+
+        public static string Main_RestoreInk_SelectDate => ResourceManager.GetString(nameof(Main_RestoreInk_SelectDate), _resourceCulture);
+
+        public static string Main_RestoreInk_Title => ResourceManager.GetString(nameof(Main_RestoreInk_Title), _resourceCulture);
+
+        public static string Main_RestoreInk_Desc => ResourceManager.GetString(nameof(Main_RestoreInk_Desc), _resourceCulture);
+
+        public static string Main_RestoreInk_Empty => ResourceManager.GetString(nameof(Main_RestoreInk_Empty), _resourceCulture);
+
+        public static string Main_RestoreInk_Button => ResourceManager.GetString(nameof(Main_RestoreInk_Button), _resourceCulture);
+
+        public static string Main_RestoreInk_Confirm => ResourceManager.GetString(nameof(Main_RestoreInk_Confirm), _resourceCulture);
+
+        public static string Main_RestoreInk_ConfirmTitle => ResourceManager.GetString(nameof(Main_RestoreInk_ConfirmTitle), _resourceCulture);
+
+        public static string Main_RestoreInk_LastSaved => ResourceManager.GetString(nameof(Main_RestoreInk_LastSaved), _resourceCulture);
     }
 }
