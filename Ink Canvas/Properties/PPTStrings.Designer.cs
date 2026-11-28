@@ -217,5 +217,55 @@ namespace Ink_Canvas.Properties
         public static string SmartMode => ResourceManager.GetString(nameof(SmartMode), _resourceCulture);
 
         public static string SmartModeHint => ResourceManager.GetString(nameof(SmartModeHint), _resourceCulture);
+
+        public static string PageFlipPreview_Tip_Title => ResourceManager.GetString(nameof(PageFlipPreview_Tip_Title), _resourceCulture);
+
+        public static string PageFlipPreview_Tip_Back => ResourceManager.GetString(nameof(PageFlipPreview_Tip_Back), _resourceCulture);
+
+        public static string PageFlipPreview_Tip_Preview => ResourceManager.GetString(nameof(PageFlipPreview_Tip_Preview), _resourceCulture);
+
+        public static string PageFlipPreview_Title => ResourceManager.GetString(nameof(PageFlipPreview_Title), _resourceCulture);
+
+        public static string PageFlipPreview_EntryHint => ResourceManager.GetString(nameof(PageFlipPreview_EntryHint), _resourceCulture);
+
+        public static string Position_Global => ResourceManager.GetString(nameof(Position_Global), _resourceCulture);
+
+        public static string Position_Custom => ResourceManager.GetString(nameof(Position_Custom), _resourceCulture);
+
+        public static string UseGlobalSettings => ResourceManager.GetString(nameof(UseGlobalSettings), _resourceCulture);
+
+        public static string UseGlobalSettingsHint => ResourceManager.GetString(nameof(UseGlobalSettingsHint), _resourceCulture);
+
+        public static string PositionEnabledHeader => ResourceManager.GetString(nameof(PositionEnabledHeader), _resourceCulture);
+
+        public static string PositionEnabledHeaderDefault => ResourceManager.GetString(nameof(PositionEnabledHeaderDefault), _resourceCulture);
+
+        public static string PositionEnabledHint => ResourceManager.GetString(nameof(PositionEnabledHint), _resourceCulture);
+
+        public static string ShowPageNumberHint => ResourceManager.GetString(nameof(ShowPageNumberHint), _resourceCulture);
+
+        public static string NavBarTheme => ResourceManager.GetString(nameof(NavBarTheme), _resourceCulture);
+
+        public static string NavBarThemeHint => ResourceManager.GetString(nameof(NavBarThemeHint), _resourceCulture);
+
+        public static string NavBarTheme_Dark => ResourceManager.GetString(nameof(NavBarTheme_Dark), _resourceCulture);
+
+        public static string NavBarTheme_Light => ResourceManager.GetString(nameof(NavBarTheme_Light), _resourceCulture);
+
+        public static string NavBarTheme_FollowAppTheme => ResourceManager.GetString(nameof(NavBarTheme_FollowAppTheme), _resourceCulture);
+
+        public static string Offset => ResourceManager.GetString(nameof(Offset), _resourceCulture);
+
+        public static string OffsetSide => ResourceManager.GetString(nameof(OffsetSide), _resourceCulture);
+
+        public static string OffsetBottom => ResourceManager.GetString(nameof(OffsetBottom), _resourceCulture);
+
+        public static string Reset => ResourceManager.GetString(nameof(Reset), _resourceCulture);
+
+        public static string Opacity => ResourceManager.GetString(nameof(Opacity), _resourceCulture);
+
+        public static string ButtonScale => ResourceManager.GetString(nameof(ButtonScale), _resourceCulture);
+
+        public static string ButtonScaleHint => ResourceManager.GetString(nameof(ButtonScaleHint), _resourceCulture);
     }
 }

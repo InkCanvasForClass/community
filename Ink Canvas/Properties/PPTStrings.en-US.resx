@@ -309,4 +309,79 @@
   <data name="SmartModeHint" xml:space="preserve">
     <value>Auto-detect video controls in PPT slides; switch to pointer mode when the cursor enters a video region, and restore annotation mode when it leaves</value>
   </data>
+  <data name="PageFlipPreview_Tip_Title" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="PageFlipPreview_Tip_Back" xml:space="preserve">
+    <value>Click the back icon at the top-left of the window to return to the previous page</value>
+  </data>
+  <data name="PageFlipPreview_Tip_Preview" xml:space="preserve">
+    <value>Click a flip button in the preview to switch to that position's settings</value>
+  </data>
+  <data name="PageFlipPreview_Title" xml:space="preserve">
+    <value>Page-turn button appearance &amp; position</value>
+  </data>
+  <data name="PageFlipPreview_EntryHint" xml:space="preserve">
+    <value>Customize each button's visibility, page number, colors, offset and opacity with live preview</value>
+  </data>
+  <data name="Position_Global" xml:space="preserve">
+    <value>Global</value>
+  </data>
+  <data name="Position_Custom" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="UseGlobalSettings" xml:space="preserve">
+    <value>Use global settings</value>
+  </data>
+  <data name="UseGlobalSettingsHint" xml:space="preserve">
+    <value>When on, this position follows the global defaults; turn off to customize</value>
+  </data>
+  <data name="PositionEnabledHeader" xml:space="preserve">
+    <value>Enable {0} buttons</value>
+  </data>
+  <data name="PositionEnabledHeaderDefault" xml:space="preserve">
+    <value>Enable this position's buttons</value>
+  </data>
+  <data name="PositionEnabledHint" xml:space="preserve">
+    <value>Whether this position's flip buttons are shown on screen</value>
+  </data>
+  <data name="ShowPageNumberHint" xml:space="preserve">
+    <value>Show current and total page numbers in the bar</value>
+  </data>
+  <data name="NavBarTheme" xml:space="preserve">
+    <value>Flip button colors</value>
+  </data>
+  <data name="NavBarThemeHint" xml:space="preserve">
+    <value>Dark: black translucent background; Light: light gray background; Follow app theme: switches with the app's dark/light theme</value>
+  </data>
+  <data name="NavBarTheme_Dark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="NavBarTheme_Light" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="NavBarTheme_FollowAppTheme" xml:space="preserve">
+    <value>Follow app theme</value>
+  </data>
+  <data name="Offset" xml:space="preserve">
+    <value>Offset</value>
+  </data>
+  <data name="OffsetSide" xml:space="preserve">
+    <value>Offset (sides)</value>
+  </data>
+  <data name="OffsetBottom" xml:space="preserve">
+    <value>Offset (bottom)</value>
+  </data>
+  <data name="Reset" xml:space="preserve">
+    <value>Reset</value>
+  </data>
+  <data name="Opacity" xml:space="preserve">
+    <value>Opacity</value>
+  </data>
+  <data name="ButtonScale" xml:space="preserve">
+    <value>Scale</value>
+  </data>
+  <data name="ButtonScaleHint" xml:space="preserve">
+    <value>Adjust the size of this position's flip buttons</value>
+  </data>
 </root>

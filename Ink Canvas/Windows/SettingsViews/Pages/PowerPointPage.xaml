@@ -80,8 +80,8 @@
                     <TextBlock Text="{x:Static props:PPTStrings.FlipButtonsTitle}" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"/>
 
                     <ui:SettingsCard x:Name="CardPPTPageFlipPreviewEntry"
-                            Header="翻页按钮的外观与位置"
-                            Description="自定义各翻页按钮的开启状态、显示页码、配色、偏移与透明度并实时预览"
+                            Header="{x:Static props:PPTStrings.PageFlipPreview_Title}"
+                            Description="{x:Static props:PPTStrings.PageFlipPreview_EntryHint}"
                             IsClickEnabled="True"
                             Click="OnCardClicked"
                             IsEnabled="True">

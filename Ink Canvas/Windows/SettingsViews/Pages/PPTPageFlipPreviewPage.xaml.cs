@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Windows;
@@ -325,8 +326,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             PositionSettingsPanel.IsEnabled = isGlobal || !useGlobal;
 
             // Header
-            string posName = isGlobal ? "全局" : GetPositionName(selectedIndex);
-            CardPositionEnabled.Header = "启用" + posName + "按钮";
+            string posName = isGlobal ? PPTStrings.Position_Global : GetPositionName(selectedIndex);
+            CardPositionEnabled.Header = string.Format(PPTStrings.PositionEnabledHeader, posName);
 
             // 1. Position enabled ToggleSwitch
             if (isGlobal)
@@ -357,8 +358,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             CardOffset.Visibility = isSideContext ? Visibility.Visible : Visibility.Collapsed;
             CardOffsetBottom.Visibility = isBottomContext ? Visibility.Visible : Visibility.Collapsed;
 
-            CardOffset.Header = isGlobal ? "偏移（侧边）" : "偏移";
-            CardOffsetBottom.Header = isGlobal ? "偏移（底部）" : "偏移";
+            CardOffset.Header = isGlobal ? PPTStrings.OffsetSide : PPTStrings.Offset;
+            CardOffsetBottom.Header = isGlobal ? PPTStrings.OffsetBottom : PPTStrings.Offset;
 
             SliderOffset.Minimum = -500;
             int sideOffset = isGlobal ? ppt.PPTGlobalSideButtonPosition
@@ -390,11 +391,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             switch (index)
             {
-                case 0: return "左侧";
-                case 1: return "右侧";
-                case 2: return "左下";
-                case 3: return "右下";
-                default: return "自定义";
+                case 0: return PPTStrings.Position_Left;
+                case 1: return PPTStrings.Position_Right;
+                case 2: return PPTStrings.Position_LeftBottom;
+                case 3: return PPTStrings.Position_RightBottom;
+                default: return PPTStrings.Position_Custom;
             }
         }
 
