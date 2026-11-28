@@ -2790,7 +2790,6 @@ namespace Ink_Canvas
             await ExitPPTPresentation();
         }
 
-        private DispatcherTimer autoSaveStrokesTimer;
 
         public void ApplyNoFocusMode()
         {

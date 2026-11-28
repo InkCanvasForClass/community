@@ -762,7 +762,11 @@ namespace Ink_Canvas
             if (_currentCommitType == CommitReason.CodeInput || _currentCommitType == CommitReason.ShapeDrawing) return;
 
             if (e.Added.Count != 0 || e.Removed.Count != 0)
+            {
                 MarkCurrentPageInkChanged();
+                // 实时保存：落笔/擦除后重置延迟计时器，停笔后写盘（PPT 放映模式由管理器自行过滤）
+                NotifyRealtimeInkChanged();
+            }
 
             // 长按撤销清屏：清空前已显式提交可撤销历史，这里吞掉事件路径的自动重复提交
             // （含点擦分支的批量收集），避免产生重复历史或污染橡皮擦批处理。

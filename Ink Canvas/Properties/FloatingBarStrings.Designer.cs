@@ -100,6 +100,8 @@ namespace Ink_Canvas.Properties
 
         public static string Board_TwoFingerMove => ResourceManager.GetString(nameof(Board_TwoFingerMove), _resourceCulture);
 
+        public static string Board_Restore => ResourceManager.GetString(nameof(Board_Restore), _resourceCulture);
+
         public static string Board_Undo => ResourceManager.GetString(nameof(Board_Undo), _resourceCulture);
 
         public static string FloatingBar_Annotate => ResourceManager.GetString(nameof(FloatingBar_Annotate), _resourceCulture);

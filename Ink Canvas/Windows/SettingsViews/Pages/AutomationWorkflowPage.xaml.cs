@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -164,17 +165,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SyncScreenshotScaleSelection(auto.ScreenshotScaleMode);
             CardSaveStrokesAsXML.IsOn = auto.IsSaveStrokesAsXML;
             CardSaveStrokesAsUInk.IsOn = auto.IsSaveStrokesAsUInK;
-            CardEnableAutoSaveStrokes.IsOn = auto.IsEnableAutoSaveStrokes;
-
-            var interval = auto.AutoSaveStrokesIntervalMinutes;
-            foreach (ComboBoxItem item in ComboBoxAutoSaveStrokesInterval.Items)
-            {
-                if (item.Tag != null && int.TryParse(item.Tag.ToString(), out int tagVal) && tagVal == interval)
-                {
-                    ComboBoxAutoSaveStrokesInterval.SelectedItem = item;
-                    break;
-                }
-            }
+            CardEnableRealtimeInkSave.IsOn = auto.IsEnableRealtimeInkSave;
+            TextBoxRealtimeInkSaveFolder.Text = string.IsNullOrWhiteSpace(auto.RealtimeInkSaveFolder)
+                ? Ink_Canvas.MainWindow.DefaultRealtimeInkSaveFolder
+                : auto.RealtimeInkSaveFolder;
 
             CardAutoDelSavedFiles.IsOn = auto.AutoDelSavedFiles;
             ComboBoxAutoDelSavedFilesDaysThreshold.SelectedIndex = auto.AutoDelSavedFilesDaysThreshold switch
@@ -374,19 +368,37 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsSaveStrokesAsXML = CardSaveStrokesAsXML.IsOn; SettingsManager.SaveSettingsToFile(); }
         private void ToggleSwitchSaveStrokesAsUInK_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsSaveStrokesAsUInK = CardSaveStrokesAsUInk.IsOn; SettingsManager.SaveSettingsToFile(); }
-        private void ToggleSwitchEnableAutoSaveStrokes_Toggled(object sender, RoutedEventArgs e)
-        { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsEnableAutoSaveStrokes = CardEnableAutoSaveStrokes.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoSaveStrokesChanged(); }
-
-        private void ComboBoxAutoSaveStrokesInterval_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ToggleSwitchEnableRealtimeInkSave_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!_isLoaded || ComboBoxAutoSaveStrokesInterval.SelectedItem == null) return;
-            var selectedItem = ComboBoxAutoSaveStrokesInterval.SelectedItem as ComboBoxItem;
-            if (selectedItem?.Tag != null && int.TryParse(selectedItem.Tag.ToString(), out int intervalMinutes))
+            if (!_isLoaded) return;
+            SettingsManager.Settings.Automation.IsEnableRealtimeInkSave = CardEnableRealtimeInkSave.IsOn;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnRealtimeInkSaveChanged();
+        }
+
+        private void ButtonRealtimeInkSaveFolderBrowse_Click(object sender, RoutedEventArgs e)
+        {
+            using (var dialog = new System.Windows.Forms.FolderBrowserDialog())
             {
-                SettingsManager.Settings.Automation.AutoSaveStrokesIntervalMinutes = intervalMinutes;
+                var current = TextBoxRealtimeInkSaveFolder.Text;
+                if (!string.IsNullOrWhiteSpace(current) && Directory.Exists(current))
+                    dialog.SelectedPath = current;
+                if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+                TextBoxRealtimeInkSaveFolder.Text = dialog.SelectedPath;
+                SettingsManager.Settings.Automation.RealtimeInkSaveFolder = dialog.SelectedPath;
                 SettingsManager.SaveSettingsToFile();
-                SettingsActionHub.OnAutoSaveStrokesChanged();
             }
+        }
+
+        private void TextBoxRealtimeInkSaveFolder_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            var path = TextBoxRealtimeInkSaveFolder.Text;
+            if (string.IsNullOrWhiteSpace(path)) path = Ink_Canvas.MainWindow.DefaultRealtimeInkSaveFolder;
+            TextBoxRealtimeInkSaveFolder.Text = path;
+            SettingsManager.Settings.Automation.RealtimeInkSaveFolder = path;
+            SettingsManager.SaveSettingsToFile();
         }
 
         private void ToggleSwitchAutoDelSavedFiles_Toggled(object sender, RoutedEventArgs e)

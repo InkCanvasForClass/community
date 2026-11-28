@@ -132,6 +132,9 @@
   <data name="Board_TwoFingerMove" xml:space="preserve">
     <value>双指平移术</value>
   </data>
+  <data name="Board_Restore" xml:space="preserve">
+    <value>還原</value>
+  </data>
   <data name="Board_Undo" xml:space="preserve">
     <value>时间回溯</value>
   </data>

@@ -748,4 +748,28 @@
   <data name="Main_ExitVerifyPasswordOnly" xml:space="preserve">
     <value>请输入安全密码以退出软件。</value>
   </data>
+  <data name="Main_RestoreInk_SelectDate" xml:space="preserve">
+    <value>选择日期</value>
+  </data>
+  <data name="Main_RestoreInk_Title" xml:space="preserve">
+    <value>恢复墨迹</value>
+  </data>
+  <data name="Main_RestoreInk_Desc" xml:space="preserve">
+    <value>选择一天，将该天的白板墨迹恢复到当前画板。当前墨迹会被替换。</value>
+  </data>
+  <data name="Main_RestoreInk_Empty" xml:space="preserve">
+    <value>还没有实时保存的墨迹记录。</value>
+  </data>
+  <data name="Main_RestoreInk_Button" xml:space="preserve">
+    <value>恢复</value>
+  </data>
+  <data name="Main_RestoreInk_Confirm" xml:space="preserve">
+    <value>恢复后会替换当前白板墨迹，确定继续吗？</value>
+  </data>
+  <data name="Main_RestoreInk_ConfirmTitle" xml:space="preserve">
+    <value>确认恢复</value>
+  </data>
+  <data name="Main_RestoreInk_LastSaved" xml:space="preserve">
+    <value>最后保存</value>
+  </data>
 </root>

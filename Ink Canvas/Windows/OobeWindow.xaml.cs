@@ -164,7 +164,6 @@ namespace Ink_Canvas.Windows
                 if (_settings.Automation != null)
                 {
                     CardAutoFoldInPPTSlideShow.IsOn = _settings.Automation.IsAutoFoldInPPTSlideShow;
-                    CardEnableAutoSaveStrokes.IsOn = _settings.Automation.IsEnableAutoSaveStrokes;
                     if (_settings.Automation.FloatingWindowInterceptor != null)
                     {
                         CardFloatingWindowInterceptor.IsOn = _settings.Automation.FloatingWindowInterceptor.IsEnabled;
@@ -277,7 +276,6 @@ namespace Ink_Canvas.Windows
                 if (_settings.Automation != null)
                 {
                     _settings.Automation.IsAutoFoldInPPTSlideShow = CardAutoFoldInPPTSlideShow.IsOn;
-                    _settings.Automation.IsEnableAutoSaveStrokes = CardEnableAutoSaveStrokes.IsOn;
                     _settings.Automation.IsAutoSaveScreenshotAtClear = CardAutoSaveStrokesAtClear.IsOn;
                     _settings.Automation.IsSaveScreenshotsInDateFolders = CardSaveScreenshotsInDateFolders.IsOn;
                     if (_settings.Automation.FloatingWindowInterceptor != null)

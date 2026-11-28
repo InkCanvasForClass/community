@@ -217,6 +217,7 @@ namespace Ink_Canvas.Properties
             dict["Board_Roaming"] = ("FloatingBarStrings", "Board_Roaming");
             dict["Board_PreviousPage"] = ("FloatingBarStrings", "Board_PreviousPage");
             dict["Board_Redo"] = ("FloatingBarStrings", "Board_Redo");
+            dict["Board_Restore"] = ("FloatingBarStrings", "Board_Restore");
             dict["Board_Screenshot"] = ("FloatingBarStrings", "Board_Screenshot");
             dict["Board_Select"] = ("FloatingBarStrings", "Board_Select");
             dict["Board_SelectImage"] = ("FloatingBarStrings", "Board_SelectImage");

@@ -745,4 +745,28 @@
     <value>哎呀出意外了，InkCanvasForClass 可能要寄了。
 建议赶紧存墨迹然后复活保平安。</value>
   </data>
+  <data name="Main_RestoreInk_SelectDate" xml:space="preserve">
+    <value>選日期</value>
+  </data>
+  <data name="Main_RestoreInk_Title" xml:space="preserve">
+    <value>還原墨跡</value>
+  </data>
+  <data name="Main_RestoreInk_Desc" xml:space="preserve">
+    <value>選一天，把那天的白板墨跡還原到當前畫板，當前墨跡會被蓋掉喔</value>
+  </data>
+  <data name="Main_RestoreInk_Empty" xml:space="preserve">
+    <value>還沒有即時存墨紀錄</value>
+  </data>
+  <data name="Main_RestoreInk_Button" xml:space="preserve">
+    <value>還原</value>
+  </data>
+  <data name="Main_RestoreInk_Confirm" xml:space="preserve">
+    <value>還原後會蓋掉目前的白板墨跡，確定繼續嗎？</value>
+  </data>
+  <data name="Main_RestoreInk_ConfirmTitle" xml:space="preserve">
+    <value>確認還原</value>
+  </data>
+  <data name="Main_RestoreInk_LastSaved" xml:space="preserve">
+    <value>最後儲存</value>
+  </data>
 </root>

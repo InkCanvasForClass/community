@@ -142,10 +142,35 @@ namespace Ink_Canvas.UInk
 
         private static void AtomicReplace(string tmp, string target)
         {
-            if (File.Exists(target))
-                File.Replace(tmp, target, null); // 同卷 NTFS 原子替换
-            else
-                File.Move(tmp, target);
+            // 杀毒软件/索引器可能短暂持有刚写入的文件句柄，导致 Replace/Move 抛
+            // "文件正被另一进程使用"。此处重试并保留一层降级，保证保存最终落地。
+            const int maxAttempts = 8;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(target))
+                    {
+                        try
+                        {
+                            File.Replace(tmp, target, null); // 同卷 NTFS 原子替换
+                        }
+                        catch (IOException)
+                        {
+                            // 目标被占用时的降级：删除后移动（同目录，可靠性优先）
+                            File.Delete(target);
+                            File.Move(tmp, target);
+                        }
+                    }
+                    else
+                        File.Move(tmp, target);
+                    return;
+                }
+                catch (IOException) when (attempt < maxAttempts)
+                {
+                    System.Threading.Thread.Sleep(60);
+                }
+            }
         }
 
         private static void TryDelete(string path)

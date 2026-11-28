@@ -38,6 +38,8 @@ namespace Ink_Canvas
                 {
                     if (!isWhiteboardMode) DeactivateActivePluginCanvasToolForModeChange();
                     RaisePluginEvent(PluginWhiteboardModeChanged, isWhiteboardMode, nameof(PluginWhiteboardModeChanged));
+                    // 白板右上角实时墨迹保存状态点随模式显示/隐藏
+                    UpdateRealtimeInkStatusDot();
                 }
             }
         }

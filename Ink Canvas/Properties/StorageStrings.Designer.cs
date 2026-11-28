@@ -166,6 +166,12 @@ namespace Ink_Canvas.Properties
 
         public static string Storage_Plugins_Hint => ResourceManager.GetString(nameof(Storage_Plugins_Hint), _resourceCulture);
 
+        public static string Storage_RealtimeInkSave => ResourceManager.GetString(nameof(Storage_RealtimeInkSave), _resourceCulture);
+
+        public static string Storage_RealtimeInkSaveDesc => ResourceManager.GetString(nameof(Storage_RealtimeInkSaveDesc), _resourceCulture);
+
+        public static string Storage_RealtimeInkSaveFolder => ResourceManager.GetString(nameof(Storage_RealtimeInkSaveFolder), _resourceCulture);
+
         public static string Storage_Refresh => ResourceManager.GetString(nameof(Storage_Refresh), _resourceCulture);
 
         public static string Storage_SaveAsXml => ResourceManager.GetString(nameof(Storage_SaveAsXml), _resourceCulture);

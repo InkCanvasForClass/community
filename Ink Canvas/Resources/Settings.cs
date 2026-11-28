@@ -97,6 +97,12 @@ namespace Ink_Canvas
         [JsonProperty("boothScanToolbarSeeded")]
         public bool BoothScanToolbarSeeded { get; set; } = false;
 
+        /// <summary>
+        /// 是否已把「恢复」组件播种到白板工具栏中间栏 tools 分组（仅播一次，删除后不再补回）。
+        /// </summary>
+        [JsonProperty("restoreToolbarSeeded")]
+        public bool RestoreToolbarSeeded { get; set; } = false;
+
         [JsonProperty("performance")]
         public PerformanceSettings Performance { get; set; } = new PerformanceSettings();
 
@@ -1721,11 +1727,12 @@ namespace Ink_Canvas
         [JsonProperty("isAutoEnterAnnotationAfterKillHite")]
         public bool IsAutoEnterAnnotationAfterKillHite { get; set; }
 
-        [JsonProperty("isEnableAutoSaveStrokes")]
-        public bool IsEnableAutoSaveStrokes { get; set; } = true;
+        // 实时保存墨迹：落笔后延迟把当前所有白板页/屏幕批注页写成单个 UInk 文件。
+        [JsonProperty("isEnableRealtimeInkSave")]
+        public bool IsEnableRealtimeInkSave { get; set; } = false;
 
-        [JsonProperty("autoSaveStrokesIntervalMinutes")]
-        public int AutoSaveStrokesIntervalMinutes { get; set; } = 5;
+        [JsonProperty("realtimeInkSaveFolder")]
+        public string RealtimeInkSaveFolder { get; set; } = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Saves");
 
         [JsonProperty("thoroughlyHideWhenFolded")]
         public bool ThoroughlyHideWhenFolded { get; set; } = false;

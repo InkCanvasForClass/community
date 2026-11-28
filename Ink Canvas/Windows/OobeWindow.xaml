@@ -486,12 +486,6 @@
                                                                   Icon="{x:Static ui:SegoeFluentIcons.ChevronLeft}"
                                                                   SwitchName="ToggleSwitchAutoFoldInPPTSlideShow" />
 
-                                    <controls:LabeledSettingsCard x:Name="CardEnableAutoSaveStrokes"
-                                                                  Header="{x:Static props:OobeStrings.Oobe_AutoSaveInk}"
-                                                                  Description="{x:Static props:OobeStrings.Oobe_AutoSaveInkDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Save}"
-                                                                  SwitchName="ToggleSwitchEnableAutoSaveStrokes" />
-
                                     <controls:LabeledSettingsCard x:Name="CardFloatingWindowInterceptor"
                                                                   Header="{x:Static props:AutomationStrings.FloatingInterceptor_Enable}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_FloatingInterceptorDesc}"

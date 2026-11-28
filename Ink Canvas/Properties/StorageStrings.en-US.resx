@@ -240,6 +240,15 @@
   <data name="Storage_Plugins_Hint" xml:space="preserve">
     <value>Use the plugins page to uninstall plugins.</value>
   </data>
+  <data name="Storage_RealtimeInkSave" xml:space="preserve">
+    <value>Realtime ink save (whiteboard / screen annotation)</value>
+  </data>
+  <data name="Storage_RealtimeInkSaveDesc" xml:space="preserve">
+    <value>After you stop writing, all pages are saved into a UInk file in the folder below (file names are precise to the minute). Old snapshots are kept so you can restore them.</value>
+  </data>
+  <data name="Storage_RealtimeInkSaveFolder" xml:space="preserve">
+    <value>Realtime save folder</value>
+  </data>
   <data name="Storage_Refresh" xml:space="preserve">
     <value>Refresh</value>
   </data>
