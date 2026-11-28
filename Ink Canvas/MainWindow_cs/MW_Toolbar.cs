@@ -332,6 +332,7 @@ namespace Ink_Canvas
                 // 动画期间让阴影让路：跨度的逐帧回调是最早知道"这一轮在动"的地方
                 HookFloatingBarShadowMotion();
                 ApplyPPTNavBarShadow();
+                ApplyPPTNavBarTheme();
             }
             catch (Exception ex)
             {
@@ -711,6 +712,32 @@ namespace Ink_Canvas
             RightSidePanelForPPTNavigation?.ApplyShadowSettings(ppt);
             LeftBottomPanelForPPTNavigation?.ApplyShadowSettings(ppt);
             RightBottomPanelForPPTNavigation?.ApplyShadowSettings(ppt);
+        }
+
+        /// <summary>
+        /// 应用/刷新 PPT 翻页按钮的配色（深色 / 浅色 / 跟随软件主题）。
+        /// 软件主题切换不会经过 UpdateNavigationButtonStyles，所以"跟随软件主题"必须由主题管线
+        /// 单独调用本方法，才能立即变色而不是等下次重进放映。
+        /// </summary>
+        internal void ApplyPPTNavBarTheme()
+        {
+            var ppt = Settings.PowerPointSettings;
+            if (ppt == null) return;
+
+            bool appThemeIsDark = IsCurrentThemeDark();
+            LeftSidePanelForPPTNavigation?.ApplyThemeSettings(ppt, appThemeIsDark);
+            RightSidePanelForPPTNavigation?.ApplyThemeSettings(ppt, appThemeIsDark);
+            LeftBottomPanelForPPTNavigation?.ApplyThemeSettings(ppt, appThemeIsDark);
+            RightBottomPanelForPPTNavigation?.ApplyThemeSettings(ppt, appThemeIsDark);
+        }
+
+        /// <summary>
+        /// 应用/刷新 PPT 放映快速面板的配色（深色 / 浅色 / 跟随软件主题）。
+        /// 面板自身会在显示和系统主题变化时重新取色，这里用于设置改动和应用主题切换后的即时刷新。
+        /// </summary>
+        internal void ApplyPPTQuickPanelTheme()
+        {
+            PPTQuickPanel?.RefreshTheme();
         }
 
         /// <summary>

@@ -80,8 +80,8 @@
                     <TextBlock Text="{x:Static props:PPTStrings.FlipButtonsTitle}" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"/>
 
                     <ui:SettingsCard x:Name="CardPPTPageFlipPreviewEntry"
-                            Header="翻页按钮的外观与位置"
-                            Description="自定义各翻页按钮的开启状态、显示页码、黑色背景、偏移与透明度并实时预览"
+                            Header="{x:Static props:PPTStrings.PageFlipPreview_Title}"
+                            Description="{x:Static props:PPTStrings.PageFlipPreview_EntryHint}"
                             IsClickEnabled="True"
                             Click="OnCardClicked"
                             IsEnabled="True">
@@ -208,11 +208,27 @@
                                 Click="ButtonResetPPTTimeCapsulePosition_Click"/>
                     </ui:SettingsCard>
 
-                    <controls:LabeledSettingsCard x:Name="CardShowPPTSidebarByDefault"
+                    <ui:SettingsExpander x:Name="ExpanderShowPPTSidebarByDefault"
                             Header="{x:Static props:PPTStrings.ShowQuickPanelInShow}"
                             Description="{x:Static props:PPTStrings.ShowQuickPanelInShowHint}"
-                            Icon="{x:Static ui:SegoeFluentIcons.OpenPane}"
-                            Toggled="ToggleSwitchShowPPTSidebarByDefault_Toggled"/>
+                            IsExpanded="{Binding IsOn, ElementName=ToggleSwitchShowPPTSidebarByDefault, Mode=OneWay}">
+                        <ui:SettingsExpander.HeaderIcon>
+                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.OpenPane}"/>
+                        </ui:SettingsExpander.HeaderIcon>
+                        <ui:ToggleSwitch x:Name="ToggleSwitchShowPPTSidebarByDefault"
+                                         Toggled="ToggleSwitchShowPPTSidebarByDefault_Toggled"/>
+                        <ui:SettingsExpander.Items>
+                            <ui:SettingsCard Header="{x:Static props:PPTStrings.QuickPanelTheme}"
+                                             Description="{x:Static props:PPTStrings.QuickPanelThemeHint}">
+                                <ComboBox x:Name="ComboBoxQuickPanelTheme" MinWidth="160"
+                                          SelectionChanged="ComboBoxQuickPanelTheme_SelectionChanged">
+                                    <ComboBoxItem Content="{x:Static props:PPTStrings.ColorTheme_Dark}" Tag="0"/>
+                                    <ComboBoxItem Content="{x:Static props:PPTStrings.ColorTheme_Light}" Tag="1"/>
+                                    <ComboBoxItem Content="{x:Static props:PPTStrings.ColorTheme_FollowAppTheme}" Tag="2"/>
+                                </ComboBox>
+                            </ui:SettingsCard>
+                        </ui:SettingsExpander.Items>
+                    </ui:SettingsExpander>
 
                     <controls:LabeledSettingsCard x:Name="CardShowPPTModePrompt"
                             Header="{x:Static props:PPTStrings.PPT_ModePrompt_Setting}"

@@ -309,4 +309,85 @@
   <data name="SmartModeHint" xml:space="preserve">
     <value>自动检测 PPT 中的视频控件区域，鼠标进入时切指针形态，离开后恢复批注形态（所有联动架构都能用）</value>
   </data>
+  <data name="PageFlipPreview_Tip_Title" xml:space="preserve">
+    <value>友情提示</value>
+  </data>
+  <data name="PageFlipPreview_Tip_Back" xml:space="preserve">
+    <value>点左上角返回图标就能溜回上一页</value>
+  </data>
+  <data name="PageFlipPreview_Tip_Preview" xml:space="preserve">
+    <value>点预览里对应按键，直接跳到那个位置的设置</value>
+  </data>
+  <data name="PageFlipPreview_Title" xml:space="preserve">
+    <value>翻页神器外观与走位</value>
+  </data>
+  <data name="PageFlipPreview_EntryHint" xml:space="preserve">
+    <value>开关、页码、皮肤、身高差、隐身值随便调，边调边看</value>
+  </data>
+  <data name="Position_Global" xml:space="preserve">
+    <value>全局</value>
+  </data>
+  <data name="Position_Custom" xml:space="preserve">
+    <value>自定义</value>
+  </data>
+  <data name="UseGlobalSettings" xml:space="preserve">
+    <value>蹭全局设置</value>
+  </data>
+  <data name="UseGlobalSettingsHint" xml:space="preserve">
+    <value>开着就抄全局作业，关掉自己单干</value>
+  </data>
+  <data name="PositionEnabledHeader" xml:space="preserve">
+    <value>点亮{0}按键</value>
+  </data>
+  <data name="PositionEnabledHeaderDefault" xml:space="preserve">
+    <value>点亮当前位置按键</value>
+  </data>
+  <data name="PositionEnabledHint" xml:space="preserve">
+    <value>这个位置的翻页神器露不露脸</value>
+  </data>
+  <data name="ShowPageNumberHint" xml:space="preserve">
+    <value>把当前页和总页数挂出来</value>
+  </data>
+  <data name="NavBarTheme" xml:space="preserve">
+    <value>翻页神器皮肤</value>
+  </data>
+  <data name="NavBarThemeHint" xml:space="preserve">
+    <value>深色=黑化滤镜，浅色=素颜模式，跟随软件主题=软件换色它立刻跟风</value>
+  </data>
+  <data name="ColorTheme_Dark" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="ColorTheme_Light" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="ColorTheme_FollowAppTheme" xml:space="preserve">
+    <value>跟风软件主题</value>
+  </data>
+  <data name="QuickPanelTheme" xml:space="preserve">
+    <value>快速面板皮肤</value>
+  </data>
+  <data name="QuickPanelThemeHint" xml:space="preserve">
+    <value>深色=Game Bar 黑化外壳，浅色=素颜外壳，跟随软件主题=软件换色它立刻跟风</value>
+  </data>
+  <data name="Offset" xml:space="preserve">
+    <value>身高差</value>
+  </data>
+  <data name="OffsetSide" xml:space="preserve">
+    <value>身高差（侧边）</value>
+  </data>
+  <data name="OffsetBottom" xml:space="preserve">
+    <value>身高差（底部）</value>
+  </data>
+  <data name="Reset" xml:space="preserve">
+    <value>一键归位</value>
+  </data>
+  <data name="Opacity" xml:space="preserve">
+    <value>隐身值</value>
+  </data>
+  <data name="ButtonScale" xml:space="preserve">
+    <value>体型</value>
+  </data>
+  <data name="ButtonScaleHint" xml:space="preserve">
+    <value>调这个位置翻页神器的体型</value>
+  </data>
 </root>

@@ -177,6 +177,15 @@ namespace Ink_Canvas.Helpers
             return IsSystemThemeLight() ? ElementTheme.Light : ElementTheme.Dark;
         }
 
+        /// <summary>
+        /// 当前生效的软件主题是否为深色（"跟随系统"时按系统深浅色解析）。
+        /// </summary>
+        public static bool IsAppThemeDark(Settings settings)
+        {
+            if (settings == null) return false;
+            return GetEffectiveTheme(settings) == ElementTheme.Dark;
+        }
+
         public static void ApplyTheme(FrameworkElement element, Settings settings)
         {
             if (element == null || settings == null) return;

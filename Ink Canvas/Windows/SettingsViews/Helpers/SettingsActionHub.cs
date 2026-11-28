@@ -387,6 +387,24 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             if (mw != null) mw.ApplyPPTNavBarShadow();
         }
 
+        /// <summary>
+        /// 翻页按钮配色变更：立即刷新运行时翻页条（深色 / 浅色 / 跟随软件主题）。
+        /// </summary>
+        public static void OnPPTNavBarThemeChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw != null) mw.ApplyPPTNavBarTheme();
+        }
+
+        /// <summary>
+        /// 放映快速面板配色变更：立即刷新面板（深色 / 浅色 / 跟随软件主题）。
+        /// </summary>
+        public static void OnPPTQuickPanelThemeChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw != null) mw.ApplyPPTQuickPanelTheme();
+        }
+
         public static void OnFloatingBarBorderColorChanged()
         {
             var mw = GetMainWindow();

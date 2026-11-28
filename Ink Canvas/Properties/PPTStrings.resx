@@ -309,4 +309,85 @@
   <data name="SmartModeHint" xml:space="preserve">
     <value>自动检测 PPT 中的视频控件区域，鼠标进入时切换为指针模式，离开后恢复批注模式</value>
   </data>
+  <data name="PageFlipPreview_Tip_Title" xml:space="preserve">
+    <value>注意</value>
+  </data>
+  <data name="PageFlipPreview_Tip_Back" xml:space="preserve">
+    <value>点击窗口左上角的返回图标可返回上一个页面</value>
+  </data>
+  <data name="PageFlipPreview_Tip_Preview" xml:space="preserve">
+    <value>点击预览中对应的翻页按钮可切换到对应位置的设置</value>
+  </data>
+  <data name="PageFlipPreview_Title" xml:space="preserve">
+    <value>翻页按钮的外观与位置</value>
+  </data>
+  <data name="PageFlipPreview_EntryHint" xml:space="preserve">
+    <value>自定义各翻页按钮的开启状态、显示页码、配色、偏移与透明度并实时预览</value>
+  </data>
+  <data name="Position_Global" xml:space="preserve">
+    <value>全局</value>
+  </data>
+  <data name="Position_Custom" xml:space="preserve">
+    <value>自定义</value>
+  </data>
+  <data name="UseGlobalSettings" xml:space="preserve">
+    <value>使用全局设置</value>
+  </data>
+  <data name="UseGlobalSettingsHint" xml:space="preserve">
+    <value>开启时该位置外观跟随全局默认值，关闭后可独立设置</value>
+  </data>
+  <data name="PositionEnabledHeader" xml:space="preserve">
+    <value>启用{0}按钮</value>
+  </data>
+  <data name="PositionEnabledHeaderDefault" xml:space="preserve">
+    <value>启用当前位置按钮</value>
+  </data>
+  <data name="PositionEnabledHint" xml:space="preserve">
+    <value>控制该位置的翻页按钮是否显示在屏幕上</value>
+  </data>
+  <data name="ShowPageNumberHint" xml:space="preserve">
+    <value>在翻页条中显示当前页码和总页数</value>
+  </data>
+  <data name="NavBarTheme" xml:space="preserve">
+    <value>翻页按钮配色</value>
+  </data>
+  <data name="NavBarThemeHint" xml:space="preserve">
+    <value>深色：黑色半透明背景；浅色：浅灰背景；跟随软件主题：随软件深色/浅色主题自动切换</value>
+  </data>
+  <data name="ColorTheme_Dark" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="ColorTheme_Light" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="ColorTheme_FollowAppTheme" xml:space="preserve">
+    <value>跟随软件主题</value>
+  </data>
+  <data name="QuickPanelTheme" xml:space="preserve">
+    <value>快速面板配色</value>
+  </data>
+  <data name="QuickPanelThemeHint" xml:space="preserve">
+    <value>深色：Game Bar 深色半透明外壳；浅色：浅灰半透明外壳；跟随软件主题：随软件深色/浅色主题自动切换</value>
+  </data>
+  <data name="Offset" xml:space="preserve">
+    <value>偏移</value>
+  </data>
+  <data name="OffsetSide" xml:space="preserve">
+    <value>偏移（侧边）</value>
+  </data>
+  <data name="OffsetBottom" xml:space="preserve">
+    <value>偏移（底部）</value>
+  </data>
+  <data name="Reset" xml:space="preserve">
+    <value>重置</value>
+  </data>
+  <data name="Opacity" xml:space="preserve">
+    <value>透明度</value>
+  </data>
+  <data name="ButtonScale" xml:space="preserve">
+    <value>缩放大小</value>
+  </data>
+  <data name="ButtonScaleHint" xml:space="preserve">
+    <value>调整该位置翻页按钮的大小缩放</value>
+  </data>
 </root>

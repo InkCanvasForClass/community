@@ -1,5 +1,6 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
+using iNKORE.UI.WPF.Modern;
 using Microsoft.Win32;
 using Newtonsoft.Json;
 using System;
@@ -778,12 +779,12 @@ namespace Ink_Canvas.Windows
 
         private void ArrowButton_MouseEnter(object sender, MouseEventArgs e)
         {
-            ArrowButtonBackgroundBrush.Color = Color.FromArgb(220, 55, 55, 55);
+            SetPanelColor(ArrowButtonBackgroundBrush, _arrowButtonHoverColor);
         }
 
         private void ArrowButton_MouseLeave(object sender, MouseEventArgs e)
         {
-            ArrowButtonBackgroundBrush.Color = Color.FromArgb(204, 31, 31, 31);
+            SetPanelColor(ArrowButtonBackgroundBrush, _arrowButtonColor);
         }
 
         #endregion
@@ -1850,6 +1851,11 @@ namespace Ink_Canvas.Windows
 
         #region 主题适配
 
+        // 箭头小胶囊的常态 / 悬停底色：随面板深浅色在 ApplyTheme 里更新，
+        // 避免浅色面板悬停时被写死的深色覆盖。
+        private Color _arrowButtonColor = Color.FromArgb(204, 31, 31, 31);
+        private Color _arrowButtonHoverColor = Color.FromArgb(220, 55, 55, 55);
+
         private void ApplyTheme()
         {
             try
@@ -1869,21 +1875,106 @@ namespace Ink_Canvas.Windows
         {
             try
             {
-                // Game Bar 风格：始终使用深色半透明外壳，不随系统主题翻转
-                ArrowButtonBackgroundBrush.Color = Color.FromArgb(204, 31, 31, 31);
-                ContentBackgroundBrush.Color = Color.FromArgb(204, 31, 31, 31); // #CC1F1F1F
-                ArrowPathFillBrush.Color = Colors.White;
-                VolumeIconFillBrush.Color = Colors.White;
-                VolumeIconFillBrush2.Color = Colors.White;
-                VolumeValueForegroundBrush.Color = Color.FromArgb(230, 255, 255, 255);
-                MagnifierTitleForegroundBrush.Color = Colors.White;
-                MagnifierDescForegroundBrush.Color = Color.FromArgb(200, 255, 255, 255);
-                Separator1BackgroundBrush.Color = Color.FromArgb(60, 255, 255, 255);
+                var ppt = settings?.PowerPointSettings;
+                bool appThemeIsDark = ThemeHelper.IsAppThemeDark(settings);
+                // 快速面板配色：深色 / 浅色 / 跟随软件主题（缺设置时保持原有深色外观）
+                bool isDark = ppt?.GetPPTQuickPanelDark(appThemeIsDark) ?? true;
+
+                // 让面板内的标准控件（滑块、滚动条等）跟随面板自身的深浅色，
+                // 避免出现"浅色面板 + 深色滑块"的混搭。
+                try
+                {
+                    ThemeManager.SetRequestedTheme(this, isDark ? ElementTheme.Dark : ElementTheme.Light);
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"PPTQuickPanel | 设置面板主题失败: {ex.Message}", LogHelper.LogType.Info);
+                }
+
+                if (isDark)
+                {
+                    // Game Bar 风格深色半透明外壳
+                    _arrowButtonColor = Color.FromArgb(204, 31, 31, 31);
+                    _arrowButtonHoverColor = Color.FromArgb(220, 55, 55, 55);
+                    SetPanelColor(ArrowButtonBackgroundBrush, _arrowButtonColor);
+                    SetPanelColor(ContentBackgroundBrush, Color.FromArgb(204, 31, 31, 31)); // #CC1F1F1F
+                    SetPanelColor(ArrowPathFillBrush, Colors.White);
+                    SetPanelColor(VolumeIconFillBrush, Colors.White);
+                    SetPanelColor(VolumeIconFillBrush2, Colors.White);
+                    SetPanelColor(VolumeValueForegroundBrush, Color.FromArgb(230, 255, 255, 255));
+                    SetPanelColor(MagnifierTitleForegroundBrush, Colors.White);
+                    SetPanelColor(MagnifierTitleForeground2Brush, Colors.White);
+                    SetPanelColor(MagnifierDescForegroundBrush, Color.FromArgb(200, 255, 255, 255));
+                    SetPanelColor(Separator1BackgroundBrush, Color.FromArgb(60, 255, 255, 255));
+
+                    SetThemeBrush("SubPanelBackgroundBrush", Color.FromArgb(26, 255, 255, 255));
+                    SetThemeBrush("FlatButtonForegroundBrush", Colors.White);
+                    SetThemeBrush("FlatButtonBackgroundBrush", Color.FromArgb(40, 255, 255, 255));
+                    SetThemeBrush("FlatButtonHoverBackgroundBrush", Color.FromArgb(64, 255, 255, 255));
+                    SetThemeBrush("FlatButtonPressedBackgroundBrush", Color.FromArgb(85, 255, 255, 255));
+                    SetThemeBrush("IconButtonHoverBackgroundBrush", Color.FromArgb(51, 255, 255, 255));
+                    SetThemeBrush("LabelForegroundBrush", Colors.White);
+                    SetThemeBrush("ValueForegroundBrush", Color.FromArgb(230, 255, 255, 255));
+                }
+                else
+                {
+                    // 浅色：同样的半透明质感，外壳转浅灰、前景转深色
+                    _arrowButtonColor = Color.FromArgb(204, 242, 242, 242);
+                    _arrowButtonHoverColor = Color.FromArgb(235, 224, 224, 224);
+                    SetPanelColor(ArrowButtonBackgroundBrush, _arrowButtonColor);
+                    SetPanelColor(ContentBackgroundBrush, Color.FromArgb(204, 242, 242, 242));
+                    SetPanelColor(ArrowPathFillBrush, Color.FromRgb(31, 31, 31));
+                    SetPanelColor(VolumeIconFillBrush, Color.FromRgb(31, 31, 31));
+                    SetPanelColor(VolumeIconFillBrush2, Color.FromRgb(31, 31, 31));
+                    SetPanelColor(VolumeValueForegroundBrush, Color.FromArgb(230, 31, 31, 31));
+                    SetPanelColor(MagnifierTitleForegroundBrush, Color.FromRgb(31, 31, 31));
+                    SetPanelColor(MagnifierTitleForeground2Brush, Color.FromRgb(31, 31, 31));
+                    SetPanelColor(MagnifierDescForegroundBrush, Color.FromArgb(180, 31, 31, 31));
+                    SetPanelColor(Separator1BackgroundBrush, Color.FromArgb(60, 31, 31, 31));
+
+                    SetThemeBrush("SubPanelBackgroundBrush", Color.FromArgb(20, 0, 0, 0));
+                    SetThemeBrush("FlatButtonForegroundBrush", Color.FromRgb(31, 31, 31));
+                    SetThemeBrush("FlatButtonBackgroundBrush", Color.FromArgb(26, 0, 0, 0));
+                    SetThemeBrush("FlatButtonHoverBackgroundBrush", Color.FromArgb(41, 0, 0, 0));
+                    SetThemeBrush("FlatButtonPressedBackgroundBrush", Color.FromArgb(61, 0, 0, 0));
+                    SetThemeBrush("IconButtonHoverBackgroundBrush", Color.FromArgb(38, 0, 0, 0));
+                    SetThemeBrush("LabelForegroundBrush", Color.FromRgb(31, 31, 31));
+                    SetThemeBrush("ValueForegroundBrush", Color.FromArgb(230, 31, 31, 31));
+                }
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"应用PPT快捷面板主题失败: {ex.Message}", LogHelper.LogType.Error);
             }
+        }
+
+        /// <summary>
+        /// 设置变更或软件主题变化后重新应用面板配色。
+        /// </summary>
+        public void RefreshTheme()
+        {
+            ApplyTheme();
+        }
+
+        private static void SetPanelColor(SolidColorBrush brush, Color color)
+        {
+            if (brush == null || brush.IsFrozen) return;
+            brush.Color = color;
+        }
+
+        /// <summary>
+        /// 更新样式里通过 DynamicResource 引用的画刷颜色。
+        /// </summary>
+        private void SetThemeBrush(string key, Color color)
+        {
+            if (Resources[key] is SolidColorBrush brush && !brush.IsFrozen)
+            {
+                brush.Color = color;
+                return;
+            }
+
+            // 资源被冻结时换一个新画刷，DynamicResource 会自动重新解析
+            Resources[key] = new SolidColorBrush(color);
         }
 
         #endregion

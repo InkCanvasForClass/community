@@ -234,7 +234,8 @@
 │   │   ├── SettingsCard: 时间胶囊透明度 → Slider
 │   │   ├── SettingsCard: 时间胶囊缩放 → Slider
 │   │   ├── SettingsCard: 时间胶囊重置位置 → Button
-│   │   └── LabeledSettingsCard: 放映时显示快捷面板 → ToggleSwitch
+│   │   └── SettingsExpander: 放映时显示快捷面板 → ToggleSwitch（开则展开）
+│   │       └── SettingsCard: 快速面板配色 → ComboBox（深色/浅色/跟随软件主题）
 │   ├── TextBlock "自动截图"
 │   │   ├── LabeledSettingsCard: 自动截图 → ToggleSwitch
 │   │   └── LabeledSettingsCard: 自动保存墨迹 → ToggleSwitch

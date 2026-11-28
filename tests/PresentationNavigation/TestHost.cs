@@ -31,6 +31,7 @@ namespace Ink_Canvas
         public void UpdatePPTTimeCapsuleVisibility() { }
         public void UpdatePPTQuickPanelVisibility() { }
         public void ShowPPTModePromptNotification() { }
+        internal bool IsCurrentThemeDark() => false;
         public static void MoveWindow(IntPtr handle, int x, int y, int width, int height, bool repaint) { }
 
         private static dynamic CreateSettings()
@@ -47,7 +48,7 @@ namespace Ink_Canvas
             ppt.PPTNavBarScale = 1.0;
             ppt.PPTGlobalButtonEnabled = true;
             ppt.PPTGlobalShowPageNumber = true;
-            ppt.PPTGlobalBlackBackground = false;
+            ppt.PPTGlobalNavBarTheme = 2;
             ppt.PPTGlobalSideButtonPosition = 0;
             ppt.PPTGlobalBottomButtonPosition = 0;
             ppt.PPTGlobalButtonOpacity = 0.5;
@@ -60,7 +61,7 @@ namespace Ink_Canvas
                 values[$"PPT{side}ButtonOpacity"] = 0.5;
                 values[$"PPT{side}ButtonScale"] = 1.0;
                 values[$"PPT{side}ShowPageNumber"] = true;
-                values[$"PPT{side}BlackBackground"] = false;
+                values[$"PPT{side}NavBarTheme"] = 2;
             }
             settings.Automation = new ExpandoObject();
             settings.Automation.IsAutoFoldInPPTSlideShow = false;
@@ -82,7 +83,7 @@ namespace Ink_Canvas
         public int TotalSlides { get; set; }
         public void SetPageButtonVisibility(Visibility visibility) { }
         public void SetBarOpacity(double opacity) { }
-        public void ApplyTheme(bool black) { }
+        public void ApplyThemeSettings(object ppt, bool appThemeIsDark) { }
         public void SetBarScale(double scale) { }
     }
 }

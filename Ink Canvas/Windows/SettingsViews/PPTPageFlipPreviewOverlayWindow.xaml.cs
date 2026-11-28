@@ -149,10 +149,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             bool lbShowPage = ppt.PPTLBUseGlobalSettings ? ppt.PPTGlobalShowPageNumber : ppt.PPTLBShowPageNumber;
             bool rbShowPage = ppt.PPTRBUseGlobalSettings ? ppt.PPTGlobalShowPageNumber : ppt.PPTRBShowPageNumber;
 
-            bool lsBlackBg = ppt.PPTLSUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTLSBlackBackground;
-            bool rsBlackBg = ppt.PPTRSUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTRSBlackBackground;
-            bool lbBlackBg = ppt.PPTLBUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTLBBlackBackground;
-            bool rbBlackBg = ppt.PPTRBUseGlobalSettings ? ppt.PPTGlobalBlackBackground : ppt.PPTRBBlackBackground;
+            bool appThemeIsDark = ThemeHelper.IsAppThemeDark(SettingsManager.Settings);
 
             // 1. Update scale for all 4 bars
             LeftSidePanelForPPTNavigation.SetBarScale(lsScale);
@@ -192,11 +189,11 @@ namespace Ink_Canvas.Windows.SettingsViews
             LeftBottomPanelForPPTNavigation.SetBarOpacity(lbOpacity);
             RightBottomPanelForPPTNavigation.SetBarOpacity(rbOpacity);
 
-            // 6. Set theme (Black Background)
-            LeftSidePanelForPPTNavigation.ApplyTheme(lsBlackBg);
-            RightSidePanelForPPTNavigation.ApplyTheme(rsBlackBg);
-            LeftBottomPanelForPPTNavigation.ApplyTheme(lbBlackBg);
-            RightBottomPanelForPPTNavigation.ApplyTheme(rbBlackBg);
+            // 6. Set theme (深色 / 浅色 / 跟随软件主题)
+            LeftSidePanelForPPTNavigation.ApplyThemeSettings(ppt, appThemeIsDark);
+            RightSidePanelForPPTNavigation.ApplyThemeSettings(ppt, appThemeIsDark);
+            LeftBottomPanelForPPTNavigation.ApplyThemeSettings(ppt, appThemeIsDark);
+            RightBottomPanelForPPTNavigation.ApplyThemeSettings(ppt, appThemeIsDark);
 
             // 7. Apply shadow (Issue #569)
             LeftSidePanelForPPTNavigation.ApplyShadowSettings(ppt);

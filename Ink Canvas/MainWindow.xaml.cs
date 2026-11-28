@@ -3859,6 +3859,11 @@ namespace Ink_Canvas
                         break;
                 }
 
+                // 翻页按钮配色为"跟随软件主题"时，要随应用主题立即变色
+                ApplyPPTNavBarTheme();
+                // 放映快速面板同理
+                ApplyPPTQuickPanelTheme();
+
                 // 强制刷新通知框的颜色资源
                 RefreshNotificationColors();
             }

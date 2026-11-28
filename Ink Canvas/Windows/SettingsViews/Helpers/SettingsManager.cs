@@ -321,6 +321,58 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                 Settings.Canvas.VideoBoothMode = VideoBoothMode.Seewo;
             }
         }
+
+        // 旧版翻页按钮只有"黑色背景"布尔开关，新版改成深色 / 浅色 / 跟随软件主题三选一。
+        // 只在旧字段仍存在时迁移，迁移后把旧字段置 null 不再写回，保证幂等。
+        public static bool MigratePPTNavBarThemeSettings()
+        {
+            var ppt = Settings?.PowerPointSettings;
+            if (ppt == null) return false;
+
+            bool changed = false;
+
+            if (ppt.PPTGlobalBlackBackground != null)
+            {
+                ppt.PPTGlobalNavBarTheme = LegacyBlackBackgroundToTheme(ppt.PPTGlobalBlackBackground);
+                ppt.PPTGlobalBlackBackground = null;
+                changed = true;
+            }
+
+            if (ppt.PPTLSBlackBackground != null)
+            {
+                ppt.PPTLSNavBarTheme = LegacyBlackBackgroundToTheme(ppt.PPTLSBlackBackground);
+                ppt.PPTLSBlackBackground = null;
+                changed = true;
+            }
+
+            if (ppt.PPTRSBlackBackground != null)
+            {
+                ppt.PPTRSNavBarTheme = LegacyBlackBackgroundToTheme(ppt.PPTRSBlackBackground);
+                ppt.PPTRSBlackBackground = null;
+                changed = true;
+            }
+
+            if (ppt.PPTLBBlackBackground != null)
+            {
+                ppt.PPTLBNavBarTheme = LegacyBlackBackgroundToTheme(ppt.PPTLBBlackBackground);
+                ppt.PPTLBBlackBackground = null;
+                changed = true;
+            }
+
+            if (ppt.PPTRBBlackBackground != null)
+            {
+                ppt.PPTRBNavBarTheme = LegacyBlackBackgroundToTheme(ppt.PPTRBBlackBackground);
+                ppt.PPTRBBlackBackground = null;
+                changed = true;
+            }
+
+            return changed;
+        }
+
+        // 旧布尔 → 三态配色：true（黑色背景开）= 深色，false = 浅色。
+        private static PPTColorTheme LegacyBlackBackgroundToTheme(bool? legacyBlackBackground)
+            => legacyBlackBackground == true ? PPTColorTheme.Dark : PPTColorTheme.Light;
+
         // 旧版"退出白板 / 退出 PPT 时自动收纳"都是布尔开关，新版改成三选一的形态策略。
         // 只在用户从未写过新字段（仍是默认的"跟随进入前形态"）时把旧值映射成"收纳"，
         // 映射完清空旧字段，避免之后每次启动都重复覆盖用户的新选择。
