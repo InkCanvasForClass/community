@@ -92,7 +92,7 @@ namespace Ink_Canvas
             // 会把整条栏横着推 30.5px（日志实测 Margin.Left 420 → 450.5，就是收起时往右闪那一下）。
             // 跨度动画期间横向位置归居中跟随所有：它按逐帧跨度托住中心，收尾再提交终值。
             // 折叠/换边这类大幅位移（>64px）仍照常落位，不受影响。
-            if (ToolbarRegistry.IsExtentAnimating &&
+            if (_floatingBarCenteredMode && ToolbarRegistry.IsExtentAnimating &&
                 System.Math.Abs(targetMargin.Left - currentMargin.Left) <= 64.0)
             {
                 ToolbarRegistry.MotionTrace(
