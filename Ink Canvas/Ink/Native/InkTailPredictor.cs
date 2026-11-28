@@ -5,7 +5,7 @@ namespace Ink_Canvas.Ink.Native
 {
     /// <summary>
     /// 湿墨预览笔尾预测：用最近 2~4 个真实点估速度/加速度/曲率，外推一段未来轨迹。
-    /// 外推时长动态自适应（10~36ms）：快写直线取上限，慢写、急转弯、报点停滞时收敛到下限。
+    /// 外推时长为 14~30ms：随笔速增长，受距离上限、急转和报点停滞约束。
     /// 预测点默认仅进入实时预览；是否在抬笔时烘焙进干墨由调用方显式决定。
     /// </summary>
     internal static class InkTailPredictor
@@ -92,20 +92,8 @@ namespace Ink_Canvas.Ink.Native
         /// 无跨帧状态：视界完全由当前点集决定，逐帧重算会有抖动。
         /// 实时书写路径应改用 <see cref="InkTailPredictionSmoother"/>。
         /// </summary>
-        public static IReadOnlyList<PredictedInkPoint> Build(IReadOnlyList<RealInkPoint> realPoints)
-        {
-            if (!TryEstimateMotion(realPoints, out var motion))
-                return Array.Empty<PredictedInkPoint>();
-
-            var horizonMicroseconds = ComputeAdaptiveHorizonMicroseconds(realPoints, motion);
-            ResolveSampling(horizonMicroseconds, out var pointCount, out var stepMicroseconds);
-            return Extrapolate(
-                realPoints,
-                motion,
-                pointCount,
-                stepMicroseconds,
-                EstimateSignedCurvature(realPoints));
-        }
+        public static IReadOnlyList<PredictedInkPoint> Build(IReadOnlyList<RealInkPoint> realPoints) =>
+            Build(realPoints, null);
 
         /// <summary>
         /// 与 <see cref="Build"/> 相同，但笔速先经过调用方持有的时间平滑器。
@@ -116,34 +104,20 @@ namespace Ink_Canvas.Ink.Native
             IReadOnlyList<RealInkPoint> realPoints,
             InkTailPredictionSmoother smoother)
         {
-            if (smoother == null)
-                return Build(realPoints);
             if (!TryEstimateMotion(realPoints, out var motion))
             {
-                smoother.Reset();
+                smoother?.Reset();
                 return Array.Empty<PredictedInkPoint>();
             }
 
-            motion = RescaleToSpeed(
-                motion,
-                smoother.SmoothSpeed(motion.Speed, realPoints));
-            // 视界再做一次跨帧平滑：吸收 turnScale / staleScale / 距离截断 /
-            // 曲率有效性切换等每帧突变，让笔尾长度只能渐变（不"卡"）。
-            var horizonMicroseconds = smoother.SmoothHorizon(
-                ComputeAdaptiveHorizonMicroseconds(realPoints, motion),
-                realPoints);
-            // 曲率同样跨帧平滑：三点拟合在近直线时符号会硬翻转（笔尾左右乱甩），
-            // 平滑后穿过 0 是连续的。
-            var curvature = smoother.SmoothCurvature(
-                EstimateSignedCurvature(realPoints),
-                realPoints);
-            ResolveSampling(horizonMicroseconds, out var pointCount, out var stepMicroseconds);
-            return Extrapolate(
-                realPoints,
-                motion,
-                pointCount,
-                stepMicroseconds,
-                curvature);
+            if (smoother != null)
+                motion = RescaleToSpeed(motion, smoother.SmoothSpeed(motion.Speed, realPoints));
+
+            var horizonMicroseconds = ComputeAdaptiveHorizonMicroseconds(realPoints, motion, smoother);
+            var curvature = EstimateSignedCurvature(realPoints);
+            if (smoother != null)
+                curvature = smoother.SmoothCurvature(curvature, realPoints);
+            return Extrapolate(realPoints, motion, horizonMicroseconds, curvature);
         }
 
         /// <summary>
@@ -167,23 +141,21 @@ namespace Ink_Canvas.Ink.Native
         private static IReadOnlyList<PredictedInkPoint> Extrapolate(
             IReadOnlyList<RealInkPoint> realPoints,
             InkTailMotion motion,
-            int pointCount,
-            long stepMicroseconds,
+            double horizonMicroseconds,
             double curvature)
         {
-            var result = new List<PredictedInkPoint>(pointCount);
+            var result = new List<PredictedInkPoint>(PredictionPointCount);
             var last = realPoints[realPoints.Count - 1];
             var secondLast = realPoints[realPoints.Count - 2];
 
-            var stepSeconds = stepMicroseconds / 1_000_000.0;
+            var durationMicroseconds = (long)Math.Round(horizonMicroseconds);
+            var stepSeconds = durationMicroseconds / (PredictionPointCount * 1_000_000.0);
             var decayPerStep = Math.Pow(DecayPer10Milliseconds, stepSeconds / 0.010);
-            var stamp = last.TimestampMicroseconds;
             var currX = last.X;
             var currY = last.Y;
             var vx = motion.VelocityX;
             var vy = motion.VelocityY;
             var pressure = last.Pressure;
-            var traveled = 0.0;
 
             // 曲率外推：直接按有符号曲率 κ 每步旋转速度矢量再积分位置，
             // 不再用三点拟合的圆心。
@@ -192,34 +164,22 @@ namespace Ink_Canvas.Ink.Native
             //  - κ 已跨帧平滑，穿过 0 连续，近直线自动退化为线性外推，
             //    不再有「有效/无效」的算法整体切换。
             var useCurvature = Math.Abs(curvature) > MinUsableCurvature;
-            var prevX = last.X;
-            var prevY = last.Y;
-            // 距离上限循环外算一次（用平滑后的初速度）：放在循环内会随
-            // decayPerStep 每步变化，导致截断点抖动 → 笔尾长度突变。
-            // ARM64 上 Math.Sqrt(double) 没有 NEON 单指令通路（走 libm 标量），
-            // 循环内每步调用是主要热路径。改用「缓存平方」：循环里直接读 speedSq，
-            // 只在速度矢量旋转后做一次 sqrt 更新。
-            var initialSpeedSq = (float)(vx * vx + vy * vy);
-            var initialSpeed = MathF.Sqrt(initialSpeedSq);
-            var distanceCap = Math.Min(
-                MaxPredictionDistancePx,
-                Math.Max(MinPredictionDistancePx, initialSpeed * (MinHorizonMilliseconds * 0.001)));
+            // 把距离预算均摊到等时采样段：封顶时限制外推速度，而不在视界中途截掉时间轴。
+            var distanceCap = Math.Min(MaxPredictionDistancePx,
+                Math.Max(MinPredictionDistancePx, motion.Speed * (MinHorizonMilliseconds * 0.001)));
+            var maxStepDistance = distanceCap / PredictionPointCount;
+            var maxStepDistanceSq = maxStepDistance * maxStepDistance;
+            var curvedStepDistance = motion.Speed * stepSeconds;
 
-            // 当前步的速度平方缓存（useCurvature 分支里每步更新）。
-            var speedSq = initialSpeedSq;
-
-            for (var i = 0; i < pointCount; i++)
+            for (var i = 0; i < PredictionPointCount; i++)
             {
                 // 半隐式欧拉：先更新速度再积分位置，并逐步衰减，避免笔尾发散。
                 if (useCurvature)
                 {
-                    // 直接读缓存的平方，避免 Math.Sqrt；速度变化只是方向旋转，
-                    // magnitude^2 = vx^2 + vy^2 在 (c,s) 旋转下守恒。
-                    var stepDist = stepSeconds * MathF.Sqrt(speedSq);
-                    // Δθ = κ · Δs（弧长 × 曲率）。截到 MaxStepAngleRadians 防止
-                    // 小半径 + 大步长导致单步大幅旋转（高速过急弯时笔尾瞬时甩飞）。
+                    // 旋转不改变速率；转角使用本步衰减且限幅后的实际弧长。
+                    curvedStepDistance *= decayPerStep;
                     var deltaAngle = Math.Clamp(
-                        curvature * stepDist,
+                        curvature * Math.Min(curvedStepDistance, maxStepDistance),
                         -MaxStepAngleRadians,
                         MaxStepAngleRadians);
                     var c = Math.Cos(deltaAngle);
@@ -228,63 +188,30 @@ namespace Ink_Canvas.Ink.Native
                     var nvy = vx * s + vy * c;
                     vx = nvx * decayPerStep;
                     vy = nvy * decayPerStep;
-                    // 旋转 + 衰减后的速度平方（直接乘平方，避免 sqrt）：
-                    // |new| = |rotated| = sqrt(speedSq)，* decayPerStep 后平方 = speedSq * decayPerStep^2
-                    speedSq = (float)(vx * vx + vy * vy);
                 }
                 else
                 {
                     vx = (vx + motion.AccelerationX * stepSeconds) * decayPerStep;
                     vy = (vy + motion.AccelerationY * stepSeconds) * decayPerStep;
-                    speedSq = (float)(vx * vx + vy * vy);
                 }
 
-                currX += vx * stepSeconds;
-                currY += vy * stepSeconds;
-
+                var dx = vx * stepSeconds;
+                var dy = vy * stepSeconds;
+                var stepDistanceSq = dx * dx + dy * dy;
+                if (stepDistanceSq > maxStepDistanceSq)
+                {
+                    var scale = maxStepDistance / Math.Sqrt(stepDistanceSq);
+                    dx *= scale;
+                    dy *= scale;
+                }
+                currX += dx;
+                currY += dy;
                 if (!IsFinite(currX) || !IsFinite(currY))
                     break;
 
-                var stepDistance = Math.Sqrt(
-                    (currX - prevX) * (currX - prevX)
-                    + (currY - prevY) * (currY - prevY));
-
-                // 距离上限：不再整步 break（那样笔尾长度按步长量化，点数在 k↔k+1
-                // 之间跳，末端一跳一个步长 ≈ 突变）。改为在超出处按比例插值出末点，
-                // 笔尾末端随 distanceCap / 速度连续移动。
-                if (traveled + stepDistance >= distanceCap)
-                {
-                    if (stepDistance > 0.0001)
-                    {
-                        var t = Math.Clamp((distanceCap - traveled) / stepDistance, 0.0, 1.0);
-                        var endX = prevX + (currX - prevX) * t;
-                        var endY = prevY + (currY - prevY) * t;
-                        if (IsFinite(endX) && IsFinite(endY) && t > 0.001)
-                        {
-                            stamp += (long)(stepMicroseconds * t);
-                            var endTaper = MathF.Pow(
-                                TailPressureTaperF,
-                                (float)((i + t) / pointCount));
-                            result.Add(new PredictedInkPoint(
-                                endX,
-                                endY,
-                                Math.Clamp(pressure * endTaper, 0.08f, 1.0f),
-                                stamp));
-                        }
-                    }
-
-                    break;
-                }
-
-                traveled += stepDistance;
-                stamp += stepMicroseconds;
-                prevX = currX;
-                prevY = currY;
-
-                // 越靠后压感越细，且与点数无关，保证视界变化时笔尾观感一致。
-                // ARM64 上 Math.Pow 走 libm 标量，MathF.Pow 至少走单精度库；
-                // 18 步 × ~120Hz = ~2k calls/s，主热路径之一。
-                var progress = (i + 1) / (float)pointCount;
+                // 对累计时间取整，最后一点精确落在所选视界，避免逐步截断丢掉余数。
+                var stamp = last.TimestampMicroseconds + durationMicroseconds * (i + 1) / PredictionPointCount;
+                var progress = (i + 1) / (float)PredictionPointCount;
                 var taper = MathF.Pow(TailPressureTaperF, progress);
                 var predictedPressure = Math.Clamp(pressure * taper, 0.08f, 1.0f);
                 result.Add(new PredictedInkPoint(currX, currY, predictedPressure, stamp));
@@ -314,16 +241,21 @@ namespace Ink_Canvas.Ink.Native
         }
 
         /// <summary>
-        /// 视界 = 速度映射基线 × 拐弯抑制 × 停滞抑制，再受最大外推距离约束，最终夹在 10~36ms。
+        /// 距离封顶后的直线视界再按拐弯和停滞收短。即使跨帧平滑，也不能超过当前帧的上限。
         /// </summary>
         private static double ComputeAdaptiveHorizonMicroseconds(
             IReadOnlyList<RealInkPoint> realPoints,
-            InkTailMotion motion)
+            InkTailMotion motion,
+            InkTailPredictionSmoother smoother)
         {
-            return ApplyHorizonSuppression(
-                ComputeSpeedBaselineMilliseconds(motion),
-                realPoints,
-                motion);
+            var suppression = motion.TurnScale * ComputeStaleScale(realPoints);
+            var reachLimitMs = MaxPredictionDistancePx / motion.Speed * 1000.0;
+            var upperMs = Math.Max(MinHorizonMilliseconds,
+                Math.Min(MaxHorizonMilliseconds, reachLimitMs) * suppression);
+            var targetMs = Math.Clamp(ComputeSpeedBaselineMilliseconds(motion) * suppression,
+                MinHorizonMilliseconds, upperMs);
+            var targetUs = targetMs * 1000.0;
+            return smoother?.SmoothHorizon(targetUs, upperMs * 1000.0, realPoints) ?? targetUs;
         }
 
         /// <summary>
@@ -336,41 +268,6 @@ namespace Ink_Canvas.Ink.Native
             var speedT = NormalizeSpeed(motion.Speed);
             return MinHorizonMilliseconds
                 + (MaxHorizonMilliseconds - MinHorizonMilliseconds) * speedT;
-        }
-
-        /// <summary>
-        /// 在（可能已平滑的）速度基线上施加拐弯/停滞抑制与距离约束。
-        /// 这些抑制必须当帧全量生效，不能被平滑拖慢，否则拐弯时笔尾会甩到弯道外侧。
-        /// </summary>
-        private static double ApplyHorizonSuppression(
-            double baselineMilliseconds,
-            IReadOnlyList<RealInkPoint> realPoints,
-            InkTailMotion motion)
-        {
-            var horizon = baselineMilliseconds;
-            horizon *= motion.TurnScale;
-            horizon *= ComputeStaleScale(realPoints);
-
-            // 距离上限换算成时长一并纳入，避免积分循环中途截断导致实际视界短于预期。
-            if (motion.Speed > 0)
-            {
-                var distanceLimitedMs = MaxPredictionDistancePx / motion.Speed * 1000.0;
-                horizon = Math.Min(horizon, distanceLimitedMs);
-            }
-
-            horizon = Math.Clamp(horizon, MinHorizonMilliseconds, MaxHorizonMilliseconds);
-            return horizon * 1000.0;
-        }
-
-        private static void ResolveSampling(
-            double horizonMicroseconds,
-            out int pointCount,
-            out long stepMicroseconds)
-        {
-            // 点数恒定，步长连续随视界变化：视界平滑变化时笔尾长度也连续变化，
-            // 不会因为点数量化而整段跳变。
-            pointCount = PredictionPointCount;
-            stepMicroseconds = (long)(horizonMicroseconds / pointCount);
         }
 
         /// <summary>
@@ -749,8 +646,11 @@ namespace Ink_Canvas.Ink.Native
         /// </summary>
         public double SmoothHorizon(
             double targetHorizonMicroseconds,
+            double maxHorizonMicroseconds,
             IReadOnlyList<RealInkPoint> realPoints)
         {
+            // 急转或报点停滞要当帧收回，恢复时仍从收回后的位置逐渐伸长。
+            _previousHorizonMicroseconds = Math.Min(_previousHorizonMicroseconds, maxHorizonMicroseconds);
             var timestamp = realPoints[realPoints.Count - 1].TimestampMicroseconds;
             if (!_hasPreviousHorizon)
             {
@@ -807,8 +707,9 @@ namespace Ink_Canvas.Ink.Native
                 _hasPrevious = true;
                 _previousTimestampMicroseconds = timestamp;
                 if (_previousSpeed <= 0)
-                    return targetSpeed;
-                _previousSpeed += (targetSpeed - _previousSpeed) * 0.15;
+                    _previousSpeed = targetSpeed;
+                else
+                    _previousSpeed += (targetSpeed - _previousSpeed) * 0.15;
                 return _previousSpeed;
             }
 

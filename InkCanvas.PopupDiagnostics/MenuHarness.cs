@@ -103,7 +103,7 @@ namespace Ink_Canvas.PopupDiagnostics
                     new[]
                     {
                         new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
+                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - PlacementGapPixels),
                             PopupPrimaryAxis.Vertical)
                     }
             };
@@ -197,11 +197,8 @@ namespace Ink_Canvas.PopupDiagnostics
             }
         }
 
-        /// <summary>当前生效的纵向滑动量（DIP，正=向下）。</summary>
-        public double CurrentSlideY
-        {
-            get { return _slide == null ? 0.0 : _slide.Y; }
-        }
+        /// <summary>当前纵向滑动量的屏幕像素值，用于与 PointToScreen 的位移比较。</summary>
+        public double CurrentSlideYPixels => _slide.Y * VisualTreeHelper.GetDpi(_content).DpiScaleY;
 
         /// <summary>触发按钮顶边中点的屏幕坐标，用来核对不动点是否指向按钮。</summary>
         public Point TriggerTopCenterOnScreen()

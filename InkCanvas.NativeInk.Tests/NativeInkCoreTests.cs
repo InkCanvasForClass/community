@@ -86,6 +86,7 @@ namespace InkCanvas.NativeInk.Tests
             Run(nameof(PredictionSurvivesSpeedDip), PredictionSurvivesSpeedDip);
             Run(nameof(PredictionStaysChronologicalAndFinite), PredictionStaysChronologicalAndFinite);
             Run(nameof(SmoothedHorizonSuppressesJitter), SmoothedHorizonSuppressesJitter);
+            Run(nameof(SmoothedPredictionKeepsConstantSpeedFromFirstSample), SmoothedPredictionKeepsConstantSpeedFromFirstSample);
             Run(nameof(SmoothedHorizonConvergesToSteadyState), SmoothedHorizonConvergesToSteadyState);
             Run(nameof(SmoothedHorizonShrinksQuicklyOnTurn), SmoothedHorizonShrinksQuicklyOnTurn);
             Run(nameof(UpdatePumpKeepsLatestPendingWork), UpdatePumpKeepsLatestPendingWork);
@@ -1160,13 +1161,12 @@ namespace InkCanvas.NativeInk.Tests
         }
 
         /// <summary>
-        /// 任何速度/曲率组合下，预测视界都必须落在 10~50ms 内。
+        /// 检查直线、急转、停滞和距离封顶时，实际发出的笔尾都覆盖配置范围内的时长。
         /// </summary>
         private static void PredictionHorizonStaysWithinAdaptiveBounds()
         {
             var intervals = new[] { 4.0, 8.0, 16.0, 33.0, 60.0 };
             var steps = new[] { 1.0, 5.0, 20.0, 60.0, 200.0 };
-            var checkedCases = 0;
             foreach (var intervalMs in intervals)
             {
                 foreach (var stepPx in steps)
@@ -1176,19 +1176,13 @@ namespace InkCanvas.NativeInk.Tests
                         var real = straight
                             ? StraightStroke(8, stepPx, intervalMs)
                             : CornerAtTipStroke(8, stepPx, intervalMs);
-                        var predicted = InkTailPredictor.Build(real);
-                        if (predicted.Count == 0)
-                            continue;
-
-                        var horizon = HorizonMs(real, predicted);
-                        True(horizon >= InkTailPredictor.MinHorizonMilliseconds - 0.001);
-                        True(horizon <= InkTailPredictor.MaxHorizonMilliseconds + 0.001);
-                        checkedCases++;
+                        var horizon = HorizonMs(real, InkTailPredictor.Build(real));
+                        True(horizon >= InkTailPredictor.MinHorizonMilliseconds &&
+                             horizon <= InkTailPredictor.MaxHorizonMilliseconds,
+                            $"Horizon {horizon} ms for step={stepPx}, interval={intervalMs} ms, straight={straight}.");
                     }
                 }
             }
-
-            True(checkedCases >= 10);
         }
 
         /// <summary>
@@ -1202,8 +1196,9 @@ namespace InkCanvas.NativeInk.Tests
             var slow = StraightStroke(8, 2, 8);
             // 约 1250px/s：中速。
             var medium = StraightStroke(8, 10, 8);
-            // 约 2500px/s：速度映射到接近满视界，且未被 80 DIP 距离上限完全截断。
-            var fast = StraightStroke(8, 20, 8);
+            // 约 1625px/s：仍在视界随速度增长的区间（满 30ms 也不到 50px）。
+            // 更高速度触发距离封顶，由 PredictionHorizonIsCappedByReach 单独验证。
+            var fast = StraightStroke(8, 13, 8);
 
             var crawlHorizon = HorizonMs(crawl, InkTailPredictor.Build(crawl));
             var slowHorizon = HorizonMs(slow, InkTailPredictor.Build(slow));
@@ -1214,10 +1209,11 @@ namespace InkCanvas.NativeInk.Tests
             True(mediumHorizon > slowHorizon);
             True(fastHorizon > mediumHorizon);
 
-            // 超低速与慢写都要比下限有可感知的余量，否则等同于关掉低速预测。
-            True(crawlHorizon >= InkTailPredictor.MinHorizonMilliseconds + 2.0);
-            True(slowHorizon >= InkTailPredictor.MinHorizonMilliseconds + 10.0);
-            True(fastHorizon >= 30.0);
+            // 用配置区间的占比衡量余量；不绑定旧的 10~36ms 调参。
+            var range = InkTailPredictor.MaxHorizonMilliseconds - InkTailPredictor.MinHorizonMilliseconds;
+            True(crawlHorizon >= InkTailPredictor.MinHorizonMilliseconds + range * 0.10);
+            True(slowHorizon >= InkTailPredictor.MinHorizonMilliseconds + range * 0.40);
+            True(fastHorizon >= InkTailPredictor.MinHorizonMilliseconds + range * 0.85);
         }
 
         /// <summary>
@@ -1237,14 +1233,22 @@ namespace InkCanvas.NativeInk.Tests
         /// </summary>
         private static void PredictionHorizonIsCappedByReach()
         {
-            // 约 10000px/s：若取满 36ms 视界，笔尾仍必须受距离上限约束。
-            var veryFast = StraightStroke(8, 80, 8);
-            var predicted = InkTailPredictor.Build(veryFast);
+            // 2500px/s：50px 的距离预算先把视界收到 20ms，尚未触及 14ms 下限。
+            var fast = StraightStroke(2, 20, 8);
+            Equal(20.0, HorizonMs(fast, InkTailPredictor.Build(fast)));
 
-            True(predicted.Count > 0);
-            True(HorizonMs(veryFast, predicted) < InkTailPredictor.MaxHorizonMilliseconds);
-            // 允许一个步长的越界余量。
-            True(Reach(veryFast, predicted) <= 200.0);
+            // 再提速只能限制每步的距离，不能提前结束预测。
+            var veryFast = StraightStroke(2, 80, 8);
+            var predictions = new[]
+            {
+                InkTailPredictor.Build(veryFast),
+                InkTailPredictor.Build(veryFast, new InkTailPredictionSmoother())
+            };
+            foreach (var predicted in predictions)
+            {
+                Equal(InkTailPredictor.MinHorizonMilliseconds, HorizonMs(veryFast, predicted));
+                True(Math.Abs(Reach(veryFast, predicted) - 50.0) < 1e-6);
+            }
         }
 
         /// <summary>
@@ -1362,6 +1366,19 @@ namespace InkCanvas.NativeInk.Tests
             True(rawJump > 0.5);
             // 平滑后帧间跳变至少降到无平滑的一半。
             True(smoothedJump < rawJump * 0.5);
+        }
+
+        private static void SmoothedPredictionKeepsConstantSpeedFromFirstSample()
+        {
+            var smoother = new InkTailPredictionSmoother();
+            for (var count = 2; count <= 3; count++)
+            {
+                var stroke = StraightStroke(count, 20, 8);
+                var raw = InkTailPredictor.Build(stroke);
+                var smoothed = InkTailPredictor.Build(stroke, smoother);
+                Equal(HorizonMs(stroke, raw), HorizonMs(stroke, smoothed));
+                True(Math.Abs(Reach(stroke, raw) - Reach(stroke, smoothed)) < 1e-6);
+            }
         }
 
         /// <summary>
@@ -1590,9 +1607,9 @@ namespace InkCanvas.NativeInk.Tests
                 throw new InvalidOperationException($"Expected {expected}; actual {actual}.");
         }
 
-        private static void True(bool value)
+        private static void True(bool value, string message = "Expected true.")
         {
-            if (!value) throw new InvalidOperationException("Expected true.");
+            if (!value) throw new InvalidOperationException(message);
         }
 
         private static void Throws<TException>(Action action) where TException : Exception
