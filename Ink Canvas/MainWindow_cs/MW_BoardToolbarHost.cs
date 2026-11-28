@@ -299,6 +299,8 @@ namespace Ink_Canvas
                 BoardToolbarRegistry.EnsureBoothImportSeeded();
                 // 独立的「扫描」组件：放进中间栏展台分组（矫正右边），老用户也能拿到
                 BoardToolbarRegistry.EnsureBoothScanSeeded();
+                // 独立的「恢复」组件：放进中间栏 tools 分组（重做之后），用于按天恢复实时保存的墨迹
+                BoardToolbarRegistry.EnsureRestoreSeeded();
 
                 var host = (IBoardToolbarHost)this;
 

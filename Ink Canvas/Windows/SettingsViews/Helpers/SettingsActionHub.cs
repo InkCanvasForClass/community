@@ -472,10 +472,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             mw.UpdateAutoKillProcessTimer(anyKill);
         }
 
-        public static void OnAutoSaveStrokesChanged()
+        public static void OnRealtimeInkSaveChanged()
         {
             var mw = GetMainWindow();
-            if (mw != null) mw.UpdateAutoSaveStrokesTimer();
+            if (mw != null) mw.UpdateRealtimeInkSaveTimer();
         }
 
         public static void OnFloatingWindowInterceptorRuleChanged(string ruleKey, bool isOn)

@@ -1121,6 +1121,12 @@
                     </Button>
                 </ikw:SimpleStackPanel>
             </Grid>
+
+            <!-- 实时墨迹保存状态：绿=当前页面墨迹已全部保存，红=存在未保存墨迹 -->
+            <Ellipse x:Name="RealtimeInkStatusDot" Width="8" Height="8"
+                     HorizontalAlignment="Right" VerticalAlignment="Top"
+                     Margin="0,8,8,0" Panel.ZIndex="1000" Visibility="Collapsed" IsHitTestVisible="False"
+                     Fill="#F44336"/>
         </Grid>
         <!--通知弹窗-->
         <Grid Name="GridNotifications" Margin="0,110" Visibility="Collapsed"  d:Visibility="Visible" HorizontalAlignment="Center"

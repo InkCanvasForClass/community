@@ -1,0 +1,83 @@
+<Window x:Class="Ink_Canvas.Windows.RealtimeInkRestoreWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        xmlns:props="clr-namespace:Ink_Canvas.Properties"
+        Title="{x:Static props:MainWindowStrings.Main_RestoreInk_Title}"
+        Width="560" Height="460"
+        MinWidth="420" MinHeight="320"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        ui:ThemeManager.IsThemeAware="True"
+        ui:WindowHelper.UseModernWindowStyle="True"
+        ui:WindowHelper.CornerStyle="Round">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Margin="0,0,0,12" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                   Text="{x:Static props:MainWindowStrings.Main_RestoreInk_Desc}"/>
+
+        <!-- 先选日期，再在下方选择该日期的具体分钟快照 -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
+            <TextBlock VerticalAlignment="Center"
+                       Text="{x:Static props:MainWindowStrings.Main_RestoreInk_SelectDate}"/>
+            <ComboBox x:Name="DateComboBox" MinWidth="150" Margin="8,0,0,0"
+                      SelectionChanged="DateComboBox_SelectionChanged"/>
+        </StackPanel>
+
+        <Grid Grid.Row="2">
+            <ui:ListView x:Name="SnapshotListView" BorderThickness="0" Background="Transparent"
+                         SelectionMode="Single" HorizontalContentAlignment="Stretch">
+                <ui:ListView.ItemTemplate>
+                    <DataTemplate>
+                        <Border Padding="12" Margin="0,0,0,6" CornerRadius="8"
+                                Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding DateText}" FontSize="16" FontWeight="SemiBold"/>
+                                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                                   Foreground="{DynamicResource SystemControlForegroundAccentBrush}"
+                                                   Text="{Binding ModeText}"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,2,0,0" Orientation="Horizontal">
+                                        <TextBlock FontSize="12"
+                                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                                                   Text="{x:Static props:MainWindowStrings.Main_RestoreInk_LastSaved}"/>
+                                        <TextBlock FontSize="12" Margin="4,0,0,0"
+                                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                                                   Text="{Binding LastWriteTime, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding SizeText}"/>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ui:ListView.ItemTemplate>
+            </ui:ListView>
+
+            <TextBlock x:Name="EmptyTextBlock" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Visibility="Collapsed" TextWrapping="Wrap" TextAlignment="Center"
+                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                       Text="{x:Static props:MainWindowStrings.Main_RestoreInk_Empty}"/>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button MinWidth="88" Margin="0,0,8,0" Click="CancelButton_Click"
+                    Content="{x:Static props:CommonStrings.Common_Cancel}"/>
+            <Button MinWidth="88" Click="RestoreButton_Click"
+                    Style="{DynamicResource AccentButtonStyle}"
+                    Content="{x:Static props:MainWindowStrings.Main_RestoreInk_Button}"/>
+        </StackPanel>
+    </Grid>
+</Window>

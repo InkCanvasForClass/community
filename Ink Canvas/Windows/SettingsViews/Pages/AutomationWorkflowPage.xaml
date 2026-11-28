@@ -421,21 +421,22 @@
                                 Icon="{x:Static ui:SegoeFluentIcons.Save}"
                                 Toggled="ToggleSwitchSaveStrokesAsUInK_Toggled"/>
 
-                            <controls:LabeledSettingsCard x:Name="CardEnableAutoSaveStrokes"
-                                Header="{x:Static props:StorageStrings.Storage_AutoSaveInk}"
-                                Description="{x:Static props:CanvasStrings.CanvasAndInkPanel_Hint_9}"
+                            <controls:LabeledSettingsCard x:Name="CardEnableRealtimeInkSave"
+                                Header="{x:Static props:StorageStrings.Storage_RealtimeInkSave}"
+                                Description="{x:Static props:StorageStrings.Storage_RealtimeInkSaveDesc}"
                                 Icon="{x:Static ui:SegoeFluentIcons.Save}"
-                                Toggled="ToggleSwitchEnableAutoSaveStrokes_Toggled"/>
+                                Toggled="ToggleSwitchEnableRealtimeInkSave_Toggled"/>
 
-                            <ui:SettingsCard Header="{x:Static props:StorageStrings.Storage_AutoSaveInterval}">
-                                <ui:SettingsCard.HeaderIcon><ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.QuietHours}"/></ui:SettingsCard.HeaderIcon>
-                                <ComboBox x:Name="ComboBoxAutoSaveStrokesInterval" SelectionChanged="ComboBoxAutoSaveStrokesInterval_SelectionChanged">
-                                    <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_1Min}" Tag="1"/>
-                                    <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_3Min}" Tag="3"/>
-                                    <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_5Min}" Tag="5"/>
-                                    <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_10Min}" Tag="10"/>
-                                    <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_30Min}" Tag="30"/>
-                                </ComboBox>
+                            <ui:SettingsCard Header="{x:Static props:StorageStrings.Storage_RealtimeInkSaveFolder}"
+                                             Visibility="{Binding IsOn, ElementName=CardEnableRealtimeInkSave, Converter={StaticResource BoolToVis}}">
+                                <ui:SettingsCard.HeaderIcon><ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Folder}"/></ui:SettingsCard.HeaderIcon>
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBox x:Name="TextBoxRealtimeInkSaveFolder" MinWidth="260"
+                                             ToolTip="{x:Static props:StorageStrings.Storage_RealtimeInkSaveFolder}"
+                                             LostFocus="TextBoxRealtimeInkSaveFolder_LostFocus"/>
+                                    <Button Content="{x:Static props:StorageStrings.Storage_PathBrowse}"
+                                            Click="ButtonRealtimeInkSaveFolderBrowse_Click"/>
+                                </ikw:SimpleStackPanel>
                             </ui:SettingsCard>
 
                             <controls:LabeledSettingsCard x:Name="CardAutoDelSavedFiles"

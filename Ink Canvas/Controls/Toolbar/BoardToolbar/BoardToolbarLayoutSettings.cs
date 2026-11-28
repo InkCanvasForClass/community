@@ -135,7 +135,8 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                                     new BoardToolbarComponentEntry { Id = "board.shape" },
                                     new BoardToolbarComponentEntry { Id = "board.insertImage" },
                                     new BoardToolbarComponentEntry { Id = "board.undo" },
-                                    new BoardToolbarComponentEntry { Id = "board.redo" }
+                                    new BoardToolbarComponentEntry { Id = "board.redo" },
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.RestoreItemId }
                                 }
                             },
                             new BoardToolbarGroupEntry

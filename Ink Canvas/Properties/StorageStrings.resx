@@ -241,6 +241,15 @@
   <data name="Storage_Plugins_Hint" xml:space="preserve">
     <value>插件请前往插件管理页面进行卸载。</value>
   </data>
+  <data name="Storage_RealtimeInkSave" xml:space="preserve">
+    <value>实时保存墨迹（白板 / 屏幕画笔）</value>
+  </data>
+  <data name="Storage_RealtimeInkSaveDesc" xml:space="preserve">
+    <value>停笔后自动把所有页面保存为 UInk 文件（文件名精确到分钟），存放在下方目录；历史记录保留以便恢复。</value>
+  </data>
+  <data name="Storage_RealtimeInkSaveFolder" xml:space="preserve">
+    <value>实时保存位置</value>
+  </data>
   <data name="Storage_Refresh" xml:space="preserve">
     <value>刷新</value>
   </data>

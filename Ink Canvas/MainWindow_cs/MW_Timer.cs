@@ -254,9 +254,6 @@ namespace Ink_Canvas
                 }
             });
 
-            // 初始化定时保存墨迹定时器
-            InitAutoSaveStrokesTimer();
-
             // 初始化橡皮擦自动切换回批注模式计时器
             InitEraserAutoSwitchBackTimer();
         }
@@ -289,74 +286,6 @@ namespace Ink_Canvas
             var n = System.Threading.Interlocked.Increment(ref _timerDiagExceptionCount);
             if (n == 1 || n % 100 == 0)
                 LogHelper.WriteLogToFile($"[Settings] 定时器热路径 {what} 异常（累计 {n} 次）: {ex.Message}", LogHelper.LogType.Info);
-        }
-
-        /// <summary>
-        /// 初始化定时保存墨迹定时器
-        /// </summary>
-        /// <remarks>
-        /// 初始化DispatcherTimer实例并绑定AutoSaveStrokesTimer_Tick事件处理方法
-        /// 然后调用UpdateAutoSaveStrokesTimer方法根据设置更新定时器状态
-        /// </remarks>
-        private void InitAutoSaveStrokesTimer()
-        {
-            if (autoSaveStrokesTimer == null)
-            {
-                autoSaveStrokesTimer = new DispatcherTimer();
-                autoSaveStrokesTimer.Tick += AutoSaveStrokesTimer_Tick;
-            }
-
-            // 根据设置更新定时器间隔和启动状态
-            UpdateAutoSaveStrokesTimer();
-        }
-
-        /// <summary>
-        /// 更新定时保存墨迹定时器状态
-        /// </summary>
-        /// <remarks>
-        /// 根据Settings.Automation.IsEnableAutoSaveStrokes设置决定是否启用定时器
-        /// 如果启用，则根据Settings.Automation.AutoSaveStrokesIntervalMinutes设置定时器间隔
-        /// 最小间隔为1分钟
-        /// </remarks>
-        public void UpdateAutoSaveStrokesTimer()
-        {
-            if (autoSaveStrokesTimer == null) return;
-
-            autoSaveStrokesTimer.Stop();
-
-            if (Settings.Automation.IsEnableAutoSaveStrokes)
-            {
-                int intervalMinutes = Settings.Automation.AutoSaveStrokesIntervalMinutes;
-                if (intervalMinutes < 1) intervalMinutes = 1; // 最小间隔1分钟
-                autoSaveStrokesTimer.Interval = TimeSpan.FromMinutes(intervalMinutes);
-                autoSaveStrokesTimer.Start();
-            }
-        }
-
-        /// <summary>
-        /// 定时保存墨迹定时器事件处理方法
-        /// </summary>
-        /// <param name="sender">事件发送者</param>
-        /// <param name="e">事件参数</param>
-        /// <remarks>
-        /// 当定时器触发时，检查画布是否可见且有墨迹
-        /// 如果满足条件，则调用SaveInkCanvasStrokes方法进行静默保存
-        /// </remarks>
-        private void AutoSaveStrokesTimer_Tick(object sender, EventArgs e)
-        {
-            try
-            {
-                // 只有在画布可见且有墨迹时才保存
-                if (inkCanvas.Visibility == Visibility.Visible && inkCanvas.Strokes.Count > 0)
-                {
-                    // 静默保存
-                    SaveInkCanvasStrokes(false, false);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Timer] 自动保存墨迹失败: {ex.Message}", LogHelper.LogType.Info);
-            }
         }
 
         /// <summary>
@@ -1700,13 +1629,6 @@ namespace Ink_Canvas
                     _dispatcherTimerForTime = null;
                 }
 
-                if (autoSaveStrokesTimer != null)
-                {
-                    autoSaveStrokesTimer.Stop();
-                    autoSaveStrokesTimer.Tick -= AutoSaveStrokesTimer_Tick;
-                    autoSaveStrokesTimer = null;
-                }
-
                 if (_eraserAutoSwitchBackTimer != null)
                 {
                     _eraserAutoSwitchBackTimer.Stop();
@@ -1722,6 +1644,8 @@ namespace Ink_Canvas
 
         protected override void OnClosing(CancelEventArgs e)
         {
+            // 实时保存：停笔后 1.5 秒才写盘，退出时先补写仍在延迟队列中的墨迹
+            FlushRealtimeInkSaveOnExit();
             // Stop timers and handlers to avoid background callbacks invoking Dispatcher after shutdown
             StopAllTimersAndHandlers();
             base.OnClosing(e);
