@@ -17,6 +17,9 @@ namespace Ink_Canvas
     /// 小于阈值 <see cref="Settings.Canvas.EdgeExpandThreshold"/>，就浮现一个提示按钮：
     ///   • 按钮贴边停靠：显示在待扩展方向的那条画布边缘上，沿边对齐书写位置；
     ///     靠近边角时显示为斜向扩展（45°）。
+    ///   • 避让书写位置（可配置）：按钮默认以书写触点为中心；开启后沿所在边缘
+    ///     按首选方向偏移避让距离，首选方向超出屏幕范围时切换为反向避让距离。
+    ///     左右边缘可配置向上/向下优先，上下边缘可配置向左/向右优先。
     ///   • 工具栏避让：若贴边位置与白板底部工具栏、浮动工具栏、IdleMiniBar、
     ///     PPT 导航、通知条等可见 UI 重叠，先向画布内侧收缩、再沿边平移寻找空位。
     /// 点击按钮后，按 <see cref="Settings.Canvas.EdgeExpandTranslateStep"/>
@@ -238,7 +241,11 @@ namespace Ink_Canvas
             return 80; // 回退：约等于 "↖ 扩展" 四字符胶囊按钮宽度
         }
 
-        /// <summary>计算贴边停靠的理想位置：按钮贴在待扩展的那条边，沿边对齐书写位置。</summary>
+        /// <summary>
+        /// 计算贴边停靠的理想位置：按钮贴在待扩展的那条边，沿边对齐书写位置；
+        /// 启用"避让书写位置"后，沿边方向再按设置偏移（见
+        /// <see cref="ResolveEdgeExpandAvoidedCoordinate"/>）。
+        /// </summary>
         private static Rect ComputeEdgeDockedPosition(
             Point anchor, EdgeExpandDirection direction, double canvasW, double canvasH, double btnW, double btnH)
         {
@@ -246,15 +253,31 @@ namespace Ink_Canvas
             {
                 case EdgeExpandDirection.Left:
                     return new Rect(EdgeExpandHintEdgeMargin,
-                        ClampHintY(anchor.Y - btnH / 2, canvasH, btnH), btnW, btnH);
+                        ClampHintY(ResolveEdgeExpandAvoidedCoordinate(
+                            anchor.Y - btnH / 2, btnH, canvasH,
+                            Settings.Canvas.EdgeExpandAvoidLeftRightEdgeDirection == 0,
+                            Settings.Canvas.EdgeExpandAvoidLeftRightEdgeDistance,
+                            Settings.Canvas.EdgeExpandAvoidLeftRightEdgeReverseDistance), canvasH, btnH), btnW, btnH);
                 case EdgeExpandDirection.Right:
                     return new Rect(canvasW - btnW - EdgeExpandHintEdgeMargin,
-                        ClampHintY(anchor.Y - btnH / 2, canvasH, btnH), btnW, btnH);
+                        ClampHintY(ResolveEdgeExpandAvoidedCoordinate(
+                            anchor.Y - btnH / 2, btnH, canvasH,
+                            Settings.Canvas.EdgeExpandAvoidLeftRightEdgeDirection == 0,
+                            Settings.Canvas.EdgeExpandAvoidLeftRightEdgeDistance,
+                            Settings.Canvas.EdgeExpandAvoidLeftRightEdgeReverseDistance), canvasH, btnH), btnW, btnH);
                 case EdgeExpandDirection.Top:
-                    return new Rect(ClampHintX(anchor.X - btnW / 2, canvasW, btnW),
+                    return new Rect(ClampHintX(ResolveEdgeExpandAvoidedCoordinate(
+                            anchor.X - btnW / 2, btnW, canvasW,
+                            Settings.Canvas.EdgeExpandAvoidTopBottomEdgeDirection == 0,
+                            Settings.Canvas.EdgeExpandAvoidTopBottomEdgeDistance,
+                            Settings.Canvas.EdgeExpandAvoidTopBottomEdgeReverseDistance), canvasW, btnW),
                         EdgeExpandHintEdgeMargin, btnW, btnH);
                 case EdgeExpandDirection.Bottom:
-                    return new Rect(ClampHintX(anchor.X - btnW / 2, canvasW, btnW),
+                    return new Rect(ClampHintX(ResolveEdgeExpandAvoidedCoordinate(
+                            anchor.X - btnW / 2, btnW, canvasW,
+                            Settings.Canvas.EdgeExpandAvoidTopBottomEdgeDirection == 0,
+                            Settings.Canvas.EdgeExpandAvoidTopBottomEdgeDistance,
+                            Settings.Canvas.EdgeExpandAvoidTopBottomEdgeReverseDistance), canvasW, btnW),
                         canvasH - btnH - EdgeExpandHintEdgeMargin, btnW, btnH);
                 case EdgeExpandDirection.TopLeft:
                     return new Rect(EdgeExpandHintEdgeMargin, EdgeExpandHintEdgeMargin, btnW, btnH);
@@ -267,6 +290,44 @@ namespace Ink_Canvas
                         canvasH - btnH - EdgeExpandHintEdgeMargin, btnW, btnH);
             }
         }
+
+        /// <summary>避让距离合法区间上限（像素）。</summary>
+        private const double EdgeExpandAvoidDistanceMax = 1000;
+
+        /// <summary>
+        /// "避让书写位置"：把按钮沿边方向的自然停靠坐标（以书写触点为中心）按设置偏移，
+        /// 避免按钮正好压住正在书写的位置。
+        ///   1) 首选方向避让：朝首选方向（<paramref name="preferTowardOrigin"/> 为 true 时
+        ///      指向屏幕上方/左方，即坐标减小的一侧）偏移首选避让距离；
+        ///   2) 反向避让：若首选偏移后的按钮矩形超出画布（屏幕）范围，
+        ///      改朝反方向偏移反向避让距离；
+        ///   3) 退回：若反向位置同样超出范围，退回自然坐标（调用方仍会用 ClampHint 夹取保证矩形合法）。
+        /// 功能总开关关闭或距离为 0 时不偏移。角部方向（斜向扩展）不走该避让逻辑。
+        /// </summary>
+        private static double ResolveEdgeExpandAvoidedCoordinate(
+            double naturalCoord, double size, double extent, bool preferTowardOrigin, double distance, double reverseDistance)
+        {
+            if (!Settings.Canvas.IsEnableEdgeExpandAvoidWritingPosition) return naturalCoord;
+
+            distance = ClampEdgeExpandAvoidDistance(distance);
+            reverseDistance = ClampEdgeExpandAvoidDistance(reverseDistance);
+
+            var preferred = preferTowardOrigin ? naturalCoord - distance : naturalCoord + distance;
+            if (IsEdgeExpandAvoidRectInside(preferred, size, extent)) return preferred;
+
+            var reverse = preferTowardOrigin ? naturalCoord + reverseDistance : naturalCoord - reverseDistance;
+            if (IsEdgeExpandAvoidRectInside(reverse, size, extent)) return reverse;
+
+            return naturalCoord;
+        }
+
+        /// <summary>判断按钮矩形（[coord, coord+size]）是否完整落在画布（屏幕）范围内。</summary>
+        private static bool IsEdgeExpandAvoidRectInside(double coord, double size, double extent)
+            => coord >= 0 && coord + size <= extent;
+
+        /// <summary>夹取避让距离：负值视为 0（不避让），上限 <see cref="EdgeExpandAvoidDistanceMax"/>。</summary>
+        private static double ClampEdgeExpandAvoidDistance(double value)
+            => Clamp(value <= 0 ? 0 : value, 0, EdgeExpandAvoidDistanceMax);
 
         /// <summary>
         /// 若理想位置与可见工具栏重叠，按"向内收缩 → 沿边平移"的顺序寻找空位。
