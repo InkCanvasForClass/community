@@ -217,13 +217,10 @@ namespace Ink_Canvas
         /// 按下鼠标时的位置
         /// </summary>
         private Point downPos;
-        /// <summary>
-        /// 用于记录上次在桌面时的坐标
-        /// </summary>
+        private Vector _floatingBarDragOffset;
+        /// <summary>桌面模式的把手坐标（而非随工具栏宽度变化的左上角）。(-1,-1) 表示自动居中。</summary>
         internal Point pointDesktop = new Point(-1, -1);
-        /// <summary>
-        /// 用于记录上次在PPT中的坐标
-        /// </summary>
+        /// <summary>PPT 模式的把手坐标，与桌面模式分别保存。</summary>
         internal Point pointPPT = new Point(-1, -1);
         internal bool _userHasDraggedFloatingBar;
         private DispatcherTimer _floatingBarScreenFollowTimer;
@@ -253,8 +250,9 @@ namespace Ink_Canvas
             var dragElement = FindDragHandleInRoot();
             _cachedFloatingBarHeadWidth = GetElementWidthForFloatingBar(dragElement, 50) * scale;
             _cachedScreenWidth = GetFloatingBarScreenWidth(Settings.Advanced.IsEnableAvoidFullScreenHelper);
-            _cachedFloatingBarHeight = GetElementHeightForFloatingBar(ViewboxFloatingBar, 58) * scale;
-            _cachedFloatingBarHeadHeight = GetElementHeightForFloatingBar(dragElement, 50) * scale;
+            var scaleY = GetFloatingBarScaleY();
+            _cachedFloatingBarHeight = GetElementHeightForFloatingBar(ViewboxFloatingBar, 58) * scaleY;
+            _cachedFloatingBarHeadHeight = GetElementHeightForFloatingBar(dragElement, 50) * scaleY;
             _cachedScreenHeight = GetFloatingBarScreenHeight(Settings.Advanced.IsEnableAvoidFullScreenHelper);
             _lastFloatingBarSizeCacheTime = now;
         }
@@ -291,114 +289,16 @@ namespace Ink_Canvas
                     _floatingBarCenteredMode = false;
                 }
 
-                var xPos = currentPos.X - pos.X + ViewboxFloatingBar.Margin.Left;
-                var yPos = currentPos.Y - pos.Y + ViewboxFloatingBar.Margin.Top;
-                ViewboxFloatingBar.Margin = new Thickness(xPos, yPos, -2000, -200);
-
-                pos = currentPos;
-
+                // 始终按按下时在把手上的抓取点定位，不累加换边或夹紧造成的位移。
+                var head = currentPos - _floatingBarDragOffset;
                 RefreshFloatingBarSizeCache();
-
-                if (IsVerticalToolbar)
-                {
-                    if (Settings.Appearance.AutoFlipWhenSpaceInsufficient)
-                    {
-                        var headTop = ViewboxFloatingBar.Margin.Top + (isFloatingBarHeadOnBottom ? Math.Max(0, _cachedFloatingBarHeight - _cachedFloatingBarHeadHeight) : 0);
-
-                        const double flipHysteresis = 20.0;
-                        bool shouldFlip;
-                        var vPosition = Settings.Appearance.ToolbarPosition;
-                        if (vPosition == ToolbarPosition.Bottom)
-                        {
-                            if (!isFloatingBarHeadOnBottom && headTop + _cachedFloatingBarHeight > _cachedScreenHeight)
-                                shouldFlip = true;
-                            else if (isFloatingBarHeadOnBottom && headTop + _cachedFloatingBarHeight <= _cachedScreenHeight - flipHysteresis)
-                                shouldFlip = false;
-                            else
-                                shouldFlip = isFloatingBarHeadOnBottom;
-                        }
-                        else
-                        {
-                            var toolsTopWhenUnflipped = headTop - Math.Max(0, _cachedFloatingBarHeight - _cachedFloatingBarHeadHeight);
-                            if (isFloatingBarHeadOnBottom && toolsTopWhenUnflipped < 0)
-                                shouldFlip = false;
-                            else if (!isFloatingBarHeadOnBottom && toolsTopWhenUnflipped >= flipHysteresis)
-                                shouldFlip = true;
-                            else
-                                shouldFlip = isFloatingBarHeadOnBottom;
-                        }
-
-                        if (shouldFlip != isFloatingBarHeadOnBottom)
-                        {
-                            var savedHeadTop = headTop;
-                            SetFloatingBarHeadPlacementVertical(shouldFlip);
-
-                            RefreshFloatingBarSizeCache(true);
-
-                            double newTop;
-                            if (shouldFlip)
-                                newTop = savedHeadTop - Math.Max(0, _cachedFloatingBarHeight - _cachedFloatingBarHeadHeight);
-                            else
-                                newTop = savedHeadTop;
-
-                            newTop = ClampFloatingBarTop(newTop, _cachedFloatingBarHeight, _cachedScreenHeight);
-                            ViewboxFloatingBar.Margin = new Thickness(ViewboxFloatingBar.Margin.Left, newTop, -2000, -200);
-                        }
-                    }
-                }
-                else
-                {
-                    if (Settings.Appearance.AutoFlipWhenSpaceInsufficient)
-                    {
-                        var headLeft = ViewboxFloatingBar.Margin.Left + (isFloatingBarHeadOnRight ? Math.Max(0, _cachedFloatingBarWidth - _cachedFloatingBarHeadWidth) : 0);
-
-                        const double flipHysteresis = 20.0;
-                        bool shouldFlip;
-                        var hPosition = Settings.Appearance.ToolbarPosition;
-                        if (hPosition == ToolbarPosition.Right)
-                        {
-                            if (!isFloatingBarHeadOnRight && headLeft + _cachedFloatingBarWidth > _cachedScreenWidth)
-                                shouldFlip = true;
-                            else if (isFloatingBarHeadOnRight && headLeft + _cachedFloatingBarWidth <= _cachedScreenWidth - flipHysteresis)
-                                shouldFlip = false;
-                            else
-                                shouldFlip = isFloatingBarHeadOnRight;
-                        }
-                        else
-                        {
-                            var toolsLeftWhenUnflipped = headLeft - Math.Max(0, _cachedFloatingBarWidth - _cachedFloatingBarHeadWidth);
-                            if (isFloatingBarHeadOnRight && toolsLeftWhenUnflipped < 0)
-                                shouldFlip = false;
-                            else if (!isFloatingBarHeadOnRight && toolsLeftWhenUnflipped >= flipHysteresis)
-                                shouldFlip = true;
-                            else
-                                shouldFlip = isFloatingBarHeadOnRight;
-                        }
-
-                        if (shouldFlip != isFloatingBarHeadOnRight)
-                        {
-                            var savedHeadLeft = headLeft;
-                            SetFloatingBarHeadPlacement(shouldFlip);
-
-                            RefreshFloatingBarSizeCache(true);
-
-                            double newLeft;
-                            if (shouldFlip)
-                                newLeft = savedHeadLeft - Math.Max(0, _cachedFloatingBarWidth - _cachedFloatingBarHeadWidth);
-                            else
-                                newLeft = savedHeadLeft;
-
-                            newLeft = ClampFloatingBarLeft(newLeft, _cachedFloatingBarWidth, _cachedScreenWidth);
-                            ViewboxFloatingBar.Margin = new Thickness(newLeft, ViewboxFloatingBar.Margin.Top, -2000, -200);
-                        }
-                    }
-                }
-
-                var currentMargin = ViewboxFloatingBar.Margin;
-                if (IsInPPTPresentationMode)
-                    pointPPT = new Point(currentMargin.Left, currentMargin.Top);
-                else
-                    pointDesktop = new Point(currentMargin.Left, currentMargin.Top);
+                var origin = IsVerticalToolbar
+                    ? new Point(head.X, PlaceFloatingBarFromHead(head.Y, _cachedFloatingBarHeight,
+                        _cachedFloatingBarHeadHeight, _cachedScreenHeight, constrain: false))
+                    : new Point(PlaceFloatingBarFromHead(head.X, _cachedFloatingBarWidth,
+                        _cachedFloatingBarHeadWidth, _cachedScreenWidth, constrain: false), head.Y);
+                ViewboxFloatingBar.Margin = new Thickness(origin.X, origin.Y, -2000, -200);
+                SaveFloatingBarHeadPosition(head);
                 _userHasDraggedFloatingBar = true;
 
                 _popupManager?.MarkNeedsUpdate();
@@ -456,11 +356,13 @@ namespace Ink_Canvas
 
             // 拖动是直接接管布局位置的交互：先把弹簧偏移归零，
             // 否则残留的视觉偏移会和鼠标位移叠加，表现为"拖起来发飘"。
+            FlushFloatingBarCenterFollow();
             FloatingBarSpring.SnapToLayout();
 
-            isDragDropInEffect = true;
-            pos = e.GetPosition(null);
             downPos = e.GetPosition(null);
+            _floatingBarDragOffset = downPos - new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop());
+            RefreshFloatingBarSizeCache(true);
+            isDragDropInEffect = true;
             GridForFloatingBarDraging.Visibility = Visibility.Visible;
         }
 
@@ -2062,13 +1964,13 @@ namespace Ink_Canvas
         private double GetFloatingBarScaledHeight()
         {
             var baseHeight = GetElementHeightForFloatingBar(ViewboxFloatingBar, 58);
-            return baseHeight * GetFloatingBarScaleX();
+            return baseHeight * GetFloatingBarScaleY();
         }
 
         private double GetFloatingBarHeadScaledHeight()
         {
             var dragElement = FindDragHandleInRoot();
-            return GetElementHeightForFloatingBar(dragElement, 50) * GetFloatingBarScaleX();
+            return GetElementHeightForFloatingBar(dragElement, 50) * GetFloatingBarScaleY();
         }
 
         private double GetFloatingBarScreenHeight(bool useWorkingArea)
@@ -2436,301 +2338,49 @@ namespace Ink_Canvas
             return Math.Max(0, Math.Min(left, maxLeft));
         }
 
-        private double ClampFloatingBarTop(double top, double floatingBarHeight, double screenHeight)
+        private bool FloatingBarHeadAtEnd => IsVerticalToolbar ? isFloatingBarHeadOnBottom : isFloatingBarHeadOnRight;
+        private bool PreferredFloatingBarHeadAtEnd => Settings.Appearance.ToolbarPosition is ToolbarPosition.Top or ToolbarPosition.Left;
+
+        // 只在确定要落位时调用：换边会重排 WPF 可视树，不能用它来试算候选位置。
+        private double PlaceFloatingBarFromHead(double head, double extent, double headExtent, double screenExtent,
+            bool constrain = true)
         {
-            var maxTop = Math.Max(0, screenHeight - floatingBarHeight);
-            return Math.Max(0, Math.Min(top, maxTop));
-        }
-
-        private void PlaceFloatingBarAfterHeadToggle(double headLeft, bool isExpanding)
-        {
-            if (IsVerticalToolbar)
-            {
-                PlaceFloatingBarAfterHeadToggleVertical(headLeft, isExpanding);
-                return;
-            }
-
-            var screenWidth = GetFloatingBarScreenWidth(Settings.Advanced.IsEnableAvoidFullScreenHelper);
-            ViewboxFloatingBar.UpdateLayout();
-
-            if (!isExpanding)
-            {
-                var fullCollapsedWidth = GetFloatingBarScaledWidth();
-                var collapsedHeadWidth = GetFloatingBarHeadScaledWidth();
-
-                var useFullWidth = fullCollapsedWidth > collapsedHeadWidth * 1.5;
-                var collapsedWidth = useFullWidth ? fullCollapsedWidth : collapsedHeadWidth;
-
-                var shouldFlipOnCollapse = !Settings.Appearance.AutoFlipWhenSpaceInsufficient ? isFloatingBarHeadOnRight :
-                    (Settings.Appearance.ToolbarPosition == ToolbarPosition.Left
-                    ? headLeft - Math.Max(0, collapsedWidth - collapsedHeadWidth) < 0
-                    : headLeft + collapsedWidth > screenWidth);
-                var wasCollapsedHeadOnRight = isFloatingBarHeadOnRight;
-                SetFloatingBarHeadPlacement(shouldFlipOnCollapse);
-
-                ViewboxFloatingBar.UpdateLayout();
-
-                fullCollapsedWidth = GetFloatingBarScaledWidth();
-                collapsedHeadWidth = GetFloatingBarHeadScaledWidth();
-                useFullWidth = fullCollapsedWidth > collapsedHeadWidth * 1.5;
-                collapsedWidth = useFullWidth ? fullCollapsedWidth : collapsedHeadWidth;
-
-                var nextCollapsedLeft = shouldFlipOnCollapse
-                    ? headLeft - Math.Max(0, collapsedWidth - collapsedHeadWidth)
-                    : headLeft;
-
-                pos.X = ClampFloatingBarLeft(nextCollapsedLeft, collapsedWidth, screenWidth);
-                ViewboxFloatingBar.Margin = new Thickness(pos.X, ViewboxFloatingBar.Margin.Top, -2000, -200);
-
-                if (shouldFlipOnCollapse != wasCollapsedHeadOnRight)
-                {
-                    var actualHeadLeft = ViewboxFloatingBar.Margin.Left + (isFloatingBarHeadOnRight ? Math.Max(0, collapsedWidth - collapsedHeadWidth) : 0);
-                    var correction = headLeft - actualHeadLeft;
-                    if (Math.Abs(correction) > 0.5)
-                    {
-                        pos.X += correction;
-                        pos.X = ClampFloatingBarLeft(pos.X, collapsedWidth, screenWidth);
-                        ViewboxFloatingBar.Margin = new Thickness(pos.X, ViewboxFloatingBar.Margin.Top, -2000, -200);
-                    }
-                }
-                SaveFloatingBarPositionPoint();
-                return;
-            }
-
-            ViewboxFloatingBar.UpdateLayout();
-
-            var floatingBarWidth = GetFloatingBarScaledWidth();
-            var expandedHeadWidth = GetFloatingBarHeadScaledWidth();
-            var shouldPlaceToolsOnLeft = !Settings.Appearance.AutoFlipWhenSpaceInsufficient ? isFloatingBarHeadOnRight :
-                (Settings.Appearance.ToolbarPosition == ToolbarPosition.Left
-                ? headLeft - Math.Max(0, floatingBarWidth - expandedHeadWidth) >= 0
-                : headLeft + floatingBarWidth > screenWidth);
-            var wasHeadOnRight = isFloatingBarHeadOnRight;
-
-            SetFloatingBarHeadPlacement(shouldPlaceToolsOnLeft);
-
-            ViewboxFloatingBar.UpdateLayout();
-
-            floatingBarWidth = GetFloatingBarScaledWidth();
-            expandedHeadWidth = GetFloatingBarHeadScaledWidth();
-
-            var nextLeft = shouldPlaceToolsOnLeft
-                ? headLeft - Math.Max(0, floatingBarWidth - expandedHeadWidth)
-                : headLeft;
-
-            pos.X = ClampFloatingBarLeft(nextLeft, floatingBarWidth, screenWidth);
-            ViewboxFloatingBar.Margin = new Thickness(pos.X, ViewboxFloatingBar.Margin.Top, -2000, -200);
-
-            if (shouldPlaceToolsOnLeft != wasHeadOnRight)
-            {
-                var actualHeadLeft = ViewboxFloatingBar.Margin.Left + (isFloatingBarHeadOnRight ? Math.Max(0, floatingBarWidth - expandedHeadWidth) : 0);
-                var correction = headLeft - actualHeadLeft;
-                if (Math.Abs(correction) > 0.5)
-                {
-                    pos.X += correction;
-                    pos.X = ClampFloatingBarLeft(pos.X, GetFloatingBarScaledWidth(), screenWidth);
-                    ViewboxFloatingBar.Margin = new Thickness(pos.X, ViewboxFloatingBar.Margin.Top, -2000, -200);
-                }
-            }
-            // 展开刚开始：跨度补间已同步写入起点跨度，这里把跟随基准锚到"起点跨度 + 新 Margin"。
-            // 不锚的话下一帧会把这次落位当成外部落位、把基准重置成首帧跨度，
-            // 首帧到起点的那段增长永远补不回来——就是"吸附后第一次展开不居中"。
-            SyncFloatingBarCenterFollowBaseline();
-            SaveFloatingBarPositionPoint();
-        }
-
-        private void PlaceFloatingBarAfterHeadToggleVertical(double headTop, bool isExpanding)
-        {
-            var screenHeight = GetFloatingBarScreenHeight(Settings.Advanced.IsEnableAvoidFullScreenHelper);
-            ViewboxFloatingBar.UpdateLayout();
-
-            if (!isExpanding)
-            {
-                var fullCollapsedHeight = GetFloatingBarScaledHeight();
-                var collapsedHeadHeight = GetFloatingBarHeadScaledHeight();
-
-                var useFullHeight = fullCollapsedHeight > collapsedHeadHeight * 1.5;
-                var collapsedHeight = useFullHeight ? fullCollapsedHeight : collapsedHeadHeight;
-
-                var shouldFlipOnCollapse = !Settings.Appearance.AutoFlipWhenSpaceInsufficient ? isFloatingBarHeadOnBottom :
-                    (Settings.Appearance.ToolbarPosition == ToolbarPosition.Top
-                    ? headTop - Math.Max(0, collapsedHeight - collapsedHeadHeight) < 0
-                    : headTop + collapsedHeight > screenHeight);
-                var wasCollapsedHeadOnBottom = isFloatingBarHeadOnBottom;
-                SetFloatingBarHeadPlacementVertical(shouldFlipOnCollapse);
-
-                ViewboxFloatingBar.UpdateLayout();
-
-                fullCollapsedHeight = GetFloatingBarScaledHeight();
-                collapsedHeadHeight = GetFloatingBarHeadScaledHeight();
-                useFullHeight = fullCollapsedHeight > collapsedHeadHeight * 1.5;
-                collapsedHeight = useFullHeight ? fullCollapsedHeight : collapsedHeadHeight;
-
-                var nextCollapsedTop = shouldFlipOnCollapse
-                    ? headTop - Math.Max(0, collapsedHeight - collapsedHeadHeight)
-                    : headTop;
-
-                pos.Y = ClampFloatingBarTop(nextCollapsedTop, collapsedHeight, screenHeight);
-                ViewboxFloatingBar.Margin = new Thickness(ViewboxFloatingBar.Margin.Left, pos.Y, -2000, -200);
-
-                if (shouldFlipOnCollapse != wasCollapsedHeadOnBottom)
-                {
-                    var actualHeadTop = ViewboxFloatingBar.Margin.Top + (isFloatingBarHeadOnBottom ? Math.Max(0, collapsedHeight - collapsedHeadHeight) : 0);
-                    var correction = headTop - actualHeadTop;
-                    if (Math.Abs(correction) > 0.5)
-                    {
-                        pos.Y += correction;
-                        pos.Y = ClampFloatingBarTop(pos.Y, collapsedHeight, screenHeight);
-                        ViewboxFloatingBar.Margin = new Thickness(ViewboxFloatingBar.Margin.Left, pos.Y, -2000, -200);
-                    }
-                }
-                SaveFloatingBarPositionPoint();
-                return;
-            }
-
-            ViewboxFloatingBar.UpdateLayout();
-
-            var floatingBarHeight = GetFloatingBarScaledHeight();
-            var expandedHeadHeight = GetFloatingBarHeadScaledHeight();
-            var shouldPlaceToolsOnTop = !Settings.Appearance.AutoFlipWhenSpaceInsufficient ? isFloatingBarHeadOnBottom :
-                (Settings.Appearance.ToolbarPosition == ToolbarPosition.Top
-                ? headTop - Math.Max(0, floatingBarHeight - expandedHeadHeight) >= 0
-                : headTop + floatingBarHeight > screenHeight);
-            var wasHeadOnBottom = isFloatingBarHeadOnBottom;
-
-            SetFloatingBarHeadPlacementVertical(shouldPlaceToolsOnTop);
-
-            ViewboxFloatingBar.UpdateLayout();
-
-            floatingBarHeight = GetFloatingBarScaledHeight();
-            expandedHeadHeight = GetFloatingBarHeadScaledHeight();
-
-            var nextTop = shouldPlaceToolsOnTop
-                ? headTop - Math.Max(0, floatingBarHeight - expandedHeadHeight)
-                : headTop;
-
-            pos.Y = ClampFloatingBarTop(nextTop, floatingBarHeight, screenHeight);
-            ViewboxFloatingBar.Margin = new Thickness(ViewboxFloatingBar.Margin.Left, pos.Y, -2000, -200);
-
-            if (shouldPlaceToolsOnTop != wasHeadOnBottom)
-            {
-                var actualHeadTop = ViewboxFloatingBar.Margin.Top + (isFloatingBarHeadOnBottom ? Math.Max(0, floatingBarHeight - expandedHeadHeight) : 0);
-                var correction = headTop - actualHeadTop;
-                if (Math.Abs(correction) > 0.5)
-                {
-                    pos.Y += correction;
-                    pos.Y = ClampFloatingBarTop(pos.Y, GetFloatingBarScaledHeight(), screenHeight);
-                    ViewboxFloatingBar.Margin = new Thickness(ViewboxFloatingBar.Margin.Left, pos.Y, -2000, -200);
-                }
-            }
-            // 同注意横排：展开起点即基准，否则第一次展开整段补偿都少算首帧那一步
-            SyncFloatingBarCenterFollowBaseline();
-            SaveFloatingBarPositionPoint();
-        }
-
-        private double NormalizeFloatingBarLeftForScreen(double requestedLeft, double floatingBarWidth,
-            double screenWidth)
-        {
-            if (IsVerticalToolbar)
-            {
-                return ClampFloatingBarLeft(requestedLeft, floatingBarWidth, screenWidth);
-            }
-
-            var headWidth = GetFloatingBarHeadScaledWidth();
-            var nextLeft = requestedLeft;
-            var shouldPlaceToolsOnLeft = isFloatingBarHeadOnRight;
-            var wasHeadOnRight = isFloatingBarHeadOnRight;
-
+            bool atEnd = FloatingBarHeadAtEnd;
             if (Settings.Appearance.AutoFlipWhenSpaceInsufficient)
             {
-                var requestedHeadLeft = isFloatingBarHeadOnRight
-                    ? requestedLeft + Math.Max(0, floatingBarWidth - headWidth)
-                    : requestedLeft;
-
-                if (Settings.Appearance.ToolbarPosition == ToolbarPosition.Right)
+                bool next = FloatingBarEdgeGeometry.ChooseHeadAtEnd(head, extent, headExtent, screenExtent,
+                    atEnd, PreferredFloatingBarHeadAtEnd);
+                if (next != atEnd)
                 {
-                    if (!isFloatingBarHeadOnRight && requestedHeadLeft + floatingBarWidth > screenWidth)
-                    {
-                        shouldPlaceToolsOnLeft = true;
-                        nextLeft = requestedHeadLeft - Math.Max(0, floatingBarWidth - headWidth);
-                    }
-                    else if (isFloatingBarHeadOnRight && requestedHeadLeft + floatingBarWidth <= screenWidth)
-                    {
-                        shouldPlaceToolsOnLeft = false;
-                    }
-                }
-                else
-                {
-                    var toolsLeftWhenUnflipped = requestedHeadLeft - Math.Max(0, floatingBarWidth - headWidth);
-                    if (isFloatingBarHeadOnRight && toolsLeftWhenUnflipped < 0)
-                    {
-                        shouldPlaceToolsOnLeft = false;
-                    }
-                    else if (!isFloatingBarHeadOnRight && toolsLeftWhenUnflipped >= 0)
-                    {
-                        shouldPlaceToolsOnLeft = true;
-                    }
+                    SetFloatingBarHeadPlacement(next);
+                    // 换边会改变把手外边距，用新尺寸保持同一抓取点。
+                    ViewboxFloatingBar.UpdateLayout();
+                    RefreshFloatingBarSizeCache(true);
+                    extent = IsVerticalToolbar ? _cachedFloatingBarHeight : _cachedFloatingBarWidth;
+                    headExtent = IsVerticalToolbar ? _cachedFloatingBarHeadHeight : _cachedFloatingBarHeadWidth;
+                    atEnd = next;
                 }
             }
 
-            SetFloatingBarHeadPlacement(shouldPlaceToolsOnLeft);
-
-            if (shouldPlaceToolsOnLeft != wasHeadOnRight)
-            {
-                floatingBarWidth = GetFloatingBarScaledWidth();
-            }
-
-            return ClampFloatingBarLeft(nextLeft, floatingBarWidth, screenWidth);
+            return constrain
+                ? FloatingBarEdgeGeometry.OriginForHead(head, extent, headExtent, screenExtent, atEnd)
+                : head - (atEnd ? Math.Max(0, extent - headExtent) : 0);
         }
 
-        private double NormalizeFloatingBarTopForScreen(double requestedTop, double floatingBarHeight,
-            double screenHeight)
+        private void PlaceFloatingBarAfterHeadToggle(double head, bool isExpanding)
         {
-            var headHeight = GetFloatingBarHeadScaledHeight();
-            var nextTop = requestedTop;
-            var shouldPlaceToolsOnTop = isFloatingBarHeadOnBottom;
-            var wasHeadOnBottom = isFloatingBarHeadOnBottom;
+            ViewboxFloatingBar.UpdateLayout();
+            RefreshFloatingBarSizeCache(true);
+            var margin = ViewboxFloatingBar.Margin;
+            if (IsVerticalToolbar)
+                margin.Top = PlaceFloatingBarFromHead(head, _cachedFloatingBarHeight, _cachedFloatingBarHeadHeight, _cachedScreenHeight);
+            else
+                margin.Left = PlaceFloatingBarFromHead(head, _cachedFloatingBarWidth, _cachedFloatingBarHeadWidth, _cachedScreenWidth);
 
-            if (Settings.Appearance.AutoFlipWhenSpaceInsufficient)
-            {
-                var requestedHeadTop = isFloatingBarHeadOnBottom
-                    ? requestedTop + Math.Max(0, floatingBarHeight - headHeight)
-                    : requestedTop;
-
-                if (Settings.Appearance.ToolbarPosition == ToolbarPosition.Bottom)
-                {
-                    if (!isFloatingBarHeadOnBottom && requestedHeadTop + floatingBarHeight > screenHeight)
-                    {
-                        shouldPlaceToolsOnTop = true;
-                        nextTop = requestedHeadTop - Math.Max(0, floatingBarHeight - headHeight);
-                    }
-                    else if (isFloatingBarHeadOnBottom && requestedHeadTop + floatingBarHeight <= screenHeight)
-                    {
-                        shouldPlaceToolsOnTop = false;
-                    }
-                }
-                else
-                {
-                    var toolsTopWhenUnflipped = requestedHeadTop - Math.Max(0, floatingBarHeight - headHeight);
-                    if (isFloatingBarHeadOnBottom && toolsTopWhenUnflipped < 0)
-                    {
-                        shouldPlaceToolsOnTop = false;
-                    }
-                    else if (!isFloatingBarHeadOnBottom && toolsTopWhenUnflipped >= 0)
-                    {
-                        shouldPlaceToolsOnTop = true;
-                    }
-                }
-            }
-
-            SetFloatingBarHeadPlacementVertical(shouldPlaceToolsOnTop);
-
-            if (shouldPlaceToolsOnTop != wasHeadOnBottom)
-            {
-                floatingBarHeight = GetFloatingBarScaledHeight();
-            }
-
-            return ClampFloatingBarTop(nextTop, floatingBarHeight, screenHeight);
+            ViewboxFloatingBar.Margin = new Thickness(margin.Left, margin.Top, -2000, -200);
+            SaveFloatingBarHeadPosition(new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop()));
+            // 展开首帧就是居中跟随的基准，不能等下一帧再取。
+            if (isExpanding) SyncFloatingBarCenterFollowBaseline();
         }
 
         private double GetCurrentFloatingBarHeadLeft()
@@ -2763,13 +2413,49 @@ namespace Ink_Canvas
             return ViewboxFloatingBar.Margin.Top + headOffset;
         }
 
-        private void SaveFloatingBarPositionPoint()
+        private static readonly Point NoFloatingBarHeadPosition = new Point(-1, -1);
+
+        private void SaveFloatingBarHeadPosition(Point head)
         {
-            var currentPoint = new Point(ViewboxFloatingBar.Margin.Left, ViewboxFloatingBar.Margin.Top);
-            if (IsInPPTPresentationMode)
-                pointPPT = currentPoint;
+            var position = _floatingBarCenteredMode ? NoFloatingBarHeadPosition : head;
+            if (IsPptPlacementScene)
+                pointPPT = position;
             else
-                pointDesktop = currentPoint;
+                pointDesktop = position;
+        }
+
+        private bool RestoreCenteredFloatingBarDirection()
+        {
+            if (!Settings.Appearance.AutoFlipWhenSpaceInsufficient || FloatingBarHeadAtEnd == PreferredFloatingBarHeadAtEnd)
+                return false;
+
+            SetFloatingBarHeadPlacement(PreferredFloatingBarHeadAtEnd);
+            ViewboxFloatingBar.UpdateLayout();
+            return true;
+        }
+
+        private Point ResolveExpandedFloatingBarPosition(Point center, Point savedHead, double width, double height,
+            double screenWidth, double screenHeight)
+        {
+            bool vertical = IsVerticalToolbar;
+            _floatingBarCenteredMode = savedHead == NoFloatingBarHeadPosition;
+            if (_floatingBarCenteredMode && RestoreCenteredFloatingBarDirection())
+            {
+                if (vertical) height = GetFloatingBarScaledHeight();
+                else width = GetFloatingBarScaledWidth();
+            }
+
+            // 居中目标只按尺寸试算，不改方向。桌面/PPT 若有拖动记录，按该场景的把手落位。
+            if (vertical) center.Y = Math.Max(0, (screenHeight - height) / 2);
+            else center.X = Math.Max(0, (screenWidth - width) / 2);
+            RecordFloatingBarCenterTarget(vertical, center, width, height);
+            if (_floatingBarCenteredMode) return center;
+
+            if (vertical)
+                savedHead.Y = PlaceFloatingBarFromHead(savedHead.Y, height, GetFloatingBarHeadScaledHeight(), screenHeight);
+            else
+                savedHead.X = PlaceFloatingBarFromHead(savedHead.X, width, GetFloatingBarHeadScaledWidth(), screenWidth);
+            return savedHead;
         }
 
         /// <summary>
@@ -3063,49 +2749,10 @@ namespace Ink_Canvas
                     }
                 }
 
-                if (IsVerticalToolbar)
-                {
-                    pos.Y = NormalizeFloatingBarTopForScreen(pos.Y, floatingBarHeight, screenHeight);
-                }
-                else
-                {
-                    pos.X = NormalizeFloatingBarLeftForScreen(pos.X, floatingBarWidth, screenWidth);
-                }
-
-                // 记下这次算出的居中默认位置（供居中跟随纠偏、拖动吸附使用），
-                // 必须在 pointDesktop/pointPPT 覆盖之前取，覆盖后拿到的是用户拖走的位置。
                 if (MarginFromEdge >= 0)
                 {
-                    RecordFloatingBarCenterTarget(IsVerticalToolbar, pos, floatingBarWidth, floatingBarHeight);
-                }
-
-                if (IsPptPlacementScene)
-                {
-                    if (pointPPT.X != -1 || pointPPT.Y != -1)
-                    {
-                        if (Math.Abs(pointPPT.Y - pos.Y) > 50)
-                            pos = pointPPT;
-                        else
-                        {
-                            pointPPT = pos;
-                            // 落位代码把 X 拉回屏幕中间了：这就算回到居中模式
-                            _floatingBarCenteredMode = true;
-                        }
-                    }
-                }
-                else
-                {
-                    if (pointDesktop.X != -1 || pointDesktop.Y != -1)
-                    {
-                        if (Math.Abs(pointDesktop.Y - pos.Y) > 50)
-                            pos = pointDesktop;
-                        else
-                        {
-                            pointDesktop = pos;
-                            // 落位代码把 X 拉回屏幕中间了：这就算回到居中模式
-                            _floatingBarCenteredMode = true;
-                        }
-                    }
+                    pos = ResolveExpandedFloatingBarPosition(pos, IsPptPlacementScene ? pointPPT : pointDesktop,
+                        floatingBarWidth, floatingBarHeight, screenWidth, screenHeight);
                 }
             }
             else if (IsVerticalToolbar)
@@ -3239,28 +2886,8 @@ namespace Ink_Canvas
                         break;
                 }
 
-                if (IsVerticalToolbar)
-                {
-                    pos.Y = NormalizeFloatingBarTopForScreen(pos.Y, floatingBarHeight, screenHeight);
-                }
-                else
-                {
-                    pos.X = NormalizeFloatingBarLeftForScreen(pos.X, floatingBarWidth, screenWidth);
-                }
-
-                RecordFloatingBarCenterTarget(IsVerticalToolbar, pos, floatingBarWidth, floatingBarHeight);
-
-                if (pointDesktop.X != -1 || pointDesktop.Y != -1)
-                {
-                    if (Math.Abs(pointDesktop.Y - pos.Y) > 50)
-                        pos = pointDesktop;
-                    else
-                    {
-                        pointDesktop = pos;
-                        // 落位代码把 X 拉回屏幕中间了：这就算回到居中模式
-                        _floatingBarCenteredMode = true;
-                    }
-                }
+                pos = ResolveExpandedFloatingBarPosition(pos, pointDesktop,
+                    floatingBarWidth, floatingBarHeight, screenWidth, screenHeight);
 
                 // 布局一次落到终点，位移交给弹簧在合成线程上收敛。
                 pendingMotion = MoveFloatingBarTo(new Thickness(pos.X, pos.Y, 0, -20), animate: true);
@@ -3376,24 +3003,8 @@ namespace Ink_Canvas
                         break;
                 }
 
-                if (IsVerticalToolbar)
-                {
-                    pos.Y = NormalizeFloatingBarTopForScreen(pos.Y, floatingBarHeight, screenHeight);
-                }
-                else
-                {
-                    pos.X = NormalizeFloatingBarLeftForScreen(pos.X, floatingBarWidth, screenWidth);
-                }
-
-                RecordFloatingBarCenterTarget(IsVerticalToolbar, pos, floatingBarWidth, floatingBarHeight);
-
-                if (pointPPT.X != -1 || pointPPT.Y != -1)
-                {
-                    if (Math.Abs(pointPPT.Y - pos.Y) > 50)
-                        pos = pointPPT;
-                    else
-                        pointPPT = pos;
-                }
+                pos = ResolveExpandedFloatingBarPosition(pos, pointPPT,
+                    floatingBarWidth, floatingBarHeight, screenWidth, screenHeight);
 
                 // 布局一次落到终点，位移交给弹簧在合成线程上收敛。
                 pendingMotion = MoveFloatingBarTo(new Thickness(pos.X, pos.Y, 0, -20), animate: true);
