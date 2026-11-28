@@ -21,10 +21,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             InitializeComponent();
             Loaded += PluginPage_Loaded;
+            Unloaded += PluginPage_Unloaded;
         }
 
         private void PluginPage_Loaded(object sender, RoutedEventArgs e)
         {
+            AttachTouchPanning();
             // 确保市场索引已加载（用于检查更新）
             if (_market.MergedPlugins == null || _market.MergedPlugins.Count == 0)
             {
