@@ -188,6 +188,14 @@ namespace Ink_Canvas.Properties
 
         public static string Storage_ScreenshotJpegQuality => ResourceManager.GetString(nameof(Storage_ScreenshotJpegQuality), _resourceCulture);
 
+        public static string Storage_ScreenshotWebpLossy => ResourceManager.GetString(nameof(Storage_ScreenshotWebpLossy), _resourceCulture);
+
+        public static string Storage_ScreenshotWebpLossless => ResourceManager.GetString(nameof(Storage_ScreenshotWebpLossless), _resourceCulture);
+
+        public static string Storage_ScreenshotWebpMode => ResourceManager.GetString(nameof(Storage_ScreenshotWebpMode), _resourceCulture);
+
+        public static string Storage_ScreenshotWebpModeDesc => ResourceManager.GetString(nameof(Storage_ScreenshotWebpModeDesc), _resourceCulture);
+
         public static string Storage_ScreenshotScale => ResourceManager.GetString(nameof(Storage_ScreenshotScale), _resourceCulture);
 
         public static string Storage_ScreenshotScale_100 => ResourceManager.GetString(nameof(Storage_ScreenshotScale_100), _resourceCulture);

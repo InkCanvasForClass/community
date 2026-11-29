@@ -265,7 +265,19 @@
   <value>Screenshot format</value>
 </data>
 <data name="Storage_ScreenshotJpegQuality" xml:space="preserve">
-  <value>JPG quality</value>
+  <value>Lossy quality</value>
+</data>
+<data name="Storage_ScreenshotWebpMode" xml:space="preserve">
+  <value>WebP compression</value>
+</data>
+<data name="Storage_ScreenshotWebpModeDesc" xml:space="preserve">
+  <value>Lossless keeps every detail; lossy is smaller with adjustable quality. PNG is always lossless.</value>
+</data>
+<data name="Storage_ScreenshotWebpLossless" xml:space="preserve">
+  <value>Lossless</value>
+</data>
+<data name="Storage_ScreenshotWebpLossy" xml:space="preserve">
+  <value>Lossy</value>
 </data>
 <data name="Storage_ScreenshotScale" xml:space="preserve">
   <value>Screenshot scale (pixel ratio)</value>
