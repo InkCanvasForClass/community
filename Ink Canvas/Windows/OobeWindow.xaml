@@ -1,10 +1,12 @@
-<Window xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.Windows.OobeWindow"
+<hc:Window x:Class="Ink_Canvas.Windows.OobeWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-        xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+        xmlns:hc="https://handyorg.github.io/handycontrol"
+        xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+        xmlns:local="clr-namespace:Ink_Canvas.Windows"
+        xmlns:props="clr-namespace:Ink_Canvas.Properties"
         xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
         xmlns:sys="clr-namespace:System;assembly=mscorlib"
         mc:Ignorable="d"
@@ -15,23 +17,25 @@
         MinWidth="880"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize"
+        Background="Transparent"
+        Foreground="{DynamicResource PrimaryTextBrush}"
+        WindowStyle="None"
+        ShowNonClientArea="True"
+        NonClientAreaHeight="48"
+        TitleMargin="10,0,0,0"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        FontSize="13"
         Topmost="True"
         Loaded="OobeWindow_OnLoaded"
         Closing="OobeWindow_OnClosing"
-        StateChanged="OobeWindow_OnStateChanged"
-        ui:ThemeManager.IsThemeAware="True"
-        ui:TitleBar.ExtendViewIntoTitleBar="True"
-        ui:WindowHelper.SystemBackdropType="None"
-        ui:WindowHelper.UseModernWindowStyle="True"
-        ui:WindowHelper.CornerStyle="Round"
-        ui:TitleBar.Height="40">
+        StateChanged="OobeWindow_OnStateChanged">
 
-    <Window.Resources>
+    <hc:Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ui:ThemeResources CanBeAccessedAcrossThreads="True">
-                    <ui:ThemeResources.ThemeDictionaries />
-                </ui:ThemeResources>
+                <hc:Theme />
+                <ResourceDictionary Source="SettingsViews/Handy/SettingsComponents.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <sys:Double x:Key="SettingsCardSpacing">4</sys:Double>
@@ -41,112 +45,99 @@
                    TargetType="TextBlock">
                 <Setter Property="Margin" Value="1,2,0,6" />
             </Style>
+
+            <Style x:Key="TitleLargeTextBlockStyle"
+                   BasedOn="{StaticResource TitleTextBlockStyle}"
+                   TargetType="TextBlock">
+                <Setter Property="FontSize" Value="28" />
+                <Setter Property="FontWeight" Value="Bold" />
+            </Style>
         </ResourceDictionary>
-    </Window.Resources>
+    </hc:Window.Resources>
 
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-
-        <!-- 自定义标题栏 -->
-        <Border x:Name="AppTitleBar"
-                Grid.Row="0"
-                Height="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=Window}, Path=(ui:TitleBar.Height)}"
-                Background="Transparent"
-                IsHitTestVisible="True"
-                Canvas.ZIndex="10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition />
-                    <ColumnDefinition Width="137" />
-                </Grid.ColumnDefinitions>
-                <ikw:SimpleStackPanel Grid.Column="0"
-                                      Orientation="Horizontal"
-                                      Spacing="12"
-                                      VerticalAlignment="Center"
-                                      Margin="16,0,0,0">
-                    <Image Source="\Resources\icc.ico" Width="18"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock VerticalAlignment="Center"
-                               Text="{x:Static props:OobeStrings.Oobe_WelcomeTitle}"
-                               TextWrapping="NoWrap" />
-                </ikw:SimpleStackPanel>
-
-                <Rectangle Grid.Column="2"
-                           Width="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=Window}, Path=(ui:TitleBar.SystemOverlayRightInset)}" />
-            </Grid>
-        </Border>
 
         <!-- 主体: 左侧导航 + 内容 -->
-        <ui:NavigationView x:Name="NavView"
-                           Grid.Row="1"
-                           PaneDisplayMode="Left"
-                           IsPaneOpen="True"
-                           IsBackButtonVisible="Collapsed"
-                           IsBackEnabled="False"
-                           IsSettingsVisible="False"
-                           OpenPaneLength="240"
-                           SelectionChanged="NavView_SelectionChanged">
+<Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="240" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-            <ui:NavigationView.MenuItems>
-                <ui:NavigationViewItem x:Name="NavItemWelcome" Content="{x:Static props:OobeStrings.Oobe_NavWelcome}" Tag="welcome">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Home}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItemSeparator />
-                <ui:NavigationViewItem x:Name="NavItemTelemetry" Content="{x:Static props:OobeStrings.Oobe_NavTelemetry}" Tag="step0">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Shield}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem x:Name="NavItemCanvas" Content="{x:Static props:OobeStrings.Oobe_NavCanvas}" Tag="step1">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Edit}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem x:Name="NavItemGestures" Content="{x:Static props:OobeStrings.Oobe_NavGestures}" Tag="step2">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.TouchPointer}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem x:Name="NavItemAppearance" Content="{x:Static props:ThemeStrings.Theme_GroupTitle}" Tag="step3">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Personalize}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem x:Name="NavItemPPT" Content="{x:Static props:OobeStrings.Oobe_NavPPT}" Tag="step4">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Slideshow}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem x:Name="NavItemAutomation" Content="{x:Static props:OobeStrings.Oobe_NavAutomation}" Tag="step5">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Sync}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem x:Name="NavItemLuckyRandom" Content="{x:Static props:RandomStrings.Random_Title}" Tag="step6">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.People}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem x:Name="NavItemAdvanced" Content="{x:Static props:OobeStrings.Oobe_NavAdvanced}" Tag="step7">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Settings}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItemSeparator />
-                <ui:NavigationViewItem x:Name="NavItemFinish" Content="{x:Static props:OobeStrings.Oobe_NavFinish}" Tag="finish">
-                    <ui:NavigationViewItem.Icon>
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Accept}" />
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-            </ui:NavigationView.MenuItems>
+            <Border Grid.Column="0"
+                    Background="{DynamicResource RegionBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top"
+                               Text="InkCanvasForClass"
+                               Margin="20,20,16,12"
+                               FontSize="12"
+                               Opacity="0.6"
+                               TextTrimming="CharacterEllipsis" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="10,0,10,12">
+                        <StackPanel>
+                <handy:SettingsNavItem x:Name="NavItemWelcome" Content="{x:Static props:OobeStrings.Oobe_NavWelcome}" Tag="welcome" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.Home}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <Border Height="1" Margin="12,8" Background="{DynamicResource BorderBrush}" />
+                <handy:SettingsNavItem x:Name="NavItemTelemetry" Content="{x:Static props:OobeStrings.Oobe_NavTelemetry}" Tag="step0" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.Shield}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <handy:SettingsNavItem x:Name="NavItemCanvas" Content="{x:Static props:OobeStrings.Oobe_NavCanvas}" Tag="step1" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.Edit}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <handy:SettingsNavItem x:Name="NavItemGestures" Content="{x:Static props:OobeStrings.Oobe_NavGestures}" Tag="step2" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.TouchPointer}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <handy:SettingsNavItem x:Name="NavItemAppearance" Content="{x:Static props:ThemeStrings.Theme_GroupTitle}" Tag="step3" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.Personalize}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <handy:SettingsNavItem x:Name="NavItemPPT" Content="{x:Static props:OobeStrings.Oobe_NavPPT}" Tag="step4" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.Slideshow}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <handy:SettingsNavItem x:Name="NavItemAutomation" Content="{x:Static props:OobeStrings.Oobe_NavAutomation}" Tag="step5" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.Sync}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <handy:SettingsNavItem x:Name="NavItemLuckyRandom" Content="{x:Static props:RandomStrings.Random_Title}" Tag="step6" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.People}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <handy:SettingsNavItem x:Name="NavItemAdvanced" Content="{x:Static props:OobeStrings.Oobe_NavAdvanced}" Tag="step7" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.Settings}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                <Border Height="1" Margin="12,8" Background="{DynamicResource BorderBrush}" />
+                <handy:SettingsNavItem x:Name="NavItemFinish" Content="{x:Static props:OobeStrings.Oobe_NavFinish}" Tag="finish" Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static local:OobeIcons.Accept}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
 
-            <Grid>
+
+            <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
@@ -157,14 +148,14 @@
 
                     <!-- 欢迎页 (居中布局, 不进 ScrollViewer 的滚动条) -->
                     <Grid x:Name="WelcomePanel" Visibility="Visible">
-                        <ikw:SimpleStackPanel HorizontalAlignment="Center"
+                        <local:OobeStackPanel HorizontalAlignment="Center"
                                               VerticalAlignment="Center"
                                               MaxWidth="640"
                                               Spacing="16">
                             <Border Width="96" Height="96"
                                     HorizontalAlignment="Center"
                                     CornerRadius="20"
-                                    Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
+                                    Background="{DynamicResource SecondaryRegionBrush}">
                                 <Image Source="\Resources\icc.ico"
                                        Width="64"
                                        RenderOptions.BitmapScalingMode="HighQuality" />
@@ -196,10 +187,10 @@
                                     Margin="0,12,0,0"
                                     Style="{DynamicResource AccentButtonStyle}"
                                     Click="BtnStartWelcome_Click">
-                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                <local:OobeStackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock Text="{x:Static props:OobeStrings.Oobe_StartStepByStep}" />
-                                    <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.ChevronRight}" FontSize="12" />
-                                </ikw:SimpleStackPanel>
+                                    <TextBlock FontSize="12" Text="{x:Static local:OobeIcons.ChevronRight}" FontFamily="Segoe Fluent Icons" />
+                                </local:OobeStackPanel>
                             </Button>
 
                             <Button x:Name="BtnUsePreset"
@@ -207,12 +198,12 @@
                                     MinWidth="180"
                                     Height="36"
                                     Click="BtnUsePreset_Click">
-                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                                    <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Repair}" FontSize="12" />
+                                <local:OobeStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock FontSize="12" Text="{x:Static local:OobeIcons.Repair}" FontFamily="Segoe Fluent Icons" />
                                     <TextBlock Text="{x:Static props:OobeStrings.Oobe_UsePreset}" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
                             </Button>
-                        </ikw:SimpleStackPanel>
+                        </local:OobeStackPanel>
                     </Grid>
 
                     <!-- 步骤页 (8 个) -->
@@ -222,16 +213,16 @@
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
                         <Grid Margin="40,16,40,0">
-                            <ikw:SimpleStackPanel x:Name="StepHost"
+                            <local:OobeStackPanel x:Name="StepHost"
                                                   MaxWidth="900"
                                                   HorizontalAlignment="Stretch"
                                                   Spacing="{StaticResource SettingsCardSpacing}">
-                                <ikw:SimpleStackPanel.RenderTransform>
+                                <local:OobeStackPanel.RenderTransform>
                                     <TranslateTransform x:Name="StepHostTransform" X="0" Y="0" />
-                                </ikw:SimpleStackPanel.RenderTransform>
+                                </local:OobeStackPanel.RenderTransform>
 
                                 <!-- 步骤标题 -->
-                                <ikw:SimpleStackPanel Margin="0,0,0,8" Spacing="2">
+                                <local:OobeStackPanel Margin="0,0,0,8" Spacing="2">
                                     <TextBlock x:Name="StepIndicatorText"
                                                Style="{DynamicResource CaptionTextBlockStyle}"
                                                Opacity="0.7"
@@ -245,44 +236,40 @@
                                                Opacity="0.85"
                                                TextWrapping="Wrap"
                                                Text="{x:Static props:OobeStrings.Oobe_Step1Subtitle}" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
 
                                 <!-- 步骤 1: 启动与隐私 -->
-                                <ikw:SimpleStackPanel x:Name="StepTelemetryPanel"
+                                <local:OobeStackPanel x:Name="StepTelemetryPanel"
                                                       Spacing="{StaticResource SettingsCardSpacing}">
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
                                                Text="{x:Static props:OobeStrings.Oobe_PrivacyTitle}" />
 
-                                    <ui:SettingsExpander Header="{x:Static props:OobeStrings.Oobe_PrivacyTitle}"
+                                    <handy:SettingsExpander Header="{x:Static props:OobeStrings.Oobe_PrivacyTitle}"
                                                          Description="{x:Static props:OobeStrings.Oobe_PrivacyDesc}"
-                                                         IsExpanded="True">
-                                        <ui:SettingsExpander.HeaderIcon>
-                                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Shield}" />
-                                        </ui:SettingsExpander.HeaderIcon>
-                                        <ui:SettingsExpander.Items>
-                                            <ui:SettingsCard ContentAlignment="Left">
-                                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                    <CheckBox x:Name="CheckBoxPrivacyAccepted"
+                                                         IsExpanded="True" Icon="{x:Static local:OobeIcons.Shield}">
+                                        <handy:SettingsExpander.Items>
+                                            <handy:SettingsCard >
+                                                <local:OobeStackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                    <CheckBox x:Name="CheckBoxPrivacyAccepted" Background="{DynamicResource RegionBrush}"
                                                               VerticalAlignment="Center"
                                                               Checked="CheckBoxPrivacyAccepted_Changed"
                                                               Unchecked="CheckBoxPrivacyAccepted_Changed"
                                                               Content="{x:Static props:OobeStrings.Oobe_AgreePrivacy}" />
-                                                    <ui:HyperlinkButton Content="{x:Static props:OobeStrings.Oobe_PrivacyPolicy}"
-                                                                        Padding="4,0"
+                                                    <TextBlock Text="{x:Static props:OobeStrings.Oobe_PrivacyPolicy}"
                                                                         VerticalAlignment="Center"
-                                                                        Click="HyperlinkPrivacy_Click" />
-                                                </ikw:SimpleStackPanel>
-                                            </ui:SettingsCard>
-                                            <ui:SettingsCard Header="{x:Static props:OobeStrings.Oobe_TelemetryLevel}"
+                                                                        MouseLeftButtonUp="HyperlinkPrivacy_Click"  Foreground="{DynamicResource PrimaryBrush}" TextDecorations="Underline" Cursor="Hand" />
+                                                </local:OobeStackPanel>
+                                            </handy:SettingsCard>
+                                            <handy:SettingsCard Header="{x:Static props:OobeStrings.Oobe_TelemetryLevel}"
                                                              Description="{x:Static props:OobeStrings.Oobe_TelemetryLevelDesc}">
                                                 <ComboBox x:Name="ComboBoxTelemetryUploadLevel">
                                                     <ComboBoxItem Content="{x:Static props:OobeStrings.Oobe_TelemetryNone}" />
                                                     <ComboBoxItem Content="{x:Static props:OobeStrings.Oobe_TelemetryBasic}" />
                                                     <ComboBoxItem Content="{x:Static props:OobeStrings.Oobe_TelemetryOptional}" />
                                                 </ComboBox>
-                                            </ui:SettingsCard>
-                                        </ui:SettingsExpander.Items>
-                                    </ui:SettingsExpander>
+                                            </handy:SettingsCard>
+                                        </handy:SettingsExpander.Items>
+                                    </handy:SettingsExpander>
 
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
                                                Margin="1,18,0,6"
@@ -291,30 +278,27 @@
                                     <controls:LabeledSettingsCard x:Name="CardFoldAtStartup"
                                                                   Header="{x:Static props:OobeStrings.Oobe_FoldAtStartup}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_FoldAtStartupDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.ChevronLeft}"
+                                                                  Icon="{x:Static local:OobeIcons.ChevronLeft}"
                                                                   SwitchName="ToggleSwitchFoldAtStartup" />
 
                                     <controls:LabeledSettingsCard x:Name="CardAutoUpdate"
                                                                   Header="{x:Static props:UpdateStrings.Header_AutoUpdate}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_AutoUpdate}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Sync}"
+                                                                  Icon="{x:Static local:OobeIcons.Sync}"
                                                                   SwitchName="ToggleSwitchAutoUpdate" />
 
-                                    <ui:SettingsCard Header="{x:Static props:OobeStrings.Oobe_CrashAction}"
-                                                     Description="{x:Static props:OobeStrings.Oobe_CrashActionDesc}">
-                                        <ui:SettingsCard.HeaderIcon>
-                                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Warning}" />
-                                        </ui:SettingsCard.HeaderIcon>
+                                    <handy:SettingsCard Header="{x:Static props:OobeStrings.Oobe_CrashAction}"
+                                                     Description="{x:Static props:OobeStrings.Oobe_CrashActionDesc}" Icon="{x:Static local:OobeIcons.Warning}">
                                         <ComboBox x:Name="ComboBoxCrashAction">
                                             <ComboBoxItem Content="{x:Static props:OobeStrings.Oobe_CrashSilentRestart}" />
                                             <ComboBoxItem Content="{x:Static props:OobeStrings.Oobe_CrashNoAction}" />
                                             <ComboBoxItem Content="{x:Static props:OobeStrings.Oobe_CrashShowDialog}" />
                                         </ComboBox>
-                                    </ui:SettingsCard>
-                                </ikw:SimpleStackPanel>
+                                    </handy:SettingsCard>
+                                </local:OobeStackPanel>
 
                                 <!-- 步骤 2: 画板与墨迹(含纠正) -->
-                                <ikw:SimpleStackPanel x:Name="StepCanvasPanel"
+                                <local:OobeStackPanel x:Name="StepCanvasPanel"
                                                       Spacing="{StaticResource SettingsCardSpacing}"
                                                       Visibility="Collapsed">
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -323,19 +307,19 @@
                                     <controls:LabeledSettingsCard x:Name="CardShowCursor"
                                                                   Header="{x:Static props:CanvasStrings.Canvas_ShowPenCursor}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_ShowPenCursorDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.TouchPointer}"
+                                                                  Icon="{x:Static local:OobeIcons.TouchPointer}"
                                                                   SwitchName="ToggleSwitchShowCursor" />
 
                                     <controls:LabeledSettingsCard x:Name="CardDisablePressure"
                                                                   Header="{x:Static props:CanvasStrings.Canvas_IgnorePressure}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_IgnorePressureDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Edit}"
+                                                                  Icon="{x:Static local:OobeIcons.Edit}"
                                                                   SwitchName="ToggleSwitchDisablePressure" />
 
                                     <controls:LabeledSettingsCard x:Name="CardHideStrokeWhenSelecting"
                                                                   Header="{x:Static props:OobeStrings.Oobe_HideInkOnExit}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_HideInkOnExitDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Hide}"
+                                                                  Icon="{x:Static local:OobeIcons.Hide}"
                                                                   SwitchName="ToggleSwitchHideStrokeWhenSelecting" />
 
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -345,12 +329,12 @@
                                     <controls:LabeledSettingsCard x:Name="CardInkToShapeEnabled"
                                                                   Header="{x:Static props:CanvasStrings.InkRecog_EnableInkRecognition}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_InkRecogDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Draw}"
+                                                                  Icon="{x:Static local:OobeIcons.Draw}"
                                                                   SwitchName="ToggleSwitchInkToShapeEnabled" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
 
                                 <!-- 步骤 3: 手势 -->
-                                <ikw:SimpleStackPanel x:Name="StepGesturesPanel"
+                                <local:OobeStackPanel x:Name="StepGesturesPanel"
                                                       Spacing="{StaticResource SettingsCardSpacing}"
                                                       Visibility="Collapsed">
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -358,45 +342,39 @@
 
                                     <controls:LabeledSettingsCard x:Name="CardTwoFingerZoom"
                                                                   Header="{x:Static props:OobeStrings.Oobe_EnableTwoFingerZoom}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.View}"
+                                                                  Icon="{x:Static local:OobeIcons.View}"
                                                                   SwitchName="ToggleSwitchTwoFingerZoom" />
 
                                     <controls:LabeledSettingsCard x:Name="CardTwoFingerTranslate"
                                                                   Header="{x:Static props:OobeStrings.Oobe_EnableTwoFingerPan}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Touch}"
+                                                                  Icon="{x:Static local:OobeIcons.Touch}"
                                                                   SwitchName="ToggleSwitchTwoFingerTranslate" />
 
                                     <controls:LabeledSettingsCard x:Name="CardEnablePalmEraser"
                                                                   Header="{x:Static props:GestureStrings.Gesture_EnablePalmEraser}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_PalmEraserDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.EraseTool}"
+                                                                  Icon="{x:Static local:OobeIcons.EraseTool}"
                                                                   SwitchName="ToggleSwitchEnablePalmEraser" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
 
                                 <!-- 步骤 4: 个性化 -->
-                                <ikw:SimpleStackPanel x:Name="StepAppearancePanel"
+                                <local:OobeStackPanel x:Name="StepAppearancePanel"
                                                       Spacing="{StaticResource SettingsCardSpacing}"
                                                       Visibility="Collapsed">
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
                                                Text="{x:Static props:ThemeStrings.Theme_Label}" />
 
-                                    <ui:SettingsCard Header="{x:Static props:OobeStrings.Oobe_AppTheme}"
-                                                     Description="{x:Static props:OobeStrings.Oobe_AppThemeDesc}">
-                                        <ui:SettingsCard.HeaderIcon>
-                                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Personalize}" />
-                                        </ui:SettingsCard.HeaderIcon>
+                                    <handy:SettingsCard Header="{x:Static props:OobeStrings.Oobe_AppTheme}"
+                                                     Description="{x:Static props:OobeStrings.Oobe_AppThemeDesc}" Icon="{x:Static local:OobeIcons.Personalize}">
                                         <ComboBox x:Name="ComboBoxTheme">
                                             <ComboBoxItem Content="{x:Static props:OobeStrings.Oobe_ThemeLight}" />
                                             <ComboBoxItem Content="{x:Static props:FloatingBarStrings.OldUI_Dark}" />
                                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_System}" />
                                         </ComboBox>
-                                    </ui:SettingsCard>
+                                    </handy:SettingsCard>
 
-                                    <ui:SettingsCard Header="{x:Static props:ThemeStrings.Theme_WindowBackdrop}"
-                                                     Description="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Description}">
-                                        <ui:SettingsCard.HeaderIcon>
-                                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.FullScreen}" />
-                                        </ui:SettingsCard.HeaderIcon>
+                                    <handy:SettingsCard Header="{x:Static props:ThemeStrings.Theme_WindowBackdrop}"
+                                                     Description="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Description}" Icon="{x:Static local:OobeIcons.FullScreen}">
                                         <ComboBox x:Name="ComboBoxWindowBackdrop"
                                                   SelectionChanged="ComboBoxWindowBackdrop_SelectionChanged">
                                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_None}" Tag="None" />
@@ -407,12 +385,12 @@
                                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Acrylic10}" Tag="Acrylic10" />
                                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Acrylic11}" Tag="Acrylic11" />
                                         </ComboBox>
-                                    </ui:SettingsCard>
+                                    </handy:SettingsCard>
 
                                     <controls:LabeledSettingsCard x:Name="CardEnableSplashScreen"
                                                                   Header="{x:Static props:ThemeStrings.Theme_EnableSplash}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_ShowSplashScreenDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Photo}"
+                                                                  Icon="{x:Static local:OobeIcons.Photo}"
                                                                   SwitchName="ToggleSwitchEnableSplashScreen" />
 
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -422,13 +400,13 @@
                                     <controls:LabeledSettingsCard x:Name="CardEnableTrayIcon"
                                                                   Header="{x:Static props:OobeStrings.Oobe_EnableTrayIcon}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_EnableTrayIconDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Pin}"
+                                                                  Icon="{x:Static local:OobeIcons.Pin}"
                                                                   SwitchName="ToggleSwitchEnableTrayIcon" />
 
                                     <controls:LabeledSettingsCard x:Name="CardShowQuickPanel"
                                                                   Header="{x:Static props:OobeStrings.Oobe_EnableQuickPanel}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_EnableQuickPanelDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.ViewAll}"
+                                                                  Icon="{x:Static local:OobeIcons.ViewAll}"
                                                                   SwitchName="ToggleSwitchShowQuickPanel" />
 
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -438,12 +416,12 @@
                                     <controls:LabeledSettingsCard x:Name="CardEnableHotkeysInMouseMode"
                                                                   Header="{x:Static props:OobeStrings.Oobe_EnableGlobalHotkeys}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_EnableGlobalHotkeysDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.PenWorkspace}"
+                                                                  Icon="{x:Static local:OobeIcons.PenWorkspace}"
                                                                   SwitchName="ToggleSwitchEnableHotkeysInMouseMode" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
 
                                 <!-- 步骤 5: PowerPoint -->
-                                <ikw:SimpleStackPanel x:Name="StepPPTPanel"
+                                <local:OobeStackPanel x:Name="StepPPTPanel"
                                                       Spacing="{StaticResource SettingsCardSpacing}"
                                                       Visibility="Collapsed">
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -452,30 +430,30 @@
                                     <controls:LabeledSettingsCard x:Name="CardPPTSupport"
                                                                   Header="{x:Static props:OobeStrings.Oobe_EnablePPTLink}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_EnablePPTLinkDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Slideshow}"
+                                                                  Icon="{x:Static local:OobeIcons.Slideshow}"
                                                                   SwitchName="ToggleSwitchPPTSupport" />
 
                                     <controls:LabeledSettingsCard x:Name="CardPPTAutoSaveStrokes"
                                                                   Header="{x:Static props:OobeStrings.Oobe_AutoSaveStrokes}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_AutoSaveStrokesDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Save}"
+                                                                  Icon="{x:Static local:OobeIcons.Save}"
                                                                   SwitchName="ToggleSwitchPPTAutoSaveStrokes" />
 
                                     <controls:LabeledSettingsCard x:Name="CardPPTAutoSaveScreenshots"
                                                                   Header="{x:Static props:OobeStrings.Oobe_AutoScreenshot}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_AutoScreenshotDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Camera}"
+                                                                  Icon="{x:Static local:OobeIcons.Camera}"
                                                                   SwitchName="ToggleSwitchPPTAutoSaveScreenshots" />
 
                                     <controls:LabeledSettingsCard x:Name="CardPPTTimeCapsule"
                                                                   Header="{x:Static props:OobeStrings.Oobe_EnableTimeCapsule}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_EnableTimeCapsuleDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.QuietHours}"
+                                                                  Icon="{x:Static local:OobeIcons.QuietHours}"
                                                                   SwitchName="ToggleSwitchPPTTimeCapsule" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
 
                                 <!-- 步骤 6: 自动化 + 截图 -->
-                                <ikw:SimpleStackPanel x:Name="StepAutomationPanel"
+                                <local:OobeStackPanel x:Name="StepAutomationPanel"
                                                       Spacing="{StaticResource SettingsCardSpacing}"
                                                       Visibility="Collapsed">
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -483,19 +461,19 @@
 
                                     <controls:LabeledSettingsCard x:Name="CardAutoFoldInPPTSlideShow"
                                                                   Header="{x:Static props:OobeStrings.Oobe_AutoFoldInPPT}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.ChevronLeft}"
+                                                                  Icon="{x:Static local:OobeIcons.ChevronLeft}"
                                                                   SwitchName="ToggleSwitchAutoFoldInPPTSlideShow" />
 
                                     <controls:LabeledSettingsCard x:Name="CardEnableAutoSaveStrokes"
                                                                   Header="{x:Static props:OobeStrings.Oobe_AutoSaveInk}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_AutoSaveInkDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Save}"
+                                                                  Icon="{x:Static local:OobeIcons.Save}"
                                                                   SwitchName="ToggleSwitchEnableAutoSaveStrokes" />
 
                                     <controls:LabeledSettingsCard x:Name="CardFloatingWindowInterceptor"
                                                                   Header="{x:Static props:AutomationStrings.FloatingInterceptor_Enable}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_FloatingInterceptorDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Cancel}"
+                                                                  Icon="{x:Static local:OobeIcons.Cancel}"
                                                                   SwitchName="ToggleSwitchFloatingWindowInterceptor" />
 
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -504,17 +482,17 @@
 
                                     <controls:LabeledSettingsCard x:Name="CardAutoSaveStrokesAtClear"
                                                                   Header="{x:Static props:OobeStrings.Oobe_AutoSaveScreenshot}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Camera}"
+                                                                  Icon="{x:Static local:OobeIcons.Camera}"
                                                                   SwitchName="ToggleSwitchAutoSaveStrokesAtClear" />
 
                                     <controls:LabeledSettingsCard x:Name="CardSaveScreenshotsInDateFolders"
                                                                   Header="{x:Static props:OobeStrings.Oobe_SaveByDate}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Folder}"
+                                                                  Icon="{x:Static local:OobeIcons.Folder}"
                                                                   SwitchName="ToggleSwitchSaveScreenshotsInDateFolders" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
 
                                 <!-- 步骤 7: 随机点名 -->
-                                <ikw:SimpleStackPanel x:Name="StepLuckyRandomPanel"
+                                <local:OobeStackPanel x:Name="StepLuckyRandomPanel"
                                                       Spacing="{StaticResource SettingsCardSpacing}"
                                                       Visibility="Collapsed">
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -522,12 +500,12 @@
 
                                     <controls:LabeledSettingsCard x:Name="CardShowRandomAndSingleDraw"
                                                                   Header="{x:Static props:OobeStrings.Oobe_ShowRollCallButtons}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.People}"
+                                                                  Icon="{x:Static local:OobeIcons.People}"
                                                                   SwitchName="ToggleSwitchShowRandomAndSingleDraw" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
 
                                 <!-- 步骤 8: 高级 -->
-                                <ikw:SimpleStackPanel x:Name="StepAdvancedPanel"
+                                <local:OobeStackPanel x:Name="StepAdvancedPanel"
                                                       Spacing="{StaticResource SettingsCardSpacing}"
                                                       Visibility="Collapsed">
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
@@ -536,12 +514,12 @@
                                     <controls:LabeledSettingsCard x:Name="CardIsLogEnabled"
                                                                   Header="{x:Static props:OobeStrings.Oobe_EnableLog}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_EnableLogDesc}"
-                                                                  Icon="{x:Static ui:SegoeFluentIcons.Document}"
+                                                                  Icon="{x:Static local:OobeIcons.Document}"
                                                                   SwitchName="ToggleSwitchIsLogEnabled" />
-                                </ikw:SimpleStackPanel>
+                                </local:OobeStackPanel>
 
                                 <Rectangle Height="32" />
-                            </ikw:SimpleStackPanel>
+                            </local:OobeStackPanel>
                         </Grid>
                     </ScrollViewer>
 
@@ -549,7 +527,7 @@
                     <Grid x:Name="FinishPanel" Visibility="Collapsed">
                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
-                            <ikw:SimpleStackPanel HorizontalAlignment="Center"
+                            <local:OobeStackPanel HorizontalAlignment="Center"
                                                   VerticalAlignment="Top"
                                                   MaxWidth="640"
                                                   Margin="40,32,40,16"
@@ -557,12 +535,11 @@
                                 <Border Width="80" Height="80"
                                         HorizontalAlignment="Center"
                                         CornerRadius="20"
-                                        Background="{DynamicResource SystemControlBackgroundAccentBrush}">
-                                    <ui:FontIcon FontSize="40"
+                                        Background="{DynamicResource PrimaryBrush}">
+                                    <TextBlock FontSize="40"
                                                  Foreground="White"
                                                  HorizontalAlignment="Center"
-                                                 VerticalAlignment="Center"
-                                                 Icon="{x:Static ui:SegoeFluentIcons.Accept}" />
+                                                 VerticalAlignment="Center" Text="{x:Static local:OobeIcons.Accept}" FontFamily="Segoe Fluent Icons" />
                                 </Border>
 
                                 <TextBlock Text="{x:Static props:OobeStrings.Oobe_FinishTitle}"
@@ -582,11 +559,11 @@
                                         Padding="16"
                                         Margin="0,8,0,0"
                                         BorderThickness="1"
-                                        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-                                        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
-                                    <ikw:SimpleStackPanel x:Name="FinishSummaryHost" Spacing="6" />
+                                        BorderBrush="{DynamicResource BorderBrush}"
+                                        Background="{DynamicResource RegionBrush}">
+                                    <local:OobeStackPanel x:Name="FinishSummaryHost" Spacing="6" />
                                 </Border>
-                            </ikw:SimpleStackPanel>
+                            </local:OobeStackPanel>
                         </ScrollViewer>
                     </Grid>
 
@@ -596,7 +573,7 @@
                 <Border Grid.Row="1"
                         Padding="40,12,40,16"
                         BorderThickness="0,1,0,0"
-                        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                        BorderBrush="{DynamicResource BorderBrush}">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -605,15 +582,22 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <ui:ProgressBar x:Name="StepProgressBar"
-                                        Grid.Column="0"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,16,0"
-                                        MaxWidth="420"
-                                        HorizontalAlignment="Stretch"
-                                        Minimum="0"
-                                        Maximum="100"
-                                        Value="0" />
+                        <hc:StepBar x:Name="StepBar"
+                                    Grid.Column="0"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,16,0"
+                                    MaxWidth="400"
+                                    HorizontalAlignment="Left"
+                                    StepIndex="0">
+                            <hc:StepBarItem ToolTip="{x:Static props:OobeStrings.Oobe_NavTelemetry}" />
+                            <hc:StepBarItem ToolTip="{x:Static props:OobeStrings.Oobe_NavCanvas}" />
+                            <hc:StepBarItem ToolTip="{x:Static props:OobeStrings.Oobe_NavGestures}" />
+                            <hc:StepBarItem ToolTip="{x:Static props:ThemeStrings.Theme_GroupTitle}" />
+                            <hc:StepBarItem ToolTip="{x:Static props:OobeStrings.Oobe_NavPPT}" />
+                            <hc:StepBarItem ToolTip="{x:Static props:OobeStrings.Oobe_NavAutomation}" />
+                            <hc:StepBarItem ToolTip="{x:Static props:RandomStrings.Random_Title}" />
+                            <hc:StepBarItem ToolTip="{x:Static props:OobeStrings.Oobe_NavAdvanced}" />
+                        </hc:StepBar>
 
                         <TextBlock Grid.Column="1"
                                    x:Name="FooterStepText"
@@ -629,10 +613,10 @@
                                 Height="32"
                                 Margin="0,0,8,0"
                                 Click="BtnPreviousStep_Click">
-                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="6">
-                                <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Back}" FontSize="12" />
+                            <local:OobeStackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock FontSize="12" Text="{x:Static local:OobeIcons.Back}" FontFamily="Segoe Fluent Icons" />
                                 <TextBlock Text="{x:Static props:OobeStrings.Oobe_Previous}" />
-                            </ikw:SimpleStackPanel>
+                            </local:OobeStackPanel>
                         </Button>
 
                         <Button x:Name="BtnConfirm"
@@ -641,14 +625,14 @@
                                 Height="32"
                                 Style="{DynamicResource AccentButtonStyle}"
                                 Click="BtnConfirm_Click">
-                            <ikw:SimpleStackPanel x:Name="BtnConfirmContent" Orientation="Horizontal" Spacing="6">
+                            <local:OobeStackPanel x:Name="BtnConfirmContent" Orientation="Horizontal" Spacing="6">
                                 <TextBlock x:Name="BtnConfirmText" Text="{x:Static props:OobeStrings.Oobe_Next}" />
-                                <ui:FontIcon x:Name="BtnConfirmIcon" Icon="{x:Static ui:SegoeFluentIcons.ChevronRight}" FontSize="12" />
-                            </ikw:SimpleStackPanel>
+                                <TextBlock x:Name="BtnConfirmIcon" FontSize="12" Text="{x:Static local:OobeIcons.ChevronRight}" FontFamily="Segoe Fluent Icons" />
+                            </local:OobeStackPanel>
                         </Button>
                     </Grid>
                 </Border>
             </Grid>
-        </ui:NavigationView>
+        </Grid>
     </Grid>
-</Window>
+</hc:Window>
