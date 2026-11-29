@@ -219,6 +219,7 @@ namespace Ink_Canvas
         private void DisposeFloatingToolbarWindow()
         {
             if (_floatingToolbarWindow == null) return;
+            UnhookFloatingBarHighlightRefresh();
 
             if (_mainWindowTopmostDescriptor != null && _mainWindowTopmostChangedHandler != null)
             {
