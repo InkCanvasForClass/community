@@ -33,11 +33,17 @@ namespace InkCanvas.FloatingBar.Tests
         private void VerifySelection(string id)
         {
             Check(AtSelection(id), $"indicator did not settle on {id}: bar={Indicator}, button={ButtonBounds(id)}");
-            Near(16, Span(Indicator), "resting indicator extent", 1);
+            var indicator = Indicator;
+            var button = ButtonBounds(id);
+            Near(16, Span(indicator), "resting indicator extent", 1);
+            Near(3, Vertical ? indicator.Width : indicator.Height, "resting indicator thickness", 1);
             Near(1, _window.IndicatorBarFloatingBar.Opacity, "indicator opacity");
             Check(_window.SelectionBGFloatingBar.IsVisible, "selected background is hidden");
             var background = Bounds(_window.SelectionBGFloatingBar, _window.GridFloatingBarContainer);
-            Near(Center(ButtonBounds(id)), Center(background), "selected background is on requested button", 1);
+            Near(Center(button), Center(background), "selected background is on requested button", 1);
+            Check(Vertical ? indicator.Left >= background.Right - 1 && indicator.Right <= button.Right + 1
+                           : indicator.Top >= background.Bottom - 1 && indicator.Bottom <= button.Bottom + 1,
+                $"indicator is not beside the selected tool on the short axis: bar={indicator}, background={background}, button={button}");
             Check(!_window.SelectionBGFloatingBar.IsHitTestVisible && !_window.IndicatorBarFloatingBar.IsHitTestVisible,
                 "selection visuals must not intercept button input");
         }

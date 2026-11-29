@@ -32,6 +32,7 @@ namespace InkCanvas.FloatingBar.Tests
             await InteractionCases();
             await DockingCases();
             await SelectionCases();
+            await SelectionDisplayCases();
             await MenuCases();
             if (passed + failed == 0)
             {
