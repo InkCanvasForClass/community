@@ -46,7 +46,8 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
-                ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll };
+                ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll, FloatingBarEdgeFlip };
+            if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
@@ -101,6 +102,138 @@ namespace InkCanvas.Calibration.Tests
         private static T Field<T>(object target, string name) => (T)target.GetType().GetField(name, Members).GetValue(target);
         private static void Set(object target, string name, object value) => target.GetType().GetField(name, Members).SetValue(target, value);
         private static object Call(object target, string name, params object[] args) => target.GetType().GetMethod(name, Members).Invoke(target, args);
+
+        private static void FloatingBarEdgeFlip()
+        {
+            var previousSettings = SettingsManager.Settings;
+            var previousShutdown = Application.Current.ShutdownMode;
+            Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
+            // Initialize WPF only, without starting the canvas, plugins or background services.
+            typeof(Window).GetConstructor(Type.EmptyTypes).Invoke(window, Array.Empty<object>());
+            Window toolbar = null;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                var appearance = SettingsManager.Settings.Appearance;
+                appearance.DisableToolbarAnimation = true;
+                SettingsManager.Settings.Advanced.IsEnableAvoidFullScreenHelper = true;
+                toolbar = (Window)Activator.CreateInstance(typeof(Ink_Canvas.Windows.FloatingToolbarWindow),
+                    Members, null, new object[] { window }, null);
+                Set(window, "_floatingToolbarWindow", toolbar);
+                Set(window, "GridForFloatingBarDraging", new Grid());
+                foreach (var popup in new[] { "BorderTools", "BoardBorderToolsPopup", "BorderDrawShape", "BoardBorderDrawShape" })
+                    Set(window, popup, new Popup());
+                var bar = (Viewbox)toolbar.FindName("ViewboxFloatingBar");
+                var head = (Border)toolbar.FindName("BorderFloatingBarMoveControls");
+                var root = (Panel)toolbar.FindName("StackPanelFloatingBarRoot");
+                root.Children.Add(new Border { Width = 150, Height = 150 });
+                head.Width = head.Height = 50;
+                foreach (ToolbarPosition position in Enum.GetValues(typeof(ToolbarPosition)))
+                foreach (bool flipContent in new[] { false, true })
+                {
+                    bool vertical = position is ToolbarPosition.Top or ToolbarPosition.Bottom;
+                    bool preferEnd = position is ToolbarPosition.Left or ToolbarPosition.Top;
+                    appearance.ToolbarPosition = position;
+                    appearance.FlipContentOnAutoFlip = flipContent;
+                    appearance.AutoFlipWhenSpaceInsufficient = true;
+                    bar.Width = vertical ? 50 : 200;
+                    bar.Height = vertical ? 200 : 50;
+                    Call(window, "SetToolbarHeadPosition", position);
+                    double screen = (double)Call(window, vertical ? "GetFloatingBarScreenHeight" : "GetFloatingBarScreenWidth", true);
+                    double edge = preferEnd ? 10 : screen - 60;
+                    double start = preferEnd ? edge - 150 : edge;
+                    bar.Margin = vertical ? new Thickness(100, start, -2000, -200) : new Thickness(start, 100, -2000, -200);
+                    Set(window, "_floatingBarCenterLineTarget", screen / 2);
+                    Set(window, "_floatingBarCenterTopTarget", 600d);
+                    Set(window, "_floatingBarCenteredMode", false);
+                    void CheckEdge(string stage, double expectedHead)
+                    {
+                        Check((root.Children.IndexOf(head) == 0) == preferEnd, $"{position}/{stage}: flipped outward");
+                        double actual = (double)Call(window, vertical ? "GetCurrentFloatingBarHeadTop" : "GetCurrentFloatingBarHeadLeft");
+                        Check(Math.Abs(actual - expectedHead) < 0.01, $"{position}/{stage}: handle {expectedHead} -> {actual}");
+                    }
+
+                    var button = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left);
+                    Call(window, "SymbolIconEmoji_MouseDown", null, button);
+                    Set(window, "downPos", new Point(-10000, -10000)); // drag, not a click
+                    Call(window, "SymbolIconEmoji_MouseMove", null, new MouseEventArgs(Mouse.PrimaryDevice, 0));
+                    CheckEdge("move", edge);
+                    Call(window, "SymbolIconEmoji_MouseUp", null, button);
+                    CheckEdge("release outside snap target", edge);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, false);
+                    CheckEdge("collapse", edge);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true);
+                    CheckEdge("expand", edge);
+                    double threshold = preferEnd ? 155 : screen - 205;
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", threshold, true);
+                    CheckEdge("hysteresis", threshold);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", screen / 2, true);
+                    Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: did not return to preferred side");
+                    appearance.AutoFlipWhenSpaceInsufficient = false;
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true);
+                    Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: flipped while disabled");
+                }
+
+                // Exercise the live WPF measure/arrange path as the ribbon grows and shrinks at the edge.
+                appearance.ToolbarPosition = ToolbarPosition.Right;
+                appearance.AutoFlipWhenSpaceInsufficient = true;
+                Call(window, "SetToolbarHeadPosition", ToolbarPosition.Right);
+                var segment = root.Children.OfType<Border>().Single(child => child != head);
+                segment.Height = 50;
+                bar.Width = bar.Height = double.NaN;
+                bar.Visibility = Visibility.Visible;
+                foreach (var host in new Window[] { window, toolbar })
+                {
+                    host.WindowStartupLocation = WindowStartupLocation.Manual;
+                    host.Left = host.Top = -16000;
+                    host.Width = 3200;
+                    host.Height = 800;
+                    host.ShowActivated = host.ShowInTaskbar = host.Topmost = false;
+                    host.Show();
+                }
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var viewport = (UIElement)toolbar.Content;
+                double screenWidth = (double)Call(window, "GetFloatingBarScreenWidth", true);
+                double anchor = screenWidth - 60;
+                Call(window, "PlaceFloatingBarAfterHeadToggle", anchor, true);
+                foreach (double width in new[] { 270d, 80d })
+                {
+                    segment.Width = width;
+                    Call(window, "OnFloatingBarExtentFrame");
+                    bar.UpdateLayout();
+                    double actual = head.TranslatePoint(new Point(), viewport).X;
+                    Check(Math.Abs(actual - anchor) < 1, $"frame {width}: expected handle {anchor:F2}, got {actual:F2}");
+                    Call(window, "OnFloatingBarExtentSettled");
+                    Check(Math.Abs(head.TranslatePoint(new Point(), viewport).X - anchor) < 1,
+                        "size change moved the handle when committing the final margin");
+                }
+
+                Set(window, "_floatingBarCenterLineTarget", screenWidth / 2);
+                Set(window, "_floatingBarCenterTopTarget", 600d);
+                segment.Width = screenWidth - 100;
+                Call(window, "PlaceFloatingBarAfterHeadToggle", anchor, true);
+                bar.Margin = new Thickness(bar.Margin.Left, 600, 0, 0);
+                Call(window, "TrySnapFloatingBarToCenteredPosition");
+                Check(root.Children.IndexOf(head) != 0 && !Field<bool>(window, "_floatingBarCenteredMode"),
+                    "a wide ribbon near the bottom must not snap away from the edge");
+
+                segment.Width = 150;
+                Call(window, "PlaceFloatingBarAfterHeadToggle", screenWidth / 2 - 100, true);
+                Call(window, "TrySnapFloatingBarToCenteredPosition");
+                bar.UpdateLayout();
+                Check(root.Children.IndexOf(head) == 0 && Field<bool>(window, "_floatingBarCenteredMode") &&
+                    Math.Abs(bar.Margin.Left + bar.ActualWidth / 2 - screenWidth / 2) < 1,
+                    "a genuine center snap must still center the ribbon in its preferred direction");
+            }
+            finally
+            {
+                toolbar?.Close();
+                window.Close();
+                SettingsManager.Settings = previousSettings;
+                Application.Current.ShutdownMode = previousShutdown;
+            }
+        }
 
         private static Button SaveButton(TouchCalibrationPage page) =>
             (page.FindName("SaveButton") ?? page.FindName("NextButton")) as Button;

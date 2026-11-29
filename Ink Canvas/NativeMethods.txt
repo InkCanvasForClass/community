@@ -8,6 +8,16 @@ GetPointerType
 GetClientRect
 ClientToScreen
 DM_POINTERHITTEST
+GetGestureConfig
+SetGestureConfig
+GetGestureInfo
+CloseGestureInfoHandle
+GESTURENOTIFYSTRUCT
+GESTURECONFIG_FLAGS
+WM_GESTURENOTIFY
+WM_GESTURE
+GF_BEGIN
+GF_END
 GetSystemTimes
 SetWinEventHook
 UnhookWinEvent

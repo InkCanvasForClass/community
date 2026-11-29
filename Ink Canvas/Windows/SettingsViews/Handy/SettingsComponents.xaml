@@ -18,7 +18,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type handy:SettingsPage}">
-                    <ScrollViewer Background="{TemplateBinding Background}"
+                    <ScrollViewer x:Name="PART_ScrollViewer"
+                                  Background="{TemplateBinding Background}"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   PanningMode="VerticalFirst"

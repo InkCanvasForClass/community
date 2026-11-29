@@ -52,6 +52,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             DefaultStyleKeyProperty.OverrideMetadata(typeof(SettingsPage), new FrameworkPropertyMetadata(typeof(SettingsPage)));
         }
 
+        /// <summary>模板里的滚动容器，供页面（如插件页触摸手势）访问。</summary>
+        protected ScrollViewer PageScrollViewer => GetTemplateChild("PART_ScrollViewer") as ScrollViewer;
+
         public object Title
         {
             get => GetValue(TitleProperty);
