@@ -1,19 +1,20 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using ContentDialog = iNKORE.UI.WPF.Modern.Controls.ContentDialog;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using ContentDialog = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog;
+using MessageBox = System.Windows.MessageBox;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+using ContentDialogResult = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogResult;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class AdvancedPage : Page
+    public partial class AdvancedPage : SettingsPageBase
     {
         private bool _isLoaded = false;
         private bool _isRefreshingConfigProfileList = false;
@@ -164,8 +165,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void BtnStartCalibrate_Click(object sender, RoutedEventArgs e)
         {
             GetMainWindow()?.ResetTouchCalibrationInput();
-            if (Window.GetWindow(this) is SettingsWindow settingsWindow)
-                settingsWindow.NavigateToPage("TouchCalibrationPage");
+            if (Window.GetWindow(this) is ISettingsPageHost host)
+                host.NavigateToPage("TouchCalibrationPage");
         }
 
         private void ClearCalibration_Click(object sender, RoutedEventArgs e)
@@ -314,7 +315,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Text = ConfigStrings.ProfileNameLabel,
                 Margin = new Thickness(0, 0, 0, 8)
             };
-            var content = new iNKORE.UI.WPF.Controls.SimpleStackPanel { Spacing = 6 };
+            var content = new Ink_Canvas.Windows.SettingsViews.Handy.SimpleStackPanel { Spacing = 6 };
             content.Children.Add(label);
             content.Children.Add(input);
             var dialog = new ContentDialog

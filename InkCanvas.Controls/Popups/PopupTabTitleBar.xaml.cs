@@ -1,4 +1,3 @@
-using iNKORE.UI.WPF.Controls;
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -98,7 +97,7 @@ namespace Ink_Canvas.Controls
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var contentPanel = new SimpleStackPanel
+            var contentPanel = new SpacingStackPanel
             {
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -169,7 +168,7 @@ namespace Ink_Canvas.Controls
                         indicator.Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed;
                     }
 
-                    if (grid.Children[0] is SimpleStackPanel contentPanel)
+                    if (grid.Children[0] is SpacingStackPanel contentPanel)
                     {
                         foreach (var child in contentPanel.Children)
                         {

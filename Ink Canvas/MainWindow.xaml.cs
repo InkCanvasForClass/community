@@ -2296,9 +2296,7 @@ namespace Ink_Canvas
                         {
                             try
                             {
-                                var settingsWindow = new SettingsWindow();
-                                settingsWindow.Show();
-                                settingsWindow.NavigateToPage("UpdatePage");
+                                Ink_Canvas.SettingsHost.SettingsRoute.Open("UpdatePage");
                             }
                             catch (Exception ex)
                             {

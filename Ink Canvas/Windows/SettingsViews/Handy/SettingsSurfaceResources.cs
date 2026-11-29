@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Media;
+
+namespace Ink_Canvas.Windows.SettingsViews.Handy
+{
+    /// <summary>
+    /// 设置窗口的控件表面覆盖层：把 HandyControls 主题里的 RegionBrush / SecondaryRegionBrush /
+    /// BorderBrush 等换成低透明度画刷，让 Mica 从输入框、按钮、下拉框背后透出来。
+    /// 页面把它合并在 hc:Theme 之后（后加入的合并字典优先），窗口级再合并一份给标题栏/导航区控件；
+    /// 深浅色切换时由 <see cref="ReapplyAll"/> 原地换值，DynamicResource 会自动重新解析。
+    /// </summary>
+    internal static class SettingsSurfaceResources
+    {
+        private static readonly List<WeakReference<ResourceDictionary>> Registries =
+            new List<WeakReference<ResourceDictionary>>();
+
+        /// <summary>当前窗口解析出来的深浅色，供新创建的页面直接取用。</summary>
+        public static bool CurrentIsDark { get; private set; } = true;
+
+        public static ResourceDictionary Create(bool isDark)
+        {
+            var dictionary = new ResourceDictionary();
+            Update(dictionary, isDark);
+
+            lock (Registries)
+            {
+                Registries.RemoveAll(reference => !reference.TryGetTarget(out _));
+                Registries.Add(new WeakReference<ResourceDictionary>(dictionary));
+            }
+
+            return dictionary;
+        }
+
+        public static void ReapplyAll(bool isDark)
+        {
+            CurrentIsDark = isDark;
+
+            lock (Registries)
+            {
+                Registries.RemoveAll(reference => !reference.TryGetTarget(out _));
+                foreach (var reference in Registries)
+                {
+                    if (reference.TryGetTarget(out var dictionary))
+                    {
+                        Update(dictionary, isDark);
+                    }
+                }
+            }
+        }
+
+        private static void Update(ResourceDictionary dictionary, bool isDark)
+        {
+            // 深色只留 4%~14% 白，浅色留 12%~26% 白/黑：够区分层级，又能透出 Mica。
+            dictionary["RegionBrush"] = Brush(isDark ? (byte)0x1A : (byte)0x33, 0xFF);
+            dictionary["SecondaryRegionBrush"] = Brush(isDark ? (byte)0x12 : (byte)0x26, 0xFF);
+            dictionary["ThirdlyRegionBrush"] = Brush(isDark ? (byte)0x1F : (byte)0x3D, 0xFF);
+            dictionary["BackgroundBrush"] = Brush(isDark ? (byte)0x0A : (byte)0x1A, 0xFF);
+            dictionary["BorderBrush"] = isDark
+                ? Brush(0x26, 0xFF)
+                : new SolidColorBrush(Color.FromArgb(0x2E, 0x00, 0x00, 0x00));
+            dictionary["SecondaryBorderBrush"] = isDark
+                ? Brush(0x1C, 0xFF)
+                : new SolidColorBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
+            dictionary["DarkDefaultBrush"] = isDark
+                ? Brush(0x12, 0xFF)
+                : new SolidColorBrush(Color.FromArgb(0x1F, 0x00, 0x00, 0x00));
+        }
+
+        private static SolidColorBrush Brush(byte alpha, byte channel)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, channel, channel, channel));
+            brush.Freeze();
+            return brush;
+        }
+    }
+}

@@ -1,13 +1,14 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class BoardAppearancePage : Page
+    public partial class BoardAppearancePage : SettingsPageBase
     {
         private bool _isLoaded = false;
 
@@ -89,8 +90,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             if (sender is FrameworkElement element && element.Tag is string pageTag)
             {
-                var settingsWindow = Window.GetWindow(this) as SettingsWindow;
-                settingsWindow?.NavigateToPage(pageTag);
+                (Window.GetWindow(this) as ISettingsPageHost)?.NavigateToPage(pageTag);
             }
         }
 

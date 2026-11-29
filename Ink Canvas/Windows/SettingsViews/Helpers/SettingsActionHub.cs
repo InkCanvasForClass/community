@@ -85,10 +85,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         #region Appearance
 
+        /// <summary>
+        /// 外观页切换深/浅色后触发，供已经打开的窗口（设置窗口等）实时换肤。
+        /// </summary>
+        public static event Action<int> ThemeChangeRequested;
+
         public static void OnThemeChanged(int themeIndex)
         {
             var mw = GetMainWindow();
             if (mw != null) mw.ApplyTheme(themeIndex);
+            ThemeChangeRequested?.Invoke(themeIndex);
         }
 
         public static void OnGlobalUIFontChanged(string font)

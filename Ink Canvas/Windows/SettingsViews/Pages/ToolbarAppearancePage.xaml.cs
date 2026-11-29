@@ -5,11 +5,12 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+using ContentDialogButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class ToolbarAppearancePage : Page
+    public partial class ToolbarAppearancePage : SettingsPageBase
     {
         private bool _isLoaded = false;
 
@@ -558,14 +559,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (mw == null) return;
 
             var content = new AddCustomIconWindow(mw);
-            var dialog = new iNKORE.UI.WPF.Modern.Controls.ContentDialog
+            var dialog = new Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog
             {
                 Title = Properties.RandomStrings.Random_AddIcon_WindowTitle,
                 Content = content,
                 PrimaryButtonText = FloatingBarStrings.Tools_Save,
                 CloseButtonText = Properties.RandomStrings.Random_Cancel,
                 Owner = Window.GetWindow(this) ?? mw,
-                DefaultButton = iNKORE.UI.WPF.Modern.Controls.ContentDialogButton.Primary
+                DefaultButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton.Primary
             };
 
             content.OnInputChanged += () =>
@@ -594,13 +595,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (mw == null) return;
 
             var content = new CustomIconWindow(mw);
-            var dialog = new iNKORE.UI.WPF.Modern.Controls.ContentDialog
+            var dialog = new Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog
             {
                 Title = Properties.ThemeStrings.Theme_CustomFloatingIconLabel,
                 Content = content,
                 CloseButtonText = Properties.NotificationStrings.AnimationOff,
                 Owner = Window.GetWindow(this) ?? mw,
-                DefaultButton = iNKORE.UI.WPF.Modern.Controls.ContentDialogButton.Close
+                DefaultButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton.Close
             };
             await dialog.ShowAsync();
         }

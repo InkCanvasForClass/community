@@ -385,7 +385,7 @@ namespace Ink_Canvas
             {
                 foreach (Window window in Application.Current.Windows)
                 {
-                    if (window is Ink_Canvas.Windows.SettingsViews.SettingsWindow)
+                    if (window is Ink_Canvas.SettingsHost.ISettingsPageHost)
                     {
                         var comboBox = FindChildByName<System.Windows.Controls.ComboBox>(window, "ComboBoxFloatingBarImg");
                         if (comboBox != null)

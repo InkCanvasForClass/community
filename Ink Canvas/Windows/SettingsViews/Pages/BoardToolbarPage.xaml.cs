@@ -11,12 +11,12 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using MessageBox = System.Windows.MessageBox;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class BoardToolbarPage : Page
+    public partial class BoardToolbarPage : SettingsPageBase
     {
         private void ListViewItem_Loaded(object sender, RoutedEventArgs e)
         {
@@ -678,7 +678,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 var items = BoardToolbarRegistry.Discover();
                 var item = items.FirstOrDefault(i => i.Id == id);
-                return item?.IconKey;
+                var key = item?.IconKey;
+                if (key == null) return null;
+                return key.Value.GetType().GetProperty("Glyph")?.GetValue(key.Value) as string;
             }
             return null;
         }

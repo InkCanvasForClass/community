@@ -1,14 +1,15 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.SettingsHost;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class FloatingBarThemeMarketPage : Page
+    public partial class FloatingBarThemeMarketPage : SettingsPageBase
     {
         private readonly FloatingBarThemeMarketService _market = new FloatingBarThemeMarketService();
 
@@ -85,8 +86,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     }
 
                     // 如果设置窗口中的主题管理页存在，则让它也刷新（使安装的主题立刻在管理页可见）
-                    var settingsWindow = System.Windows.Application.Current.Windows.Cast<Window>().OfType<Windows.SettingsViews.SettingsWindow>().FirstOrDefault();
-                    settingsWindow?.RefreshFloatingBarThemePage();
+                    if (SettingsRoute.TryGetOpen(out var host))
+                        host.RefreshFloatingBarThemePage();
                 }
             }
             catch (System.Exception ex)

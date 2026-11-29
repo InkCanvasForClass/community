@@ -1,285 +1,266 @@
-<ui:Page xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.Windows.SettingsViews.Pages.StartupPage"
+<handy:SettingsPage xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.Windows.SettingsViews.Pages.StartupPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:local="clr-namespace:Ink_Canvas.Windows.SettingsViews.Pages"
-      xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-      xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
       xmlns:sys="clr-namespace:System;assembly=mscorlib"
       xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
 
       Title="{x:Static props:NavStrings.Nav_Startup}">
 
-    <ScrollViewer PanningMode="VerticalFirst">
-        <Grid Margin="59,0,59,0">
-            <FrameworkElement.Resources>
-            <sys:Double x:Key="SettingsCardSpacing">4</sys:Double>
-            <Style x:Key="SettingsSectionHeaderTextBlockStyle"
-                BasedOn="{StaticResource BodyStrongTextBlockStyle}"
-                TargetType="TextBlock">
-                <Style.Setters>
-                    <Setter Property="Margin" Value="1,30,0,6" />
-                </Style.Setters>
-            </Style>
-        </FrameworkElement.Resources>
-            <Grid>
-                <ikw:SimpleStackPanel MaxWidth="1000"
-                    HorizontalAlignment="Stretch"
-                    Spacing="{StaticResource SettingsCardSpacing}">
+        <handy:SimpleStackPanel MaxWidth="1000"
+            HorizontalAlignment="Stretch"
+            Spacing="4">
 
-                    <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
-                   Text="{x:Static props:StartupStrings.Startup_Behavior}" />
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+           Text="{x:Static props:StartupStrings.Startup_Behavior}" />
 
-        <ui:SettingsCard Header="{x:Static props:StartupStrings.RunAtStartup}"
-                         Description="{x:Static props:StartupStrings.RunAtStartupHint}">
-            <ui:SettingsCard.HeaderIcon>
-                <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Settings}" />
-            </ui:SettingsCard.HeaderIcon>
-            <ui:ToggleSwitch x:Name="ToggleSwitchRunAtStartup"
-                             Toggled="ToggleSwitchRunAtStartup_Toggled" />
-        </ui:SettingsCard>
+<handy:SettingsCard Header="{x:Static props:StartupStrings.RunAtStartup}"
+                 Description="{x:Static props:StartupStrings.RunAtStartupHint}">
+    <handy:SettingsCard.HeaderIcon>
+        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Settings}" />
+    </handy:SettingsCard.HeaderIcon>
+    <handy:Switch x:Name="ToggleSwitchRunAtStartup"
+                     Toggled="ToggleSwitchRunAtStartup_Toggled" />
+</handy:SettingsCard>
 
-        <ui:SettingsCard Header="{x:Static props:StartupStrings.FoldAtStartup}"
-                         Description="{x:Static props:StartupStrings.FoldAtStartupHint}">
-            <ui:SettingsCard.HeaderIcon>
-                <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.ChevronLeft}" />
-            </ui:SettingsCard.HeaderIcon>
-            <ui:ToggleSwitch x:Name="ToggleSwitchFoldAtStartup"
-                             Toggled="ToggleSwitchFoldAtStartup_Toggled" />
-        </ui:SettingsCard>
+<handy:SettingsCard Header="{x:Static props:StartupStrings.FoldAtStartup}"
+                 Description="{x:Static props:StartupStrings.FoldAtStartupHint}">
+    <handy:SettingsCard.HeaderIcon>
+        <handy:Icon Glyph="{x:Static handy:SettingsIcons.ChevronLeft}" />
+    </handy:SettingsCard.HeaderIcon>
+    <handy:Switch x:Name="ToggleSwitchFoldAtStartup"
+                     Toggled="ToggleSwitchFoldAtStartup_Toggled" />
+</handy:SettingsCard>
 
-        <ui:SettingsCard Header="{x:Static props:StartupStrings.StartupMode}"
-                         Description="{x:Static props:StartupStrings.StartupModeHint}">
-            <ui:SettingsCard.HeaderIcon>
-                <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Settings}" />
-            </ui:SettingsCard.HeaderIcon>
-            <ComboBox x:Name="ComboBoxStartupMode"
-                      SelectedIndex="0"
-                      SelectionChanged="ComboBoxStartupMode_SelectionChanged">
-                <ComboBoxItem Content="{x:Static props:StartupStrings.StartupMode_Default}" />
-                <ComboBoxItem Content="{x:Static props:StartupStrings.StartupMode_Faster}" />
-                <ComboBoxItem Content="{x:Static props:StartupStrings.StartupMode_Fastest}" />
-            </ComboBox>
-        </ui:SettingsCard>
+<handy:SettingsCard Header="{x:Static props:StartupStrings.StartupMode}"
+                 Description="{x:Static props:StartupStrings.StartupModeHint}">
+    <handy:SettingsCard.HeaderIcon>
+        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Settings}" />
+    </handy:SettingsCard.HeaderIcon>
+    <ComboBox x:Name="ComboBoxStartupMode"
+              SelectedIndex="0"
+              SelectionChanged="ComboBoxStartupMode_SelectionChanged">
+        <ComboBoxItem Content="{x:Static props:StartupStrings.StartupMode_Default}" />
+        <ComboBoxItem Content="{x:Static props:StartupStrings.StartupMode_Faster}" />
+        <ComboBoxItem Content="{x:Static props:StartupStrings.StartupMode_Fastest}" />
+    </ComboBox>
+</handy:SettingsCard>
 
-                    <controls:LabeledSettingsCard x:Name="CardPPTOnlyMode"
-                            Header="{x:Static props:StartupStrings.PPTOnlyMode}"
-                            Description="{x:Static props:StartupStrings.PPTOnlyModeHint}"
-                            Icon="{x:Static ui:SegoeFluentIcons.Slideshow}"
-                            SwitchName="ToggleSwitchPPTOnlyMode"
-                            Toggled="ToggleSwitchPPTOnlyMode_Toggled" />
+            <controls:LabeledSettingsCard x:Name="CardPPTOnlyMode"
+                    Header="{x:Static props:StartupStrings.PPTOnlyMode}"
+                    Description="{x:Static props:StartupStrings.PPTOnlyModeHint}"
+                    Icon="{x:Static handy:SettingsIcons.Slideshow}"
+                    SwitchName="ToggleSwitchPPTOnlyMode"
+                    Toggled="ToggleSwitchPPTOnlyMode_Toggled" />
 
-                    <ui:SettingsExpander Header="{x:Static props:StartupStrings.ExternalProtocol}"
-                            Description="{x:Static props:StartupStrings.ExternalProtocolHint}"
-                            IsExpanded="True">
-                        <ui:SettingsExpander.HeaderIcon>
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Link}" />
-                        </ui:SettingsExpander.HeaderIcon>
-                        <ui:ToggleSwitch x:Name="ToggleSwitchExternalProtocol"
-                                        Toggled="ToggleSwitchExternalProtocol_Toggled" />
-                        <ui:SettingsExpander.Items>
-                            <ui:SettingsCard Header="{x:Static props:StartupStrings.ExternalProtocol_ShortcutCreate}"
-                                             Description="{x:Static props:StartupStrings.ExternalProtocol_ShortcutCreateHint}">
-                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="10">
-                                    <Button x:Name="BtnShortcutBoard"
-                                            Click="BtnShortcut_Click" Tag="board"
-                                            Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
-                                    <Button x:Name="BtnShortcutBooth"
-                                            Click="BtnShortcut_Click" Tag="booth"
-                                            Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
-                                    <Button x:Name="BtnShortcutRandom"
-                                            Click="BtnShortcut_Click" Tag="rand"
-                                            Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
-                                    <Button x:Name="BtnShortcutSettings"
-                                            Click="BtnShortcut_Click" Tag="settings"
-                                            Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
-                                    <Button x:Name="BtnShortcutAnnotate"
-                                            Click="BtnShortcut_Click" Tag="annotate"
-                                            Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
-                                </ikw:SimpleStackPanel>
-                            </ui:SettingsCard>
-                        </ui:SettingsExpander.Items>
-                    </ui:SettingsExpander>
+            <handy:SettingsExpander Header="{x:Static props:StartupStrings.ExternalProtocol}"
+                    Description="{x:Static props:StartupStrings.ExternalProtocolHint}"
+                    IsExpanded="True">
+                <handy:SettingsExpander.HeaderIcon>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Link}" />
+                </handy:SettingsExpander.HeaderIcon>
+                <handy:Switch x:Name="ToggleSwitchExternalProtocol"
+                                Toggled="ToggleSwitchExternalProtocol_Toggled" />
+                <handy:SettingsExpander.Items>
+                    <handy:SettingsCard Header="{x:Static props:StartupStrings.ExternalProtocol_ShortcutCreate}"
+                                     Description="{x:Static props:StartupStrings.ExternalProtocol_ShortcutCreateHint}">
+                        <handy:SimpleStackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="BtnShortcutBoard"
+                                    Click="BtnShortcut_Click" Tag="board"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                            <Button x:Name="BtnShortcutBooth"
+                                    Click="BtnShortcut_Click" Tag="booth"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                            <Button x:Name="BtnShortcutRandom"
+                                    Click="BtnShortcut_Click" Tag="rand"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                            <Button x:Name="BtnShortcutSettings"
+                                    Click="BtnShortcut_Click" Tag="settings"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                            <Button x:Name="BtnShortcutAnnotate"
+                                    Click="BtnShortcut_Click" Tag="annotate"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                        </handy:SimpleStackPanel>
+                    </handy:SettingsCard>
+                </handy:SettingsExpander.Items>
+            </handy:SettingsExpander>
 
-                    <ui:SettingsExpander Header="{x:Static props:WindowStrings.Tray_GroupTitle}"
-                            Description="{x:Static props:WindowStrings.Tray_EnableTrayIcon}"
-                            IsExpanded="{Binding IsOn, ElementName=ToggleSwitchEnableTrayIcon, Mode=OneWay}">
-                        <ui:SettingsExpander.HeaderIcon>
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Pin}" />
-                        </ui:SettingsExpander.HeaderIcon>
-                        <ui:ToggleSwitch x:Name="ToggleSwitchEnableTrayIcon"
-                                        Toggled="ToggleSwitchEnableTrayIcon_Toggled" />
-                        <ui:SettingsExpander.Items>
-                            <ui:SettingsCard Header="{x:Static props:WindowStrings.Tray_LeftClickAction}">
-                                <ComboBox x:Name="ComboBoxTrayLeftClickAction"
-                                          SelectedIndex="0"
-                                          SelectionChanged="ComboBoxTrayLeftClickAction_SelectionChanged">
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ShowMenu}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_HideShowMainWindow}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_TempShowMainWindow}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_OpenSettings}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_DisableAllHotkeys}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ForceFullScreen}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ToggleFoldFloatingBar}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ResetFloatingBarPosition}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_RestartApp}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_CloseApp}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_NoAction}" />
-                                </ComboBox>
-                            </ui:SettingsCard>
-                            <ui:SettingsCard Header="{x:Static props:WindowStrings.Tray_RightClickAction}">
-                                <ComboBox x:Name="ComboBoxTrayRightClickAction"
-                                          SelectedIndex="0"
-                                          SelectionChanged="ComboBoxTrayRightClickAction_SelectionChanged">
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ShowMenu}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_HideShowMainWindow}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_TempShowMainWindow}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_OpenSettings}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_DisableAllHotkeys}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ForceFullScreen}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ToggleFoldFloatingBar}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ResetFloatingBarPosition}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_RestartApp}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_CloseApp}" />
-                                    <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_NoAction}" />
-                                </ComboBox>
-                            </ui:SettingsCard>
-                        </ui:SettingsExpander.Items>
-                    </ui:SettingsExpander>
-
-                    <ui:SettingsCard Header="{x:Static props:CrashStrings.Crash_Title}"
-                            Description="{x:Static props:CrashStrings.Crash_Desc}">
-                        <ui:SettingsCard.HeaderIcon>
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Warning}" />
-                        </ui:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="ComboBoxCrashAction"
-                                  SelectionChanged="ComboBoxCrashAction_SelectionChanged">
-                            <ComboBoxItem Content="{x:Static props:CrashStrings.Crash_SilentRestart}" Tag="0" />
-                            <ComboBoxItem Content="{x:Static props:CrashStrings.Crash_NoAction}" Tag="1" />
-                            <ComboBoxItem Content="{x:Static props:CrashStrings.Crash_ShowCrashWindow}" Tag="2" />
+            <handy:SettingsExpander Header="{x:Static props:WindowStrings.Tray_GroupTitle}"
+                    Description="{x:Static props:WindowStrings.Tray_EnableTrayIcon}"
+                    IsExpanded="{Binding IsOn, ElementName=ToggleSwitchEnableTrayIcon, Mode=OneWay}">
+                <handy:SettingsExpander.HeaderIcon>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Pin}" />
+                </handy:SettingsExpander.HeaderIcon>
+                <handy:Switch x:Name="ToggleSwitchEnableTrayIcon"
+                                Toggled="ToggleSwitchEnableTrayIcon_Toggled" />
+                <handy:SettingsExpander.Items>
+                    <handy:SettingsCard Header="{x:Static props:WindowStrings.Tray_LeftClickAction}">
+                        <ComboBox x:Name="ComboBoxTrayLeftClickAction"
+                                  SelectedIndex="0"
+                                  SelectionChanged="ComboBoxTrayLeftClickAction_SelectionChanged">
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ShowMenu}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_HideShowMainWindow}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_TempShowMainWindow}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_OpenSettings}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_DisableAllHotkeys}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ForceFullScreen}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ToggleFoldFloatingBar}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ResetFloatingBarPosition}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_RestartApp}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_CloseApp}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_NoAction}" />
                         </ComboBox>
-                    </ui:SettingsCard>
+                    </handy:SettingsCard>
+                    <handy:SettingsCard Header="{x:Static props:WindowStrings.Tray_RightClickAction}">
+                        <ComboBox x:Name="ComboBoxTrayRightClickAction"
+                                  SelectedIndex="0"
+                                  SelectionChanged="ComboBoxTrayRightClickAction_SelectionChanged">
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ShowMenu}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_HideShowMainWindow}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_TempShowMainWindow}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_OpenSettings}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_DisableAllHotkeys}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ForceFullScreen}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ToggleFoldFloatingBar}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_ResetFloatingBarPosition}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_RestartApp}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_CloseApp}" />
+                            <ComboBoxItem Content="{x:Static props:WindowStrings.Tray_ClickAction_NoAction}" />
+                        </ComboBox>
+                    </handy:SettingsCard>
+                </handy:SettingsExpander.Items>
+            </handy:SettingsExpander>
 
-                    <ui:SettingsExpander Header="{x:Static props:ThemeStrings.Theme_EnableSplash}"
-                            Description="{x:Static props:ThemeStrings.Theme_EnableSplash}"
-                            IsExpanded="{Binding IsOn, ElementName=ToggleSwitchEnableSplashScreen, Mode=OneWay}">
-                        <ui:SettingsExpander.HeaderIcon>
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Photo}" />
-                        </ui:SettingsExpander.HeaderIcon>
-                        <ui:ToggleSwitch x:Name="ToggleSwitchEnableSplashScreen"
-                                        Toggled="ToggleSwitchEnableSplashScreen_Toggled" />
-                        <ui:SettingsExpander.Items>
-                            <ui:SettingsCard Header="{x:Static props:ThemeStrings.Theme_SplashStyle}">
-                                <ComboBox x:Name="ComboBoxSplashScreenStyle"
-                                          SelectedIndex="1"
-                                          SelectionChanged="ComboBoxSplashScreenStyle_SelectionChanged">
-                                    <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Random}" />
-                                    <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Seasonal}" />
-                                    <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Spring}" />
-                                    <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Summer}" />
-                                    <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Autumn}" />
-                                    <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Winter}" />
-                                    <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Horse}" />
-                                    <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Custom}" />
-                                </ComboBox>
-                            </ui:SettingsCard>
-                            <ui:SettingsCard x:Name="CardCustomSplashImage"
-                                             Header="{x:Static props:ThemeStrings.Theme_CustomSplashImage}"
-                                             Description="{x:Static props:ThemeStrings.Theme_CustomSplashImage_Desc}"
-                                             Visibility="Collapsed">
-                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock x:Name="TextBlockCustomSplashPath"
-                                               Text="{x:Static props:ThemeStrings.Theme_CustomSplash_NotSelected}"
-                                               VerticalAlignment="Center"
-                                               MaxWidth="200"
-                                               TextTrimming="CharacterEllipsis"
-                                               Foreground="Gray"/>
-                                    <Button x:Name="ButtonBrowseCustomSplash"
-                                            Content="{x:Static props:StorageStrings.Storage_PathBrowse}"
-                                            Padding="10,3"
-                                            Click="ButtonBrowseCustomSplash_Click"/>
-                                    <Button x:Name="ButtonClearCustomSplash"
-                                            Content="{x:Static props:ThemeStrings.Theme_Clear}"
-                                            Padding="10,3"
-                                            Click="ButtonClearCustomSplash_Click"/>
-                                </ikw:SimpleStackPanel>
-                            </ui:SettingsCard>
-                            <ui:SettingsCard x:Name="CardCustomSplashTextPosition"
-                                             Header="{x:Static props:ThemeStrings.Theme_CustomSplashTextPosition}"
-                                             Description="{x:Static props:ThemeStrings.Theme_CustomSplashTextPosition_Desc}"
-                                             Visibility="Collapsed">
-                                <Border CornerRadius="4"
+            <handy:SettingsCard Header="{x:Static props:CrashStrings.Crash_Title}"
+                    Description="{x:Static props:CrashStrings.Crash_Desc}">
+                <handy:SettingsCard.HeaderIcon>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Warning}" />
+                </handy:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="ComboBoxCrashAction"
+                          SelectionChanged="ComboBoxCrashAction_SelectionChanged">
+                    <ComboBoxItem Content="{x:Static props:CrashStrings.Crash_SilentRestart}" Tag="0" />
+                    <ComboBoxItem Content="{x:Static props:CrashStrings.Crash_NoAction}" Tag="1" />
+                    <ComboBoxItem Content="{x:Static props:CrashStrings.Crash_ShowCrashWindow}" Tag="2" />
+                </ComboBox>
+            </handy:SettingsCard>
+
+            <handy:SettingsExpander Header="{x:Static props:ThemeStrings.Theme_EnableSplash}"
+                    Description="{x:Static props:ThemeStrings.Theme_EnableSplash}"
+                    IsExpanded="{Binding IsOn, ElementName=ToggleSwitchEnableSplashScreen, Mode=OneWay}">
+                <handy:SettingsExpander.HeaderIcon>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Photo}" />
+                </handy:SettingsExpander.HeaderIcon>
+                <handy:Switch x:Name="ToggleSwitchEnableSplashScreen"
+                                Toggled="ToggleSwitchEnableSplashScreen_Toggled" />
+                <handy:SettingsExpander.Items>
+                    <handy:SettingsCard Header="{x:Static props:ThemeStrings.Theme_SplashStyle}">
+                        <ComboBox x:Name="ComboBoxSplashScreenStyle"
+                                  SelectedIndex="1"
+                                  SelectionChanged="ComboBoxSplashScreenStyle_SelectionChanged">
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Random}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Seasonal}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Spring}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Summer}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Autumn}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Winter}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Horse}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Splash_Custom}" />
+                        </ComboBox>
+                    </handy:SettingsCard>
+                    <handy:SettingsCard x:Name="CardCustomSplashImage"
+                                     Header="{x:Static props:ThemeStrings.Theme_CustomSplashImage}"
+                                     Description="{x:Static props:ThemeStrings.Theme_CustomSplashImage_Desc}"
+                                     Visibility="Collapsed">
+                        <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="TextBlockCustomSplashPath"
+                                       Text="{x:Static props:ThemeStrings.Theme_CustomSplash_NotSelected}"
+                                       VerticalAlignment="Center"
+                                       MaxWidth="200"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="Gray"/>
+                            <Button x:Name="ButtonBrowseCustomSplash"
+                                    Content="{x:Static props:StorageStrings.Storage_PathBrowse}"
+                                    Padding="10,3"
+                                    Click="ButtonBrowseCustomSplash_Click"/>
+                            <Button x:Name="ButtonClearCustomSplash"
+                                    Content="{x:Static props:ThemeStrings.Theme_Clear}"
+                                    Padding="10,3"
+                                    Click="ButtonClearCustomSplash_Click"/>
+                        </handy:SimpleStackPanel>
+                    </handy:SettingsCard>
+                    <handy:SettingsCard x:Name="CardCustomSplashTextPosition"
+                                     Header="{x:Static props:ThemeStrings.Theme_CustomSplashTextPosition}"
+                                     Description="{x:Static props:ThemeStrings.Theme_CustomSplashTextPosition_Desc}"
+                                     Visibility="Collapsed">
+                        <Border CornerRadius="4"
+                                BorderThickness="1"
+                                BorderBrush="#30808080"
+                                Background="Transparent"
+                                Width="110"
+                                Height="32">
+                            <Grid ClipToBounds="True">
+                                <Border x:Name="SelectionIndicator"
+                                        CornerRadius="3"
+                                        Background="#200078D7"
+                                        BorderBrush="#800078D7"
                                         BorderThickness="1"
-                                        BorderBrush="#30808080"
-                                        Background="Transparent"
-                                        Width="110"
-                                        Height="32">
-                                    <Grid ClipToBounds="True">
-                                        <Border x:Name="SelectionIndicator"
-                                                CornerRadius="3"
-                                                Background="#200078D7"
-                                                BorderBrush="#800078D7"
-                                                BorderThickness="1"
-                                                Width="34"
-                                                Height="28"
-                                                HorizontalAlignment="Left"
-                                                VerticalAlignment="Center"
-                                                Margin="1,1,0,1"
-                                                Panel.ZIndex="1">
-                                            <Border.RenderTransform>
-                                                <TranslateTransform x:Name="IndicatorTranslateTransform" X="0"/>
-                                            </Border.RenderTransform>
-                                        </Border>
-                                        <ikw:SimpleStackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <Border x:Name="BorderTextAlignLeft"
-                                                    Width="36" Height="30"
-                                                    PreviewMouseLeftButtonDown="BorderTextAlign_Click"
-                                                    Tag="0"
-                                                    Cursor="Hand"
-                                                    Panel.ZIndex="2">
-                                                <Canvas>
-                                                    <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.AlignLeft}" FontSize="14"
-                                                                 Canvas.Left="11" Canvas.Top="8"
-                                                                 Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
-                                                </Canvas>
-                                            </Border>
-                                            <Border x:Name="BorderTextAlignCenter"
-                                                    Width="36" Height="30"
-                                                    PreviewMouseLeftButtonDown="BorderTextAlign_Click"
-                                                    Tag="1"
-                                                    Cursor="Hand"
-                                                    Panel.ZIndex="2">
-                                                <Canvas>
-                                                    <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.AlignCenter}" FontSize="14"
-                                                                 Canvas.Left="11" Canvas.Top="8"
-                                                                 Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
-                                                </Canvas>
-                                            </Border>
-                                            <Border x:Name="BorderTextAlignRight"
-                                                    Width="36" Height="30"
-                                                    PreviewMouseLeftButtonDown="BorderTextAlign_Click"
-                                                    Tag="2"
-                                                    Cursor="Hand"
-                                                    Panel.ZIndex="2">
-                                                <Canvas>
-                                                    <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.AlignRight}" FontSize="14"
-                                                                 Canvas.Left="11" Canvas.Top="8"
-                                                                 Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
-                                                </Canvas>
-                                            </Border>
-                                        </ikw:SimpleStackPanel>
-                                    </Grid>
+                                        Width="34"
+                                        Height="28"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        Margin="1,1,0,1"
+                                        Panel.ZIndex="1">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="IndicatorTranslateTransform" X="0"/>
+                                    </Border.RenderTransform>
                                 </Border>
-                            </ui:SettingsCard>
-                        </ui:SettingsExpander.Items>
-                    </ui:SettingsExpander>
+                                <handy:SimpleStackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Border x:Name="BorderTextAlignLeft"
+                                            Width="36" Height="30"
+                                            PreviewMouseLeftButtonDown="BorderTextAlign_Click"
+                                            Tag="0"
+                                            Cursor="Hand"
+                                            Panel.ZIndex="2">
+                                        <Canvas>
+                                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.AlignLeft}" FontSize="14"
+                                                         Canvas.Left="11" Canvas.Top="8"
+                                                         Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                        </Canvas>
+                                    </Border>
+                                    <Border x:Name="BorderTextAlignCenter"
+                                            Width="36" Height="30"
+                                            PreviewMouseLeftButtonDown="BorderTextAlign_Click"
+                                            Tag="1"
+                                            Cursor="Hand"
+                                            Panel.ZIndex="2">
+                                        <Canvas>
+                                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.AlignCenter}" FontSize="14"
+                                                         Canvas.Left="11" Canvas.Top="8"
+                                                         Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                        </Canvas>
+                                    </Border>
+                                    <Border x:Name="BorderTextAlignRight"
+                                            Width="36" Height="30"
+                                            PreviewMouseLeftButtonDown="BorderTextAlign_Click"
+                                            Tag="2"
+                                            Cursor="Hand"
+                                            Panel.ZIndex="2">
+                                        <Canvas>
+                                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.AlignRight}" FontSize="14"
+                                                         Canvas.Left="11" Canvas.Top="8"
+                                                         Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                        </Canvas>
+                                    </Border>
+                                </handy:SimpleStackPanel>
+                            </Grid>
+                        </Border>
+                    </handy:SettingsCard>
+                </handy:SettingsExpander.Items>
+            </handy:SettingsExpander>
 
-                    <Rectangle Height="48" />
-
-                </ikw:SimpleStackPanel>
-            </Grid>
-        </Grid>
-    </ScrollViewer>
-</ui:Page>
+        </handy:SimpleStackPanel>
+</handy:SettingsPage>

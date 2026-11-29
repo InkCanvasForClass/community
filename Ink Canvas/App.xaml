@@ -5,6 +5,7 @@
              xmlns:tb="clr-namespace:H.NotifyIcon;assembly=H.NotifyIcon.Wpf"
              xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
              xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+             xmlns:hc="https://handyorg.github.io/handycontrol"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <ResourceDictionary>
@@ -269,6 +270,12 @@
             <ResourceDictionary.MergedDictionaries>
                 <ui:ThemeResources/>
                 <ui:XamlControlsResources />
+                <!-- HandyControls 调色板/画刷：放在应用级，Frame 承载的页面才解析得到 RegionBrush/BorderBrush 等 key。
+                     这里只合并 ThemeResources（颜色与画刷），不合并 Theme.xaml，避免隐式原生控件样式影响旧窗口。 -->
+                <hc:ThemeResources />
+                <!-- 设置窗口自有控件（SettingsPage/SettingsCard/SettingsExpander）的隐式样式：
+                     放在应用级，使新旧两个设置窗口壳都能解析；本字典只影响自有控件，不碰原生控件。 -->
+                <ResourceDictionary Source="Windows/SettingsViews/Handy/SettingsComponents.xaml" />
                 <ResourceDictionary Source="Resources/FloatingBarThemeFallback.xaml" />
                 <ResourceDictionary Source="Resources/SeewoImageDictionary.xaml"/>
                 <ResourceDictionary Source="Resources/DrawShapeImageDictionary.xaml"/>

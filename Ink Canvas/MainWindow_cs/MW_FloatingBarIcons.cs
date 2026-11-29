@@ -37,8 +37,6 @@ namespace Ink_Canvas
         /// </summary>
         private string _currentToolMode = "cursor";
 
-        private static Windows.SettingsViews.SettingsWindow _settingsWindow = null;
-
         #region "手勢"按鈕
 
         /// <summary>
@@ -4704,14 +4702,9 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal async void BtnSettings_Click(object sender, RoutedEventArgs e)
         {
-            if (_settingsWindow != null)
-            {
-                if (_settingsWindow.WindowState == System.Windows.WindowState.Minimized)
-                    _settingsWindow.WindowState = System.Windows.WindowState.Normal;
-                _settingsWindow.Activate();
-                _settingsWindow.Focus();
+            if (Ink_Canvas.SettingsHost.SettingsRoute.ActivateIfOpen())
                 return;
-            }
+
 
             try
             {
@@ -4731,11 +4724,8 @@ namespace Ink_Canvas
             // 打开设置前退出白板模式并切换到鼠标模式
             if (currentMode != 0) CloseWhiteboardImmediately();
             CursorIcon_Click(null, null);
-            _settingsWindow = new Windows.SettingsViews.SettingsWindow();
-            _settingsWindow.Owner = this;
-            _settingsWindow.Topmost = this.Topmost;
-            _settingsWindow.Closed += (s, args) => _settingsWindow = null;
-            _settingsWindow.Show();
+            Ink_Canvas.SettingsHost.SettingsRoute.Open(null, null, this, Topmost);
+
         }
         private bool forceEraser;
 

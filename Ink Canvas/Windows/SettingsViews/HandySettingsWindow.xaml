@@ -1,0 +1,118 @@
+<hc:Window x:Class="Ink_Canvas.Windows.SettingsViews.HandySettingsWindow"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:hc="https://handyorg.github.io/handycontrol"
+           xmlns:props="clr-namespace:Ink_Canvas.Properties"
+           xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+           Title="{x:Static props:NavStrings.Nav_SettingsWindow_Title}"
+           Width="1180" Height="800"
+           MinWidth="920" MinHeight="620"
+           WindowStartupLocation="CenterScreen"
+           Background="Transparent"
+           Foreground="{DynamicResource PrimaryTextBrush}"
+           WindowStyle="None"
+           ResizeMode="CanResize"
+           ShowNonClientArea="True"
+           FontSize="13"
+           NonClientAreaHeight="48"
+           TitleMargin="10,0,0,0"
+           UseLayoutRounding="True"
+           SnapsToDevicePixels="True">
+    <!--
+        HandyControls 设置窗口：
+        - 窗口本体是 hc:Window（自绘标题栏 + 系统按钮），左侧是文字分节 + 扁平项导航，搜索是 hc:TextBox。
+        - 页面由 SettingsPageCache 提供，均为 WPF + HandyControls 的 SettingsPage。
+        - 页面在 Frame 内解析不到窗口资源，主题色板在 App 级合并，窗口级只放 <hc:Theme />。
+    -->
+    <hc:Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- 色板 <hc:ThemeResources/> 已提到 App 级（页面在 Frame 里够不到窗口资源），
+                     这里只放控件样式 <hc:Theme/>；换肤由 ThemeManager.Current.ApplicationTheme 统一切换。 -->
+                <hc:Theme />
+                <ResourceDictionary Source="Handy/SettingsComponents.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </hc:Window.Resources>
+
+    <hc:Window.NonClientAreaContent>
+        <!-- hc 模板的标题栏高度由内容撑开（按钮只有 29px），这里用 48px 的零宽占位把整条标题栏撑到 48px。 -->
+        <Border Width="0" Height="48" IsHitTestVisible="False" />
+    </hc:Window.NonClientAreaContent>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="264" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Border x:Name="NavPanel"
+                Grid.Column="0"
+                Background="{DynamicResource SecondaryRegionBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,1,0">
+            <DockPanel Margin="8,10,8,8" LastChildFill="True">
+                <hc:TextBox x:Name="SearchBox"
+                            DockPanel.Dock="Top"
+                            Margin="4,0,4,10"
+                            hc:InfoElement.Placeholder="搜索设置"
+                            TextChanged="SearchBox_TextChanged"
+                            KeyDown="SearchBox_KeyDown" />
+
+                <Border DockPanel.Dock="Bottom"
+                        Margin="4,8,4,0"
+                        Padding="0,8,0,0"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="0,1,0,0">
+                    <handy:SettingsNavItem x:Name="AboutNavItem"
+                                           Tag="AboutPage"
+                                           Content="{x:Static props:NavStrings.Nav_AboutInkCanvas}"
+                                           Click="NavItem_Click">
+                        <handy:SettingsNavItem.Icon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" FontSize="18" />
+                        </handy:SettingsNavItem.Icon>
+                    </handy:SettingsNavItem>
+                </Border>
+
+                <Grid>
+                    <ScrollViewer x:Name="NavScrollViewer"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  PanningMode="VerticalOnly"
+                                  CanContentScroll="False"
+                                  Focusable="False"
+                                  PreviewMouseWheel="NavScrollViewer_PreviewMouseWheel">
+                        <StackPanel x:Name="NavStack" Margin="0,0,4,8" />
+                    </ScrollViewer>
+
+                    <TextBlock x:Name="NavEmptyText"
+                               Text="没有匹配的设置"
+                               Margin="12,24,12,0"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Top"
+                               FontSize="12"
+                               Foreground="{DynamicResource SecondaryTextBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               Visibility="Collapsed" />
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <Frame x:Name="RootFrame"
+               Grid.Column="1"
+               NavigationUIVisibility="Hidden"
+               JournalOwnership="OwnsJournal"
+               HorizontalContentAlignment="Stretch"
+               VerticalContentAlignment="Stretch" />
+
+        <!-- 深浅色切换时的过渡层：先铺旧主题底色，换肤后淡出，避免硬切。 -->
+        <Border x:Name="ThemeTransitionLayer"
+                Grid.Column="0"
+                Grid.ColumnSpan="2"
+                Panel.ZIndex="200"
+                Background="Transparent"
+                IsHitTestVisible="False"
+                Opacity="0"
+                Visibility="Collapsed" />
+    </Grid>
+</hc:Window>

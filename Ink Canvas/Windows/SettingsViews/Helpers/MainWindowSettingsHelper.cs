@@ -267,7 +267,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                 {
                     foreach (Window window in Application.Current.Windows)
                     {
-                        if (window.GetType().Name == "SettingsWindow")
+                        if (window is Ink_Canvas.SettingsHost.ISettingsPageHost)
                         {
                             SyncAllPanels(window);
                             break;
@@ -369,20 +369,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         {
             try
             {
-                foreach (Window window in Application.Current.Windows)
-                {
-                    if (window.GetType().Name == "SettingsWindow")
-                    {
-                        var applyThemeMethod = window.GetType().GetMethod("ApplyTheme",
-                            BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
-                        if (applyThemeMethod != null)
-                        {
-                            applyThemeMethod.Invoke(window, null);
-                        }
-
-                        break;
-                    }
-                }
+                if (Ink_Canvas.SettingsHost.SettingsRoute.TryGetOpen(out var host))
+                    host.RefreshTheme();
             }
             catch (Exception ex)
             {
