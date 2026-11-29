@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Ink;
+using Ink_Canvas.UInk;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -42,7 +44,7 @@ namespace Ink_Canvas.Helpers
             }
 
             var item = _currentStrokeHistory[_currentIndex];
-            if (item.CommitType != TimeMachineHistoryType.UserInput || item.StrokeHasBeenCleared)
+            if (item is UInkGroupHistory || item.CommitType != TimeMachineHistoryType.UserInput || item.StrokeHasBeenCleared)
             {
                 return false;
             }
@@ -148,6 +150,14 @@ namespace Ink_Canvas.Helpers
             item.StrokeHasBeenCleared = !item.StrokeHasBeenCleared;
             NotifyUndoRedoState();
             return item;
+        }
+
+        // 保存只读游标前的条目；保留 redo 分支，引用仅由 UI 线程短暂读取。
+        public TimeMachineHistory[] GetAppliedHistorySnapshot()
+        {
+            var applied = new TimeMachineHistory[_currentIndex + 1];
+            _currentStrokeHistory.CopyTo(0, applied, 0, applied.Length);
+            return applied;
         }
 
         public TimeMachineHistory[] ExportTimeMachineHistory()
@@ -287,6 +297,22 @@ namespace Ink_Canvas.Helpers
             CurrentStroke = consumedStrokes;
             StrokeHasBeenCleared = true;
         }
+    }
+
+    // 保留 UserInput 分类，既有翻页快照会据此识别已经入栈的笔迹。
+    public sealed class UInkGroupHistory : TimeMachineHistory
+    {
+        // 与本组 Media 的流序一一对应；资源缺失或尚未安装时槽位为空。
+        public readonly UIElement[] Elements;
+
+        public UInkGroupHistory(StrokeCollection strokes, int mediaCount)
+            : base(strokes, TimeMachineHistoryType.UserInput, false)
+        {
+            Elements = mediaCount == 0 ? Array.Empty<UIElement>() : new UIElement[mediaCount];
+        }
+
+        internal void ApplyTo(InkCanvas canvas, bool includeElements) =>
+            new UInkCanvasReplay(canvas, includeElements).Apply(this);
     }
 
     public enum TimeMachineHistoryType
