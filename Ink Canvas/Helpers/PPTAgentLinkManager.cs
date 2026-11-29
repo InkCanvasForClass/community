@@ -18,6 +18,12 @@ namespace Ink_Canvas.Helpers
         private string _lastPresentationName;
         private bool _disposed;
 
+        private readonly string _pipeName;
+
+        public PPTAgentLinkManager() : this(PipeConstants.PipeName) { }
+
+        internal PPTAgentLinkManager(string pipeName) => _pipeName = pipeName;
+
         public event Action<object> SlideShowBegin;
         public event Action<object> SlideShowNextSlide;
         public event Action<object> SlideShowEnd;
@@ -40,7 +46,7 @@ namespace Ink_Canvas.Helpers
             if (_disposed) return;
             if (_client != null) return;
 
-            _client = new PPTAgentPipeClient();
+            _client = new PPTAgentPipeClient(_pipeName);
             _client.ConnectionChanged += OnConnectionChanged;
             _client.StateReceived += state => HandleState(state, null);
             _client.EventReceived += (eventName, state) => HandleState(state, eventName);

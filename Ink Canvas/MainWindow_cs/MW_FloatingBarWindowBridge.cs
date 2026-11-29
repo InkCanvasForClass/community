@@ -294,7 +294,7 @@ namespace Ink_Canvas
         #region 拖动转发（子窗口事件 → 主窗口既有拖动逻辑）
 
         internal void HandleFloatingBarHeadMouseDown(MouseButtonEventArgs e)
-            => SymbolIconEmoji_MouseDown(null, e);
+            => BeginFloatingBarDrag(e.GetPosition(null));
 
         internal void HandleFloatingBarHeadMouseMove(MouseEventArgs e)
             => SymbolIconEmoji_MouseMove(null, e);

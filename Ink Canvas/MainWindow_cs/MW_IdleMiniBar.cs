@@ -253,7 +253,7 @@ namespace Ink_Canvas
         }
 
         /// <summary>拖动结束后吸附到最近的屏幕边缘；若贴边过深则收起为展开按钮。</summary>
-        private void SnapIdleMiniBarToEdge()
+        internal void SnapIdleMiniBarToEdge()
         {
             if (IdleMiniBar == null) return;
 

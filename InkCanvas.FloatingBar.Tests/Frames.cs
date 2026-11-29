@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace InkCanvas.FloatingBar.Tests
+{
+    internal static class Frames
+    {
+        internal static readonly TimeSpan Deadline = TimeSpan.FromSeconds(8);
+
+        // Rendering 可能对同一帧通知多次。超时只用于报错，绝不拿延时当作动画完成。
+        internal static async Task Until(string label, Func<bool> condition)
+        {
+            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            TimeSpan? last = null;
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            var count = 0;
+            bool queued = false;
+            void Sample(object sender, EventArgs e)
+            {
+                var time = ((RenderingEventArgs)e).RenderingTime;
+                if (done.Task.IsCompleted || queued || time == last) return;
+                last = time;
+                queued = true;
+                // 动画可能在 Rendering 回调里使布局失效；等 WPF 排完这一帧再读位置。
+                _ = dispatcher.InvokeAsync(() =>
+                {
+                    queued = false;
+                    if (done.Task.IsCompleted) return;
+                    count++;
+                    try { if (condition()) done.TrySetResult(true); }
+                    catch (Exception ex) { done.TrySetException(ex); }
+                }, DispatcherPriority.Input);
+            }
+
+            CompositionTarget.Rendering += Sample;
+            try { await done.Task.WaitAsync(Deadline); }
+            catch (TimeoutException) { throw new TimeoutException($"{label}: timed out after {count} render frames"); }
+            finally
+            {
+                done.TrySetCanceled();
+                CompositionTarget.Rendering -= Sample;
+            }
+        }
+
+        internal static async Task<List<T>> Record<T>(string name, Func<Task> trigger, Func<T> sample, Func<bool> idle)
+        {
+            var frames = new List<T> { sample() };
+            var action = trigger();
+            int settled = 0;
+            await Until(name, () =>
+            {
+                frames.Add(sample());
+                if (action.IsFaulted || action.IsCanceled) return true;
+                settled = action.IsCompleted && idle() ? settled + 1 : 0;
+                return settled >= 3;
+            });
+            await action;
+            return frames;
+        }
+
+        internal static async Task Hold(string label, Action verify)
+        {
+            int count = 0;
+            await Until(label, () => { verify(); return ++count == 4; });
+        }
+
+        internal static void Travel(IEnumerable<double> samples, double start, double end, bool animated, string label, double tolerance = 0.05)
+        {
+            var values = samples.ToArray();
+            Check(values.All(double.IsFinite), label + ": non-finite frame");
+            Check(Math.Abs(end - start) > tolerance * 2, $"{label}: no distinct endpoints ({start:F2} -> {end:F2})");
+            var middle = values.Where(v => v > Math.Min(start, end) + tolerance && v < Math.Max(start, end) - tolerance).Distinct().Count();
+            bool ok = animated ? middle >= 2 : values.All(v => Math.Abs(v - start) <= tolerance || Math.Abs(v - end) <= tolerance);
+            Check(ok, $"{label}: expected {(animated ? "travel" : "instant movement")}, {start:F2} -> {end:F2}, " +
+                $"{middle} distinct intermediate values in {values.Length} samples, range {values.Min():F2}..{values.Max():F2}");
+        }
+
+        internal static void Near(double expected, double actual, string label, double tolerance = 0.01)
+            => Check(double.IsFinite(actual) && Math.Abs(expected - actual) <= tolerance, $"{label}: expected {expected:F3} ±{tolerance}, got {actual:F3}");
+
+        internal static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+
+        internal static Rect Bounds(FrameworkElement child, Visual ancestor)
+            => child.TransformToAncestor(ancestor).TransformBounds(new Rect(child.RenderSize));
+
+        internal static bool CanHit(FrameworkElement child, FrameworkElement root)
+        {
+            if (!child.IsVisible || !child.IsHitTestVisible) return false;
+            var rect = Rect.Intersect(Bounds(child, root), new Rect(root.RenderSize));
+            if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0) return false;
+            // 有些控件的可点击区域并不占满布局槽（如贴边把手的 80 DIP 槽）。
+            var fractions = new[] { 0.1, 0.5, 0.9 };
+            foreach (var x in fractions)
+                foreach (var y in fractions)
+                {
+                    var hit = root.InputHitTest(new Point(rect.X + rect.Width * x, rect.Y + rect.Height * y)) as DependencyObject;
+                    if (hit != null && (hit == child || child.IsAncestorOf(hit))) return true;
+                }
+            return false;
+        }
+    }
+}
