@@ -11,8 +11,8 @@
     </UserControl.Resources>
 
     <!-- 纯 WPF 实现：卡片外观与 HandyControls 版 SettingsCard 保持一致（图标 + 标题/说明 + 右侧开关）。 -->
-    <Border Background="{DynamicResource RegionBrush}"
-            BorderBrush="{DynamicResource BorderBrush}"
+    <Border Background="{DynamicResource SettingsCardSurfaceBrush}"
+            BorderBrush="{DynamicResource SettingsCardBorderBrush}"
             BorderThickness="1"
             CornerRadius="6"
             Padding="16,10"
@@ -26,7 +26,7 @@
                 <TextBlock x:Name="GlyphText"
                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                            FontSize="20"
-                           Foreground="{DynamicResource TextIconBrush}"
+                           Foreground="{DynamicResource SettingsIconBrush}"
                            VerticalAlignment="Center" />
                 <Image x:Name="IconImage"
                        Width="16"
@@ -35,6 +35,7 @@
                        Visibility="Collapsed"
                        VerticalAlignment="Center" />
                 <ContentPresenter x:Name="IconContent"
+                                   TextElement.Foreground="{DynamicResource SettingsIconBrush}"
                                   VerticalAlignment="Center"
                                   Visibility="Collapsed" />
             </Grid>

@@ -491,13 +491,28 @@ HandyControl 的 Dark 皮肤（`SkinDark.xaml`）覆盖其自身控件，但**�
 - **浅色 Mica 修复**：hc `MicaHelper.Apply(handle, type)` 只在 `ActualApplicationTheme == Dark` 时写 `DWMWA_USE_IMMERSIVE_DARK_MODE=1`，切回浅色不清标志，Mica 一直是深色，浅色文字压深底几乎看不见。窗口新增 `ApplyDwmDarkMode(bool)`，用 `DwmSetWindowAttribute(hwnd, 20, 1/0)` 显式同步，在 `ApplySkin` 与 `ReapplyWindowBackdrop` 中调用。
 - **验证**：临时探针逐帧截图（深→中→浅→中→深，外加 `SettingsActionHub.OnThemeChanged` 端到端触发）实测浅色窗口底色 (241,243,249)、深色 (26,31,50)，动画中间帧可见，浅色下页标题/时间/卡片文字可读；探针与截图已删除，构建 0 警告 0 错误。
 
+**设置页五项 UI 修复（11-29，用户反馈）**
+- **导航偏灰**：`SettingsComponents.xaml` 的 `handy:SettingsNavItem` 隐式样式未选中态 `Foreground` 由 `SecondaryTextBrush` 改为 `PrimaryTextBrush`，选中态仍加粗 + PrimaryBrush 指示条。
+- **下拉遮不住背景**：hc 的 ComboBox 模板用 `Popup AllowsTransparency="True"` 承载 `dropDownBorder`（`Background={DynamicResource RegionBrush}`），页面级半透明 `RegionBrush` 让下拉几乎透明。整页模糊、弹层背景截图模糊两版都被用户否决（m07246、m07470），最终只保留半透明：`SettingsSurfaceResources` 新增 `SettingsComboBoxDropDownBrush`（深 0xC81C1C1C / 浅 0xD4FAFAFA，比 RegionBrush 实但仍有约 20% 透光），`Ink Canvas/Windows/SettingsViews/Handy/SettingsComboBoxDropDown.cs` 在页面 Loaded 时遍历可视树给每个 ComboBox 挂 CLR 事件 `DropDownOpened/DropDownClosed`（`ConditionalWeakTable` 去重），打开后一帧把 `dropDownBorder.Background` 换成该刷子，关闭时 `ClearValue(Border.BackgroundProperty)` 恢复模板的 DynamicResource 绑定；不截屏、不模糊、不改页面 Effect。`SettingsPage.OnInitialized` 里 `Attach(this)`。
+- **展开子项还带卡片边框**：`SettingsCard` 模板已有 `IsExpanderItem`（去边框、透明底）与 `ShowBottomSeparator`（只留底边）触发器，但 `SettingsExpander.UpdateItemSeparators` 只处理直接放在 `Items` 里的 `SettingsCard`。`WindowPage` 的「窗口置顶」用 `SettingsExpander.ItemTemplate`（`TopMostModeTemplateSelector`）从数据对象生成卡片，生成的 `SettingsCard` 从未被标记。修复：`SettingsExpander` 订阅 `PART_Items.ItemContainerGenerator.StatusChanged`，在 `ContainersGenerated` 时以 `DispatcherPriority.Loaded` 调 `DecorateGeneratedItemContainers()`，按索引取容器、`FindSettingsCard` 递归找到卡片后补 `IsExpanderItem=true` 与 `ShowBottomSeparator=i<Count-1`；`OnApplyTemplate` 与 `Items` 变更时也调度一次。
+- **URL 快捷方式徽章下半被裁**：`StartupPage.xaml` 五个快捷方式 Button 命中了 hc `ButtonBaseBaseStyle` 的 `Height=DefaultControlHeight` 固定高度，40×40 徽章被切。五个按钮加 `Height="Auto" MinHeight="0" VerticalAlignment="Center"`。
+- **组件库只有一横排**：`ToolbarPage`/`BoardToolbarPage`/`ToolbarMenuPage`/`BoardMenuPage` 的库 `ListView` 内 `WrapPanel` 以无限宽度测量，永不换行。给四个 `ListView` 加 `ScrollViewer.HorizontalScrollBarVisibility="Disabled"`、`ItemContainerStyle` 加 `HorizontalContentAlignment="Stretch"`，配合 `WrapPanelAutoResize` 得到按可用宽度自适应的多列网格。
+- **验证**：真实屏幕逐页截图（导航亮度、下拉、启动页徽章、四个组件库多列、WindowPage 展开项横线）通过；下拉为半透明深色弹层、文字清晰，页面不再被模糊。临时 `SettingsProbeRunner`、`--settings-probe` 钩子、probe 脚本与截图已删除，构建 0 警告 0 错误。
+
+**OOBE 窗口迁移（11-29，阶段 4）**
+- **壳层**：`OobeWindow.xaml` 根由普通 `Window` 改为 `<hc:Window ... ShowNonClientArea=True NonClientAreaHeight=48 WindowStyle=None>`；新增 `Ink Canvas/Windows/OobeWindowChrome.cs`，统一 `WindowWin10` 样式、`WindowChrome`（CaptionHeight=48、GlassFrameThickness=-1、ResizeBorderThickness=6）、`DwmSetWindowAttribute(20)` 深色标志、`DwmSetWindowAttribute(35, 0xFFFFFFFE)` 去系统强调色，以及 mica/acrylic/transient/tabbed 到 hc `MicaHelper.Apply` 的映射；`ResolveIsDark()` 兼容设置 0/1/2（2 读系统 `AppsUseLightTheme`）。
+- **布局与控件**：iNKORE `NavigationView` 改为左列 `handy:SettingsNavItem` 十项（欢迎/8 步/完成），`ikw:SimpleStackPanel` 改为本地 `OobeStackPanel`（Orientation+Spacing），`ui:FontIcon` 改为 Segoe Fluent Icons `TextBlock`（新增 `OobeIcons` 常量表），`ui:SettingsCard/Expander` 改用 `handy:SettingsCard/SettingsExpander`，`controls:LabeledSettingsCard` 保留并套用 `SettingsSurfaceResources` 画刷。
+- **步骤条**：footer 的 `ui:ProgressBar` 换成 `hc:StepBar` + 8 个 `hc:StepBarItem`；`AnimateProgress` 改为动画 `StepBar.StepIndex`（欢迎 0、步骤 i、完成 7），每项只保留 ToolTip，不再显示被压缩的标题文字；`StepBar` 左对齐、`MaxWidth=400`，欢迎页隐藏上一步/下一步与计数时也不会被挤压。
+- **预设窗口**：`OobePresetWindow` 同步改 `hc:Window` + 同一套 chrome/SettingsSurfaceResources；去掉自定义标题栏，卡片默认 `SettingsCardSurfaceBrush/SettingsCardBorderBrush`，选中态用 `PrimaryBrush`，保留 `PresetKind` 逻辑。
+- **验证**：临时 `OobeProbeRunner` + `--oobe-probe` 强制深/浅色逐页截图（欢迎、8 步、完成、预设深/浅）确认导航选中、`StepBar` 索引、最终摘要 8 行、预设选中态；深色下 `CheckBox` 背景补 `RegionBrush`，不再出现白块。探针、`--oobe-probe`/`--settings-probe` 钩子、截图与脚本已删除，构建 0 警告 0 错误。
+
 **阶段 6 部分完成：旧壳拆除**
 - 删除 `Ink Canvas/Windows/SettingsViews/SettingsWindow.xaml(.cs)`（1592 行 iNKORE 壳）；`SettingsRoute`、`App.xaml.cs`、所有设置页与助手不再引用具体旧窗口类型。
 - `AboutPage` 的第三方组件声明由 iNKORE.UI.WPF.Modern 改为 HandyControls（MIT）。
-- 仍保留：`App.xaml` 的 `ui:ThemeResources`/`ui:XamlControlsResources`、主窗口/OOBE/其余窗口的 iNKORE 控件（阶段 4/5 处理），以及 `iNKORE.UI.WPF.Modern`/`iNKORE.UI.WPF` 包引用。
+- 仍保留：`App.xaml` 的 `ui:ThemeResources`/`ui:XamlControlsResources`、主窗口/其余窗口的 iNKORE 控件（阶段 5 处理），以及 `iNKORE.UI.WPF.Modern`/`iNKORE.UI.WPF` 包引用；OOBE 与预设窗口已完成迁移。
 
 **剩余**
-- 阶段 4：OOBE 迁移（iNKORE 使用量大，按 `docs/refactor` 计划先解耦后端再加 hc 新界面）。
+- 阶段 4：OOBE 与 `OobePresetWindow` 迁移已完成（见上）。
 - 阶段 5：主窗口、浮动工具栏、PPT 相关窗口等其余 iNKORE 面。
 - 阶段 6 收尾：删除 `App.xaml` 的 iNKORE 资源与两个包引用，跑全量回归。
 

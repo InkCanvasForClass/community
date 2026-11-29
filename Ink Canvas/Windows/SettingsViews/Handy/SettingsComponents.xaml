@@ -82,11 +82,12 @@
                                            Text="{TemplateBinding Icon}"
                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                            FontSize="{TemplateBinding IconSize}"
-                                           Foreground="{DynamicResource TextIconBrush}"
+                                           Foreground="{DynamicResource SettingsIconBrush}"
                                            VerticalAlignment="Center" />
                                 <ContentPresenter x:Name="IconContent"
                                                   Content="{TemplateBinding HeaderIcon}"
                                                   Width="20" Height="20"
+                                                  TextElement.Foreground="{DynamicResource SettingsIconBrush}"
                                                   VerticalAlignment="Center"
                                                   Visibility="Collapsed" />
                             </Grid>
@@ -179,7 +180,7 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <DockPanel Grid.Row="0" Margin="0,8,0,8">
+                            <DockPanel x:Name="HeaderHost" Grid.Row="0" Margin="0,8,0,8" Cursor="Hand">
                                 <ToggleButton x:Name="ExpandToggle"
                                               DockPanel.Dock="Right"
                                               VerticalAlignment="Center"
@@ -223,11 +224,12 @@
                                                Text="{TemplateBinding Icon}"
                                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                FontSize="20"
-                                               Foreground="{DynamicResource TextIconBrush}"
+                                               Foreground="{DynamicResource SettingsIconBrush}"
                                                VerticalAlignment="Center" />
                                     <ContentPresenter x:Name="IconContent"
                                                       Content="{TemplateBinding HeaderIcon}"
                                                       Width="20" Height="20"
+                                                      TextElement.Foreground="{DynamicResource SettingsIconBrush}"
                                                       VerticalAlignment="Center"
                                                       Visibility="Collapsed" />
                                 </Grid>
@@ -368,6 +370,10 @@
     </Style>
 
     <Style TargetType="{x:Type handy:Switch}">
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type handy:Switch}">
@@ -385,14 +391,45 @@
                                 Margin="3,0"
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Center"
-                                Background="{DynamicResource ThirdlyTextBrush}" />
+                                Background="{DynamicResource SettingsSwitchThumbOffBrush}">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="ThumbTransform" X="0" />
+                            </Border.RenderTransform>
+                        </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource PrimaryBrush}" />
-                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
-                            <Setter TargetName="Thumb" Property="Background" Value="{DynamicResource ReverseTextBrush}" />
-                            <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource SettingsSwitchTrackOnBrush}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource SettingsSwitchTrackOnBrush}" />
+                            <Setter TargetName="Thumb" Property="Background" Value="{DynamicResource SettingsSwitchThumbOnBrush}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbTransform"
+                                                         Storyboard.TargetProperty="X"
+                                                         To="22"
+                                                         Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbTransform"
+                                                         Storyboard.TargetProperty="X"
+                                                         To="0"
+                                                         Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Track" Property="Opacity" Value="0.88" />
@@ -636,7 +673,7 @@
         <Setter Property="Padding" Value="0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Stylus.IsPressAndHoldEnabled" Value="False" />
