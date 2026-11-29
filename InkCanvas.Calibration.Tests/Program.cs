@@ -36,7 +36,8 @@ namespace InkCanvas.Calibration.Tests
             App.RootPath = testRoot;
             SettingsManager.Settings = new Settings();
             int failed = 0;
-            var tests = new Action[] { PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
+            var tests = new Action[] { TouchCalibrationTests.RunAll, PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
+                SpringSolverTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
                 PalmGroupInputTests.RunAll, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
                 TemporaryPalmModePreservesAnnotation, PendingPointGroupPreservesAnnotation, TemporaryPalmModeDoesNotNotifyPlugin,
                 EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller,
@@ -53,6 +54,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
+            if (Array.IndexOf(args, "--winrt-ink-only") >= 0) tests = new Action[] { WinRTInkHostTests.StartSystemPresenter };
             int gestureConfigIndex = Array.IndexOf(args, "--gesture-config");
             if (gestureConfigIndex >= 0)
             {

@@ -28,7 +28,7 @@ namespace Ink_Canvas.Helpers.Motion
     /// 于是每条曲线实例由 <see cref="PopupCurveShape"/> 承载，它把起点、张力、
     /// 位移三个互相牵制的量一次算好，调用方只面对 Evaluate。
     ///
-    /// 本类是纯数学、无 WPF 依赖，因此被 InkCanvas.NativeInk.Tests 直接链接做单测（同 SpringSolver）。
+    /// 本类是纯数学、无 WPF 依赖，由 InkCanvas.Calibration.Tests 中的动画测试覆盖。
     /// 曲线形状的回归必须由 PopupCurveTests 兜住，不要靠肉眼目测。
     /// </remarks>
     public static class PopupCurve

@@ -14,7 +14,7 @@
 | `InkCanvas.IACoreHelper/` | IACore 辅助（net472，x86） |
 | `InkCanvas.LiquidGlassMagHost/` | 液态玻璃 MagHost（net6.0-windows10.0.19041.0，真·多平台） |
 | `InkCanvas.PowerPointAddIn/` | PowerPoint VSTO 加载项（net472，**不在 sln 内**，单独 MSBuild） |
-| `InkCanvas.NativeInk.Tests/` | 原生墨迹手动验证程序（**不在 sln 内**） |
+| `InkCanvas.Calibration.Tests/` | 校准、手势和动画回归测试（**不在 sln 内**） |
 
 ## 规则目录
 

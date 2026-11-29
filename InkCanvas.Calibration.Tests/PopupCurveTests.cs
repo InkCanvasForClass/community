@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Ink_Canvas.Helpers.Motion;
 
-namespace InkCanvas.NativeInk.Tests
+namespace InkCanvas.Calibration.Tests
 {
     /// <summary>
     /// 菜单弹出曲线测试。
