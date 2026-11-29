@@ -27,6 +27,7 @@ namespace InkCanvas.FloatingBar.Tests
             await Case("menu reverses opening and closing without resetting the current frame", () => ReverseMenu(menus[0].content));
             await Case("toolbar click during motion opens only the latest requested menu", WaitForToolbarBeforeMenu);
             await Case("menu replays its opening animation after immediate dismissal", () => ReopenDismissedMenu(menus[0].content));
+            await Case("menu replays its opening animation after dismissal during entry", () => ReopenDismissedMenu(menus[0].content, dismissDuringEntry: true));
         }
 
         private async Task PrepareMenu(ToolbarPosition position, string id = "tools")
@@ -160,7 +161,7 @@ namespace InkCanvas.FloatingBar.Tests
             finally { await CloseMenu(menu); }
         }
 
-        private async Task ReopenDismissedMenu(FrameworkElement content)
+        private async Task ReopenDismissedMenu(FrameworkElement content, bool dismissDuringEntry = false)
         {
             await PrepareMenu(ToolbarPosition.Right);
             var menu = _window.BorderTools;
@@ -168,12 +169,19 @@ namespace InkCanvas.FloatingBar.Tests
             try
             {
                 MouseUp(button);
-                await Until("fully open before immediate close", () => MenuOpened(menu, content));
+                var initialOpacity = content.Opacity;
+                if (dismissDuringEntry)
+                    await Until("menu partway through entry", () => menu.IsOpen && content.Opacity is > 0.32 and < 0.70);
+                else
+                    await Until("fully open before immediate close", () => MenuOpened(menu, content));
                 _window.CloseAllPopups();
                 await Hold("dismissed immediately", () => Check(!menu.IsOpen && PresentationSource.FromVisual(content) == null,
                     "immediate dismissal left a popup window"));
-                var trace = await Record("reopen after immediate close", () => Do(() => MouseUp(button)),
-                    () => SampleMenu(menu, content), () => MenuOpened(menu, content));
+                var trace = await Record("reopen after immediate close", () => Do(() =>
+                    {
+                        MouseUp(button);
+                        Near(initialOpacity, content.Opacity, "reopened menu starts at the same opacity as the first opening", 0.01);
+                    }), () => SampleMenu(menu, content), () => MenuOpened(menu, content));
                 await Hold("reopened menu stays visible", () => Check(MenuOpened(menu, content), "reopened menu does not stay visible"));
                 VerifyMenuFrames(trace, "opening");
             }

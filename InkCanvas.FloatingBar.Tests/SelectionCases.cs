@@ -12,9 +12,12 @@ namespace InkCanvas.FloatingBar.Tests
         private async Task SelectionCases()
         {
             foreach (var position in new[] { ToolbarPosition.Right, ToolbarPosition.Top })
+            {
                 await Case($"{position}: tool selection stretches the indicator and moves button content", () => SelectionRoundTrip(position));
+                await Case($"{position}: clicking the lasso tool animates its selection indicator", () => SelectLasso(position));
+            }
             await Case("tool selection interrupted by a newer selection", InterruptSelection);
-            await Case("disabled animation: indicator should go directly to the selected tool", DisabledSelection);
+            await Case("tool selection indicator still animates with expansion animations disabled", SelectionWithoutExpansionMotion);
         }
 
         private Rect Indicator => Bounds(_window.IndicatorBarFloatingBar, _window.GridFloatingBarContainer);
@@ -74,13 +77,35 @@ namespace InkCanvas.FloatingBar.Tests
             await Hold("old selection never overwrites new one", () => VerifySelection("cursor"));
         }
 
-        private async Task DisabledSelection()
+        private async Task SelectLasso(ToolbarPosition position)
+        {
+            await Prepare(position, scale: 0.8);
+            _window.SetAnnotationModeFromAutomation(true);
+            await Until("annotation tools available", () => Idle && View("select").IsVisible);
+            Select("pen");
+            await Until("pen selected", () => AtSelection("pen") && SelectedOffset("pen") == 0);
+
+            var button = View("select");
+            Check(CanHit(button, Root), "lasso tool cannot be clicked");
+            var trace = await Record("pick the lasso tool", () => Do(() => MouseUp((FrameworkElement)button.FindName("ButtonPanel"))),
+                () => Span(Indicator), () => Idle && AtSelection("select") && SelectedOffset("select") == 0);
+            Check(trace.Any(span => span > 20), "indicator did not stretch toward the lasso tool");
+            await Hold("lasso indicator settled", () =>
+            {
+                Check(_window.GetCurrentSelectedMode() == "select", "click did not select the lasso tool");
+                VerifySelection("select");
+                Check(CanHit(button, Root), "selected indicator blocks lasso input");
+            });
+        }
+
+        private async Task SelectionWithoutExpansionMotion()
         {
             await Prepare(animated: false);
-            await Until("cursor selection with animation disabled", () => AtSelection("cursor"));
-            var trace = await Record("direct selection", () => Do(() => Select("pen")), () => Span(Indicator), () => AtSelection("pen"));
-            Near(16, trace.Max(), "indicator should not stretch when animations are disabled", 1);
-            VerifySelection("pen");
+            await Until("cursor selected", () => AtSelection("cursor"));
+            var trace = await Record("switch tools with expansion animations disabled", () => Do(() => Select("pen")),
+                () => Span(Indicator), () => AtSelection("pen"));
+            Check(trace.Any(span => span > 20), "expansion setting incorrectly suppressed the selected-tool indicator animation");
+            await Hold("indicator settled with expansion animations disabled", () => VerifySelection("pen"));
         }
     }
 }
