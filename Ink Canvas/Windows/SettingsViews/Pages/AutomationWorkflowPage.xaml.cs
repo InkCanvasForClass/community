@@ -160,7 +160,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             ToggleSwitchAutoSaveStrokesAtClear.IsOn = auto.IsAutoSaveScreenshotAtClear;
 
             SyncScreenshotFormatSelection(auto.ScreenshotSaveFormat);
-            ScreenshotJpegQualitySlider.Value = Math.Max(50, Math.Min(100, auto.ScreenshotJpegQuality));
+            ScreenshotJpegQualitySlider.Value = Math.Max(0, Math.Min(100, auto.ScreenshotJpegQuality));
             SyncScreenshotScaleSelection(auto.ScreenshotScaleMode);
             CardSaveStrokesAsXML.IsOn = auto.IsSaveStrokesAsXML;
             CardSaveStrokesAsUInk.IsOn = auto.IsSaveStrokesAsUInK;
@@ -323,20 +323,56 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void SyncScreenshotFormatSelection(int format)
         {
-            ComboBoxScreenshotFormat.SelectedIndex = format == ScreenshotImageSaveHelper.FormatJpeg ? 1 : 0;
-            CardScreenshotJpegQuality.Visibility = format == ScreenshotImageSaveHelper.FormatJpeg
+            ComboBoxScreenshotFormat.SelectedIndex = format switch
+            {
+                ScreenshotImageSaveHelper.FormatJpeg => 1,
+                ScreenshotImageSaveHelper.FormatWebp => 2,
+                _ => 0
+            };
+            CardScreenshotWebpMode.Visibility = format == ScreenshotImageSaveHelper.FormatWebp
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+            SyncScreenshotWebpModeSelection();
+            UpdateScreenshotQualityVisibility();
+        }
+
+        private void SyncScreenshotWebpModeSelection()
+        {
+            ComboBoxScreenshotWebpMode.SelectedIndex =
+                SettingsManager.Settings.Automation.ScreenshotWebpLossless ? 0 : 1;
+        }
+
+        /// <summary>
+        /// JPG 始终有损；WEBP 仅在有损模式下显示质量滑块；PNG 始终无损。
+        /// </summary>
+        private void UpdateScreenshotQualityVisibility()
+        {
+            var auto = SettingsManager.Settings.Automation;
+            var showQuality = auto.ScreenshotSaveFormat == ScreenshotImageSaveHelper.FormatJpeg
+                || (auto.ScreenshotSaveFormat == ScreenshotImageSaveHelper.FormatWebp && !auto.ScreenshotWebpLossless);
+            CardScreenshotJpegQuality.Visibility = showQuality ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ComboBoxScreenshotFormat_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isLoaded || ComboBoxScreenshotFormat.SelectedItem == null) return;
-            var format = ((ComboBoxItem)ComboBoxScreenshotFormat.SelectedItem).Tag.ToString() == "1"
-                ? ScreenshotImageSaveHelper.FormatJpeg
-                : ScreenshotImageSaveHelper.FormatPng;
-            SyncScreenshotFormatSelection(format);
+            var format = ((ComboBoxItem)ComboBoxScreenshotFormat.SelectedItem).Tag.ToString() switch
+            {
+                "1" => ScreenshotImageSaveHelper.FormatJpeg,
+                "2" => ScreenshotImageSaveHelper.FormatWebp,
+                _ => ScreenshotImageSaveHelper.FormatPng
+            };
             SettingsManager.Settings.Automation.ScreenshotSaveFormat = format;
+            SyncScreenshotFormatSelection(format);
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void ComboBoxScreenshotWebpMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || ComboBoxScreenshotWebpMode.SelectedItem == null) return;
+            var lossless = ((ComboBoxItem)ComboBoxScreenshotWebpMode.SelectedItem).Tag.ToString() == "0";
+            SettingsManager.Settings.Automation.ScreenshotWebpLossless = lossless;
+            UpdateScreenshotQualityVisibility();
             SettingsManager.SaveSettingsToFile();
         }
 
