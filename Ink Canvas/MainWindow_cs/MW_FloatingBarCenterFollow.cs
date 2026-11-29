@@ -150,29 +150,18 @@ namespace Ink_Canvas
             }
         }
 
-        /// <summary>
-        /// 不强制整窗布局，只量工具栏容器子树，得到整条栏当前的跨度。
-        /// </summary>
-        /// <remarks>
-        /// 分段跨度是逐帧写的布局属性；每帧 Viewbox.UpdateLayout() 等于每帧让整窗
-        /// （含墨迹画布）重排一次，展开/收起那半秒的掉帧主要花在这里。
-        /// Viewbox 是 Stretch=None，容器排多大它就多大，所以容器 DesiredSize 就是栏跨度。
-        /// </remarks>
+        /// <summary>直接量工具栏分段的排布面板，取得本帧的跨度，不强制整窗布局。</summary>
         private double MeasureFloatingBarExtent(bool vertical)
         {
-            if (GridFloatingBarContainer == null) return 0;
+            var panel = StackPanelFloatingBarRoot;
+            if (panel == null) return 0;
             try
             {
-                FrameworkElement content = GridFloatingBarContainer;
-                if (!_floatingBarCenteredMode && Settings.Appearance.AutoFlipWhenSpaceInsufficient && StackPanelFloatingBarRoot != null)
-                {
-                    // 分段刚写入 Width/Height 时，失效还没传到上层 Grid。直接重量分段的父面板，
-                    // 否则取到上一帧的 DesiredSize，把手会先随栏宽移走、下一帧才拉回。
-                    content = StackPanelFloatingBarRoot;
-                    content.InvalidateMeasure();
-                }
-                content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                return vertical ? content.DesiredSize.Height : content.DesiredSize.Width;
+                // 分段在 Rendering 回调里写入 Width/Height，此时 Measure 失效可能尚未传到
+                // 外层 Grid。量 Grid 会读到上一帧跨度，造成补偿落后一帧，收缩最后几帧尤其明显。
+                panel.InvalidateMeasure();
+                panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                return vertical ? panel.DesiredSize.Height : panel.DesiredSize.Width;
             }
             catch
             {

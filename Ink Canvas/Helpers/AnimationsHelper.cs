@@ -517,7 +517,25 @@ namespace Ink_Canvas.Helpers
 
         private static AnimationToken TokenFor(Popup popup)
         {
-            return PopupTokens.GetValue(popup, _ => new AnimationToken());
+            return PopupTokens.GetValue(popup, owner =>
+            {
+                owner.Closed += OnAnimatedPopupClosed;
+                return new AnimationToken();
+            });
+        }
+
+        private static void OnAnimatedPopupClosed(object sender, EventArgs e)
+        {
+            if (sender is Popup popup && !popup.IsOpen && PopupTokens.TryGetValue(popup, out var token))
+                ResetPopupMotion(token);
+        }
+
+        private static void ResetPopupMotion(AnimationToken token)
+        {
+            StopClock(token);
+            token.Progress = 0.0;
+            token.Direction = 0.0;
+            token.OnClosed = null;
         }
 
         /// <summary>
@@ -564,10 +582,10 @@ namespace Ink_Canvas.Helpers
         /// </remarks>
         internal static bool IsPopupTargetingOpen(Popup popup)
         {
-            if (popup == null) return false;
+            if (popup == null || !popup.IsOpen) return false;
 
             var token = TokenFor(popup);
-            return token.Running ? token.Direction > 0 : popup.IsOpen;
+            return !token.Running || token.Direction > 0;
         }
 
         /// <summary>
@@ -578,6 +596,11 @@ namespace Ink_Canvas.Helpers
             try
             {
                 if (popup == null) return;
+
+                var token = TokenFor(popup);
+                // 真正关闭过的菜单从头播放；仍开着的 Popup 才能在退场途中反向。
+                // IsOpen 可能先于 Closed 改变，必须在 IsOpen = true 前做区分。
+                if (!popup.IsOpen) ResetPopupMotion(token);
 
                 // 先预留溢出空间：Popup 窗口尺寸等于内容布局尺寸，
                 // 不留白的话缩放一旦超过 1.0，四边就会被窗口边界裁掉。
@@ -605,7 +628,7 @@ namespace Ink_Canvas.Helpers
 
                 // 记下次要推进的方向：打断排查时，"点了没反应"与"方向没翻转"是两回事，
                 // 日志里能看到同一菜单连续出现 SHOW/HIDE/HIDE/SHOW 才说明方向真的翻转了。
-                AnimationLog.Log(popup, "SHOW", $"progress={TokenFor(popup).Progress:F3} dir=+1");
+                AnimationLog.Log(popup, "SHOW", $"progress={token.Progress:F3} dir=+1");
 
                 DrivePopup(popup, child, opening: true, shape,
                     duration, onFullyClosed: null);
@@ -749,18 +772,6 @@ namespace Ink_Canvas.Helpers
             token.RenderingHandler = (_, _) => PopupTick(popup, child, token);
             token.Running = true;
             CompositionTarget.Rendering += token.RenderingHandler;
-
-            // 防泄漏：Popup 若被外部直接关闭（不走本类流程），
-            // 逐帧回调会一直挂在 CompositionTarget.Rendering 上，
-            // 每帧继续持有 popup/child 引用并推进已不存在的动画。
-            // 这里挂一次性监听，关闭时立刻解绑。
-            void OnPopupClosed(object s, EventArgs e)
-            {
-                popup.Closed -= OnPopupClosed;
-                StopClock(token);
-            }
-            popup.Closed -= OnPopupClosed;
-            popup.Closed += OnPopupClosed;
         }
 
         /// <summary>每渲染帧推进 progress 并写入曲线值。</summary>

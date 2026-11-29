@@ -213,9 +213,9 @@ namespace Ink_Canvas
             panel.BeginAnimation(MarginProperty, null);
             panel.Margin = target;
 
-            // 与把手同一套换算：右侧 Right 边距的方向与左侧相反，位移要取反。
-            double startHorizontal = currentEdgeDistance - edge;
-            if (isRightSide) startHorizontal = -startHorizontal;
+            // 边距已写到旧目标，但屏幕上仍有弹簧偏移；中途反向时应从当前视觉位置起步。
+            double delta = currentEdgeDistance - edge;
+            double startHorizontal = (isRightSide ? -delta : delta) + offset.X;
 
             return spring.RunAsync(new Vector(startHorizontal, 0), default, velocity, ToolbarSpringSpec);
         }

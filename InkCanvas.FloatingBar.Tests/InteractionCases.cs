@@ -23,10 +23,12 @@ namespace InkCanvas.FloatingBar.Tests
                 await Case($"{(right ? "right" : "left")} quick panel: open and close", () => QuickPanelRoundTrip(right, true));
             await Case("quick panel with animations disabled", () => QuickPanelRoundTrip(false, false));
             await Case("quick panel auto-hide restores both handles", QuickPanelAutoClose);
-            await Case("quick panel hide interrupted by reopen", QuickPanelReopen);
+            foreach (bool right in new[] { false, true })
+                await Case($"quick panel hide interrupted by reopen at {(right ? "right" : "left")}", () => QuickPanelReopen(right));
             foreach (var edge in Enum.GetValues<Edge>())
                 await Case($"idle mini bar: dock and collapse at {edge}", () => MiniBarDock(edge));
-            await Case("idle mini bar auto-restore after deep docking", MiniBarAutoRestore);
+            foreach (var edge in new[] { Edge.Left, Edge.Right })
+                await Case($"idle mini bar auto-restore after deep docking at {edge}", () => MiniBarAutoRestore(edge));
             await Case("idle mini bar snaps with animations disabled", MiniBarMotionDisabled);
         }
 
@@ -183,19 +185,23 @@ namespace InkCanvas.FloatingBar.Tests
             await Hold("timer restores both handles", Folded);
         }
 
-        private async Task QuickPanelReopen()
+        private async Task QuickPanelReopen(bool right)
         {
             await Prepare();
             await _window.FoldFloatingBar(null, instant: true).WaitAsync(Deadline);
-            OpenQuickPanel(false);
-            await Until("quick panel shown", () => QuickPanelOpen(false));
-            CloseQuickPanel(false);
-            await Until("quick panel hiding and handle clickable", () => QuickPanel(false).IsVisible &&
-                VisualEdge(QuickPanel(false), false) < 4 && !QuickPanel(false).RenderTransform.Value.IsIdentity && CanHit(_window.LeftSidePanel, _window));
-            OpenQuickPanel(false);
-            await Until("quick panel motion stopped", () => Idle && QuickPanel(false).RenderTransform.Value.IsIdentity);
-            await Hold("close callback does not hide reopened panel", () => Check(QuickPanelOpen(false),
-                $"last click should reopen the quick panel, but visibility is {QuickPanel(false).Visibility} (edge {VisualEdge(QuickPanel(false), false):F1})"));
+            var panel = QuickPanel(right);
+            var handle = right ? _window.RightSidePanel : _window.LeftSidePanel;
+            OpenQuickPanel(right);
+            await Until("quick panel shown", () => QuickPanelOpen(right));
+            CloseQuickPanel(right);
+            await Until("quick panel hiding and handle clickable", () => panel.IsVisible &&
+                VisualEdge(panel, right) < 4 && !panel.RenderTransform.Value.IsIdentity && CanHit(handle, _window));
+            double beforeReopen = VisualEdge(panel, right);
+            OpenQuickPanel(right);
+            Near(beforeReopen, VisualEdge(panel, right), "panel reverses without jumping to the hidden target");
+            await Until("quick panel motion stopped", () => Idle && panel.RenderTransform.Value.IsIdentity);
+            await Hold("close callback does not hide reopened panel", () => Check(QuickPanelOpen(right),
+                $"last click should reopen the quick panel, but visibility is {panel.Visibility} (edge {VisualEdge(panel, right):F1})"));
         }
 
         private enum Edge { Left, Right, Top, Bottom }
@@ -276,16 +282,22 @@ namespace InkCanvas.FloatingBar.Tests
             await Hold("full bar replaces mini", () => { Expanded(); Check(!_window.IdleMiniBar.IsVisible, "mini bar still visible"); });
         }
 
-        private async Task MiniBarAutoRestore()
+        private async Task MiniBarAutoRestore(Edge edge)
         {
             await StartMiniBar();
             MainWindow.Settings.Appearance.IdleMiniBarAutoRestoreSeconds = 1;
-            var home = Bounds(_window.IdleMiniBar, _window).TopLeft;
-            SimulateMiniBarDrop(Edge.Left, deep: true);
+            var bottom = Bounds(_window.IdleMiniBar, _window).Bottom;
+            SimulateMiniBarDrop(edge, deep: true);
             _window.SnapIdleMiniBarToEdge();
             await Until("collapsed before restore timer", () => Idle && _window.IdleMiniBarExpandButton.IsVisible);
             await Until("mini bar timer restored buttons", () => _window.IdleMiniBarButtons.IsVisible && !_window.IdleMiniBarExpandButton.IsVisible);
-            await Hold("timer restored exact placement", () => AtPoint(home, Bounds(_window.IdleMiniBar, _window).TopLeft, "timer restored position"));
+            await Hold("timer restored exact placement", () =>
+            {
+                var restored = Bounds(_window.IdleMiniBar, _window);
+                Near(_window.ActualWidth / 2, restored.X + restored.Width / 2, "timer restored center", 1);
+                Near(bottom, restored.Bottom, "timer restored bottom alignment", 1);
+                Check(_window.IdleMiniBar.RenderTransform.Value.IsIdentity, "timer restore left a docking offset");
+            });
         }
 
         private async Task MiniBarMotionDisabled()
