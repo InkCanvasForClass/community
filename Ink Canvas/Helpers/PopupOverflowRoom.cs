@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using Ink_Canvas.Helpers.Motion;
 
 namespace Ink_Canvas.Helpers
@@ -220,7 +221,12 @@ namespace Ink_Canvas.Helpers
         {
             return (popupSize, targetSize, offset) =>
             {
-                var pad = room.PaddingValue;
+                // WPF 定位回调使用设备像素，Border.Padding 是 DIP；跟随弹窗当前的 DPI，
+                // 在同一个坐标系里扣宿主尺寸和左上偏移，保留原回调约定的像素间距。
+                var dpi = VisualTreeHelper.GetDpi(room.Host);
+                var padding = room.PaddingValue;
+                var pad = new Thickness(padding.Left * dpi.DpiScaleX, padding.Top * dpi.DpiScaleY,
+                    padding.Right * dpi.DpiScaleX, padding.Bottom * dpi.DpiScaleY);
 
                 // popupSize 是**容器**尺寸，已经包含两侧留白。
                 // 原回调的语义基于内容尺寸，所以这里换算成内容尺寸再交给它。

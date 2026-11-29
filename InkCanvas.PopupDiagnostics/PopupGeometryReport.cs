@@ -86,7 +86,7 @@ namespace Ink_Canvas.PopupDiagnostics
             await MenuHarness.WaitForFrameAsync();
             var fixedPointAtStart = harness.OriginScreenPoint();
 
-            var startSlide = harness.CurrentSlideY;
+            var startSlide = harness.CurrentSlideYPixels;
 
             var worstOverflow = 0.0;
             var worstProgress = 0.0;
@@ -122,7 +122,7 @@ namespace Ink_Canvas.PopupDiagnostics
                 // 原点在缩放方向上必须固定，但纵向滑动是刻意的：
                 // 滑动量从 SlideDistance 收到 0，内容整体上移这么多；屏幕坐标 Y 向下为正，
                 // 所以理论位移是 -slideDelta，残余应为 0。
-                var slideDelta = startSlide - harness.CurrentSlideY;
+                var slideDelta = startSlide - harness.CurrentSlideYPixels;
                 var residualY = Math.Abs(drift.Y + slideDelta);
                 var residualX = Math.Abs(drift.X);
                 if (residualX > worstDriftX) worstDriftX = residualX;
@@ -161,8 +161,7 @@ namespace Ink_Canvas.PopupDiagnostics
             report.Check(
                 tag + "停稳后菜单底边中点停在按钮正上方",
                 Math.Abs(offset.X) <= ScreenMeasureTolerancePixels &&
-                offset.Y <= 0.0 &&
-                offset.Y >= -MenuHarness.PlacementGapPixels - ScreenMeasureTolerancePixels,
+                Math.Abs(offset.Y + MenuHarness.PlacementGapPixels) <= ScreenMeasureTolerancePixels,
                 "偏移=(" + F(offset.X) + ", " + F(offset.Y) + ")px，设计间距 " + F(MenuHarness.PlacementGapPixels) +
                 "px（按钮顶边中点=" + Point(triggerCenter) + "，底边中点=" + Point(restingPoint) + "）");
 
