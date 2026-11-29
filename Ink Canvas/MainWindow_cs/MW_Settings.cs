@@ -1164,6 +1164,7 @@ namespace Ink_Canvas
             Settings.Automation.IsSaveScreenshotsInDateFolders = false;
             Settings.Automation.ScreenshotSaveFormat = 0;
             Settings.Automation.ScreenshotJpegQuality = 90;
+            Settings.Automation.ScreenshotWebpLossless = false;
             Settings.Automation.ScreenshotScaleMode = 0;
             Settings.Automation.IsAutoSaveStrokesAtScreenshot = true;
             Settings.Automation.IsAutoSaveScreenshotAtClear = true;

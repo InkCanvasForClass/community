@@ -278,6 +278,16 @@
                     <ComboBox Name="ComboBoxScreenshotFormat" SelectionChanged="ComboBoxScreenshotFormat_SelectionChanged">
                       <ComboBoxItem Content="PNG" Tag="0" />
                       <ComboBoxItem Content="JPG" Tag="1" />
+                      <ComboBoxItem Content="WEBP" Tag="2" />
+                    </ComboBox>
+                  </handy:SettingsCard>
+                  <handy:SettingsCard x:Name="CardScreenshotWebpMode" Header="{x:Static props:StorageStrings.Storage_ScreenshotWebpMode}" Description="{x:Static props:StorageStrings.Storage_ScreenshotWebpModeDesc}" Visibility="Collapsed">
+                    <handy:SettingsCard.HeaderIcon>
+                      <handy:Icon Glyph="{x:Static handy:SettingsIcons.Photo}" />
+                    </handy:SettingsCard.HeaderIcon>
+                    <ComboBox Name="ComboBoxScreenshotWebpMode" SelectionChanged="ComboBoxScreenshotWebpMode_SelectionChanged">
+                      <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotWebpLossless}" Tag="0" />
+                      <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotWebpLossy}" Tag="1" />
                     </ComboBox>
                   </handy:SettingsCard>
                   <handy:SettingsCard x:Name="CardScreenshotJpegQuality" Header="{x:Static props:StorageStrings.Storage_ScreenshotJpegQuality}" Visibility="Collapsed">
@@ -286,7 +296,7 @@
                     </handy:SettingsCard.HeaderIcon>
                     <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
                       <TextBlock Name="ScreenshotJpegQualityText" VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right" />
-                      <Slider Name="ScreenshotJpegQualitySlider" Width="200" Minimum="50" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="None" ValueChanged="ScreenshotJpegQualitySlider_ValueChanged" />
+                      <Slider Name="ScreenshotJpegQualitySlider" Width="200" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="None" ValueChanged="ScreenshotJpegQualitySlider_ValueChanged" />
                     </handy:SimpleStackPanel>
                   </handy:SettingsCard>
                   <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_ScreenshotScale}">

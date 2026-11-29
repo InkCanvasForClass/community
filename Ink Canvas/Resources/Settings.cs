@@ -1651,8 +1651,18 @@ namespace Ink_Canvas
         [JsonProperty("screenshotSaveFormat")]
         public int ScreenshotSaveFormat { get; set; } = 0;
 
+        /// <summary>
+        /// JPG / WEBP 有损压缩质量（0~100）。字段名沿用历史命名，以兼容旧配置文件。
+        /// </summary>
         [JsonProperty("screenshotJpegQuality")]
         public long ScreenshotJpegQuality { get; set; } = 90;
+
+        /// <summary>
+        /// WebP 是否使用无损压缩；false 表示有损（质量取 <see cref="ScreenshotJpegQuality"/>）。
+        /// PNG 始终无损、JPG 始终有损，均不受该设置影响。
+        /// </summary>
+        [JsonProperty("screenshotWebpLossless")]
+        public bool ScreenshotWebpLossless { get; set; }
 
         [JsonProperty("screenshotScaleMode")]
         public int ScreenshotScaleMode { get; set; } = 0;
