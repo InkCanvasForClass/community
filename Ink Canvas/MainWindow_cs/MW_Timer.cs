@@ -339,18 +339,28 @@ namespace Ink_Canvas
         /// <param name="sender">事件发送者</param>
         /// <param name="e">事件参数</param>
         /// <remarks>
-        /// 当定时器触发时，检查画布是否可见且有墨迹
+        /// UInk 检查整本文档，其余格式检查画布是否可见且有墨迹
         /// 如果满足条件，则调用SaveInkCanvasStrokes方法进行静默保存
         /// </remarks>
         private void AutoSaveStrokesTimer_Tick(object sender, EventArgs e)
         {
             try
             {
-                // 只有在画布可见且有墨迹时才保存
-                if (inkCanvas.Visibility == Visibility.Visible && inkCanvas.Strokes.Count > 0)
+                // 定时抓取会结算手势，输入尚未结束时留待下一次 tick。
+                if (Settings.Automation.IsSaveStrokesAsUInK && (_canvasGestureOwnsTouchInput ||
+                    _isBoardTouchpadGesture || _isBoardRoamingPointerDown || _boardRoamingContactIds?.Count > 0 ||
+                    dec?.Count > 0 || isMouseDown ||
+                    inkCanvas.AreAnyTouchesCapturedWithin || inkCanvas.AreAnyTouchesOver || inkCanvas.IsStylusCaptureWithin ||
+                    System.Windows.Input.Stylus.CurrentStylusDevice?.InAir == false ||
+                    System.Windows.Input.Mouse.LeftButton == System.Windows.Input.MouseButtonState.Pressed)) return;
+                // F25：UInk 按整本文档判空，包含离页墨迹和持久媒体。
+                if (Settings.Automation.IsSaveStrokesAsUInK ? HasSavableDocumentContent() :
+                    inkCanvas.Visibility == Visibility.Visible && inkCanvas.Strokes.Count > 0)
                 {
                     // 静默保存
-                    SaveInkCanvasStrokes(false, false);
+                    var capture = Settings.Automation.IsSaveStrokesAsUInK ? Stopwatch.StartNew() : null;
+                    SaveInkCanvasStrokes(false, false, timed: true);
+                    if (capture != null) Debug.WriteLine($"UInk 定时 UI 采集 {capture.ElapsedMilliseconds} ms");
                 }
             }
             catch (Exception ex)

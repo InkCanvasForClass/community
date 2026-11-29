@@ -36,7 +36,18 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     public class DlassUploadProvider : IUploadProvider
     {
+        private sealed class SnapshotQueue : DlassUploadQueue
+        {
+            // 普通保存仍走持久队列。快照需等到真实传输结束，才能释放临时文件。
+            protected override HashSet<string> AllowedExtensions => new(base.AllowedExtensions) { ".uink", ".extra" };
+
+            internal Task<bool> SendAsync(string path) => IsRetryableError(path)
+                ? UploadFileInternalAsync(path, CancellationToken.None) : Task.FromResult(false);
+        }
+
+        private static readonly SnapshotQueue snapshotQueue = new();
         public static readonly DlassUploadQueue Queue = new DlassUploadQueue();
+        internal Task<bool> SendSnapshotAsync(string path) => snapshotQueue.SendAsync(path);
 
         /// <summary>
         /// 提供者名称
@@ -65,7 +76,18 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     public class WebDavUploadProvider : IUploadProvider
     {
+        private sealed class SnapshotQueue : WebDavUploadQueue
+        {
+            // 普通保存仍走持久队列。快照需等到真实传输结束，才能释放临时文件。
+            protected override HashSet<string> AllowedExtensions => new(base.AllowedExtensions) { ".uink", ".extra" };
+
+            internal Task<bool> SendAsync(string path) => IsRetryableError(path)
+                ? UploadFileInternalAsync(path, CancellationToken.None) : Task.FromResult(false);
+        }
+
+        private static readonly SnapshotQueue snapshotQueue = new();
         public static readonly WebDavUploadQueue Queue = new WebDavUploadQueue();
+        internal Task<bool> SendSnapshotAsync(string path) => snapshotQueue.SendAsync(path);
 
         /// <summary>
         /// 提供者名称
@@ -230,6 +252,92 @@ namespace Ink_Canvas.Helpers
             }
 
             return anySuccess;
+        }
+
+        private static readonly Dictionary<string, Task> snapshotUploads = new(StringComparer.OrdinalIgnoreCase);
+
+        // 回调运行在已提交目标的事务锁内；返回前必须已经完成两份复制。
+        internal static void QueueUInkSnapshot(string path)
+        {
+            try
+            {
+                var providers = GetEnabledProviders();
+                providers.RemoveAll(p => (p is DlassUploadProvider && MainWindow.Settings?.Dlass?.IsAutoUploadNotes != true) ||
+                    (p is WebDavUploadProvider && !WebDavUploader.IsWebDavEnabled()));
+                if (providers.Count != 0)
+                    _ = UploadUInkSnapshotAsync(path, providers, MainWindow.Settings?.Upload?.UploadDelayMinutes ?? 0);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"UInk 上传准备失败 | {path} | {ex}", LogHelper.LogType.Warning);
+            }
+        }
+
+        internal static async Task UploadUInkSnapshotAsync(string path, IReadOnlyList<IUploadProvider> providers, int delayMinutes)
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "UInkUpload_" + Guid.NewGuid().ToString("N"));
+            Task sending = null;
+            string target = null;
+            try
+            {
+                target = UInk.UInkSaveService.NormalizeTarget(path);
+                Directory.CreateDirectory(folder);
+                string main = Path.Combine(folder, Path.GetFileName(path));
+                File.Copy(path, main);
+                bool hasExtra = File.Exists(path + ".extra");
+                if (hasExtra) File.Copy(path + ".extra", main + ".extra");
+
+                var delay = delayMinutes > 0 ? Task.Delay(TimeSpan.FromMinutes(delayMinutes)) : Task.CompletedTask;
+                lock (snapshotUploads)
+                {
+                    var previous = snapshotUploads.GetValueOrDefault(target) ?? Task.CompletedTask;
+                    // 同名远端目标按提交顺序发布；不同目标可并行，各自的延迟从提交时起算。
+                    sending = Task.Run(async () =>
+                    {
+                        await Task.WhenAll(previous, delay).ConfigureAwait(false);
+                        foreach (var provider in providers)
+                        {
+                            if (!provider.IsEnabled) continue;
+                            if (hasExtra && !await SendSnapshotFileAsync(provider, main + ".extra").ConfigureAwait(false)) continue;
+                            await SendSnapshotFileAsync(provider, main).ConfigureAwait(false);
+                        }
+                    });
+                    snapshotUploads[target] = sending;
+                }
+                await sending.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"UInk 上传快照失败 | {path} | {ex}", LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                lock (snapshotUploads)
+                    if (sending != null && ReferenceEquals(snapshotUploads.GetValueOrDefault(target), sending))
+                        snapshotUploads.Remove(target);
+                try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+                catch (Exception ex) { LogHelper.WriteLogToFile($"UInk 上传快照清理失败 | {folder} | {ex}", LogHelper.LogType.Warning); }
+            }
+        }
+
+        private static async Task<bool> SendSnapshotFileAsync(IUploadProvider provider, string path)
+        {
+            try
+            {
+                var sending = provider switch
+                {
+                    DlassUploadProvider dlass => dlass.SendSnapshotAsync(path),
+                    WebDavUploadProvider webDav => webDav.SendSnapshotAsync(path),
+                    _ => provider.UploadAsync(path)
+                };
+                if (await sending.ConfigureAwait(false)) return true;
+                LogHelper.WriteLogToFile($"UInk 上传失败 | {provider.Name} | {Path.GetFileName(path)}", LogHelper.LogType.Warning);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"UInk 上传失败 | {provider.Name} | {Path.GetFileName(path)} | {ex}", LogHelper.LogType.Warning);
+            }
+            return false;
         }
 
         /// <summary>
