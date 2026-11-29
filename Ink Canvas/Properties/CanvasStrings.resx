@@ -438,4 +438,25 @@
   <data name="Shape_RemoveAsymptote" xml:space="preserve">
     <value>是否移除渐近线？</value>
   </data>
+  <data name="Canvas_UInkCapacity" xml:space="preserve">
+    <value>已装入 {0} 页白板，另有 {1} 页超出页数上限。</value>
+  </data>
+  <data name="Canvas_UInkSaveAs" xml:space="preserve">
+    <value>部分内容可能以兼容方式显示或未装入。请另存为新文件以保留原件。</value>
+  </data>
+  <data name="Canvas_UInkPptByPosition" xml:space="preserve">
+    <value>{0} 页按页码对应幻灯片（未取得幻灯片标识）</value>
+  </data>
+  <data name="Canvas_UInkPptRestored" xml:space="preserve">
+    <value>保留 {0} 个未绑定页，已恢复 {1} 页</value>
+  </data>
+  <data name="Canvas_UInkLayerOrder" xml:space="preserve">
+    <value>ICC 将墨迹显示在媒体上方，此页的遮挡顺序可能与原文件不同。</value>
+  </data>
+  <data name="Canvas_UInkMediaDropped" xml:space="preserve">
+    <value>已跳过 {0} 个缺失或不安全的媒体对象。</value>
+  </data>
+  <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
+    <value>已保留原放映归档，本场批注已另存至 {0}。</value>
+  </data>
 </root>
