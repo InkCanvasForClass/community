@@ -1,5 +1,6 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.UInk;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -96,265 +97,62 @@ namespace Ink_Canvas
         /// 将历史记录应用到画布
         /// </summary>
         /// <param name="item">时间机器历史记录项</param>
-        /// <param name="applyCanvas">要应用的画布，默认为null（使用主画布）</param>
-        /// <remarks>
-        /// 根据历史记录类型执行不同的操作：
-        /// 1. UserInput: 处理用户输入的笔画
-        /// 2. ShapeRecognition: 处理形状识别的笔画
-        /// 3. Manipulation: 处理笔画操作
-        /// 4. DrawingAttributes: 处理绘制属性变化
-        /// 5. Clear: 处理清除画布操作
-        /// 6. ElementInsert: 处理元素插入操作
-        /// </remarks>
-        /// <param name="elementsRemovedInThisPage"></param>
-        private void ApplyHistoryToCanvas(TimeMachineHistory item, InkCanvas applyCanvas = null, HashSet<UIElement> elementsRemovedInThisPage = null)
+        internal void ApplyHistoryToCanvas(TimeMachineHistory item, InkCanvas applyCanvas = null, bool? includeElements = null)
         {
             _currentCommitType = CommitReason.CodeInput;
-            var canvas = inkCanvas;
-            if (applyCanvas != null && applyCanvas is InkCanvas)
+            try
             {
-                canvas = applyCanvas;
+                var target = applyCanvas ?? inkCanvas;
+                bool replayElements = includeElements ?? (target == inkCanvas);
+                Action<UIElement> restoreLayout = null;
+                if (replayElements && target != inkCanvas && item.CommitType == TimeMachineHistoryType.ElementInsert)
+                    restoreLayout = RestoreReplayedElementLayout;
+                new UInkCanvasReplay(target, replayElements, restoreLayout).Apply(item);
             }
-
-            if (item.CommitType == TimeMachineHistoryType.UserInput)
-            {
-                if (!item.StrokeHasBeenCleared)
-                {
-                    foreach (var strokes in item.CurrentStroke)
-                        if (!canvas.Strokes.Contains(strokes))
-                            canvas.Strokes.Add(strokes);
-                }
-                else
-                {
-                    foreach (var strokes in item.CurrentStroke)
-                        if (canvas.Strokes.Contains(strokes))
-                            canvas.Strokes.Remove(strokes);
-                }
-            }
-            else if (item.CommitType == TimeMachineHistoryType.ShapeRecognition)
-            {
-                if (item.StrokeHasBeenCleared)
-                {
-                    if (item.CurrentStroke != null)
-                    {
-                        foreach (var strokes in item.CurrentStroke)
-                            if (canvas.Strokes.Contains(strokes))
-                                canvas.Strokes.Remove(strokes);
-                    }
-
-                    if (item.ReplacedStroke != null)
-                    {
-                        foreach (var strokes in item.ReplacedStroke)
-                            if (!canvas.Strokes.Contains(strokes))
-                                canvas.Strokes.Add(strokes);
-                    }
-                }
-                else
-                {
-                    if (item.CurrentStroke != null)
-                    {
-                        foreach (var strokes in item.CurrentStroke)
-                            if (!canvas.Strokes.Contains(strokes))
-                                canvas.Strokes.Add(strokes);
-                    }
-
-                    if (item.ReplacedStroke != null)
-                    {
-                        foreach (var strokes in item.ReplacedStroke)
-                            if (canvas.Strokes.Contains(strokes))
-                                canvas.Strokes.Remove(strokes);
-                    }
-                }
-            }
-            else if (item.CommitType == TimeMachineHistoryType.Manipulation)
-            {
-                if (!item.StrokeHasBeenCleared)
-                {
-                    foreach (var currentStroke in item.StylusPointDictionary)
-                    {
-                        if (canvas.Strokes.Contains(currentStroke.Key))
-                        {
-                            currentStroke.Key.StylusPoints = currentStroke.Value.Item2;
-                        }
-                    }
-                }
-                else
-                {
-                    foreach (var currentStroke in item.StylusPointDictionary)
-                    {
-                        if (canvas.Strokes.Contains(currentStroke.Key))
-                        {
-                            currentStroke.Key.StylusPoints = currentStroke.Value.Item1;
-                        }
-                    }
-                }
-                if (item.DrawingAttributes != null)
-                    foreach (var attributes in item.DrawingAttributes)
-                        if (canvas.Strokes.Contains(attributes.Key))
-                            attributes.Key.DrawingAttributes = (item.StrokeHasBeenCleared
-                                ? attributes.Value.Item1 : attributes.Value.Item2).Clone();
-                if (item.ElementTransforms != null)
-                    foreach (var transform in item.ElementTransforms)
-                        if (canvas.Children.Contains(transform.Key))
-                            transform.Key.SetCurrentValue(UIElement.RenderTransformProperty,
-                                (item.StrokeHasBeenCleared ? transform.Value.Item1 : transform.Value.Item2).CloneCurrentValue());
-            }
-            else if (item.CommitType == TimeMachineHistoryType.DrawingAttributes)
-            {
-                if (!item.StrokeHasBeenCleared)
-                {
-                    foreach (var currentStroke in item.DrawingAttributes)
-                    {
-                        if (canvas.Strokes.Contains(currentStroke.Key))
-                        {
-                            currentStroke.Key.DrawingAttributes = currentStroke.Value.Item2;
-                        }
-                    }
-                }
-                else
-                {
-                    foreach (var currentStroke in item.DrawingAttributes)
-                    {
-                        if (canvas.Strokes.Contains(currentStroke.Key))
-                        {
-                            currentStroke.Key.DrawingAttributes = currentStroke.Value.Item1;
-                        }
-                    }
-                }
-            }
-            else if (item.CommitType == TimeMachineHistoryType.Clear)
-            {
-                if (!item.StrokeHasBeenCleared)
-                {
-                    if (item.CurrentStroke != null)
-                        foreach (var currentStroke in item.CurrentStroke)
-                            if (!canvas.Strokes.Contains(currentStroke))
-                                canvas.Strokes.Add(currentStroke);
-
-                    if (item.ReplacedStroke != null)
-                        foreach (var replacedStroke in item.ReplacedStroke)
-                            if (canvas.Strokes.Contains(replacedStroke))
-                                canvas.Strokes.Remove(replacedStroke);
-                }
-                else
-                {
-                    if (item.ReplacedStroke != null)
-                        foreach (var replacedStroke in item.ReplacedStroke)
-                            if (!canvas.Strokes.Contains(replacedStroke))
-                                canvas.Strokes.Add(replacedStroke);
-
-                    if (item.CurrentStroke != null)
-                        foreach (var currentStroke in item.CurrentStroke)
-                            if (canvas.Strokes.Contains(currentStroke))
-                                canvas.Strokes.Remove(currentStroke);
-                }
-            }
-            else if (item.CommitType == TimeMachineHistoryType.ElementInsert)
-            {
-                var targetCanvas = canvas ?? inkCanvas;
-
-                if (item.StrokeHasBeenCleared)
-                {
-                    if (elementsRemovedInThisPage != null)
-                        return;
-                    if (item.InsertedElement != null && targetCanvas.Children.Contains(item.InsertedElement))
-                        targetCanvas.Children.Remove(item.InsertedElement);
-                }
-                else
-                {
-                    if (elementsRemovedInThisPage != null && item.InsertedElement != null && elementsRemovedInThisPage.Contains(item.InsertedElement))
-                        return;
-                    if (item.InsertedElement != null && !targetCanvas.Children.Contains(item.InsertedElement))
-                    {
-                        targetCanvas.Children.Add(item.InsertedElement);
-
-                        if (targetCanvas != inkCanvas)
-                        {
-                            if (item.InsertedElement is Image img)
-                            {
-                                double left = InkCanvas.GetLeft(img);
-                                double top = InkCanvas.GetTop(img);
-                                if (double.IsNaN(left) || double.IsNaN(top))
-                                {
-                                    CenterAndScaleElement(img);
-                                }
-                            }
-                            else if (item.InsertedElement is MediaElement media)
-                            {
-                                double left = InkCanvas.GetLeft(media);
-                                double top = InkCanvas.GetTop(media);
-                                if (double.IsNaN(left) || double.IsNaN(top))
-                                {
-                                    CenterAndScaleElement(media);
-                                }
-                            }
-                            else if (item.InsertedElement is CanvasMediaControl mediaControl)
-                            {
-                                double left = InkCanvas.GetLeft(mediaControl);
-                                double top = InkCanvas.GetTop(mediaControl);
-                                if (double.IsNaN(left) || double.IsNaN(top))
-                                {
-                                    CenterAndScaleElement(mediaControl);
-                                }
-                            }
-                            else if (item.InsertedElement is FrameworkElement genericElement
-                                     && !(genericElement is Image)
-                                     && !(genericElement is MediaElement))
-                            {
-                                // 插件插入的自定义控件（见 ICanvasElementService）：
-                                // 撤销重做重插后若位置缺失则居中，并补齐 TransformGroup。
-                                double left = InkCanvas.GetLeft(genericElement);
-                                double top = InkCanvas.GetTop(genericElement);
-                                if (double.IsNaN(left) || double.IsNaN(top))
-                                {
-                                    CenterAndScaleElement(genericElement);
-                                }
-                                if (genericElement.RenderTransform == null
-                                    || genericElement.RenderTransform == Transform.Identity)
-                                {
-                                    InitializeElementTransform(genericElement);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            _currentCommitType = CommitReason.UserInput;
+            // 撤销重做后回到用户输入，避免保留 ShapeDrawing 等状态而跳过后续笔画入栈。
+            finally { _currentCommitType = CommitReason.UserInput; }
         }
 
-        /// <summary>
-        /// 将历史记录应用到新的笔画集合
-        /// </summary>
-        /// <param name="items">时间机器历史记录数组</param>
-        /// <returns>返回应用历史记录后的笔画集合</returns>
-        /// <remarks>
-        /// 创建一个临时画布，应用历史记录，然后返回画布中的笔画集合
-        /// 只处理笔画历史，不处理图片元素历史
-        /// </remarks>
+        // 旧版只在临时画布重插后补齐位置，并给普通控件初始化变换。
+        private void RestoreReplayedElementLayout(UIElement child)
+        {
+            if (child is FrameworkElement element)
+            {
+                if (double.IsNaN(InkCanvas.GetLeft(element)) || double.IsNaN(InkCanvas.GetTop(element)))
+                    CenterAndScaleElement(element);
+                if (element is not Image && element is not MediaElement && element is not CanvasMediaControl &&
+                    (element.RenderTransform == null || element.RenderTransform == Transform.Identity))
+                    InitializeElementTransform(element);
+            }
+        }
+
         private StrokeCollection ApplyHistoriesToNewStrokeCollection(TimeMachineHistory[] items)
         {
-            InkCanvas fakeInkCanv = new InkCanvas
-            {
-                Width = inkCanvas.ActualWidth,
-                Height = inkCanvas.ActualHeight,
-                EditingMode = InkCanvasEditingMode.None,
-            };
+            var strokes = new StrokeCollection();
+            var previousCommitType = _currentCommitType;
+            _currentCommitType = CommitReason.CodeInput;
+            try { InstallReplayedStrokes(items, strokes); }
+            finally { _currentCommitType = previousCommitType; }
+            return strokes;
+        }
 
-            if (items != null && items.Length > 0)
+        internal static void InstallReplayedStrokes(TimeMachineHistory[] items, StrokeCollection destination) =>
+            new UInkHistorySnapshot(items).InstallStrokes(destination);
+
+        // 翻页先按时间顺序归约，再一次安装最终成员，避免临时挂接已删除的媒体。
+        internal static List<UIElement> InstallPageHistory(TimeMachineHistory[] items, InkCanvas canvas)
+        {
+            var history = new UInkHistorySnapshot(items);
+            history.InstallStrokes(canvas.Strokes);
+            var elements = new List<UIElement>();
+            foreach (var pair in history.ElementTransforms)
+                pair.Key.SetCurrentValue(UIElement.RenderTransformProperty, pair.Value.CloneCurrentValue());
+            foreach (var element in history.Visible<UIElement>())
             {
-                foreach (var timeMachineHistory in items)
-                {
-                    // 只处理笔画历史，不处理图片元素历史
-                    // 因为页面预览只需要显示笔画，图片元素会影响主画布
-                    if (timeMachineHistory.CommitType != TimeMachineHistoryType.ElementInsert)
-                    {
-                        ApplyHistoryToCanvas(timeMachineHistory, fakeInkCanv);
-                    }
-                }
+                canvas.Children.Add(element);
+                elements.Add(element);
             }
-
-            return fakeInkCanv.Strokes;
+            return elements;
         }
 
         /// <summary>
@@ -367,7 +165,6 @@ namespace Ink_Canvas
         {
             if (history == null || history.Length == 0) return null;
 
-            var removed = CollectRemovedElementsFromHistory(history);
             var fakeInkCanv = new InkCanvas
             {
                 Width = inkCanvas.ActualWidth > 0 ? inkCanvas.ActualWidth : 1920,
@@ -375,8 +172,14 @@ namespace Ink_Canvas
                 EditingMode = InkCanvasEditingMode.None,
             };
 
-            foreach (var item in history)
-                ApplyHistoryToCanvas(item, fakeInkCanv, removed);
+            var previous = _currentCommitType;
+            _currentCommitType = CommitReason.CodeInput;
+            try
+            {
+                foreach (var child in InstallPageHistory(history, fakeInkCanv))
+                    RestoreReplayedElementLayout(child);
+            }
+            finally { _currentCommitType = previous; }
 
             var list = new List<TimeMachineHistory>();
             if (fakeInkCanv.Strokes.Count > 0)

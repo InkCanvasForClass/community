@@ -58,14 +58,24 @@ namespace Ink_Canvas
 
             foreach (var child in inkCanvas.Children)
             {
-                if (child is Image img && img.Source is BitmapImage bmp)
+                if (child is Image img && (img is UInkBitmapImage { SourcePath: not null } || img.Source is BitmapImage))
                 {
+                    var position = new System.Windows.Point(InkCanvas.GetLeft(img), InkCanvas.GetTop(img));
+                    string sourcePath;
+                    if (img is UInkBitmapImage { SourcePath: not null } mapped)
+                    {
+                        // UInk 把导入位置合入矩阵；旧 sidecar 只有 Left/Top 字段。
+                        var matrix = img.RenderTransform.Value;
+                        position.Offset(matrix.OffsetX, matrix.OffsetY);
+                        sourcePath = mapped.SourcePath;
+                    }
+                    else sourcePath = ((BitmapImage)img.Source).UriSource?.LocalPath ?? "";
                     elementInfos.Add(new CanvasElementInfo
                     {
                         Type = "Image",
-                        SourcePath = bmp.UriSource?.LocalPath ?? "",
-                        Left = InkCanvas.GetLeft(img),
-                        Top = InkCanvas.GetTop(img),
+                        SourcePath = sourcePath,
+                        Left = position.X,
+                        Top = position.Y,
                         Width = img.Width,
                         Height = img.Height,
                         Stretch = img.Stretch.ToString()
@@ -215,14 +225,43 @@ namespace Ink_Canvas
         /// 5. 异步上传保存的文件到Dlass
         /// 6. 保存元素信息
         /// </remarks>
-        public void SaveInkCanvasStrokes(bool newNotice = true, bool saveByUser = false)
+        public void SaveInkCanvasStrokes(bool newNotice = true, bool saveByUser = false) =>
+            SaveInkCanvasStrokes(newNotice, saveByUser, timed: false);
+
+        private List<StrokeCollection> CollectLegacyPptStrokes()
+        {
+            var map = ReadShowSlides();
+            int count = map.Count > 0 ? map.Count : _pptManager.SlidesCount;
+            var pages = new List<StrokeCollection>(count);
+            for (int i = 1; i <= count; i++)
+            {
+                var key = ExportSlideKey(map, i);
+                // 空画布也是当前页的新状态，不能重新取回离页时的旧墨迹。
+                pages.Add(key == _canvasSlide ? inkCanvas.Strokes.Clone() :
+                    PptSlideStorage.Decode(ReadExportInk(key)));
+            }
+            return pages;
+        }
+
+        internal enum StrokeSaveFormat { UInk, Xml, FullPage, Icstk }
+
+        internal static StrokeSaveFormat ResolveStrokeSaveFormat(Automation automation)
+        {
+            if (automation.IsSaveStrokesAsUInK) return StrokeSaveFormat.UInk;
+            if (automation.IsSaveStrokesAsXML) return StrokeSaveFormat.Xml;
+            if (automation.IsSaveFullPageStrokes) return StrokeSaveFormat.FullPage;
+            return StrokeSaveFormat.Icstk;
+        }
+
+        private void SaveInkCanvasStrokes(bool newNotice, bool saveByUser, bool timed)
         {
             try
             {
+                var format = ResolveStrokeSaveFormat(Settings.Automation);
                 var savePath = Settings.Automation.AutoSavedStrokesLocation
                                + (saveByUser ? @"\User Saved - " : @"\Auto Saved - ")
                                + (currentMode == 0 ? "Annotation Strokes" : "BlackBoard Strokes");
-                if (!Directory.Exists(savePath)) Directory.CreateDirectory(savePath);
+                if (format != StrokeSaveFormat.UInk && !Directory.Exists(savePath)) Directory.CreateDirectory(savePath);
                 string savePathWithName;
                 if (Settings.Automation.IsUseCustomSaveFileName)
                 {
@@ -243,14 +282,13 @@ namespace Ink_Canvas
                     //savePathWithName = savePath + @"\" + DateTime.Now.ToString("u").Replace(':', '-') + ".icstk";
                     savePathWithName = savePath + @"\" + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff") + ".icstk";
 
-                if (Settings.Automation.IsSaveStrokesAsUInK)
+                if (format == StrokeSaveFormat.UInk)
                 {
-                    // UInk 1.0 格式保存（跨软件互操作），走两阶段提交
-                    SaveCurrentStateToUInk(Path.ChangeExtension(savePathWithName, ".uink"), newNotice);
+                    _ = SaveCurrentStateToUInk(Path.ChangeExtension(savePathWithName, ".uink"), newNotice, timed);
                     return;
                 }
 
-                if (Settings.Automation.IsSaveStrokesAsXML)
+                if (format == StrokeSaveFormat.Xml)
                 {
                     // XML保存模式 - 检查是否存在多页面墨迹
                     bool hasMultiplePages = false;
@@ -260,42 +298,13 @@ namespace Ink_Canvas
                     if (IsInPPTPresentationMode && _pptManager?.IsConnected == true)
                     {
                         hasMultiplePages = true;
-                        var totalSlides = _pptManager.SlidesCount;
-                        var currentSlide = _pptManager.GetCurrentSlideNumber();
-
-                        for (int i = 1; i <= totalSlides; i++)
-                        {
-                            var slideStrokes = _singlePPTInkManager?.LoadSlideStrokes(i);
-                            if (slideStrokes != null && slideStrokes.Count > 0)
-                            {
-                                allPageStrokes.Add(slideStrokes);
-                            }
-                            else if (i == currentSlide && inkCanvas.Strokes.Count > 0)
-                            {
-                                allPageStrokes.Add(inkCanvas.Strokes.Clone());
-                            }
-                            else
-                            {
-                                allPageStrokes.Add(new StrokeCollection());
-                            }
-                        }
+                        allPageStrokes = CollectLegacyPptStrokes();
                     }
                     // 检查白板模式下的多页面墨迹
                     else if (currentMode != 0 && WhiteboardTotalCount > 1)
                     {
                         hasMultiplePages = true;
-                        for (int i = 1; i <= WhiteboardTotalCount; i++)
-                        {
-                            if (TimeMachineHistories[i] != null)
-                            {
-                                var strokes = ApplyHistoriesToNewStrokeCollection(TimeMachineHistories[i]);
-                                allPageStrokes.Add(strokes);
-                            }
-                            else
-                            {
-                                allPageStrokes.Add(new StrokeCollection());
-                            }
-                        }
+                        allPageStrokes = CollectLegacyWhiteboardStrokes();
                     }
 
                     if (hasMultiplePages && allPageStrokes.Count > 0)
@@ -368,7 +377,7 @@ namespace Ink_Canvas
                         }
                     }
                 }
-                else if (Settings.Automation.IsSaveFullPageStrokes)
+                else if (format == StrokeSaveFormat.FullPage)
                 {
                     // 全页面保存模式 - 检查是否存在多页面墨迹
                     bool hasMultiplePages = false;
@@ -379,45 +388,14 @@ namespace Ink_Canvas
                     {
                         hasMultiplePages = true;
                         // 收集PPT放映模式下的所有页面墨迹
-                        var totalSlides = _pptManager.SlidesCount;
-                        var currentSlide = _pptManager.GetCurrentSlideNumber();
-
-                        for (int i = 1; i <= totalSlides; i++)
-                        {
-                            var slideStrokes = _singlePPTInkManager?.LoadSlideStrokes(i);
-                            if (slideStrokes != null && slideStrokes.Count > 0)
-                            {
-                                allPageStrokes.Add(slideStrokes);
-                            }
-                            else if (i == currentSlide && inkCanvas.Strokes.Count > 0)
-                            {
-                                // 当前页面的墨迹
-                                allPageStrokes.Add(inkCanvas.Strokes.Clone());
-                            }
-                            else
-                            {
-                                allPageStrokes.Add(new StrokeCollection()); // 空页面
-                            }
-                        }
+                        allPageStrokes = CollectLegacyPptStrokes();
                     }
                     // 检查白板模式下的多页面墨迹
                     else if (currentMode != 0 && WhiteboardTotalCount > 1)
                     {
                         hasMultiplePages = true;
                         // 收集白板模式下的所有页面墨迹
-                        for (int i = 1; i <= WhiteboardTotalCount; i++)
-                        {
-                            if (TimeMachineHistories[i] != null)
-                            {
-                                // 从历史记录中恢复墨迹
-                                var strokes = ApplyHistoriesToNewStrokeCollection(TimeMachineHistories[i]);
-                                allPageStrokes.Add(strokes);
-                            }
-                            else
-                            {
-                                allPageStrokes.Add(new StrokeCollection()); // 空页面
-                            }
-                        }
+                        allPageStrokes = CollectLegacyWhiteboardStrokes();
                     }
 
                     if (hasMultiplePages && allPageStrokes.Count > 0)
@@ -442,42 +420,13 @@ namespace Ink_Canvas
                     if (IsInPPTPresentationMode && _pptManager?.IsConnected == true)
                     {
                         hasMultiplePages = true;
-                        var totalSlides = _pptManager.SlidesCount;
-                        var currentSlide = _pptManager.GetCurrentSlideNumber();
-
-                        for (int i = 1; i <= totalSlides; i++)
-                        {
-                            var slideStrokes = _singlePPTInkManager?.LoadSlideStrokes(i);
-                            if (slideStrokes != null && slideStrokes.Count > 0)
-                            {
-                                allPageStrokes.Add(slideStrokes);
-                            }
-                            else if (i == currentSlide && inkCanvas.Strokes.Count > 0)
-                            {
-                                allPageStrokes.Add(inkCanvas.Strokes.Clone());
-                            }
-                            else
-                            {
-                                allPageStrokes.Add(new StrokeCollection());
-                            }
-                        }
+                        allPageStrokes = CollectLegacyPptStrokes();
                     }
                     // 检查白板模式下的多页面墨迹
                     else if (currentMode != 0 && WhiteboardTotalCount > 1)
                     {
                         hasMultiplePages = true;
-                        for (int i = 1; i <= WhiteboardTotalCount; i++)
-                        {
-                            if (TimeMachineHistories[i] != null)
-                            {
-                                var strokes = ApplyHistoriesToNewStrokeCollection(TimeMachineHistories[i]);
-                                allPageStrokes.Add(strokes);
-                            }
-                            else
-                            {
-                                allPageStrokes.Add(new StrokeCollection());
-                            }
-                        }
+                        allPageStrokes = CollectLegacyWhiteboardStrokes();
                     }
 
                     if (hasMultiplePages && allPageStrokes.Count > 0)
@@ -525,54 +474,35 @@ namespace Ink_Canvas
                     else
                     {
                         // 单页面保存
-                        if (Settings.Automation.IsSaveStrokesAsXML)
+                        // 保存为二进制格式：先写临时文件后 Replace 原子替换，
+                        // 避免 FileMode.Create 直接截断 → 写入中途失败 → 文件停在 0 字节。
+                        // 同目录下移动替换是原子操作，Windows 同卷 NTFS 保证。
+                        var tmpPath = savePathWithName + ".tmp";
+                        try
                         {
-                            // 保存为XML格式
-                            string xmlPath = Path.ChangeExtension(savePathWithName, ".xml");
-                            SaveStrokesAsXML(inkCanvas.Strokes, xmlPath);
-                            if (newNotice)
+                            using (var fs = new FileStream(tmpPath, FileMode.Create))
                             {
-                                Task.Delay(100).ContinueWith(t =>
-                                {
-                                    Dispatcher.Invoke(() =>
-                                    {
-                                        ShowNotification(string.Format(MainWindowStrings.Main_Strokes_SaveXmlSuccess, xmlPath));
-                                    });
-                                });
+                                inkCanvas.Strokes.Save(fs);
                             }
+                            if (File.Exists(savePathWithName))
+                                File.Replace(tmpPath, savePathWithName, null);
+                            else
+                                File.Move(tmpPath, savePathWithName);
                         }
-                        else
+                        catch
                         {
-                            // 保存为二进制格式：先写临时文件后 Replace 原子替换，
-                            // 避免 FileMode.Create 直接截断 → 写入中途失败 → 文件停在 0 字节。
-                            // 同目录下移动替换是原子操作，Windows 同卷 NTFS 保证。
-                            var tmpPath = savePathWithName + ".tmp";
-                            try
+                            try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                            throw;
+                        }
+                        if (newNotice)
+                        {
+                            Task.Delay(100).ContinueWith(t =>
                             {
-                                using (var fs = new FileStream(tmpPath, FileMode.Create))
+                                Dispatcher.Invoke(() =>
                                 {
-                                    inkCanvas.Strokes.Save(fs);
-                                }
-                                if (File.Exists(savePathWithName))
-                                    File.Replace(tmpPath, savePathWithName, null);
-                                else
-                                    File.Move(tmpPath, savePathWithName);
-                            }
-                            catch
-                            {
-                                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
-                                throw;
-                            }
-                            if (newNotice)
-                            {
-                                Task.Delay(100).ContinueWith(t =>
-                                {
-                                    Dispatcher.Invoke(() =>
-                                    {
-                                        ShowNotification(string.Format(MainWindowStrings.Main_Strokes_SaveSuccess, savePathWithName));
-                                    });
+                                    ShowNotification(string.Format(MainWindowStrings.Main_Strokes_SaveSuccess, savePathWithName));
                                 });
-                            }
+                            });
                         }
 
                         // 异步上传文件
@@ -580,8 +510,7 @@ namespace Ink_Canvas
                         {
                             try
                             {
-                                string uploadPath = Settings.Automation.IsSaveStrokesAsXML ? Path.ChangeExtension(savePathWithName, ".xml") : savePathWithName;
-                                await Helpers.UploadHelper.UploadFileAsync(uploadPath);
+                                await Helpers.UploadHelper.UploadFileAsync(savePathWithName);
                             }
                             catch (Exception)
                             {
@@ -591,7 +520,7 @@ namespace Ink_Canvas
                         // 保存元素信息
                         var elementInfos = new List<CanvasElementInfo>();
                         CollectCanvasElementsMetadata(elementInfos);
-                        string elementsPath = Settings.Automation.IsSaveStrokesAsXML ? Path.ChangeExtension(savePathWithName, ".elements.json") : Path.ChangeExtension(savePathWithName, ".elements.json");
+                        string elementsPath = Path.ChangeExtension(savePathWithName, ".elements.json");
                         File.WriteAllText(elementsPath, JsonConvert.SerializeObject(elementInfos, Newtonsoft.Json.Formatting.Indented));
                     }
                 }
@@ -1072,7 +1001,7 @@ namespace Ink_Canvas
         ///    - 其他：处理单个墨迹文件（二进制格式）
         /// 5. 如果墨迹画布不可见，切换到鼠标模式
         /// </remarks>
-        private void SymbolIconOpenStrokes_MouseUp(object sender, MouseButtonEventArgs e)
+        private async void SymbolIconOpenStrokes_MouseUp(object sender, MouseButtonEventArgs e)
         {
             if (TryBlockFrozenPageMutation("打开墨迹文件")) return;
             if (lastBorderMouseDownObject != sender) return;
@@ -1091,10 +1020,9 @@ namespace Ink_Canvas
             {
                 string fileExtension = Path.GetExtension(openFileDialog.FileName).ToLower();
 
-                if (fileExtension == ".uink")
+                if (FileAssociationManager.IsUInkStrokeFile(openFileDialog.FileName))
                 {
-                    // UInk 1.0 墨迹文件（MessagePack 对象流 + .uink.extra 资源包）
-                    OpenUInkFile(openFileDialog.FileName);
+                    if (!await OpenUInkFromEntryAsync(openFileDialog.FileName)) return;
                 }
                 else if (fileExtension == ".zip")
                 {
@@ -1126,6 +1054,7 @@ namespace Ink_Canvas
         /// </summary>
         private void OpenICCZipFile(string zipFilePath)
         {
+            BeginCanvasOpen();
             try
             {
                 // 创建临时目录来解压文件
@@ -1298,26 +1227,29 @@ namespace Ink_Canvas
                         parsedStrokesByPage[pageNumber] = strokes;
                 }
 
-                // 清空当前墨迹
+                // 先固定与逐页导出相同的身份，再整体替换，避免清理时改变待认领归档的映射。
+                var map = ReadShowSlides();
+                var writes = parsedStrokesByPage.ToDictionary(pair => ExportSlideKey(map, pair.Key),
+                    pair => PptSlideStorage.Encode(pair.Value));
+                _uinkOpenGeneration++;
                 ClearStrokes(true);
                 timeMachine.ClearStrokeHistory();
 
+                ReleaseLegacyReplacedDocument(UInkWorkspaceType.Presentation);
                 // 重置PPT墨迹存储
-                _singlePPTInkManager?.ClearAllStrokes();
-
-                foreach (var pair in parsedStrokesByPage)
-                    _singlePPTInkManager?.ForceSaveSlideStrokes(pair.Key, pair.Value);
-
-                // 恢复当前页面的墨迹
-                if (_pptManager?.IsInSlideShow == true)
+                if (_singlePPTInkManager != null) _singlePPTInkManager.ClearAllStrokes();
+                else _memoryStreams.Clear();
+                foreach (int position in _archivePages.Keys.ToArray())
                 {
-                    int currentSlide = _pptManager.GetCurrentSlideNumber();
-                    var currentStrokes = _singlePPTInkManager?.LoadSlideStrokes(currentSlide);
-                    if (currentStrokes != null && currentStrokes.Count > 0)
-                    {
-                        inkCanvas.Strokes.Add(currentStrokes);
-                    }
+                    var key = _observedShowKeys.GetValueOrDefault(position, PptPageKey.At(position, null));
+                    _archivePages[position] = writes.GetValueOrDefault(key) ?? Array.Empty<byte>();
                 }
+                _unclaimedArchivePages.RemoveWhere(position => _archivePages[position].Length == 0);
+                foreach (var pair in writes)
+                    if (!_unclaimedArchivePages.Contains(pair.Key.Position)) _memoryStreams.Write(pair.Key, pair.Value);
+
+                if (_pptManager?.IsInSlideShow == true)
+                    inkCanvas.Strokes.Add(PptSlideStorage.Decode(_memoryStreams.Read(_canvasSlide)));
 
                 LogHelper.WriteLogToFile($"成功恢复PPT墨迹，共{allFiles.Count}页");
             }
@@ -1369,6 +1301,7 @@ namespace Ink_Canvas
                 }
 
                 // 清空当前墨迹
+                _uinkOpenGeneration++;
                 ClearStrokes(true);
                 timeMachine.ClearStrokeHistory();
 
@@ -1379,6 +1312,7 @@ namespace Ink_Canvas
                     totalPages = parsedPages;
                 }
 
+                ReleaseLegacyReplacedDocument(UInkWorkspaceType.Whiteboard);
                 // 重置白板状态
                 WhiteboardTotalCount = totalPages;
                 CurrentWhiteboardIndex = 1;
@@ -1416,6 +1350,7 @@ namespace Ink_Canvas
         /// </summary>
         public void OpenXMLStrokeFile(string filePath)
         {
+            BeginCanvasOpen();
             if (TryBlockFrozenPageMutation("打开墨迹文件")) return;
             try
             {
@@ -1452,6 +1387,8 @@ namespace Ink_Canvas
                     }
                 }
 
+                int generation = ++_uinkOpenGeneration;
+                if (ActiveUInkWorkspace == UInkWorkspaceType.ScreenAnnotation) ReleaseLegacyReplacedDocument(ActiveUInkWorkspace);
                 ClearStrokes(true);
                 timeMachine.ClearStrokeHistory();
                 inkCanvas.Strokes.Add(strokes);
@@ -1485,7 +1422,7 @@ namespace Ink_Canvas
                         }
                         else if (string.Equals(info.Type, "Pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(info.SourcePath))
                         {
-                            Dispatcher.BeginInvoke(new Action(() => { _ = RestorePdfFromElementInfoAsync(info); }), DispatcherPriority.Loaded);
+                            _ = RestorePdfFromElementInfoAsync(info, generation);
                         }
                         else if (string.Equals(info.Type, "Media", StringComparison.OrdinalIgnoreCase) && File.Exists(info.SourcePath))
                         {
@@ -1607,11 +1544,21 @@ namespace Ink_Canvas
         /// </remarks>
         public void OpenSingleStrokeFile(string filePath)
         {
+            if (FileAssociationManager.IsUInkStrokeFile(filePath))
+            {
+                _ = OpenUInkFromEntryAsync(filePath);
+                return;
+            }
+
+            BeginCanvasOpen();
             if (TryBlockFrozenPageMutation("打开墨迹文件")) return;
+            int generation;
             var fileStreamHasNoStroke = false;
             using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read))
             {
                 var strokes = new StrokeCollection(fs);
+                generation = ++_uinkOpenGeneration;
+                if (ActiveUInkWorkspace == UInkWorkspaceType.ScreenAnnotation) ReleaseLegacyReplacedDocument(ActiveUInkWorkspace);
                 fileStreamHasNoStroke = strokes.Count == 0;
                 if (!fileStreamHasNoStroke)
                 {
@@ -1650,7 +1597,7 @@ namespace Ink_Canvas
                     }
                     else if (string.Equals(info.Type, "Pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(info.SourcePath))
                     {
-                        Dispatcher.BeginInvoke(new Action(() => { _ = RestorePdfFromElementInfoAsync(info); }), DispatcherPriority.Loaded);
+                        _ = RestorePdfFromElementInfoAsync(info, generation);
                     }
                     else if (string.Equals(info.Type, "Media", StringComparison.OrdinalIgnoreCase) && File.Exists(info.SourcePath))
                     {

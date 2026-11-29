@@ -29,7 +29,6 @@ namespace Ink_Canvas
 
             System.Drawing.Bitmap bitmap = null;
             StrokeCollection strokesToSave = null;
-            int pageIndexForStrokes = 0;
             string strokeSavePath = null;
 
             try
@@ -37,31 +36,7 @@ namespace Ink_Canvas
                 bitmap = CaptureScreenshotToBitmap();
                 if (bitmap == null) return;
 
-                if (Settings.Automation.IsAutoSaveStrokesAtScreenshot && inkCanvas.Strokes.Count > 0)
-                {
-                    strokesToSave = inkCanvas.Strokes.Clone();
-                    pageIndexForStrokes = CurrentWhiteboardIndex;
-                    var basePath = Settings.Automation.AutoSavedStrokesLocation
-                        + @"\Auto Saved - BlackBoard Strokes";
-                    if (!Directory.Exists(basePath)) Directory.CreateDirectory(basePath);
-                    string stem;
-                    if (Settings.Automation.IsUseCustomSaveFileName)
-                    {
-                        stem = SaveFileNameHelper.Render(Settings.Automation.CustomSaveFileNameTemplate,
-                            new SaveFileNameContext
-                            {
-                                Mode = "BlackBoard",
-                                Type = "Auto",
-                                Page = pageIndexForStrokes,
-                                Count = strokesToSave.Count
-                            });
-                    }
-                    else
-                    {
-                        stem = $"{DateTime.Now:yyyy-MM-dd HH-mm-ss-fff} Page-{pageIndexForStrokes} StrokesCount-{strokesToSave.Count}";
-                    }
-                    strokeSavePath = Path.Combine(basePath, stem + ".icstk");
-                }
+                CaptureScreenshotCompanion(out strokesToSave, out strokeSavePath);
             }
             catch (Exception ex)
             {
@@ -124,6 +99,48 @@ namespace Ink_Canvas
                     bitmapToSave?.Dispose();
                 }
             });
+        }
+
+        // 在截图入队前保留当前文档；ISF 副本交给截图队列，UInk 交给统一的保存队列。
+        internal void CaptureScreenshotCompanion(out StrokeCollection strokesToSave, out string strokeSavePath)
+        {
+            strokesToSave = null;
+            strokeSavePath = null;
+            bool saveUInk = ResolveStrokeSaveFormat(Settings.Automation) == StrokeSaveFormat.UInk;
+            if (Settings.Automation.IsAutoSaveStrokesAtScreenshot &&
+                (saveUInk ? HasSavableDocumentContent() : inkCanvas.Strokes.Count > 0))
+            {
+                int pageIndexForStrokes = CurrentWhiteboardIndex;
+                int strokeCount = inkCanvas.Strokes.Count;
+                var basePath = Settings.Automation.AutoSavedStrokesLocation
+                    + @"\Auto Saved - BlackBoard Strokes";
+                if (!saveUInk && !Directory.Exists(basePath)) Directory.CreateDirectory(basePath);
+                string stem;
+                if (Settings.Automation.IsUseCustomSaveFileName)
+                {
+                    stem = SaveFileNameHelper.Render(Settings.Automation.CustomSaveFileNameTemplate,
+                        new SaveFileNameContext
+                        {
+                            Mode = "BlackBoard",
+                            Type = "Auto",
+                            Page = pageIndexForStrokes,
+                            Count = strokeCount
+                        });
+                }
+                else
+                {
+                    stem = $"{DateTime.Now:yyyy-MM-dd HH-mm-ss-fff} Page-{pageIndexForStrokes} StrokesCount-{strokeCount}";
+                }
+                // 切页／清屏前抓取实时快照，编码与提交复用 UInk 保存队列。
+                if (saveUInk)
+                    _ = SaveCurrentStateToUInk(Path.Combine(basePath, stem + ".uink"), false, upload: false);
+                else
+                {
+                    // 此队列此前始终写单页 ISF，保留 XML／整页配置下的伴随文件行为。
+                    strokesToSave = inkCanvas.Strokes.Clone();
+                    strokeSavePath = Path.Combine(basePath, stem + ".icstk");
+                }
+            }
         }
 
         /// <summary>

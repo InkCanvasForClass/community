@@ -1,5 +1,6 @@
 ﻿using Ink_Canvas.Helpers;
 using Ink_Canvas.WorkflowAutomation;
+using Ink_Canvas.UInk;
 using InkCanvasPPTAgent.Contracts;
 using iNKORE.UI.WPF.Modern;
 using Microsoft.Office.Core;
@@ -187,7 +188,267 @@ namespace Ink_Canvas
         /// </summary>
         internal int CurrentPPTSlideIndex => _currentSlideShowPosition > 0 ? _currentSlideShowPosition - 1 : 0;
 
-        private Dictionary<int, MemoryStream> _memoryStreams = new Dictionary<int, MemoryStream>();
+        private readonly PptSlideStorage _memoryStreams = new();
+        private volatile PptSlideMap _showSlides = new(null);
+        private PptPageKey _canvasSlide;
+        private int _showGeneration;
+        private PPTState _lastFlipWithSlideIds;
+        private Task<StrokeCollection> _pendingSlideDecode;
+
+        private PptSlideMap ReadShowSlides(SlideShowWindow window = null, PPTState state = null, Presentation presentation = null)
+        {
+            FinishSlideDecode();
+            // Agent 已携带的页表只保留引用，到需要解析页序时才建立索引。
+            if (_lastFlipWithSlideIds != null)
+            {
+                RememberShowMap(PptSlideMap.FromAgent(_lastFlipWithSlideIds));
+                _lastFlipWithSlideIds = null;
+            }
+            if (state == null && _pptManager is PPTAgentLinkManager agent) state = agent.CurrentState;
+            if (state != null) return RememberShowMap(PptSlideMap.FromAgent(state));
+            try
+            {
+                if (presentation == null) presentation = (window ?? GetSingleShowWindow())?.Presentation;
+                var slides = presentation?.Slides;
+                if (slides == null) return RememberShowMap(new PptSlideMap(null));
+                var ids = new int[slides.Count];
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    try { ids[i] = slides[i + 1].SlideID; }
+                    catch (COMException) { } // 单页取不到 ID 时仅该页按位置写出。
+                }
+                return RememberShowMap(new PptSlideMap(ids));
+            }
+            catch (COMException) { return RememberShowMap(new PptSlideMap(null)); }
+        }
+
+        // 最近一次完整表之后才观察到的新 ID，在下一次完整查询前不能判为已删。
+        private readonly HashSet<int> _idsSinceConfirmedMap = new();
+        private PptSlideMap _confirmedSlides = new(null);
+        // 没有完整文稿页表时，保留实测的放映位置；它不参与按 SlideID 反查文稿索引。
+        private readonly Dictionary<int, PptPageKey> _observedShowKeys = new();
+        private readonly Dictionary<PptPageKey, int> _observedPositions = new();
+        private readonly Dictionary<int, byte[]> _archivePages = new();
+        private readonly HashSet<int> _unclaimedArchivePages = new();
+
+        private PptSlideMap RememberShowMap(PptSlideMap map)
+        {
+            if (map.Complete)
+            {
+                _confirmedSlides = map;
+                _idsSinceConfirmedMap.Clear();
+                return _showSlides = map;
+            }
+            if (map.Count == 0) return _showSlides;
+            if (!map.Complete && _confirmedSlides.Complete && map.AgreesWith(_confirmedSlides))
+                return _showSlides = _confirmedSlides;
+            return _showSlides = map;
+        }
+
+        private void ResetShowMaps()
+        {
+            _showArchive = null;
+            _pendingSlideDecode = null;
+            _lastFlipWithSlideIds = null;
+            _canvasSlide = default;
+            _showSlides = _confirmedSlides = new PptSlideMap(null);
+            _observedShowKeys.Clear();
+            _observedPositions.Clear();
+            _idsSinceConfirmedMap.Clear();
+            _archivePages.Clear();
+            _unclaimedArchivePages.Clear();
+        }
+
+        private void ObserveShowPage(int position, PptPageKey key)
+        {
+            if (_observedShowKeys.TryGetValue(position, out var oldKey)) _observedPositions.Remove(oldKey);
+            if (_observedPositions.TryGetValue(key, out int oldPosition)) _observedShowKeys.Remove(oldPosition);
+            _observedShowKeys[position] = key;
+            _observedPositions[key] = position;
+            if (key.SlideId is int id && _confirmedSlides.Resolve(id) == null)
+                _idsSinceConfirmedMap.Add(id);
+        }
+
+        private PptPageKey ExportSlideKey(PptSlideMap map, int index)
+        {
+            var key = map.Key(index);
+            // 缺 ID 的当前页沿用 HEAD 放映位置；有 ID 时优先按文稿顺序定位。
+            if (key == _canvasSlide || _canvasSlide.Position == index ||
+                (index == _currentSlideShowPosition && _canvasSlide.SlideId is int id && map.Resolve(id) == null &&
+                 (!_confirmedSlides.Complete || _idsSinceConfirmedMap.Contains(id))))
+                return _canvasSlide;
+            if (_unclaimedArchivePages.Contains(index) && _memoryStreams.Read(key) == null)
+                return PptPageKey.At(index, null);
+            if (_observedShowKeys.TryGetValue(index, out var seen))
+            {
+                if (seen.Position == index) return seen;
+                if (!key.SlideId.HasValue && seen.SlideId is int seenId && map.Resolve(seenId) == null) return seen;
+            }
+            return key;
+        }
+
+        private byte[] ReadExportInk(PptPageKey key) =>
+            key.Position > 0 && _unclaimedArchivePages.Contains(key.Position) ? _archivePages[key.Position] : _memoryStreams.Read(key);
+
+        private PptPageKey LegacySlideKey(int position)
+        {
+            // 旧格式入口只传页码；即使重排尚未触发切页，也使用现在的顺序读取同一存储。
+            if (_pptManager is PPTAgentLinkManager agent)
+            {
+                var ids = agent.CurrentState.SlideIds;
+                if (position > 0 && position <= (ids?.Length ?? 0)) return PptPageKey.At(position, ids[position - 1]);
+            }
+            else
+            {
+                try
+                {
+                    var slides = GetSingleShowWindow()?.Presentation.Slides;
+                    if (slides != null && position > 0 && position <= slides.Count)
+                        return PptPageKey.At(position, slides[position].SlideID);
+                }
+                catch (COMException) { }
+            }
+            return _showSlides.Key(position);
+        }
+
+        private const string PptUInkArchiveName = "slides.uink";
+        private Task _pptUInkArchiveWrite;
+
+        internal Task SavePptShowArchiveAsync(string folder, int count, Presentation presentation = null, PPTState state = null)
+        {
+            if (ResolveStrokeSaveFormat(Settings.Automation) != StrokeSaveFormat.UInk)
+                return SaveLegacyArchiveAsync(folder, count);
+
+            // 放映窗口或 Agent 连接可能已结束，仍可用事件文稿或最后一次页表采集。
+            ReadShowSlides(state: state, presentation: presentation);
+            return _pptUInkArchiveWrite = SaveCurrentStateToUInk(Path.Combine(folder, PptUInkArchiveName),
+                newNotice: false, upload: false, pptArchiveSlideCount: count);
+        }
+
+        internal async Task<string> LoadPptShowArchiveAsync(string strokePath, int openingShow)
+        {
+            if (ResolveStrokeSaveFormat(Settings.Automation) == StrokeSaveFormat.UInk)
+            {
+                // 快速重开时先等上次归档提交，再决定是否读旧逐页文件。
+                if (_pptUInkArchiveWrite != null) await _pptUInkArchiveWrite;
+                if (openingShow != _showGeneration) return null;
+                string archive = Path.Combine(strokePath, PptUInkArchiveName);
+                if (File.Exists(archive)) return archive;
+            }
+
+            if (Directory.Exists(strokePath))
+            {
+                var loaded = new Dictionary<int, byte[]>();
+                await Task.Run(() =>
+                {
+                    try
+                    {
+                        var files = new DirectoryInfo(strokePath).GetFiles("*.icstk");
+                        foreach (var file in files)
+                        {
+                            int pageNum = 0;
+                            try
+                            {
+                                string name = Path.GetFileNameWithoutExtension(file.Name);
+                                if (int.TryParse(name, out pageNum) && pageNum > 0)
+                                {
+                                    byte[] bytes = File.ReadAllBytes(file.FullName);
+                                    if (bytes.Length > 8)
+                                    {
+                                        loaded[pageNum] = bytes;
+                                    }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                LogHelper.WriteLogToFile($"加载第 {pageNum} 页墨迹文件失败: {ex}", LogHelper.LogType.Warning);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"加载PPT墨迹文件失败: {ex}", LogHelper.LogType.Error);
+                    }
+                });
+                if (openingShow != _showGeneration) return null;
+                foreach (var pair in loaded)
+                {
+                    if (_archivePages.TryAdd(pair.Key, pair.Value)) _unclaimedArchivePages.Add(pair.Key);
+                }
+                ClaimArchivePage(_currentSlideShowPosition);
+            }
+            return null;
+        }
+
+        internal Task SaveLegacyArchiveAsync(string folder, int count)
+        {
+            // 快照在调用线程完成，后台写盘只读取本场的放映位置和不可变字节数组。
+            var snapshot = new Dictionary<int, byte[]>(_archivePages);
+            return Task.Run(() => WriteLegacyArchive(folder, count, snapshot));
+        }
+
+        private static void WriteLegacyArchive(string folderPathForSave, int totalSlidesForSave,
+            Dictionary<int, byte[]> snapshot)
+        {
+            try
+            {
+                if (!Directory.Exists(folderPathForSave))
+                    Directory.CreateDirectory(folderPathForSave);
+
+                foreach (var (page, bytes) in snapshot)
+                {
+                    if (page <= 0 || page > totalSlidesForSave) continue;
+                    try
+                    {
+                        string filePath = Path.Combine(folderPathForSave, page.ToString("0000") + ".icstk");
+                        if (bytes.Length > 8)
+                            File.WriteAllBytes(filePath, bytes);
+                        else if (File.Exists(filePath))
+                            File.Delete(filePath);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"为第 {page} 页保存墨迹文件失败: {ex}", LogHelper.LogType.Warning);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"保存PPT墨迹文件失败: {ex}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void SaveShowCanvas(int position)
+        {
+            FinishSlideDecode();
+            var bytes = PptSlideStorage.Encode(inkCanvas.Strokes);
+            _memoryStreams.Write(_canvasSlide, bytes);
+            if (position > 0) _archivePages[position] = bytes;
+        }
+
+        private void ClaimArchivePage(int position)
+        {
+            if (_unclaimedArchivePages.Remove(position) && _memoryStreams.Read(_canvasSlide) == null)
+                _memoryStreams.Write(_canvasSlide, _archivePages[position]);
+        }
+
+        private SlideShowWindow GetSingleShowWindow()
+        {
+            if (_pptManager?.PPTApplication is not Microsoft.Office.Interop.PowerPoint.Application app) return null;
+            var windows = app.SlideShowWindows;
+            return windows.Count == 1 ? windows[1] : null;
+        }
+
+        private static PptPageKey CurrentShowKey(int position, SlideShowWindow window, PPTState state)
+        {
+            try
+            {
+                int? id = state?.SlideId ?? window?.View.Slide.SlideID;
+                if (id > 0) return PptPageKey.At(position, id);
+            }
+            catch (COMException) { }
+            return PptPageKey.At(position, null);
+        }
         private readonly object _pptEnhancedPreviewCacheLock = new object();
         private List<PPTEnhancedPreviewItem> _pptEnhancedPreviewCache;
         private Task<List<PPTEnhancedPreviewItem>> _pptEnhancedPreviewBuildTask;
@@ -196,7 +457,6 @@ namespace Ink_Canvas
         private readonly object _pptEndSlideShowTaskLock = new object();
         private Task<bool> _pptEndSlideShowTask;
         private const int PPTEnhancedPreviewPreloadDelayMs = 100;
-        private int _previousSlideID = 0;
 
         /// <summary>
         /// 用于在PowerPoint连接断开后延迟退出PPT模式的定时器。
@@ -326,7 +586,7 @@ namespace Ink_Canvas
                 _pptManager.PresentationClose += payload => DispatchPPTEvent(() => OnPPTPresentationClose(payload));
                 _pptManager.SlideShowStateChanged += isInSlideShow => DispatchPPTEvent(() => OnPPTSlideShowStateChanged(isInSlideShow));
 
-                _singlePPTInkManager = new PPTInkManager();
+                _singlePPTInkManager = new PPTInkManager(_memoryStreams, LegacySlideKey);
                 _singlePPTInkManager.IsAutoSaveEnabled = Settings.PowerPointSettings.IsAutoSaveStrokesInPowerPoint;
                 _singlePPTInkManager.AutoSaveLocation = Settings.Automation.AutoSavedStrokesLocation;
 
@@ -1013,8 +1273,10 @@ namespace Ink_Canvas
             var agentState = payload as PPTState;
             try
             {
+                int openedIn = _showGeneration;
                 Application.Current.Dispatcher.InvokeAsync(() =>
                 {
+                    if (openedIn != _showGeneration) return;
                     // 在初始化墨迹管理器之前，先清理画布上的所有墨迹
                     ResetPPTEnhancedPreviewCache();
 
@@ -1089,24 +1351,52 @@ namespace Ink_Canvas
             return Path.Combine(basePath, $"{name ?? ""}_{slidesTotal}");
         }
 
+        internal static bool DifferentShow(string trackedPath, string trackedName, string path, string name)
+        {
+            if (!string.IsNullOrEmpty(path) && !string.IsNullOrEmpty(trackedPath))
+                return !string.Equals(path, trackedPath, StringComparison.OrdinalIgnoreCase);
+            return !string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(trackedName) &&
+                !string.Equals(name, trackedName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool DifferentShow(object payload)
+        {
+            try
+            {
+                var state = payload as PPTState;
+                var presentation = payload as Presentation ?? (payload as SlideShowWindow)?.Presentation;
+                string path = state?.PresentationFullName;
+                if (presentation != null)
+                {
+                    try { path = presentation.FullName; }
+                    catch (COMException) { } // 未保存的文稿仍可按名称识别。
+                }
+                return DifferentShow(_presentationFullNameSnapshot, _presentationNameSnapshot,
+                    path, state?.PresentationName ?? presentation?.Name);
+            }
+            catch (COMException) { return false; }
+        }
+
         private void OnPPTPresentationClose(object payload)
         {
             try
             {
-                Application.Current.Dispatcher.InvokeAsync(() =>
+                // 事件入口已经切回 UI 线程，关闭无需排队清理下一场放映。
+                if (DifferentShow(payload)) return;
+                if (_canvasSlide != default)
                 {
-                    CollapseAllPPTNavBarPreviews();
-                    ResetPPTEnhancedPreviewCache();
-
-                    lock (_memoryStreams)
-                    {
-                        foreach (var stream in _memoryStreams.Values)
-                            stream?.Dispose();
-                        _memoryStreams.Clear();
-                    }
-
+                    // Agent 可能先发布 Close 再发布 End；同一场只由结束入口取一次快照。
+                    OnPPTSlideShowEnd(payload);
                     _pptUIManager?.UpdateConnectionStatus(false);
-                });
+                    return;
+                }
+                CollapseAllPPTNavBarPreviews();
+                ResetPPTEnhancedPreviewCache();
+                _showGeneration++;
+                ResetPptUInkPages();
+                ResetShowMaps();
+                _memoryStreams.Clear();
+                _pptUIManager?.UpdateConnectionStatus(false);
             }
             catch (COMException comEx)
             {
@@ -1194,19 +1484,6 @@ namespace Ink_Canvas
                 _floatingBarFoldedBeforePPT = isFloatingBarFolded;
                 _hasFloatingBarStateBeforePPT = true;
 
-                if (Settings.Automation.IsAutoFoldInPPTSlideShow)
-                {
-                    if (!isFloatingBarFolded)
-                        await FoldFloatingBarByCode(hold: true);
-                }
-                else
-                {
-                    if (isFloatingBarFolded)
-                    {
-                        await UnFoldFloatingBarByCode();
-                    }
-                }
-
                 isStopInkReplay = true;
 
                 int currentSlide = 0;
@@ -1269,70 +1546,58 @@ namespace Ink_Canvas
                     }
                 }
 
+                if (_canvasSlide != default && DifferentShow(_presentationFullNameSnapshot, _presentationNameSnapshot,
+                    presentationFullName, presentationName))
+                {
+                    ClearStrokes(true);
+                    timeMachine.ClearStrokeHistory();
+                }
                 _presentationNameSnapshot = presentationName;
                 _presentationFullNameSnapshot = presentationFullName;
                 _presentationSlideCountSnapshot = totalSlides;
                 _currentSlideShowPosition = currentSlide;
-                _previousSlideID = currentSlide;
+                _showGeneration++;
+                ResetShowMaps();
+                ReadShowSlides(wn, agentState);
+                _canvasSlide = CurrentShowKey(currentSlide, wn, agentState);
+                ResetPptUInkPages();
                 NotifyPluginSlideShowStateChanged(true);
 
-                lock (_memoryStreams)
+                _memoryStreams.Clear();
+                ObserveShowPage(currentSlide, _canvasSlide);
+                int openingShow = _showGeneration;
+                isEnteredSlideShowEndEvent = false;
+                if (Settings.Automation.IsAutoFoldInPPTSlideShow)
                 {
-                    foreach (var stream in _memoryStreams.Values)
-                        stream?.Dispose();
-                    _memoryStreams.Clear();
+                    if (!isFloatingBarFolded)
+                        await FoldFloatingBarByCode(hold: true);
+                }
+                else
+                {
+                    if (isFloatingBarFolded)
+                    {
+                        await UnFoldFloatingBarByCode();
+                    }
                 }
 
+                if (openingShow != _showGeneration) return;
+
+                string uinkArchivePath = null;
                 if (Settings.PowerPointSettings.IsAutoSaveStrokesInPowerPoint && !string.IsNullOrEmpty(presentationName))
                 {
                     string strokePath = GetPresentationStrokeFolderPath(activePresentation, presentationName, totalSlides, presentationFullName);
-                    if (Directory.Exists(strokePath))
-                    {
-                        await Task.Run(() =>
-                        {
-                            try
-                            {
-                                var files = new DirectoryInfo(strokePath).GetFiles("*.icstk");
-                                foreach (var file in files)
-                                {
-                                    int pageNum = 0;
-                                    try
-                                    {
-                                        string name = Path.GetFileNameWithoutExtension(file.Name);
-                                        if (int.TryParse(name, out pageNum) && pageNum > 0)
-                                        {
-                                            byte[] bytes = File.ReadAllBytes(file.FullName);
-                                            if (bytes.Length > 8)
-                                            {
-                                                lock (_memoryStreams)
-                                                {
-                                                    _memoryStreams[pageNum] = new MemoryStream(bytes);
-                                                    _memoryStreams[pageNum].Position = 0;
-                                                }
-                                            }
-                                        }
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        LogHelper.WriteLogToFile($"加载第 {pageNum} 页墨迹文件失败: {ex}", LogHelper.LogType.Warning);
-                                    }
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                LogHelper.WriteLogToFile($"加载PPT墨迹文件失败: {ex}", LogHelper.LogType.Error);
-                            }
-                        });
-                    }
+                    uinkArchivePath = await LoadPptShowArchiveAsync(strokePath, openingShow);
+                    if (openingShow != _showGeneration) return;
                 }
 
                 await Application.Current.Dispatcher.InvokeAsync(async () =>
                 {
+                    if (openingShow != _showGeneration) return;
                     if (activePresentation != null && _singlePPTInkManager != null)
                     {
                         try
                         {
-                            _singlePPTInkManager.InitializePresentation(activePresentation);
+                            _singlePPTInkManager.InitializePresentation(activePresentation, false);
                         }
                         catch (Exception)
                         {
@@ -1380,6 +1645,16 @@ namespace Ink_Canvas
                         BtnHideInkCanvas_Click(null, null);
                     }
 
+                    // 白板退出后才恢复归档当前页，避免把 PPT 批注装入白板。
+                    if (uinkArchivePath != null && openingShow == _showGeneration && !isEnteredSlideShowEndEvent)
+                    {
+                        if (_currentSlideShowPosition == currentSlide) LoadCurrentSlideInk(currentSlide);
+                        WatchUInkResourcesOnClose();
+                        string notice = await RestorePptShowUInkAsync(uinkArchivePath, totalSlides);
+                        if (openingShow != _showGeneration || isEnteredSlideShowEndEvent) return;
+                        if (notice != null) ShowNotification(notice);
+                    }
+
                     SetFloatingBarContentVisibility(true);
 
                     // 在PPT模式下根据设置决定是否隐藏手势面板和手势按钮
@@ -1393,6 +1668,7 @@ namespace Ink_Canvas
                         !Settings.Automation.IsAutoFoldInPPTSlideShow)
                     {
                         await Task.Delay(300);
+                        if (openingShow != _showGeneration) return;
                         // 先进入批注模式，这会显示调色盘
                         PenIcon_Click(null, null);
                         // 然后设置颜色
@@ -1411,10 +1687,9 @@ namespace Ink_Canvas
                         }
                     }
 
-                    isEnteredSlideShowEndEvent = false;
-
                     // 加载当前页墨迹
-                    LoadCurrentSlideInk(currentSlide);
+                    if (openingShow != _showGeneration) return;
+                    if (uinkArchivePath == null && _currentSlideShowPosition == currentSlide) LoadCurrentSlideInk(currentSlide);
 
                     // 仅PPT模式：放映开始立即同步主窗口可见性（勿仅依赖 SlideShowStateChanged 定时器）
                     CheckMainWindowVisibility();
@@ -1463,8 +1738,9 @@ namespace Ink_Canvas
         /// - 如果收到与当前记录相同的页码或已有切换正在处理，则忽略该事件。 
         /// - 在切换过程中会保存前一页的墨迹（如存在）、清空画布与历史、加载新页的墨迹、锁定新页墨迹并刷新当前页显示序号，同时更新内部的当前播放位置状态。
         /// </remarks>
-        private void OnPPTSlideShowNextSlide(object payload)
+        private Task OnPPTSlideShowNextSlide(object payload)
         {
+            Task loaded = Task.CompletedTask;
             var wn = payload as SlideShowWindow;
             var agentState = payload as PPTState;
             try
@@ -1503,79 +1779,46 @@ namespace Ink_Canvas
                     currentSlide = agentState?.SlideIndex ?? _pptManager?.GetCurrentSlideNumber() ?? 0;
                 }
 
+                if (DifferentShow(payload))
+                {
+                    OnPPTSlideShowBegin(payload);
+                    return Task.CompletedTask;
+                }
                 totalSlides = agentState?.TotalSlides ?? _pptManager?.SlidesCount ?? 0;
                 if (totalSlides > 0)
                 {
                     _presentationSlideCountSnapshot = totalSlides;
                 }
 
-                if (currentSlide == _previousSlideID) return;
+                if (currentSlide <= 0) return Task.CompletedTask;
+                RememberQuickPanelOwners();
+                if (agentState?.SlideIds?.Length > 0) _lastFlipWithSlideIds = agentState;
+                var next = CurrentShowKey(currentSlide, wn, agentState);
 
-                int prev = _previousSlideID;
-
-                Application.Current.Dispatcher.InvokeAsync(() =>
+                int previousPosition = _currentSlideShowPosition;
+                _currentSlideShowPosition = currentSlide;
+                ObserveShowPage(currentSlide, next);
+                _pptUIManager?.UpdateCurrentSlideNumber(currentSlide, totalSlides);
+                if (next == _canvasSlide)
                 {
-                    MemoryStream ms;
-                    if (inkCanvas.Strokes.Count > 0)
-                    {
-                        ms = new MemoryStream();
-                        inkCanvas.Strokes.Save(ms);
-                        ms.Position = 0;
-                    }
-                    else
-                    {
-                        ms = new MemoryStream();
-                    }
+                    if (previousPosition != currentSlide) SaveShowCanvas(previousPosition);
+                    return Task.CompletedTask;
+                }
 
-                    lock (_memoryStreams)
-                    {
-                        if (_memoryStreams.ContainsKey(prev))
-                            _memoryStreams[prev]?.Dispose();
-                        _memoryStreams[prev] = ms;
-                    }
-
-                    ClearStrokes(true);
-                    timeMachine.ClearStrokeHistory();
-
-                    _currentSlideShowPosition = currentSlide;
-                    _singlePPTInkManager?.LockInkForSlide(currentSlide);
-                    _pptUIManager?.UpdateCurrentSlideNumber(currentSlide, totalSlides);
-
-                    byte[] bytesToLoad = null;
-                    lock (_memoryStreams)
-                    {
-                        if (_memoryStreams.ContainsKey(currentSlide) && _memoryStreams[currentSlide] != null)
-                            bytesToLoad = _memoryStreams[currentSlide].ToArray();
-                    }
-                    if (bytesToLoad != null)
-                    {
-                        if (bytesToLoad.Length > 8)
-                        {
-                            int loadingPage = currentSlide;
-                            Task.Run(() =>
-                            {
-                                try
-                                {
-                                    return new StrokeCollection(new MemoryStream(bytesToLoad));
-                                }
-                                catch (Exception ex)
-                                {
-                                    LogHelper.WriteLogToFile($"从内存流加载第 {loadingPage} 页墨迹失败: {ex}", LogHelper.LogType.Warning);
-                                    return null;
-                                }
-                            }).ContinueWith(t =>
-                            {
-                                if (t.IsFaulted || t.Result == null) return;
-                                Application.Current.Dispatcher.InvokeAsync(() =>
-                                {
-                                    if (_currentSlideShowPosition != loadingPage) return;
-                                    inkCanvas.Strokes.Add(t.Result);
-                                });
-                            });
-                        }
-                    }
-                });
-                _previousSlideID = currentSlide;
+                // 事件入口已封送到 UI 线程。先按画布原有身份保存，再加载新页。
+                if (_pendingSlideDecode != null && inkCanvas.Strokes.Count == 0)
+                {
+                    // 快速离开尚未解码的页，保存原有 ISF，不把临时空画布写回。
+                    _pendingSlideDecode = null;
+                    _archivePages[previousPosition] = _memoryStreams.Read(_canvasSlide);
+                }
+                else SaveShowCanvas(previousPosition);
+                LeavePptUInkMedia(_canvasSlide);
+                _canvasSlide = next;
+                ClaimArchivePage(currentSlide);
+                _singlePPTInkManager?.LockInkForSlide(currentSlide);
+                loaded = LoadFlipInk(next);
+                EnterPptUInkMedia(next);
                 NotifyPluginSlideChanged(currentSlide);
 
                 // 刷新智慧模式区域（翻页时视频控件可能变化）
@@ -1589,6 +1832,7 @@ namespace Ink_Canvas
             {
                 LogHelper.WriteLogToFile($"处理幻灯片切换事件失败: {ex}", LogHelper.LogType.Error);
             }
+            return loaded;
         }
 
         #region 智慧模式：视频控件区域刷新与坐标转换
@@ -1845,25 +2089,9 @@ namespace Ink_Canvas
             var agentState = payload as PPTState;
             try
             {
-                ResetPPTEnhancedPreviewCache();
-                await Application.Current.Dispatcher.InvokeAsync(() => CollapseAllPPTNavBarPreviews());
-
-                // 形态收敛（折叠/展开）统一交给状态机 helper；这里只描述目标形态，位置由清理段尾部统一落地。
-                await SettleFloatingBarAfterPPTSlideShowAsync(applyFinalPosition: false);
-
-                if (isEnteredSlideShowEndEvent) return;
+                if (DifferentShow(payload) || isEnteredSlideShowEndEvent) return;
+                int endingShow = _showGeneration;
                 isEnteredSlideShowEndEvent = true;
-                NotifyPluginSlideShowStateChanged(false);
-
-                // 清除智慧模式区域
-                _smartModeRegions = null;
-                _smartModeSlideIndex = -1;
-
-                // 清除WPF坐标映射和定时器
-                _mediaPassthroughRects?.Clear();
-                StopMediaPassthroughTimer();
-                _isMediaRegionMouseMode = false;
-
                 // 获取当前播放页码，优先使用跟踪的页码，否则尝试从PPT管理器获取
                 int currentPage = _currentSlideShowPosition;
                 if (currentPage <= 0)
@@ -1886,30 +2114,9 @@ namespace Ink_Canvas
                     }
                 }
 
-                await Application.Current.Dispatcher.InvokeAsync(() =>
-                {
-                    if (currentPage > 0 && inkCanvas?.Strokes != null)
-                    {
-                        MemoryStream ms;
-                        if (inkCanvas.Strokes.Count > 0)
-                        {
-                            ms = new MemoryStream();
-                            inkCanvas.Strokes.Save(ms);
-                            ms.Position = 0;
-                        }
-                        else
-                        {
-                            ms = new MemoryStream();
-                        }
-
-                        lock (_memoryStreams)
-                        {
-                            if (_memoryStreams.ContainsKey(currentPage))
-                                _memoryStreams[currentPage]?.Dispose();
-                            _memoryStreams[currentPage] = ms;
-                        }
-                    }
-                });
+                if (currentPage > 0 && inkCanvas?.Strokes != null &&
+                    (currentMode == 0 || ResolveStrokeSaveFormat(Settings.Automation) != StrokeSaveFormat.UInk))
+                    SaveShowCanvas(currentPage);
 
                 string presentationNameForSave = !string.IsNullOrEmpty(agentState?.PresentationName)
                     ? agentState.PresentationName
@@ -1970,75 +2177,46 @@ namespace Ink_Canvas
                     }
                 }
 
+                Task archiveWrite = Task.CompletedTask;
                 if (Settings.PowerPointSettings.IsAutoSaveStrokesInPowerPoint && !string.IsNullOrEmpty(presentationNameForSave) && totalSlidesForSave > 0)
                 {
                     string folderPathForSave = GetPresentationStrokeFolderPath(pres, presentationNameForSave, totalSlidesForSave, presentationFullNameForSave);
-                    await Task.Run(() =>
-                    {
-                        try
-                        {
-                            if (!Directory.Exists(folderPathForSave))
-                                Directory.CreateDirectory(folderPathForSave);
-
-                            // 先在锁内快照出 (页码, 字节) 列表，再在锁外做磁盘 IO。
-                            // 之前在 lock 内直接 File.WriteAllBytes 把磁盘 IO 与字典保护混在一起，
-                            // 磁盘繁忙/AV 扫描锁定文件时 _memoryStreams 被独占数十秒，
-                            // 期间 OnPPTSlideShowNextSlide/ExitPPTPresentation 任何持锁访问全卡死。
-                            var snapshot = new List<(int page, byte[] bytes)>();
-                            lock (_memoryStreams)
-                            {
-                                for (int i = 1; i <= totalSlidesForSave; i++)
-                                {
-                                    if (_memoryStreams.TryGetValue(i, out MemoryStream value) && value != null)
-                                        snapshot.Add((i, value.ToArray()));
-                                }
-                            }
-
-                            foreach (var (page, bytes) in snapshot)
-                            {
-                                try
-                                {
-                                    string filePath = Path.Combine(folderPathForSave, page.ToString("0000") + ".icstk");
-                                    if (bytes.Length > 8)
-                                        File.WriteAllBytes(filePath, bytes);
-                                    else if (File.Exists(filePath))
-                                        File.Delete(filePath);
-                                }
-                                catch (Exception ex)
-                                {
-                                    LogHelper.WriteLogToFile($"为第 {page} 页保存墨迹文件失败: {ex}", LogHelper.LogType.Warning);
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            LogHelper.WriteLogToFile($"保存PPT墨迹文件失败: {ex}", LogHelper.LogType.Error);
-                        }
-                        finally
-                        {
-                            lock (_memoryStreams)
-                            {
-                                foreach (var stream in _memoryStreams.Values)
-                                    stream?.Dispose();
-                                _memoryStreams.Clear();
-                            }
-                        }
-                    });
+                    archiveWrite = SavePptShowArchiveAsync(folderPathForSave, totalSlidesForSave, pres, agentState);
                 }
-                else
+
+                ResetPPTEnhancedPreviewCache();
+                await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
-                    lock (_memoryStreams)
-                    {
-                        foreach (var stream in _memoryStreams.Values)
-                            stream?.Dispose();
-                        _memoryStreams.Clear();
-                    }
-                }
+                    if (endingShow == _showGeneration) CollapseAllPPTNavBarPreviews();
+                });
 
+                if (endingShow != _showGeneration) return;
+
+                // 形态收敛（折叠/展开）统一交给状态机 helper；这里只描述目标形态，位置由清理段尾部统一落地。
+                await SettleFloatingBarAfterPPTSlideShowAsync(applyFinalPosition: false);
+
+                if (endingShow != _showGeneration) return;
+                NotifyPluginSlideShowStateChanged(false);
+
+                // 清除智慧模式区域
+                _smartModeRegions = null;
+                _smartModeSlideIndex = -1;
+
+                // 清除WPF坐标映射和定时器
+                _mediaPassthroughRects?.Clear();
+                StopMediaPassthroughTimer();
+                _isMediaRegionMouseMode = false;
+
+                await archiveWrite;
                 await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
                     try
                     {
+                        if (endingShow != _showGeneration) return;
+                        _showGeneration++;
+                        ResetShowMaps();
+                        _memoryStreams.Clear();
+                        ResetPptUInkPages();
                         // 更新UI状态
                         _pptUIManager?.UpdateSlideShowStatus(false);
                         _pptUIManager?.UpdateSidebarExitButtons(false);
@@ -2092,7 +2270,10 @@ namespace Ink_Canvas
                 // 可见性由 UpdateSlideShowStatus 排在 Normal。这里只等一个 ApplicationIdle 空操作：
                 // 同优先级 FIFO 保证窗口几何与布局都已定型，随后按折叠标志落位才是真正的最终位置。
                 // 不要用固定延时去猜“多久算稳定”——猜短了会拿旧窗口尺寸居中，猜长了就是白等。
-                await Dispatcher.InvokeAsync(ApplyFloatingBarFinalPosition,
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_showGeneration == endingShow + 1 && _canvasSlide == default) ApplyFloatingBarFinalPosition();
+                },
                     System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             }
             catch (Exception ex)
@@ -2431,6 +2612,33 @@ namespace Ink_Canvas
             }
         }
 
+        private async Task LoadFlipInk(PptPageKey key)
+        {
+            ClearStrokes(true);
+            timeMachine.ClearStrokeHistory();
+            byte[] bytes = _memoryStreams.Read(key);
+            if (bytes == null || bytes.Length == 0) return;
+            int generation = _showGeneration;
+            var dispatcher = inkCanvas.Dispatcher;
+            var decode = _pendingSlideDecode = Task.Run(() => PptSlideStorage.Decode(bytes));
+            try { await decode.ConfigureAwait(false); }
+            catch (Exception) { /* 在 UI 提交处处理解码错误。 */ }
+            await dispatcher.InvokeAsync(() =>
+            {
+                if (_pendingSlideDecode == decode && generation == _showGeneration && _canvasSlide == key)
+                    FinishSlideDecode();
+            });
+        }
+
+        private void FinishSlideDecode()
+        {
+            var decode = _pendingSlideDecode;
+            if (decode == null) return;
+            _pendingSlideDecode = null;
+            try { inkCanvas.Strokes.Add(decode.GetAwaiter().GetResult()); }
+            catch (Exception ex) { LogHelper.WriteLogToFile($"加载翻页墨迹失败: {ex}", LogHelper.LogType.Warning); }
+        }
+
         /// <summary>
         /// 加载当前幻灯片的墨迹：清空画布和历史记录，然后加载指定幻灯片的墨迹。
         /// </summary>
@@ -2447,29 +2655,11 @@ namespace Ink_Canvas
         {
             try
             {
+                _pendingSlideDecode = null;
                 ClearStrokes(true);
                 timeMachine.ClearStrokeHistory();
 
-                byte[] bytes = null;
-                lock (_memoryStreams)
-                {
-                    if (_memoryStreams.TryGetValue(slideIndex, out var ms) && ms != null && ms.Length > 0)
-                    {
-                        ms.Position = 0;
-                        bytes = ms.ToArray();
-                    }
-                }
-                if (bytes != null)
-                {
-                    try
-                    {
-                        inkCanvas.Strokes.Add(new StrokeCollection(new MemoryStream(bytes)));
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"从内存流加载第 {slideIndex} 页墨迹失败: {ex}", LogHelper.LogType.Warning);
-                    }
-                }
+                inkCanvas.Strokes.Add(PptSlideStorage.Decode(_memoryStreams.Read(_canvasSlide)));
             }
             catch (Exception ex)
             {
@@ -2522,13 +2712,10 @@ namespace Ink_Canvas
 
                 // 重置当前播放页码跟踪
                 _currentSlideShowPosition = 0;
-                _previousSlideID = 0;
-                lock (_memoryStreams)
-                {
-                    foreach (var stream in _memoryStreams.Values)
-                        stream?.Dispose();
-                    _memoryStreams.Clear();
-                }
+                _showGeneration++;
+                ResetShowMaps();
+                ResetPptUInkPages();
+                _memoryStreams.Clear();
 
                 LogHelper.WriteLogToFile("PPT状态变量已重置", LogHelper.LogType.Trace);
             }
@@ -3592,15 +3779,7 @@ namespace Ink_Canvas
                     {
                         if (inkCanvas?.Strokes != null && inkCanvas.Strokes.Count > 0)
                         {
-                            var ms = new MemoryStream();
-                            inkCanvas.Strokes.Save(ms);
-                            ms.Position = 0;
-                            lock (_memoryStreams)
-                            {
-                                if (_memoryStreams.ContainsKey(currentSlide))
-                                    _memoryStreams[currentSlide]?.Dispose();
-                                _memoryStreams[currentSlide] = ms;
-                            }
+                            _memoryStreams.Write(_canvasSlide, PptSlideStorage.Encode(inkCanvas.Strokes));
                         }
                         timeMachine.ClearStrokeHistory();
                     }
@@ -3610,15 +3789,7 @@ namespace Ink_Canvas
                         {
                             if (inkCanvas?.Strokes != null && inkCanvas.Strokes.Count > 0)
                             {
-                                var ms = new MemoryStream();
-                                inkCanvas.Strokes.Save(ms);
-                                ms.Position = 0;
-                                lock (_memoryStreams)
-                                {
-                                    if (_memoryStreams.ContainsKey(currentSlide))
-                                        _memoryStreams[currentSlide]?.Dispose();
-                                    _memoryStreams[currentSlide] = ms;
-                                }
+                                _memoryStreams.Write(_canvasSlide, PptSlideStorage.Encode(inkCanvas.Strokes));
                             }
                             timeMachine.ClearStrokeHistory();
                         });

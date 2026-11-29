@@ -1,67 +1,106 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using MessagePack;
 
 namespace Ink_Canvas.UInk
 {
-    /// <summary>
-    /// UInk 主文件写入器。按对象流顺序写出 Header → HeaderExtension → (Canvas → 内容块)*。
-    /// 完整保存走 <see cref="Save(UInkDocument, string)"/>；增量追加走 <see cref="AppendBlocks"/>。
-    /// 两阶段提交（先 .uink.extra 后主文件）由 UInkSaveService 编排。
-    /// </summary>
     public static class UInkWriter
     {
-        public static void Save(UInkDocument doc, string path)
+        public static void Save(UInkDocument doc, string path) => UInkSaveService.SaveFull(doc, path, null);
+
+        internal static IEnumerable<UInkCanvasRecord> Ordered(UInkDocument doc)
         {
-            var tmp = path + ".tmp";
-            try
-            {
-                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
-                {
-                    Save(doc, fs);
-                }
-                // 同目录移动替换是原子操作（Windows 同卷 NTFS）
-                if (File.Exists(path))
-                    File.Replace(tmp, path, null);
-                else
-                    File.Move(tmp, path);
-            }
-            catch
-            {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-                throw;
-            }
+            var ws = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var devices = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (doc.HeaderExtension?.Workspaces != null)
+                foreach (var w in doc.HeaderExtension.Workspaces) ws.Add(w.Guid, ws.Count);
+            if (doc.HeaderExtension?.Devices != null)
+                foreach (var d in doc.HeaderExtension.Devices) devices.Add(d.Guid, devices.Count);
+            // SAVE-3：OrderBy/ThenBy 对所有排序键相同的记录保持输入顺序。
+            return doc.Canvases.OrderBy(c => ws.GetValueOrDefault(c.Canvas.WorkspaceGuid ?? "", int.MaxValue))
+                .ThenBy(c => c.Canvas.PageIndex)
+                .ThenBy(c => devices.GetValueOrDefault(c.Canvas.DeviceGuid ?? "", int.MaxValue))
+                .ThenBy(c => c.Canvas.LayerIndex);
         }
 
         public static void Save(UInkDocument doc, Stream stream)
         {
-            UInkSerializer.WriteBlock(stream, doc.Header);
-            if (doc.HeaderExtension != null)
-                UInkSerializer.WriteBlock(stream, doc.HeaderExtension);
+            // 延迟加载的文档也必须写入所有胜出内容。
             foreach (var rec in doc.Canvases)
             {
-                UInkSerializer.WriteBlock(stream, rec.Canvas);
-                foreach (var b in rec.Blocks)
-                    UInkSerializer.WriteBlock(stream, b);
+                UInkReader.MaterializeContent(rec);
+                ValidateUndo(rec);
+            }
+            doc.Header.Type = 0;
+            doc.Header.Version = 11;
+            (doc.Header.DeviceNum, doc.Header.WorkspaceNum, doc.Header.PageNum) = ComputeStats(doc);
+            if (doc.Header.Guid?.Length != 36 || !Guid.TryParseExact(doc.Header.Guid, "D", out _))
+                throw new InvalidDataException("无效的 Header UUID");
+            WriteBlocks(stream, FullBlocks(doc));
+        }
+
+        private static IEnumerable<object> FullBlocks(UInkDocument doc)
+        {
+            yield return doc.Header;
+            if (doc.HeaderExtension != null) yield return doc.HeaderExtension;
+            foreach (var rec in Ordered(doc))
+            {
+                yield return rec.Canvas;
+                uint id = 0;
+                foreach (var block in rec.Blocks)
+                {
+                    block.ContentId = id++;
+                    yield return block;
+                }
             }
         }
 
-        /// <summary>纯写入（无原子替换），供两阶段提交写临时文件使用。</summary>
-        public static void WriteDocument(UInkDocument doc, string path)
+        private static void ValidateUndo(UInkCanvasRecord record)
         {
-            using var fs = new FileStream(path, FileMode.Create, FileAccess.Write);
+            IUInkContentBlock previous = null;
+            foreach (var block in record.Blocks)
+            {
+                uint last = previous?.UndoId ?? 0;
+                if ((previous == null && block.UndoId != 0) || block.UndoId < last)
+                    throw new InvalidDataException("FILE-15：Canvas 撤回编号应从零开始且只增不减");
+                // CLEAR-4：Clear 左右均不能与其相邻内容共用撤回组。
+                if (previous != null && block.UndoId == last && (previous is UInkClear || block is UInkClear))
+                    throw new InvalidDataException("CLEAR-4：Clear 必须独占撤回组");
+                previous = block;
+            }
+        }
+
+        internal static void WriteBlocks(Stream stream, IEnumerable<object> blocks)
+        {
+            var buffer = new ArrayBufferWriter<byte>(64 * 1024);
+            var writer = new MessagePackWriter(buffer);
+            foreach (var block in blocks)
+            {
+                UInkSerializer.WriteBlock(ref writer, block);
+                writer.Flush();
+                if (buffer.WrittenCount >= 64 * 1024)
+                {
+                    stream.Write(buffer.WrittenSpan);
+                    buffer.Clear();
+                    writer = new MessagePackWriter(buffer);
+                }
+            }
+            stream.Write(buffer.WrittenSpan);
+        }
+
+        internal static void WriteDocument(UInkDocument doc, string path)
+        {
+            using var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
             Save(doc, fs);
         }
 
-        /// <summary>
-        /// 增量追加：把已完成的 Ink/Shape/Media 块追加到文件末尾最后一个 Canvas 之后。
-        /// 不更新 Header（增量语义：Header 统计可暂时落后，读取端按对象流重算）。
-        /// </summary>
-        public static void AppendBlocks(string path, IEnumerable<object> blocks)
+        internal static void AppendBlocks(string path, IEnumerable<object> blocks)
         {
             using var fs = new FileStream(path, FileMode.Append, FileAccess.Write);
-            foreach (var b in blocks)
-                UInkSerializer.WriteBlock(fs, b);
+            WriteBlocks(fs, blocks);
         }
 
         /// <summary>按对象流统计 deviceNum / workspaceNum / pageNum（供完整保存重算 Header）。</summary>
@@ -77,7 +116,7 @@ namespace Ink_Canvas.UInk
             if (workspaceNum == 0) workspaceNum = 1; // 隐式单例 Workspace
 
             // pageNum：各 Workspace 逻辑页数之和，跨设备/跨图层共享 pageGuid 的同页只计一次
-            var pageGuids = new HashSet<string>(StringComparer.Ordinal);
+            var pageGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var rec in doc.Canvases)
             {
                 if (!string.IsNullOrEmpty(rec.Canvas?.PageGuid))

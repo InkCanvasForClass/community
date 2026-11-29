@@ -368,11 +368,14 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        internal static bool IsUInkStrokeFile(string path) =>
+            string.Equals(Path.GetExtension(path), ".uink", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>
         /// 处理命令行参数中的文件路径
         /// </summary>
         /// <param name="args">命令行参数</param>
-        /// <returns>找到的.icstk文件路径，如果没有找到则返回null</returns>
+        /// <returns>找到的 .icstk 或 .uink 文件路径，如果没有找到则返回 null</returns>
         public static string GetIcstkFileFromArgs(string[] args)
         {
             if (args == null || args.Length == 0) return null;
@@ -381,18 +384,17 @@ namespace Ink_Canvas.Helpers
             {
                 if (string.IsNullOrEmpty(arg)) continue;
 
-                // 检查是否为.icstk文件
-                if (Path.GetExtension(arg).Equals(FileExtension, StringComparison.OrdinalIgnoreCase))
+                if (Path.GetExtension(arg).Equals(FileExtension, StringComparison.OrdinalIgnoreCase) || IsUInkStrokeFile(arg))
                 {
                     // 检查文件是否存在
                     if (File.Exists(arg))
                     {
-                        LogHelper.WriteLogToFile($"从命令行参数中找到.icstk文件: {arg}", LogHelper.LogType.Event);
+                        LogHelper.WriteLogToFile($"从命令行参数中找到墨迹文件: {arg}", LogHelper.LogType.Event);
                         return arg;
                     }
                     else
                     {
-                        LogHelper.WriteLogToFile($"命令行参数中的.icstk文件不存在: {arg}", LogHelper.LogType.Warning);
+                        LogHelper.WriteLogToFile($"命令行参数中的墨迹文件不存在: {arg}", LogHelper.LogType.Warning);
                     }
                 }
             }
@@ -717,7 +719,8 @@ namespace Ink_Canvas.Helpers
                                     if (Application.Current.MainWindow is MainWindow mainWindow)
                                     {
                                         mainWindow.OpenSingleStrokeFile(filePath);
-                                        mainWindow.ShowNotification(string.Format(AutomationStrings.FileAssoc_LoadedStrokesFile, Path.GetFileName(filePath)));
+                                        if (!IsUInkStrokeFile(filePath))
+                                            mainWindow.ShowNotification(string.Format(AutomationStrings.FileAssoc_LoadedStrokesFile, Path.GetFileName(filePath)));
                                     }
                                 }
                                 catch (Exception ex)

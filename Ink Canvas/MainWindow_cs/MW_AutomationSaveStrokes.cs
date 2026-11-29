@@ -48,36 +48,13 @@ namespace Ink_Canvas
                 if (isPptMode)
                 {
                     hasMultiplePages = true;
-                    var totalSlides = _pptManager.SlidesCount;
-                    var currentSlide = _pptManager.GetCurrentSlideNumber();
-
-                    for (int i = 1; i <= totalSlides; i++)
-                    {
-                        var slideStrokes = _singlePPTInkManager?.LoadSlideStrokes(i);
-                        if (slideStrokes != null && slideStrokes.Count > 0)
-                        {
-                            allPageStrokes.Add(slideStrokes);
-                        }
-                        else if (i == currentSlide && inkCanvas.Strokes.Count > 0)
-                        {
-                            allPageStrokes.Add(inkCanvas.Strokes.Clone());
-                        }
-                        else
-                        {
-                            allPageStrokes.Add(new StrokeCollection());
-                        }
-                    }
+                    allPageStrokes = CollectLegacyPptStrokes();
                 }
                 else if (currentMode != 0 && WhiteboardTotalCount > 1)
                 {
                     hasMultiplePages = true;
-                    for (int i = 1; i <= WhiteboardTotalCount; i++)
-                    {
-                        var strokes = TimeMachineHistories[i] != null
-                            ? ApplyHistoriesToNewStrokeCollection(TimeMachineHistories[i])
-                            : new StrokeCollection();
-                        allPageStrokes.Add(strokes);
-                    }
+                    // 复用常规保存的逐页取笔迹逻辑，未翻到的 UInk 页也参与导出。
+                    allPageStrokes = CollectLegacyWhiteboardStrokes();
                 }
 
                 if (hasMultiplePages && allPageStrokes.Count > 0)

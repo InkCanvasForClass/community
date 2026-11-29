@@ -1985,6 +1985,10 @@ namespace Ink_Canvas
         /// <param name="e">关闭事件的参数（未使用）。</param>
         private void Window_Closed(object sender, EventArgs e)
         {
+            // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。
+            if (!_uinkSaves.DrainAsync().Wait(TimeSpan.FromSeconds(30)))
+                LogHelper.WriteLogToFile("UInk 退出时等待保存超过 30 秒", LogHelper.LogType.Warning);
+
             // 进入不可逆的退出清理阶段：启动退出保险丝。
             // 后续清理链（相机/PPT COM/插件卸载等）任一步卡死时，由保险丝超时强制结束进程，
             // 否则会出现"窗口已关、任务管理器里进程仍挂着"的残留。
@@ -3422,7 +3426,9 @@ namespace Ink_Canvas
                         {
                             // 打开文件
                             OpenSingleStrokeFile(icstkFile);
-                            ShowNotification(string.Format(Properties.MainWindowStrings.Main_StrokesFileLoaded, Path.GetFileName(icstkFile)));
+                            // UInk 异步解码完成后会报告实际打开结果。
+                            if (!FileAssociationManager.IsUInkStrokeFile(icstkFile))
+                                ShowNotification(string.Format(Properties.MainWindowStrings.Main_StrokesFileLoaded, Path.GetFileName(icstkFile)));
                         }
                         catch (Exception ex)
                         {

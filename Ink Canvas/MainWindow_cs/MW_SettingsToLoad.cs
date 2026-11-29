@@ -164,6 +164,11 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile("[Fold] 迁移退出白板/PPT 后的浮动栏形态设置失败", LogHelper.LogType.Warning);
             }
 
+            if (SettingsManager.MigrateUInkDefaultSaveFormat() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[UInk] 迁移默认墨迹保存格式后保存失败", LogHelper.LogType.Warning);
+            }
+
             SettingsManager.MigrateAutoStartSetting();
 
             if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))

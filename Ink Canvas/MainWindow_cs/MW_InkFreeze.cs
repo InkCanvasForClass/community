@@ -347,7 +347,7 @@ namespace Ink_Canvas
                 "插入控件" => "Main_Freeze_Action_InsertElement",
                 "删除控件" => "Main_Freeze_Action_DeleteElement",
                 "书写" => "Main_Freeze_Action_Write",
-                "打开墨迹文件" => "Main_Freeze_Action_OpenInkFile",
+                "打开墨迹文件" or "打开 UInk 文件" => "Main_Freeze_Action_OpenInkFile",
                 "恢复墨迹文件" => "Main_Freeze_Action_RestoreInkFile",
                 "克隆墨迹" => "Main_Freeze_Action_CloneInk",
                 "克隆墨迹到新页面" => "Main_Freeze_Action_CloneInkToNewPage",
