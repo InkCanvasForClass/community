@@ -4545,6 +4545,9 @@ namespace Ink_Canvas
                         SaveStrokes(true);
                         ClearStrokes(true);
 
+                        // 先初始化全局背景，RestoreStrokes 再恢复本页的颜色和图案。
+                        if (Settings.Canvas.UsingWhiteboard && CustomBackgroundColor.HasValue)
+                            GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
                         RestoreStrokes();
 
                         // 进入白板模式时全屏（仅在非PPT模式下）
@@ -4567,11 +4570,6 @@ namespace Ink_Canvas
 
                         if (Settings.Canvas.UsingWhiteboard)
                         {
-                            // 如果有自定义背景色并且是白板模式，应用自定义背景色
-                            if (CustomBackgroundColor.HasValue)
-                            {
-                                GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
-                            }
                             // 白板模式下设置墨迹颜色为黑色
                             CheckLastColor(0);
                             forceEraser = false;

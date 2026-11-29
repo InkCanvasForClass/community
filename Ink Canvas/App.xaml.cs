@@ -1156,7 +1156,8 @@ namespace Ink_Canvas
                 if (string.IsNullOrWhiteSpace(a)) continue;
                 string t = a.Trim();
                 if (t.StartsWith("icc:", StringComparison.OrdinalIgnoreCase)) return true;
-                if (Path.GetExtension(t).Equals(".icstk", StringComparison.OrdinalIgnoreCase)) return true;
+                if (Path.GetExtension(t).Equals(".icstk", StringComparison.OrdinalIgnoreCase) ||
+                    FileAssociationManager.IsUInkStrokeFile(t)) return true;
             }
             return false;
         }

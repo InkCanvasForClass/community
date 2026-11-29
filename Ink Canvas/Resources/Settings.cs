@@ -14,6 +14,9 @@ namespace Ink_Canvas
         [JsonProperty("updatePackageDefaultsMigrated")]
         public bool UpdatePackageDefaultsMigrated { get; set; }
 
+        [JsonProperty("uinkDefaultMigrated", DefaultValueHandling = DefaultValueHandling.Populate)]
+        public bool UInkDefaultMigrated { get; set; } = true;
+
         [JsonProperty("advanced")]
         public Advanced Advanced { get; set; } = new Advanced();
 
@@ -1429,8 +1432,9 @@ namespace Ink_Canvas
         [JsonProperty("isSaveStrokesAsXML")]
         public bool IsSaveStrokesAsXML { get; set; } = false;
 
-        [JsonProperty("isSaveStrokesAsUInK")]
-        public bool IsSaveStrokesAsUInK { get; set; } = false;
+        // 旧 JSON 缺键时先采用旧默认，由一次性迁移结合 XML／整页设置判定。
+        [JsonProperty("isSaveStrokesAsUInK", DefaultValueHandling = DefaultValueHandling.Populate)]
+        public bool IsSaveStrokesAsUInK { get; set; } = true;
 
         [JsonProperty("isAutoEnterAnnotationAfterKillHite")]
         public bool IsAutoEnterAnnotationAfterKillHite { get; set; }

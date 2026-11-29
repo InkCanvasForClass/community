@@ -91,24 +91,14 @@ namespace Ink_Canvas
             if (_canvasGestureOwnsTouchInput) ResetCanvasGestureInput();
             EndBoardRoaming();
             ApplyFreezeStateToCurrentStrokes();
+            var uinkSlot = isBackupMain ? null : GetUInkSlot(CurrentWhiteboardIndex);
+            if (uinkSlot != null && _boardResources != null)
+                uinkSlot.Background = CurrentUInkBackground(uinkSlot);
 
             // 确保画布上的所有UI元素都被保存到时间机器历史记录中
             var currentHistory = timeMachine.ExportTimeMachineHistory();
-            var elementsInHistory = new HashSet<UIElement>();
-
-            // 收集已经在历史记录中的元素
-            if (currentHistory != null)
-            {
-                foreach (var h in currentHistory)
-                {
-                    if (h.CommitType == TimeMachineHistoryType.ElementInsert &&
-                        h.InsertedElement != null &&
-                        !h.StrokeHasBeenCleared)
-                    {
-                        elementsInHistory.Add(h.InsertedElement);
-                    }
-                }
-            }
+            // 已移除后重新出现的成员也需要补记，不能只检查是否曾经加入。
+            var recorded = new UInk.UInkHistorySnapshot(currentHistory);
 
             // 检查画布上的所有UI元素，确保它们都在历史记录中
             var missingElements = 0;
@@ -120,7 +110,7 @@ namespace Ink_Canvas
                     {
                         continue;
                     }
-                    if (!elementsInHistory.Contains(child))
+                    if (recorded.Owner(child) < 0)
                     {
                         timeMachine.CommitElementInsertHistory(child);
                         missingElements++;
@@ -133,28 +123,11 @@ namespace Ink_Canvas
             if (inkCanvas.Strokes.Count > 0)
             {
                 // 检查是否有墨迹没有在时间机器历史记录中
-                var strokesInHistory = new HashSet<Stroke>();
-                if (currentHistory != null)
-                {
-                    foreach (var h in currentHistory)
-                    {
-                        if (h.CommitType == TimeMachineHistoryType.UserInput &&
-                            h.CurrentStroke != null &&
-                            !h.StrokeHasBeenCleared)
-                        {
-                            foreach (Stroke stroke in h.CurrentStroke)
-                            {
-                                strokesInHistory.Add(stroke);
-                            }
-                        }
-                    }
-                }
-
                 // 收集没有在历史记录中的墨迹
                 var missingStrokes = new StrokeCollection();
                 foreach (Stroke stroke in inkCanvas.Strokes)
                 {
-                    if (!strokesInHistory.Contains(stroke))
+                    if (recorded.Owner(stroke) < 0)
                     {
                         missingStrokes.Add(stroke);
                     }
@@ -180,6 +153,7 @@ namespace Ink_Canvas
             {
                 var timeMachineHistory = timeMachine.ExportTimeMachineHistory();
                 TimeMachineHistories[CurrentWhiteboardIndex] = timeMachineHistory;
+                if (uinkSlot != null) uinkSlot.SavedHistory = timeMachineHistory;
                 // 保存多指书写模式状态
                 savedMultiTouchModeStates[CurrentWhiteboardIndex] = isInMultiTouchMode;
                 timeMachine.ClearStrokeHistory();
@@ -212,18 +186,6 @@ namespace Ink_Canvas
             _currentCommitType = CommitReason.UserInput;
         }
 
-        private static HashSet<UIElement> CollectRemovedElementsFromHistory(TimeMachineHistory[] history)
-        {
-            var set = new HashSet<UIElement>();
-            if (history == null) return set;
-            foreach (var h in history)
-            {
-                if (h.CommitType == TimeMachineHistoryType.ElementInsert && h.StrokeHasBeenCleared && h.InsertedElement != null)
-                    set.Add(h.InsertedElement);
-            }
-            return set;
-        }
-
         /// <summary>
         /// 恢复指定白板页面的墨迹和元素信息
         /// </summary>
@@ -235,7 +197,7 @@ namespace Ink_Canvas
         /// - 恢复多指书写模式状态
         /// - 包含异常处理
         /// </remarks>
-        private void RestoreStrokes(bool isBackupMain = false)
+        private void RestoreStrokes(bool isBackupMain = false, bool throwOnError = false)
         {
             try
             {
@@ -255,6 +217,8 @@ namespace Ink_Canvas
                 // 这里必须清除图片，因为页面切换时需要完全重置画布状态
                 inkCanvas.Children.Clear();
 
+                if (!isBackupMain && InstallPendingUInkPage(targetIndex)) return;
+
                 // 如果历史记录为空，直接返回（新页面或空页面）
                 if (TimeMachineHistories[targetIndex] == null)
                 {
@@ -265,48 +229,17 @@ namespace Ink_Canvas
                     return;
                 }
 
-                if (isBackupMain)
-                {
-                    timeMachine.ImportTimeMachineHistory(TimeMachineHistories[0]);
-                    var removed0 = CollectRemovedElementsFromHistory(TimeMachineHistories[0]);
-                    var elementsToProcess = new List<UIElement>();
-                    foreach (var item in TimeMachineHistories[0])
-                    {
-                        if (item.CommitType == TimeMachineHistoryType.ElementInsert &&
-                            !item.StrokeHasBeenCleared &&
-                            item.InsertedElement != null &&
-                            !removed0.Contains(item.InsertedElement))
-                        {
-                            elementsToProcess.Add(item.InsertedElement);
-                        }
-                        ApplyHistoryToCanvas(item, null, removed0);
-                    }
-                    RestoreMultiTouchModeState(0);
-                    ProcessElementsAfterRestore(elementsToProcess);
-                }
-                else
-                {
-                    timeMachine.ImportTimeMachineHistory(TimeMachineHistories[CurrentWhiteboardIndex]);
-                    var removed = CollectRemovedElementsFromHistory(TimeMachineHistories[CurrentWhiteboardIndex]);
-                    var elementsToProcess = new List<UIElement>();
-                    foreach (var item in TimeMachineHistories[CurrentWhiteboardIndex])
-                    {
-                        if (item.CommitType == TimeMachineHistoryType.ElementInsert &&
-                            !item.StrokeHasBeenCleared &&
-                            item.InsertedElement != null &&
-                            !removed.Contains(item.InsertedElement))
-                        {
-                            elementsToProcess.Add(item.InsertedElement);
-                        }
-                        ApplyHistoryToCanvas(item, null, removed);
-                    }
-                    RestoreMultiTouchModeState(CurrentWhiteboardIndex);
-                    ProcessElementsAfterRestore(elementsToProcess);
-                }
-
-
+                var history = TimeMachineHistories[targetIndex];
+                timeMachine.ImportTimeMachineHistory(history);
+                var previous = _currentCommitType;
+                _currentCommitType = CommitReason.CodeInput;
+                List<UIElement> elements;
+                try { elements = InstallPageHistory(history, inkCanvas); }
+                finally { _currentCommitType = previous; }
+                RestoreMultiTouchModeState(targetIndex);
+                ProcessElementsAfterRestore(elements);
             }
-            catch
+            catch when (!throwOnError)
             {
                 // ignored
             }
@@ -617,6 +550,7 @@ namespace Ink_Canvas
             {
                 for (var i = WhiteboardTotalCount; i > CurrentWhiteboardIndex; i--)
                 {
+                    _uinkBoard[i] = _uinkBoard[i - 1];
                     TimeMachineHistories[i] = TimeMachineHistories[i - 1];
                     savedMultiTouchModeStates[i] = savedMultiTouchModeStates[i - 1];
                     frozenPages[i] = frozenPages[i - 1];
@@ -624,6 +558,7 @@ namespace Ink_Canvas
                 }
             }
 
+            _uinkBoard[CurrentWhiteboardIndex] = null;
             // 确保新页面的历史记录为空
             TimeMachineHistories[CurrentWhiteboardIndex] = null;
             frozenPages[CurrentWhiteboardIndex] = false;
@@ -670,6 +605,9 @@ namespace Ink_Canvas
             ClearAllSelection();
             inkCanvas.EditingMode = previousEditingMode;
 
+            // 页面身份、尚未访问的原始页和背景随槽位一起移动。
+            Array.Copy(_uinkBoard, pageIndex + 1, _uinkBoard, pageIndex, WhiteboardTotalCount - pageIndex);
+            _uinkBoard[WhiteboardTotalCount] = null;
             if (pageIndex == CurrentWhiteboardIndex)
             {
                 PauseAllCanvasMediaPlayback();
@@ -680,7 +618,7 @@ namespace Ink_Canvas
                 {
                     for (var i = CurrentWhiteboardIndex; i < oldTotal; i++)
                     {
-                        TimeMachineHistories[i] = FlattenPageHistory(TimeMachineHistories[i + 1]);
+                        TimeMachineHistories[i] = ShiftUInkBoardHistory(i);
                         savedMultiTouchModeStates[i] = savedMultiTouchModeStates[i + 1];
                         frozenPages[i] = frozenPages[i + 1];
                         pageLastUserInkMutationUtc[i] = pageLastUserInkMutationUtc[i + 1];
@@ -699,7 +637,7 @@ namespace Ink_Canvas
             {
                 for (var i = pageIndex; i < WhiteboardTotalCount; i++)
                 {
-                    TimeMachineHistories[i] = FlattenPageHistory(TimeMachineHistories[i + 1]);
+                    TimeMachineHistories[i] = ShiftUInkBoardHistory(i);
                     savedMultiTouchModeStates[i] = savedMultiTouchModeStates[i + 1];
                     frozenPages[i] = frozenPages[i + 1];
                     pageLastUserInkMutationUtc[i] = pageLastUserInkMutationUtc[i + 1];
@@ -712,7 +650,7 @@ namespace Ink_Canvas
             {
                 for (var i = pageIndex; i < WhiteboardTotalCount; i++)
                 {
-                    TimeMachineHistories[i] = FlattenPageHistory(TimeMachineHistories[i + 1]);
+                    TimeMachineHistories[i] = ShiftUInkBoardHistory(i);
                     savedMultiTouchModeStates[i] = savedMultiTouchModeStates[i + 1];
                     frozenPages[i] = frozenPages[i + 1];
                     pageLastUserInkMutationUtc[i] = pageLastUserInkMutationUtc[i + 1];
