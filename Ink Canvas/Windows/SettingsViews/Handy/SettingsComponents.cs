@@ -5,6 +5,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Ink_Canvas.Windows.SettingsViews.Handy
 {
@@ -100,6 +102,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             // 输入框/按钮/下拉框的背景就会透出窗口后面的 Mica。
             Resources.MergedDictionaries.Add(
                 SettingsSurfaceResources.Create(SettingsSurfaceResources.CurrentIsDark));
+
+            // 下拉框磨砂玻璃：打开时模糊页面，下拉层用半透明画刷透出模糊内容。
+            SettingsComboBoxDropDown.Attach(this);
 
             foreach (var pair in ThemedControlStyles)
             {
@@ -288,6 +293,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         private void OnItemsChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
         {
             UpdateItemSeparators();
+            ScheduleDecorateGeneratedItems();
         }
 
         private void UpdateItemSeparators()
@@ -298,6 +304,57 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 card.IsExpanderItem = true;
                 card.ShowBottomSeparator = i < _items.Count - 1;
             }
+        }
+
+        private void OnItemsHostStatusChanged(object sender, EventArgs e)
+        {
+            if (_itemsHost?.ItemContainerGenerator.Status == GeneratorStatus.ContainersGenerated)
+            {
+                ScheduleDecorateGeneratedItems();
+            }
+        }
+
+        private void ScheduleDecorateGeneratedItems()
+        {
+            Dispatcher.BeginInvoke(new Action(DecorateGeneratedItemContainers), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>
+        /// 展开区子项是数据对象（由 <see cref="ItemTemplate"/> 生成 <see cref="SettingsCard"/>）时，
+        /// 真正的卡片在模板容器里，<see cref="UpdateItemSeparators"/> 拿不到，需要在这里补标记，
+        /// 否则这些卡片会继续带自己的圆角边框，而不是横线分隔。
+        /// </summary>
+        private void DecorateGeneratedItemContainers()
+        {
+            if (_itemsHost == null) return;
+            var generator = _itemsHost.ItemContainerGenerator;
+            for (var i = 0; i < _items.Count; i++)
+            {
+                var card = _items[i] as SettingsCard;
+                if (card == null)
+                {
+                    var container = generator.ContainerFromIndex(i) as DependencyObject;
+                    card = container == null ? null : FindSettingsCard(container);
+                }
+
+                if (card == null) continue;
+                card.IsExpanderItem = true;
+                card.ShowBottomSeparator = i < _items.Count - 1;
+            }
+        }
+
+        private static SettingsCard FindSettingsCard(DependencyObject root)
+        {
+            if (root == null) return null;
+            if (root is SettingsCard card) return card;
+            var count = VisualTreeHelper.GetChildrenCount(root);
+            for (var i = 0; i < count; i++)
+            {
+                var found = FindSettingsCard(VisualTreeHelper.GetChild(root, i));
+                if (found != null) return found;
+            }
+
+            return null;
         }
 
         static SettingsExpander()
@@ -411,9 +468,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             base.OnApplyTemplate();
             if (GetTemplateChild("PART_Items") is ItemsControl host)
             {
+                if (_itemsHost != null && !ReferenceEquals(_itemsHost, host))
+                {
+                    _itemsHost.ItemContainerGenerator.StatusChanged -= OnItemsHostStatusChanged;
+                }
                 _itemsHost = host;
                 host.ItemsSource = _items;
+                host.ItemContainerGenerator.StatusChanged -= OnItemsHostStatusChanged;
+                host.ItemContainerGenerator.StatusChanged += OnItemsHostStatusChanged;
                 ApplyItemTemplate();
+                ScheduleDecorateGeneratedItems();
             }
         }
     }
