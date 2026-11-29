@@ -62,7 +62,7 @@ dotnet build "InkCanvas.SettingsTreeView\InkCanvas.SettingsTreeView.csproj"
 | 项目 | csproj 路径 | 目标框架 | 说明 |
 | --- | --- | --- | --- |
 | InkCanvas.PowerPointAddIn | `InkCanvas.PowerPointAddIn/InkCanvas.PowerPointAddIn.csproj` | net472（VSTO） | 单独用 MSBuild 编译，见上文命令 2 |
-| InkCanvas.NativeInk.Tests | `InkCanvas.NativeInk.Tests/InkCanvas.NativeInk.Tests.csproj` | net6.0-windows10.0.19041.0 | 原生墨迹手动验证程序，按需单独编译 |
+| InkCanvas.Calibration.Tests | `InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj` | net10.0-windows10.0.19041.0 | 校准、手势和动画回归测试，按需单独运行 |
 
 ## 主项目 MSBuild 目标（改动构建流程前必读）
 

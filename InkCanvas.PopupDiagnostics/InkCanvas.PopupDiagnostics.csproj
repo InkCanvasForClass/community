@@ -2,13 +2,11 @@
   <!--
     菜单弹出动画的诊断工具：把动画代码"声称"的行为放进真实 WPF 管线跑一遍。
 
-    与 InkCanvas.NativeInk.Tests 的分工：
-    - NativeInk.Tests 是无人值守的单测（纯数学，不碰 WPF）；
-    - 本工具是人工/半自动的端到端核对，需要真实窗口与 Popup，因此单独成工程。
+    InkCanvas.Calibration.Tests 的动画单测覆盖曲线和时钟规则。
+    本工具用真实窗口与 Popup 核对几何行为，因此单独成工程。
 
-    它同样用 <Compile Include> 源码链接被测代码，避免"测的是拷贝、跑的是原版"。
-    故意不加入 Ink Canvas.sln：与 NativeInk.Tests 一样不参与 CI 构建，
-    免得给发布流水线增加一个只为诊断存在的产物。
+    用 <Compile Include> 链接被测源码，不维护测试专用副本。
+    不加入 Ink Canvas.sln，避免给发布流水线增加只用于诊断的产物。
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
