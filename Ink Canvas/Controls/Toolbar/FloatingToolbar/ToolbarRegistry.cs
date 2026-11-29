@@ -201,6 +201,9 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         /// </remarks>
         public static event Action ExtentSettled;
 
+        /// <summary>胶囊跨度、组件显隐和让位全部结束，可读取最终按钮坐标。</summary>
+        internal static event Action MotionSettled;
+
         /// <summary>
         /// 分段胶囊的跨度**正在逐帧变化**时回调（每帧一次，收尾后不再发）。
         /// </summary>
@@ -221,6 +224,20 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"ToolbarRegistry: 跨度变化回调失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+            NotifyMotionSettled();
+        }
+
+        private static void NotifyMotionSettled()
+        {
+            if (IsMotionActive) return;
+            try
+            {
+                MotionSettled?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"ToolbarRegistry: 动画落定回调失败: {ex.Message}", LogHelper.LogType.Warning);
             }
         }
 
@@ -3411,6 +3428,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                     _channelMotions.Remove(translate);
                 }
                 onSettled?.Invoke();
+                NotifyMotionSettled();
             };
 
             _channelMotions[translate] = onFrame;

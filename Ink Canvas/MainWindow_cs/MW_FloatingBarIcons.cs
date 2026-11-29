@@ -5164,7 +5164,6 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="mode">模式名称</param>
         private ToolbarImageButton _lastHighlightButton;
-        private int _indicatorAnimationGeneration;
         private Storyboard _activeIndicatorStoryboard;
         private EventHandler _activeIndicatorCompletedHandler;
         private string _pendingHighlightMode;
@@ -5178,12 +5177,18 @@ namespace Ink_Canvas
             ApplyFloatingBarIconHighlightImmediate(mode);
 
             _pendingHighlightMode = mode;
+            RefreshFloatingBarHighlightPosition();
+        }
+
+        private void RefreshFloatingBarHighlightPosition()
+        {
+            if (IndicatorBarFloatingBar == null) return;
             _highlightLayoutRetryCount = 0;
             int version = ++_highlightPositionVersion;
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_highlightPositionVersion != version) return;
-                AnimateFloatingBarHighlightTo(mode);
+                AnimateFloatingBarHighlightTo(_pendingHighlightMode ?? _currentToolMode);
             }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
@@ -5280,28 +5285,37 @@ namespace Ink_Canvas
         private bool _floatingBarHighlightRefreshPending;
         private bool _floatingBarHighlightRefreshHooked;
 
-        /// <summary>挂上「显隐动画收尾后重新定位高光」（幂等，重建工具栏时不会重复挂）。</summary>
+        /// <summary>跟踪工具栏排布和宿主显隐；换布局会复用同一套监听。</summary>
         internal void HookFloatingBarHighlightRefresh()
         {
-            if (_floatingBarHighlightRefreshHooked) return;
+            if (_floatingBarHighlightRefreshHooked || ViewboxFloatingBar == null) return;
             _floatingBarHighlightRefreshHooked = true;
-            ToolbarRegistry.ExtentSettled += OnFloatingBarHighlightMotionSettled;
+            ToolbarRegistry.MotionSettled += OnFloatingBarHighlightMotionSettled;
+            ViewboxFloatingBar.IsVisibleChanged += OnFloatingBarHighlightVisibilityChanged;
         }
+
+        private void UnhookFloatingBarHighlightRefresh()
+        {
+            if (_floatingBarHighlightRefreshHooked)
+            {
+                ToolbarRegistry.MotionSettled -= OnFloatingBarHighlightMotionSettled;
+                ViewboxFloatingBar.IsVisibleChanged -= OnFloatingBarHighlightVisibilityChanged;
+                _floatingBarHighlightRefreshHooked = false;
+            }
+            _highlightPositionVersion++;
+            _floatingBarHighlightRefreshPending = false;
+            StopFloatingBarIndicatorMotion(IndicatorBarFloatingBar);
+            _lastHighlightButton = null;
+        }
+
+        private void OnFloatingBarHighlightVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+            => RefreshFloatingBarHighlightPosition();
 
         private void OnFloatingBarHighlightMotionSettled()
         {
             if (!_floatingBarHighlightRefreshPending) return;
-            // 还有别的分段在跑就先等，等最后一段收尾时一起补
-            if (ToolbarRegistry.IsMotionActive) return;
-
             _floatingBarHighlightRefreshPending = false;
-            if (!IsFloatingBarContentVisible())
-            {
-                HideAllSelectionHighlights();
-                return;
-            }
-
-            SetFloatingBarHighlightPosition(_currentToolMode);
+            RefreshFloatingBarHighlightPosition();
         }
 
         private void AnimateFloatingBarHighlightTo(string mode)
@@ -5313,6 +5327,17 @@ namespace Ink_Canvas
                 var container = GridFloatingBarContainer;
 
                 if (selectionBG == null || indicatorBar == null || container == null) return;
+
+                // 宿主被迷你栏、白板或收纳状态隐藏时不要留动画；恢复可见后会重新定位。
+                if (isFloatingBarFolded || ViewboxFloatingBar?.IsVisible != true)
+                {
+                    _floatingBarHighlightRefreshPending = false;
+                    HideAllSelectionHighlights();
+                    return;
+                }
+
+                // 即使按钮这帧没移动，后续让位也可能改变它的槽位；整批结束时再复核一次。
+                _floatingBarHighlightRefreshPending = ToolbarRegistry.IsMotionActive;
 
                 ToolbarImageButton targetButton = null;
 
@@ -5339,26 +5364,16 @@ namespace Ink_Canvas
                         break;
                 }
 
-                if (targetButton == null || !IsElementVisibleInTree(targetButton))
-                {
-                    // 如果目标按钮不可见则隐藏高光
-                    HideAllSelectionHighlights();
-                    return;
-                }
-
-                // 收起途中按钮还可见、排布却已让出：这时量到的是"飞过的那一帧"，
-                // 高光会被钉在半路。等这一轮收尾后再按最终位置补一次。
-                if (ToolbarRegistry.IsElementHiding(targetButton))
+                // 已被配置移除、被条件隐藏或正在退场的按钮，不能留下独立的选中层。
+                if (targetButton == null || !targetButton.IsVisible || !container.IsAncestorOf(targetButton)
+                    || ToolbarRegistry.IsElementHiding(targetButton))
                 {
                     HideAllSelectionHighlights();
                     return;
                 }
 
-                if (ToolbarRegistry.IsElementMoving(targetButton))
-                {
-                    _floatingBarHighlightRefreshPending = true;
-                    return;
-                }
+                // 让位中不要把中间帧坐标当成最终槽位。MotionSettled 会按最新选择补一次定位。
+                if (ToolbarRegistry.IsElementMoving(targetButton)) return;
 
                 Point nextButtonOrigin;
                 try
@@ -5433,69 +5448,19 @@ namespace Ink_Canvas
                     return;
                 }
 
-                bool isFirstShow = _lastHighlightButton == null;
+                var previousButton = _lastHighlightButton;
+                bool sameTool = previousButton == targetButton;
+                bool alreadyAtTargetSlot = indicatorBar.IsVisible
+                    && Math.Abs(System.Windows.Controls.Canvas.GetLeft(indicatorBar) - nextBarLeft) < 0.5
+                    && Math.Abs(System.Windows.Controls.Canvas.GetTop(indicatorBar) - nextBarTop) < 0.5
+                    && indicatorBar.Width == (isVertical ? 3 : indicatorBarSize)
+                    && indicatorBar.Height == (isVertical ? indicatorBarSize : 3);
 
-                if (isFirstShow)
-                {
-                    selectionBG.Width = selectionWidth;
-                    selectionBG.Height = selectionHeight;
-                    System.Windows.Controls.Canvas.SetLeft(selectionBG, isVertical ? nextPos + 2 : nextPos);
-                    System.Windows.Controls.Canvas.SetTop(selectionBG, isVertical ? nextTop : nextTop + 2);
-
-                    _indicatorAnimationGeneration++;
-                    indicatorBar.RenderTransform = null;
-                    indicatorBar.Visibility = Visibility.Visible;
-                    indicatorBar.Width = isVertical ? 3 : indicatorBarSize;
-                    indicatorBar.Height = isVertical ? indicatorBarSize : 3;
-                    indicatorBar.Opacity = 1.0;
-                    System.Windows.Controls.Canvas.SetLeft(indicatorBar, nextBarLeft);
-                    System.Windows.Controls.Canvas.SetTop(indicatorBar, nextBarTop);
-
-                    selectionBG.Visibility = Visibility.Visible;
-                    if (!Settings.Appearance.DisableToolbarAnimation)
-                        targetButton.SetSelectedVisualOffset(true, ToolbarSpringSpec);
-                    _lastHighlightButton = targetButton;
-                    return;
-                }
-
-                double prevBarPos;
-                if (_lastHighlightButton != null && IsElementVisibleInTree(_lastHighlightButton))
-                {
-                    try
-                    {
-                        var prevOrigin = _lastHighlightButton.TransformToAncestor(container).Transform(new Point(0, 0));
-                        double prevSize = isVertical
-                            ? (_lastHighlightButton.ActualHeight > 0 ? _lastHighlightButton.ActualHeight : 44)
-                            : (_lastHighlightButton.ActualWidth > 0 ? _lastHighlightButton.ActualWidth : 44);
-                        prevBarPos = isVertical
-                            ? prevOrigin.Y + Math.Max(0, (prevSize - indicatorBarSize) / 2)
-                            : prevOrigin.X + Math.Max(0, (prevSize - indicatorBarSize) / 2);
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        prevBarPos = isVertical
-                            ? (System.Windows.Controls.Canvas.GetTop(indicatorBar))
-                            : (System.Windows.Controls.Canvas.GetLeft(indicatorBar));
-                        if (double.IsNaN(prevBarPos)) prevBarPos = isVertical ? nextBarTop : nextBarLeft;
-                    }
-                }
-                else
-                {
-                    prevBarPos = isVertical
-                        ? (System.Windows.Controls.Canvas.GetTop(indicatorBar))
-                        : (System.Windows.Controls.Canvas.GetLeft(indicatorBar));
-                    if (double.IsNaN(prevBarPos)) prevBarPos = isVertical ? nextBarTop : nextBarLeft;
-                }
-
-                double nextBarPos = isVertical ? nextBarTop : nextBarLeft;
-
-                var prevHighlightButton = _lastHighlightButton;
                 _lastHighlightButton = targetButton;
-
                 if (!Settings.Appearance.DisableToolbarAnimation)
                 {
-                    if (prevHighlightButton != null && prevHighlightButton != targetButton)
-                        prevHighlightButton.SetSelectedVisualOffset(false, ToolbarSpringSpec);
+                    if (previousButton != null && !sameTool)
+                        previousButton.SetSelectedVisualOffset(false, ToolbarSpringSpec);
                     targetButton.SetSelectedVisualOffset(true, ToolbarSpringSpec);
                 }
 
@@ -5505,145 +5470,100 @@ namespace Ink_Canvas
                 System.Windows.Controls.Canvas.SetTop(selectionBG, isVertical ? nextTop : nextTop + 2);
                 selectionBG.Visibility = Visibility.Visible;
 
-                indicatorBar.Visibility = Visibility.Visible;
+                // 重复选中同一个槽位不会让还在拉伸的指示条瞬间结束。
+                if (sameTool && alreadyAtTargetSlot) return;
 
-                double distance = Math.Abs(nextBarPos - prevBarPos);
-
-                if (distance < 0.5)
+                // 改选时读取当前可见的两端，而不是上一次请求的目标坐标。
+                // 同一个工具在静止时因重新排版换槽，只需对齐到新位置。
+                Rect source = Rect.Empty;
+                if (previousButton != null && indicatorBar.IsVisible && (!sameTool || _activeIndicatorStoryboard != null))
                 {
-                    _indicatorAnimationGeneration++;
-                    indicatorBar.RenderTransform = null;
-                    indicatorBar.Width = isVertical ? 3 : indicatorBarSize;
-                    indicatorBar.Height = isVertical ? indicatorBarSize : 3;
-                    System.Windows.Controls.Canvas.SetLeft(indicatorBar, nextBarLeft);
-                    System.Windows.Controls.Canvas.SetTop(indicatorBar, nextBarTop);
-                    return;
+                    source = indicatorBar.TransformToAncestor(container).TransformBounds(new Rect(indicatorBar.RenderSize));
                 }
 
-                if (_activeIndicatorStoryboard != null)
-                {
-                    var oldStoryboard = _activeIndicatorStoryboard;
-                    _activeIndicatorStoryboard = null;
-                    try
-                    {
-                        oldStoryboard.Stop(indicatorBar);
-                        // 解除 Completed 订阅，避免 lambda 闭包持有 indicatorBar 长期存活
-                        if (_activeIndicatorCompletedHandler != null)
-                        {
-                            oldStoryboard.Completed -= _activeIndicatorCompletedHandler;
-                            _activeIndicatorCompletedHandler = null;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"[Toolbar] 切换浮动栏高亮指示条位置时停止旧动画并解绑 Completed 失败: {ex.Message}", LogHelper.LogType.Info);
-                    }
-                    indicatorBar.RenderTransform = null;
-                    indicatorBar.Opacity = 1.0;
-                }
-
-                _indicatorAnimationGeneration++;
-                indicatorBar.RenderTransform = null;
-
-                double from = prevBarPos - nextBarPos;
-                double to = 0;
-                double dimension = indicatorBarSize;
-                double stretchScale = distance / dimension + 1.0;
-
+                StopFloatingBarIndicatorMotion(indicatorBar);
                 System.Windows.Controls.Canvas.SetLeft(indicatorBar, nextBarLeft);
                 System.Windows.Controls.Canvas.SetTop(indicatorBar, nextBarTop);
                 indicatorBar.Width = isVertical ? 3 : indicatorBarSize;
                 indicatorBar.Height = isVertical ? indicatorBarSize : 3;
+                indicatorBar.Opacity = 1.0;
+                indicatorBar.Visibility = Visibility.Visible;
 
-                indicatorBar.RenderTransform = new TransformGroup
-                {
-                    Children =
-                    {
-                        new ScaleTransform(),
-                        new TranslateTransform()
-                    }
-                };
-
-                var storyboard = new Storyboard { FillBehavior = FillBehavior.Stop };
-
-                var posAnim = new DoubleAnimationUsingKeyFrames
-                {
-                    KeyFrames =
-                    {
-                        new DiscreteDoubleKeyFrame(from < to ? from : (from + (dimension * (1.0 - 1))), KeyTime.FromPercent(0.0)),
-                        new DiscreteDoubleKeyFrame(from < to ? (to + (dimension * (1.0 - 1))) : to, KeyTime.FromPercent(0.333)),
-                    },
-                    Duration = TimeSpan.FromMilliseconds(600)
-                };
-
-                var scaleAnim = new DoubleAnimationUsingKeyFrames
-                {
-                    KeyFrames =
-                    {
-                        new DiscreteDoubleKeyFrame(1.0, KeyTime.FromPercent(0.0)),
-                        new SplineDoubleKeyFrame(stretchScale, KeyTime.FromPercent(0.333), new KeySpline(new Point(0.9, 0.1), new Point(1.0, 0.2))),
-                        new SplineDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), new KeySpline(new Point(0.1, 0.9), new Point(0.2, 1.0)))
-                    },
-                    Duration = TimeSpan.FromMilliseconds(600)
-                };
-
-                var centerAnim = new DoubleAnimationUsingKeyFrames
-                {
-                    KeyFrames =
-                    {
-                        new DiscreteDoubleKeyFrame(from < to ? 0.0 : dimension, KeyTime.FromPercent(0.0)),
-                        new DiscreteDoubleKeyFrame(from < to ? dimension : 0.0, KeyTime.FromPercent(0.333)),
-                    },
-                    Duration = TimeSpan.FromMilliseconds(600)
-                };
-
-                Storyboard.SetTarget(posAnim, indicatorBar);
-                Storyboard.SetTarget(scaleAnim, indicatorBar);
-                Storyboard.SetTarget(centerAnim, indicatorBar);
-
-                if (isVertical)
-                {
-                    Storyboard.SetTargetProperty(posAnim, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"));
-                    Storyboard.SetTargetProperty(scaleAnim, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"));
-                    Storyboard.SetTargetProperty(centerAnim, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.CenterY)"));
-                }
-                else
-                {
-                    Storyboard.SetTargetProperty(posAnim, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.X)"));
-                    Storyboard.SetTargetProperty(scaleAnim, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"));
-                    Storyboard.SetTargetProperty(centerAnim, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.CenterX)"));
-                }
-
-                storyboard.Children.Add(posAnim);
-                storyboard.Children.Add(scaleAnim);
-                storyboard.Children.Add(centerAnim);
-
-                int currentGeneration = _indicatorAnimationGeneration;
-                _activeIndicatorStoryboard = storyboard;
-                EventHandler completedHandler = null;
-                completedHandler = (s, e) =>
-                {
-                    storyboard.Completed -= completedHandler;
-                    _activeIndicatorCompletedHandler = null;
-                    if (currentGeneration != _indicatorAnimationGeneration) return;
-                    _activeIndicatorStoryboard = null;
-                    indicatorBar.RenderTransform = null;
-                };
-                _activeIndicatorCompletedHandler = completedHandler;
-                storyboard.Completed += completedHandler;
-
-                storyboard.Begin(indicatorBar, true);
-                storyboard.Pause(indicatorBar);
-                storyboard.SeekAlignedToLastTick(indicatorBar, TimeSpan.Zero, TimeSeekOrigin.BeginTime);
-                Dispatcher.BeginInvoke(() =>
-                {
-                    storyboard.Resume(indicatorBar);
-                }, System.Windows.Threading.DispatcherPriority.Loaded);
+                double span = isVertical ? source.Height : source.Width;
+                if (!source.IsEmpty && span > 0)
+                    AnimateFloatingBarIndicator(indicatorBar, isVertical, isVertical ? source.Top : source.Left, span,
+                        isVertical ? nextBarTop : nextBarLeft, indicatorBarSize);
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"设置高光位置失败: {ex.Message}", LogHelper.LogType.Error);
             }
+        }
+
+        private void AnimateFloatingBarIndicator(Border indicator, bool vertical, double start, double span,
+            double target, double restingSpan)
+        {
+            if (Math.Abs(start - target) < 0.5 && Math.Abs(span - restingSpan) < 0.5) return;
+
+            // 先伸展到覆盖当前条和目标槽位，再向目标收拢。两端同曲线，不必在拉伸中途切换缩放原点。
+            double wideStart = Math.Min(start, target);
+            double wideSpan = Math.Max(start + span, target + restingSpan) - wideStart;
+            double startScale = span / restingSpan;
+            double startOffset = start - target;
+            var scale = vertical ? new ScaleTransform(1, startScale) : new ScaleTransform(startScale, 1);
+            var shift = vertical ? new TranslateTransform(0, startOffset) : new TranslateTransform(startOffset, 0);
+            indicator.RenderTransform = new TransformGroup { Children = { scale, shift } };
+
+            var duration = TimeSpan.FromMilliseconds(600);
+            DoubleAnimationUsingKeyFrames Track(double from, double stretched, double to) => new()
+            {
+                Duration = duration,
+                KeyFrames =
+                {
+                    new DiscreteDoubleKeyFrame(from, KeyTime.FromPercent(0)),
+                    new SplineDoubleKeyFrame(stretched, KeyTime.FromPercent(0.333), new KeySpline(0.9, 0.1, 1.0, 0.2)),
+                    new SplineDoubleKeyFrame(to, KeyTime.FromPercent(1), new KeySpline(0.1, 0.9, 0.2, 1.0)),
+                },
+            };
+
+            var position = Track(startOffset, wideStart - target, 0);
+            var extent = Track(startScale, wideSpan / restingSpan, 1);
+            Storyboard.SetTarget(position, indicator);
+            Storyboard.SetTarget(extent, indicator);
+            Storyboard.SetTargetProperty(position, new PropertyPath(vertical
+                ? "(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
+                : "(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.X)"));
+            Storyboard.SetTargetProperty(extent, new PropertyPath(vertical
+                ? "(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
+                : "(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"));
+
+            var storyboard = new Storyboard { FillBehavior = FillBehavior.Stop, Children = { position, extent } };
+            EventHandler completedHandler = null;
+            completedHandler = (_, _) =>
+            {
+                storyboard.Completed -= completedHandler;
+                if (ReferenceEquals(_activeIndicatorCompletedHandler, completedHandler))
+                    _activeIndicatorCompletedHandler = null;
+                if (ReferenceEquals(_activeIndicatorStoryboard, storyboard)) StopFloatingBarIndicatorMotion(indicator);
+            };
+            _activeIndicatorCompletedHandler = completedHandler;
+            storyboard.Completed += completedHandler;
+            _activeIndicatorStoryboard = storyboard;
+            storyboard.Begin(indicator, true);
+        }
+
+        private void StopFloatingBarIndicatorMotion(Border indicator)
+        {
+            var storyboard = _activeIndicatorStoryboard;
+            _activeIndicatorStoryboard = null;
+            if (storyboard != null && _activeIndicatorCompletedHandler != null)
+            {
+                storyboard.Completed -= _activeIndicatorCompletedHandler;
+                _activeIndicatorCompletedHandler = null;
+            }
+            if (indicator == null) return;
+            storyboard?.Remove(indicator);
+            indicator.RenderTransform = null;
         }
 
         /// <summary>
@@ -5781,12 +5701,9 @@ namespace Ink_Canvas
             {
                 SelectionBGFloatingBar.Visibility = Visibility.Hidden;
             }
-            if (IndicatorBarFloatingBar != null)
-            {
-                IndicatorBarFloatingBar.BeginAnimation(System.Windows.Controls.Canvas.LeftProperty, null);
-                IndicatorBarFloatingBar.RenderTransform = null;
-                IndicatorBarFloatingBar.Visibility = Visibility.Hidden;
-            }
+            var indicator = IndicatorBarFloatingBar;
+            StopFloatingBarIndicatorMotion(indicator);
+            if (indicator != null) indicator.Visibility = Visibility.Hidden;
             _lastHighlightButton = null;
         }
 
@@ -5931,18 +5848,6 @@ namespace Ink_Canvas
             return false;
         }
 
-        private bool IsElementVisibleInTree(FrameworkElement element)
-        {
-            if (element == null || element.Visibility != Visibility.Visible) return false;
-            var parent = VisualTreeHelper.GetParent(element);
-            while (parent != null)
-            {
-                if (parent is FrameworkElement fe && fe.Visibility != Visibility.Visible) return false;
-                parent = VisualTreeHelper.GetParent(parent);
-            }
-            return true;
-        }
-
         /// <summary>
         /// 获取当前选中的模式
         /// </summary>
@@ -6057,16 +5962,9 @@ namespace Ink_Canvas
         /// </summary>
         internal void SetAnnotationModeFromAutomation(bool enterAnnotation)
         {
-            if (enterAnnotation)
-            {
-                if (SetCurrentToolMode(InkCanvasEditingMode.Ink))
-                    UpdateCurrentToolMode("pen");
-            }
-            else
-            {
-                if (SetCurrentToolMode(InkCanvasEditingMode.None))
-                    UpdateCurrentToolMode("cursor");
-            }
+            if (!SetCurrentToolMode(enterAnnotation ? InkCanvasEditingMode.Ink : InkCanvasEditingMode.None)) return;
+            UpdateCurrentToolMode(enterAnnotation ? "pen" : "cursor");
+            SetFloatingBarHighlightPosition(_currentToolMode);
         }
 
         #endregion
