@@ -265,6 +265,7 @@
                                  dd:DragDrop.IsDragSource="True"
                                  touch:TouchAwareDragDropHelper.IsEnabled="True"
                                  Background="Transparent" BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  SelectionMode="Single"
                                  SelectionChanged="LibraryList_SelectionChanged">
                             <ListView.ItemContainerStyle>
@@ -272,6 +273,7 @@
                                     <Setter Property="Padding" Value="0"/>
                                     <Setter Property="MinHeight" Value="0"/>
                                     <Setter Property="Margin" Value="1.5"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                     <EventSetter Event="Loaded" Handler="ListViewItem_Loaded"/>
                                 </Style>
                             </ListView.ItemContainerStyle>

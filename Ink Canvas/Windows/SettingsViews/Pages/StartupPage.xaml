@@ -70,20 +70,25 @@
                                      Description="{x:Static props:StartupStrings.ExternalProtocol_ShortcutCreateHint}">
                         <handy:SimpleStackPanel Orientation="Horizontal" Spacing="10">
                             <Button x:Name="BtnShortcutBoard"
-                                    Click="BtnShortcut_Click" Tag="board"
-                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                                    Click="BtnShortcut_Click" Tag="board" Height="Auto" MinHeight="0"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand"
+                                    VerticalAlignment="Center" />
                             <Button x:Name="BtnShortcutBooth"
-                                    Click="BtnShortcut_Click" Tag="booth"
-                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                                    Click="BtnShortcut_Click" Tag="booth" Height="Auto" MinHeight="0"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand"
+                                    VerticalAlignment="Center" />
                             <Button x:Name="BtnShortcutRandom"
-                                    Click="BtnShortcut_Click" Tag="rand"
-                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                                    Click="BtnShortcut_Click" Tag="rand" Height="Auto" MinHeight="0"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand"
+                                    VerticalAlignment="Center" />
                             <Button x:Name="BtnShortcutSettings"
-                                    Click="BtnShortcut_Click" Tag="settings"
-                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                                    Click="BtnShortcut_Click" Tag="settings" Height="Auto" MinHeight="0"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand"
+                                    VerticalAlignment="Center" />
                             <Button x:Name="BtnShortcutAnnotate"
-                                    Click="BtnShortcut_Click" Tag="annotate"
-                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" />
+                                    Click="BtnShortcut_Click" Tag="annotate" Height="Auto" MinHeight="0"
+                                    Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand"
+                                    VerticalAlignment="Center" />
                         </handy:SimpleStackPanel>
                     </handy:SettingsCard>
                 </handy:SettingsExpander.Items>

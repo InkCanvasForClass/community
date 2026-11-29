@@ -15,8 +15,8 @@
                     <Grid Background="Transparent">
                         <Border x:Name="Track"
                                 CornerRadius="11"
-                                Background="#33000000"
-                                BorderBrush="#33000000"
+                                Background="{DynamicResource SecondaryRegionBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1"
                                 SnapsToDevicePixels="True" />
                         <Border x:Name="Thumb"
@@ -26,14 +26,45 @@
                                 Margin="3,0"
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Center"
-                                Background="#FF9E9E9E" />
+                                Background="{DynamicResource SettingsSwitchThumbOffBrush}">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="ThumbTransform" X="0" />
+                            </Border.RenderTransform>
+                        </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="#FF0067C0" />
-                            <Setter TargetName="Track" Property="BorderBrush" Value="#FF0067C0" />
-                            <Setter TargetName="Thumb" Property="Background" Value="#FFFFFFFF" />
-                            <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource SettingsSwitchTrackOnBrush}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource SettingsSwitchTrackOnBrush}" />
+                            <Setter TargetName="Thumb" Property="Background" Value="{DynamicResource SettingsSwitchThumbOnBrush}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbTransform"
+                                                         Storyboard.TargetProperty="X"
+                                                         To="22"
+                                                         Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbTransform"
+                                                         Storyboard.TargetProperty="X"
+                                                         To="0"
+                                                         Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Track" Property="Opacity" Value="0.88" />
