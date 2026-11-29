@@ -156,6 +156,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void BindElementEvents(FrameworkElement element)
         {
+            if (WasUInkElementBound(element)) return;
             if (element is CanvasMediaControl mediaControl)
             {
                 mediaControl.RegisterSelectHandler(Element_MouseLeftButtonDown);
@@ -1436,6 +1437,7 @@ namespace Ink_Canvas
         {
             try
             {
+                var owner = PdfPageIdentity();
                 string savePath = Path.Combine(Settings.Automation.AutoSavedStrokesLocation, "File Dependency");
                 if (!Directory.Exists(savePath))
                     Directory.CreateDirectory(savePath);
@@ -1445,6 +1447,7 @@ namespace Ink_Canvas
                 await Task.Run(() => File.Copy(filePath, newFilePath, true));
 
                 uint pageCount = await PdfWinRtHelper.GetPageCountAsync(newFilePath);
+                if (owner != PdfPageIdentity()) return null;
                 if (pageCount == 0)
                 {
                     ShowNotification("无法打开 PDF（可能已加密、损坏或不支持）。");
@@ -1454,7 +1457,8 @@ namespace Ink_Canvas
                 bool compress = isLoaded && Settings.Canvas.IsCompressPicturesUploaded;
                 var view = new PdfEmbeddedView();
                 await view.InitializeAsync(newFilePath, pageCount, compress);
-                WirePdfStrokePersistence(view);
+                if (owner != PdfPageIdentity()) return null;
+                CompleteRestoredPdf(view, owner.Generation);
                 view.Tag = filePath;
                 return view;
             }
@@ -1467,28 +1471,20 @@ namespace Ink_Canvas
         }
 
         /// <summary>从保存的 <see cref="CanvasElementInfo"/> 恢复 PDF（与打开墨迹时的图片恢复流程一致，不单独写入时间轴）。</summary>
-        private async Task RestorePdfFromElementInfoAsync(CanvasElementInfo info)
+        private async Task RestorePdfFromElementInfoAsync(CanvasElementInfo info, int generation)
         {
-            if (info == null || inkCanvas == null) return;
+            if (info == null || inkCanvas == null || generation != _uinkOpenGeneration) return;
             if (!string.Equals(info.Type, "Pdf", StringComparison.OrdinalIgnoreCase)) return;
             if (string.IsNullOrEmpty(info.SourcePath) || !File.Exists(info.SourcePath)) return;
 
             try
             {
-                uint pageCount = await PdfWinRtHelper.GetPageCountAsync(info.SourcePath);
-                if (pageCount == 0) return;
-
-                bool compress = isLoaded && Settings.Canvas.IsCompressPicturesUploaded;
-                uint initial = 0;
-                if (info.PdfCurrentPage.HasValue)
-                    initial = (uint)Math.Max(0, Math.Min(info.PdfCurrentPage.Value, (int)pageCount - 1));
-
+                var owner = PdfPageIdentity();
                 var view = new PdfEmbeddedView
                 {
                     Name = "pdf_" + DateTime.Now.ToString("yyyyMMdd_HH_mm_ss_fff")
                 };
-                await view.InitializeAsync(info.SourcePath, pageCount, compress, initial);
-                WirePdfStrokePersistence(view);
+                if (!await RestorePdfFromElementInfoAsync(info, view, () => owner == PdfPageIdentity())) return;
 
                 if (info.Width > 0) view.Width = info.Width;
                 if (info.Height > 0) view.Height = info.Height;
@@ -1500,12 +1496,63 @@ namespace Ink_Canvas
                 BindElementEvents(view);
                 inkCanvas.Children.Add(view);
                 _pdfSidebarNextPositionUseHostTransform = true;
-                SyncPdfPageSidebarWithCanvas();
+                CompleteRestoredPdf(view, generation);
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"从 .elements.json 恢复 PDF 失败: {ex.Message}", LogHelper.LogType.Error);
             }
+        }
+
+        // MEDIA-9：普通 sidecar 与 UInk 共用实际页数及页号钳制。UInk 控件已在所属撤销组中。
+        private async Task<bool> RestorePdfFromElementInfoAsync(CanvasElementInfo info, PdfEmbeddedView view,
+            Func<bool> ownsPage, Action<uint> onPageCount = null, uint? requestedPage = null)
+        {
+            bool imported = view.Tag is UInkPdfState;
+            uint count = imported
+                ? await Task.Run(() => PdfWinRtHelper.GetUInkPageCountAsync(info.SourcePath))
+                : await PdfWinRtHelper.GetPageCountAsync(info.SourcePath);
+            if (count == 0 || !ownsPage()) return false;
+            onPageCount?.Invoke(count);
+            uint initial = Math.Min(requestedPage ?? (uint)Math.Max(0, info.PdfCurrentPage ?? 0), count - 1);
+            if (imported)
+                await PdfWinRtHelper.WithUInkRenderBudgetAsync(() => view.InitializeAsync(info.SourcePath, count, false, initial));
+            else
+                await view.InitializeAsync(info.SourcePath, count, isLoaded && Settings.Canvas.IsCompressPicturesUploaded, initial);
+            return ownsPage();
+        }
+
+        private (int Generation, int Mode, int Page, UInkBoardSlot Slot) PdfPageIdentity()
+        {
+            if (currentMode != 0)
+            {
+                // 页号可在等待期间被删除、复用；随页移动的槽引用也必须一致。
+                var slot = GetUInkSlot(CurrentWhiteboardIndex) ?? (_uinkBoard[CurrentWhiteboardIndex] =
+                    new UInkBoardSlot { SavedHistory = TimeMachineHistories[CurrentWhiteboardIndex] });
+                return (_uinkOpenGeneration, currentMode, CurrentWhiteboardIndex, slot);
+            }
+            int slide = IsInPPTPresentationMode ? _pptManager?.GetCurrentSlideNumber() ?? 0 : 0;
+            return (_uinkOpenGeneration, currentMode, slide, null);
+        }
+
+        internal void CompleteRestoredPdf(PdfEmbeddedView view, int generation)
+        {
+            if (generation != _uinkOpenGeneration) return;
+            if (!inkCanvas.Children.Contains(view))
+            {
+                // 正常翻页可暂时卸下控件；等原控件重新上屏再注入主画布回调。
+                void OnLoaded(object sender, RoutedEventArgs e)
+                {
+                    view.Loaded -= OnLoaded;
+                    if (generation == _uinkOpenGeneration && inkCanvas.Children.Contains(view))
+                        CompleteRestoredPdf(view, generation);
+                }
+                view.Loaded += OnLoaded;
+                return;
+            }
+            // MEDIA-4：导入的墨迹属于白板页。PDF 翻页只导航和更新侧栏。
+            if (view.Tag is not UInkPdfState) WirePdfStrokePersistence(view);
+            SyncPdfPageSidebarWithCanvas();
         }
 
         /// <summary>为 PdfEmbeddedView 注入墨迹持久化回调，使墨迹跟随 PDF 翻页。</summary>
@@ -1516,7 +1563,7 @@ namespace Ink_Canvas
             view.EnableStrokesPersistence = true;
             view.CaptureStrokes = () =>
             {
-                if (inkCanvas?.Strokes == null || inkCanvas.Strokes.Count == 0)
+                if (inkCanvas?.Strokes == null || !inkCanvas.Children.Contains(view) || inkCanvas.Strokes.Count == 0)
                     return null;
                 var ms = new MemoryStream();
                 inkCanvas.Strokes.Save(ms);
@@ -1527,7 +1574,7 @@ namespace Ink_Canvas
             };
             view.ApplyStrokes = (data) =>
             {
-                if (data == null || data.Length <= 8) return;
+                if (data == null || data.Length <= 8 || !inkCanvas.Children.Contains(view)) return;
                 try
                 {
                     var sc = new StrokeCollection(new MemoryStream(data));
@@ -1541,6 +1588,7 @@ namespace Ink_Canvas
             };
             view.ClearAllStrokes = () =>
             {
+                if (!inkCanvas.Children.Contains(view)) return;
                 ClearStrokes(true);
                 timeMachine.ClearStrokeHistory();
             };
@@ -2066,7 +2114,8 @@ namespace Ink_Canvas
         private PdfEmbeddedView GetPdfSidebarTargetElement()
         {
             if (inkCanvas == null) return null;
-            var pdfs = inkCanvas.Children.OfType<PdfEmbeddedView>().ToList();
+            var pdfs = inkCanvas.Children.OfType<PdfEmbeddedView>()
+                .Where(pdf => pdf.Content is not UInk.UInkMissingMedia && pdf.Tag is not UInkWaitingMedia).ToList();
             if (pdfs.Count == 0) return null;
             if (currentSelectedElement is PdfEmbeddedView sel && pdfs.Contains(sel))
                 return sel;
@@ -2685,7 +2734,7 @@ namespace Ink_Canvas
             {
                 var pdf = GetPdfSidebarTargetElement();
                 if (pdf != null && pdf.CanGoPrevious)
-                    await pdf.GoToPreviousPageAsync();
+                    await NavigateRestoredPdfAsync(pdf, previous: true);
                 SyncPdfPageSidebarWithCanvas();
             }
             catch (Exception ex)
@@ -2701,7 +2750,7 @@ namespace Ink_Canvas
             {
                 var pdf = GetPdfSidebarTargetElement();
                 if (pdf != null && pdf.CanGoNext)
-                    await pdf.GoToNextPageAsync();
+                    await NavigateRestoredPdfAsync(pdf, previous: false);
                 SyncPdfPageSidebarWithCanvas();
             }
             catch (Exception ex)

@@ -438,4 +438,25 @@
   <data name="Shape_RemoveAsymptote" xml:space="preserve">
     <value>Remove asymptote lines?</value>
   </data>
+  <data name="Canvas_UInkCapacity" xml:space="preserve">
+    <value>Opened {0} whiteboard pages. {1} additional pages exceeded the page limit.</value>
+  </data>
+  <data name="Canvas_UInkSaveAs" xml:space="preserve">
+    <value>Save a new copy to keep the original document. Some content may display differently or be omitted.</value>
+  </data>
+  <data name="Canvas_UInkPptByPosition" xml:space="preserve">
+    <value>{0} page(s) matched by slide number because slide IDs were unavailable.</value>
+  </data>
+  <data name="Canvas_UInkPptRestored" xml:space="preserve">
+    <value>Retained {0} unbound slides and restored {1} slides.</value>
+  </data>
+  <data name="Canvas_UInkLayerOrder" xml:space="preserve">
+    <value>Ink appears above media in ICC. The stacking order on this page may differ from the file.</value>
+  </data>
+  <data name="Canvas_UInkMediaDropped" xml:space="preserve">
+    <value>Skipped {0} media items with missing or unsafe resources.</value>
+  </data>
+  <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
+    <value>The original slide archive was preserved. This show was saved to {0}.</value>
+  </data>
 </root>
