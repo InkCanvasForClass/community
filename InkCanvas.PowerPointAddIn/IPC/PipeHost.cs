@@ -10,17 +10,22 @@ namespace InkCanvas.PowerPointAddIn.IPC
     public sealed class PipeHost : IDisposable
     {
         private readonly Func<string, string> _dispatch;
+        private readonly string _pipeName;
+        private readonly object _lifecycleLock = new object();
         private readonly object _sendLock = new object();
         private CancellationTokenSource _cts;
-        private NamedPipeServerStream _currentPipe;
+        private volatile NamedPipeServerStream _currentPipe;
         private volatile bool _clientConnected;
         private bool _disposed;
 
         public bool IsEnabled => _clientConnected;
 
-        public PipeHost(Func<string, string> dispatch)
+        public PipeHost(Func<string, string> dispatch) : this(dispatch, PipeConstants.PipeName) { }
+
+        internal PipeHost(Func<string, string> dispatch, string pipeName)
         {
             _dispatch = dispatch;
+            _pipeName = pipeName;
         }
 
         /// <summary>
@@ -48,24 +53,37 @@ namespace InkCanvas.PowerPointAddIn.IPC
 
         public void Start()
         {
-            if (_cts != null) return;
-            _cts = new CancellationTokenSource();
-            Task.Run(() => AcceptLoop(_cts.Token));
+            lock (_lifecycleLock)
+            {
+                if (_disposed || _cts != null) return;
+                _cts = new CancellationTokenSource();
+                var token = _cts.Token;
+                Task.Run(() => AcceptLoop(token));
+            }
         }
 
         public void Stop()
         {
-            try { _cts?.Cancel(); } catch { }
-            _cts?.Dispose();
-            _cts = null;
-            _clientConnected = false;
+            lock (_lifecycleLock)
+            {
+                try { _cts?.Cancel(); } catch { }
+                _cts?.Dispose();
+                _cts = null;
+                _clientConnected = false;
+                // 取消令牌可结束等待连接，但已连接的 ReadFrame 必须通过关闭管道解除。
+                try { _currentPipe?.Dispose(); } catch { }
+                _currentPipe = null;
+            }
         }
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-            Stop();
+            lock (_lifecycleLock)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                Stop();
+            }
         }
 
         private async Task AcceptLoop(CancellationToken token)
@@ -75,16 +93,24 @@ namespace InkCanvas.PowerPointAddIn.IPC
                 NamedPipeServerStream pipe = null;
                 try
                 {
-                    pipe = new NamedPipeServerStream(
-                        PipeConstants.PipeName,
-                        PipeDirection.InOut,
-                        1,
-                        PipeTransmissionMode.Byte,
-                        PipeOptions.Asynchronous);
+                    lock (_lifecycleLock)
+                    {
+                        if (token.IsCancellationRequested) return;
+                        pipe = new NamedPipeServerStream(
+                            _pipeName,
+                            PipeDirection.InOut,
+                            1,
+                            PipeTransmissionMode.Byte,
+                            PipeOptions.Asynchronous);
+                        _currentPipe = pipe;
+                    }
 
                     await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
-                    _currentPipe = pipe;
-                    _clientConnected = true;
+                    lock (_lifecycleLock)
+                    {
+                        if (token.IsCancellationRequested) return;
+                        _clientConnected = true;
+                    }
                     System.Diagnostics.Debug.WriteLine("ICC PPT Agent: client connected");
 
                     HandleClient(pipe, token);
@@ -96,9 +122,15 @@ namespace InkCanvas.PowerPointAddIn.IPC
                 }
                 finally
                 {
-                    _clientConnected = false;
-                    _currentPipe = null;
-                    try { pipe?.Dispose(); } catch { }
+                    lock (_lifecycleLock)
+                    {
+                        if (ReferenceEquals(_currentPipe, pipe))
+                        {
+                            _clientConnected = false;
+                            _currentPipe = null;
+                        }
+                        try { pipe?.Dispose(); } catch { }
+                    }
                 }
             }
         }

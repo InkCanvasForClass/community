@@ -4,6 +4,7 @@ using System.Windows;
 [assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]
 
 [assembly: ComVisible(false)]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("InkCanvas.FloatingBar.Tests")]
 
 // i18n: 默认/回退语言为简体中文，与 Strings.resx 默认文案一致。
 [assembly: System.Resources.NeutralResourcesLanguage("zh-CN", System.Resources.UltimateResourceFallbackLocation.MainAssembly)]
