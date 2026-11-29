@@ -57,12 +57,35 @@ dotnet build "InkCanvas.SettingsTreeView\InkCanvas.SettingsTreeView.csproj"
 > 注意目录名与项目名不一致：`InkCanvas.PptAgent.Contracts` 位于 `InkCanvas.PPTAgent.Contracts/`。
 > `Ink Canvas/InkCanvasForClass_*_wpftmp.csproj`、`InkCanvas.Controls/*_wpftmp.csproj` 是 WPF 编译中间产物，**不是真实项目，不要改**。
 
-### 解决方案外（2 个）
+### 解决方案外（3 个）
 
 | 项目 | csproj 路径 | 目标框架 | 说明 |
 | --- | --- | --- | --- |
 | InkCanvas.PowerPointAddIn | `InkCanvas.PowerPointAddIn/InkCanvas.PowerPointAddIn.csproj` | net472（VSTO） | 单独用 MSBuild 编译，见上文命令 2 |
 | InkCanvas.Calibration.Tests | `InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj` | net10.0-windows10.0.19041.0 | 校准、手势和动画回归测试，按需单独运行 |
+| InkCanvas.WinRTRecognition.Tests | `InkCanvas.WinRTRecognition.Tests/InkCanvas.WinRTRecognition.Tests.csproj` | net10.0-windows10.0.19041.0 | WinRT 图形、手写识别及内存压测，按需单独运行 |
+
+### WinRT 墨迹识别测试
+
+需要 Windows 10 2004（19041）或更新版本及 .NET 10 SDK。测试进程通过 `InkRecognitionManager` 指定 WinRT 后端，不启动主窗口、不读写用户配置。
+
+```powershell
+dotnet run --project InkCanvas.WinRTRecognition.Tests -c Debug -p:Platform=x64
+# 延长压测（默认 1000 轮，范围 1–5000）
+dotnet run --project InkCanvas.WinRTRecognition.Tests -c Debug -p:Platform=x64 -- --stress-iterations 5000
+# 分开启动进程，只运行指定负载的压测
+$project = 'InkCanvas.WinRTRecognition.Tests'
+dotnet run --project $project -c Debug -p:Platform=x64 -- --stress-only shape --stress-iterations 2000
+dotnet run --project $project -c Debug -p:Platform=x64 -- --stress-only handwriting --stress-iterations 2000
+# 越界纠正（每类默认 200 轮，独立进程测量）
+dotnet run --project $project -c Debug -p:Platform=x64 -- --correction-only shape
+dotnet run --project $project -c Debug -p:Platform=x64 -- --correction-only handwriting
+```
+
+- **识别率**：图形按类型精确匹配统计，手写按完整文本统计首选和任一候选命中率（多分词只比对合并的首选文本，不把局部候选当作整串命中）。基准样本必须命中，其他样本用于观察识别率，未命中会逐项列出。样本是固定的合成笔画，不能用于推算真实手写的识别率。
+- **语言依赖**：数字用当前系统首选识别器；简体中文用例依赖简中手写语言组件。未安装所需识别器时，相关用例标为 `SKIP`，不算通过。
+- **负载**：默认轮流识别圆形和数字笔画；用 `--stress-only shape|handwriting|mixed` 可只运行指定压测（显式指定的负载缺少识别器时标记 `SKIP` 并退出 2）。报告私有内存、托管内存、最近一次 GC 的托管堆提交量和工作集。对比预热后和结束后完全回收的内存，私有内存增长超过 64 MiB 或托管内存增长超过 16 MiB 判失败；中途采样私有内存增长超过 256 MiB 则停止压测。完整套件另测高采样密度单笔和多行批量笔画。单次异步识别限时 15 秒；观测到内存不足异常也会返回非零退出码。
+- **越界纠正**：`--correction-only` 在固定的 WPF 渲染目标上运行实际图形纠正和手写字形替换；包含跨越边界、完全离开画布、远坐标及超大跨度。用同一矩形在两种视口验证 8 倍尺寸门禁，并检查超大跨度保留原迹且纠正阶段的峰值提交增量不超过 64 MiB、远距离旧笔画不妨碍新笔画纠正。输出「纠正/保留」及布局、纠正和渲染阶段的进程峰值提交量。不指定 `shape` 或 `handwriting` 时两类都跑；`--stress-iterations` 可指定每类纠正的重复次数。
 
 ## 主项目 MSBuild 目标（改动构建流程前必读）
 
