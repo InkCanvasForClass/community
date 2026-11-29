@@ -78,6 +78,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             dictionary["SettingsIconBrush"] = isDark
                 ? new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF))
                 : new SolidColorBrush(Color.FromArgb(0xE6, 0x21, 0x21, 0x21));
+
+            // 设置开关：选中轨道用亮蓝色（避免默认深蓝），未选中圆点按主题给中性灰，选中圆点为白色。
+            dictionary["SettingsSwitchTrackOnBrush"] = Solid(0x5B, 0x9D, 0xF9);
+            dictionary["SettingsSwitchThumbOffBrush"] = isDark
+                ? new SolidColorBrush(Color.FromRgb(0xDE, 0xDE, 0xDE))
+                : new SolidColorBrush(Color.FromRgb(0x6B, 0x6B, 0x6B));
+            dictionary["SettingsSwitchThumbOnBrush"] = Solid(0xFF, 0xFF, 0xFF);
+        }
+
+        private static SolidColorBrush Solid(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
         }
 
         private static SolidColorBrush Brush(byte alpha, byte channel)

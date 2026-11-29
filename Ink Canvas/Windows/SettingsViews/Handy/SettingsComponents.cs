@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -284,10 +285,63 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             nameof(IsExpanded), typeof(bool), typeof(SettingsExpander), new PropertyMetadata(false, OnIsExpandedChanged));
 
         private readonly ObservableCollection<object> _items = new ObservableCollection<object>();
+        private DockPanel _headerHost;
 
         public SettingsExpander()
         {
             _items.CollectionChanged += OnItemsChanged;
+        }
+
+        /// <summary>
+        /// 头部右侧的开关决定分组是否展开：单向绑定，开关只影响展开状态，
+        /// 手动展开/收起不会反过来改变开关。
+        /// </summary>
+        protected override void OnContentChanged(object oldContent, object newContent)
+        {
+            base.OnContentChanged(oldContent, newContent);
+
+            if (oldContent is Switch)
+            {
+                BindingOperations.ClearBinding(this, IsExpandedProperty);
+            }
+
+            if (newContent is Switch toggle)
+            {
+                BindingOperations.SetBinding(this, IsExpandedProperty, new Binding(nameof(Switch.IsOn))
+                {
+                    Source = toggle,
+                    Mode = BindingMode.OneWay
+                });
+            }
+        }
+
+        private void OnHeaderMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left) return;
+            if (IsInteractiveSource(e.OriginalSource as DependencyObject)) return;
+
+            // 用 SetCurrentValue 保留开关到 IsExpanded 的单向绑定；直接赋值会把绑定清掉。
+            SetCurrentValue(IsExpandedProperty, !IsExpanded);
+            e.Handled = true;
+        }
+
+        /// <summary>点击头部里的开关、按钮、下拉框等交互控件时交给控件自己处理，不要顺带折叠分组。</summary>
+        private bool IsInteractiveSource(DependencyObject source)
+        {
+            while (source != null && !ReferenceEquals(source, _headerHost))
+            {
+                if (source is ButtonBase || source is TextBoxBase || source is PasswordBox ||
+                    source is ComboBox || source is Selector || source is RangeBase || source is Thumb)
+                {
+                    return true;
+                }
+
+                source = source is Visual || source is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(source)
+                    : LogicalTreeHelper.GetParent(source);
+            }
+
+            return false;
         }
 
         private void OnItemsChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -298,11 +352,25 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
         private void UpdateItemSeparators()
         {
-            for (var i = 0; i < _items.Count; i++)
+            var cards = new List<SettingsCard>();
+            foreach (var item in _items)
             {
-                if (_items[i] is not SettingsCard card) continue;
-                card.IsExpanderItem = true;
-                card.ShowBottomSeparator = i < _items.Count - 1;
+                if (item is SettingsCard card) cards.Add(card);
+            }
+
+            ApplyCardSeparators(cards);
+        }
+
+        /// <summary>
+        /// 只有多张卡片之间才画横线。按实际卡片数量计算，避免 Items 里混入非卡片项时
+        /// 最后一张卡也被标成“还有下一项”，从而在底部多出一条横线。
+        /// </summary>
+        private static void ApplyCardSeparators(IReadOnlyList<SettingsCard> cards)
+        {
+            for (var i = 0; i < cards.Count; i++)
+            {
+                cards[i].IsExpanderItem = true;
+                cards[i].ShowBottomSeparator = i < cards.Count - 1;
             }
         }
 
@@ -328,6 +396,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         {
             if (_itemsHost == null) return;
             var generator = _itemsHost.ItemContainerGenerator;
+            var cards = new List<SettingsCard>();
             for (var i = 0; i < _items.Count; i++)
             {
                 var card = _items[i] as SettingsCard;
@@ -337,10 +406,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                     card = container == null ? null : FindSettingsCard(container);
                 }
 
-                if (card == null) continue;
-                card.IsExpanderItem = true;
-                card.ShowBottomSeparator = i < _items.Count - 1;
+                if (card != null) cards.Add(card);
             }
+
+            ApplyCardSeparators(cards);
         }
 
         private static SettingsCard FindSettingsCard(DependencyObject root)
@@ -466,6 +535,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         public override void OnApplyTemplate()
         {
             base.OnApplyTemplate();
+
+            if (_headerHost != null)
+            {
+                _headerHost.MouseLeftButtonUp -= OnHeaderMouseLeftButtonUp;
+            }
+
+            _headerHost = GetTemplateChild("HeaderHost") as DockPanel;
+            if (_headerHost != null)
+            {
+                _headerHost.MouseLeftButtonUp += OnHeaderMouseLeftButtonUp;
+            }
+
             if (GetTemplateChild("PART_Items") is ItemsControl host)
             {
                 if (_itemsHost != null && !ReferenceEquals(_itemsHost, host))
