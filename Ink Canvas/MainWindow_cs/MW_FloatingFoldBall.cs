@@ -108,18 +108,16 @@ namespace Ink_Canvas
             if (FoldedBallMenu.IsOpen) StartAutoCollapseQuickPanelTimer();
         }
 
-        private void FoldedBallHost_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateFloatingFoldBallLayout();
-
         private void UpdateFloatingFoldBallLayout(bool moving = false)
         {
-            if (FoldedBall == null || !Settings.Appearance.UseFloatingFoldBall ||
-                Main_Grid.ActualWidth <= 0 || Main_Grid.ActualHeight <= 0) return;
+            if (FoldedBall?.Parent is not FrameworkElement host || !Settings.Appearance.UseFloatingFoldBall ||
+                host.ActualWidth <= 0 || host.ActualHeight <= 0) return;
             FoldedBall.SetPosition(new Point(FoldedBall.Margin.Left, FoldedBall.Margin.Top));
             if (FoldedBallMenu.Visibility != Visibility.Visible) return;
 
             var anchor = new Point(FoldedBall.Margin.Left + FoldedBall.Width / 2,
                 FoldedBall.Margin.Top + FoldedBall.Height / 2);
-            var offset = FoldedBallMenu.Place(anchor, Main_Grid.RenderSize);
+            var offset = FoldedBallMenu.Place(anchor, host.RenderSize);
             if (moving)
             {
                 // 保存圆心实际到达的位置，避免收起时小球跳到被圆环边界挡住的位置。
@@ -129,11 +127,5 @@ namespace Ink_Canvas
             FoldedBall.ShowMenuState(true, offset);
         }
 
-        private bool IsPointInFloatingFoldMenu(Point windowPoint)
-        {
-            if (FoldedBallMenu?.IsVisible != true || !FoldedBallMenu.IsOpen) return false;
-            var point = TranslatePoint(windowPoint, FoldedBallMenu);
-            return FoldedBallMenu.InputHitTest(point) != null;
-        }
     }
 }

@@ -36,9 +36,6 @@ namespace Ink_Canvas.Windows
         /// <summary>头部已按下、正在等 MouseUp 的拖动会话。</summary>
         private bool _dragSession;
 
-        /// <summary>当前是否要求整个窗口点击穿透（拖动时用）。</summary>
-        private bool _forceHitTestTransparent;
-
         /// <summary>Z 序丢失日志的节流，避免巡检每 400ms 刷一条。</summary>
         private const long ZOrderWarningIntervalMs = 5000;
         private long _lastZOrderWarningTick;
@@ -83,12 +80,6 @@ namespace Ink_Canvas.Windows
             const int HTCLIENT = 1;
 
             if (msg != WM_NCHITTEST) return IntPtr.Zero;
-
-            if (_forceHitTestTransparent || ContentHost.Visibility != Visibility.Visible)
-            {
-                handled = true;
-                return new IntPtr(HTTRANSPARENT);
-            }
 
             // lParam 是屏幕物理像素坐标，先转成窗口内的 DIP 再做命中测试。
             long packed = lParam.ToInt64();
@@ -380,13 +371,6 @@ namespace Ink_Canvas.Windows
             // 否则会意外折叠/展开工具栏。
             _dragSession = false;
             _owner.CancelFloatingBarHeadDrag();
-        }
-
-        /// <summary>拖动期间让整个窗口点击穿透，把事件让给 MainWindow 的拖动覆盖层。</summary>
-        internal void SetHitTestTransparent(bool transparent)
-        {
-            if (_forceHitTestTransparent == transparent) return;
-            _forceHitTestTransparent = transparent;
         }
     }
 }

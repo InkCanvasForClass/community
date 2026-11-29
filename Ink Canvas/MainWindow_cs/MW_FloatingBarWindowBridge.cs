@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows;
 
@@ -41,6 +42,8 @@ namespace Ink_Canvas
         #region 视树直通
 
         internal FloatingToolbarWindow FloatingToolbarWindowInstance => _floatingToolbarWindow;
+        internal FloatingFoldBall FoldedBall => _floatingToolbarWindow?.FoldedBall;
+        internal FloatingFoldMenu FoldedBallMenu => _floatingToolbarWindow?.FoldedBallMenu;
 
         internal Viewbox ViewboxFloatingBar => _floatingToolbarWindow?.ViewboxFloatingBar;
 
@@ -68,6 +71,14 @@ namespace Ink_Canvas
             if (_floatingToolbarWindow != null) return;
 
             _floatingToolbarWindow = new FloatingToolbarWindow(this);
+            _floatingToolbarWindow.RootGrid.SizeChanged += (s, e) => UpdateFloatingFoldBallLayout();
+            FoldedBall.Click += FoldedBall_Click;
+            FoldedBall.PositionChanged += FoldedBall_PositionChanged;
+            FoldedBall.DragMoved += FoldedBall_DragMoved;
+            FoldedBall.PreviewKeyDown += FoldedBallMenu_KeyDown;
+            FoldedBall.IsVisibleChanged += (s, e) => KeepFloatingFoldBallAboveSettings();
+            FoldedBallMenu.AddHandler(Button.ClickEvent, new RoutedEventHandler(FoldedBallMenu_ToolClick));
+            FoldedBallMenu.PreviewKeyDown += FoldedBallMenu_KeyDown;
 
             // 工具栏窗口自己维护「紧贴主窗口上方」的层级。交给 WindowTopmostManager
             // 统一置顶的话，主窗口每次激活重新置顶时都会把它压到画布下面。
@@ -153,7 +164,15 @@ namespace Ink_Canvas
             _floatingToolbarWindow.ContentHost.Visibility =
                 FloatingbarUIForInkReplay.IsVisible ? Visibility.Visible : Visibility.Collapsed;
 
-            _floatingToolbarWindow.SetHitTestTransparent(!FloatingbarUIForInkReplay.IsHitTestVisible);
+            _floatingToolbarWindow.ContentHost.IsHitTestVisible = FloatingbarUIForInkReplay.IsHitTestVisible;
+        }
+
+        internal void KeepFloatingFoldBallAboveSettings()
+        {
+            if (Topmost && FoldedBall?.IsVisible == true)
+            {
+                QueueFloatingBarZOrderAssert();
+            }
         }
 
         private void SyncFloatingBarTopmost()

@@ -80,6 +80,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             PluginManager.Instance.PluginUnloaded += PluginManager_PluginsChanged;
 
             Loaded += OnLoaded;
+            Activated += (_, _) => (Application.Current?.MainWindow as MainWindow)?.KeepFloatingFoldBallAboveSettings();
             Closed += OnClosed;
             PreviewKeyDown += OnPreviewKeyDown;
 
