@@ -279,10 +279,13 @@ namespace Ink_Canvas
         /// <param name="e">鼠标事件参数</param>
         private void SymbolIconEmoji_MouseMove(object sender, MouseEventArgs e)
         {
+            if (isDragDropInEffect) DragFloatingBarTo(e.GetPosition(null));
+        }
+
+        internal void DragFloatingBarTo(Point currentPos)
+        {
             if (isDragDropInEffect)
             {
-                var currentPos = e.GetPosition(null);
-
                 // 手真的把它挪开了：退出居中模式，之后的跨度变化不再自动纠回屏幕中心
                 if (Math.Abs(currentPos.X - downPos.X) > 10 || Math.Abs(currentPos.Y - downPos.Y) > 10)
                 {
@@ -346,7 +349,7 @@ namespace Ink_Canvas
             }
         }
 
-        private void SymbolIconEmoji_MouseDown(object sender, MouseButtonEventArgs e)
+        internal void BeginFloatingBarDrag(Point pointer)
         {
             if (isViewboxFloatingBarMarginAnimationRunning)
             {
@@ -359,7 +362,7 @@ namespace Ink_Canvas
             FlushFloatingBarCenterFollow();
             FloatingBarSpring.SnapToLayout();
 
-            downPos = e.GetPosition(null);
+            downPos = pointer;
             _floatingBarDragOffset = downPos - new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop());
             RefreshFloatingBarSizeCache(true);
             isDragDropInEffect = true;
@@ -372,11 +375,14 @@ namespace Ink_Canvas
         /// <param name="sender">发送者</param>
         /// <param name="e">鼠标按钮事件参数</param>
         internal void SymbolIconEmoji_MouseUp(object sender, MouseButtonEventArgs e)
+            => EndFloatingBarDrag(e?.GetPosition(null));
+
+        internal void EndFloatingBarDrag(Point? pointer)
         {
             isDragDropInEffect = false;
 
-            var isClick = e is null || (Math.Abs(downPos.X - e.GetPosition(null).X) <= 10 &&
-                                        Math.Abs(downPos.Y - e.GetPosition(null).Y) <= 10);
+            var isClick = !pointer.HasValue || (Math.Abs(downPos.X - pointer.Value.X) <= 10 &&
+                                               Math.Abs(downPos.Y - pointer.Value.Y) <= 10);
 
             if (isClick)
             {

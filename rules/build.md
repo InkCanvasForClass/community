@@ -57,12 +57,13 @@ dotnet build "InkCanvas.SettingsTreeView\InkCanvas.SettingsTreeView.csproj"
 > 注意目录名与项目名不一致：`InkCanvas.PptAgent.Contracts` 位于 `InkCanvas.PPTAgent.Contracts/`。
 > `Ink Canvas/InkCanvasForClass_*_wpftmp.csproj`、`InkCanvas.Controls/*_wpftmp.csproj` 是 WPF 编译中间产物，**不是真实项目，不要改**。
 
-### 解决方案外（2 个）
+### 解决方案外
 
 | 项目 | csproj 路径 | 目标框架 | 说明 |
 | --- | --- | --- | --- |
 | InkCanvas.PowerPointAddIn | `InkCanvas.PowerPointAddIn/InkCanvas.PowerPointAddIn.csproj` | net472（VSTO） | 单独用 MSBuild 编译，见上文命令 2 |
 | InkCanvas.NativeInk.Tests | `InkCanvas.NativeInk.Tests/InkCanvas.NativeInk.Tests.csproj` | net6.0-windows10.0.19041.0 | 原生墨迹手动验证程序，按需单独编译 |
+| InkCanvas.PPT.Tests | `InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj` | net6.0-windows10.0.19041.0 | PPT 联动离线回归与可选 PowerPoint 冒烟，见[测试指南](../InkCanvas.PPT.Tests/README.md) |
 
 ## 主项目 MSBuild 目标（改动构建流程前必读）
 

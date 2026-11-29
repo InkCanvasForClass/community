@@ -117,6 +117,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="app.manifest" />
+    <InternalsVisibleTo Include="InkCanvas.PPT.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Costura.Fody" Version="6.2.0">

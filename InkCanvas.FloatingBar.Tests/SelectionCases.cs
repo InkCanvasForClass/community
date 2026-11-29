@@ -1,0 +1,86 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using Ink_Canvas;
+using static InkCanvas.FloatingBar.Tests.Frames;
+
+namespace InkCanvas.FloatingBar.Tests
+{
+    internal sealed partial class Scenarios
+    {
+        private async Task SelectionCases()
+        {
+            foreach (var position in new[] { ToolbarPosition.Right, ToolbarPosition.Top })
+                await Case($"{position}: tool selection stretches the indicator and moves button content", () => SelectionRoundTrip(position));
+            await Case("tool selection interrupted by a newer selection", InterruptSelection);
+            await Case("disabled animation: indicator should go directly to the selected tool", DisabledSelection);
+        }
+
+        private Rect Indicator => Bounds(_window.IndicatorBarFloatingBar, _window.GridFloatingBarContainer);
+        private Rect ButtonBounds(string id) => Bounds(View(id), _window.GridFloatingBarContainer);
+        private FrameworkElement ButtonContent(string id) => (FrameworkElement)View(id).FindName("ButtonContent");
+        private double SelectedOffset(string id) => Vertical ? ButtonContent(id).RenderTransform.Value.OffsetX : ButtonContent(id).RenderTransform.Value.OffsetY;
+        private void Select(string id) => _window.HideSubPanels(id);
+
+        private bool AtSelection(string id) => _window.IndicatorBarFloatingBar.IsVisible &&
+            _window.IndicatorBarFloatingBar.RenderTransform?.Value.IsIdentity != false &&
+            Math.Abs(Center(Indicator) - Center(ButtonBounds(id))) < 1.1;
+
+        private void VerifySelection(string id)
+        {
+            Check(AtSelection(id), $"indicator did not settle on {id}: bar={Indicator}, button={ButtonBounds(id)}");
+            Near(16, Span(Indicator), "resting indicator extent", 1);
+            Near(1, _window.IndicatorBarFloatingBar.Opacity, "indicator opacity");
+            Check(_window.SelectionBGFloatingBar.IsVisible, "selected background is hidden");
+            var background = Bounds(_window.SelectionBGFloatingBar, _window.GridFloatingBarContainer);
+            Near(Center(ButtonBounds(id)), Center(background), "selected background is on requested button", 1);
+            Check(!_window.SelectionBGFloatingBar.IsHitTestVisible && !_window.IndicatorBarFloatingBar.IsHitTestVisible,
+                "selection visuals must not intercept button input");
+        }
+
+        private async Task SelectionRoundTrip(ToolbarPosition position)
+        {
+            await Prepare(position);
+            Select("cursor");
+            await Until("initial selection", () => AtSelection("cursor") && SelectedOffset("cursor") == 0);
+            double unselected = Vertical ? -2 : 2;
+            foreach (var pair in new[] { (from: "cursor", to: "pen"), (from: "pen", to: "cursor") })
+            {
+                var trace = await Record("select tool", () => Do(() => Select(pair.to)), () =>
+                    (indicator: Indicator, oldOffset: SelectedOffset(pair.from), newOffset: SelectedOffset(pair.to)),
+                    () => AtSelection(pair.to) && SelectedOffset(pair.to) == 0 && SelectedOffset(pair.from) == unselected);
+                Check(trace.Any(frame => Span(frame.indicator) > 20), "indicator never stretched during transition");
+                Travel(trace.Select(frame => frame.oldOffset), 0, unselected, true, "previous button content settles back");
+                Travel(trace.Select(frame => frame.newOffset), unselected, 0, true, "new button content lifts");
+                await Hold("selection landed", () =>
+                {
+                    VerifySelection(pair.to);
+                    Near(0, SelectedOffset(pair.to), "selected icon extent settled");
+                    Near(unselected, SelectedOffset(pair.from), "deselected icon extent settled");
+                });
+            }
+        }
+
+        private async Task InterruptSelection()
+        {
+            await Prepare();
+            Select("cursor");
+            await Until("cursor selected", () => AtSelection("cursor") && SelectedOffset("cursor") == 0);
+            Select("pen");
+            await Until("indicator stretching to pen", () => Span(Indicator) > 20);
+            Select("cursor");
+            await Until("final cursor selection", () => AtSelection("cursor") && SelectedOffset("cursor") == 0 && SelectedOffset("pen") == 2);
+            await Hold("old selection never overwrites new one", () => VerifySelection("cursor"));
+        }
+
+        private async Task DisabledSelection()
+        {
+            await Prepare(animated: false);
+            await Until("cursor selection with animation disabled", () => AtSelection("cursor"));
+            var trace = await Record("direct selection", () => Do(() => Select("pen")), () => Span(Indicator), () => AtSelection("pen"));
+            Near(16, trace.Max(), "indicator should not stretch when animations are disabled", 1);
+            VerifySelection("pen");
+        }
+    }
+}

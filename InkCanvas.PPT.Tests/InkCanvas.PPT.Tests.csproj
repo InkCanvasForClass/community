@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="xunit" Version="2.4.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.4" PrivateAssets="all" />
+    <ProjectReference Include="..\Ink Canvas\InkCanvasForClass.csproj" />
+    <ProjectReference Include="..\InkCanvas.PPTAgent.Contracts\InkCanvas.PPTAgent.Contracts.csproj" />
+    <!-- VSTO 本身必须由 Office 加载；离线测试使用相同的传输和发布实现。 -->
+    <Compile Include="..\InkCanvas.PowerPointAddIn\IPC\PipeFrame.cs" Link="AddIn\PipeFrame.cs" />
+    <Compile Include="..\InkCanvas.PowerPointAddIn\IPC\PipeHost.cs" Link="AddIn\PipeHost.cs" />
+    <Compile Include="..\InkCanvas.PowerPointAddIn\Core\PPTStatePublisher.cs" Link="AddIn\PPTStatePublisher.cs" />
+  </ItemGroup>
+</Project>
