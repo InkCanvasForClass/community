@@ -72,6 +72,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             dictionary["SettingsComboBoxDropDownBrush"] = isDark
                 ? new SolidColorBrush(Color.FromArgb(0xC8, 0x1C, 0x1C, 0x1C))
                 : new SolidColorBrush(Color.FromArgb(0xD4, 0xFA, 0xFA, 0xFA));
+
+            // 卡片左侧图标：hc 的 TextIconBrush 固定为白色（原本给强调色按钮用），
+            // 浅色主题下白图标会看不见；这里按主题给一个中性图标色，两类卡片共用。
+            dictionary["SettingsIconBrush"] = isDark
+                ? new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF))
+                : new SolidColorBrush(Color.FromArgb(0xE6, 0x21, 0x21, 0x21));
         }
 
         private static SolidColorBrush Brush(byte alpha, byte channel)

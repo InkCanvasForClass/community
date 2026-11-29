@@ -82,11 +82,12 @@
                                            Text="{TemplateBinding Icon}"
                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                            FontSize="{TemplateBinding IconSize}"
-                                           Foreground="{DynamicResource TextIconBrush}"
+                                           Foreground="{DynamicResource SettingsIconBrush}"
                                            VerticalAlignment="Center" />
                                 <ContentPresenter x:Name="IconContent"
                                                   Content="{TemplateBinding HeaderIcon}"
                                                   Width="20" Height="20"
+                                                  TextElement.Foreground="{DynamicResource SettingsIconBrush}"
                                                   VerticalAlignment="Center"
                                                   Visibility="Collapsed" />
                             </Grid>
@@ -223,11 +224,12 @@
                                                Text="{TemplateBinding Icon}"
                                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                FontSize="20"
-                                               Foreground="{DynamicResource TextIconBrush}"
+                                               Foreground="{DynamicResource SettingsIconBrush}"
                                                VerticalAlignment="Center" />
                                     <ContentPresenter x:Name="IconContent"
                                                       Content="{TemplateBinding HeaderIcon}"
                                                       Width="20" Height="20"
+                                                      TextElement.Foreground="{DynamicResource SettingsIconBrush}"
                                                       VerticalAlignment="Center"
                                                       Visibility="Collapsed" />
                                 </Grid>

@@ -147,6 +147,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
             if (Content is UIElement contentElement)
             {
+                // ContentControl 会把 Content 设成自己的逻辑子元素，直接 Add 到 panel 会抛
+                // “元素已经是另一个元素的逻辑子元素”。先断开，再挂进对话框内容面板。
+                Content = null;
                 panel.Children.Add(contentElement);
             }
             else if (Content != null)
