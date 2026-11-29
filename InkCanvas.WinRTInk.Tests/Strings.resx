@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="WindowTitle" xml:space="preserve"><value>WinRT Ink 书写与穿透测试</value></data>
+  <data name="ModeLabel" xml:space="preserve"><value>模式</value></data>
+  <data name="WriteMode" xml:space="preserve"><value>书写 + 局部穿透</value></data>
+  <data name="PassThroughMode" xml:space="preserve"><value>整区穿透</value></data>
+  <data name="HiddenMode" xml:space="preserve"><value>隐藏覆盖层（对照）</value></data>
+  <data name="ResetButton" xml:space="preserve"><value>清空墨迹和计数</value></data>
+  <data name="ScenarioHint" xml:space="preserve"><value>在左侧书写，再点右侧按钮。切换到整区穿透后，左侧探针按钮也应可点击。</value></data>
+  <data name="CanvasTitle" xml:space="preserve"><value>书写区</value></data>
+  <data name="CanvasProbe" xml:space="preserve"><value>点击书写区探针</value></data>
+  <data name="TargetTitle" xml:space="preserve"><value>穿透区</value></data>
+  <data name="TargetHint" xml:space="preserve"><value>覆盖层下方的 WPF 控件。独立统计实际收到的点击。</value></data>
+  <data name="ChromeProbe" xml:space="preserve"><value>点击穿透区探针</value></data>
+  <data name="FloatingBarToggle" xml:space="preserve"><value>显示独立浮动栏窗口</value></data>
+  <data name="FloatingBarTitle" xml:space="preserve"><value>浮动栏</value></data>
+  <data name="FloatingBarProbe" xml:space="preserve"><value>浮动栏探针</value></data>
+  <data name="CountsFormat" xml:space="preserve"><value>干墨笔画：{0}　·　穿透区点击：{1}　·　书写区点击：{2}　·　转发尝试：{3}　·　浮动栏点击：{4}</value></data>
+  <data name="NoGateInput" xml:space="preserve"><value>尚未收到覆盖层指针按下。</value></data>
+  <data name="LastGateFormat" xml:space="preserve"><value>最近一次覆盖层指针按下：{0} → {1}</value></data>
+  <data name="MouseInput" xml:space="preserve"><value>鼠标</value></data>
+  <data name="TouchInput" xml:space="preserve"><value>触摸</value></data>
+  <data name="PenInput" xml:space="preserve"><value>触笔</value></data>
+  <data name="AllowInk" xml:space="preserve"><value>允许书写</value></data>
+  <data name="BlockAndForward" xml:space="preserve"><value>禁止书写并转发</value></data>
+  <data name="BlockSilently" xml:space="preserve"><value>拦截且不转发</value></data>
+  <data name="Starting" xml:space="preserve"><value>正在启动系统 InkPresenter…</value></data>
+  <data name="Ready" xml:space="preserve"><value>系统 InkPresenter 已启动</value></data>
+  <data name="InkFailureFormat" xml:space="preserve"><value>WinRT Ink 失败：{0}</value></data>
+  <data name="PresenterNotReady" xml:space="preserve"><value>系统 InkPresenter 或原生覆盖层未就绪。</value></data>
+  <data name="SmokeCheckFormat" xml:space="preserve"><value>{0}：预期 {1}，实际 {2}。</value></data>
+  <data name="OverlayStillAlive" xml:space="preserve"><value>关闭测试窗口后，覆盖层 HWND 仍然存在。</value></data>
+  <data name="SmokePassed" xml:space="preserve"><value>WinRT Ink 冒烟测试通过：Presenter 启动、命中测试、隐藏和退出清理。</value></data>
+  <data name="SmokeFailedFormat" xml:space="preserve"><value>WinRT Ink 冒烟测试失败：{0}</value></data>
+</root>

@@ -118,6 +118,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="InkCanvas.Calibration.Tests" />
+    <InternalsVisibleTo Include="InkCanvas.WinRTInk.Tests" />
     <None Include="app.manifest" />
   </ItemGroup>
   <ItemGroup>

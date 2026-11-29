@@ -2,6 +2,8 @@ using Ink_Canvas.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Threading;
 using Vortice.DirectComposition;
 
 namespace Ink_Canvas.Ink.WinRT
@@ -51,6 +53,7 @@ namespace Ink_Canvas.Ink.WinRT
         private IntPtr _overlayHwnd;
         private GCHandle _gcHandle;
         private bool _cloaked = true;
+        private bool _skipHitTest;
         private int _boundsX;
         private int _boundsY;
         private int _boundsWidth = 1;
@@ -94,6 +97,28 @@ namespace Ink_Canvas.Ink.WinRT
             if (action == null || UiDispatcher == null)
                 return;
             UiDispatcher.BeginInvoke(action);
+        }
+
+        /// <summary>
+        /// Resolve the mouse-message target on the overlay's owning thread. A hit test from
+        /// the ink thread can see the overlay HWND even when it would return HTTRANSPARENT.
+        /// </summary>
+        internal IntPtr FindUnderlyingWindow(int screenX, int screenY)
+        {
+            var dispatcher = UiDispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted)
+                return IntPtr.Zero;
+
+            return dispatcher.Invoke(() =>
+            {
+                if (_overlayHwnd == IntPtr.Zero)
+                    return IntPtr.Zero;
+
+                var previous = _skipHitTest;
+                _skipHitTest = true;
+                try { return WindowFromPoint(new NativePoint { X = screenX, Y = screenY }); }
+                finally { _skipHitTest = previous; }
+            }, DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromMilliseconds(300));
         }
 
         /// <summary>
@@ -347,7 +372,7 @@ namespace Ink_Canvas.Ink.WinRT
                 var x = (short)((uint)lParam & 0xFFFF);
                 var y = (short)((uint)lParam >> 16);
                 var window = GetWindowInstance(hwnd);
-                if (window?._hitTestCallback != null && window._hitTestCallback(x, y))
+                if (window != null && !window._skipHitTest && window._hitTestCallback(x, y))
                     return new IntPtr(HtClient);
                 return new IntPtr(HtTransparent);
             }
@@ -387,6 +412,16 @@ namespace Ink_Canvas.Ink.WinRT
 
         private static readonly Dictionary<IntPtr, WetInkOverlayWindow> WindowsByHwnd =
             new Dictionary<IntPtr, WetInkOverlayWindow>();
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(NativePoint point);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct CREATESTRUCT
