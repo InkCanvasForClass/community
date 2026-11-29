@@ -66,6 +66,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             dictionary["DarkDefaultBrush"] = isDark
                 ? Brush(0x12, 0xFF)
                 : new SolidColorBrush(Color.FromArgb(0x1F, 0x00, 0x00, 0x00));
+
+            // 下拉弹层底色：Popup 里叠在页面内容上，需要比 RegionBrush 更实一些才读得清；
+            // 保持半透明（不模糊），能隐约看到背后的内容。
+            dictionary["SettingsComboBoxDropDownBrush"] = isDark
+                ? new SolidColorBrush(Color.FromArgb(0xC8, 0x1C, 0x1C, 0x1C))
+                : new SolidColorBrush(Color.FromArgb(0xD4, 0xFA, 0xFA, 0xFA));
         }
 
         private static SolidColorBrush Brush(byte alpha, byte channel)
