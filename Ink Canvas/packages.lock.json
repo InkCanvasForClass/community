@@ -387,11 +387,7 @@
         "contentHash": "KK+SjNSuKdP+zbavekubi+vaeb1Jo4k87ZF6CMkVWjr6RjJwc8peVtmgzXXDIMy4ZC3ZISyk3llY3q65ISOkBQ=="
       },
       "inkcanvas.controls": {
-        "type": "Project",
-        "dependencies": {
-          "InkCanvasForClass.UI.WPF.Modern": "[0.11.0-icc.7df536a, )",
-          "iNKORE.UI.WPF": "[1.2.8, )"
-        }
+        "type": "Project"
       },
       "inkcanvas.pluginsdk": {
         "type": "Project",
