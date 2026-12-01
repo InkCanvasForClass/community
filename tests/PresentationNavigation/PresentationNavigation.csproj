@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Ink Canvas/Helpers/ToolbarOpacityPresentation.cs" Link="ToolbarOpacityPresentation.cs" />
     <Compile Include="../../Ink Canvas/Helpers/PPTUIManager.cs" Link="PPTUIManager.cs" />
   </ItemGroup>
 </Project>

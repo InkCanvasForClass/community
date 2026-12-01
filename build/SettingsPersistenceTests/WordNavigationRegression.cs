@@ -14,10 +14,12 @@ internal static class WordNavigationRegression
 {
     internal static void Run(Action<bool, string> check)
     {
-        // Use the same theme dictionaries as the application so SettingsCard's
-        // responsive layout and ToggleSwitch bindings run in a real resource scope.
-        Application.Current.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(
-            "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:ui=\"http://schemas.inkore.net/lib/ui/wpf/modern\"><ResourceDictionary.MergedDictionaries><ui:ThemeResources/><ui:XamlControlsResources/></ResourceDictionary.MergedDictionaries></ResourceDictionary>"));
+        check(Ink_Canvas.SettingsHost.SettingsPageRegistry.TryGetPageType("WordPage", out var pageType)
+            && pageType == typeof(WordPage), "Word settings are missing from the settings host");
+        Application.Current.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
+        Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary {
+            Source = new Uri("/InkCanvasForClass;component/Windows/SettingsViews/Handy/SettingsComponents.xaml", UriKind.Relative)
+        });
         var old = JsonConvert.DeserializeObject<WordLinkSettings>("{\"enabled\":true,\"showNavigation\":false}");
         check(old.Enabled && !old.ShowNavigation && old.UsePptAppearance && old.ShowZoom && old.FollowWordWindow,
             "Existing Word preferences lost their defaults during migration");
@@ -41,7 +43,7 @@ internal static class WordNavigationRegression
         check(((SolidColorBrush)((Border)navigation.FindName("RootBorder")).Background).Color
             == ((SolidColorBrush)((Border)reference.FindName("RootBorder")).Background).Color
             && ((ScaleTransform)navigation.FindName("NavBarScaleTransform")).ScaleX == 1.25
-            && navigation.Opacity == .65 && ((Border)navigation.FindName("RootBorder")).Opacity == 1
+            && ((FrameworkElement)navigation.FindName("ScaleViewbox")).Opacity == .65 && ((Border)navigation.FindName("RootBorder")).Opacity == 1
             && ((Border)navigation.FindName("RootBorder")).Effect == null
             && ((Border)navigation.FindName("PageButtonBorder")).Visibility == Visibility.Collapsed,
             "Word's inherited appearance differed from the equivalent PPT control");
@@ -54,7 +56,7 @@ internal static class WordNavigationRegression
         settings.NavigationShadow = true; settings.ShadowSize = 8;
         Invoke(word, "ApplySettings", settings, ppt, true);
         check(word.ShowZoom && ((ScaleTransform)navigation.FindName("NavBarScaleTransform")).ScaleX == .75
-            && navigation.Opacity == .9 && ((Border)navigation.FindName("RootBorder")).Opacity == 1
+            && ((FrameworkElement)navigation.FindName("ScaleViewbox")).Opacity == .9 && ((Border)navigation.FindName("RootBorder")).Opacity == 1
             && ((System.Windows.Media.Effects.DropShadowEffect)((Border)navigation.FindName("RootBorder")).Effect).BlurRadius == 8,
             "Independent Word appearance or right-side zoom was not applied");
         var zoomControls = (StackPanel)word.FindName("ZoomControls");

@@ -221,6 +221,7 @@ namespace Ink_Canvas
         internal void AbortAllActiveTouchInputs()
         {
             CancelBoardRoamingInteraction();
+            CancelShapePreview();
             ResetPalmEraser();
             if (_activeRealtimeTouchStrokeIds.Count > 0)
             {

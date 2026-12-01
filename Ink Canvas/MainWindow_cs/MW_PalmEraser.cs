@@ -227,8 +227,9 @@ namespace Ink_Canvas
             if (!erase)
             {
                 if (_palmTouchDevice == e.TouchDevice) EndPalmEraser();
-                if (!isPalmEraserActive && !_palmSuppressedTouches.Contains(id)) return false;
-                _palmSuppressedTouches.Add(id);
+                // Keep the WPF contact sequence in eraser mode until its last suppressed finger lifts.
+                if (!isPalmEraserActive && _palmSuppressedTouches.Count == 0) return false;
+                if (_palmSuppressedTouches.Add(id)) CancelPalmTouchPreview(id);
                 e.Handled = true;
                 return true;
             }
@@ -299,6 +300,10 @@ namespace Ink_Canvas
             if (dec.Count == 0)
             {
                 EndPalmEraser();
+                // The WPF multifinger path can have paused handwriting before recognition.
+                if (inkCanvas.EditingMode == InkCanvasEditingMode.None && lastInkCanvasEditingMode == InkCanvasEditingMode.Ink
+                    && CanStartPalmEraser() && !IsBoardRoamingMode && drawingShapeMode == 0 && !IsCurrentPageFrozen)
+                    inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
                 ViewboxFloatingBar.IsHitTestVisible = true;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = true;
             }

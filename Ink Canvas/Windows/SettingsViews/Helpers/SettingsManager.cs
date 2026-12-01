@@ -81,27 +81,46 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
 
 
-        public static System.Threading.Tasks.Task<bool> TrySaveSettingsToFileAsync()
+        private static long _saveVersion;
+        private static long _persistedVersion;
+
+        public static async System.Threading.Tasks.Task<bool> TrySaveSettingsToFileAsync()
         {
             FlushPendingSettings();
-            return System.Threading.Tasks.Task.FromResult(TrySaveSettingsToFile());
+            long version = System.Threading.Interlocked.Increment(ref _saveVersion);
+            try
+            {
+                string text = JsonConvert.SerializeObject(Settings, Formatting.Indented);
+                string root = App.RootPath;
+                return await System.Threading.Tasks.Task.Run(() => WriteSettingsSnapshot(version, root, text)).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                LastSaveError = ex.Message;
+                LogHelper.WriteLogToFile($"[Settings save] {ex}", LogHelper.LogType.Error);
+                return false;
+            }
         }
 
         public static bool TrySaveSettingsToFile()
+            => WriteSettingsSnapshot(System.Threading.Interlocked.Increment(ref _saveVersion), App.RootPath, null);
+
+        private static bool WriteSettingsSnapshot(long version, string root, string text)
         {
             lock (_saveGate)
             {
                 LastSaveError = null;
                 try
                 {
-                    var text = JsonConvert.SerializeObject(Settings, Formatting.Indented);
-                    string configsDir = Path.Combine(App.RootPath, "Configs");
+                    if (version < _persistedVersion) return true;
+                    text ??= JsonConvert.SerializeObject(Settings, Formatting.Indented);
+                    string configsDir = Path.Combine(root, "Configs");
                     if (!Directory.Exists(configsDir))
                     {
                         ProcessProtectionManager.WithWriteAccess(configsDir, () => Directory.CreateDirectory(configsDir));
                     }
 
-                    var path = Path.Combine(App.RootPath, SettingsFileName);
+                    var path = Path.Combine(root, SettingsFileName);
                     // 临时文件 + File.Replace 原子替换，避免断电/进程被杀导致 Settings.json 半截。
                     // 同目录移动替换是原子操作（Windows 同卷 NTFS 保证）。
                     var tmpPath = path + ".tmp";
@@ -193,6 +212,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                         throw; // Keep the temp file if the final direct write fails, as it may be the only complete copy.
                     }
 
+                    _persistedVersion = version;
                     App.UpdateCachedSettingsJson(text);
                     return true;
                 }
@@ -228,10 +248,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                 Settings.Advanced.TouchCalibration = record;
                 if (palmOptions != null) Settings.Advanced.PalmEraser = palmOptions.Sanitize();
                 if (nibWidth.HasValue) Settings.Advanced.NibModeBoundsWidth = Math.Clamp(nibWidth.Value, 1, 50);
-                var text = JsonConvert.SerializeObject(Settings, Formatting.Indented);
-                if (await AtomicFileWriter.WriteLatestAsync(Path.Combine(App.RootPath, SettingsFileName), text))
+                if (await TrySaveSettingsToFileAsync())
                 {
-                    App.UpdateCachedSettingsJson(text);
                     (System.Windows.Application.Current.MainWindow as MainWindow)?.ResetTouchCalibrationInput();
                     SettingsActionHub.OnNibModeBoundsWidthChanged();
                     return true;

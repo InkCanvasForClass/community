@@ -44,7 +44,7 @@ namespace Ink_Canvas
 
         private bool CanUseCanvasTwoFingerGesture()
         {
-            if (IsBoardRoamingMode || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
+            if (_wordOwnsCanvas || IsBoardRoamingMode || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
                 || IsCurrentPageFrozen || (ArePPTControlsVisible
                     && !Settings.PowerPointSettings.IsEnableTwoFingerGestureInPresentationMode)) return false;
 

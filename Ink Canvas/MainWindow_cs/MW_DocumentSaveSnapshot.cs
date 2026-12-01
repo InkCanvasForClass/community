@@ -50,7 +50,8 @@ namespace Ink_Canvas
                 bool whiteBackground = Settings.Canvas.UsingWhiteboard;
                 var savedAt = DateTime.Now;
                 bool ppt = IsInPPTPresentationMode && _pptManager?.IsConnected == true;
-                int pageCount = ppt ? _pptManager.SlidesCount : currentMode != 0 ? WhiteboardTotalCount : 1;
+                var pptPages = ppt ? CollectLegacyPptStrokes() : null;
+                int pageCount = ppt ? pptPages.Count : currentMode != 0 ? WhiteboardTotalCount : 1;
                 int currentPage = ppt ? Math.Max(1, _currentSlideShowPosition) : CurrentWhiteboardIndex;
                 double width = Math.Max(1, inkCanvas.ActualWidth), height = Math.Max(1, inkCanvas.ActualHeight);
                 var elements = new List<CanvasElementInfo>();
@@ -70,8 +71,8 @@ namespace Ink_Canvas
                     if (snapshot == null)
                     {
                         StrokeCollection strokes;
-                        if (pageCount == 1 || index == currentPage) strokes = inkCanvas.Strokes;
-                        else if (ppt) strokes = _singlePPTInkManager?.LoadSlideStrokes(index) ?? new StrokeCollection();
+                        if (ppt && pptPages.Count > 0) strokes = pptPages[index - 1];
+                        else if (pageCount == 1 || index == currentPage) strokes = inkCanvas.Strokes;
                         else strokes = history == null ? new StrokeCollection() : ApplyHistoriesToNewStrokeCollection(history);
                         snapshot = Ink.StrokeSaveSnapshot.Capture(strokes);
                     }

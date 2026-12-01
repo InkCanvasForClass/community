@@ -392,7 +392,7 @@ internal static class Program
 
     private static void CoordinateRegression()
     {
-        var send = typeof(ChromeInputForwarder).GetMethod("PostMouseMessage", BindingFlags.NonPublic | BindingFlags.Static);
+        var send = typeof(ChromeInputForwarder).GetMethod("DispatchMouseMessage", BindingFlags.NonPublic | BindingFlags.Static);
         foreach (int origin in new[] { 140, -600 })
         {
             var window = CreateWindowEx(0, "STATIC", "ICC test (hidden)", 0, origin, origin + 70, 400, 300,
@@ -404,7 +404,7 @@ internal static class Program
                 {
                     var screen = point;
                     Check(ClientToScreen(window, ref screen), "Test coordinate setup failed");
-                    send.Invoke(null, new object[] { window, 0x0201u, screen.X, screen.Y, 1 });
+                    send.Invoke(null, new object[] { window, null, 0x0201u, screen.X, screen.Y, 1 });
                     Check(PeekMessage(out var message, window, 0x0201, 0x0201, 1), "Forwarded down is missing");
                     long packed = message.LParam.ToInt64();
                     Check(unchecked((short)packed) == point.X && unchecked((short)(packed >> 16)) == point.Y,

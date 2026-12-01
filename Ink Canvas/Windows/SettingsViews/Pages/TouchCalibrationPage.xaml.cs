@@ -315,10 +315,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _groupTimer.Stop();
             foreach (var stroke in _groupStrokes.Values) Surface.Strokes.Remove(stroke);
             _groupStrokes.Clear();
+            _previewErasing = false;
             _previewEngine.Clear();
             _groupAnchor = null;
             _palm.CancelPress(); _finger.CancelPress(); _nib.CancelPress();
             _contacts.Clear(); _pressId = null;
+            UpdateSimulationMode();
             _invalidPress = false;
 #if ICC_NATIVE_WET_INK
             _lastNativeTimestamp = -1;
@@ -413,8 +415,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             bool ellipse = SettingsManager.Settings.Canvas.EraserShapeType == 0;
             if (_previewEngine.TryGetEraser(id, out var frame))
             {
-                foreach (int palm in _previewEngine.PalmIds)
-                    if (_groupStrokes.Remove(palm, out var pending)) Surface.Strokes.Remove(pending);
+                if (!_previewErasing)
+                {
+                    _previewErasing = true;
+                    foreach (var provisional in _groupStrokes.Values) Surface.Strokes.Remove(provisional);
+                    _groupStrokes.Clear();
+                }
                 position = new Point(frame.CenterPx.X / x, frame.CenterPx.Y / y);
                 double w = frame.WidthPx / x, h = frame.HeightPx / y;
                 if (_groupAnchor != frame.Id) _lastErase = null;
@@ -464,7 +470,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void UpdateSimulationMode()
         {
-            if (_step == 4) Surface.EditingMode = InkCanvasEditingMode.None;
+            if (_step == 4) Surface.EditingMode = _contacts.Count == 0 ? InkCanvasEditingMode.Ink : InkCanvasEditingMode.None;
         }
 
         private void GroupOptionsChanged(object sender, RoutedEventArgs e)
@@ -475,8 +481,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     GroupWindowMs = (int)GroupWindow.Value, GroupTolerance = GroupTolerance.Value };
         }
 
+        private bool _previewErasing;
+
         private void BeginPointGroup(long id, Point position, double width, double height)
         {
+            UpdateSimulationMode();
+            if (_previewErasing) { MovePointGroup(id, position, width, height); return; }
             var points = new StylusPointCollection { new StylusPoint(position.X, position.Y) };
             var stroke = new Stroke(points, Surface.DefaultDrawingAttributes.Clone());
             _groupStrokes[id] = stroke;
@@ -506,7 +516,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _previewEngine.Remove(_environment?.Source == "RawHID" ? PalmContactSource.RawHid : PalmContactSource.Software, (int)id);
             _contacts.Remove(id);
             _lastErase = null; // Lifting a contact changes the centroid; do not erase the jump.
-            if (_contacts.Count == 0) _groupTimer.Stop();
+            if (_contacts.Count == 0) { _groupTimer.Stop(); _previewErasing = false; }
+            UpdateSimulationMode();
             EvaluatePointGroup();
         }
 

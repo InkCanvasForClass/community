@@ -55,6 +55,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
+            if (Array.IndexOf(args, "--palm-input-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--winrt-ink-only") >= 0) tests = new Action[] { WinRTInkHostTests.StartSystemPresenter };
@@ -160,7 +161,7 @@ namespace InkCanvas.Calibration.Tests
                     }
 
                     var button = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left);
-                    Call(window, "SymbolIconEmoji_MouseDown", null, button);
+                    Call(window, "BeginFloatingBarDrag", new Point());
                     Set(window, "downPos", new Point(-10000, -10000)); // drag, not a click
                     Call(window, "SymbolIconEmoji_MouseMove", null, new MouseEventArgs(Mouse.PrimaryDevice, 0));
                     CheckEdge("move", edge);
@@ -442,31 +443,21 @@ namespace InkCanvas.Calibration.Tests
             {
                 var page = PointPreviewPage();
                 var surface = Field<System.Windows.Controls.InkCanvas>(page, "Surface");
-                var tracker = Field<object>(page, "_groupTracker");
+                long now = Environment.TickCount64;
+                var engine = page.GetType().GetField("_previewEngine", Members);
+                var tracker = Activator.CreateInstance(engine.FieldType, new object[] { (Func<long>)(() => now) });
+                engine.SetValue(page, tracker);
                 var existing = new Stroke(new StylusPointCollection { new StylusPoint(450, 450), new StylusPoint(480, 450) });
                 surface.Strokes.Add(existing);
                 try
                 {
+                    if (pending) { PreviewDown(page, 4, 200, 200); now += 210; }
+                    for (long id = 1; id <= 3; id++) PreviewDown(page, id, id * 10, 20);
+                    now += 201;
                     for (long id = 1; id <= 3; id++)
-                    {
-                        PreviewDown(page, id, id * 10, 20);
-                        Call(tracker, "Up", id);
-                        Call(tracker, "Down", id, id * 10d, 20d, long.MaxValue);
-                    }
-                    if (pending)
-                    {
-                        PreviewDown(page, 4, 200, 200);
-                        Call(tracker, "Up", 4L);
-                        Call(tracker, "Down", 4L, 200d, 200d, long.MaxValue);
-                    }
-                    long downTime = Environment.TickCount64 - 201;
-                    for (long id = 1; id <= 3; id++)
-                    {
-                        Call(tracker, "Up", id);
-                        Call(tracker, "Down", id, id * 10d, 20d, downTime);
-                    }
-                    Call(page, "EvaluatePointGroup");
-                    Check((bool)Call(tracker, "IsPalm", 1L), "Calibration preview did not recognize the palm");
+                        Call(page, "Move", id, "WPF", new Point(id * 10, 20), 1d, 1d);
+                    Check(Field<FrameworkElement>(page, "ContactBox").Visibility == Visibility.Visible,
+                        "Calibration preview did not recognize the palm");
                     if (!pending) PreviewDown(page, 4, 200, 200);
                     Call(page, "Move", 4L, "WPF", new Point(220, 220), 1d, 1d);
                     Check(surface.Strokes.Count == 1 && surface.Strokes[0].StylusPoints.SequenceEqual(existing.StylusPoints),
@@ -592,7 +583,7 @@ namespace InkCanvas.Calibration.Tests
         // These methods only read the fields below and publish the pen-mode event.
         private static MainWindow PalmWindow()
         {
-            var window = (MainWindow)RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
+            var window = (MainWindow)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
             Set(window, "inkCanvas", new Ink_Canvas.Controls.HighlighterInkCanvas { EditingMode = InkCanvasEditingMode.None });
             Set(window, "isPalmEraserActive", true);
             Set(window, "palmEraserPreviousEditingMode", InkCanvasEditingMode.Ink);
@@ -625,7 +616,7 @@ namespace InkCanvas.Calibration.Tests
             SettingsManager.Settings = new Settings();
             SettingsManager.Settings.Canvas.EraserShapeType = 1;
             var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
-            Set(window, "inkCanvas", new System.Windows.Controls.InkCanvas());
+            Set(window, "inkCanvas", new Ink_Canvas.Controls.HighlighterInkCanvas());
             Set(window, "isLoaded", true);
             window.eraserWidth = 64;
 

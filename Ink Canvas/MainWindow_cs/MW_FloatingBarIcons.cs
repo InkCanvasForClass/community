@@ -2517,8 +2517,7 @@ namespace Ink_Canvas
             }
 
             if (MarginFromEdge == 60) MarginFromEdge = 55;
-            int animationVersion = ++_floatingBarPositionVersion;
-            Point animationTarget = default;
+            ++_floatingBarPositionVersion;
 
             // 折叠态否决：折叠位是负值，任何正向边距都意味着“展开/居中”。
             // 折叠期间执行会把工具栏拉回屏幕内，而 isFloatingBarFolded 仍为 true。
