@@ -496,7 +496,7 @@ namespace Ink_Canvas
         /// 6. 保存元素信息
         /// </remarks>
         public void SaveInkCanvasStrokes(bool newNotice = true, bool saveByUser = false) =>
-            SaveInkCanvasStrokes(newNotice, saveByUser, timed: false);
+            _ = SaveInkCanvasStrokesAsync(newNotice, saveByUser, timed: false);
 
         private List<StrokeCollection> CollectLegacyPptStrokes()
         {
@@ -523,7 +523,7 @@ namespace Ink_Canvas
             return StrokeSaveFormat.Icstk;
         }
 
-        private async void SaveInkCanvasStrokes(bool newNotice, bool saveByUser, bool timed)
+        internal async Task SaveInkCanvasStrokesAsync(bool newNotice, bool saveByUser, bool timed)
         {
             try
             {
@@ -554,7 +554,7 @@ namespace Ink_Canvas
 
                 if (format == StrokeSaveFormat.UInk)
                 {
-                    _ = SaveCurrentStateToUInk(Path.ChangeExtension(savePathWithName, ".uink"), newNotice, timed);
+                    await SaveCurrentStateToUInk(Path.ChangeExtension(savePathWithName, ".uink"), newNotice, timed);
                     return;
                 }
 

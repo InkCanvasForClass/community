@@ -135,7 +135,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             blocks.RemoveAll(block => block is not UInkMedia { Crop: not null });
             var page = UInkIccMapper.BuildPageIndex(read, 1, 1).Pages.Single();
             using var cache = UInkMediaRestoreCache.Open(path, Path.Combine(tmp.Root, "cache"));
-            var canvas = new InkCanvas { Background = Brushes.Transparent };
+            var canvas = new HighlighterInkCanvas { Background = Brushes.Transparent };
             WaitForUi(HeadlessWindow(canvas, new TimeMachine()).InstallUInkPage(page, cache, UInkMediaMapper.PageCoordinates(page.Canvas, 1, 1)));
             c.Equal(1, read.DiagnosticCounts.GetValueOrDefault("mediaCropIgnored"), "foreign bitmap crop is diagnosed once");
             c.That(read.RequiresSaveAs, "bitmap crop fallback requires Save As");
@@ -229,7 +229,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             }
 
             var read = UInkReader.Read(target, new UInkReadOptions { MaterializeContent = false });
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var dpi = VisualTreeHelper.GetDpi(canvas);
             var board = UInkIccMapper.BuildPageIndex(read, dpi.DpiScaleX, dpi.DpiScaleY);
             c.Equal(2, board.Pages.Count, "two saved pages");
@@ -334,7 +334,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             encoder.Ink(2, 0, 0x112233, new[] { new UInkTestPoint(5, 6, 4) });
             var read = UInkReader.Read(bytes.ToArray(), new UInkReadOptions { MaterializeContent = false });
             var page = UInkIccMapper.BuildPageIndex(read, 1, 1).Pages.Single();
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var history = new TimeMachine();
             var window = HeadlessWindow(canvas, history);
             using var cache = new UInkMediaRestoreCache(null, null, null);
@@ -389,7 +389,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             var projection = Project(path);
             using var cache = UInkMediaRestoreCache.Open(path, Path.Combine(tmp.Root, "cache"));
             var machine = new TimeMachine();
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var window = HeadlessWindow(canvas, machine);
             var histories = ConfigureBoard(window, projection, cache);
             var originalContext = SynchronizationContext.Current;
@@ -546,7 +546,7 @@ namespace InkCanvas.Calibration.Tests.UInk
                 context.Pages.Add(input);
                 string path = Path.Combine(tmp.Root, FormattableString.Invariant($"{stretch}-{dpiX}-{dpiY}-{width}.uink"));
                 Task.Run(() => context.Save(path, false)).GetAwaiter().GetResult();
-                var restored = new InkCanvas { Background = Brushes.Transparent };
+                var restored = new HighlighterInkCanvas { Background = Brushes.Transparent };
                 VisualTreeHelper.SetRootDpi(restored, new DpiScale(1.5, 1.5));
                 using var cache = UInkMediaRestoreCache.Open(path, Path.Combine(tmp.Root, "cache"));
                 var page = Project(path).Pages.Single();
@@ -610,7 +610,7 @@ namespace InkCanvas.Calibration.Tests.UInk
                 new[] { Whiteboard() }, new[] { input }, 0), file, new[] { (entry, video) });
             var page = Project(file).Pages.Single();
             using var cache = UInkMediaRestoreCache.Open(file, Path.Combine(tmp.Root, "cache"));
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var window = HeadlessWindow(canvas, new TimeMachine());
             WaitForUi(window.InstallUInkPage(page, cache, UInkCoordinateMap.Identity));
             var control = (CanvasMediaControl)canvas.Children[0];
@@ -666,7 +666,7 @@ namespace InkCanvas.Calibration.Tests.UInk
                 c.That(media.Extra?.ContainsKey("icc:mediaControl/v1") == true, "outer control box is in the versioned extra");
 
                 using var cache = UInkMediaRestoreCache.Open(path, Path.Combine(tmp.Root, "cache"));
-                var restored = new InkCanvas();
+                var restored = new HighlighterInkCanvas();
                 var page = Project(path).Pages.Single();
                 WaitForUi(HeadlessWindow(restored, new TimeMachine()).InstallUInkPage(page, cache, coordinates));
                 var reopened = (CanvasMediaControl)restored.Children[0];
@@ -735,7 +735,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             string path = SaveCanvas(tmp.Root, "legacy-source", canvas);
 
             using var cache = UInkMediaRestoreCache.Open(path, Path.Combine(tmp.Root, "cache"));
-            var restored = new InkCanvas();
+            var restored = new HighlighterInkCanvas();
             var window = HeadlessWindow(restored, new TimeMachine());
             WaitForUi(window.InstallUInkPage(Project(path).Pages.Single(), cache, UInkCoordinateMap.Identity));
             var entries = new List<CanvasElementInfo>();
@@ -767,7 +767,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             VerifySavedPixels(SaveCanvas(tmp.Root, "replaced-original", canvas), "ordinary file bitmap");
 
             using var cache = UInkMediaRestoreCache.Open(original, Path.Combine(tmp.Root, "restored-cache"));
-            var restored = new InkCanvas();
+            var restored = new HighlighterInkCanvas();
             var page = Project(original).Pages.Single();
             WaitForUi(HeadlessWindow(restored, new TimeMachine()).InstallUInkPage(page, cache, UInkCoordinateMap.Identity));
             var mapped = (UInkBitmapImage)restored.Children[0];
@@ -835,7 +835,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             File.WriteAllText(imagePath, "These bytes are no longer PNG.");
 
             var board = Project(original);
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var snapshot = new UInkCaptureContext { Workspace = Whiteboard(), DpiX = 1, DpiY = 1 };
             using var resources = UInkMediaRestoreCache.Open(original, Path.Combine(tmp.Root, "cache"));
             snapshot.Resources = resources;
@@ -897,7 +897,7 @@ namespace InkCanvas.Calibration.Tests.UInk
                 using var cache = UInkMediaRestoreCache.Open(path, Path.Combine(tmp.Root, "cache-" + invalidate));
                 var projection = Project(path);
                 var page = projection.Pages[1];
-                var canvas = new InkCanvas();
+                var canvas = new HighlighterInkCanvas();
                 var machine = new TimeMachine();
                 var window = HeadlessWindow(canvas, machine);
                 var histories = ConfigureBoard(window, projection, cache);
@@ -974,7 +974,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             UInkSaveService.SaveFull(UInkIccMapper.BuildDocument(UInkIccMapper.NewFileGuid(), null,
                 new[] { Whiteboard() }, new[] { Page(0) }, 0), valid, null);
 
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var window = HeadlessWindow(canvas, new TimeMachine());
             ConfigureBoard(window, null, null);
             var sessions = new MainWindow.UInkSession[3];
@@ -1178,7 +1178,7 @@ namespace InkCanvas.Calibration.Tests.UInk
                 index + 1, null, null)
         };
 
-        private static MainWindow HeadlessWindow(InkCanvas canvas, TimeMachine history)
+        private static MainWindow HeadlessWindow(HighlighterInkCanvas canvas, TimeMachine history)
         {
             var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
             typeof(MainWindow).GetField("inkCanvas", Fields).SetValue(window, canvas);

@@ -63,6 +63,8 @@ namespace Ink_Canvas
                 if (currentMode != 0) CaptureCurrentPluginPageStates();
                 for (int index = 1; index <= Math.Max(1, pageCount); index++)
                 {
+                    // Legacy presentation exports omit blank slides but retain their original page numbers.
+                    if (ppt && pageCount > 1 && pptPages[index - 1].Count == 0) continue;
                     bool inactiveBoard = !ppt && currentMode != 0 && pageCount > 1 && index != currentPage;
                     var history = inactiveBoard ? TimeMachineHistories[index] : null;
                     Ink.StrokeSaveSnapshot snapshot = null;

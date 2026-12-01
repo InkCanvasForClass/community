@@ -99,7 +99,7 @@ namespace InkCanvas.Calibration.Tests.UInk
                 automation.IsAutoSaveStrokesAtScreenshot = true;
                 var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
                 const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-                var canvas = new WpfInkCanvas();
+                var canvas = new Ink_Canvas.Controls.HighlighterInkCanvas();
                 var queue = new UInkSaveQueue();
                 var type = typeof(MainWindow);
                 type.GetField("inkCanvas", fields).SetValue(window, canvas);

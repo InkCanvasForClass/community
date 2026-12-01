@@ -224,12 +224,13 @@ namespace InkCanvas.Calibration.Tests.UInk
                 info.SetValue(window, Activator.CreateInstance(info.FieldType));
             }
 
-            canvas = new System.Windows.Controls.InkCanvas { Width = 80, Height = 80 };
+            canvas = new Ink_Canvas.Controls.HighlighterInkCanvas { Width = 80, Height = 80 };
             canvas.Measure(new Size(80, 80));
             canvas.Arrange(new Rect(0, 0, 80, 80));
             Set("inkCanvas", canvas);
             Set("_pptManager", DispatchProxy.Create<IPPTLinkManager, ExportShowProxy>());
             Set("timeMachine", new TimeMachine());
+            Set("_documentSaveGate", new SemaphoreSlim(1, 1));
             Set("_memoryStreams", new PptSlideStorage());
             Init("_archivePages");
             foreach (string name in new[] { "_observedShowKeys", "_observedPositions", "_unclaimedArchivePages", "_pptElements", "_pendingPptMedia",
@@ -288,91 +289,80 @@ namespace InkCanvas.Calibration.Tests.UInk
                 "equal names and SlideIDs do not imply equal presentations");
         }
 
-        private static void LegacyExportsAfterSlideRevisit(UInkChecks c)
+        private static void LegacyExportsAfterSlideRevisit(UInkChecks c) => WithShowArchive(async root =>
         {
             var window = TestShow(new PptSlideMap(new[] { 42, 41 }), out var canvas);
-            var original = MainWindow.Settings;
-            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;
-            try
+            MainWindow.Settings.Automation.IsSaveStrokesAsUInK = false;
+            MainWindow.Settings.PowerPointSettings.EnableSmartMode = false;
+            void Add(int x) => canvas.Strokes.Add(new Stroke(new StylusPointCollection { new StylusPoint(x, 4) }));
+            void Flip(int position, int? id) => WaitForFlip(window, new PPTState { SlideIndex = position, SlideId = id, TotalSlides = 2,
+                    SlideIds = new[] { 42, 41 } });
+
+            Add(10);
+            Flip(2, 42);
+            c.Equal(0, canvas.Strokes.Count, "B starts blank");
+            Add(20);
+            Flip(1, 41);
+            c.Equal(1, canvas.Strokes.Count, "A restored");
+            Add(30);
+            // 放映顺序 A、B，文稿顺序 B、A。旧归档按放映位置；逐页导出按文稿索引。
+            var folder = Path.Combine(root, "archive");
+            window.SaveLegacyArchiveAsync(folder, 2).GetAwaiter().GetResult();
+            c.That(Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(x => x)
+                .SequenceEqual(new[] { "0001.icstk", "0002.icstk" }), "HEAD archive file names");
+            using (var page = File.OpenRead(Path.Combine(folder, "0001.icstk")))
+                c.Near(10, new StrokeCollection(page)[0].StylusPoints[0].X, "HEAD file 0001 holds A", 0.02);
+
+            foreach (bool clear in new[] { false, true })
             {
-                MainWindow.Settings = new Settings();
-                MainWindow.Settings.Automation.IsSaveStrokesAsUInK = false;
-                MainWindow.Settings.PowerPointSettings.EnableSmartMode = false;
-                void Add(int x) => canvas.Strokes.Add(new Stroke(new StylusPointCollection { new StylusPoint(x, 4) }));
-                void Flip(int position, int? id) => WaitForFlip(window, new PPTState { SlideIndex = position, SlideId = id, TotalSlides = 2,
-                        SlideIds = new[] { 42, 41 } });
-
-                Add(10);
-                Flip(2, 42);
-                c.Equal(0, canvas.Strokes.Count, "B starts blank");
-                Add(20);
-                Flip(1, 41);
-                c.Equal(1, canvas.Strokes.Count, "A restored");
-                Add(30);
-                // 放映顺序 A、B，文稿顺序 B、A。旧归档按放映位置；逐页导出按文稿索引。
-                var folder = Path.Combine(root, "archive");
-                window.SaveLegacyArchiveAsync(folder, 2).GetAwaiter().GetResult();
-                c.That(Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(x => x)
-                    .SequenceEqual(new[] { "0001.icstk", "0002.icstk" }), "HEAD archive file names");
-                using (var page = File.OpenRead(Path.Combine(folder, "0001.icstk")))
-                    c.Near(10, new StrokeCollection(page)[0].StylusPoints[0].X, "HEAD file 0001 holds A", 0.02);
-
-                foreach (bool clear in new[] { false, true })
+                if (clear) canvas.Strokes.Clear();
+                foreach (var format in new[] { "automation", "xml", "icstk", "zip" })
                 {
-                    if (clear) canvas.Strokes.Clear();
-                    foreach (var format in new[] { "automation", "xml", "icstk", "zip" })
+                    string dir = Path.Combine(root, clear.ToString(), format);
+                    MainWindow.Settings.Automation.AutoSavedStrokesLocation = dir;
+                    MainWindow.Settings.Automation.IsSaveStrokesAsXML = format == "xml";
+                    MainWindow.Settings.Automation.IsSaveFullPageStrokes = format == "zip";
+                    if (format == "automation") window.SaveStrokesForAutomation(dir, false);
+                    else await window.SaveInkCanvasStrokesAsync(false, true, timed: false);
+                    var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
+                    if (format == "zip")
                     {
-                        string dir = Path.Combine(root, clear.ToString(), format);
-                        MainWindow.Settings.Automation.AutoSavedStrokesLocation = dir;
-                        MainWindow.Settings.Automation.IsSaveStrokesAsXML = format == "xml";
-                        MainWindow.Settings.Automation.IsSaveFullPageStrokes = format == "zip";
-                        if (format == "automation") window.SaveStrokesForAutomation(dir, false);
-                        else window.SaveInkCanvasStrokes(false, true);
-                        var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
-                        if (format == "zip")
+                        using var zip = ZipFile.OpenRead(files.Single(f => f.EndsWith(".zip")));
+                        c.That(zip.GetEntry("page_0001.icstk") != null, "ZIP contains B");
+                        c.Equal(!clear, zip.GetEntry("page_0002.png") != null, "full-page PNG follows live A");
+                        var entry = zip.GetEntry("page_0002.icstk");
+                        c.Equal(!clear, entry != null, "ZIP follows live A");
+                        if (entry != null)
                         {
-                            using var zip = ZipFile.OpenRead(files.Single(f => f.EndsWith(".zip")));
-                            c.That(zip.GetEntry("page_0001.icstk") != null, "ZIP contains B");
-                            c.Equal(!clear, zip.GetEntry("page_0002.png") != null, "full-page PNG follows live A");
-                            var entry = zip.GetEntry("page_0002.icstk");
-                            c.Equal(!clear, entry != null, "ZIP follows live A");
-                            if (entry != null)
-                            {
-                                using var stream = entry.Open();
-                                using var bytes = new MemoryStream();
-                                stream.CopyTo(bytes);
-                                c.Equal(2, PptSlideStorage.Decode(bytes.ToArray()).Count, "ZIP includes added stroke");
-                            }
+                            using var stream = entry.Open();
+                            using var bytes = new MemoryStream();
+                            stream.CopyTo(bytes);
+                            c.Equal(2, PptSlideStorage.Decode(bytes.ToArray()).Count, "ZIP includes added stroke");
                         }
-                        else
+                    }
+                    else
+                    {
+                        string ext = format == "xml" ? ".xml" : ".icstk";
+                        c.That(files.Any(f => f.EndsWith("_Page-1" + ext)), format + " preserves B");
+                        var path = files.SingleOrDefault(f => f.EndsWith("_Page-2" + ext));
+                        c.Equal(!clear, path != null, format + " exports live A");
+                        if (path != null)
                         {
-                            string ext = format == "xml" ? ".xml" : ".icstk";
-                            c.That(files.Any(f => f.EndsWith("_Page-1" + ext)), format + " preserves B");
-                            var path = files.SingleOrDefault(f => f.EndsWith("_Page-2" + ext));
-                            c.Equal(!clear, path != null, format + " exports live A");
-                            if (path != null)
-                            {
-                                int count = format == "xml" ? XDocument.Load(path).Root.Elements("Stroke").Count()
-                                    : PptSlideStorage.Decode(File.ReadAllBytes(path)).Count;
-                                c.Equal(2, count, format + " includes added stroke");
-                            }
+                            int count = format == "xml" ? XDocument.Load(path).Root.Elements("Stroke").Count()
+                                : PptSlideStorage.Decode(File.ReadAllBytes(path)).Count;
+                            c.Equal(2, count, format + " includes added stroke");
                         }
                     }
                 }
-                typeof(MainWindow).GetMethod("SaveShowCanvas", fields).Invoke(window, new object[] { 1 });
-                window.SaveLegacyArchiveAsync(folder, 2).GetAwaiter().GetResult();
-                c.That(!File.Exists(Path.Combine(folder, "0001.icstk")) && File.Exists(Path.Combine(folder, "0002.icstk")),
-                    "HEAD removes cleared show position and keeps B");
-                Flip(1, null);
-                c.Equal(PptPageKey.At(1, null), (PptPageKey)typeof(MainWindow).GetField("_canvasSlide", fields).GetValue(window),
-                    "missing current SlideID uses show position even with a complete table");
             }
-            finally
-            {
-                MainWindow.Settings = original;
-                Directory.Delete(root, true);
-            }
-        }
+            typeof(MainWindow).GetMethod("SaveShowCanvas", fields).Invoke(window, new object[] { 1 });
+            window.SaveLegacyArchiveAsync(folder, 2).GetAwaiter().GetResult();
+            c.That(!File.Exists(Path.Combine(folder, "0001.icstk")) && File.Exists(Path.Combine(folder, "0002.icstk")),
+                "HEAD removes cleared show position and keeps B");
+            Flip(1, null);
+            c.Equal(PptPageKey.At(1, null), (PptPageKey)typeof(MainWindow).GetField("_canvasSlide", fields).GetValue(window),
+                "missing current SlideID uses show position even with a complete table");
+        });
 
         private static void EndingBeforeRestorePreservesArchive(UInkChecks c) => WithShowArchive(async folder =>
         {
