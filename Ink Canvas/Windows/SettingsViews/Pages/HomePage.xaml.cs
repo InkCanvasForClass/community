@@ -1,3 +1,4 @@
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System.Windows;
 
@@ -14,8 +15,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             if (sender is FrameworkElement element && element.Tag is string pageTag)
             {
-                var settingsWindow = Window.GetWindow(this) as SettingsWindow;
-                settingsWindow?.NavigateToPage(pageTag);
+                (Window.GetWindow(this) as ISettingsPageHost)?.NavigateToPage(pageTag);
             }
         }
 

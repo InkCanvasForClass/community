@@ -42,7 +42,8 @@ namespace Ink_Canvas
                 PenIcon_Click(sender, e);
             }
 
-            if (BorderDrawShape.IsOpen || BoardBorderDrawShape.IsOpen)
+            if (AnimationsHelper.IsPopupTargetingOpen(BorderDrawShape)
+                || AnimationsHelper.IsPopupTargetingOpen(BoardBorderDrawShape))
             {
                 AnimationsHelper.HidePopupWithSlideAndFade(BorderDrawShape);
                 AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderDrawShape);
@@ -1147,6 +1148,8 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_TouchMove(object sender, TouchEventArgs e)
         {
+            if (IsBoardRoamingMode) return;
+
             // 视频展台特殊模式：触摸移动交给 VideoPresenterSpecialModeContainer 的 Manipulation 处理
             // 图形绘制模式例外：需要走正常绘制流程
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
@@ -1161,7 +1164,6 @@ namespace Ink_Canvas
                 if (dec.Count > 1)
                 {
                     isWaitUntilNextTouchDown = true;
-                    CancelShapePreview();
                     try
                     {
                         inkCanvas.Strokes.Remove(lastTempStroke);
@@ -1209,7 +1211,7 @@ namespace Ink_Canvas
         /// <remarks>
         /// 当鼠标或触摸在画布上移动时：
         /// 1. 禁用原有的FitToCurve，使用新的高级贝塞尔曲线平滑
-        /// 2. 工具栏保留命中，避免丢失抬起事件后无法操作
+        /// 2. 在绘制过程中禁用浮动栏交互，避免干扰绘制
         /// 3. 根据当前的绘制模式，生成不同的形状：
         ///    - 直线
         ///    - 虚线
@@ -1233,94 +1235,62 @@ namespace Ink_Canvas
         ///    - 长方体
         /// 4. 移除之前的临时笔画，添加新生成的笔画
         /// </remarks>
-        private Controls.ShapePreviewSession _shapePreview;
-        private DispatcherOperation _shapePreviewOperation;
-        private Point? _shapePreviewPoint;
-        private int _shapePreviewMode;
-        private bool _buildingTransientShape;
-        private StrokeCollection ShapeDrawingStrokes => _buildingTransientShape ? _shapePreview.Strokes : inkCanvas.Strokes;
+        private Point? _lastRawShapeEndP;
 
-        private void MouseTouchMove(Point point)
+        private static bool IsLineShapeMode(int shapeMode) =>
+            shapeMode == 1 || shapeMode == 2 || shapeMode == 8 || shapeMode == 15 || shapeMode == 18;
+
+        private static Point SnapLineEndPointIfShiftPressed(Point startPoint, Point endPoint, int shapeMode)
         {
-            if (Mouse.LeftButton == MouseButtonState.Pressed || drawingShapeMode != 0) DrawingActivity.Record();
-            if (drawingShapeMode == 0 || isWaitUntilNextTouchDown) return;
-            if (_shapePreviewMode != drawingShapeMode && (_shapePreviewPoint.HasValue || _shapePreview?.Strokes.Count > 0))
-                CancelShapePreview();
-            _shapePreviewPoint = point;
-            _shapePreviewMode = drawingShapeMode;
-            if (_shapePreviewOperation?.Status == DispatcherOperationStatus.Pending) return;
-            _shapePreviewOperation = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(FlushShapePreview));
+            if (!IsLineShapeMode(shapeMode)) return endPoint;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != ModifierKeys.Shift) return endPoint;
+
+            var dx = endPoint.X - startPoint.X;
+            var dy = endPoint.Y - startPoint.Y;
+            return Math.Abs(dx) >= Math.Abs(dy)
+                ? new Point(endPoint.X, startPoint.Y)
+                : new Point(startPoint.X, endPoint.Y);
         }
 
-        private void FlushShapePreview()
+        private void RefreshLineShapeDrawingOnShiftToggle()
         {
-            if (_shapePreviewOperation?.Status == DispatcherOperationStatus.Pending) _shapePreviewOperation.Abort();
-            _shapePreviewOperation = null;
-            var point = _shapePreviewPoint;
-            _shapePreviewPoint = null;
-            if (IsCurrentPageFrozen) { CancelShapePreview(); return; }
-            if (drawingShapeMode != _shapePreviewMode || isWaitUntilNextTouchDown) { CancelShapePreview(); return; }
-            if (!point.HasValue) return;
-            // Multi-step solids/asymptotes retain their existing stage ownership.
-            _buildingTransientShape = drawingShapeMode is not (0 or 9 or 24 or 25);
-            if (_buildingTransientShape)
+            if ((isMouseDown || isTouchDown) && IsLineShapeMode(drawingShapeMode) && _lastRawShapeEndP.HasValue)
             {
-                _shapePreview ??= new Controls.ShapePreviewSession(inkCanvas);
-                _shapePreview.Attach();
+                MouseTouchMove(_lastRawShapeEndP.Value);
             }
-            try { DrawShapePreview(point.Value); }
-            finally { _buildingTransientShape = false; }
         }
 
-        private void CancelShapePreview()
+        private void MouseTouchMove(Point endP)
         {
-            bool pending = _shapePreview?.Strokes.Count > 0
-                || (_shapePreviewPoint.HasValue && _shapePreviewMode is not (0 or 9 or 24 or 25));
-            if (_shapePreviewOperation?.Status == DispatcherOperationStatus.Pending) _shapePreviewOperation.Abort();
-            _shapePreviewOperation = null;
-            _shapePreviewPoint = null;
-            _shapePreview?.Clear();
-            if (pending) { lastTempStroke = null; lastTempStrokeCollection = null; }
-        }
-
-        private void DrawShapePreview(Point endP)
-        {
+            _lastRawShapeEndP = endP;
+            endP = SnapLineEndPointIfShiftPressed(iniP, endP, drawingShapeMode);
             // 禁用原有的FitToCurve，使用新的高级贝塞尔曲线平滑
             if (Settings.Canvas.FitToCurve) drawingAttributes.FitToCurve = false;
-            // 工具栏保留命中，避免丢失抬起事件后无法操作
-            List<Point> pointList;
-            StylusPointCollection point;
+            // 在绘制过程中禁用浮动栏交互，避免干扰绘制
+            ViewboxFloatingBar.IsHitTestVisible = false;
+            BlackboardUIGridForInkReplay.IsHitTestVisible = false;
             Stroke stroke;
             var strokes = new StrokeCollection();
-            var newIniP = iniP;
             switch (drawingShapeMode)
             {
                 case 1:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    pointList = new List<Point> {
-                        new Point(iniP.X, iniP.Y),
-                        new Point(endP.X, endP.Y)
-                    };
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
+                    stroke = GenerateLineStroke(iniP, endP);
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStroke);
+                        inkCanvas.Strokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    ShapeDrawingStrokes.Add(stroke);
+                    inkCanvas.Strokes.Add(stroke);
                     break;
                 case 8:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     strokes.Add(GenerateDashedLineStrokeCollection(iniP, endP));
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1328,14 +1298,14 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 18:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     strokes.Add(GenerateDotLineStrokeCollection(iniP, endP));
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1343,93 +1313,28 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 2:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    double w = 15, h = 10;
-                    var theta = Math.Atan2(iniP.Y - endP.Y, iniP.X - endP.X);
-                    var sint = Math.Sin(theta);
-                    var cost = Math.Cos(theta);
-
-                    pointList = new List<Point> {
-                        new Point(iniP.X, iniP.Y),
-                        new Point(endP.X, endP.Y),
-                        new Point(endP.X + (w * cost - h * sint), endP.Y + (w * sint + h * cost)),
-                        new Point(endP.X, endP.Y),
-                        new Point(endP.X + (w * cost + h * sint), endP.Y - (h * cost - w * sint))
-                    };
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
+                    stroke = UInk.IccShapeDescriptor.Between(UInk.IccShapeDescriptor.Tool.Arrow, iniP, endP)
+                        .Preview(inkCanvas.DefaultDrawingAttributes)[0];
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStroke);
+                        inkCanvas.Strokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    ShapeDrawingStrokes.Add(stroke);
+                    inkCanvas.Strokes.Add(stroke);
                     break;
                 case 15:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    var d = GetDistance(iniP, endP);
-                    if (d == 0) return;
-                    var sinTheta = (iniP.Y - endP.Y) / d;
-                    var cosTheta = (endP.X - iniP.X) / d;
-                    var tanTheta = Math.Abs(sinTheta / cosTheta);
-                    double x = 25;
-                    if (Math.Abs(tanTheta) < 1.0 / 12)
-                    {
-                        sinTheta = 0;
-                        cosTheta = 1;
-                        endP.Y = iniP.Y;
-                    }
-
-                    if (tanTheta < 0.63 && tanTheta > 0.52) //30
-                    {
-                        sinTheta = sinTheta / Math.Abs(sinTheta) * 0.5;
-                        cosTheta = cosTheta / Math.Abs(cosTheta) * 0.866;
-                        endP.Y = iniP.Y - d * sinTheta;
-                        endP.X = iniP.X + d * cosTheta;
-                    }
-
-                    if (tanTheta < 1.08 && tanTheta > 0.92) //45
-                    {
-                        sinTheta = sinTheta / Math.Abs(sinTheta) * 0.707;
-                        cosTheta = cosTheta / Math.Abs(cosTheta) * 0.707;
-                        endP.Y = iniP.Y - d * sinTheta;
-                        endP.X = iniP.X + d * cosTheta;
-                    }
-
-                    if (tanTheta < 1.95 && tanTheta > 1.63) //60
-                    {
-                        sinTheta = sinTheta / Math.Abs(sinTheta) * 0.866;
-                        cosTheta = cosTheta / Math.Abs(cosTheta) * 0.5;
-                        endP.Y = iniP.Y - d * sinTheta;
-                        endP.X = iniP.X + d * cosTheta;
-                    }
-
-                    if (Math.Abs(cosTheta / sinTheta) < 1.0 / 12)
-                    {
-                        endP.X = iniP.X;
-                        sinTheta = 1;
-                        cosTheta = 0;
-                    }
-
-                    strokes.Add(GenerateLineStroke(new Point(iniP.X - 3 * x * sinTheta, iniP.Y - 3 * x * cosTheta),
-                        new Point(endP.X - 3 * x * sinTheta, endP.Y - 3 * x * cosTheta)));
-                    strokes.Add(GenerateLineStroke(new Point(iniP.X - x * sinTheta, iniP.Y - x * cosTheta),
-                        new Point(endP.X - x * sinTheta, endP.Y - x * cosTheta)));
-                    strokes.Add(GenerateLineStroke(new Point(iniP.X + x * sinTheta, iniP.Y + x * cosTheta),
-                        new Point(endP.X + x * sinTheta, endP.Y + x * cosTheta)));
-                    strokes.Add(GenerateLineStroke(new Point(iniP.X + 3 * x * sinTheta, iniP.Y + 3 * x * cosTheta),
-                        new Point(endP.X + 3 * x * sinTheta, endP.Y + 3 * x * cosTheta)));
+                    strokes = UInk.IccShapeTools.Parallel(iniP, endP, inkCanvas.DefaultDrawingAttributes);
+                    if (strokes.Count == 0) return;
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1437,110 +1342,20 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 11:
-                    _currentCommitType = CommitReason.ShapeDrawing;
-                    var xAxisStart = new Point(2 * iniP.X - (endP.X - 20), iniP.Y);
-                    var xAxisEnd = new Point(endP.X, iniP.Y);
-                    var yAxisStart = new Point(iniP.X, 2 * iniP.Y - (endP.Y + 20));
-                    var yAxisEnd = new Point(iniP.X, endP.Y);
-                    strokes.Add(GenerateArrowLineStroke(xAxisStart, xAxisEnd));
-                    strokes.Add(GenerateArrowLineStroke(yAxisStart, yAxisEnd));
-                    AddCoordinateUnitMarks(strokes, iniP, xAxisStart, xAxisEnd, yAxisStart, yAxisEnd);
-                    try
-                    {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
-                    }
-                    catch
-                    {
-                        Trace.WriteLine("lastTempStrokeCollection failed.");
-                    }
-
-                    lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
-                    break;
                 case 12:
-                    _currentCommitType = CommitReason.ShapeDrawing;
-                    if (Math.Abs(iniP.X - endP.X) < 0.01) return;
-                    xAxisStart = new Point(iniP.X + (iniP.X - endP.X) / Math.Abs(iniP.X - endP.X) * 25, iniP.Y);
-                    xAxisEnd = new Point(endP.X, iniP.Y);
-                    yAxisStart = new Point(iniP.X, 2 * iniP.Y - (endP.Y + 20));
-                    yAxisEnd = new Point(iniP.X, endP.Y);
-                    strokes.Add(GenerateArrowLineStroke(xAxisStart, xAxisEnd));
-                    strokes.Add(GenerateArrowLineStroke(yAxisStart, yAxisEnd));
-                    AddCoordinateUnitMarks(strokes, iniP, xAxisStart, xAxisEnd, yAxisStart, yAxisEnd);
-                    try
-                    {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
-                    }
-                    catch
-                    {
-                        Trace.WriteLine("lastTempStrokeCollection failed.");
-                    }
-
-                    lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
-                    break;
                 case 13:
-                    _currentCommitType = CommitReason.ShapeDrawing;
-                    if (Math.Abs(iniP.Y - endP.Y) < 0.01) return;
-                    xAxisStart = new Point(2 * iniP.X - (endP.X - 20), iniP.Y);
-                    xAxisEnd = new Point(endP.X, iniP.Y);
-                    yAxisStart = new Point(iniP.X, iniP.Y + (iniP.Y - endP.Y) / Math.Abs(iniP.Y - endP.Y) * 25);
-                    yAxisEnd = new Point(iniP.X, endP.Y);
-                    strokes.Add(GenerateArrowLineStroke(xAxisStart, xAxisEnd));
-                    strokes.Add(GenerateArrowLineStroke(yAxisStart, yAxisEnd));
-                    AddCoordinateUnitMarks(strokes, iniP, xAxisStart, xAxisEnd, yAxisStart, yAxisEnd);
-                    try
-                    {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
-                    }
-                    catch
-                    {
-                        Trace.WriteLine("lastTempStrokeCollection failed.");
-                    }
-
-                    lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
-                    break;
                 case 14:
-                    _currentCommitType = CommitReason.ShapeDrawing;
-                    if (Math.Abs(iniP.X - endP.X) < 0.01 || Math.Abs(iniP.Y - endP.Y) < 0.01) return;
-                    xAxisStart = new Point(iniP.X + (iniP.X - endP.X) / Math.Abs(iniP.X - endP.X) * 25, iniP.Y);
-                    xAxisEnd = new Point(endP.X, iniP.Y);
-                    yAxisStart = new Point(iniP.X, iniP.Y + (iniP.Y - endP.Y) / Math.Abs(iniP.Y - endP.Y) * 25);
-                    yAxisEnd = new Point(iniP.X, endP.Y);
-                    strokes.Add(GenerateArrowLineStroke(xAxisStart, xAxisEnd));
-                    strokes.Add(GenerateArrowLineStroke(yAxisStart, yAxisEnd));
-                    AddCoordinateUnitMarks(strokes, iniP, xAxisStart, xAxisEnd, yAxisStart, yAxisEnd);
-                    try
-                    {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
-                    }
-                    catch
-                    {
-                        Trace.WriteLine("lastTempStrokeCollection failed.");
-                    }
-
-                    lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
-                    break;
                 case 17:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    xAxisStart = new Point(iniP.X, iniP.Y);
-                    xAxisEnd = new Point(iniP.X + Math.Abs(endP.X - iniP.X), iniP.Y);
-                    yAxisStart = new Point(iniP.X, iniP.Y);
-                    yAxisEnd = new Point(iniP.X, iniP.Y - Math.Abs(endP.Y - iniP.Y));
-                    strokes.Add(GenerateArrowLineStroke(xAxisStart, xAxisEnd));
-                    strokes.Add(GenerateArrowLineStroke(yAxisStart, yAxisEnd));
-                    d = (Math.Abs(iniP.X - endP.X) + Math.Abs(iniP.Y - endP.Y)) / 2;
-                    var zAxisEnd = new Point(iniP.X - d / 1.76, iniP.Y + d / 1.76);
-                    strokes.Add(GenerateArrowLineStroke(new Point(iniP.X, iniP.Y), zAxisEnd));
-                    AddCoordinateUnitMarks(strokes, iniP, xAxisStart, xAxisEnd, yAxisStart, yAxisEnd, zAxisEnd);
+                    strokes = UInk.IccShapeTools.Axes(drawingShapeMode, iniP, endP, Settings.Canvas.ShowCoordinateUnitMarks,
+                        inkCanvas.DefaultDrawingAttributes);
+                    if (strokes.Count == 0) return;
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1548,91 +1363,46 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 3:
-                    _currentCommitType = CommitReason.ShapeDrawing;
-                    pointList = new List<Point> {
-                        new Point(iniP.X, iniP.Y),
-                        new Point(iniP.X, endP.Y),
-                        new Point(endP.X, endP.Y),
-                        new Point(endP.X, iniP.Y),
-                        new Point(iniP.X, iniP.Y)
-                    };
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    try
-                    {
-                        ShapeDrawingStrokes.Remove(lastTempStroke);
-                    }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-
-                    lastTempStroke = stroke;
-                    ShapeDrawingStrokes.Add(stroke);
-                    break;
                 case 19:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    var a = iniP.X - endP.X;
-                    var b = iniP.Y - endP.Y;
-                    pointList = new List<Point> {
-                        new Point(iniP.X - a, iniP.Y - b),
-                        new Point(iniP.X - a, iniP.Y + b),
-                        new Point(iniP.X + a, iniP.Y + b),
-                        new Point(iniP.X + a, iniP.Y - b),
-                        new Point(iniP.X - a, iniP.Y - b)
-                    };
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
+                    stroke = UInk.IccShapeTools.Rectangle(iniP, endP, drawingShapeMode == 19, inkCanvas.DefaultDrawingAttributes);
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStroke);
+                        inkCanvas.Strokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    ShapeDrawingStrokes.Add(stroke);
+                    inkCanvas.Strokes.Add(stroke);
                     break;
                 case 4:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    pointList = GenerateEllipseGeometry(iniP, endP);
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
+                    stroke = GenerateEllipseStroke(iniP, endP);
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStroke);
+                        inkCanvas.Strokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    ShapeDrawingStrokes.Add(stroke);
+                    inkCanvas.Strokes.Add(stroke);
                     break;
                 case 5:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     var R = GetDistance(iniP, endP);
-                    pointList = GenerateEllipseGeometry(new Point(iniP.X - R, iniP.Y - R),
+                    stroke = GenerateEllipseStroke(new Point(iniP.X - R, iniP.Y - R),
                         new Point(iniP.X + R, iniP.Y + R));
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStroke);
+                        inkCanvas.Strokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    ShapeDrawingStrokes.Add(stroke);
+                    inkCanvas.Strokes.Add(stroke);
 
                     // 如果启用了圆心标记功能，则绘制圆心
                     if (Settings.Canvas.ShowCircleCenter)
@@ -1644,83 +1414,28 @@ namespace Ink_Canvas
                     _currentCommitType = CommitReason.ShapeDrawing;
                     var halfA = endP.X - iniP.X;
                     var halfB = endP.Y - iniP.Y;
-                    pointList = GenerateEllipseGeometry(new Point(iniP.X - halfA, iniP.Y - halfB),
+                    stroke = GenerateEllipseStroke(new Point(iniP.X - halfA, iniP.Y - halfB),
                         new Point(iniP.X + halfA, iniP.Y + halfB));
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStroke);
+                        inkCanvas.Strokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    ShapeDrawingStrokes.Add(stroke);
+                    inkCanvas.Strokes.Add(stroke);
                     break;
                 case 23:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    a = Math.Abs(endP.X - iniP.X);
-                    b = Math.Abs(endP.Y - iniP.Y);
-                    pointList = GenerateEllipseGeometry(new Point(iniP.X - a, iniP.Y - b),
-                        new Point(iniP.X + a, iniP.Y + b));
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke);
-                    var c = Math.Sqrt(Math.Abs(a * a - b * b));
-                    StylusPoint stylusPoint;
-                    if (a > b)
-                    {
-                        stylusPoint = new StylusPoint(iniP.X + c, iniP.Y, (float)1.0);
-                        point = new StylusPointCollection();
-                        point.Add(stylusPoint);
-                        stroke = new Stroke(point)
-                        {
-                            DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                        };
-                        strokes.Add(stroke.Clone());
-                        stylusPoint = new StylusPoint(iniP.X - c, iniP.Y, (float)1.0);
-                        point = new StylusPointCollection();
-                        point.Add(stylusPoint);
-                        stroke = new Stroke(point)
-                        {
-                            DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                        };
-                        strokes.Add(stroke.Clone());
-                    }
-                    else if (a < b)
-                    {
-                        stylusPoint = new StylusPoint(iniP.X, iniP.Y - c, (float)1.0);
-                        point = new StylusPointCollection();
-                        point.Add(stylusPoint);
-                        stroke = new Stroke(point)
-                        {
-                            DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                        };
-                        strokes.Add(stroke.Clone());
-                        stylusPoint = new StylusPoint(iniP.X, iniP.Y + c, (float)1.0);
-                        point = new StylusPointCollection();
-                        point.Add(stylusPoint);
-                        stroke = new Stroke(point)
-                        {
-                            DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                        };
-                        strokes.Add(stroke.Clone());
-                    }
-
+                    strokes = UInk.IccShapeTools.EllipseWithFoci(iniP, endP, inkCanvas.DefaultDrawingAttributes);
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 10:
                     _currentCommitType = CommitReason.ShapeDrawing;
@@ -1729,7 +1444,7 @@ namespace Ink_Canvas
                         new Point(iniP.X + R, iniP.Y + R));
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1737,114 +1452,28 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 24:
                 case 25:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     //双曲线 x^2/a^2 - y^2/b^2 = 1
                     if (Math.Abs(iniP.X - endP.X) < 0.01 || Math.Abs(iniP.Y - endP.Y) < 0.01) return;
-                    var pointList2 = new List<Point>();
-                    var pointList3 = new List<Point>();
-                    var pointList4 = new List<Point>();
                     if (drawMultiStepShapeCurrentStep == 0)
                     {
                         //第一笔：画渐近线
                         var k = Math.Abs((endP.Y - iniP.Y) / (endP.X - iniP.X));
-                        strokes.Add(
-                            GenerateDashedLineStrokeCollection(new Point(2 * iniP.X - endP.X, 2 * iniP.Y - endP.Y),
-                                endP));
-                        strokes.Add(GenerateDashedLineStrokeCollection(new Point(2 * iniP.X - endP.X, endP.Y),
-                                new Point(endP.X, 2 * iniP.Y - endP.Y)));
+                        strokes = UInk.IccShapeTools.HyperbolaAsymptotes(iniP, endP, inkCanvas.DefaultDrawingAttributes);
                         drawMultiStepShapeSpecialParameter3 = k;
                         drawMultiStepShapeSpecialStrokeCollection = strokes;
                     }
                     else
                     {
-                        //第二笔：画双曲线
-                        // 保留第一笔渐近线的引用，保证收尾时移除的是画布上的实际笔画。
-                        if (drawMultiStepShapeSpecialStrokeCollection != null && drawMultiStepShapeSpecialStrokeCollection.Count > 0)
-                        {
-                            foreach (var asymptoteStroke in drawMultiStepShapeSpecialStrokeCollection)
-                            {
-                                strokes.Add(asymptoteStroke);
-                            }
-                        }
-
-                        var k = drawMultiStepShapeSpecialParameter3;
-                        var isHyperbolaFocalPointOnXAxis = Math.Abs((endP.Y - iniP.Y) / (endP.X - iniP.X)) < k;
-                        if (isHyperbolaFocalPointOnXAxis)
-                        {
-                            // 焦点在 x 轴上
-                            a = Math.Sqrt(Math.Abs((endP.X - iniP.X) * (endP.X - iniP.X) -
-                                                   (endP.Y - iniP.Y) * (endP.Y - iniP.Y) / (k * k)));
-                            b = a * k;
-                            pointList = new List<Point>();
-                            for (var i = a; i <= Math.Abs(endP.X - iniP.X); i += 0.5)
-                            {
-                                var rY = Math.Sqrt(Math.Abs(k * k * i * i - b * b));
-                                pointList.Add(new Point(iniP.X + i, iniP.Y - rY));
-                                pointList2.Add(new Point(iniP.X + i, iniP.Y + rY));
-                                pointList3.Add(new Point(iniP.X - i, iniP.Y - rY));
-                                pointList4.Add(new Point(iniP.X - i, iniP.Y + rY));
-                            }
-                        }
-                        else
-                        {
-                            // 焦点在 y 轴上
-                            a = Math.Sqrt(Math.Abs((endP.Y - iniP.Y) * (endP.Y - iniP.Y) -
-                                                   (endP.X - iniP.X) * (endP.X - iniP.X) * (k * k)));
-                            b = a / k;
-                            pointList = new List<Point>();
-                            for (var i = a; i <= Math.Abs(endP.Y - iniP.Y); i += 0.5)
-                            {
-                                var rX = Math.Sqrt(Math.Abs(i * i / k / k - b * b));
-                                pointList.Add(new Point(iniP.X - rX, iniP.Y + i));
-                                pointList2.Add(new Point(iniP.X + rX, iniP.Y + i));
-                                pointList3.Add(new Point(iniP.X - rX, iniP.Y - i));
-                                pointList4.Add(new Point(iniP.X + rX, iniP.Y - i));
-                            }
-                        }
-
                         try
                         {
-                            point = new StylusPointCollection(pointList);
-                            stroke = new Stroke(point)
-                            { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                            strokes.Add(stroke.Clone());
-                            point = new StylusPointCollection(pointList2);
-                            stroke = new Stroke(point)
-                            { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                            strokes.Add(stroke.Clone());
-                            point = new StylusPointCollection(pointList3);
-                            stroke = new Stroke(point)
-                            { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                            strokes.Add(stroke.Clone());
-                            point = new StylusPointCollection(pointList4);
-                            stroke = new Stroke(point)
-                            { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                            strokes.Add(stroke.Clone());
-                            if (drawingShapeMode == 25)
-                            {
-                                //画焦点
-                                c = Math.Sqrt(a * a + b * b);
-                                stylusPoint = isHyperbolaFocalPointOnXAxis
-                                    ? new StylusPoint(iniP.X + c, iniP.Y, (float)1.0)
-                                    : new StylusPoint(iniP.X, iniP.Y + c, (float)1.0);
-                                point = new StylusPointCollection();
-                                point.Add(stylusPoint);
-                                stroke = new Stroke(point)
-                                { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                                strokes.Add(stroke.Clone());
-                                stylusPoint = isHyperbolaFocalPointOnXAxis
-                                    ? new StylusPoint(iniP.X - c, iniP.Y, (float)1.0)
-                                    : new StylusPoint(iniP.X, iniP.Y - c, (float)1.0);
-                                point = new StylusPointCollection();
-                                point.Add(stylusPoint);
-                                stroke = new Stroke(point)
-                                { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                                strokes.Add(stroke.Clone());
-                            }
+                            strokes = UInk.IccShapeTools.HyperbolaPreview(drawingShapeMode, iniP, endP,
+                                drawMultiStepShapeSpecialParameter3, drawMultiStepShapeSpecialStrokeCollection,
+                                inkCanvas.DefaultDrawingAttributes);
                         }
                         catch
                         {
@@ -1856,7 +1485,7 @@ namespace Ink_Canvas
                     {
                         foreach (var tempStroke in lastTempStrokeCollection)
                         {
-                            if (ShapeDrawingStrokes.Contains(tempStroke)) ShapeDrawingStrokes.Remove(tempStroke);
+                            if (inkCanvas.Strokes.Contains(tempStroke)) inkCanvas.Strokes.Remove(tempStroke);
                         }
                     }
 
@@ -1865,124 +1494,22 @@ namespace Ink_Canvas
                     {
                         foreach (var asymptoteStroke in drawMultiStepShapeSpecialStrokeCollection)
                         {
-                            if (ShapeDrawingStrokes.Contains(asymptoteStroke)) ShapeDrawingStrokes.Remove(asymptoteStroke);
+                            if (inkCanvas.Strokes.Contains(asymptoteStroke)) inkCanvas.Strokes.Remove(asymptoteStroke);
                         }
                     }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 20:
-                    _currentCommitType = CommitReason.ShapeDrawing;
-                    //抛物线 y=ax^2
-                    if (Math.Abs(iniP.X - endP.X) < 0.01 || Math.Abs(iniP.Y - endP.Y) < 0.01) return;
-                    a = (iniP.Y - endP.Y) / ((iniP.X - endP.X) * (iniP.X - endP.X));
-                    pointList = new List<Point>();
-                    pointList2 = new List<Point>();
-                    for (var i = 0.0; i <= Math.Abs(endP.X - iniP.X); i += 0.5)
-                    {
-                        pointList.Add(new Point(iniP.X + i, iniP.Y - a * i * i));
-                        pointList2.Add(new Point(iniP.X - i, iniP.Y - a * i * i));
-                    }
-
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    point = new StylusPointCollection(pointList2);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    try
-                    {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
-                    }
-                    catch
-                    {
-                        Trace.WriteLine("lastTempStrokeCollection failed.");
-                    }
-
-                    lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
-                    break;
                 case 21:
-                    _currentCommitType = CommitReason.ShapeDrawing;
-                    //抛物线 y^2=ax
-                    if (Math.Abs(iniP.X - endP.X) < 0.01 || Math.Abs(iniP.Y - endP.Y) < 0.01) return;
-                    a = (iniP.X - endP.X) / ((iniP.Y - endP.Y) * (iniP.Y - endP.Y));
-                    pointList = new List<Point>();
-                    pointList2 = new List<Point>();
-                    for (var i = 0.0; i <= Math.Abs(endP.Y - iniP.Y); i += 0.5)
-                    {
-                        pointList.Add(new Point(iniP.X - a * i * i, iniP.Y + i));
-                        pointList2.Add(new Point(iniP.X - a * i * i, iniP.Y - i));
-                    }
-
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    point = new StylusPointCollection(pointList2);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    try
-                    {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
-                    }
-                    catch
-                    {
-                        Trace.WriteLine("lastTempStrokeCollection failed.");
-                    }
-
-                    lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
-                    break;
                 case 22:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    //抛物线 y^2=ax, 含焦点
-                    if (Math.Abs(iniP.X - endP.X) < 0.01 || Math.Abs(iniP.Y - endP.Y) < 0.01) return;
-                    var p = (iniP.Y - endP.Y) * (iniP.Y - endP.Y) / (2 * (iniP.X - endP.X));
-                    a = 0.5 / p;
-                    pointList = new List<Point>();
-                    pointList2 = new List<Point>();
-                    for (var i = 0.0; i <= Math.Abs(endP.Y - iniP.Y); i += 0.5)
-                    {
-                        pointList.Add(new Point(iniP.X - a * i * i, iniP.Y + i));
-                        pointList2.Add(new Point(iniP.X - a * i * i, iniP.Y - i));
-                    }
-
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    point = new StylusPointCollection(pointList2);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    stylusPoint = new StylusPoint(iniP.X - p / 2, iniP.Y, (float)1.0);
-                    point = new StylusPointCollection();
-                    point.Add(stylusPoint);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
+                    strokes = UInk.IccShapeTools.ParabolaPreview(drawingShapeMode, iniP, endP, inkCanvas.DefaultDrawingAttributes);
+                    if (strokes.Count == 0) return;
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1990,119 +1517,15 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 6:
-                    _currentCommitType = CommitReason.ShapeDrawing;
-                    newIniP = iniP;
-                    if (iniP.Y > endP.Y)
-                    {
-                        newIniP = new Point(iniP.X, endP.Y);
-                        endP = new Point(endP.X, iniP.Y);
-                    }
-
-                    var topA = Math.Abs(newIniP.X - endP.X);
-                    var topB = topA / 2.646;
-                    //顶部椭圆
-                    pointList = GenerateEllipseGeometry(new Point(newIniP.X, newIniP.Y - topB / 2),
-                        new Point(endP.X, newIniP.Y + topB / 2));
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    //底部椭圆
-                    pointList = GenerateEllipseGeometry(new Point(newIniP.X, endP.Y - topB / 2),
-                        new Point(endP.X, endP.Y + topB / 2), false);
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    strokes.Add(GenerateDashedLineEllipseStrokeCollection(new Point(newIniP.X, endP.Y - topB / 2),
-                        new Point(endP.X, endP.Y + topB / 2), true, false));
-                    //左侧
-                    pointList = new List<Point> {
-                        new Point(newIniP.X, newIniP.Y),
-                        new Point(newIniP.X, endP.Y)
-                    };
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    //右侧
-                    pointList = new List<Point> {
-                        new Point(endP.X, newIniP.Y),
-                        new Point(endP.X, endP.Y)
-                    };
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    try
-                    {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
-                    }
-                    catch
-                    {
-                        Trace.WriteLine("lastTempStrokeCollection failed.");
-                    }
-
-                    lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
-                    break;
                 case 7:
                     _currentCommitType = CommitReason.ShapeDrawing;
-                    if (iniP.Y > endP.Y)
-                    {
-                        newIniP = new Point(iniP.X, endP.Y);
-                        endP = new Point(endP.X, iniP.Y);
-                    }
-
-                    var bottomA = Math.Abs(newIniP.X - endP.X);
-                    var bottomB = bottomA / 2.646;
-                    //底部椭圆
-                    pointList = GenerateEllipseGeometry(new Point(newIniP.X, endP.Y - bottomB / 2),
-                        new Point(endP.X, endP.Y + bottomB / 2), false);
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    strokes.Add(GenerateDashedLineEllipseStrokeCollection(new Point(newIniP.X, endP.Y - bottomB / 2),
-                        new Point(endP.X, endP.Y + bottomB / 2), true, false));
-                    //左侧
-                    pointList = new List<Point> {
-                        new Point((newIniP.X + endP.X) / 2, newIniP.Y),
-                        new Point(newIniP.X, endP.Y)
-                    };
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                    //右侧
-                    pointList = new List<Point> {
-                        new Point((newIniP.X + endP.X) / 2, newIniP.Y),
-                        new Point(endP.X, endP.Y)
-                    };
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
+                    strokes = UInk.IccShapeTools.Solid(drawingShapeMode == 6, iniP, endP, inkCanvas.DefaultDrawingAttributes);
                     try
                     {
-                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -2110,21 +1533,17 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    ShapeDrawingStrokes.Add(strokes);
+                    inkCanvas.Strokes.Add(strokes);
                     break;
                 case 9:
                     // 画长方体
                     _currentCommitType = CommitReason.ShapeDrawing;
                     if (isFirstTouchCuboid)
                     {
-                        //分开画线条方便后期单独擦除某一条棱
-                        strokes.Add(GenerateLineStroke(new Point(iniP.X, iniP.Y), new Point(iniP.X, endP.Y)));
-                        strokes.Add(GenerateLineStroke(new Point(iniP.X, endP.Y), new Point(endP.X, endP.Y)));
-                        strokes.Add(GenerateLineStroke(new Point(endP.X, endP.Y), new Point(endP.X, iniP.Y)));
-                        strokes.Add(GenerateLineStroke(new Point(iniP.X, iniP.Y), new Point(endP.X, iniP.Y)));
+                        strokes = UInk.IccShapeTools.CuboidFront(iniP, endP, inkCanvas.DefaultDrawingAttributes);
                         try
                         {
-                            ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                         }
                         catch
                         {
@@ -2132,68 +1551,17 @@ namespace Ink_Canvas
                         }
 
                         lastTempStrokeCollection = strokes;
-                        ShapeDrawingStrokes.Add(strokes);
+                        inkCanvas.Strokes.Add(strokes);
                         CuboidFrontRectIniP = iniP;
                         CuboidFrontRectEndP = endP;
                     }
                     else
                     {
-                        d = CuboidFrontRectIniP.Y - endP.Y;
-                        if (d < 0) d = -d; //就是懒不想做反向的，不要让我去做，想做自己做好之后 Pull Request
-                        a = CuboidFrontRectEndP.X - CuboidFrontRectIniP.X; //正面矩形长
-                        b = CuboidFrontRectEndP.Y - CuboidFrontRectIniP.Y; //正面矩形宽
-
-                        //横上
-                        var newLineIniP = new Point(CuboidFrontRectIniP.X + d, CuboidFrontRectIniP.Y - d);
-                        var newLineEndP = new Point(CuboidFrontRectEndP.X + d, CuboidFrontRectIniP.Y - d);
-                        pointList = new List<Point> { newLineIniP, newLineEndP };
-                        point = new StylusPointCollection(pointList);
-                        stroke = new Stroke(point) { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                        strokes.Add(stroke.Clone());
-                        //横下 (虚线)
-                        newLineIniP = new Point(CuboidFrontRectIniP.X + d, CuboidFrontRectEndP.Y - d);
-                        newLineEndP = new Point(CuboidFrontRectEndP.X + d, CuboidFrontRectEndP.Y - d);
-                        strokes.Add(GenerateDashedLineStrokeCollection(newLineIniP, newLineEndP));
-                        //斜左上
-                        newLineIniP = new Point(CuboidFrontRectIniP.X, CuboidFrontRectIniP.Y);
-                        newLineEndP = new Point(CuboidFrontRectIniP.X + d, CuboidFrontRectIniP.Y - d);
-                        pointList = new List<Point> { newLineIniP, newLineEndP };
-                        point = new StylusPointCollection(pointList);
-                        stroke = new Stroke(point) { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                        strokes.Add(stroke.Clone());
-                        //斜右上
-                        newLineIniP = new Point(CuboidFrontRectEndP.X, CuboidFrontRectIniP.Y);
-                        newLineEndP = new Point(CuboidFrontRectEndP.X + d, CuboidFrontRectIniP.Y - d);
-                        pointList = new List<Point> { newLineIniP, newLineEndP };
-                        point = new StylusPointCollection(pointList);
-                        stroke = new Stroke(point) { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                        strokes.Add(stroke.Clone());
-                        //斜左下 (虚线)
-                        newLineIniP = new Point(CuboidFrontRectIniP.X, CuboidFrontRectEndP.Y);
-                        newLineEndP = new Point(CuboidFrontRectIniP.X + d, CuboidFrontRectEndP.Y - d);
-                        strokes.Add(GenerateDashedLineStrokeCollection(newLineIniP, newLineEndP));
-                        //斜右下
-                        newLineIniP = new Point(CuboidFrontRectEndP.X, CuboidFrontRectEndP.Y);
-                        newLineEndP = new Point(CuboidFrontRectEndP.X + d, CuboidFrontRectEndP.Y - d);
-                        pointList = new List<Point> { newLineIniP, newLineEndP };
-                        point = new StylusPointCollection(pointList);
-                        stroke = new Stroke(point) { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                        strokes.Add(stroke.Clone());
-                        //竖左 (虚线)
-                        newLineIniP = new Point(CuboidFrontRectIniP.X + d, CuboidFrontRectIniP.Y - d);
-                        newLineEndP = new Point(CuboidFrontRectIniP.X + d, CuboidFrontRectEndP.Y - d);
-                        strokes.Add(GenerateDashedLineStrokeCollection(newLineIniP, newLineEndP));
-                        //竖右
-                        newLineIniP = new Point(CuboidFrontRectEndP.X + d, CuboidFrontRectIniP.Y - d);
-                        newLineEndP = new Point(CuboidFrontRectEndP.X + d, CuboidFrontRectEndP.Y - d);
-                        pointList = new List<Point> { newLineIniP, newLineEndP };
-                        point = new StylusPointCollection(pointList);
-                        stroke = new Stroke(point) { DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone() };
-                        strokes.Add(stroke.Clone());
-
+                        strokes = UInk.IccShapeTools.CuboidBack(CuboidFrontRectIniP, CuboidFrontRectEndP,
+                            Math.Abs(CuboidFrontRectIniP.Y - endP.Y), inkCanvas.DefaultDrawingAttributes);
                         try
                         {
-                            ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
+                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
                         }
                         catch
                         {
@@ -2201,7 +1569,7 @@ namespace Ink_Canvas
                         }
 
                         lastTempStrokeCollection = strokes;
-                        ShapeDrawingStrokes.Add(strokes);
+                        inkCanvas.Strokes.Add(strokes);
                     }
 
                     break;
@@ -2252,6 +1620,129 @@ namespace Ink_Canvas
         /// </remarks>
         private bool isWaitUntilNextTouchDown;
 
+        // 添加节流机制，减少更新频率
+        /// <summary>
+        /// 上一次更新时间
+        /// </summary>
+        private DateTime lastUpdateTime = DateTime.MinValue;
+
+        /// <summary>
+        /// 更新节流时间（毫秒）
+        /// </summary>
+        /// <remarks>
+        /// 约60fps的更新频率，用于限制UI更新频率，提高性能
+        /// </remarks>
+        private const int UpdateThrottleMs = 16;
+
+        /// <summary>
+        /// 安全地更新临时笔画，减少预览闪烁
+        /// </summary>
+        /// <param name="newStroke">新的临时笔画</param>
+        private void UpdateTempStrokeSafely(Stroke newStroke)
+        {
+            // 节流机制：限制更新频率
+            var now = DateTime.Now;
+            if ((now - lastUpdateTime).TotalMilliseconds < UpdateThrottleMs)
+            {
+                return;
+            }
+            lastUpdateTime = now;
+
+            try
+            {
+                // 使用Dispatcher.BeginInvoke确保UI更新在UI线程上执行
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        // 先添加新笔画，再删除旧笔画，减少视觉闪烁
+                        inkCanvas.Strokes.Add(newStroke);
+
+                        if (lastTempStroke != null && inkCanvas.Strokes.Contains(lastTempStroke))
+                        {
+                            inkCanvas.Strokes.Remove(lastTempStroke);
+                        }
+
+                        lastTempStroke = newStroke;
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"UpdateTempStrokeSafely 失败: {ex.Message}");
+                        // 如果更新失败，确保清理状态
+                        if (lastTempStroke != null && inkCanvas.Strokes.Contains(lastTempStroke))
+                        {
+                            try { inkCanvas.Strokes.Remove(lastTempStroke); } catch (Exception innerEx) { System.Diagnostics.Debug.WriteLine(innerEx); }
+                        }
+                        lastTempStroke = newStroke;
+                        try { inkCanvas.Strokes.Add(newStroke); } catch (Exception innerEx) { System.Diagnostics.Debug.WriteLine(innerEx); }
+                    }
+                }), DispatcherPriority.Render);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"UpdateTempStrokeSafely Dispatcher 失败: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 安全地更新临时笔画集合，减少预览闪烁
+        /// </summary>
+        /// <param name="newStrokeCollection">新的临时笔画集合</param>
+        private void UpdateTempStrokeCollectionSafely(StrokeCollection newStrokeCollection)
+        {
+            // 节流机制：限制更新频率
+            var now = DateTime.Now;
+            if ((now - lastUpdateTime).TotalMilliseconds < UpdateThrottleMs)
+            {
+                return;
+            }
+            lastUpdateTime = now;
+
+            try
+            {
+                // 使用Dispatcher.BeginInvoke确保UI更新在UI线程上执行
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        // 先添加新笔画集合，再删除旧笔画集合，减少视觉闪烁
+                        inkCanvas.Strokes.Add(newStrokeCollection);
+
+                        if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
+                        {
+                            foreach (var stroke in lastTempStrokeCollection)
+                            {
+                                if (inkCanvas.Strokes.Contains(stroke))
+                                {
+                                    inkCanvas.Strokes.Remove(stroke);
+                                }
+                            }
+                        }
+
+                        lastTempStrokeCollection = newStrokeCollection;
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"UpdateTempStrokeCollectionSafely 失败: {ex.Message}");
+                        // 如果更新失败，确保清理状态
+                        if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
+                        {
+                            foreach (var stroke in lastTempStrokeCollection)
+                            {
+                                try { inkCanvas.Strokes.Remove(stroke); } catch (Exception innerEx) { System.Diagnostics.Debug.WriteLine(innerEx); }
+                            }
+                        }
+                        lastTempStrokeCollection = newStrokeCollection;
+                        try { inkCanvas.Strokes.Add(newStrokeCollection); } catch (Exception innerEx) { System.Diagnostics.Debug.WriteLine(innerEx); }
+                    }
+                }), DispatcherPriority.Render);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"UpdateTempStrokeCollectionSafely Dispatcher 失败: {ex.Message}");
+            }
+        }
+
         /// <summary>
         /// 生成椭圆几何图形的点列表
         /// </summary>
@@ -2266,36 +1757,11 @@ namespace Ink_Canvas
         /// 2. 根据参数决定是否绘制上半部分和下半部分
         /// 3. 使用参数方程生成椭圆上的点
         /// </remarks>
-        private List<Point> GenerateEllipseGeometry(Point st, Point ed, bool isDrawTop = true,
-            bool isDrawBottom = true)
+        private Stroke GenerateEllipseStroke(Point st, Point ed, bool isDrawTop = true, bool isDrawBottom = true)
         {
-            // 防御：画布被极端缩放/平移时识别出的椭圆中心/半轴可能非有限，直接返回空避免生成 NaN 点。
-            if (!double.IsFinite(st.X) || !double.IsFinite(st.Y) ||
-                !double.IsFinite(ed.X) || !double.IsFinite(ed.Y))
-                return new List<Point>();
-
-            var a = 0.5 * (ed.X - st.X);
-            var b = 0.5 * (ed.Y - st.Y);
-            var pointList = new List<Point>();
-            if (isDrawTop && isDrawBottom)
-            {
-                for (double r = 0; r <= 2 * Math.PI; r = r + 0.01)
-                    pointList.Add(new Point(0.5 * (st.X + ed.X) + a * Math.Cos(r),
-                        0.5 * (st.Y + ed.Y) + b * Math.Sin(r)));
-            }
-            else
-            {
-                if (isDrawBottom)
-                    for (double r = 0; r <= Math.PI; r = r + 0.01)
-                        pointList.Add(new Point(0.5 * (st.X + ed.X) + a * Math.Cos(r),
-                            0.5 * (st.Y + ed.Y) + b * Math.Sin(r)));
-                if (isDrawTop)
-                    for (var r = Math.PI; r <= 2 * Math.PI; r = r + 0.01)
-                        pointList.Add(new Point(0.5 * (st.X + ed.X) + a * Math.Cos(r),
-                            0.5 * (st.Y + ed.Y) + b * Math.Sin(r)));
-            }
-
-            return pointList;
+            var kind = isDrawTop && isDrawBottom ? UInk.IccShapeDescriptor.Tool.Ellipse : UInk.IccShapeDescriptor.Tool.Arc;
+            return UInk.IccShapeDescriptor.Between(kind, st, ed, (isDrawBottom ? 1 : 0) | (isDrawTop ? 2 : 0))
+                .Preview(inkCanvas.DefaultDrawingAttributes)[0];
         }
 
         /// <summary>
@@ -2316,95 +1782,7 @@ namespace Ink_Canvas
         private StrokeCollection GenerateDashedLineEllipseStrokeCollection(Point st, Point ed, bool isDrawTop = true,
             bool isDrawBottom = true)
         {
-            var strokes = new StrokeCollection();
-            // 防御：非有限坐标直接返回空集，避免生成 NaN 笔画。
-            if (!double.IsFinite(st.X) || !double.IsFinite(st.Y) ||
-                !double.IsFinite(ed.X) || !double.IsFinite(ed.Y))
-                return strokes;
-
-            var a = 0.5 * (ed.X - st.X);
-            var b = 0.5 * (ed.Y - st.Y);
-            var step = 0.05;
-            var pointList = new List<Point>();
-            StylusPointCollection point;
-            Stroke stroke;
-            if (isDrawBottom)
-                for (var i = 0.0; i < 1.0; i += step * 1.66)
-                {
-                    pointList = new List<Point>();
-                    for (var r = Math.PI * i; r <= Math.PI * (i + step); r = r + 0.01)
-                        pointList.Add(new Point(0.5 * (st.X + ed.X) + a * Math.Cos(r),
-                            0.5 * (st.Y + ed.Y) + b * Math.Sin(r)));
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                }
-
-            if (isDrawTop)
-                for (var i = 1.0; i < 2.0; i += step * 1.66)
-                {
-                    pointList = new List<Point>();
-                    for (var r = Math.PI * i; r <= Math.PI * (i + step); r = r + 0.01)
-                        pointList.Add(new Point(0.5 * (st.X + ed.X) + a * Math.Cos(r),
-                            0.5 * (st.Y + ed.Y) + b * Math.Sin(r)));
-                    point = new StylusPointCollection(pointList);
-                    stroke = new Stroke(point)
-                    {
-                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                    };
-                    strokes.Add(stroke.Clone());
-                }
-
-            return strokes;
-        }
-
-        private const double CoordinateCentimeterUnitLength = 37.7952755906;
-
-        private void AddCoordinateUnitMarks(StrokeCollection strokes, Point origin, Point xAxisStart, Point xAxisEnd,
-            Point yAxisStart, Point yAxisEnd, Point? zAxisEnd = null)
-        {
-            if (!Settings.Canvas.ShowCoordinateUnitMarks) return;
-
-            AddCoordinateAxisUnitMarks(strokes, origin, xAxisStart, xAxisEnd, CoordinateCentimeterUnitLength, new Vector(0, 1));
-            AddCoordinateAxisUnitMarks(strokes, origin, yAxisStart, yAxisEnd, CoordinateCentimeterUnitLength, new Vector(1, 0));
-            if (zAxisEnd is Point zEnd)
-                AddCoordinateAxisUnitMarks(strokes, origin, origin, zEnd, CoordinateCentimeterUnitLength, new Vector(1, 1));
-        }
-
-        private void AddCoordinateAxisUnitMarks(StrokeCollection strokes, Point origin, Point axisStart, Point axisEnd,
-            double unitLength, Vector tickDirection)
-        {
-            var axisVector = axisEnd - origin;
-            var axisLength = axisVector.Length;
-            if (axisLength < 0.01) return;
-
-            axisVector.Normalize();
-            if (tickDirection.Length < 0.01)
-                tickDirection = new Vector(-axisVector.Y, axisVector.X);
-            tickDirection.Normalize();
-
-            for (var distance = unitLength; distance <= axisLength; distance += unitLength)
-            {
-                var positiveUnitPoint = origin + axisVector * distance;
-                if (IsPointOnSegment(positiveUnitPoint, axisStart, axisEnd))
-                    strokes.Add(GenerateLineStroke(positiveUnitPoint - tickDirection * 5, positiveUnitPoint + tickDirection * 5));
-
-                var negativeUnitPoint = origin - axisVector * distance;
-                if (IsPointOnSegment(negativeUnitPoint, axisStart, axisEnd))
-                    strokes.Add(GenerateLineStroke(negativeUnitPoint - tickDirection * 5, negativeUnitPoint + tickDirection * 5));
-            }
-        }
-
-        private bool IsPointOnSegment(Point point, Point segmentStart, Point segmentEnd)
-        {
-            const double tolerance = 0.5;
-            return point.X >= Math.Min(segmentStart.X, segmentEnd.X) - tolerance &&
-                   point.X <= Math.Max(segmentStart.X, segmentEnd.X) + tolerance &&
-                   point.Y >= Math.Min(segmentStart.Y, segmentEnd.Y) - tolerance &&
-                   point.Y <= Math.Max(segmentStart.Y, segmentEnd.Y) + tolerance;
+            return UInk.IccShapeDescriptor.Between(UInk.IccShapeDescriptor.Tool.DashedArc, st, ed, (isDrawBottom ? 1 : 0) | (isDrawTop ? 2 : 0)).Preview(inkCanvas.DefaultDrawingAttributes);
         }
 
         /// <summary>
@@ -2421,60 +1799,8 @@ namespace Ink_Canvas
         /// </remarks>
         private Stroke GenerateLineStroke(Point st, Point ed)
         {
-            var pointList = new List<Point>();
-            StylusPointCollection point;
-            Stroke stroke;
-            pointList = new List<Point> {
-                new Point(st.X, st.Y),
-                new Point(ed.X, ed.Y)
-            };
-            point = new StylusPointCollection(pointList);
-            stroke = new Stroke(point)
-            {
-                DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-            };
-            return stroke;
+            return UInk.IccShapeDescriptor.Between(UInk.IccShapeDescriptor.Tool.Line, st, ed).Preview(inkCanvas.DefaultDrawingAttributes)[0];
         }
-
-        /// <summary>
-        /// 生成带箭头的直线笔画
-        /// </summary>
-        /// <param name="st">起始点坐标</param>
-        /// <param name="ed">结束点坐标</param>
-        /// <returns>返回带箭头的直线笔画</returns>
-        /// <remarks>
-        /// 根据给定的起始点和结束点，生成带箭头的直线笔画：
-        /// 1. 计算箭头的角度和方向
-        /// 2. 创建包含起始点、结束点和箭头尖端的点列表
-        /// 3. 将点列表转换为StylusPointCollection
-        /// 4. 创建并返回带有默认绘图属性的笔画
-        /// </remarks>
-        private Stroke GenerateArrowLineStroke(Point st, Point ed)
-        {
-            var pointList = new List<Point>();
-            StylusPointCollection point;
-            Stroke stroke;
-
-            double w = 20, h = 7;
-            var theta = Math.Atan2(st.Y - ed.Y, st.X - ed.X);
-            var sint = Math.Sin(theta);
-            var cost = Math.Cos(theta);
-
-            pointList = new List<Point> {
-                new Point(st.X, st.Y),
-                new Point(ed.X, ed.Y),
-                new Point(ed.X + (w * cost - h * sint), ed.Y + (w * sint + h * cost)),
-                new Point(ed.X, ed.Y),
-                new Point(ed.X + (w * cost + h * sint), ed.Y - (h * cost - w * sint))
-            };
-            point = new StylusPointCollection(pointList);
-            stroke = new Stroke(point)
-            {
-                DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-            };
-            return stroke;
-        }
-
 
         /// <summary>
         /// 生成虚线笔画集合
@@ -2491,29 +1817,7 @@ namespace Ink_Canvas
         /// </remarks>
         private StrokeCollection GenerateDashedLineStrokeCollection(Point st, Point ed)
         {
-            double step = 5;
-            var pointList = new List<Point>();
-            StylusPointCollection point;
-            Stroke stroke;
-            var strokes = new StrokeCollection();
-            var d = GetDistance(st, ed);
-            var sinTheta = (ed.Y - st.Y) / d;
-            var cosTheta = (ed.X - st.X) / d;
-            for (var i = 0.0; i < d; i += step * 2.76)
-            {
-                pointList = new List<Point> {
-                    new Point(st.X + i * cosTheta, st.Y + i * sinTheta),
-                    new Point(st.X + Math.Min(i + step, d) * cosTheta, st.Y + Math.Min(i + step, d) * sinTheta)
-                };
-                point = new StylusPointCollection(pointList);
-                stroke = new Stroke(point)
-                {
-                    DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                };
-                strokes.Add(stroke.Clone());
-            }
-
-            return strokes;
+            return UInk.IccShapeDescriptor.Between(UInk.IccShapeDescriptor.Tool.Dash, st, ed).Preview(inkCanvas.DefaultDrawingAttributes);
         }
 
         /// <summary>
@@ -2531,27 +1835,7 @@ namespace Ink_Canvas
         /// </remarks>
         private StrokeCollection GenerateDotLineStrokeCollection(Point st, Point ed)
         {
-            double step = 3;
-            var pointList = new List<Point>();
-            StylusPointCollection point;
-            Stroke stroke;
-            var strokes = new StrokeCollection();
-            var d = GetDistance(st, ed);
-            var sinTheta = (ed.Y - st.Y) / d;
-            var cosTheta = (ed.X - st.X) / d;
-            for (var i = 0.0; i < d; i += step * 2.76)
-            {
-                var stylusPoint = new StylusPoint(st.X + i * cosTheta, st.Y + i * sinTheta, (float)0.8);
-                point = new StylusPointCollection();
-                point.Add(stylusPoint);
-                stroke = new Stroke(point)
-                {
-                    DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                };
-                strokes.Add(stroke.Clone());
-            }
-
-            return strokes;
+            return UInk.IccShapeDescriptor.Between(UInk.IccShapeDescriptor.Tool.Dot, st, ed).Preview(inkCanvas.DefaultDrawingAttributes);
         }
 
         /// <summary>
@@ -2579,13 +1863,12 @@ namespace Ink_Canvas
         /// <remarks>
         /// 当在墨水画布上按下鼠标时：
         /// 1. 捕获鼠标输入
-        /// 2. 保持工具栏和黑板UI可交互，避免干扰绘制
+        /// 2. 禁用浮动栏和黑板UI的命中测试，避免干扰绘制
         /// 3. 设置鼠标按下状态标志
         /// 4. 如果需要更新起始点，则更新起始点为当前鼠标位置
         /// </remarks>
         private void inkCanvas_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (ShouldDeferLegacyCanvasInput) return;
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
             if (e.ChangedButton == MouseButton.Left && inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke)
             {
@@ -2596,10 +1879,17 @@ namespace Ink_Canvas
                     return;
                 }
             }
-            if (IsBoardRoamingMode && e.ChangedButton == MouseButton.Left)
+            if (IsBoardRoamingMode)
             {
-                inkCanvas.CaptureMouse();
-                BeginBoardRoaming(e.GetPosition(inkCanvas));
+                if (e.ChangedButton == MouseButton.Left && e.StylusDevice == null
+                    && _boardRoamingContactIds.Count == 0 && !_isBoardRoamingPointerDown
+                    && !_isBoardRoamingMultiTouchSuppressed)
+                {
+                    inkCanvas.CaptureMouse();
+                    ViewboxFloatingBar.IsHitTestVisible = false;
+                    BlackboardUIGridForInkReplay.IsHitTestVisible = false;
+                    BeginBoardRoaming(e.GetPosition(inkCanvas));
+                }
                 e.Handled = true;
                 return;
             }
@@ -2619,6 +1909,8 @@ namespace Ink_Canvas
             }
 
             inkCanvas.CaptureMouse();
+            ViewboxFloatingBar.IsHitTestVisible = false;
+            BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
             isMouseDown = true;
             if (NeedUpdateIniP()) iniP = e.GetPosition(inkCanvas);
@@ -2636,7 +1928,6 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_MouseMove(object sender, MouseEventArgs e)
         {
-            if (ShouldDeferLegacyCanvasInput) return;
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
             if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke
                 && e.LeftButton == MouseButtonState.Pressed
@@ -2654,9 +1945,11 @@ namespace Ink_Canvas
             }
 
             // 板漫游：鼠标拖动移动整个板内容
-            if (_isBoardRoamingPointerDown)
+            if (IsBoardRoamingMode)
             {
-                MoveBoardRoaming(e.GetPosition(inkCanvas));
+                if (_isBoardRoamingPointerDown && e.StylusDevice == null && _boardRoamingContactIds.Count == 0
+                    && !_isBoardRoamingPopupDrag)
+                    MoveBoardRoaming(e.GetPosition(inkCanvas));
                 e.Handled = true;
                 return;
             }
@@ -2706,7 +1999,6 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (ShouldDeferLegacyCanvasInput) return;
             EndSecAgentStrokeErase();
             // 视频展台特殊模式：结束鼠标拖动
             if (_isBoothMouseDragging)
@@ -2717,19 +2009,21 @@ namespace Ink_Canvas
             }
 
             // 板漫游：结束拖动
-            if (_isBoardRoamingPointerDown)
+            if (IsBoardRoamingMode)
             {
-                EndBoardRoaming();
-                inkCanvas.ReleaseMouseCapture();
-                ViewboxFloatingBar.IsHitTestVisible = true;
-                BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+                if (_isBoardRoamingPointerDown && e.ChangedButton == MouseButton.Left && e.StylusDevice == null
+                    && _boardRoamingContactIds.Count == 0 && !_isBoardRoamingPopupDrag)
+                {
+                    EndBoardRoaming();
+                    inkCanvas.ReleaseMouseCapture();
+                    ViewboxFloatingBar.IsHitTestVisible = true;
+                    BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+                }
                 e.Handled = true;
                 return;
             }
 
             var completedShapeMode = drawingShapeMode;
-            FlushShapePreview();
-            _shapePreview?.Commit();
 
             if (_isMouseRealtimeInking)
             {
@@ -2771,6 +2065,7 @@ namespace Ink_Canvas
             ViewboxFloatingBar.IsHitTestVisible = true;
             BlackboardUIGridForInkReplay.IsHitTestVisible = true;
 
+            int completedMode = drawingShapeMode;
             if (drawingShapeMode == 5)
             {
                 if (lastTempStroke != null)
@@ -2849,7 +2144,7 @@ namespace Ink_Canvas
                         }
 
                         _currentCommitType = CommitReason.UserInput;
-                        timeMachine.CommitStrokeUserInputHistory(CuboidStrokeCollection);
+                        CommitDrawnShape(timeMachine, CuboidStrokeCollection, completedMode);
                         CuboidStrokeCollection = null;
                     }
                 }
@@ -2868,29 +2163,38 @@ namespace Ink_Canvas
                     drawMultiStepShapeSpecialStrokeCollection = null;
                     if (asymptoteStrokes != null && asymptoteStrokes.Count > 0)
                     {
-                        var opFlag = false;
                         switch (Settings.Canvas.HyperbolaAsymptoteOption)
                         {
                             case OptionalOperation.Yes:
-                                opFlag = true;
-                                break;
                             case OptionalOperation.No:
-                                opFlag = false;
+                                ApplyAsymptoteOption(Settings.Canvas.HyperbolaAsymptoteOption, false,
+                                    inkCanvas.Strokes, asymptoteStrokes, lastTempStrokeCollection);
                                 break;
                             case OptionalOperation.Ask:
-                                opFlag = MessageBoxHelper.Show(this, Properties.CanvasStrings.Shape_RemoveAsymptote, "Ink Canvas", MessageBoxButton.YesNo) !=
-                                         MessageBoxResult.Yes;
-                                break;
-                        }
+                                StrokeCollection pendingCollection = null;
+                                if (_currentCommitType == CommitReason.ShapeDrawing)
+                                {
+                                    _currentCommitType = CommitReason.UserInput;
+                                    if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
+                                        pendingCollection = lastTempStrokeCollection;
+                                    else if (lastTempStroke != null)
+                                        pendingCollection = new StrokeCollection { lastTempStroke };
+                                }
 
-                        if (!opFlag)
-                        {
-                            foreach (var asymptoteStroke in new StrokeCollection(asymptoteStrokes))
-                            {
-                                if (inkCanvas.Strokes.Contains(asymptoteStroke)) inkCanvas.Strokes.Remove(asymptoteStroke);
-                                // 已移除的渐近线不应进入最终图形的撤销/重做记录。
-                                lastTempStrokeCollection?.Remove(asymptoteStroke);
-                            }
+                                // 推迟到当前触摸/手写笔输入事件处理完结后再弹出模态框，避免触摸屏上弹窗按钮无响应。
+                                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                                {
+                                    bool remove = MessageBoxHelper.Show(this, Properties.CanvasStrings.Shape_RemoveAsymptote,
+                                        "Ink Canvas", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+                                    ApplyAsymptoteOption(OptionalOperation.Ask, remove, inkCanvas.Strokes,
+                                        asymptoteStrokes, pendingCollection);
+
+                                    if (pendingCollection != null && pendingCollection.Count > 0)
+                                    {
+                                        CommitDrawnShape(timeMachine, pendingCollection, completedMode);
+                                    }
+                                }));
+                                break;
                         }
                     }
 
@@ -2904,6 +2208,7 @@ namespace Ink_Canvas
             }
 
             isMouseDown = false;
+            _lastRawShapeEndP = null;
             if (ReplacedStroke != null || AddedStroke != null)
             {
                 timeMachine.CommitStrokeEraseHistory(ReplacedStroke, AddedStroke);
@@ -2918,7 +2223,7 @@ namespace Ink_Canvas
                 if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
                     collection = lastTempStrokeCollection;
                 else if (lastTempStroke != null) collection = new StrokeCollection { lastTempStroke };
-                if (collection != null) timeMachine.CommitStrokeUserInputHistory(collection);
+                if (collection != null) CommitDrawnShape(timeMachine, collection, completedMode);
             }
 
             if (completedShapeMode == 1 && lastTempStroke != null &&
@@ -2953,6 +2258,30 @@ namespace Ink_Canvas
             if (Settings.Canvas.FitToCurve == true) drawingAttributes.FitToCurve = true;
         }
 
+        internal static void CommitDrawnShape(TimeMachine machine, StrokeCollection strokes, int mode = 0)
+        {
+            // 延迟确认等路径可能已经切回普通笔，以生成时保存在笔迹上的样式为准。
+            foreach (var stroke in strokes)
+            {
+                var style = stroke.DrawingAttributes;
+                UInk.UInkConversion.SetLogicalPenKind(stroke, style.IsHighlighter || style.StylusTip == StylusTip.Rectangle);
+            }
+            if (mode != 0) UInk.IccShapeDescriptor.Commit(strokes, mode);
+            machine.CommitStrokeUserInputHistory(strokes);
+        }
+
+        internal static void ApplyAsymptoteOption(OptionalOperation option, bool removeOnAsk, StrokeCollection canvas,
+            StrokeCollection asymptoteStrokes, StrokeCollection commitCollection)
+        {
+            if (option != OptionalOperation.No && (option != OptionalOperation.Ask || !removeOnAsk)) return;
+            foreach (var asymptoteStroke in new StrokeCollection(asymptoteStrokes))
+            {
+                if (canvas.Contains(asymptoteStroke)) canvas.Remove(asymptoteStroke);
+                // 已移除的渐近线不应进入最终图形的撤销/重做记录。
+                commitCollection?.Remove(asymptoteStroke);
+            }
+        }
+
         /// <summary>
         /// 检查是否需要更新起始点
         /// </summary>
@@ -2975,36 +2304,40 @@ namespace Ink_Canvas
         /// 绘制圆心标记
         /// </summary>
         /// <param name="centerPoint">圆心位置</param>
+        internal static Stroke CircleCenter(Point centerPoint, DrawingAttributes da)
+        {
+            // 创建一个点作为圆心标记
+            var centerSize = 0.5; // 圆心标记的大小
+
+            // 创建一个小圆作为圆心标记
+            var circlePoints = new List<Point>();
+            for (double angle = 0; angle <= 2 * Math.PI; angle += 0.1)
+            {
+                circlePoints.Add(new Point(
+                    centerPoint.X + centerSize * Math.Cos(angle),
+                    centerPoint.Y + centerSize * Math.Sin(angle)
+                ));
+            }
+
+            // 绘制圆心点
+            var point = new StylusPointCollection(circlePoints);
+            var stroke = new Stroke(point)
+            {
+                DrawingAttributes = da.Clone()
+            };
+
+            // 设置圆心点的样式
+            stroke.DrawingAttributes.Width = 2.0;
+            stroke.DrawingAttributes.Height = 2.0;
+
+            return stroke;
+        }
+
         private void DrawCircleCenter(Point centerPoint)
         {
             try
             {
-                // 创建一个点作为圆心标记
-                var centerSize = 0.5; // 圆心标记的大小
-
-                // 创建一个小圆作为圆心标记
-                var circlePoints = new List<Point>();
-                for (double angle = 0; angle <= 2 * Math.PI; angle += 0.1)
-                {
-                    circlePoints.Add(new Point(
-                        centerPoint.X + centerSize * Math.Cos(angle),
-                        centerPoint.Y + centerSize * Math.Sin(angle)
-                    ));
-                }
-
-                // 绘制圆心点
-                var point = new StylusPointCollection(circlePoints);
-                var stroke = new Stroke(point)
-                {
-                    DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                };
-
-                // 设置圆心点的样式
-                stroke.DrawingAttributes.Width = 2.0;
-                stroke.DrawingAttributes.Height = 2.0;
-
-                // 添加到画布
-                inkCanvas.Strokes.Add(stroke);
+                inkCanvas.Strokes.Add(CircleCenter(centerPoint, inkCanvas.DefaultDrawingAttributes));
             }
             catch (Exception ex)
             {

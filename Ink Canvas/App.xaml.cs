@@ -68,12 +68,68 @@ namespace Ink_Canvas
         /// 仍以标准名占用互斥体。旧实例可能正处于释放窗口期，故带短重试等待抢占；
         /// 抢不到也返回互斥体对象并继续运行（交接场景旧实例即将退出），仅不做“已有实例则退出”的决策。
         /// </summary>
+        /// <summary>
+        /// 判断是否还有"同 exe 的其他实例"在运行（排除自身）。
+        /// 用于把启动/交接等待从"按设备性能猜的固定延时"改为"等旧实例真正退出"。
+        /// 注意：看门狗子进程同属此 exe，会被一并计入——交接场景本就应该等它一起退出。
+        /// </summary>
+        private static bool HasOtherInstanceOfSelf()
+        {
+            try
+            {
+                using (var self = Process.GetCurrentProcess())
+                {
+                    string name = self.ProcessName;
+                    int selfId = self.Id;
+                    foreach (var p in Process.GetProcessesByName(name))
+                    {
+                        try
+                        {
+                            if (p.Id != selfId) return true;
+                        }
+                        finally
+                        {
+                            p.Dispose();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"App | 检测其他实例失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 事件驱动等待：旧实例/同类进程退出即返回，快设备立即继续，慢设备也不会因固定延时猜短而并发启动。
+        /// </summary>
+        /// <returns>true 表示已无其他同类进程；false 表示等待超时仍有实例存活。</returns>
+        private static async Task<bool> WaitForOtherInstancesToExitAsync(int timeoutMs)
+        {
+            const int pollMs = 100;
+            var stopwatch = Stopwatch.StartNew();
+
+            while (HasOtherInstanceOfSelf())
+            {
+                if (stopwatch.ElapsedMilliseconds >= timeoutMs)
+                {
+                    LogHelper.WriteLogToFile($"App | 等待旧实例退出超时（{timeoutMs}ms），继续启动", LogHelper.LogType.Warning);
+                    return false;
+                }
+
+                await Task.Delay(pollMs);
+            }
+
+            if (stopwatch.ElapsedMilliseconds > 200)
+            {
+                LogHelper.WriteLogToFile($"App | 旧实例已退出，等待耗时 {stopwatch.ElapsedMilliseconds}ms");
+            }
+            return true;
+        }
+
         private static Mutex AcquireStandardMutexWithRetry()
         {
-            // 至多等待 ~2.5s（旧实例正常退出释放互斥体的时间窗口），超时仍继续。
-            const int maxAttempts = 25;
-            const int retryDelayMs = 100;
-
             var standardMutex = new Mutex(true, StandardMutexName, out bool acquired);
             if (acquired)
             {
@@ -81,14 +137,21 @@ namespace Ink_Canvas
                 return standardMutex;
             }
 
-            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            // 事件驱动：旧实例释放互斥体（进程退出/主动释放）后立即接管，不再按固定次数轮询。
+            // 60 秒只是"旧实例卡死"时的保险上限；正常交接在旧实例退出瞬间完成，与设备性能无关。
+            const int safetyTimeoutMs = 60_000;
+            const int waitSliceMs = 100;
+            var stopwatch = Stopwatch.StartNew();
+            int slice = 0;
+
+            while (stopwatch.ElapsedMilliseconds < safetyTimeoutMs)
             {
                 try
                 {
                     // 旧实例释放后，WaitOne 会拿到所有权；true 表示已持有。
-                    if (standardMutex.WaitOne(retryDelayMs))
+                    if (standardMutex.WaitOne(waitSliceMs))
                     {
-                        LogHelper.WriteLogToFile($"App | 等待 {attempt * retryDelayMs}ms 后占用标准单实例互斥体");
+                        LogHelper.WriteLogToFile($"App | 等待 {stopwatch.ElapsedMilliseconds}ms 后占用标准单实例互斥体");
                         return standardMutex;
                     }
                 }
@@ -98,9 +161,17 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile("App | 检测到被遗弃的互斥体，已接管标准单实例互斥体", LogHelper.LogType.Warning);
                     return standardMutex;
                 }
+
+                // 每秒确认一次是否还有同类进程：没有进程却仍抢不到，说明互斥体是别处遗留的，
+                // 不再空等，直接按交接语义继续启动。
+                if (++slice % 10 == 0 && !HasOtherInstanceOfSelf())
+                {
+                    LogHelper.WriteLogToFile("App | 无其他实例进程但互斥体仍被占用，继续启动（交接场景）", LogHelper.LogType.Warning);
+                    return standardMutex;
+                }
             }
 
-            LogHelper.WriteLogToFile("App | 等待占用标准单实例互斥体超时，继续启动（交接场景）", LogHelper.LogType.Warning);
+            LogHelper.WriteLogToFile($"App | 等待占用标准单实例互斥体超时（{safetyTimeoutMs}ms），继续启动（交接场景）", LogHelper.LogType.Warning);
             return standardMutex;
         }
 
@@ -109,6 +180,158 @@ namespace Ink_Canvas
         /// <summary>从文件关联双击打开的插件关联文件路径；插件加载完成后派发给注册该扩展名的插件。</summary>
         internal static string PendingPluginFilePath;
         public static string RootPath = AppDomain.CurrentDomain.SetupInformation.ApplicationBase;
+
+        private static int _exitFuseArmed;
+
+        /// <summary>
+        /// 清理上一次运行被强杀/崩溃后残留在通知区域的幽灵图标。
+        /// 图标身份沿用 H.NotifyIcon 默认的 GUID（exe 路径哈希），
+        /// 不改变身份就不会重置 Windows 记住的通知区域设置（是否显示、排序位置）。
+        /// </summary>
+        private static void CleanupStaleTrayIcon()
+        {
+            try
+            {
+                TryDeleteTrayIconById(H.NotifyIcon.Core.TrayIcon.CreateUniqueGuidForProcessPath());
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"清理残留托盘图标失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+        }
+
+        // 与 NOTIFYICONDATAW 布局一致；用 IntPtr 代替 HWND/HICON，x86/x64 都能得到正确大小。
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct TrayNotifyIconData
+        {
+            public uint cbSize;
+            public IntPtr hWnd;
+            public uint uID;
+            public uint uFlags;
+            public uint uCallbackMessage;
+            public IntPtr hIcon;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string szTip;
+            public uint dwState;
+            public uint dwStateMask;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+            public string szInfo;
+            public uint uVersion;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+            public string szInfoTitle;
+            public uint dwInfoFlags;
+            public Guid guidItem;
+            public IntPtr hBalloonIcon;
+        }
+
+        private const uint NIM_DELETE = 0x00000002;
+        private const uint NIF_GUID = 0x00000020;
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool Shell_NotifyIcon(uint dwMessage, ref TrayNotifyIconData lpData);
+
+        /// <summary>
+        /// 按 GUID 删除通知区域图标，用于启动时清理被强杀/崩溃留下的幽灵图标。
+        /// 以 NIF_GUID 注册的图标可以在任意进程中删除；图标不存在时返回 false，无副作用。
+        /// </summary>
+        private static bool TryDeleteTrayIconById(Guid id)
+        {
+            try
+            {
+                var data = new TrayNotifyIconData
+                {
+                    cbSize = (uint)Marshal.SizeOf(typeof(TrayNotifyIconData)),
+                    uFlags = NIF_GUID,
+                    guidItem = id,
+                    szTip = string.Empty,
+                    szInfo = string.Empty,
+                    szInfoTitle = string.Empty
+                };
+                return Shell_NotifyIcon(NIM_DELETE, ref data);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 删除通知区域图标。TaskbarIcon 只有显式 Dispose 才会向 Shell 发送 NIM_DELETE，
+        /// 否则进程退出后图标会残留在通知区域（幽灵图标），鼠标划过才消失。
+        /// 供正常退出（App_Exit）与不经过 Application.Exit 的强制退出路径共用。
+        /// </summary>
+        internal static void DisposeTrayIconSafely()
+        {
+            try
+            {
+                if (Current is App app && app._taskbar != null)
+                {
+                    app._taskbar.Dispose();
+                    app._taskbar = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    LogHelper.WriteLogToFile($"释放托盘图标失败: {ex.Message}", LogHelper.LogType.Warning);
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        /// <summary>
+        /// 退出保险丝：确认退出后启动后台计时，若清理链（窗口清理/插件卸载/COM 释放等）
+        /// 在限定时间内仍未完成，强制结束进程。
+        /// 用于兜底第三方插件 Dispose 卡死等"点退出后任务管理器里永远挂着一个进程"的场景。
+        /// 正常退出时进程结束会自然终止该后台线程（IsBackground=true），无需撤销。
+        /// </summary>
+        public static void ArmExitFuse(int timeoutMs = 12000)
+        {
+            if (Interlocked.Exchange(ref _exitFuseArmed, 1) != 0) return;
+
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    Thread.Sleep(timeoutMs);
+
+                    try
+                    {
+                        LogHelper.WriteLogToFile($"App | 退出清理超过 {timeoutMs}ms 未完成，强制结束进程以消除残留", LogHelper.LogType.Warning);
+                    }
+                    catch
+                    {
+                    }
+
+                    // 强制退出前尽力删除托盘图标：先经 Dispatcher 到 UI 线程，
+                    // 带 1s 超时——UI 线程本身就是可能卡死的元凶，不能在这里再次无限等待。
+                    try
+                    {
+                        var disposeOp = Current?.Dispatcher.InvokeAsync(new Action(DisposeTrayIconSafely));
+                        disposeOp?.Task?.Wait(TimeSpan.FromSeconds(1));
+                    }
+                    catch
+                    {
+                    }
+
+                    Environment.Exit(0);
+                }
+                catch
+                {
+                    // 退出期异常不再处理
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "ExitFuse"
+            };
+
+            thread.Start();
+            LogHelper.WriteLogToFile($"App | 已启动退出保险丝（{timeoutMs}ms）", LogHelper.LogType.Trace);
+        }
 
         /// <summary>
         /// 从 DispatcherOperation 提取回调委托的可读方法名。
@@ -244,50 +467,6 @@ namespace Ink_Canvas
             // 降权子进程的特殊令牌环境下会触发 native 堆损坏(0xC0000374)，稳定崩在此 P/Invoke
             // 且 try/catch 挡不住（进程级 fail-fast）。该调用仅用于任务栏图标分组，对 UIAccess
             // 子进程非关键，故仅在非 UIAccess 进程执行。（管理员主进程无 UIAccess，正常执行。）
-            try
-            {
-                if (!UIAccessHelper.HasUIAccess())
-                {
-                    PInvoke.SetCurrentProcessExplicitAppUserModelID("InkCanvasForClass.CE");
-                }
-                else
-                {
-                    LogHelper.WriteLogToFile("App | UIAccess 进程跳过 SetCurrentProcessExplicitAppUserModelID（规避 Shell/COM 堆损坏）", LogHelper.LogType.Info);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[App] 设置 AppUserModelID 失败（任务栏分组可能异常）: {ex.Message}", LogHelper.LogType.Info);
-            }
-
-            // 配置TLS协议以支持Windows 7
-            ConfigureTlsForWindows7();
-
-            // Dispatcher 长任务监控（诊断用）：
-            // OperationStarted = 操作真正开始执行，记录执行时长（Completed-Started），
-            // 排除 Background 优先级排队等待的虚高（posted→completed 含排队）。
-            try
-            {
-                Dispatcher.Hooks.OperationStarted += (s, e) =>
-                {
-                    var sw = Stopwatch.StartNew();
-                    e.Operation.Completed += (_, __) =>
-                    {
-                        sw.Stop();
-                        if (sw.ElapsedMilliseconds > 20)
-                        {
-                            var name = ExtractDispatcherOpName(e.Operation);
-                            var elapsed = sw.Elapsed.TotalMilliseconds;
-                            Debug.WriteLine($"Dispatcher Exec:{elapsed:F1}ms {name}");
-                        }
-                    };
-                };
-            }
-            catch
-            {
-                // 监控失败不影响启动
-            }
-
             // 如果是看门狗子进程，直接进入看门狗主循环并终止主流程
             var args = Environment.GetCommandLineArgs();
             if (args.Length >= 2 && args[1] == "--watchdog")
@@ -329,6 +508,9 @@ namespace Ink_Canvas
                 return;
             }
 
+            // 仅最终应用进程需要 WinForms 高 DPI 初始化；helper / watchdog 不创建 UI。
+            System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+
             // CrashAction 的值将在 App_Startup 中通过缓存的 Settings.json 同步，
             // 构造函数中先用默认值（ShowCrashWindow），LoadSettings 运行后会被覆盖。
 
@@ -340,14 +522,77 @@ namespace Ink_Canvas
             SessionEnding += App_SessionEnding;
             DispatcherUnhandledException += App_DispatcherUnhandledException;
             Exit += App_Exit;
+        }
+
+        /// <summary>
+        /// 初始化完整应用运行时。UIA 过渡进程和看门狗进程不会执行此方法。
+        /// </summary>
+        private void InitializeFullStartupRuntime()
+        {
+            // 注意：此处显式禁用 Switch.System.Windows.Input.Stylus.EnablePointerSupport。
+            // 启用该开关会让 WPF 使用 WM_POINTER 触摸栈，导致 DragMove() 和 DoDragDrop()
+            // （gong-wpf-dragdrop 库内部使用）的模态消息循环无法接收触摸释放消息。
+            // 在模拟触摸屏（UU 远程、spacedesk 等远程控制软件注入的虚拟触摸）下，
+            // 拖动操作会进入假死状态，直到呼出鼠标或点击其他窗口生成真实鼠标消息才解除。
+            // AppContext.SetSwitch("Switch.System.Windows.Input.Stylus.EnablePointerSupport", true);
+
+            // SetCurrentProcessExplicitAppUserModelID 内部会初始化 Shell/COM，在 UIAccess
+            // 降权子进程的特殊令牌环境下会触发 native 堆损坏(0xC0000374)，稳定崩在此 P/Invoke。
+            try
+            {
+                if (!UIAccessHelper.HasUIAccess())
+                {
+                    PInvoke.SetCurrentProcessExplicitAppUserModelID("InkCanvasForClass.CE");
+                }
+                else
+                {
+                    LogHelper.WriteLogToFile("App | UIAccess 进程跳过 SetCurrentProcessExplicitAppUserModelID（规避 Shell/COM 堆损坏）", LogHelper.LogType.Info);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[App] 设置 AppUserModelID 失败（任务栏分组可能异常）: {ex.Message}", LogHelper.LogType.Info);
+            }
+
+            ConfigureTlsForWindows7();
+
+            // 退出 Windows 节能节流（EcoQoS）+ 提高计时器精度。
+            // 只做一次，日志里会写明改之前是否真的处于节流状态，便于验证效果。
+            try
+            {
+                Helpers.RenderPacingController.ApplyPowerPerformanceMode();
+            }
+            catch
+            {
+                // 节能设置失败不影响启动
+            }
+
+            // Dispatcher 长任务监控（诊断用）。
+            try
+            {
+                Dispatcher.Hooks.OperationStarted += (s, e) =>
+                {
+                    var sw = Stopwatch.StartNew();
+                    e.Operation.Completed += (_, __) =>
+                    {
+                        sw.Stop();
+                        if (sw.ElapsedMilliseconds > 20)
+                        {
+                            var name = ExtractDispatcherOpName(e.Operation);
+                            var elapsed = sw.Elapsed.TotalMilliseconds;
+                            Debug.WriteLine($"Dispatcher Exec:{elapsed:F1}ms {name}");
+                        }
+                    };
+                };
+            }
+            catch
+            {
+                // 监控失败不影响启动
+            }
+
             UpdateCpuUsageSnapshot();
             LogHelper.WriteLogToFile("[Crash] 已注册应用启动、退出和未处理异常事件", LogHelper.LogType.Info);
-
-            // 初始化全局异常和进程结束处理
             InitializeCrashListeners();
-
-            // 看门狗必须在 App_Startup 读取 Settings.json 并同步 CrashAction 后启动。
-            // 构造函数阶段仍使用默认 CrashAction，不能在此处做判断。
         }
 
         /// <summary>
@@ -383,6 +628,7 @@ namespace Ink_Canvas
                 (typeof(Plugins.IRecognitionService),      new Plugins.RecognitionService()),
                 (typeof(Plugins.ITrayService),            new Plugins.TrayService(this)),
                 (typeof(Plugins.IPluginUriService),       new Plugins.UriService(host)),
+                (typeof(Plugins.IOpenFileFormatService),  new Plugins.OpenFileFormatService(host)),
                 (typeof(Plugins.IScreenshotService),      new Plugins.ScreenshotService(mainWindow)),
                 (typeof(Plugins.IClipboardService),       new Plugins.ClipboardService()),
                 (typeof(Plugins.IAppInfoService),         new Plugins.AppInfoService()),
@@ -806,8 +1052,8 @@ namespace Ink_Canvas
                 try
                 {
                     string timeStr = (appStartTime != default(DateTime) && appStartTime != DateTime.MinValue)
-                        ? appStartTime.ToString("yyyy-MM-dd-HH-mm-ss")
-                        : DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss");
+                        ? appStartTime.ToString("yyyy-MM-dd_HH-mm-ss")
+                        : DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
                     File.AppendAllText(
                         Path.Combine(crashLogFile, $"Crash_{timeStr}.txt"),
                         $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 记录未处理异常时发生错误: {ex.Message}\r\n"
@@ -982,7 +1228,8 @@ namespace Ink_Canvas
                 if (string.IsNullOrWhiteSpace(a)) continue;
                 string t = a.Trim();
                 if (t.StartsWith("icc:", StringComparison.OrdinalIgnoreCase)) return true;
-                if (Path.GetExtension(t).Equals(".icstk", StringComparison.OrdinalIgnoreCase)) return true;
+                if (Path.GetExtension(t).Equals(".icstk", StringComparison.OrdinalIgnoreCase) ||
+                    FileAssociationManager.IsUInkStrokeFile(t)) return true;
             }
             return false;
         }
@@ -1001,8 +1248,8 @@ namespace Ink_Canvas
                 }
 
                 string appStartTimeStr = (appStartTime != default(DateTime) && appStartTime != DateTime.MinValue)
-                    ? appStartTime.ToString("yyyy-MM-dd-HH-mm-ss")
-                    : DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss");
+                    ? appStartTime.ToString("yyyy-MM-dd_HH-mm-ss")
+                    : DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
                 string logFileName = Path.Combine(crashLogFile, $"Crash_{appStartTimeStr}.txt");
 
                 // 收集系统状态信息
@@ -1207,34 +1454,8 @@ namespace Ink_Canvas
             CurrentStartupMode = GetStartupModeFromParsed(parsedSettings);
             LogHelper.WriteLogToFile($"App | 启动模式: {CurrentStartupMode}");
 
-            // 照片矫正加速模式：CUDA 模式下设置 OPENCV_OPENCL_DEVICE 强制使用 NVIDIA OpenCL 平台。
-            // 必须在 OpenCV 第一次创建 UMat 之前设置才能生效（OpenCL 上下文进程级别单初始化）。
-            ApplyPhotoCorrectionAccelerationFromParsed(parsedSettings);
-
-            TryApplyPreferredLanguageFromParsedSettings(parsedSettings);
-
-            // 应用 Windows 系统个性化强调色到全局主题管理器，使强调按钮与弹窗确认按钮自动匹配系统强调色
-            ThemeHelper.ApplySystemAccentColor();
-
-            // 根据设置决定是否显示启动画面（复用已解析的设置对象）
-            if (ShouldShowSplashScreenFromParsed(parsedSettings) && !IsLaunchByFileOrUri(e.Args))
-            {
-                // 注入缓存 JSON 给 SplashScreen，避免其构造期间重复读取 + 解析 Settings.json
-                SplashScreen.CachedSettingsJson = CachedSettingsJson;
-                ShowSplashScreen();
-                SetSplashMessage("正在启动 Ink Canvas...");
-                SetSplashProgress(25);
-
-                // 强制刷新UI，确保启动画面显示。
-                // 注意：在 App 构造阶段同步调用 Dispatcher.Invoke 会让当前线程等待自身调度，
-                // 形成可见卡顿甚至死锁。此处直接返回，依靠 Splash 自身 Loaded 事件完成首帧渲染即可。
-                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-            }
-
-            if (IsDefaultStartupMode)
-            {
-                await Task.Delay(100);
-            }
+            // 第一阶段只读取 UIA 所需的少量配置；其余设置、主题和启动画面延后到交接判定之后。
+            bool shouldUseUIAccess = TryGetUIAccessStartupOptions(parsedSettings, out bool useProcessToken);
 
             RootPath = AppDomain.CurrentDomain.SetupInformation.ApplicationBase;
 
@@ -1280,28 +1501,51 @@ namespace Ink_Canvas
             }
 
 
-            if (_isSplashScreenShown)
+            // 更新进程可能立即在后台执行网络操作；仅该特殊路径提前设置 TLS。
+            // 普通 UIA 过渡进程仍不会初始化 TLS，完整运行时会在交接后配置。
+            if (e.Args.Contains("--update-mode"))
             {
-                SetSplashMessage("正在加载配置...");
-                SetSplashProgress(50);
-                if (IsDefaultStartupMode)
-                {
-                    await Task.Delay(100);
-                }
+                ConfigureTlsForWindows7();
             }
 
             // 处理更新模式启动
             bool isUpdateMode = AutoUpdateHelper.HandleUpdateModeStartup(e.Args);
 
-            // 配置已加载后再启动看门狗，避免使用默认的 CrashAction 覆盖用户设置。
-            if (!isUpdateMode && !isFinalApp && CrashAction == CrashActionType.SilentRestart)
-            {
-                StartWatchdogIfNeeded();
-            }
-
-            // 如果是更新模式，不显示主窗口但保持应用运行
+            // 更新模式不参与 UIA 交接，但仍按原行为初始化基础运行时和启动配置。
             if (isUpdateMode)
             {
+                InitializeFullStartupRuntime();
+                ApplyPhotoCorrectionAccelerationFromParsed(parsedSettings);
+                TryApplyPreferredLanguageFromParsedSettings(parsedSettings);
+                TryApplyGlobalUIFontFromParsedSettings(parsedSettings);
+                ThemeHelper.ApplySystemAccentColor();
+
+                bool shouldShowSplashScreenForUpdate = ShouldShowSplashScreenFromParsed(parsedSettings)
+                    && !IsLaunchByFileOrUri(e.Args);
+                if (shouldShowSplashScreenForUpdate)
+                {
+                    SplashScreen.CachedSettingsJson = CachedSettingsJson;
+                    ShowSplashScreen();
+                    SetSplashMessage("正在启动 Ink Canvas...");
+                    SetSplashProgress(25);
+                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                }
+
+                if (IsDefaultStartupMode)
+                {
+                    await Task.Delay(100);
+                }
+
+                if (_isSplashScreenShown)
+                {
+                    SetSplashMessage("正在加载配置...");
+                    SetSplashProgress(50);
+                    if (IsDefaultStartupMode)
+                    {
+                        await Task.Delay(100);
+                    }
+                }
+
                 LogHelper.WriteLogToFile("App | 检测到更新模式，跳过主窗口显示，保持应用运行");
                 return;
             }
@@ -1310,20 +1554,57 @@ namespace Ink_Canvas
             string updateMarkerFile = Path.Combine(RootPath, "update_in_progress.tmp");
             bool isUpdateInProgress = false;
 
-            // 如果是最终应用启动，立即清理更新标记文件
+            // 如果是最终应用启动：标记文件里记录了交接的更新进程 PID，
+            // 先等它真正退出（事件驱动，与设备性能无关），再清理标记文件。
+            // 原实现直接删掉标记文件、改用固定 1 秒延时兜底：慢设备上更新进程仍未退出，
+            // final-app 会被当成重复实例或抢不到互斥体，快设备则白白多等。
             if (isFinalApp)
             {
+                int handoverPid = 0;
                 try
                 {
                     if (File.Exists(updateMarkerFile))
                     {
+                        if (int.TryParse(File.ReadAllText(updateMarkerFile).Trim(), out int parsedPid) && parsedPid > 0)
+                        {
+                            handoverPid = parsedPid;
+                        }
+
                         File.Delete(updateMarkerFile);
-                        LogHelper.WriteLogToFile("App | 最终应用启动，清理更新标记文件");
+                        LogHelper.WriteLogToFile($"App | 最终应用启动，读取交接进程 PID={handoverPid} 并清理更新标记文件");
                     }
                 }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"App | 清理更新标记文件失败: {ex.Message}", LogHelper.LogType.Warning);
+                }
+
+                if (handoverPid > 0)
+                {
+                    try
+                    {
+                        using (var handoverProcess = Process.GetProcessById(handoverPid))
+                        {
+                            LogHelper.WriteLogToFile($"App | 等待更新交接进程 {handoverPid} 退出...");
+                            if (handoverProcess.WaitForExit(15000))
+                            {
+                                LogHelper.WriteLogToFile("App | 更新交接进程已退出（互斥体交接完成）");
+                            }
+                            else
+                            {
+                                LogHelper.WriteLogToFile($"App | 等待更新交接进程 {handoverPid} 超时（15s），继续启动", LogHelper.LogType.Warning);
+                            }
+                        }
+                    }
+                    catch (ArgumentException)
+                    {
+                        // 进程不存在即已退出，这正是期望的交接完成状态
+                        LogHelper.WriteLogToFile("App | 更新交接进程已不存在（已完成退出）");
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"App | 等待更新交接进程失败: {ex.Message}", LogHelper.LogType.Warning);
+                    }
                 }
 
                 _ = Task.Run(async () =>
@@ -1440,11 +1721,13 @@ namespace Ink_Canvas
             //   抢不到也继续运行（交接场景旧实例即将退出），只跳过“检测到已有实例则退出”的决策。
             // - 正常路径：抢不到标准名 => 已有实例在运行 => 交接给已运行实例并退出（原有行为）。
             bool skipExitDecision = isUpdateInProgress || isUpdateMode || isFinalApp || skipMutexCheck;
+            bool ownsStandardMutex = false;
 
             if (!skipExitDecision)
             {
                 bool ret;
                 mutex = new Mutex(true, StandardMutexName, out ret);
+                ownsStandardMutex = ret;
 
                 if (!ret && !e.Args.Contains("-m")) //-m multiple
                 {
@@ -1534,17 +1817,10 @@ namespace Ink_Canvas
 
                     LogHelper.NewLog("Ink Canvas automatically closed");
                     IsAppExitByUser = true; // 多开时标记为用户主动退出
-                    // 写入退出信号，确保看门狗不会重启
-                    try
-                    {
-                        StartupCount.Reset();
-                        File.WriteAllText(watchdogExitSignalFile, "exit");
-                        if (watchdogProcess != null && !watchdogProcess.HasExited)
-                        {
-                            watchdogProcess.Kill();
-                        }
-                    }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    // 停止本实例看门狗（写退出信号 + Kill + 等待其退出），
+                    // 确保看门狗先于本进程死亡，避免误判"异常退出"而拉起新实例
+                    StopWatchdog();
+                    StartupCount.Reset();
                     Environment.Exit(0);
                 }
             }
@@ -1572,12 +1848,108 @@ namespace Ink_Canvas
                 // 旧实例可能正处于释放窗口期，带短重试等待抢占；抢不到也继续运行（交接场景旧实例即将退出），
                 // 仅跳过“检测到已有实例则退出”的决策。
                 mutex = AcquireStandardMutexWithRetry();
+                ownsStandardMutex = true;
 
-                // 默认模式沿用 1.7.19.4 的等待时序；优化模式保留当前短等待。
-                await Task.Delay(IsDefaultStartupMode ? 1000 : 100);
+                // 交接等待改为事件驱动：final-app 已精确等待更新进程退出；
+                // 其余交接路径（如 --skip-mutex-check）等同类进程真正消失即继续。
+                // 不再使用按启动模式猜出来的固定延时（默认 1000ms/优化 100ms）——
+                // 快设备会白白多等，慢设备又会因猜短而与旧实例并发初始化。
+                if (!isFinalApp && !isUpdateMode)
+                {
+                    await WaitForOtherInstancesToExitAsync(15000);
+                }
                 LogHelper.WriteLogToFile("App | 特殊模式等待完成，继续启动");
             }
 
+            // 第二阶段：完成更新/单实例检查后，再执行 UIAccess 交接。
+            // 此时尚未创建启动画面、托盘图标、主窗口、工具栏或插件服务。
+            if (shouldUseUIAccess
+                && !isFinalApp
+                && !skipMutexCheck
+                && !isUpdateInProgress
+                && !IsUIAccessFallbackLaunch
+                && !UIAccessHelper.HasUIAccess())
+            {
+                LogHelper.WriteLogToFile(
+                    $"UIAccess | 阶段一：启动前检测到 UIAccess 需求 (Mode={(useProcessToken ? "ProcessToken" : "UserToken")})");
+
+                // 让最终 UIAccess 子进程能够接管标准单实例互斥体。
+                bool restoreMutexAfterFailure = ownsStandardMutex;
+                if (restoreMutexAfterFailure)
+                {
+                    ReleaseMutexForRestart();
+                }
+                else
+                {
+                    // -m 多实例路径可能没有取得标准互斥体，只释放句柄，不尝试 ReleaseMutex。
+                    mutex?.Dispose();
+                    mutex = null;
+                }
+                ownsStandardMutex = false;
+
+                bool uiaStarted = AppRestartHelper.TryLaunchUIAFromStartup(useProcessToken);
+                if (uiaStarted)
+                {
+                    LogHelper.WriteLogToFile("UIAccess | 阶段二完成：最终 UIAccess 进程已启动，当前轻量过渡进程退出");
+                    // 不走 App_Exit：该过渡进程没有初始化托盘、插件或 IPC，常规退出清理反而会创建这些单例。
+                    Environment.Exit(0);
+                    return;
+                }
+
+                // UAC 取消或 helper 启动失败：只在原进程确实持有标准互斥体时重新获取。
+                if (restoreMutexAfterFailure)
+                {
+                    mutex = AcquireStandardMutexWithRetry();
+                    ownsStandardMutex = true;
+                }
+
+                IsUIAccessFallbackLaunch = true;
+                IsUIAccessTopMostEnabled = false;
+                IsAppExitByUser = false;
+                LogHelper.WriteLogToFile("UIAccess | 提权交接失败，保留当前进程并进入普通置顶回退", LogHelper.LogType.Warning);
+            }
+
+            // 第三阶段：只有最终 UIAccess 进程或普通权限回退进程才初始化完整运行时。
+            InitializeFullStartupRuntime();
+            ApplyPhotoCorrectionAccelerationFromParsed(parsedSettings);
+            TryApplyPreferredLanguageFromParsedSettings(parsedSettings);
+            TryApplyGlobalUIFontFromParsedSettings(parsedSettings);
+            ThemeHelper.ApplySystemAccentColor();
+
+            bool shouldShowSplashScreen = ShouldShowSplashScreenFromParsed(parsedSettings)
+                && !IsLaunchByFileOrUri(e.Args);
+            if (shouldShowSplashScreen)
+            {
+                SplashScreen.CachedSettingsJson = CachedSettingsJson;
+                ShowSplashScreen();
+                SetSplashMessage("正在启动 Ink Canvas...");
+                SetSplashProgress(25);
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            }
+
+            if (IsDefaultStartupMode)
+            {
+                await Task.Delay(100);
+            }
+
+            if (_isSplashScreenShown)
+            {
+                SetSplashMessage("正在加载配置...");
+                SetSplashProgress(50);
+                if (IsDefaultStartupMode)
+                {
+                    await Task.Delay(100);
+                }
+            }
+
+            // 看门狗只属于最终应用进程，过渡进程和 helper 不额外拉起守护进程。
+            if (!isFinalApp && CrashAction == CrashActionType.SilentRestart)
+            {
+                StartWatchdogIfNeeded();
+            }
+
+            // 必须在托盘图标注册（ForceCreate）之前清理，否则会把自己刚注册的图标删掉。
+            CleanupStaleTrayIcon();
             _taskbar = (TaskbarIcon)FindResource("TaskbarTrayIcon");
 
             StartArgs = e.Args;
@@ -1862,6 +2234,43 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 从已缓存的 Settings.json 中读取 UIAccess 启动所需的最小配置。
+        /// 不创建 SettingsManager，避免在 UIA 交接前加载完整应用配置。
+        /// </summary>
+        private static bool TryGetUIAccessStartupOptions(dynamic parsedSettings, out bool useProcessToken)
+        {
+            useProcessToken = false;
+
+            try
+            {
+                string enabledValue = parsedSettings?["advanced"]?["enableUIAccessTopMost"]?.ToString();
+                string alwaysOnTopValue = parsedSettings?["advanced"]?["isAlwaysOnTop"]?.ToString();
+                string modeValue = parsedSettings?["advanced"]?["uiaMode"]?.ToString();
+
+                bool enabled = bool.TryParse(enabledValue, out bool parsedEnabled) && parsedEnabled;
+                bool alwaysOnTop = string.IsNullOrWhiteSpace(alwaysOnTopValue)
+                    || (bool.TryParse(alwaysOnTopValue, out bool parsedAlwaysOnTop) && parsedAlwaysOnTop);
+
+                if (int.TryParse(modeValue, out int mode)
+                    && Enum.IsDefined(typeof(UIAMode), mode))
+                {
+                    useProcessToken = (UIAMode)mode == UIAMode.ProcessToken;
+                }
+                else if (Enum.TryParse(modeValue, true, out UIAMode parsedMode))
+                {
+                    useProcessToken = parsedMode == UIAMode.ProcessToken;
+                }
+
+                return enabled && alwaysOnTop;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"UIAccess | 读取启动配置失败，跳过提前交接: {ex.Message}", LogHelper.LogType.Warning);
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 一次性读取并缓存 Settings.json 的解析结果，避免启动阶段重复 I/O + dynamic 反序列化。
         /// 同时缓存原始 JSON 文本供 LoadSettings 使用。
         /// </summary>
@@ -1956,6 +2365,19 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"启动时预加载语言失败: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void TryApplyGlobalUIFontFromParsedSettings(dynamic parsedSettings)
+        {
+            try
+            {
+                string font = parsedSettings?["appearance"]?["globalUIFontFamily"]?.ToString();
+                GlobalFontHelper.Apply(font);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"启动时应用全局字体失败: {ex.Message}", LogHelper.LogType.Warning);
             }
         }
 
@@ -2061,6 +2483,8 @@ namespace Ink_Canvas
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
                 StartupCount.Reset();
+                // 强制退出不经过 Application.Exit，需显式删除托盘图标，避免留下幽灵图标
+                DisposeTrayIconSafely();
                 Environment.Exit(1);
                 return;
             }
@@ -2069,6 +2493,9 @@ namespace Ink_Canvas
             {
                 // 通知并停止看门狗，防止看门狗检测到进程退出后二次触发重启。
                 StopWatchdog();
+
+                // 重启前删除托盘图标，新实例会创建自己的图标；不删会残留旧图标
+                DisposeTrayIconSafely();
 
                 string exePath = Process.GetCurrentProcess().MainModule.FileName;
                 Process.Start(exePath);
@@ -2119,7 +2546,10 @@ namespace Ink_Canvas
                 try
                 {
                     var proc = Process.GetProcessById(pid);
-                    while (!proc.HasExited)
+                    // 事件驱动等待主进程退出：WaitForExit(500) 在进程终止瞬间返回，
+                    // 崩溃感知延迟从固定 2 秒降到最多 0.5 秒（重启更快），
+                    // 同时每 0.5 秒检查一次退出信号（主动退出时看门狗响应也快 4 倍）。
+                    while (!proc.WaitForExit(500))
                     {
                         // 检查退出信号文件
                         if (File.Exists(exitSignalFile))
@@ -2127,7 +2557,6 @@ namespace Ink_Canvas
                             try { File.Delete(exitSignalFile); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                             Environment.Exit(0);
                         }
-                        Thread.Sleep(2000);
                     }
 
                     // 主进程退出后再次检查退出信号，覆盖信号写入与进程退出之间的竞态。
@@ -2163,6 +2592,20 @@ namespace Ink_Canvas
             LogHelper.WriteLogToFile(
                 $"[Exit] 开始应用退出清理: user={IsAppExitByUser}, code={e.ApplicationExitCode}, crashAction={CrashAction}",
                 LogHelper.LogType.Info);
+
+            // 最先停止看门狗（同名 exe 的独立进程，任务管理器里看起来就是"还有一个进程"）。
+            // 原位置排在插件卸载之后：插件 Dispose 一慢或卡死，看门狗就一直活着，
+            // 表现为"点了退出但后台还剩一个同名进程"，极端情况下还会按崩溃拉起新实例。
+            if (IsAppExitByUser)
+            {
+                StopWatchdog();
+                StartupCount.Reset();
+            }
+
+            // 删除通知区域图标：TaskbarIcon 只有显式 Dispose 才会向 Shell 发送 NIM_DELETE，
+            // 否则进程退出后图标残留在通知区域（幽灵图标），鼠标划过才消失。
+            // 放在清理链最前面，保证插件卸载等任何后续步骤变慢都不影响图标立即消失。
+            DisposeTrayIconSafely();
 
             // 在卸载插件前广播 AppExiting，让插件有机会清理自身资源。
             try
@@ -2259,13 +2702,12 @@ namespace Ink_Canvas
 
                 if (IsAppExitByUser)
                 {
-                    // 写入退出信号文件，通知看门狗正常退出
+                    // 停止看门狗（写退出信号 + Kill + 等待其退出）：
+                    // 仅 Kill 而不等待时，看门狗可能在本进程退出后才被调度终止，
+                    // 其在退出前检测到主进程消失会按"异常退出"拉起新实例，造成退出后自动复活的残留。
+                    StopWatchdog();
+                    // 正常退出会话结束，清零崩溃重启计数
                     StartupCount.Reset();
-                    File.WriteAllText(watchdogExitSignalFile, "exit");
-                    if (watchdogProcess != null && !watchdogProcess.HasExited)
-                    {
-                        watchdogProcess.Kill();
-                    }
                 }
             }
             catch (Exception ex)

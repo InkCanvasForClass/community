@@ -336,10 +336,10 @@ namespace Ink_Canvas.Helpers
                     sb.AppendLine($"  Window: {w.GetType().FullName} " +
                                   $"(Title='{Truncate(w.Title, 40)}', Visuals={descendants}, Frames={frames})");
 
-                    if (w is Ink_Canvas.Windows.SettingsViews.SettingsWindow sw)
+                    if (w is Ink_Canvas.SettingsHost.ISettingsPageHost)
                     {
-                        settingsPageCache = ReadSettingsPageCacheCount(sw);
-                        sb.AppendLine($"    └─ SettingsWindow._pages 缓存: {settingsPageCache} 页");
+                        settingsPageCache = Ink_Canvas.SettingsHost.SettingsPageCache.Count;
+                        sb.AppendLine($"    └─ SettingsPageCache 缓存: {settingsPageCache} 页");
                     }
                 }
                 sb.AppendLine($"  Windows Total       : {windowCount}");
@@ -768,23 +768,6 @@ namespace Ink_Canvas.Helpers
                 var child = VisualTreeHelper.GetChild(root, i);
                 CountVisuals(child, ref descendants, ref frames, depth + 1);
             }
-        }
-
-        private static int ReadSettingsPageCacheCount(Ink_Canvas.Windows.SettingsViews.SettingsWindow sw)
-        {
-            try
-            {
-                var field = sw.GetType().GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic);
-                if (field?.GetValue(sw) is System.Collections.IDictionary dict)
-                {
-                    return dict.Count;
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Memory] 读取设置窗口页面缓存数量失败: {ex.Message}", LogHelper.LogType.Info);
-            }
-            return 0;
         }
 
         private static long ReadStaticField<T>(Type type, string fieldName)

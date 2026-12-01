@@ -4,10 +4,11 @@ using System;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class InkRecognitionPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class InkRecognitionPage : SettingsPageBase
     {
         private bool _isLoaded = false;
 

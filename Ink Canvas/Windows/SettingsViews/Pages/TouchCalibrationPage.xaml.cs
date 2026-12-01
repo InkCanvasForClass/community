@@ -18,7 +18,7 @@ using System.Windows.Threading;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class TouchCalibrationPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class TouchCalibrationPage : Handy.SettingsPage
     {
         private static readonly DependencyProperty PreviewInkBrushProperty = DependencyProperty.Register(
             "PreviewInkBrush", typeof(Brush), typeof(TouchCalibrationPage),
@@ -65,13 +65,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private bool UsesPointGrouping => _step == 4;
         private double _simulationWidth;
         private double _simulationHeight;
-        private iNKORE.UI.WPF.Modern.Controls.NavigationViewPaneDisplayMode _previousPaneMode;
+        private bool _previousPaneMode;
 
         public TouchCalibrationPage()
         {
             InitializeComponent();
             BuildPalmOptions();
-            SetResourceReference(PreviewInkBrushProperty, iNKORE.UI.WPF.Modern.ThemeKeys.TextFillColorPrimaryBrushKey);
+            SetResourceReference(PreviewInkBrushProperty, "PrimaryTextBrush");
             Loaded += PageLoaded;
             Unloaded += PageUnloaded;
             ReturnButton.Content = Text("CalibrationReturnSettings");
@@ -94,10 +94,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _host.Deactivated += HostDeactivated;
             try { _rawSubscription = PalmRawHidSource.Subscribe(RawSample); }
             catch (Exception ex) { Ink_Canvas.Helpers.LogHelper.WriteLogToFile("[Calibration HID] " + ex.Message, Ink_Canvas.Helpers.LogHelper.LogType.Warning); }
-            if (_host is SettingsWindow settings)
+            if (_host is Ink_Canvas.SettingsHost.ISettingsPageHost settings)
             {
-                _previousPaneMode = settings.NavigationViewControl.PaneDisplayMode;
-                settings.NavigationViewControl.PaneDisplayMode = iNKORE.UI.WPF.Modern.Controls.NavigationViewPaneDisplayMode.LeftMinimal;
+                _previousPaneMode = settings.CompactNavigationEnabled;
+                settings.CompactNavigationEnabled = true;
             }
 #if ICC_NATIVE_WET_INK
             var dpi = VisualTreeHelper.GetDpi(_host);
@@ -130,8 +130,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _host.LocationChanged -= HostEnvironmentChanged;
             _host.DpiChanged -= HostDpiChanged;
             _host.Deactivated -= HostDeactivated;
-            if (_host is SettingsWindow settings)
-                settings.NavigationViewControl.PaneDisplayMode = _previousPaneMode;
+            if (_host is Ink_Canvas.SettingsHost.ISettingsPageHost settings)
+                settings.CompactNavigationEnabled = _previousPaneMode;
             _host = null;
         }
 
@@ -142,7 +142,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void ReturnToSettings(object sender, RoutedEventArgs e)
         {
             CancelPress();
-            if (Window.GetWindow(this) is SettingsWindow settings) settings.NavigateToPage("AdvancedPage");
+            if (Window.GetWindow(this) is Ink_Canvas.SettingsHost.ISettingsPageHost settings) settings.NavigateToPage("AdvancedPage");
         }
 
         private void ContentSizeChanged(object sender, SizeChangedEventArgs e)

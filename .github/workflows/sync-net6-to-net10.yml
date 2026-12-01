@@ -1,22 +1,42 @@
 name: Sync net6 to net10
 
-# 当 net6 分支有提交时，自动合并到 net10 分支
+# 当 net6 分支有提交时，把 net6 的提交同步到 net10 分支
 # 如果编译失败（可能是 net6 新增的包不支持 net10），则自动升级 NuGet 包到最新稳定版并重试
 #
 # 策略：
-#   1. 合并 net6 → net10（冲突自动解决：csproj 取 net6 + TFM 改回 net10）
-#   2. 删除旧 packages.lock.json
-#   3. 先尝试 restore + build（大多数包同时支持 net6/net10，无需升级）
-#   4. 如果 build 失败 → 升级所有 NuGet 包到最新稳定版 → 重新 restore + build
-#   5. 编译通过才推送，否则中止报警
+#   0. 提交信息（标题或正文）里带 net6-only 标记（如 "[net6-only] fix: ..." 或 "net6 only"）的提交
+#      只属于 net6，不同步到 net10
+#   1. 提交信息里写 `resync: <sha1> <sha2> ...`（也接受 re-sync / sync-commits / 重新同步）时，
+#      只重新同步这几个提交，忽略 net6-only 标记。用于修正历史后单独补同步
+#   2. 其余情况按提交顺序 cherry-pick `origin/net10..origin/net6` 区间内所有非 net6-only 提交
+#   3. 冲突处理：
+#      - 有明确规则的文件自动解决：csproj 合并包引用、lock 文件删除、
+#        sync 工作流取 net6、Settings 系列取并集、resx 按 <data> 取并集
+#      - 其它文件（含绝大多数 .cs）不再整文件取 net6，而是做三方合并并保留
+#        `<<<<<<<` / `=======` / `>>>>>>>` 冲突标记
+#   4. 出现人工冲突 → 把带标记的结果提交到 `sync/manual-<sha>` 分支并开 draft PR，
+#      等待人工解决；不推送 net10、不更新同步水位（水位写进该分支，合并后自动生效）
+#   5. 无冲突 → 删除旧 packages.lock.json，先尝试 restore + build
+#   6. build 失败 → 升级所有 NuGet 包到最新稳定版（只升不降）→ 重新 restore + build
+#   7. 编译通过才推送，否则中止报警
+#
+# 为什么不再用 merge + revert：
+#   net6-only 的提交常被后续 net6 提交改写，merge 到 net10 后再 `git revert` 必然冲突；
+#   若该提交的改动在 net10 上已有等价实现，revert 还会变成空提交直接失败。
+#   从源头 cherry-pick 时跳过这些提交，就不需要事后回滚。
 
 on:
   push:
     branches: [net6]
+    # 只改同步工作流本身时不触发同步：否则修正脚本的这次提交会立刻
+    # 把 net6 历史重放一遍，把刚修好的 net10 又覆盖回去
+    paths-ignore:
+      - '.github/workflows/sync-net6-to-net10.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
+  pull-requests: write
   actions: write
 
 concurrency:
@@ -45,100 +65,492 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Fetch net6 and merge
+      - name: Sync net6 commits to net10
+        id: sync
         shell: pwsh
         env:
           ERROR_ACTION_PREFERENCE: Continue
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch origin net6
-          $mergeOutput = git merge origin/net6 --no-edit 2>&1
-          Write-Host $mergeOutput
-          $mergeExit = $LASTEXITCODE
+          $ErrorActionPreference = 'Continue'
 
-          if ($mergeExit -ne 0) {
-            Write-Host "合并存在冲突，开始自动解决..."
-            $status = git status --porcelain
-            $conflicted = $status | Where-Object { $_ -match "^(UU|AA|DU|UD|AU|UA)" }
+          function Get-ConflictFiles {
+            @((git diff --name-only --diff-filter=U -z) -split "`0" | Where-Object { $_ })
+          }
 
-            if (-not $conflicted) {
-              Write-Error "::error::合并失败但未检测到冲突文件，可能存在其他问题"
-              git merge --abort
-              exit 1
+          # 对单个冲突文件做三方合并，保留 `<<<<<<<` / `=======` / `>>>>>>>` 标记。
+          # 返回 $true 表示仍有需要人工判断的冲突。
+          function Write-MergeConflictFile {
+            param([string]$Path)
+
+            # --temp 的输出格式是 "<临时文件名>\t<原路径>"，必须只取 tab 前的文件名
+            $oursTmp   = ((git checkout-index --stage=2 --temp -- $Path 2>$null | Select-Object -Last 1) -split "`t")[0]
+            $baseTmp   = ((git checkout-index --stage=1 --temp -- $Path 2>$null | Select-Object -Last 1) -split "`t")[0]
+            $theirsTmp = ((git checkout-index --stage=3 --temp -- $Path 2>$null | Select-Object -Last 1) -split "`t")[0]
+            # [IO.File] 用进程工作目录解析相对路径，与 PowerShell 位置可能不同，统一转成绝对路径
+            if ($oursTmp -and (Test-Path -LiteralPath $oursTmp)) { $oursTmp = (Get-Item -LiteralPath $oursTmp).FullName }
+            if ($baseTmp -and (Test-Path -LiteralPath $baseTmp)) { $baseTmp = (Get-Item -LiteralPath $baseTmp).FullName }
+            if ($theirsTmp -and (Test-Path -LiteralPath $theirsTmp)) { $theirsTmp = (Get-Item -LiteralPath $theirsTmp).FullName }
+
+            try {
+              # 增删冲突（某一侧不存在）：没有可合并的内容，交给人工按存在的版本处理
+              if (-not $oursTmp -or -not $theirsTmp) {
+                # 两侧都不存在说明已经没有冲突阶段（例如合并已成功），无需人工处理
+                if (-not $oursTmp -and -not $theirsTmp) { return $false }
+                if ($oursTmp) { git checkout --ours -- $Path 2>$null }
+                elseif ($theirsTmp) { git checkout --theirs -- $Path 2>$null }
+                git add -- $Path 2>$null
+                Write-Host "  增删冲突，已保留存在的一侧，需人工确认: $Path"
+                return $true
+              }
+              if (-not $baseTmp) {
+                # add/add 冲突没有共同祖先，用一个空文件当 base
+                $baseTmp = Join-Path $env:TEMP ('mcf-base-' + [guid]::NewGuid().ToString('N'))
+                New-Item -ItemType File -Force $baseTmp | Out-Null
+              }
+
+              $mergedLines = @(& git merge-file -p --diff3 `
+                -L 'net10 (ours)' -L 'net6 (base)' -L 'net6 (incoming)' `
+                $oursTmp $baseTmp $theirsTmp)
+              $hasConflict = ($LASTEXITCODE -ne 0)
+
+              $hasBom = $false
+              $ob = [IO.File]::ReadAllBytes($oursTmp)
+              if ($ob.Length -ge 3 -and $ob[0] -eq 0xEF -and $ob[1] -eq 0xBB -and $ob[2] -eq 0xBF) { $hasBom = $true }
+              # 二进制文件不能做文本三方合并，保留 ours 并交给人工
+              if ($ob -contains 0) {
+                git checkout --ours -- $Path 2>$null
+                git add -- $Path 2>$null
+                Write-Host "  二进制冲突，已保留 net10 版本，需人工确认: $Path"
+                return $true
+              }
+              $text = (($mergedLines -join "`r`n") + "`r`n")
+              [IO.File]::WriteAllText((Resolve-Path $Path).Path, $text, [Text.UTF8Encoding]::new($hasBom))
+              git add -- $Path
+              return $hasConflict
+            } finally {
+              # checkout-index --temp 产生的临时文件不会自动删除，留在工作区会被 git add -A 带上
+              foreach ($tmp in @($oursTmp, $theirsTmp, $baseTmp)) {
+                if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+              }
+            }
+          }
+
+          # 解决 cherry-pick 冲突。返回 $true 表示全部解决，可以 commit --no-edit 收尾。
+          function Resolve-SyncConflicts {
+            param([string[]]$Conflicted)
+            if (-not $Conflicted -or $Conflicted.Count -eq 0) { return $false }
+
+            Write-Host "冲突文件:"
+            $Conflicted | ForEach-Object { Write-Host "  $_" }
+
+            # 1) csproj：ours（net10）的行默认保留，net6 明确删掉的包从 ours 去掉，
+            #    net6 新增的包补进来，最后把 TFM 改回 net10。
+            $csprojConflicts = $Conflicted | Where-Object { $_ -match "\.csproj$" }
+            foreach ($path in $csprojConflicts) {
+              Write-Host "解决 csproj 冲突: $path"
+              $bytes = [IO.File]::ReadAllBytes($path)
+              $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+              $conflictText = [Text.Encoding]::UTF8.GetString($bytes)
+              if ($hasBom) { $conflictText = $conflictText.Substring(1) }
+
+              $baseText = (& git show ":1:$path" 2>$null) -join "`n"
+              $theirsText = (& git show ":3:$path" 2>$null) -join "`n"
+              $baseIds = @([regex]::Matches($baseText, 'PackageReference\s+Include="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+              $theirsIds = @([regex]::Matches($theirsText, 'PackageReference\s+Include="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+
+              $lines = $conflictText -split "`r`n"
+              $resolved = [System.Collections.Generic.List[string]]::new()
+              $i = 0
+              while ($i -lt $lines.Count) {
+                if ($lines[$i] -notlike '<<<<<<<*') { $resolved.Add($lines[$i]); $i++; continue }
+
+                $ours = @(); $theirs = @(); $inTheirs = $false; $i++
+                while ($i -lt $lines.Count -and $lines[$i] -notlike '>>>>>>>*') {
+                  if ($lines[$i] -eq '=======') { $inTheirs = $true; $i++; continue }
+                  if ($inTheirs) { $theirs += $lines[$i] } else { $ours += $lines[$i] }
+                  $i++
+                }
+                $i++
+
+                foreach ($line in $ours) {
+                  if ($line -match 'PackageReference\s+Include="([^"]+)"') {
+                    $id = $Matches[1]
+                    if (($baseIds -contains $id) -and ($theirsIds -notcontains $id)) { continue }
+                  }
+                  $resolved.Add($line)
+                }
+                foreach ($line in $theirs) {
+                  if ($line -match 'PackageReference\s+Include="([^"]+)"') {
+                    $id = $Matches[1]
+                    $already = @($resolved | Where-Object { $_ -match ('PackageReference\s+Include="' + [regex]::Escape($id) + '"') })
+                    if ($already.Count -gt 0) { continue }
+                  }
+                  $resolved.Add($line)
+                }
+              }
+
+              $finalText = ($resolved -join "`r`n") -replace 'net6\.0-windows10\.0\.19041\.0', 'net10.0-windows10.0.19041.0'
+              [IO.File]::WriteAllText($path, $finalText, [Text.UTF8Encoding]::new($hasBom))
+              git add -- $path
             }
 
-            Write-Host "冲突文件列表:"
-            $conflicted | ForEach-Object { Write-Host "  $_" }
-
-            # 1) csproj 冲突：取 net6 版本（ theirs ），然后把 TFM 改回 net10
-            $csprojConflicts = $conflicted | Where-Object { $_ -match "\.csproj\s*$" }
-            foreach ($line in $csprojConflicts) {
-              $path = ($line -replace "^.{2}\s+", "").Trim()
-              Write-Host "解决 csproj 冲突（取 net6 + 改 TFM）: $path"
-              git checkout --theirs $path
-              (Get-Content $path -Raw) -replace 'net6\.0-windows10\.0\.19041\.0', 'net10.0-windows10.0.19041.0' | Set-Content $path -NoNewline
-              git add $path
+            # 2) packages.lock.json：直接删除，后续 restore 会重新生成
+            $lockConflicts = $Conflicted | Where-Object { $_ -match "packages\.lock\.json$" }
+            foreach ($path in $lockConflicts) {
+              Write-Host "删除冲突的 lock 文件: $path"
+              git rm -f -- $path 2>$null
+              if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
             }
 
-            # 2) packages.lock.json 冲突：直接删除，后续 restore 会重新生成
-            $lockConflicts = $conflicted | Where-Object { $_ -match "packages\.lock\.json\s*$" }
-            foreach ($line in $lockConflicts) {
-              $path = ($line -replace "^.{2}\s+", "").Trim()
-              Write-Host "删除冲突的 lock 文件（稍后重新生成）: $path"
-              git rm -f $path 2>$null
-              if (Test-Path $path) { Remove-Item $path -Force }
-            }
-
-            # 3) .yml workflow 冲突：取 net10 版本（ ours ），保留 net10 的触发分支配置
-            $ymlConflicts = $conflicted | Where-Object { $_ -match "\.ya?ml\s*$" }
-            foreach ($line in $ymlConflicts) {
-              $path = ($line -replace "^.{2}\s+", "").Trim()
-              Write-Host "解决 yml 冲突（取 net10 版本）: $path"
-              git checkout --ours $path 2>$null
-              git add $path 2>$null
-            }
-
-            # 4) 其他文件冲突：优先取 net6 版本（ theirs ），保证新功能/修复能同步过来
-            $otherConflicts = $conflicted | Where-Object { $_ -notmatch "\.csproj\s*$" -and $_ -notmatch "packages\.lock\.json\s*$" -and $_ -notmatch "\.ya?ml\s*$" }
-            foreach ($line in $otherConflicts) {
-              $path = ($line -replace "^.{2}\s+", "").Trim()
-              Write-Host "解决其他冲突（取 net6 版本）: $path"
-              git checkout --theirs $path 2>$null
-              if ($LASTEXITCODE -eq 0) {
-                git add $path
+            # 3) yml：同步工作流自身跟 net6 走（保证同步脚本永远是最新版），其他取 net10
+            $ymlConflicts = $Conflicted | Where-Object { $_ -match "\.ya?ml$" }
+            foreach ($path in $ymlConflicts) {
+              if ($path -match "sync-net6-to-net10\.yml$") {
+                Write-Host "解决 yml 冲突（取 net6 版本）: $path"
+                git checkout --theirs -- $path 2>$null
+                if ($LASTEXITCODE -ne 0) { git checkout --ours -- $path 2>$null }
               } else {
-                git checkout --ours $path 2>$null
-                git add $path 2>$null
+                Write-Host "解决 yml 冲突（取 net10 版本）: $path"
+                git checkout --ours -- $path 2>$null
+                if ($LASTEXITCODE -ne 0) { git checkout --theirs -- $path 2>$null }
+              }
+              git add -- $path 2>$null
+            }
+
+            # 4) net10 / net6 各自新增内容的文件：冲突块取并集，
+            #    否则 net10 独有的定义（如 ScanColorMode、MigrateVideoBoothSettings）
+            #    会被 net6 版本整文件覆盖，导致 net10 编译失败
+            $unionPattern = '(Resources[\\/]Settings\.cs|SettingsManager\.cs|MW_SettingsToLoad\.cs)$'
+            $unionConflicts = $Conflicted | Where-Object { $_ -match "\.cs$" -and $_ -match $unionPattern }
+            foreach ($path in $unionConflicts) {
+              Write-Host "解决冲突（两边内容取并集）: $path"
+              $bytes = [IO.File]::ReadAllBytes($path)
+              $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+              $text = [Text.Encoding]::UTF8.GetString($bytes)
+              if ($hasBom) { $text = $text.Substring(1) }
+
+              $lines = $text -split "`r`n"
+              $merged = [System.Collections.Generic.List[string]]::new()
+              $i = 0
+              while ($i -lt $lines.Count) {
+                if ($lines[$i] -notlike '<<<<<<<*') { $merged.Add($lines[$i]); $i++; continue }
+
+                $ours = @(); $theirs = @(); $inTheirs = $false; $i++
+                while ($i -lt $lines.Count -and $lines[$i] -notlike '>>>>>>>*') {
+                  if ($lines[$i] -eq '=======') { $inTheirs = $true; $i++; continue }
+                  if ($inTheirs) { $theirs += $lines[$i] } else { $ours += $lines[$i] }
+                  $i++
+                }
+                $i++
+
+                # ours 块末尾往往缺右括号：冲突块两侧共用同一行 "}"（例如两个枚举定义之间）。
+                # 只拼 ours + theirs 会少一个 "}"，整个文件语法错误，这里按差值补齐。
+                $delta = 0
+                foreach ($line in $ours) {
+                  $delta += ($line.Length - $line.Replace('{', '').Length) - ($line.Length - $line.Replace('}', '').Length)
+                }
+                $merged.AddRange([string[]]$ours)
+                if ($delta -gt 0) {
+                  $indent = ''
+                  foreach ($line in $ours) {
+                    if ($line.Trim()) { $indent = $line.Substring(0, $line.Length - $line.TrimStart().Length); break }
+                  }
+                  for ($k = 0; $k -lt $delta; $k++) { $merged.Add($indent + '}') }
+                }
+                # 并集是把两侧新增内容原样叠加，如果同一个序列化名两边各加了一次，
+                # 就会出现两行相同的 [JsonProperty("x")]，直接 CS0579 编译失败。
+                # ours 里已有的 key 不再从 theirs 追加一遍。
+                $oursJsonKeys = @{}
+                foreach ($line in $ours) {
+                  $jm = [regex]::Match($line, '^\s*\[JsonProperty\("([^"]+)"\)\]')
+                  if ($jm.Success) { $oursJsonKeys[$jm.Groups[1].Value] = $true }
+                }
+                foreach ($line in $theirs) {
+                  $jm = [regex]::Match($line, '^\s*\[JsonProperty\("([^"]+)"\)\]')
+                  if ($jm.Success -and $oursJsonKeys.ContainsKey($jm.Groups[1].Value)) {
+                    Write-Host "  丢弃重复的 $($line.Trim())"
+                    continue
+                  }
+                  $merged.Add($line)
+                }
+              }
+
+              [IO.File]::WriteAllText($path, ($merged -join "`r`n"), [Text.UTF8Encoding]::new($hasBom))
+              git add -- $path
+            }
+
+            # 4.5) resx：逐 <data> 条目取并集。
+            # 整文件取 net6 会静默丢掉 net10 独有的资源条目（如 ShowInBoothOnly、
+            # Canvas_EdgeExpandHint_*、Canvas_AnnotationDotHint_*），而这些条目
+            # 在 net6 上并不存在，删掉后编译仍通过、CI 全绿，问题极难发现。
+            $resxConflicts = $Conflicted | Where-Object { $_ -match "\.resx$" }
+            foreach ($path in $resxConflicts) {
+              Write-Host "解决 resx 冲突（按 <data> 条目取并集）: $path"
+              $oursText = (& git show ":2:$path" 2>$null) -join "`n"
+              $theirsText = (& git show ":3:$path" 2>$null) -join "`n"
+
+              $nameRe = [regex]'<data\s+name="([^"]+)"'
+              $oursNames = @([regex]::Matches($oursText, $nameRe) | ForEach-Object { $_.Groups[1].Value })
+              $theirsNames = @([regex]::Matches($theirsText, $nameRe) | ForEach-Object { $_.Groups[1].Value })
+
+              if (($theirsNames | Where-Object { $oursNames -notcontains $_ }).Count -eq 0) {
+                # theirs 是 ours 的子集：直接用 ours，天然保留双方全部条目
+                git checkout --ours -- $path 2>$null
+              } elseif (($oursNames | Where-Object { $theirsNames -notcontains $_ }).Count -eq 0) {
+                git checkout --theirs -- $path 2>$null
+              } else {
+                # 双方各有独有条目：以 ours 为基，把 theirs 独有的 <data> 块追加进去
+                $lines = ($oursText -split "`n")
+                $extra = @()
+                $idx = 0
+                while ($idx -lt $lines.Count) {
+                  if ($lines[$idx] -match '<data\s+name="([^"]+)"') {
+                    $nm = $Matches[1]
+                    $blk = @($lines[$idx]); $idx++
+                    while ($idx -lt $lines.Count -and $lines[$idx] -notmatch '</data>') { $blk += $lines[$idx]; $idx++ }
+                    if ($idx -lt $lines.Count) { $blk += $lines[$idx]; $idx++ }
+                    if ($theirsNames -contains $nm -and $oursNames -notcontains $nm) { $extra += $blk }
+                  } else { $idx++ }
+                }
+                if ($extra.Count -gt 0) {
+                  $closeIdx = -1
+                  for ($j = $lines.Count - 1; $j -ge 0; $j--) { if ($lines[$j] -match '</root>') { $closeIdx = $j; break } }
+                  if ($closeIdx -gt 0) {
+                    $merged = @($lines[0..($closeIdx - 1)]) + $extra + @($lines[$closeIdx..($lines.Count - 1)])
+                    [IO.File]::WriteAllText((Resolve-Path $path), ($merged -join "`r`n"), [Text.UTF8Encoding]::new($true))
+                  } else { git checkout --ours -- $path 2>$null }
+                } else { git checkout --ours -- $path 2>$null }
+              }
+
+              # 统一 CRLF
+              $txt = [IO.File]::ReadAllText((Resolve-Path $path))
+              $txt = ($txt -split "`r?`n") -join "`r`n"
+              [IO.File]::WriteAllText((Resolve-Path $path), $txt, [Text.UTF8Encoding]::new($true))
+              git add -- $path
+            }
+
+            # 5) 其他文件（含绝大多数 .cs）：不再整文件取 net6。
+            #    整文件覆盖会把 net10 独有的实现/成员一起删掉，所以这里做三方合并，
+            #    保留冲突标记，交给人工在 PR 里解决。
+            $otherConflicts = $Conflicted | Where-Object { $_ -notmatch "\.csproj$" -and $_ -notmatch "packages\.lock\.json$" -and $_ -notmatch "\.ya?ml$" -and $_ -notmatch "\.resx$" -and ($_ -notmatch $unionPattern) }
+            foreach ($path in $otherConflicts) {
+              Write-Host "保留合并冲突（三方合并）: $path"
+              if (Write-MergeConflictFile -Path $path) {
+                $script:manualConflictFiles.Add($path)
               }
             }
 
-            git commit --no-edit 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-              Write-Error "::error::自动解决冲突后仍无法提交，需要人工介入"
-              git merge --abort
-              exit 1
+            # 前面自动规则没处理干净的残留冲突，同样保留标记而不是覆盖
+            $remaining = Get-ConflictFiles
+            foreach ($path in $remaining) {
+              Write-Host "保留合并冲突（自动规则未处理）: $path"
+              if (Write-MergeConflictFile -Path $path) {
+                $script:manualConflictFiles.Add($path)
+              }
             }
-            Write-Host "冲突解决完成，合并已提交"
-          } else {
-            Write-Host "合并无冲突"
+
+            $stillUnmerged = Get-ConflictFiles
+            if ($stillUnmerged.Count -gt 0) {
+              Write-Error ("::error::以下文件仍处于未合并状态: " + ($stillUnmerged -join ", "))
+              return $false
+            }
+            return $true
           }
 
-          # 无论是否有冲突，都检查 TFM 是否被 net6 带回
+          git fetch origin net6
+
+          # ===== 1. 决定本次要同步哪些提交 =====
+          $headMessage = (git log -1 --format=%B origin/net6 | Out-String)
+          $resyncShas = @()
+          foreach ($line in ($headMessage -split "`r?`n")) {
+            if ($line -match '(?i)(?:resync|re-sync|sync-commits?|重新同步)\s*[:：=]?\s*([0-9a-f][0-9a-f\s,、]*)$') {
+              $resyncShas += [regex]::Matches($Matches[1], '[0-9a-f]{7,40}') | ForEach-Object { $_.Value }
+            }
+          }
+          $resyncShas = @($resyncShas | Select-Object -Unique)
+
+          $skipPattern = '(?i)\[?net6[ -]only\]?'
+          $toApply = @()
+
+          if ($resyncShas.Count -gt 0) {
+            Write-Host "::notice::提交信息指定了 resync 哈希，只重新同步: $($resyncShas -join ', ')"
+            $ordered = @()
+            foreach ($sha in $resyncShas) {
+              $full = ((git rev-parse --verify ($sha + '^{commit}') 2>$null) -join '').Trim()
+              if (-not $full) {
+                Write-Error "::error::找不到提交 $sha（resync 只支持 net6 上已存在的提交）"
+                exit 1
+              }
+              $ct = [int64](((git show -s --format=%ct $full) -join '').Trim())
+              $ordered += [pscustomobject]@{ Sha = $full; Time = $ct }
+            }
+            $toApply = @($ordered | Sort-Object Time | ForEach-Object { $_.Sha })
+          } else {
+            # 用 watermark 记录已经同步到 net6 的哪个提交，而不是每次都用
+            # origin/net10..origin/net6。net10 的提交是 cherry-pick 出来的，
+            # 与 net6 没有相同的提交哈希；一旦 net6 历史被改写，这个区间就会
+            # 变成「全部历史」并整段重放，把 net10 上的适配实现覆盖回 net6 版本。
+            $watermark = ''
+            if (Test-Path .github/last-synced-net6.txt) {
+              $watermark = ((Get-Content .github/last-synced-net6.txt -Raw) -replace '\s', '')
+            }
+            $watermarkValid = $false
+            if ($watermark) {
+              git cat-file -e ($watermark + '^{commit}') 2>$null
+              if ($LASTEXITCODE -eq 0) {
+                git merge-base --is-ancestor $watermark origin/net6 2>$null
+                if ($LASTEXITCODE -eq 0) { $watermarkValid = $true }
+              }
+            }
+            if (-not $watermarkValid) {
+              Write-Error "::error::找不到有效的上次同步点（.github/last-synced-net6.txt 缺失或已不在 net6 历史里）。请用 resync: <sha> 手动指定要同步的提交"
+              exit 1
+            }
+            Write-Host "从上次同步点 $($watermark.Substring(0,8)) 开始增量同步"
+            $incoming = @(git rev-list --reverse ($watermark + '..origin/net6'))
+            if ($incoming.Count -eq 0) {
+              Write-Host "::notice::net6 没有需要同步到 net10 的新提交"
+              exit 0
+            }
+            foreach ($sha in $incoming) {
+              $message = (git log -1 --format=%B $sha | Out-String)
+              if ($message -match $skipPattern) {
+                Write-Host "跳过 net6-only 提交: $(git log -1 --format='%h %s' $sha)"
+                continue
+              }
+              $toApply += $sha
+            }
+            if ($toApply.Count -eq 0) {
+              Write-Host "::notice::本次 net6 提交全部带 net6-only 标记，不同步到 net10"
+              exit 0
+            }
+          }
+
+          # ===== 2. 逐个 cherry-pick =====
+          $script:manualConflictFiles = [System.Collections.Generic.List[string]]::new()
+          foreach ($sha in $toApply) {
+            $subject = ((git log -1 --format='%h %s' $sha) | Out-String).Trim()
+            Write-Host "==> 同步 $subject"
+            $script:manualConflictFiles.Clear()
+
+            # 合并提交需要 -m 才能 cherry-pick
+            $isMerge = ((git rev-list --parents -n1 $sha) -split ' ').Count -gt 2
+            if ($isMerge) { git cherry-pick -x -m 1 $sha } else { git cherry-pick -x $sha }
+            if ($LASTEXITCODE -eq 0) { continue }
+
+            $conflicted = Get-ConflictFiles
+            if ($conflicted.Count -eq 0) {
+              Write-Host "::warning::$subject 在 net10 上没有产生改动，跳过"
+              if (Test-Path .git/CHERRY_PICK_HEAD) { git cherry-pick --skip 2>$null }
+              continue
+            }
+
+            if (-not (Resolve-SyncConflicts -Conflicted $conflicted)) {
+              git cherry-pick --abort 2>$null
+              Write-Error ('::error::解决 ' + $subject + ' 的冲突失败，已中止。修正后可提交 resync: ' + $sha + ' 单独重试')
+              exit 1
+            }
+
+            git add -A
+
+            # 冲突解决后若与 net10 现有内容完全一致（典型情况：该提交早前已同步过，
+            # 本次是重放），git commit 会报 "The previous cherry-pick is now empty" 并以 1 退出，
+            # 让整条同步链失败。这里检测暂存区是否真的有改动，无改动就按跳过处理。
+            git diff --cached --quiet
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "::warning::$subject 冲突解决后与 net10 现有内容一致，跳过"
+              git cherry-pick --skip 2>$null
+              continue
+            }
+
+            git commit --no-edit
+            if ($LASTEXITCODE -ne 0) {
+              git cherry-pick --abort 2>$null
+              Write-Error "::error::$subject 冲突解决后仍无法提交"
+              exit 1
+            }
+
+            # 有需要人工判断的冲突：把带标记的提交推到独立分支并开 draft PR，
+            # 不推送 net10，也不让整条同步链失败。
+            if ($script:manualConflictFiles.Count -gt 0) {
+              $shortSha = ((git rev-parse --short $sha) | Out-String).Trim()
+              $branch = "sync/manual-$shortSha"
+
+              # 水位写进这个提交：PR 合并后自动生效，后续 net6 提交从 $sha 之后继续
+              Set-Content -Path .github/last-synced-net6.txt -Value $sha
+              git add -- .github/last-synced-net6.txt
+              git commit --amend --no-edit
+
+              git push origin ("HEAD:refs/heads/" + $branch) --force
+              if ($LASTEXITCODE -ne 0) {
+                Write-Error "::error::推送冲突分支 $branch 失败"
+                exit 1
+              }
+
+              $fileList = ($script:manualConflictFiles | Sort-Object -Unique | ForEach-Object { '- ' + $_ }) -join "`n"
+              $bodyLines = @(
+                "自动同步在 cherry-pick ``$subject``（``$sha``）时出现无法安全自动解决的冲突。",
+                "",
+                "已按三方合并保留 ``<<<<<<< `` / ``=======`` / ``>>>>>>>`` 标记并推送到本分支，请人工解决。",
+                "",
+                "涉及文件：",
+                $fileList,
+                "",
+                "处理步骤：",
+                "1. ``git fetch origin && git checkout $branch``",
+                "2. 解决冲突标记，保留 net10 与 net6 双方必需的实现",
+                '3. ``dotnet build "Ink Canvas.sln" -c Release -p:Platform=x64`` 确认通过',
+                "4. 提交并推送本分支，然后把本 PR 转为正式并合并",
+                "",
+                "合并后 ``.github/last-synced-net6.txt`` 会指向 ``$sha``，net6 上它之后的提交会在下次 net6 推送或手动运行 Sync 时继续同步。"
+              )
+              $bodyPath = Join-Path $env:RUNNER_TEMP 'sync-conflict-body.md'
+              [IO.File]::WriteAllText($bodyPath, ($bodyLines -join "`n"), [Text.UTF8Encoding]::new($false))
+
+              $existing = ((gh pr list --head $branch --state open --json number --jq '.[0].number' 2>$null | Out-String).Trim())
+              if ($existing) {
+                Write-Host "::notice::更新已有的冲突 PR #$existing"
+                gh pr edit $existing --body-file $bodyPath 2>$null
+              } else {
+                gh pr create --draft --base net10 --head $branch `
+                  --title "chore(sync): net6 → net10 冲突待人工修复（$shortSha）" `
+                  --body-file $bodyPath
+              }
+
+              "manual=true" >> $env:GITHUB_OUTPUT
+              "branch=$branch" >> $env:GITHUB_OUTPUT
+              Write-Host "::notice::冲突已保留在分支 $branch，等待人工解决；net10 未被修改"
+              exit 0
+            }
+
+            Write-Host "冲突解决完成: $subject"
+          }
+
+          # ===== 3. 同步工作流自身跟随 net6 =====
+          git checkout origin/net6 -- .github/workflows/sync-net6-to-net10.yml 2>$null
+          if ($LASTEXITCODE -eq 0) { git add -- .github/workflows/sync-net6-to-net10.yml }
+
+          # ===== 4. TFM 修复（cherry-pick 可能把 net6 的 TFM 带过来） =====
           $csprojs = Get-ChildItem -Recurse -Filter "*.csproj" | Where-Object { $_.FullName -notmatch "PowerPointAddIn|IACoreHelper" }
           $tfmChanged = $false
           foreach ($csproj in $csprojs) {
             $content = Get-Content $csproj.FullName -Raw
             if ($content -match 'net6\.0-windows10\.0\.19041\.0') {
-              Write-Host "检测到 $($csproj.Name) 的 TFM 被带回 net6，正在修复..."
+              Write-Host "修复 $($csproj.Name) 的 TFM 为 net10"
               $content -replace 'net6\.0-windows10\.0\.19041\.0', 'net10.0-windows10.0.19041.0' | Set-Content $csproj.FullName -NoNewline
               $tfmChanged = $true
             }
           }
-          if ($tfmChanged) {
-            git add -A
-            git commit -m "fix: restore net10.0 TFM after merge from net6 [skip ci]"
+          if ($tfmChanged) { git add -A }
+
+          # 暂存区还有改动（TFM / 工作流）就单独提交一次
+          if (git diff --cached --name-only) {
+            git commit -m "chore(sync): apply net10 adjustments after syncing from net6 [skip ci]"
           }
 
       - name: Delete stale packages.lock.json
+        if: steps.sync.outputs.manual != 'true'
         shell: pwsh
         run: |
           $lockFiles = Get-ChildItem -Recurse -Filter "packages.lock.json" -ErrorAction SilentlyContinue
@@ -149,6 +561,7 @@ jobs:
 
       - name: Try restore and build (without upgrading packages)
         id: try_build
+        if: steps.sync.outputs.manual != 'true'
         shell: pwsh
         continue-on-error: true
         run: |
@@ -167,11 +580,24 @@ jobs:
           Write-Host "::notice::初次编译通过，无需升级 NuGet 包"
 
       - name: Upgrade NuGet packages to latest stable (only if first build failed)
-        if: steps.try_build.outcome == 'failure'
+        if: steps.try_build.outcome == 'failure' && steps.sync.outputs.manual != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Continue"
           Write-Host "=== 升级 NuGet 包到最新稳定版 ==="
+
+          # .NET 10 SDK 的 `dotnet add package` 不带 --version 时会写成 Version="*"，
+          # 而 "*" 只解析稳定版：只有预发布版的包（如 InkCanvasForClass.UI.WPF.Modern）
+          # 会直接 NU1103。这里先从 NuGet 查出最新稳定版，再用 --version 显式钉住。
+          function Get-LatestStableVersion([string]$id) {
+            try {
+              $u = 'https://api.nuget.org/v3-flatcontainer/' + $id.ToLowerInvariant() + '/index.json'
+              $versions = @((Invoke-RestMethod -Uri $u -TimeoutSec 30).versions)
+              $stable = @($versions | Where-Object { $_ -notmatch '-' })
+              if ($stable.Count -eq 0) { return $null }
+              return $stable[$stable.Count - 1]
+            } catch { return $null }
+          }
 
           $csprojs = Get-ChildItem -Recurse -Filter "*.csproj" | Where-Object { $_.FullName -notmatch "PowerPointAddIn|IACoreHelper" }
 
@@ -182,50 +608,64 @@ jobs:
             $packages = $packageMatches | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
 
             foreach ($pkg in $packages) {
-              Write-Host "  尝试升级 $pkg ..."
-              # 用 --no-restore 避免每次都 restore，最后统一 restore
-              # 用 2>&1 捕获输出，ErrorActionPreference=Continue 防止 stderr 终止脚本
-              $output = & dotnet add $csproj.FullName package $pkg --no-restore 2>&1
+              $latest = Get-LatestStableVersion $pkg
+              if (-not $latest) {
+                Write-Host "  跳过 $pkg : 没有稳定版，保留现有固定版本"
+                continue
+              }
+              Write-Host "  尝试升级 $pkg -> $latest ..."
+              $output = & dotnet add $csproj.FullName package $pkg --version $latest --no-restore 2>&1
               $exitCode = $LASTEXITCODE
-              $outputStr = ($output | Out-String).Trim()
               if ($exitCode -eq 0) {
-                $match = [regex]::Match($outputStr, "version '([^']+)' added")
-                if ($match.Success) {
-                  Write-Host "    -> 升级到 $($match.Groups[1].Value)"
-                } else {
-                  Write-Host "    -> 已是最新或已更新"
-                }
+                Write-Host "    -> 固定为 $latest"
               } else {
-                # 提取最后一行有用的信息
+                $outputStr = ($output | Out-String).Trim()
                 $lastLine = ($outputStr -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 1
                 Write-Host "    跳过: $lastLine"
               }
             }
           }
+          # 兜底：任何残留的通配符版本都会在 restore 阶段 NU1103，这里直接判失败
+          $starred = @(Get-ChildItem -Recurse -Filter "*.csproj" | Select-String -Pattern 'Version="\*"')
+          if ($starred.Count -gt 0) {
+            Write-Error ("::error::仍有 Version=`"*`" 的包引用: " + (($starred | ForEach-Object { $_.Path }) -join ", "))
+            exit 1
+          }
           Write-Host "包升级完成"
 
       - name: Restore and build (after upgrade)
-        if: steps.try_build.outcome == 'failure'
+        if: steps.try_build.outcome == 'failure' && steps.sync.outputs.manual != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Continue"
           Write-Host "=== 升级后重新 restore + build ==="
           dotnet restore "Ink Canvas.sln" --verbosity minimal
           if ($LASTEXITCODE -ne 0) {
-            Write-Error "::error::升级后 restore 仍失败，NuGet 包可能不兼容 net10"
+            Write-Error "::error::升级后 restore 仍失败，停止同步（不推送无法编译的代码）"
             exit 1
           }
           dotnet build "Ink Canvas.sln" -c Release -p:Platform=x64 --no-restore --verbosity minimal
           if ($LASTEXITCODE -ne 0) {
-            Write-Error "::error::升级后 .NET 10 编译仍失败，需要人工介入解决兼容性问题"
+            Write-Error "::error::升级后 .NET 10 编译仍失败，停止同步（不推送无法编译的代码）"
             exit 1
           }
           Write-Host "::notice::升级后编译通过"
 
       - name: Commit and push
         id: push
+        if: steps.sync.outputs.manual != 'true'
         shell: pwsh
         run: |
+          # 记录本次同步到的 net6 提交，下次只同步它之后的新提交
+          $newSha = ((git rev-parse origin/net6) -join '').Trim()
+          $wmPath = '.github/last-synced-net6.txt'
+          $oldSha = ''
+          if (Test-Path $wmPath) { $oldSha = ((Get-Content $wmPath -Raw) -replace '\s', '') }
+          if ($oldSha -ne $newSha) {
+            New-Item -ItemType Directory -Force .github | Out-Null
+            Set-Content -Path $wmPath -Value $newSha -NoNewline -Encoding ascii
+          }
+
           # 先提交工作区残留变更（如 TFM 修复、lock 文件等）
           git add -A
           $workdirChanges = git status --porcelain
@@ -233,8 +673,7 @@ jobs:
             git commit -m "chore(sync): apply net10 adjustments after merge from net6 [skip ci]"
           }
 
-          # 关键：检测本地 HEAD 是否领先于 origin/net10（merge commit 可能已自动提交）
-          # 用 rev-list 计算未推送的提交数
+          # 检测本地 HEAD 是否领先于 origin/net10（cherry-pick 会自带提交）
           $unpushed = git rev-list --count origin/net10..HEAD
           Write-Host "未推送的提交数: $unpushed"
           if ([int]$unpushed -gt 0) {
@@ -280,16 +719,25 @@ jobs:
           {
             echo "# Sync net6 → net10 Summary"
             echo ""
-            if [ "${{ job.status }}" = "success" ]; then
+            if [ "${{ steps.sync.outputs.manual }}" = "true" ]; then
+              echo "## ⚠️ 冲突已保留，等待人工解决"
+              echo ""
+              echo "**冲突分支:** \`${{ steps.sync.outputs.branch }}\`（已创建/更新 draft PR）"
+              echo "**Trigger commit:** \`${{ github.sha }}\`"
+              echo "**Run:** #${{ github.run_number }}"
+              echo ""
+              echo "冲突文件已按三方合并保留 \`<<<<<<<\` / \`=======\` / \`>>>>>>>\` 标记，"
+              echo "net10 未被修改。解决标记、编译通过并合并该 PR 后，后续 net6 提交会继续同步。"
+            elif [ "${{ job.status }}" = "success" ]; then
               echo "## ✅ Sync Successful"
               echo ""
               echo "**Trigger commit:** \`${{ github.sha }}\`"
               echo "**Run:** #${{ github.run_number }}"
               echo ""
               if [ "${{ steps.try_build.outcome }}" = "success" ]; then
-                echo "net6 的提交已自动合并到 net10，编译验证通过（无需升级 NuGet 包）。"
+                echo "net6 的提交已同步到 net10，编译验证通过（无需升级 NuGet 包）。"
               else
-                echo "net6 的提交已自动合并到 net10，NuGet 包已升级到最新稳定版，编译验证通过。"
+                echo "net6 的提交已同步到 net10，NuGet 包已升级到最新稳定版，编译验证通过。"
               fi
             else
               echo "## ❌ Sync Failed"
@@ -297,8 +745,8 @@ jobs:
               echo "**Trigger commit:** \`${{ github.sha }}\`"
               echo "**Run:** #${{ github.run_number }}"
               echo ""
-              echo "自动同步失败，请检查日志处理冲突或兼容性问题："
-              echo "- csproj 冲突：检查是否需要手动调整 TFM 或包引用"
+              echo "同步失败，请检查上面的日志（会标出具体是哪个提交、哪个文件）："
+              echo "- 冲突无法自动解决：修正后可提交 \`resync: <sha>\` 单独重试该提交"
               echo "- NuGet 包不兼容：检查 net6 新增的包是否支持 net10"
               echo "- 编译失败：检查代码兼容性"
             fi

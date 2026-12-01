@@ -791,6 +791,7 @@ namespace Ink_Canvas.Helpers
     internal sealed class FilledGlyphStroke : Stroke
     {
         private readonly Geometry _geometry;
+        internal Geometry GlyphGeometry => _geometry;
 
         private FilledGlyphStroke(StylusPointCollection pts, Geometry geometry, DrawingAttributes da)
             : base(pts)
@@ -818,7 +819,18 @@ namespace Ink_Canvas.Helpers
                 new StylusPoint(b.Left,  b.Bottom, 0.5f),
             };
 
-            return new FilledGlyphStroke(pts, geometry, templateDa);
+            var stroke = new FilledGlyphStroke(pts, geometry, templateDa);
+            UInk.IccShapeDescriptor.TagGlyph(stroke);
+            return stroke;
+        }
+
+        // UInk 读回时配方已核对，避免重新展开轮廓。
+        internal static FilledGlyphStroke FromPolygon(Geometry geometry, DrawingAttributes da)
+        {
+            var b = geometry.Bounds;
+            if (b.IsEmpty || b.Width <= 0 || b.Height <= 0) return null;
+            var points = new StylusPointCollection(new[] { b.TopLeft, b.TopRight, b.BottomRight, b.BottomLeft });
+            return new FilledGlyphStroke(points, geometry, da);
         }
 
         protected override void DrawCore(DrawingContext drawingContext, DrawingAttributes drawingAttributes)

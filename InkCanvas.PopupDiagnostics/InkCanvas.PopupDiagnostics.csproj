@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    菜单弹出动画的诊断工具：把动画代码"声称"的行为放进真实 WPF 管线跑一遍。
+
+    InkCanvas.Calibration.Tests 的动画单测覆盖曲线和时钟规则。
+    本工具用真实窗口与 Popup 核对几何行为，因此单独成工程。
+
+    用 <Compile Include> 链接被测源码，不维护测试专用副本。
+    不加入 Ink Canvas.sln，避免给发布流水线增加只用于诊断的产物。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <LangVersion>10</LangVersion>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Ink_Canvas.PopupDiagnostics</RootNamespace>
+    <AssemblyName>InkCanvas.PopupDiagnostics</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 纯数学：曲线形状与时钟规则 -->
+    <Compile Include="..\Ink Canvas\Helpers\Motion\PopupCurve.cs" Link="Linked\Motion\PopupCurve.cs" />
+    <Compile Include="..\Ink Canvas\Helpers\Motion\PopupTiming.cs" Link="Linked\Motion\PopupTiming.cs" />
+    <!-- 依赖 WPF：缩放原点换算与过冲留白 -->
+    <Compile Include="..\Ink Canvas\Helpers\PopupScaleOrigin.cs" Link="Linked\PopupScaleOrigin.cs" />
+    <Compile Include="..\Ink Canvas\Helpers\PopupOverflowRoom.cs" Link="Linked\PopupOverflowRoom.cs" />
+  </ItemGroup>
+</Project>

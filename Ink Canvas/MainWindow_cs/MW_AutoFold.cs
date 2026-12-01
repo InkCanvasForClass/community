@@ -1,4 +1,4 @@
-using Ink_Canvas.Helpers;
+﻿using Ink_Canvas.Helpers;
 using iNKORE.UI.WPF.Modern;
 using System;
 using System.Threading;
@@ -22,15 +22,35 @@ namespace Ink_Canvas
         /// </summary>
         private bool isFloatingBarChangingHideMode;
 
-        private int _sidePanelAnimVersion = 0;
-        private CancellationTokenSource _startupFoldVerification;
+        /// <summary>
+        /// 折叠/展开过渡的目标状态：-1 无请求，0 展开，1 折叠。
+        /// 过渡进行中再次请求只更新目标，由正在执行的循环读到最后一次意图后再跑一轮，
+        /// 避免两个动画并发写 Margin 互相覆盖（历史上表现为"折叠了但工具栏还在屏幕上"）。
+        /// </summary>
+        private int _pendingFoldTarget = -1;
+        private bool _pendingFoldInstant;
+        private object _pendingFoldTrigger;
+        private bool _foldTransitionRunning;
 
-        private void CancelStartupFoldVerification()
-        {
-            var pending = Interlocked.Exchange(ref _startupFoldVerification, null);
-            try { pending?.Cancel(); }
-            catch (ObjectDisposedException) { }
-        }
+        /// <summary>
+        /// 本次收纳是否要挡住"自动展开"定时器（tick 500ms）。
+        /// 白板/PPT 退出、启动收纳由系统决定，定时器不该把它们当成"自动收纳软件已退出"而弹回来；
+        /// 定时器自己触发的收纳则为 false，软件退出后才能自动展开。
+        /// </summary>
+        private bool _holdFoldAgainstAutoUnfold;
+
+        // 热键 / 托盘菜单 / URI 触发时没有真实控件，用它表明"这是用户在操作"。
+        private static readonly object FloatingBarUserTrigger = new object();
+
+        // 浮动栏贴边位置（像素）。折叠位在这个基础上再减去任务栏高度。
+        private const int FloatingBarEdgeExpandedDesktop = 100;
+        private const int FloatingBarEdgeExpandedPpt = 60;
+        private const int FloatingBarEdgeHiddenBase = -60;
+
+        // 侧边栏位置：-50 完全收起，-10 折叠态露出展开按钮。
+        private const int SidePanelEdgeHidden = -50;
+        private const int SidePanelEdgePeek = -10;
+        private int _sidePanelAnimVersion = 0;
 
         /// <summary>
         /// 自动收起侧栏计时器
@@ -49,7 +69,7 @@ namespace Ink_Canvas
         /// 5. 隐藏所有水印
         /// 6. 切换到批注模式
         /// 7. 设置退出按钮前景色为白色
-        /// 8. 设置应用主题为深色
+        /// 8. 保持用户配置的应用主题
         /// 9. 200毫秒后重置显示/隐藏黑板的标志为false
         /// </remarks>
         private void CloseWhiteboardImmediately()
@@ -63,15 +83,11 @@ namespace Ink_Canvas
             ICCWaterMarkDark.Visibility = Visibility.Collapsed;
             ICCWaterMarkWhite.Visibility = Visibility.Collapsed;
             SwitchBackground(null, null);
-            { /* Old UI removed */ }
-            ThemeManager.Current.ApplicationTheme = ApplicationTheme.Dark;
-            _ = ResetBlackboardTransitionAsync();
-        }
-
-        private async Task ResetBlackboardTransitionAsync()
-        {
-            await Task.Delay(200);
-            isDisplayingOrHidingBlackboard = false;
+            new Thread(() =>
+            {
+                Thread.Sleep(200);
+                Application.Current.Dispatcher.Invoke(() => { isDisplayingOrHidingBlackboard = false; });
+            }).Start();
         }
 
         /// <summary>
@@ -81,68 +97,111 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数。</param>
         public async void FoldFloatingBar_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (e != null) CancelStartupFoldVerification();
             await FoldFloatingBar(sender);
         }
 
         /// <summary>
         /// 折叠浮动栏，将其收纳到侧边栏。
         /// </summary>
-        /// <param name="sender">事件发送者。</param>
+        /// <param name="sender">事件发送者；null 表示由代码触发而非用户点击。</param>
         /// <param name="isAutoFoldCommand">是否为自动折叠命令。</param>
-        /// <returns>表示异步操作的任务。</returns>
-        /// <remarks>
-        /// 操作包括：
-        /// 1. 检查是否应该拒绝操作（如点击了折叠图标但上次鼠标按下的对象不是折叠图标）
-        /// 2. 设置折叠/展开标志
-        /// 3. 检查浮动栏是否已经折叠或正在改变隐藏模式，如果是则直接返回
-        /// 4. 处理墨迹重放相关的UI元素
-        /// 5. 设置浮动栏状态标志，关闭白板模式（如果当前在白板模式）
-        /// 6. 如果是用户手动折叠且画布上有较多墨迹，显示通知
-        /// 7. 清空画布墨迹
-        /// 8. 隐藏PPT导航面板和浮动栏拖动网格
-        /// 9. 执行浮动栏和侧边栏的动画
-        /// 10. 如果开启了彻底隐藏，则隐藏主窗口
-        /// </remarks>
-        public async Task FoldFloatingBar(object sender, bool isAutoFoldCommand = false)
+        /// <param name="instant">是否跳过动画直接落位（启动初始化用）。</param>
+        /// <param name="hold">
+        /// 是否挡住"自动展开"定时器。白板/PPT 退出时的收纳必须为 true：
+        /// 定时器看到"已收纳且不是用户收的"就会自动展开，把刚收好的工具栏又弹回来。
+        /// </param>
+        public async Task FoldFloatingBar(object sender, bool isAutoFoldCommand = false, bool instant = false,
+            bool hold = false)
         {
+            // 自动折叠可能由 System.Timers.Timer 在线程池触发；先切回窗口 Dispatcher，
+            // 确保后续状态变更及整个异步过渡都在 UI 线程上执行。
+            if (!Dispatcher.CheckAccess())
+            {
+                await Dispatcher.InvokeAsync(() => FoldFloatingBar(sender, isAutoFoldCommand, instant, hold)).Task.Unwrap();
+                return;
+            }
+
+            foldFloatingBarByUser = sender != null;
+            _holdFoldAgainstAutoUnfold = sender != null || hold;
+            unfoldFloatingBarByUser = false;
+            await TransitionFloatingBarAsync(folded: true, instant: instant, trigger: sender);
+        }
+
+        /// <summary>
+        /// 由用户操作触发折叠（热键、托盘菜单、URI），但没有真实控件可以当 sender。
+        /// </summary>
+        internal Task FoldFloatingBarByUser(bool instant = false)
+            => FoldFloatingBar(FloatingBarUserTrigger, false, instant);
+
+        /// <summary>
+        /// 由程序决策触发折叠（白板/PPT 退出、启动初始化），不算用户操作。
+        /// </summary>
+        /// <param name="instant">是否跳过动画直接落位。</param>
+        /// <param name="hold">是否挡住自动展开定时器；白板/PPT 退出要传 true。</param>
+        internal Task FoldFloatingBarByCode(bool instant = false, bool hold = false)
+            => FoldFloatingBar(null, false, instant, hold);
+
+        /// <summary>
+        /// 折叠态迁移的唯一入口。过渡进行中再次请求时只更新目标，
+        /// 由正在执行的循环读到最后一次意图后再跑一轮，避免并发动画互相覆盖。
+        /// </summary>
+        private async Task TransitionFloatingBarAsync(bool folded, bool instant, object trigger)
+        {
+            _pendingFoldTarget = folded ? 1 : 0;
+            _pendingFoldInstant = instant;
+            _pendingFoldTrigger = trigger;
+
+            if (_foldTransitionRunning) return;
+
+            _foldTransitionRunning = true;
+            isFloatingBarChangingHideMode = true;
             try
             {
-                if (!Dispatcher.CheckAccess())
-                    await Dispatcher.InvokeAsync(() => FoldFloatingBar(sender, isAutoFoldCommand)).Task.Unwrap();
-                else await FoldFloatingBarCoreAsync(sender, isAutoFoldCommand);
+                while (_pendingFoldTarget >= 0)
+                {
+                    bool target = _pendingFoldTarget == 1;
+                    bool targetInstant = _pendingFoldInstant;
+                    object targetTrigger = _pendingFoldTrigger;
+                    _pendingFoldTarget = -1;
+
+                    if (target)
+                        await ApplyFoldedAsync(targetInstant, targetTrigger);
+                    else
+                        await ApplyUnfoldedAsync();
+                }
             }
-            catch (OperationCanceledException) when (Dispatcher.HasShutdownStarted) { }
             catch (Exception ex)
             {
+                LogHelper.WriteLogToFile($"浮动栏折叠/展开失败: {ex}", LogHelper.LogType.Error);
+            }
+            finally
+            {
+                _foldTransitionRunning = false;
                 isFloatingBarChangingHideMode = false;
-                LogHelper.WriteLogToFile($"[Toolbar fold] {ex}", LogHelper.LogType.Warning);
             }
         }
 
-        private async Task FoldFloatingBarCoreAsync(object sender, bool isAutoFoldCommand)
+        /// <summary>
+        /// 执行折叠：先同步置位折叠标志，再统一处理可见性、位置与侧边栏。
+        /// 标志必须在第一个 await 之前落下——调用方返回后紧接着的切工具/隐藏子面板
+        /// 逻辑会用 !isFloatingBarFolded 判断是否居中，状态滞后会把折叠位覆盖成展开位。
+        /// </summary>
+        private async Task ApplyFoldedAsync(bool instant, object trigger)
         {
-
-            // FloatingBarIcons_MouseUp_New(sender);
-            if (sender == null)
-                foldFloatingBarByUser = false;
-            else
-                foldFloatingBarByUser = true;
-            unfoldFloatingBarByUser = false;
-
-            if (isFloatingBarFolded) return;
-
-            if (isFloatingBarChangingHideMode)
+            if (isFloatingBarFolded && !instant)
             {
+                // 标志已置位不代表外观已经落地：退出放映的展开流程可能随后把工具栏
+                // 拉回屏幕内、把侧边栏把手收起（标志仍是折叠）。此时直接返回，用户看到的
+                // 就是"托盘显示收纳态、工具栏却停在屏幕里、又找不到展开把手"的半折叠外观。
+                if (!IsFoldedAppearanceIntact()) RestoreFoldedAppearance();
                 return;
             }
+
+            isFloatingBarFolded = true;
 
             await Dispatcher.InvokeAsync(() =>
             {
                 InkCanvasForInkReplay.Visibility = Visibility.Collapsed;
-                ++_floatingBarPositionVersion;
-                isViewboxFloatingBarMarginAnimationRunning = false;
-                ViewboxFloatingBar.BeginAnimation(MarginProperty, null);
                 InkCanvasGridForInkReplay.Visibility = Visibility.Visible;
                 InkCanvasGridForInkReplay.IsHitTestVisible = true;
                 FloatingbarUIForInkReplay.Visibility = Visibility.Visible;
@@ -155,19 +214,17 @@ namespace Ink_Canvas
 
             await Dispatcher.InvokeAsync(() =>
             {
-                isFloatingBarChangingHideMode = true;
-                isFloatingBarFolded = true;
-                LogHelper.WriteLogToFile($"[Toolbar] 浮动栏已折叠: 用户触发={foldFloatingBarByUser}, 自动折叠命令={isAutoFoldCommand}", LogHelper.LogType.Info);
-                HideEdgeExpandHint(); // 浮动栏收起后批注界面整体隐藏，扩展画布提示立即消失
                 if (currentMode != 0) CloseWhiteboardImmediately();
-                if (IsAnnotating)
-                    if (foldFloatingBarByUser && inkCanvas.Strokes.Count > 2)
-                        ShowNotification(Properties.MainWindowStrings.Main_AutoFold_ClearingAndFolding);
-                lastBorderMouseDownObject = sender;
-                CursorWithDelIcon_Click(sender, null);
+                if (IsAnnotating && foldFloatingBarByUser && inkCanvas.Strokes.Count > 2)
+                    ShowNotification(Properties.MainWindowStrings.Main_AutoFold_ClearingAndFolding);
+                lastBorderMouseDownObject = trigger;
+                CursorWithDelIcon_Click(trigger, null);
             });
 
-            await Task.Delay(300);
+            // 让上面这批 UI 状态变更在渲染队列里落地，而不是固定睡一段时间
+            await Dispatcher.Yield(DispatcherPriority.Background);
+
+            int foldEdge = ComputeFoldEdge();
 
             await Dispatcher.InvokeAsync(() =>
             {
@@ -176,31 +233,74 @@ namespace Ink_Canvas
                 LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
                 RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
                 GridForFloatingBarDraging.Visibility = Visibility.Collapsed;
-                // 使用 rcWork 获取任务栏高度，确保浮动栏完全隐藏到屏幕底部以下
-                double dpiScaleYForFold = 1;
-                var srcForFold = PresentationSource.FromVisual(this);
-                if (srcForFold != null) dpiScaleYForFold = srcForFold.CompositionTarget.TransformToDevice.M22;
-                double taskbarHeightForFold = ForegroundWindowInfo.GetTaskbarHeight(GetFloatingBarTargetScreen(), dpiScaleYForFold);
-                ViewboxFloatingBarMarginAnimation(-60 - (int)Math.Round(taskbarHeightForFold));
                 HideSubPanels("cursor");
-                SidePannelMarginAnimation(-10);
             });
 
-            // 新增：如果开启了彻底隐藏，则隐藏主窗口。
-            // 需等浮动栏（0.35s）与侧边栏收纳动画播放完成后再隐藏，
+            // 位置动画与侧边栏动画同时开始。串行（先等工具栏滑走 0.35s 再滑侧边栏）
+            // 看起来就是"工具栏先闪一下，侧边栏才出来"。
+            var marginTask = ViewboxFloatingBarMarginAnimationAsync(foldEdge, skipAnimation: instant);
+            var sidePanelTask = AnimateSidePanelsAsync(SidePanelEdgePeek, instant);
+            await Task.WhenAll(marginTask, sidePanelTask);
+
+            // 自检：启动早期布局未稳定时首次位置计算可能落空，当场重设（用户不可见）
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (!isFloatingBarFolded || currentMode != 0) return;
+
+                ViewboxFloatingBar.UpdateLayout();
+                if (IsFloatingBarUiAbsentFromScreens()) return;
+
+                LogHelper.WriteLogToFile("[Toolbar] 折叠位置未生效，立即重设折叠位置", LogHelper.LogType.Warning);
+                ViewboxFloatingBarMarginAnimationCore(foldEdge);
+            });
+
             if (Settings.Automation.ThoroughlyHideWhenFolded)
             {
-                await Task.Delay(400);
-
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    // 等待期间若浮动栏已被重新展开，则不再隐藏主窗口
-                    if (isFloatingBarFolded)
-                    {
-                        this.Visibility = Visibility.Hidden;
-                    }
-                });
+                await Dispatcher.InvokeAsync(() => { this.Visibility = Visibility.Hidden; });
             }
+        }
+
+        /// <summary>
+        /// 计算折叠位：屏幕内坐标之外的隐藏位置（还要减去任务栏高度，避开任务栏遮挡）。
+        /// </summary>
+        private int ComputeFoldEdge()
+        {
+            double dpiScaleY = 1;
+            var source = PresentationSource.FromVisual(this);
+            if (source != null) dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
+            double taskbarHeight = ForegroundWindowInfo.GetTaskbarHeight(GetFloatingBarTargetScreen(), dpiScaleY);
+            return FloatingBarEdgeHiddenBase - (int)Math.Round(taskbarHeight);
+        }
+
+        /// <summary>
+        /// 侧边栏动画并等待落地。等待的是动画时长本身，不是凭经验拍的固定延时。
+        /// </summary>
+        private async Task AnimateSidePanelsAsync(int edge, bool skipAnimation)
+        {
+            int thisVersion = ++_sidePanelAnimVersion;
+
+            Task leftMotion = Task.CompletedTask;
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (edge == SidePanelEdgePeek)
+                    LeftSidePanel.Visibility = isFloatingBarFolded ? Visibility.Visible : Visibility.Collapsed;
+
+                // 两个把手都只布局一次到目标位置，位移交给弹簧收敛。
+                // 旧实现逐帧动 Margin（布局属性）并固定睡 0.175s，既掉帧又把时长写死。
+                bool animate = !skipAnimation;
+                leftMotion = MoveLeftSidePanelTo(edge, Settings.Appearance.QuickPanelBottomOffset, animate);
+                _ = MoveRightSidePanelTo(edge, Settings.Appearance.QuickPanelBottomOffset, animate);
+            });
+
+            // 等弹簧自然静止，而不是睡一个写死的动画时长
+            await leftMotion;
+
+            if (_sidePanelAnimVersion != thisVersion) return;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (edge == SidePanelEdgeHidden) LeftSidePanel.Visibility = Visibility.Collapsed;
+            });
         }
 
         /// <summary>
@@ -218,33 +318,13 @@ namespace Ink_Canvas
         {
             if (Settings.Appearance.IsShowQuickPanel)
             {
-                SidePannelMarginAnimation(-50);
+                SidePannelMarginAnimation(SidePanelEdgeHidden);
                 HideRightQuickPanel();
-                LeftUnFoldButtonQuickPanel.Visibility = Visibility.Visible;
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    var marginAnimation = new ThicknessAnimation
-                    {
-                        Duration = TimeSpan.FromSeconds(0.1),
-                        From = new Thickness(QuickPanelFoldedMargin, 0, 0, Settings.Appearance.QuickPanelBottomOffset),
-                        To = new Thickness(QuickPanelUnfoldedMargin, 0, 0, Settings.Appearance.QuickPanelBottomOffset)
-                    };
-                    marginAnimation.EasingFunction = new CubicEase();
-                    LeftUnFoldButtonQuickPanel.BeginAnimation(MarginProperty, marginAnimation);
-                });
-                await Task.Delay(100);
-
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    LeftUnFoldButtonQuickPanel.Margin = new Thickness(QuickPanelUnfoldedMargin, 0, 0, Settings.Appearance.QuickPanelBottomOffset);
-                });
-
-                StartAutoCollapseQuickPanelTimer();
+                await AnimateQuickPanelAsync(right: false, show: true);
             }
             else
             {
-                var mouseEventArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left);
-                UnFoldFloatingBar_MouseUp(sender, mouseEventArgs);
+                _ = UnFoldFloatingBarByUser();
             }
         }
 
@@ -263,102 +343,40 @@ namespace Ink_Canvas
         {
             if (Settings.Appearance.IsShowQuickPanel)
             {
-                SidePannelMarginAnimation(-50);
+                SidePannelMarginAnimation(SidePanelEdgeHidden);
                 HideLeftQuickPanel();
-                RightUnFoldButtonQuickPanel.Visibility = Visibility.Visible;
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    var marginAnimation = new ThicknessAnimation
-                    {
-                        Duration = TimeSpan.FromSeconds(0.1),
-                        From = new Thickness(0, 0, QuickPanelFoldedMargin, Settings.Appearance.QuickPanelBottomOffset),
-                        To = new Thickness(0, 0, QuickPanelUnfoldedMargin, Settings.Appearance.QuickPanelBottomOffset)
-                    };
-                    marginAnimation.EasingFunction = new CubicEase();
-                    RightUnFoldButtonQuickPanel.BeginAnimation(MarginProperty, marginAnimation);
-                });
-                await Task.Delay(100);
-
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    RightUnFoldButtonQuickPanel.Margin = new Thickness(0, 0, QuickPanelUnfoldedMargin, Settings.Appearance.QuickPanelBottomOffset);
-                });
-
-                StartAutoCollapseQuickPanelTimer();
+                await AnimateQuickPanelAsync(right: true, show: true);
             }
             else
             {
-                var mouseEventArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left);
-                UnFoldFloatingBar_MouseUp(sender, mouseEventArgs);
+                _ = UnFoldFloatingBarByUser();
             }
         }
 
-        /// <summary>
-        /// 隐藏左侧快捷面板。
-        /// </summary>
-        /// <remarks>
-        /// 操作包括：
-        /// 1. 检查左侧快捷面板是否可见，如果不可见则直接返回
-        /// 2. 执行左侧快捷面板的隐藏动画
-        /// 3. 等待动画完成后，设置左侧快捷面板的边距并将其折叠
-        /// </remarks>
-        private async void HideLeftQuickPanel()
+        private int _leftQuickPanelMotionVersion;
+        private int _rightQuickPanelMotionVersion;
+
+        private void HideLeftQuickPanel() => _ = AnimateQuickPanelAsync(right: false, show: false);
+        private void HideRightQuickPanel() => _ = AnimateQuickPanelAsync(right: true, show: false);
+
+        private async Task AnimateQuickPanelAsync(bool right, bool show)
         {
-            if (LeftUnFoldButtonQuickPanel.Visibility == Visibility.Visible)
+            var panel = right ? RightUnFoldButtonQuickPanel : LeftUnFoldButtonQuickPanel;
+            if (!show && panel.Visibility != Visibility.Visible) return;
+
+            int version = right ? ++_rightQuickPanelMotionVersion : ++_leftQuickPanelMotionVersion;
+            if (show)
             {
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    var marginAnimation = new ThicknessAnimation
-                    {
-                        Duration = TimeSpan.FromSeconds(0.1),
-                        From = new Thickness(QuickPanelUnfoldedMargin, 0, 0, Settings.Appearance.QuickPanelBottomOffset),
-                        To = new Thickness(QuickPanelFoldedMargin, 0, 0, Settings.Appearance.QuickPanelBottomOffset)
-                    };
-                    marginAnimation.EasingFunction = new CubicEase();
-                    LeftUnFoldButtonQuickPanel.BeginAnimation(MarginProperty, marginAnimation);
-                });
-                await Task.Delay(100);
-
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    LeftUnFoldButtonQuickPanel.Margin = new Thickness(QuickPanelFoldedMargin, 0, 0, Settings.Appearance.QuickPanelBottomOffset);
-                    LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
-                });
+                StopAutoCollapseQuickPanelTimer();
+                panel.Visibility = Visibility.Visible;
             }
-        }
 
-        /// <summary>
-        /// 隐藏右侧快捷面板。
-        /// </summary>
-        /// <remarks>
-        /// 操作包括：
-        /// 1. 检查右侧快捷面板是否可见，如果不可见则直接返回
-        /// 2. 执行右侧快捷面板的隐藏动画
-        /// 3. 等待动画完成后，设置右侧快捷面板的边距并将其折叠
-        /// </remarks>
-        private async void HideRightQuickPanel()
-        {
-            if (RightUnFoldButtonQuickPanel.Visibility == Visibility.Visible)
-            {
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    var marginAnimation = new ThicknessAnimation
-                    {
-                        Duration = TimeSpan.FromSeconds(0.1),
-                        From = new Thickness(0, 0, QuickPanelUnfoldedMargin, Settings.Appearance.QuickPanelBottomOffset),
-                        To = new Thickness(0, 0, QuickPanelFoldedMargin, Settings.Appearance.QuickPanelBottomOffset)
-                    };
-                    marginAnimation.EasingFunction = new CubicEase();
-                    RightUnFoldButtonQuickPanel.BeginAnimation(MarginProperty, marginAnimation);
-                });
-                await Task.Delay(100);
+            await MoveQuickPanelTo(panel, show ? QuickPanelUnfoldedMargin : QuickPanelFoldedMargin, right);
 
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    RightUnFoldButtonQuickPanel.Margin = new Thickness(0, 0, QuickPanelFoldedMargin, Settings.Appearance.QuickPanelBottomOffset);
-                    RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
-                });
-            }
+            // 弹簧被新请求接管时旧任务也会完成；只有最后一次请求能收尾。
+            if (version != (right ? _rightQuickPanelMotionVersion : _leftQuickPanelMotionVersion)) return;
+            if (!show) panel.Visibility = Visibility.Collapsed;
+            else if (panel.Visibility == Visibility.Visible) StartAutoCollapseQuickPanelTimer();
         }
 
         /// <summary>
@@ -392,47 +410,44 @@ namespace Ink_Canvas
         /// <summary>
         /// 展开浮动栏，将其从侧边栏恢复到正常状态。
         /// </summary>
-        /// <param name="sender">事件发送者。</param>
-        /// <returns>表示异步操作的任务。</returns>
-        /// <remarks>
-        /// 操作包括：
-        /// 1. 如果之前彻底隐藏了主窗口，先恢复显示
-        /// 2. 隐藏左右侧快捷面板
-        /// 3. 设置展开/折叠标志
-        /// 4. 检查浮动栏是否正在改变隐藏模式，如果是则直接返回
-        /// 5. 设置浮动栏状态标志，标记为未折叠
-        /// 6. 根据设置决定是否自动切换至批注模式
-        /// 7. 根据PPT放映模式和设置显示或隐藏翻页按钮
-        /// 8. 在屏幕模式下显示浮动栏并执行动画
-        /// 9. 执行侧边栏动画
-        /// 10. 等待UI完全更新后，重新设置当前选中模式的按钮高亮状态
-        /// </remarks>
+        /// <param name="sender">事件发送者；null 表示由代码触发而非用户点击。</param>
         public async Task UnFoldFloatingBar(object sender)
         {
-            try
+            if (!Dispatcher.CheckAccess())
             {
-                if (!Dispatcher.CheckAccess())
-                    await Dispatcher.InvokeAsync(() => UnFoldFloatingBar(sender)).Task.Unwrap();
-                else await UnFoldFloatingBarCoreAsync(sender);
+                await Dispatcher.InvokeAsync(() => UnFoldFloatingBar(sender)).Task.Unwrap();
+                return;
             }
-            catch (OperationCanceledException) when (Dispatcher.HasShutdownStarted) { }
-            catch (Exception ex)
-            {
-                isFloatingBarChangingHideMode = false;
-                LogHelper.WriteLogToFile($"[Toolbar unfold] {ex}", LogHelper.LogType.Warning);
-            }
+
+            unfoldFloatingBarByUser = sender != null && !ArePPTControlsVisible;
+            foldFloatingBarByUser = false;
+            await TransitionFloatingBarAsync(folded: false, instant: false, trigger: sender);
         }
 
-        private async Task UnFoldFloatingBarCoreAsync(object sender)
+        /// <summary>
+        /// 由用户操作触发展开（热键、托盘菜单、URI），但没有真实控件可以当 sender。
+        /// </summary>
+        internal Task UnFoldFloatingBarByUser()
+            => UnFoldFloatingBar(FloatingBarUserTrigger);
+
+        /// <summary>
+        /// 由程序决策触发展开（PPT 开始放映、退出恢复等），不算用户操作。
+        /// </summary>
+        internal Task UnFoldFloatingBarByCode()
+            => UnFoldFloatingBar(null);
+
+        /// <summary>
+        /// 执行展开：恢复窗口与浮动栏可见性，按桌面/PPT 场景复位位置并收走侧边栏。
+        /// </summary>
+        private async Task ApplyUnfoldedAsync()
         {
-            if (sender != null) CancelStartupFoldVerification();
-            // 新增：如果之前彻底隐藏了，先恢复显示
+            // 与折叠对称：标志必须在第一个 await 之前落下，
+            // 否则调用方返回后读到的还是"已折叠"，会跳过一次居中/高光复位。
+            isFloatingBarFolded = false;
+
             if (this.Visibility != Visibility.Visible)
             {
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    this.Visibility = Visibility.Visible;
-                });
+                await Dispatcher.InvokeAsync(() => { this.Visibility = Visibility.Visible; });
             }
 
             await Dispatcher.InvokeAsync(() =>
@@ -440,33 +455,12 @@ namespace Ink_Canvas
                 LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
                 RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             });
-            if (sender == null || ArePPTControlsVisible)
-                unfoldFloatingBarByUser = false;
-            else
-                unfoldFloatingBarByUser = true;
-            foldFloatingBarByUser = false;
-
-            if (isFloatingBarChangingHideMode)
-            {
-                return;
-            }
-
-
-            await Dispatcher.InvokeAsync(() =>
-            {
-                isFloatingBarChangingHideMode = true;
-                isFloatingBarFolded = false;
-                LogHelper.WriteLogToFile($"[Toolbar] 浮动栏已展开: 用户触发={unfoldFloatingBarByUser}", LogHelper.LogType.Info);
-            });
-
-            await Task.Delay(0);
 
             await Dispatcher.InvokeAsync(() =>
             {
                 // 根据设置决定是否自动切换至批注模式
                 if (Settings.Automation.IsAutoEnterAnnotationModeWhenExitFoldMode && currentMode == 0)
                 {
-                    // 切换至批注模式
                     PenIcon_Click(null, null);
                 }
 
@@ -485,117 +479,59 @@ namespace Ink_Canvas
                 }
                 else
                 {
-                    // 如果条件不满足，确保隐藏翻页按钮
                     LeftBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
                     RightBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
                     LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
                     RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
                 }
 
-                // 新只在屏幕模式下显示浮动栏
                 if (currentMode == 0)
                 {
-                    // Let WPF arrange within the real parent constraints; measuring with
-                    // infinity here invalidates the whole window again on the next frame.
-                    if (!ViewboxFloatingBar.IsMeasureValid || !ViewboxFloatingBar.IsArrangeValid)
-                        ViewboxFloatingBar.UpdateLayout();
+                    // 布局没刷新时 ActualWidth 还是 0，按 0 尺寸算出来的位置会偏
+                    ViewboxFloatingBar.UpdateLayout();
+                }
+            });
 
-                    if (IsInPPTPresentationMode)
-                        ViewboxFloatingBarMarginAnimation(60);
+            Task marginTask = Task.CompletedTask;
+            if (currentMode == 0)
+            {
+                // 放映开始事件的应用段（UpdateSlideShowStatus、退出按钮与 PPT 专用项的可见性）
+                // 还没跑：此刻工具栏还比最终形态窄，按它居中会偏右。如果在这里先摆一次、
+                // 应用段结束再按最终宽度摆第二次，用户看到的就是"工具栏先居中、随后左移"。
+                // 所以窗口期内不落位，由 OnPPTSlideShowBegin 在可见性应用完后统一落位一次。
+                bool isPptBeginWindow = _pptSlideShowBeginning && !IsInPPTPresentationMode;
+                if (!isPptBeginWindow)
+                {
+                    // 其余放映开始窗口期（例如外部演示源）仍走放映档：
+                    // 只认 IsInPPTPresentationMode 会按桌面档算出任务栏上方的位置。
+                    if (IsPptPlacementScene)
+                        marginTask = ViewboxFloatingBarMarginAnimationAsync(FloatingBarEdgeExpandedPpt);
                     else
                         PureViewboxFloatingBarMarginAnimationInDesktopMode();
                 }
-                SidePannelMarginAnimation(-50, !unfoldFloatingBarByUser);
-            });
+            }
 
-            await Dispatcher.InvokeAsync(async () =>
+            // 侧边栏回收与工具栏回位同时进行，不要等位置动画播完再收
+            await AnimateSidePanelsAsync(SidePanelEdgeHidden, !unfoldFloatingBarByUser);
+            await marginTask;
+
+            await Dispatcher.InvokeAsync(() =>
             {
-                try
+                string selectedToolMode = GetCurrentSelectedMode();
+                if (!string.IsNullOrEmpty(selectedToolMode))
                 {
-                    // 等待UI完全更新
-                    await Task.Delay(100);
-
-                    // 获取当前选中的模式并重新设置高光位置
-                    string selectedToolMode = GetCurrentSelectedMode();
-                    if (!string.IsNullOrEmpty(selectedToolMode))
-                    {
-                        SetFloatingBarHighlightPosition(selectedToolMode);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLogToFile($"浮动栏展开后重新设置按钮高亮状态失败: {ex.Message}", LogHelper.LogType.Error);
+                    SetFloatingBarHighlightPosition(selectedToolMode);
                 }
             });
-
         }
 
         /// <summary>
-        /// 执行侧边栏边距动画，用于折叠或展开侧边栏。
+        /// 侧边栏边距动画（即发即忘）。需要等待动画落地的调用方请用 AnimateSidePanelsAsync。
         /// </summary>
-        /// <param name="MarginFromEdge">侧边栏距边缘的边距值。可能的值：-50（完全折叠）, -10（半展开）</param>
-        /// <param name="isNoAnimation">是否禁用动画效果。</param>
-        /// <remarks>
-        /// 操作包括：
-        /// 1. 如果边距值为-10（半展开），则显示左侧边栏
-        /// 2. 创建并执行左侧边栏的边距动画
-        /// 3. 创建并执行右侧边栏的边距动画
-        /// 4. 等待600毫秒让动画完成
-        /// 5. 直接设置侧边栏的最终边距值
-        /// 6. 如果边距值为-50（完全折叠），则隐藏左侧边栏
-        /// 7. 重置浮动栏正在改变隐藏模式的标志为false
-        /// </remarks>
-        private async void SidePannelMarginAnimation(int MarginFromEdge, bool isNoAnimation = false) // Possible value: -50, -10
-        {
-            int thisVersion = ++_sidePanelAnimVersion;
-            try
-            {
-
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (_sidePanelAnimVersion != thisVersion) return;
-                    if (MarginFromEdge == -10)
-                    {
-                        if (isFloatingBarFolded)
-                            LeftSidePanel.Visibility = Visibility.Visible;
-                        else
-                            LeftSidePanel.Visibility = Visibility.Collapsed;
-                    }
-
-                    var LeftSidePanelmarginAnimation = new ThicknessAnimation
-                    {
-                        Duration = isNoAnimation ? TimeSpan.FromSeconds(0) : TimeSpan.FromSeconds(0.175),
-                        From = LeftSidePanel.Margin,
-                        To = new Thickness(MarginFromEdge, 0, 0, Settings.Appearance.QuickPanelBottomOffset)
-                    };
-                    LeftSidePanelmarginAnimation.EasingFunction = new CubicEase();
-                    var RightSidePanelmarginAnimation = new ThicknessAnimation
-                    {
-                        Duration = isNoAnimation ? TimeSpan.FromSeconds(0) : TimeSpan.FromSeconds(0.175),
-                        From = RightSidePanel.Margin,
-                        To = new Thickness(0, 0, MarginFromEdge, Settings.Appearance.QuickPanelBottomOffset)
-                    };
-                    RightSidePanelmarginAnimation.EasingFunction = new CubicEase();
-                    LeftSidePanel.BeginAnimation(MarginProperty, LeftSidePanelmarginAnimation);
-                    RightSidePanel.BeginAnimation(MarginProperty, RightSidePanelmarginAnimation);
-                });
-
-                await Task.Delay(600);
-
-                if (_sidePanelAnimVersion != thisVersion) return;
-
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (_sidePanelAnimVersion != thisVersion) return;
-                    LeftSidePanel.Margin = new Thickness(MarginFromEdge, 0, 0, Settings.Appearance.QuickPanelBottomOffset);
-                    RightSidePanel.Margin = new Thickness(0, 0, MarginFromEdge, Settings.Appearance.QuickPanelBottomOffset);
-
-                    if (MarginFromEdge == -50) LeftSidePanel.Visibility = Visibility.Collapsed;
-                });
-            }
-            catch (Exception ex) { LogHelper.WriteLogToFile($"[Toolbar animation] {ex}", LogHelper.LogType.Warning); }
-            finally { if (_sidePanelAnimVersion == thisVersion) isFloatingBarChangingHideMode = false; }
-        }
+        /// <param name="MarginFromEdge">侧边栏距边缘的边距值：-50 完全收起，-10 折叠态露出展开按钮。</param>
+        /// <param name="isNoAnimation">是否跳过动画直接落位。</param>
+        private void SidePannelMarginAnimation(int MarginFromEdge, bool isNoAnimation = false)
+            => _ = AnimateSidePanelsAsync(MarginFromEdge, isNoAnimation);
 
         /// <summary>
         /// 启动自动收起侧栏计时器
@@ -715,49 +651,7 @@ namespace Ink_Canvas
         /// </summary>
         private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
         {
-            CancelStartupFoldVerification();
-            HandleSelectedSecAgentSceneMouseDown(e);
             HandleAutoCollapseOnMouseDown(e);
-        }
-
-        /// <summary>
-        /// In cursor mode an inserted SVG owns a rectangular hit area, including transparent
-        /// pixels. A click outside that rectangle clears the SVG selection, even when the
-        /// point is visually transparent and would otherwise be handled by a click-through
-        /// layer. Selection toolbar/floating-bar clicks stay attached to the selected item.
-        /// </summary>
-        private void HandleSelectedSecAgentSceneMouseDown(MouseButtonEventArgs e)
-        {
-            if (e.ChangedButton != MouseButton.Left
-                || inkCanvas?.EditingMode != System.Windows.Controls.InkCanvasEditingMode.None
-                || currentSelectedElement == null
-                || (!IsSecAgentEditableSceneElement(currentSelectedElement)
-                    && !IsSecAgentEditableSceneGroup(currentSelectedElement)))
-                return;
-
-            var source = e.OriginalSource as DependencyObject;
-            if (IsDescendantOf(source, BorderImageSelectionControl)
-                || IsDescendantOf(source, ImageSelectionOverlay)
-                || IsDescendantOf(source, ViewboxFloatingBar))
-            {
-                return;
-            }
-
-            var point = e.GetPosition(inkCanvas);
-            var bounds = GetSceneElementBounds(currentSelectedElement);
-            var inside = bounds.Contains(point);
-            if (inside) return;
-
-            var oldElement = currentSelectedElement;
-            UnselectElement(oldElement);
-            currentSelectedElement = null;
-            // UnselectElement is also used by the annotation selector and therefore
-            // defaults to Select. In this cursor-only path keep the cursor tool active.
-            inkCanvas.EditingMode = System.Windows.Controls.InkCanvasEditingMode.None;
-            // The selected-scene mode temporarily disables HWND click-through so this
-            // window can receive the outside click. Restore pass-through immediately after
-            // clearing the selection; the next click then reaches the underlying desktop.
-            SetTransparentHitThrough();
         }
 
         private bool IsFloatingBarUiAbsentFromScreens()
@@ -774,96 +668,186 @@ namespace Ink_Canvas
             }
             catch (Exception ex)
             {
-                LogHelper.WriteLogToFile($"启动收纳校验：检测浮动栏可见性时出错: {ex.Message}", LogHelper.LogType.Warning);
+                LogHelper.WriteLogToFile($"检测浮动栏可见性时出错: {ex.Message}", LogHelper.LogType.Warning);
                 return true;
             }
         }
 
-        private async Task WaitUntilFloatingBarHideModeIdleAsync(TimeSpan timeout, CancellationToken cancellationToken)
+        /// <summary>
+        /// 若当前处于折叠状态，则按当前缩放/任务栏高度重新应用折叠位置并返回 true；
+        /// 未折叠（或非批注模式）返回 false，由调用方继续执行正常的展开居中逻辑。
+        /// 用于"应用缩放""加载设置""重建工具栏"等会顺带重算位置的动作：
+        /// 这些动作发生在启动折叠之后，不做保护会把工具栏拉回屏幕内
+        /// （折叠标志仍为 true，但工具栏实际可见——用户看到"自动收纳失效"）。
+        /// </summary>
+        internal bool ReapplyFoldPositionIfFolded()
         {
-            var start = DateTime.UtcNow;
-            while (DateTime.UtcNow - start < timeout)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                bool busy = await Dispatcher.InvokeAsync(() => isFloatingBarChangingHideMode, DispatcherPriority.Background, cancellationToken);
-                if (!busy) return;
-                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
-            }
-        }
+            if (!isFloatingBarFolded || currentMode != 0) return false;
 
-
-        private async Task WaitForStartupFoldSettledAsync(TimeSpan timeout, CancellationToken cancellationToken)
-        {
-            var start = DateTime.UtcNow;
-            while (DateTime.UtcNow - start < timeout)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var settled = await Dispatcher.InvokeAsync(() => isFloatingBarFolded && !isFloatingBarChangingHideMode, DispatcherPriority.Background, cancellationToken);
-                if (settled) return;
-                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-
-        private async Task VerifyStartupFoldAbsenceAfterDelayAsync(CancellationTokenSource pending)
-        {
-            var cancellationToken = pending.Token;
             try
             {
-                if (!Settings.Startup.IsFoldAtStartup || App.StartWithBoardMode || App.StartWithShowMode)
-                    return;
+                double dpiScaleYForFold = 1;
+                var srcForFold = PresentationSource.FromVisual(this);
+                if (srcForFold != null) dpiScaleYForFold = srcForFold.CompositionTarget.TransformToDevice.M22;
+                double taskbarHeightForFold = ForegroundWindowInfo.GetTaskbarHeight(GetFloatingBarTargetScreen(), dpiScaleYForFold);
 
-                // 第一次校验：等待初始收纳稳定后，确认折叠状态是否真正落到不可见
-                await RunStartupFoldVerificationPassAsync(cancellationToken);
+                // 作废仍在等待落值的"展开/居中"写值：它们延时结束后只校验版本号、
+                // 不重新判断折叠标志，晚到的正值会把这里刚写好的折叠位覆盖回屏幕内。
+                Interlocked.Increment(ref _marginAnimationVersion);
 
-                // 第二次校验：15s 后再跑一遍，覆盖启动阶段后续可能出现的浮动栏异常重排/泄漏
-                await Task.Delay(15000, cancellationToken).ConfigureAwait(false);
-                await RunStartupFoldVerificationPassAsync(cancellationToken);
+                // 同步写入折叠位置（无动画、不展开），并走一次布局让可见性判定读到最终值
+                ViewboxFloatingBarMarginAnimationCore(-60 - (int)Math.Round(taskbarHeightForFold));
+                ViewboxFloatingBar.UpdateLayout();
+                return true;
             }
-            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                LogHelper.WriteLogToFile($"启动收纳校验失败: {ex.Message}", LogHelper.LogType.Error);
-            }
-            finally
-            {
-                Interlocked.CompareExchange(ref _startupFoldVerification, null, pending);
-                pending.Dispose();
+                LogHelper.WriteLogToFile($"重设折叠位置失败: {ex.Message}", LogHelper.LogType.Warning);
+                return false;
             }
         }
 
         /// <summary>
-        /// 执行单次启动收纳校验：等待浮动栏折叠稳定 3s 后检查是否真的不可见，
-        /// 若仍可见则展开并重新收纳一次。
+        /// 折叠态下只允许写折叠边（负值，见 ComputeFoldEdge）。正向边距代表“展开/居中”，
+        /// 折叠期间写入会把折叠位置覆盖成屏幕内的位置，而 isFloatingBarFolded 仍是 true——
+        /// 用户看到的就是“托盘显示收纳态、工具栏却停在屏幕里”。
         /// </summary>
-        private async Task RunStartupFoldVerificationPassAsync(CancellationToken cancellationToken)
+        private bool IsExpandedEdgeDuringFold(int marginFromEdge)
         {
-            await WaitForStartupFoldSettledAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
-            await Task.Delay(3000, cancellationToken).ConfigureAwait(false);
-
-            bool needRetry = await Dispatcher.InvokeAsync(() =>
-            {
-                if (!isFloatingBarFolded) return false;
-                if (currentMode != 0) return false;
-                return !IsFloatingBarUiAbsentFromScreens();
-            }, DispatcherPriority.Background, cancellationToken);
-
-            if (!needRetry) return;
-
-            LogHelper.WriteLogToFile("启动收纳校验：检测到浮动栏仍在屏幕上，将展开后等待 0.2s 再次收纳", LogHelper.LogType.Event);
-
-            await Dispatcher.InvokeAsync(() => UnFoldFloatingBar(null), DispatcherPriority.Background, cancellationToken).Task.Unwrap();
-            await WaitUntilFloatingBarHideModeIdleAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
-            await Task.Delay(200, cancellationToken).ConfigureAwait(false);
-            await Dispatcher.InvokeAsync(() => FoldFloatingBar(null, isAutoFoldCommand: true), DispatcherPriority.Background, cancellationToken).Task.Unwrap();
+            return isFloatingBarFolded && marginFromEdge > FloatingBarEdgeHiddenBase;
         }
 
-        private void ScheduleStartupFoldAbsenceVerification()
+        /// <summary>
+        /// 折叠态外观是否完整：工具栏已离开屏幕、侧边栏展开把手可见。
+        /// 两个条件缺一，都说明折叠流程被后来的展开/居中写值覆盖过——
+        /// 只看 isFloatingBarFolded 会把这种半折叠外观当成"已经折叠"而放过。
+        /// </summary>
+        private bool IsFoldedAppearanceIntact()
         {
-            CancelStartupFoldVerification();
-            var pending = new CancellationTokenSource();
-            _startupFoldVerification = pending;
-            _ = VerifyStartupFoldAbsenceAfterDelayAsync(pending);
+            if (LeftSidePanel.Visibility != Visibility.Visible) return false;
+            return IsFloatingBarUiAbsentFromScreens();
+        }
+
+        /// <summary>
+        /// 只重建折叠态外观（工具栏折叠位 + 侧边栏把手），不重放折叠过渡的其它副作用
+        /// （切回放 UI、清墨迹、关白板等），避免"已经折叠、只是外观跑偏"时误伤用户现场。
+        /// </summary>
+        internal void RestoreFoldedAppearance()
+        {
+            if (!isFloatingBarFolded || currentMode != 0) return;
+
+            if (!Dispatcher.CheckAccess())
+            {
+                // 折叠外观全是 UI 线程独占状态。PPT 联动事件过去在线程池线程上走到这里，
+                // 异常被 ReapplyFoldPositionIfFolded 的 catch 吞掉，标志与外观就此脱节。
+                // 与其静默失败，不如排回 UI 队列补一次（重复执行安全）。
+                PostToUiThread(RestoreFoldedAppearance, "重建折叠外观");
+                return;
+            }
+
+            ReapplyFoldPositionIfFolded();
+
+            // 快捷面板正被用户打开时，把手本来就该收起（-50），不要把它拉回来
+            bool quickPanelOpen = LeftUnFoldButtonQuickPanel.Visibility == Visibility.Visible
+                || RightUnFoldButtonQuickPanel.Visibility == Visibility.Visible;
+            if (!quickPanelOpen)
+            {
+                _ = AnimateSidePanelsAsync(SidePanelEdgePeek, true);
+            }
+        }
+
+        /// <summary>
+        /// 按当前折叠标志把浮动栏落到最终位置：折叠态落折叠位（屏幕外），展开态按桌面位置居中。
+        /// 只用于流程收尾（退出白板/PPT、放映结束事件），不做过渡动画。
+        /// 目标位置固定为桌面位置：退出放映的窗口期内 IsInPPTPresentationMode 可能仍是过期值，
+        /// 用它选位置正是“退出后停在任务栏附近、没有重新居中”的来源之一。
+        /// </summary>
+        internal void ApplyFloatingBarFinalPosition()
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                PostToUiThread(ApplyFloatingBarFinalPosition, "浮动栏最终落位");
+                return;
+            }
+
+            if (isFloatingBarFolded)
+            {
+                RestoreFoldedAppearance();
+                return;
+            }
+
+            PureViewboxFloatingBarMarginAnimationInDesktopMode();
+        }
+
+        /// <summary>
+        /// 按调用方给出的策略（白板 / PPT 的 ExitFoldMode）收敛浮动栏形态，可选落地最终位置。
+        /// 已处于目标形态时入口会自行拦下，重复调用不会重播动画，因此可以幂等调用。
+        /// </summary>
+        /// <param name="shouldFold">调用方按各自策略计算出的目标形态。</param>
+        /// <param name="applyFinalPosition">收敛后是否调用 <see cref="ApplyFloatingBarFinalPosition"/>。</param>
+        /// <param name="context">日志上下文，例如“PPT 放映退出”。</param>
+        internal async Task SettleFloatingBarAfterExitAsync(bool shouldFold, bool applyFinalPosition, string context)
+        {
+            // 收敛要跑动画与 UI 写值。调用方（放映结束事件）过去可能落在线程池线程上，
+            // 这里先封送回 UI 线程，await 的调用方也就等到了真正的完成。
+            if (!Dispatcher.CheckAccess())
+            {
+                await Dispatcher.InvokeAsync(() => SettleFloatingBarAfterExitAsync(shouldFold, applyFinalPosition, context))
+                    .Task.Unwrap();
+                return;
+            }
+
+            try
+            {
+                if (shouldFold)
+                {
+                    // hold: 由系统决定的收纳，不要被“自动展开”定时器随后弹回来
+                    if (!isFloatingBarFolded) await FoldFloatingBarByCode(hold: true);
+                }
+                else if (isFloatingBarFolded)
+                {
+                    await UnFoldFloatingBarByCode();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"{context}：恢复浮动栏收纳状态失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+
+            if (applyFinalPosition) ApplyFloatingBarFinalPosition();
+        }
+
+        /// <summary>
+        /// 退出白板后的落位策略：要求恢复收纳时走折叠入口，否则原地展开。
+        /// </summary>
+        /// <remarks>
+        /// “原地展开”刻意不调用展开入口：展开入口会按当前场景重新居中，
+        /// 而白板退出时用户希望工具栏留在他自己放的位置上。这里只同步
+        /// 折叠标志、可见性和侧边栏把手，位置一个像素都不动。
+        /// </remarks>
+        /// <param name="restoreFolded">白板退出策略要求恢复收纳时为 true。</param>
+        internal async Task RestoreFloatingBarAfterBoardExitAsync(bool restoreFolded)
+        {
+            if (restoreFolded)
+            {
+                // hold：系统决定的收纳，不要被“自动展开”定时器随后弹回来
+                await FoldFloatingBarByCode(instant: true, hold: true);
+                return;
+            }
+
+            if (isFloatingBarFolded)
+            {
+                // 策略要求展开、当前却处于折叠态：必须走展开入口把工具栏搬回屏幕内。
+                // 只翻标志再改可见性会留下“标志=展开、工具栏仍在屏幕外”的半折叠外观，
+                // 正是托盘与工具栏互相矛盾的那类 bug。
+                await UnFoldFloatingBarByCode();
+                return;
+            }
+
+            // 已是展开态：只做原地恢复。白板退出刻意不重新居中，位置留给用户。
+            foldFloatingBarByUser = false;
+            ViewboxFloatingBar.Visibility = Visibility.Visible;
+            await AnimateSidePanelsAsync(SidePanelEdgeHidden, true);
         }
 
     }

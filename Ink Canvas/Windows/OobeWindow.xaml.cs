@@ -9,19 +9,16 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using FontIcon = iNKORE.UI.WPF.Modern.Controls.FontIcon;
-using NavigationView = iNKORE.UI.WPF.Modern.Controls.NavigationView;
-using NavigationViewItem = iNKORE.UI.WPF.Modern.Controls.NavigationViewItem;
-using NavigationViewSelectionChangedEventArgs = iNKORE.UI.WPF.Modern.Controls.NavigationViewSelectionChangedEventArgs;
+using SettingsNavItem = Ink_Canvas.Windows.SettingsViews.Handy.SettingsNavItem;
 using Screen = System.Windows.Forms.Screen;
 
 namespace Ink_Canvas.Windows
 {
     /// <summary>
-    /// 首次启动体验(OOBE)窗口。使用 iNKORE.UI.WPF.Modern 的 NavigationView 作为左侧导航,
+    /// 首次启动体验(OOBE)窗口。使用 HandyControls 的导航与步骤条,
     /// 引导用户依次完成欢迎页、8 个配置步骤与完成摘要页。
     /// </summary>
-    public partial class OobeWindow : Window
+    public partial class OobeWindow : HandyControl.Controls.Window
     {
         private readonly Settings _settings;
 
@@ -35,7 +32,7 @@ namespace Ink_Canvas.Windows
         private bool _suppressNavSelection;
 
         private FrameworkElement[] _stepPanels;
-        private NavigationViewItem[] _navItems;
+        private SettingsNavItem[] _navItems;
 
         private static readonly TimeSpan SlideDuration = TimeSpan.FromMilliseconds(280);
         private static readonly IEasingFunction SlideEase = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -45,11 +42,15 @@ namespace Ink_Canvas.Windows
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
             _settings = settings;
+            var isDark = OobeWindowChrome.ResolveIsDark();
+            OobeWindowChrome.ApplyApplicationTheme();
             InitializeComponent();
             // 记录 XAML 中的设计最小尺寸，实际生效值会按屏幕工作区收敛
             _designMinWidth = MinWidth;
             _designMinHeight = MinHeight;
-            WindowBackdropHelper.Apply(this, _settings);
+            OobeWindowChrome.Apply(this);
+            Resources.MergedDictionaries.Add(
+                Ink_Canvas.Windows.SettingsViews.Handy.SettingsSurfaceResources.Create(isDark));
 
             Opacity = 0;
 
@@ -328,7 +329,7 @@ namespace Ink_Canvas.Windows
         private void ComboBoxWindowBackdrop_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ComboBoxWindowBackdrop == null) return;
-            WindowBackdropHelper.Apply(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
+            OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
         }
 
         #endregion
@@ -387,18 +388,18 @@ namespace Ink_Canvas.Windows
             NavigateTo(_currentStep - 1, direction: -1);
         }
 
-        private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+        private void NavItem_Click(object sender, RoutedEventArgs e)
         {
             if (_suppressNavSelection) return;
 
-            int target = ResolveTargetFromNavItem(args.SelectedItem as NavigationViewItem);
+            int target = ResolveTargetFromNavItem(sender as SettingsNavItem);
             if (target == _currentStep) return;
 
             int direction = target > _currentStep ? 1 : -1;
             NavigateTo(target, direction);
         }
 
-        private int ResolveTargetFromNavItem(NavigationViewItem item)
+        private int ResolveTargetFromNavItem(SettingsNavItem item)
         {
             if (item == null) return _currentStep;
             if (item == NavItemWelcome) return WelcomeIndex;
@@ -424,12 +425,12 @@ namespace Ink_Canvas.Windows
             _suppressNavSelection = true;
             try
             {
-                if (_currentStep == WelcomeIndex)
-                    NavView.SelectedItem = NavItemWelcome;
-                else if (_currentStep == FinishIndex)
-                    NavView.SelectedItem = NavItemFinish;
-                else
-                    NavView.SelectedItem = _navItems[_currentStep];
+                NavItemWelcome.IsSelected = _currentStep == WelcomeIndex;
+                NavItemFinish.IsSelected = _currentStep == FinishIndex;
+                for (int i = 0; i < _navItems.Length; i++)
+                {
+                    if (_navItems[i] != null) _navItems[i].IsSelected = _currentStep == i;
+                }
             }
             finally
             {
@@ -683,13 +684,9 @@ namespace Ink_Canvas.Windows
                     BuildFinishSummary();
                 }
 
-                // 底部进度: 欢迎=0, 各步骤按比例, 完成=100
-                double progress;
-                if (isWelcome) progress = 0;
-                else if (isFinish) progress = 100;
-                else progress = (_currentStep + 1) / (double)(StepCount + 1) * 100.0;
-
-                AnimateProgress(progress, instant);
+                // 底部步骤条: 欢迎=第 1 项, 各步骤对应 0..7, 完成=最后一项
+                int stepIndex = isWelcome ? 0 : (isFinish ? StepCount - 1 : _currentStep);
+                AnimateProgress(stepIndex, instant);
 
                 // Footer 步骤计数
                 if (isWelcome) FooterStepText.Text = string.Empty;
@@ -704,12 +701,12 @@ namespace Ink_Canvas.Windows
                 if (isFinish)
                 {
                     BtnConfirmText.Text = Properties.OobeStrings.Oobe_SaveAndStart;
-                    BtnConfirmIcon.Icon = SegoeFluentIcons.Accept;
+                    BtnConfirmIcon.Text = OobeIcons.Accept;
                 }
                 else
                 {
                     BtnConfirmText.Text = Properties.OobeStrings.Oobe_Next;
-                    BtnConfirmIcon.Icon = SegoeFluentIcons.ChevronRight;
+                    BtnConfirmIcon.Text = OobeIcons.ChevronRight;
                 }
 
                 UpdateConfirmEnabled();
@@ -797,15 +794,15 @@ namespace Ink_Canvas.Windows
                 default: themeText = ThemeStrings.Theme_System; break;
             }
 
-            AddSummaryRow(SegoeFluentIcons.Shield, Properties.OobeStrings.Oobe_SummaryTelemetryLevel, telemetryText);
-            AddSummaryRow(SegoeFluentIcons.Sync, UpdateStrings.Header_AutoUpdate, BoolText(CardAutoUpdate.IsOn));
-            AddSummaryRow(SegoeFluentIcons.Personalize, Properties.OobeStrings.Oobe_SummaryAppTheme, themeText);
-            AddSummaryRow(SegoeFluentIcons.FullScreen, ThemeStrings.Theme_WindowBackdrop, backdropText);
-            AddSummaryRow(SegoeFluentIcons.Slideshow, Properties.OobeStrings.Oobe_SummaryPPTLink, BoolText(CardPPTSupport.IsOn));
-            AddSummaryRow(SegoeFluentIcons.TouchPointer, Properties.OobeStrings.Oobe_SummaryTwoFingerZoom,
+            AddSummaryRow(OobeIcons.Shield, Properties.OobeStrings.Oobe_SummaryTelemetryLevel, telemetryText);
+            AddSummaryRow(OobeIcons.Sync, UpdateStrings.Header_AutoUpdate, BoolText(CardAutoUpdate.IsOn));
+            AddSummaryRow(OobeIcons.Personalize, Properties.OobeStrings.Oobe_SummaryAppTheme, themeText);
+            AddSummaryRow(OobeIcons.FullScreen, ThemeStrings.Theme_WindowBackdrop, backdropText);
+            AddSummaryRow(OobeIcons.Slideshow, Properties.OobeStrings.Oobe_SummaryPPTLink, BoolText(CardPPTSupport.IsOn));
+            AddSummaryRow(OobeIcons.TouchPointer, Properties.OobeStrings.Oobe_SummaryTwoFingerZoom,
                 $"{BoolText(CardTwoFingerZoom.IsOn)} / {BoolText(CardTwoFingerTranslate.IsOn)}");
-            AddSummaryRow(SegoeFluentIcons.Pin, Properties.OobeStrings.Oobe_SummaryTrayIcon, BoolText(CardEnableTrayIcon.IsOn));
-            AddSummaryRow(SegoeFluentIcons.Document, Properties.OobeStrings.Oobe_SummaryLogEnabled, BoolText(CardIsLogEnabled.IsOn));
+            AddSummaryRow(OobeIcons.Pin, Properties.OobeStrings.Oobe_SummaryTrayIcon, BoolText(CardEnableTrayIcon.IsOn));
+            AddSummaryRow(OobeIcons.Document, Properties.OobeStrings.Oobe_SummaryLogEnabled, BoolText(CardIsLogEnabled.IsOn));
         }
 
         private static string BoolText(bool value) => value ? Properties.OobeStrings.Oobe_BoolEnabled : Properties.OobeStrings.Oobe_BoolDisabled;
@@ -815,14 +812,20 @@ namespace Ink_Canvas.Windows
             return (comboBox?.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? fallback;
         }
 
-        private void AddSummaryRow(FontIconData icon, string label, string value)
+        private void AddSummaryRow(string glyph, string label, string value)
         {
             var grid = new Grid { Margin = new Thickness(0, 2, 0, 2) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var fontIcon = new FontIcon { Icon = icon, FontSize = 16, Opacity = 0.85 };
+            var fontIcon = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe Fluent Icons"),
+                FontSize = 16,
+                Opacity = 0.85
+            };
             Grid.SetColumn(fontIcon, 0);
             grid.Children.Add(fontIcon);
 
@@ -848,26 +851,26 @@ namespace Ink_Canvas.Windows
             FinishSummaryHost.Children.Add(grid);
         }
 
-        private void AnimateProgress(double targetPercent, bool instant)
+        private void AnimateProgress(int targetIndex, bool instant)
         {
             try
             {
-                if (StepProgressBar == null) return;
+                if (StepBar == null) return;
 
                 if (instant)
                 {
-                    StepProgressBar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
-                    StepProgressBar.Value = targetPercent;
+                    StepBar.BeginAnimation(HandyControl.Controls.StepBar.StepIndexProperty, null);
+                    StepBar.StepIndex = targetIndex;
                     return;
                 }
 
-                var anim = new DoubleAnimation
+                var anim = new Int32Animation
                 {
-                    To = targetPercent,
+                    To = targetIndex,
                     Duration = TimeSpan.FromMilliseconds(320),
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
                 };
-                StepProgressBar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, anim);
+                StepBar.BeginAnimation(HandyControl.Controls.StepBar.StepIndexProperty, anim);
             }
             catch (Exception ex)
             {

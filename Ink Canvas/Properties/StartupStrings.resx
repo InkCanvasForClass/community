@@ -175,7 +175,7 @@
     <value>更新通道</value>
   </data>
   <data name="UpdateChannelHint" xml:space="preserve">
-    <value>稳定版提供可靠更新，预览版提供新功能体验同时拥有较 Beta 版版更强的稳定性，测试版提供新功能抢先体验</value>
+    <value>稳定版提供可靠更新，预览版提供新功能体验同时拥有较 Beta 版本更强的稳定性，测试版提供新功能抢先体验</value>
   </data>
   <data name="UpdatePackageArchitecture" xml:space="preserve">
     <value>软件架构</value>
@@ -209,5 +209,23 @@
   </data>
   <data name="ExternalProtocol_Shortcut_Failed" xml:space="preserve">
     <value>创建快捷方式失败，请查看日志</value>
+  </data>
+  <data name="UpdatePackageRuntime" xml:space="preserve">
+    <value>运行时</value>
+  </data>
+  <data name="UpdatePackageRuntimeHint" xml:space="preserve">
+    <value>选择更新包是否带运行时，默认跟随当前安装</value>
+  </data>
+  <data name="UpdatePackageDotNetVersion" xml:space="preserve">
+    <value>.NET 版本</value>
+  </data>
+  <data name="UpdatePackageDotNetVersionHint" xml:space="preserve">
+    <value>选择更新包跟哪个 .NET 大版本走，默认跟随当前软件版本</value>
+  </data>
+  <data name="CurrentBuild" xml:space="preserve">
+    <value>当前版本</value>
+  </data>
+  <data name="CurrentBuildHint" xml:space="preserve">
+    <value>当前正在运行的安装包形态，仅供确认</value>
   </data>
 </root>

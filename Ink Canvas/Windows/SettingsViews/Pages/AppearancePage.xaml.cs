@@ -1,18 +1,22 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Properties;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class AppearancePage : Page
+    public partial class AppearancePage : SettingsPageBase
     {
         private bool _isLoaded = false;
         private bool _isApplyingLanguageFromSettings = false;
+        private bool _isApplyingUIFontFromSettings = false;
 
         public AppearancePage()
         {
@@ -51,6 +55,35 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 _isApplyingLanguageFromSettings = false;
             }
+
+            _isApplyingUIFontFromSettings = true;
+            try
+            {
+                LoadUIFontItems();
+                SelectComboBoxItemByTag(ComboBoxUIFont, settings.Appearance.GlobalUIFontFamily);
+            }
+            finally
+            {
+                _isApplyingUIFontFromSettings = false;
+            }
+        }
+
+        private void LoadUIFontItems()
+        {
+            ComboBoxUIFont.Items.Clear();
+            AddUIFontItem(ThemeStrings.Theme_UIFont_Default, GlobalFontHelper.DefaultUIFontFamily);
+            foreach (var preset in GlobalFontHelper.PresetFonts)
+                AddUIFontItem(preset.Key, preset.Value);
+            foreach (var entry in (SettingsManager.Settings.Appearance.ImportedUIFonts
+                         ?? Enumerable.Empty<string>()))
+                AddUIFontItem(GlobalFontHelper.GetImportedDisplayName(entry), entry);
+        }
+
+        private void AddUIFontItem(string display, string tag)
+        {
+            var item = new ComboBoxItem { Content = display, Tag = tag };
+            item.FontFamily = GlobalFontHelper.Resolve(tag);
+            ComboBoxUIFont.Items.Add(item);
         }
 
         private static void SelectComboBoxItemByTag(ComboBox comboBox, string tag)
@@ -106,12 +139,116 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 SettingsManager.Settings.Appearance.WindowBackdrop = backdrop;
                 SettingsManager.SaveSettingsToFile();
 
-                if (Window.GetWindow(this) is SettingsWindow settingsWindow)
+                if (Window.GetWindow(this) is ISettingsPageHost host)
                 {
-                    settingsWindow.ApplyWindowBackdrop(backdrop);
+                    host.ApplyWindowBackdrop(backdrop);
                 }
             }
             catch (Exception ex) { Debug.WriteLine($"切换窗口背景样式时出错: {ex.Message}"); }
+        }
+
+        private void ComboBoxUIFont_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            BtnRemoveFont.IsEnabled = GlobalFontHelper.IsImportedEntry(
+                (ComboBoxUIFont.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+            if (!_isLoaded || _isApplyingUIFontFromSettings) return;
+            try
+            {
+                var font = GetSelectedComboBoxTag(ComboBoxUIFont, GlobalFontHelper.DefaultUIFontFamily);
+                SettingsManager.Settings.Appearance.GlobalUIFontFamily = font;
+                SettingsManager.SaveSettingsToFile();
+                SettingsActionHub.OnGlobalUIFontChanged(font);
+            }
+            catch (Exception ex) { LogHelper.WriteLogToFile($"切换界面字体时出错: {ex.Message}", LogHelper.LogType.Error); }
+        }
+
+        private void BtnImportFont_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var dialog = new Microsoft.Win32.OpenFileDialog
+                {
+                    Filter = "字体文件 (*.ttf;*.ttc)|*.ttf;*.ttc",
+                    Multiselect = false,
+                    CheckFileExists = true
+                };
+                if (dialog.ShowDialog() != true) return;
+
+                var entries = GlobalFontHelper.ImportFont(dialog.FileName);
+                if (entries == null || entries.Count == 0)
+                {
+                    MessageBox.Show(ThemeStrings.Theme_UIFont_ImportFailed, ThemeStrings.Theme_UIFontLabel,
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var imported = SettingsManager.Settings.Appearance.ImportedUIFonts ??= new List<string>();
+                foreach (var entry in entries)
+                    if (!imported.Contains(entry)) imported.Add(entry);
+                var selected = entries[0];
+                SettingsManager.Settings.Appearance.GlobalUIFontFamily = selected;
+                SettingsManager.SaveSettingsToFile();
+
+                _isApplyingUIFontFromSettings = true;
+                try
+                {
+                    LoadUIFontItems();
+                    SelectComboBoxItemByTag(ComboBoxUIFont, selected);
+                }
+                finally
+                {
+                    _isApplyingUIFontFromSettings = false;
+                }
+                SettingsActionHub.OnGlobalUIFontChanged(selected);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"导入字体时出错: {ex.Message}", LogHelper.LogType.Error);
+                MessageBox.Show(ThemeStrings.Theme_UIFont_ImportFailed, ThemeStrings.Theme_UIFontLabel,
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void BtnRemoveFont_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            try
+            {
+                var entry = (ComboBoxUIFont.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+                if (!GlobalFontHelper.IsImportedEntry(entry)) return;
+
+                if (string.Equals(SettingsManager.Settings.Appearance.GlobalUIFontFamily, entry,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    SettingsManager.Settings.Appearance.GlobalUIFontFamily = GlobalFontHelper.DefaultUIFontFamily;
+                    SettingsActionHub.OnGlobalUIFontChanged(GlobalFontHelper.DefaultUIFontFamily);
+                    Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+                }
+
+                var imported = SettingsManager.Settings.Appearance.ImportedUIFonts ??= new List<string>();
+                imported.Remove(entry);
+
+                if (!GlobalFontHelper.RemoveImportedFont(entry, imported))
+                {
+                    GlobalFontHelper.RegisterPendingDelete(entry);
+                    LogHelper.WriteLogToFile($"字体文件正被占用，已登记退出时删除: {entry}", LogHelper.LogType.Warning);
+                    MessageBox.Show(ThemeStrings.Theme_UIFont_RemovePending, ThemeStrings.Theme_UIFontLabel,
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                SettingsManager.SaveSettingsToFile();
+
+                _isApplyingUIFontFromSettings = true;
+                try
+                {
+                    LoadUIFontItems();
+                    SelectComboBoxItemByTag(ComboBoxUIFont, SettingsManager.Settings.Appearance.GlobalUIFontFamily);
+                }
+                finally
+                {
+                    _isApplyingUIFontFromSettings = false;
+                }
+            }
+            catch (Exception ex) { LogHelper.WriteLogToFile($"移除导入字体时出错: {ex.Message}", LogHelper.LogType.Error); }
         }
 
         #endregion

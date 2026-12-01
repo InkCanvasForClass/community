@@ -3,11 +3,11 @@ using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class SidebarPage : Page
+    public partial class SidebarPage : SettingsPageBase
     {
         public static event Action<double> OnBottomOffsetChanged;
 

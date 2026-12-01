@@ -294,4 +294,13 @@
   <data name="Menu_BoardDesc" xml:space="preserve">
     <value>Configure the items and order shown in the whiteboard tool menu, up to 9 items (3×3 layout).</value>
   </data>
+  <data name="Nav_Other" xml:space="preserve">
+    <value>Other</value>
+  </data>
+  <data name="Nav_CanvasSection" xml:space="preserve">
+    <value>Canvas &amp; Ink</value>
+  </data>
+  <data name="Nav_FloatingBarSection" xml:space="preserve">
+    <value>Floating Bar</value>
+  </data>
 </root>

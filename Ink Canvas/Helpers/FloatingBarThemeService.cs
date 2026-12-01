@@ -154,6 +154,23 @@ namespace Ink_Canvas.Helpers
             ApplyColorfulOverlay();
         }
 
+        /// <summary>
+        /// 浅色/深色主题切换后重建当前浮动栏主题资源字典，使背景、边框等
+        /// DynamicResource 立即刷新（不写回设置）。
+        /// </summary>
+        public void RefreshThemeResources()
+        {
+            try
+            {
+                var id = MainWindow.Settings?.Appearance?.FloatingBarThemeId;
+                ApplyTheme(string.IsNullOrWhiteSpace(id) ? DefaultThemeId : id, persistSettings: false);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Theme] 刷新浮动栏主题资源失败: {ex.Message}", LogHelper.LogType.Info);
+            }
+        }
+
         private ResourceDictionary CreateBuiltInThemeDictionary()
         {
             var dictionary = new ResourceDictionary();
@@ -171,7 +188,7 @@ namespace Ink_Canvas.Helpers
             return dictionary;
         }
 
-        public bool ApplyTheme(string themeId)
+        public bool ApplyTheme(string themeId, bool persistSettings = true)
         {
             var theme = Themes.FirstOrDefault(x => string.Equals(x.Id, themeId, StringComparison.OrdinalIgnoreCase));
             if (theme == null) theme = Themes.FirstOrDefault(x => x.Id == DefaultThemeId);
@@ -194,8 +211,12 @@ namespace Ink_Canvas.Helpers
                 // 彩色浮动栏覆盖字典始终保持在主题字典之后，确保渐变背景优先于主题背景
                 ApplyColorfulOverlay();
 
-                MainWindow.Settings.Appearance.FloatingBarThemeId = theme.Id;
-                SettingsManager.SaveSettingsToFile();
+                if (persistSettings)
+                {
+                    MainWindow.Settings.Appearance.FloatingBarThemeId = theme.Id;
+                    SettingsManager.SaveSettingsToFile();
+                }
+
                 _mainWindow.ApplyFloatingBarBorderColor();
                 // update IsApplied flags so UI updates without needing full reload
                 foreach (var t in Themes)

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Ink_Canvas.UInk
 {
     // ============================================================
-    // UInk 1.0 Beta（规范 version 10）模型契约
+    // UInk 1.1（规范 version 11）模型契约
     // 顶层块类型 ID
     // ============================================================
     public enum UInkBlockType : ushort
@@ -15,6 +15,7 @@ namespace Ink_Canvas.UInk
         Ink = 3,
         Media = 4,
         Shape = 5,
+        Clear = 6,
     }
 
     /// <summary>Ink 渲染类型（inkType）。ICC 统一使用 Pen=1，透明度经块级 opacity 承载。</summary>
@@ -60,7 +61,23 @@ namespace Ink_Canvas.UInk
     }
 
     /// <summary>Ink/Shape/Media 内容块统一标记接口（字段以具体类型访问）。</summary>
-    public interface IUInkContentBlock { }
+    public interface IUInkContentBlock
+    {
+        uint ContentId { get; set; }
+        uint UndoId { get; set; }
+    }
+
+    public abstract class UInkContentBlock : IUInkContentBlock
+    {
+        public uint ContentId;
+        public uint UndoId;
+        // 读取来源信息仅供投影使用，不写回 wire。
+        internal int? PhysicalFrameOrdinal { get; set; }
+        public int? PhysicalUndoGroupOrdinal { get; internal set; }
+        internal int? StreamOffset { get; set; }
+        uint IUInkContentBlock.ContentId { get => ContentId; set => ContentId = value; }
+        uint IUInkContentBlock.UndoId { get => UndoId; set => UndoId = value; }
+    }
 
     // ============================================================
     // Header（Type ID = 0，强制 array(7)）
@@ -68,7 +85,7 @@ namespace Ink_Canvas.UInk
     public sealed class UInkHeader
     {
         public ushort Type = (ushort)UInkBlockType.Header;  // 固定 0
-        public ushort Version = 10;                          // 固定 10
+        public ushort Version = 11;
         public string Guid = "";                             // 36 字符 UUID，标识同一逻辑文件
         public uint DeviceNum;
         public uint WorkspaceNum;
@@ -81,6 +98,7 @@ namespace Ink_Canvas.UInk
     // ============================================================
     public sealed class UInkHeaderExtension
     {
+        internal bool DevicesDeclared, WorkspacesDeclared;
         public string Name;                      // 可选
         public string Explanation;               // 可选
         public List<UInkDevice> Devices;         // Device 注册表
@@ -148,6 +166,12 @@ namespace Ink_Canvas.UInk
         public float Scale = 1f;
     }
 
+    public sealed class UInkBackground
+    {
+        public UInkColor Color;
+        public int? Pattern;
+    }
+
     public sealed class UInkCanvas
     {
         public string WorkspaceGuid = "";        // 用显式 Workspace 注册表时必填，否则省略
@@ -157,6 +181,8 @@ namespace Ink_Canvas.UInk
         public uint PageNumber;
         public uint LayerIndex;
         public uint LayerNumber;
+        public UInkBackground Background;
+        public int? PageState, PageKind, Binding;
         public int? SlideId;                     // PPT Workspace 必填的 PowerPoint COM SlideID
         public UInkViewport Viewport;            // 仅 layerIndex=0 可保存
         public Dictionary<string, string> Extra;
@@ -175,24 +201,29 @@ namespace Ink_Canvas.UInk
     // ============================================================
     // Ink（Type ID = 3）
     // ============================================================
-    public sealed class UInkInkPoint
+    // INK-4：保留线上的相对位移，显示层负责累加。
+    public readonly struct UInkPoint
     {
-        public float X;          // 首点绝对 X，后续点为相对前一点位移
-        public float Y;          // 同上
-        public float Width;      // 该点完整直径，> 0
-        public UInkColor Color;  // 高级荧光笔点级颜色（可选）
-        public float? Opacity;   // 高级荧光笔点级透明度（与 Color 成对）
+        public readonly float X, Y, Width;
+        public UInkPoint(float x, float y, float width) => (X, Y, Width) = (x, y, width);
     }
 
-    public sealed class UInkInk : IUInkContentBlock
+    public sealed class UInkNib
     {
-        public uint ContentId;
-        public uint UndoId;
+        public int Shape, Orientation;
+        public float? Aspect;
+    }
+
+    public sealed class UInkInk : UInkContentBlock
+    {
         public int InkType = (int)UInkInkType.Pen;
         public UInkColor Color = new UInkColor();
         public float Opacity = 1f;
         public int Texture;
-        public List<UInkInkPoint> Points = new List<UInkInkPoint>();
+        public UInkPoint[] Points = Array.Empty<UInkPoint>();
+        public List<(int Index, UInkColor Color, float Opacity)> StyleAnchors;
+        public UInkNib Nib;
+        public int? Cap;
         public bool RenderOnlyWhenLatest;
         public Dictionary<string, string> Extra;
     }
@@ -200,7 +231,7 @@ namespace Ink_Canvas.UInk
     // ============================================================
     // Shape（Type ID = 5，参数化图形）
     // ============================================================
-    public sealed class UInkShapePoint
+    public struct UInkShapePoint
     {
         public float X;   // Canvas 绝对坐标
         public float Y;
@@ -219,6 +250,7 @@ namespace Ink_Canvas.UInk
         public float CenterY;
         public float Width;
         public float Height;
+        public float? CornerRadiusX, CornerRadiusY;
         public float? Rotation;   // 弧度，正值顺时针
     }
 
@@ -244,6 +276,8 @@ namespace Ink_Canvas.UInk
         public float Width;
         public List<float> DashArray;   // 可选，偶数个非负有限值
         public float? DashOffset;
+        public int? LineCap, LineJoin;
+        internal bool UnknownMarker;
         public int? StartMarker;
         public int? EndMarker;
     }
@@ -255,12 +289,19 @@ namespace Ink_Canvas.UInk
         public float Opacity = 1f;
     }
 
-    public sealed class UInkShape : IUInkContentBlock
+    public sealed class UInkShapeObject
     {
-        public uint ContentId;
-        public uint UndoId;
+        public string Id, Preset, Ref;
+        public ulong Revision;
+        public uint PartCount, PartIndex;
+        public float[] Transform;
+    }
+
+    public sealed class UInkShape : UInkContentBlock
+    {
         public int ShapeType;
         public UInkShapeGeometry Geometry;
+        public UInkShapeObject Object;
         public UInkStroke Stroke;
         public UInkFill Fill;
         public bool RenderOnlyWhenLatest;
@@ -270,15 +311,25 @@ namespace Ink_Canvas.UInk
     // ============================================================
     // Media（Type ID = 4）
     // ============================================================
-    public sealed class UInkMedia : IUInkContentBlock
+    public sealed class UInkClear : UInkContentBlock
     {
-        public uint ContentId;
-        public uint UndoId;
+        public Dictionary<string, string> Extra;
+    }
+
+    public sealed class UInkCrop
+    {
+        public float X, Y, Width, Height;
+    }
+
+    public sealed class UInkMedia : UInkContentBlock
+    {
         public string Path = "";          // .uink.extra 内安全相对路径（NFC / 分隔）
         public string MimeType = "";
         public Dictionary<string, string> Extra;
 
         // 视觉媒体（图片/SVG/视频/PDF 单页视口）
+        public int? Fit;
+        public UInkCrop Crop;
         public float? Width;
         public float? Height;
         public float[] Transform;         // 仿射矩阵 [a,b,c,d,e,f]，可选
@@ -294,6 +345,16 @@ namespace Ink_Canvas.UInk
         public float Volume = 1f;
         public double StartTime;
         public float PlaybackRate = 1f;
+
+        // 未访问页导出时只更换块编号与资源路径，不修改打开会话的原始块。
+        internal UInkMedia CopyForSave() => (UInkMedia)MemberwiseClone();
+
+        internal static bool IsVisualMime(string mime) => mime != null &&
+            (mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ||
+            mime.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ||
+            mime.Equals("application/pdf", StringComparison.OrdinalIgnoreCase));
+
+        internal static float[] IdentityMatrix() => new float[] { 1, 0, 0, 1, 0, 0 };
     }
 
     // ============================================================
@@ -301,6 +362,11 @@ namespace Ink_Canvas.UInk
     // ============================================================
     public sealed class UInkCanvasRecord
     {
+        public int StreamOrdinal { get; internal set; }
+        public int ContentStart { get; internal set; }
+        public int ContentEnd { get; internal set; }
+        internal UInkReadResult Source;
+        internal List<(int Offset, int Length, int Type, int Ordinal)> Frames;
         public UInkCanvas Canvas;
         public List<IUInkContentBlock> Blocks = new List<IUInkContentBlock>();
     }

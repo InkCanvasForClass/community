@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="WindowTitle" xml:space="preserve"><value>WinRT Ink Writing and Click-Through Test</value></data>
+  <data name="ModeLabel" xml:space="preserve"><value>Mode</value></data>
+  <data name="WriteMode" xml:space="preserve"><value>Write + partial click-through</value></data>
+  <data name="PassThroughMode" xml:space="preserve"><value>Full click-through</value></data>
+  <data name="HiddenMode" xml:space="preserve"><value>Hide overlay (control)</value></data>
+  <data name="ResetButton" xml:space="preserve"><value>Clear ink and counters</value></data>
+  <data name="ScenarioHint" xml:space="preserve"><value>Write on the left, then click or tap the button on the right. In full click-through mode, the left button should also receive clicks.</value></data>
+  <data name="CanvasTitle" xml:space="preserve"><value>Writing area</value></data>
+  <data name="CanvasProbe" xml:space="preserve"><value>Test writing-area click</value></data>
+  <data name="TargetTitle" xml:space="preserve"><value>Click-through area</value></data>
+  <data name="TargetHint" xml:space="preserve"><value>This WPF control is below the native overlay. It counts only clicks it receives.</value></data>
+  <data name="ChromeProbe" xml:space="preserve"><value>Test click-through</value></data>
+  <data name="FloatingBarToggle" xml:space="preserve"><value>Show floating bar window</value></data>
+  <data name="FloatingBarTitle" xml:space="preserve"><value>Floating bar</value></data>
+  <data name="FloatingBarProbe" xml:space="preserve"><value>Floating bar probe</value></data>
+  <data name="CountsFormat" xml:space="preserve"><value>Dry strokes: {0}  ·  Click-through area clicks: {1}  ·  Writing area clicks: {2}  ·  Forward attempts: {3}  ·  Floating bar clicks: {4}</value></data>
+  <data name="NoGateInput" xml:space="preserve"><value>No pointer presses have reached the overlay.</value></data>
+  <data name="LastGateFormat" xml:space="preserve"><value>Last overlay pointer press: {0} → {1}</value></data>
+  <data name="MouseInput" xml:space="preserve"><value>Mouse</value></data>
+  <data name="TouchInput" xml:space="preserve"><value>Touch</value></data>
+  <data name="PenInput" xml:space="preserve"><value>Pen</value></data>
+  <data name="AllowInk" xml:space="preserve"><value>Allow ink</value></data>
+  <data name="BlockAndForward" xml:space="preserve"><value>Block ink and forward</value></data>
+  <data name="BlockSilently" xml:space="preserve"><value>Block without forwarding</value></data>
+  <data name="Starting" xml:space="preserve"><value>Starting the system InkPresenter…</value></data>
+  <data name="Ready" xml:space="preserve"><value>System InkPresenter is running</value></data>
+  <data name="InkFailureFormat" xml:space="preserve"><value>WinRT Ink failed: {0}</value></data>
+  <data name="PresenterNotReady" xml:space="preserve"><value>The system InkPresenter or native overlay is not ready.</value></data>
+  <data name="SmokeCheckFormat" xml:space="preserve"><value>{0}: expected {1}, got {2}.</value></data>
+  <data name="OverlayStillAlive" xml:space="preserve"><value>The overlay HWND still exists after closing the test window.</value></data>
+  <data name="SmokePassed" xml:space="preserve"><value>WinRT Ink smoke passed: presenter startup, hit testing, cloaking, and cleanup.</value></data>
+  <data name="SmokeFailedFormat" xml:space="preserve"><value>WinRT Ink smoke failed: {0}</value></data>
+</root>

@@ -131,11 +131,29 @@ namespace Ink_Canvas.Properties
 
         public static string Debug_RealtimeInkLog_Desc => ResourceManager.GetString(nameof(Debug_RealtimeInkLog_Desc), _resourceCulture);
 
+        public static string Debug_PopupAnimationLog_Header => ResourceManager.GetString(nameof(Debug_PopupAnimationLog_Header), _resourceCulture);
+
+        public static string Debug_PopupAnimationLog_Desc => ResourceManager.GetString(nameof(Debug_PopupAnimationLog_Desc), _resourceCulture);
+
         public static string Debug_IconSettings => ResourceManager.GetString(nameof(Debug_IconSettings), _resourceCulture);
 
         public static string Debug_SettingsExpanderExample => ResourceManager.GetString(nameof(Debug_SettingsExpanderExample), _resourceCulture);
 
         public static string Debug_CrashTest_Section => ResourceManager.GetString(nameof(Debug_CrashTest_Section), _resourceCulture);
+
+        public static string Debug_PerfSection => ResourceManager.GetString(nameof(Debug_PerfSection), _resourceCulture);
+
+        public static string Debug_RenderFpsOverlay_Header => ResourceManager.GetString(nameof(Debug_RenderFpsOverlay_Header), _resourceCulture);
+
+        public static string Debug_RenderFpsOverlay_Desc => ResourceManager.GetString(nameof(Debug_RenderFpsOverlay_Desc), _resourceCulture);
+
+        public static string Debug_UnlimitedFrameRate_Header => ResourceManager.GetString(nameof(Debug_UnlimitedFrameRate_Header), _resourceCulture);
+
+        public static string Debug_UnlimitedFrameRate_Desc => ResourceManager.GetString(nameof(Debug_UnlimitedFrameRate_Desc), _resourceCulture);
+
+        public static string Debug_AnimationSpeed_Header => ResourceManager.GetString(nameof(Debug_AnimationSpeed_Header), _resourceCulture);
+
+        public static string Debug_AnimationSpeed_Desc => ResourceManager.GetString(nameof(Debug_AnimationSpeed_Desc), _resourceCulture);
 
         public static string Debug_SimulateCrash_Header => ResourceManager.GetString(nameof(Debug_SimulateCrash_Header), _resourceCulture);
 

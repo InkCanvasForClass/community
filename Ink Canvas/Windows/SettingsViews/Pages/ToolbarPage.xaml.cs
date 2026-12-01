@@ -13,11 +13,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class ToolbarPage : Page, IDropTarget
+    public partial class ToolbarPage : SettingsPageBase, IDropTarget
     {
         private void ListViewItem_Loaded(object sender, RoutedEventArgs e)
         {
@@ -618,7 +618,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                     foreach (var setting in customSettings)
                     {
-                        var card = new iNKORE.UI.WPF.Modern.Controls.SettingsCard
+                        var card = new Ink_Canvas.Windows.SettingsViews.Handy.SettingsCard
                         {
                             Header = setting.DisplayName,
                             Description = setting.Description
@@ -651,7 +651,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                                 break;
 
                             case PluginToolbarSettingType.Toggle:
-                                var toggle = new iNKORE.UI.WPF.Modern.Controls.ToggleSwitch
+                                var toggle = new Ink_Canvas.Windows.SettingsViews.Handy.Switch
                                 {
                                     Tag = setting.Key,
                                     MinWidth = 0,
@@ -737,7 +737,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void PluginCustomSetting_Toggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded || ActiveEntry == null || _suppressSave) return;
-            var toggle = sender as iNKORE.UI.WPF.Modern.Controls.ToggleSwitch;
+            var toggle = sender as Ink_Canvas.Windows.SettingsViews.Handy.Switch;
             var key = toggle?.Tag as string;
             if (!string.IsNullOrEmpty(key))
             {
@@ -1071,7 +1071,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 var items = ToolbarRegistry.Discover();
                 var item = items.FirstOrDefault(i => i.Id == id);
-                return item?.IconKey;
+                var key = item?.IconKey;
+                if (key == null) return null;
+                return key.Value.GetType().GetProperty("Glyph")?.GetValue(key.Value) as string;
             }
             return null;
         }

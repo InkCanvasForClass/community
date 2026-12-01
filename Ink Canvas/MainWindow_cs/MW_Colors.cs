@@ -145,9 +145,7 @@ namespace Ink_Canvas
                         {
                             GridBackgroundCover.Background = new SolidColorBrush(Color.FromRgb(234, 235, 237));
                         }
-                        WaterMarkTime.Foreground = new SolidColorBrush(Color.FromRgb(22, 41, 36));
-                        WaterMarkDate.Foreground = new SolidColorBrush(Color.FromRgb(22, 41, 36));
-                        BlackBoardWaterMark.Foreground = new SolidColorBrush(Color.FromRgb(22, 41, 36));
+                        UpdateWatermarkForegroundByBackground();
                         isUselightThemeColor = false;
                     }
                     else
@@ -161,9 +159,7 @@ namespace Ink_Canvas
                         {
                             GridBackgroundCover.Background = new SolidColorBrush(Color.FromRgb(22, 41, 36));
                         }
-                        WaterMarkTime.Foreground = new SolidColorBrush(Color.FromRgb(234, 235, 237));
-                        WaterMarkDate.Foreground = new SolidColorBrush(Color.FromRgb(234, 235, 237));
-                        BlackBoardWaterMark.Foreground = new SolidColorBrush(Color.FromRgb(234, 235, 237));
+                        UpdateWatermarkForegroundByBackground();
                         isUselightThemeColor = true;
                     }
                 }
@@ -214,31 +210,31 @@ namespace Ink_Canvas
                 {
                     if (inkColor == 1)
                         // Red
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 0, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 239, 68, 68);
                     else if (inkColor == 2)
                         // Green
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 22, 163, 74);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 34, 197, 94);
                     else if (inkColor == 3)
                         // Blue
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 37, 99, 235);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 59, 130, 246);
                     else if (inkColor == 4)
                         // Yellow
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 255, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 250, 204, 21);
                     else if (inkColor == 6)
                         // Pink
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 147, 51, 234);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 236, 72, 153);
                     else if (inkColor == 7)
                         // Teal (亮色)
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 20, 184, 166);
                     else if (inkColor == 8)
                         // Orange (亮色)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 165, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 249, 115, 22);
                 }
                 else
                 {
                     if (inkColor == 1)
                         // Red
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 0, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 220, 38, 38);
                     else if (inkColor == 2)
                         // Green
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 22, 163, 74);
@@ -247,7 +243,7 @@ namespace Ink_Canvas
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 37, 99, 235);
                     else if (inkColor == 4)
                         // Yellow
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 255, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 234, 179, 8);
                     else if (inkColor == 6)
                         // Pink ( Purple )
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 147, 51, 234);
@@ -256,7 +252,7 @@ namespace Ink_Canvas
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 13, 148, 136);
                     else if (inkColor == 8)
                         // Orange (暗色)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 165, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 234, 88, 12);
                 }
             }
             else if (penType == 1)
@@ -291,36 +287,36 @@ namespace Ink_Canvas
                 else if (isUselightThemeColor)
                 {
                     if (inkColor == 1)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 0, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 239, 68, 68);
                     else if (inkColor == 2)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 22, 163, 74);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 34, 197, 94);
                     else if (inkColor == 3)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 37, 99, 235);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 59, 130, 246);
                     else if (inkColor == 4)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 255, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 250, 204, 21);
                     else if (inkColor == 6)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 147, 51, 234);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 236, 72, 153);
                     else if (inkColor == 7)
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 20, 184, 166);
                     else if (inkColor == 8)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 165, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 249, 115, 22);
                 }
                 else
                 {
                     if (inkColor == 1)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 0, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 220, 38, 38);
                     else if (inkColor == 2)
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 22, 163, 74);
                     else if (inkColor == 3)
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 37, 99, 235);
                     else if (inkColor == 4)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 255, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 234, 179, 8);
                     else if (inkColor == 6)
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 147, 51, 234);
                     else if (inkColor == 7)
                         inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 13, 148, 136);
                     else if (inkColor == 8)
-                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 255, 165, 0);
+                        inkCanvas.DefaultDrawingAttributes.Color = Color.FromArgb((byte)alpha, 234, 88, 12);
                 }
             }
 
@@ -328,42 +324,42 @@ namespace Ink_Canvas
             {
                 // 亮系
                 // 亮色的红色
-                BorderPenColorRed.Color = Color.FromRgb(255, 0, 0);
-                BoardBorderPenColorRed.Color = Color.FromRgb(255, 0, 0);
+                BorderPenColorRed.Color = Color.FromRgb(239, 68, 68);
+                BoardBorderPenColorRed.Color = Color.FromRgb(239, 68, 68);
                 // 亮色的绿色
-                BorderPenColorGreen.Color = Color.FromRgb(22, 163, 74);
-                BoardBorderPenColorGreen.Color = Color.FromRgb(22, 163, 74);
+                BorderPenColorGreen.Color = Color.FromRgb(34, 197, 94);
+                BoardBorderPenColorGreen.Color = Color.FromRgb(34, 197, 94);
                 // 亮色的蓝色
-                BorderPenColorBlue.Color = Color.FromRgb(37, 99, 235);
-                BoardBorderPenColorBlue.Color = Color.FromRgb(37, 99, 235);
+                BorderPenColorBlue.Color = Color.FromRgb(59, 130, 246);
+                BoardBorderPenColorBlue.Color = Color.FromRgb(59, 130, 246);
                 // 亮色的黄色
-                BorderPenColorYellow.Color = Color.FromRgb(255, 255, 0);
-                BoardBorderPenColorYellow.Color = Color.FromRgb(255, 255, 0);
+                BorderPenColorYellow.Color = Color.FromRgb(250, 204, 21);
+                BoardBorderPenColorYellow.Color = Color.FromRgb(250, 204, 21);
                 // 亮色的粉色
-                BorderPenColorPink.Color = Color.FromRgb(147, 51, 234);
-                BoardBorderPenColorPink.Color = Color.FromRgb(147, 51, 234);
+                BorderPenColorPink.Color = Color.FromRgb(236, 72, 153);
+                BoardBorderPenColorPink.Color = Color.FromRgb(236, 72, 153);
                 // 亮色的Teal
                 BorderPenColorTeal.Color = Color.FromRgb(20, 184, 166);
                 BoardBorderPenColorTeal.Color = Color.FromRgb(20, 184, 166);
                 // 亮色的Orange
-                BorderPenColorOrange.Color = Color.FromRgb(255, 165, 0);
-                BoardBorderPenColorOrange.Color = Color.FromRgb(255, 165, 0);
+                BorderPenColorOrange.Color = Color.FromRgb(249, 115, 22);
+                BoardBorderPenColorOrange.Color = Color.FromRgb(249, 115, 22);
 
                 // 更新激光笔颜色
-                LaserPenColorRed.Color = Color.FromRgb(255, 0, 0);
-                BoardLaserPenColorRed.Color = Color.FromRgb(255, 0, 0);
-                LaserPenColorGreen.Color = Color.FromRgb(22, 163, 74);
-                BoardLaserPenColorGreen.Color = Color.FromRgb(22, 163, 74);
-                LaserPenColorBlue.Color = Color.FromRgb(37, 99, 235);
-                BoardLaserPenColorBlue.Color = Color.FromRgb(37, 99, 235);
-                LaserPenColorYellow.Color = Color.FromRgb(255, 255, 0);
-                BoardLaserPenColorYellow.Color = Color.FromRgb(255, 255, 0);
-                LaserPenColorPink.Color = Color.FromRgb(147, 51, 234);
-                BoardLaserPenColorPink.Color = Color.FromRgb(147, 51, 234);
+                LaserPenColorRed.Color = Color.FromRgb(239, 68, 68);
+                BoardLaserPenColorRed.Color = Color.FromRgb(239, 68, 68);
+                LaserPenColorGreen.Color = Color.FromRgb(34, 197, 94);
+                BoardLaserPenColorGreen.Color = Color.FromRgb(34, 197, 94);
+                LaserPenColorBlue.Color = Color.FromRgb(59, 130, 246);
+                BoardLaserPenColorBlue.Color = Color.FromRgb(59, 130, 246);
+                LaserPenColorYellow.Color = Color.FromRgb(250, 204, 21);
+                BoardLaserPenColorYellow.Color = Color.FromRgb(250, 204, 21);
+                LaserPenColorPink.Color = Color.FromRgb(236, 72, 153);
+                BoardLaserPenColorPink.Color = Color.FromRgb(236, 72, 153);
                 LaserPenColorTeal.Color = Color.FromRgb(20, 184, 166);
                 BoardLaserPenColorTeal.Color = Color.FromRgb(20, 184, 166);
-                LaserPenColorOrange.Color = Color.FromRgb(255, 165, 0);
-                BoardLaserPenColorOrange.Color = Color.FromRgb(255, 165, 0);
+                LaserPenColorOrange.Color = Color.FromRgb(249, 115, 22);
+                BoardLaserPenColorOrange.Color = Color.FromRgb(249, 115, 22);
 
                 var newImageSource = new BitmapImage();
                 newImageSource.BeginInit();
@@ -384,8 +380,8 @@ namespace Ink_Canvas
             {
                 // 暗系
                 // 暗色的红色
-                BorderPenColorRed.Color = Color.FromRgb(255, 0, 0);
-                BoardBorderPenColorRed.Color = Color.FromRgb(255, 0, 0);
+                BorderPenColorRed.Color = Color.FromRgb(220, 38, 38);
+                BoardBorderPenColorRed.Color = Color.FromRgb(220, 38, 38);
                 // 暗色的绿色
                 BorderPenColorGreen.Color = Color.FromRgb(22, 163, 74);
                 BoardBorderPenColorGreen.Color = Color.FromRgb(22, 163, 74);
@@ -393,8 +389,8 @@ namespace Ink_Canvas
                 BorderPenColorBlue.Color = Color.FromRgb(37, 99, 235);
                 BoardBorderPenColorBlue.Color = Color.FromRgb(37, 99, 235);
                 // 暗色的黄色
-                BorderPenColorYellow.Color = Color.FromRgb(255, 255, 0);
-                BoardBorderPenColorYellow.Color = Color.FromRgb(255, 255, 0);
+                BorderPenColorYellow.Color = Color.FromRgb(234, 179, 8);
+                BoardBorderPenColorYellow.Color = Color.FromRgb(234, 179, 8);
                 // 暗色的紫色对应亮色的粉色
                 BorderPenColorPink.Color = Color.FromRgb(147, 51, 234);
                 BoardBorderPenColorPink.Color = Color.FromRgb(147, 51, 234);
@@ -402,24 +398,24 @@ namespace Ink_Canvas
                 BorderPenColorTeal.Color = Color.FromRgb(13, 148, 136);
                 BoardBorderPenColorTeal.Color = Color.FromRgb(13, 148, 136);
                 // 暗色的Orange
-                BorderPenColorOrange.Color = Color.FromRgb(255, 165, 0);
-                BoardBorderPenColorOrange.Color = Color.FromRgb(255, 165, 0);
+                BorderPenColorOrange.Color = Color.FromRgb(234, 88, 12);
+                BoardBorderPenColorOrange.Color = Color.FromRgb(234, 88, 12);
 
                 // 更新激光笔颜色
-                LaserPenColorRed.Color = Color.FromRgb(255, 0, 0);
-                BoardLaserPenColorRed.Color = Color.FromRgb(255, 0, 0);
+                LaserPenColorRed.Color = Color.FromRgb(220, 38, 38);
+                BoardLaserPenColorRed.Color = Color.FromRgb(220, 38, 38);
                 LaserPenColorGreen.Color = Color.FromRgb(22, 163, 74);
                 BoardLaserPenColorGreen.Color = Color.FromRgb(22, 163, 74);
                 LaserPenColorBlue.Color = Color.FromRgb(37, 99, 235);
                 BoardLaserPenColorBlue.Color = Color.FromRgb(37, 99, 235);
-                LaserPenColorYellow.Color = Color.FromRgb(255, 255, 0);
-                BoardLaserPenColorYellow.Color = Color.FromRgb(255, 255, 0);
+                LaserPenColorYellow.Color = Color.FromRgb(234, 179, 8);
+                BoardLaserPenColorYellow.Color = Color.FromRgb(234, 179, 8);
                 LaserPenColorPink.Color = Color.FromRgb(147, 51, 234);
                 BoardLaserPenColorPink.Color = Color.FromRgb(147, 51, 234);
                 LaserPenColorTeal.Color = Color.FromRgb(13, 148, 136);
                 BoardLaserPenColorTeal.Color = Color.FromRgb(13, 148, 136);
-                LaserPenColorOrange.Color = Color.FromRgb(255, 165, 0);
-                BoardLaserPenColorOrange.Color = Color.FromRgb(255, 165, 0);
+                LaserPenColorOrange.Color = Color.FromRgb(234, 88, 12);
+                BoardLaserPenColorOrange.Color = Color.FromRgb(234, 88, 12);
 
                 var newImageSource = new BitmapImage();
                 newImageSource.BeginInit();
@@ -435,21 +431,6 @@ namespace Ink_Canvas
                 BoardColorThemeSwitchTextBlock.Text = Properties.MainWindowStrings.Main_Colors_LightTheme;
                 LaserPenColorThemeSwitchTextBlock.Text = Properties.MainWindowStrings.Main_Colors_LightTheme;
                 BoardLaserPenColorThemeSwitchTextBlock.Text = Properties.MainWindowStrings.Main_Colors_LightTheme;
-            }
-
-            var quickPalette = QuickColorPalette;
-            if (quickPalette != null)
-            {
-                quickPalette.QuickColorRed.Color = Color.FromRgb(255, 0, 0);
-                quickPalette.QuickColorRedSingle.Color = Color.FromRgb(255, 0, 0);
-                quickPalette.QuickColorOrange.Color = Color.FromRgb(255, 165, 0);
-                quickPalette.QuickColorOrangeSingle.Color = Color.FromRgb(255, 165, 0);
-                quickPalette.QuickColorYellow.Color = Color.FromRgb(255, 255, 0);
-                quickPalette.QuickColorYellowSingle.Color = Color.FromRgb(255, 255, 0);
-                quickPalette.QuickColorGreen.Color = Color.FromRgb(22, 163, 74);
-                quickPalette.QuickColorGreenSingle.Color = Color.FromRgb(22, 163, 74);
-                quickPalette.QuickColorBlue.Color = Color.FromRgb(37, 99, 235);
-                quickPalette.QuickColorPurple.Color = Color.FromRgb(147, 51, 234);
             }
 
             // 改变选中提示
@@ -654,6 +635,122 @@ namespace Ink_Canvas
             UpdatePenIconColor();
             // 更新白板工具栏画笔图标颜色
             UpdateBoardPenIconColor();
+        }
+
+        /// <summary>
+        /// 根据当前背景亮度自动调整左上角时间与右上角一言的文字颜色（亮背景用深色字，暗背景用浅色字）。
+        /// 覆盖白板/黑板、自定义背景色以及视频展台（摄像头画面/冻结照片）等场景，
+        /// 避免视频展台拍摄白纸时白字与白色背景重合而看不清。
+        /// </summary>
+        internal void UpdateWatermarkForegroundByBackground()
+        {
+            if (WaterMarkTime == null || WaterMarkDate == null || BlackBoardWaterMark == null) return;
+
+            try
+            {
+                if (!TryGetBackgroundLuminance(out double luminance)) return;
+
+                var foreground = new SolidColorBrush(luminance > 0.5
+                    ? Color.FromRgb(22, 41, 36)
+                    : Color.FromRgb(234, 235, 237));
+
+                WaterMarkTime.Foreground = foreground;
+                WaterMarkDate.Foreground = foreground;
+                BlackBoardWaterMark.Foreground = foreground;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"更新水印文字颜色失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+        }
+
+        /// <summary>
+        /// 估算当前水印下方背景的平均亮度（0=黑，1=白）。
+        /// 视频展台特殊模式优先采样冻结照片或摄像头当前帧；普通模式使用白板/黑板/自定义背景色。
+        /// </summary>
+        /// <returns>能否取得有效的背景亮度；桌面模式下返回 false。</returns>
+        private bool TryGetBackgroundLuminance(out double luminance)
+        {
+            luminance = 0;
+
+            if (_isVideoPresenterSpecialMode)
+            {
+                // 照片预览页：直接采样冻结照片
+                if (_boothCurrentPhotoIndex >= 0
+                    && VideoPresenterFrozenFrameImage?.Source is BitmapSource frozenFrame)
+                {
+                    luminance = GetBitmapAverageLuminance(frozenFrame);
+                    return true;
+                }
+
+                // 直播页：从 VideoCaptureElement 的 D3D 前缓冲取一帧；首帧未就绪时返回 null
+                var liveFrame = VideoPresenterFullCanvasImage?.CaptureCurrentFrame();
+                if (liveFrame != null)
+                {
+                    luminance = GetBitmapAverageLuminance(liveFrame);
+                    return true;
+                }
+
+                // 无可用画面时，特殊模式占位容器是深色背景
+                luminance = 0;
+                return true;
+            }
+
+            if (currentMode == 0) return false;
+
+            if (CustomBackgroundColor.HasValue)
+            {
+                luminance = GetColorLuminance(CustomBackgroundColor.Value);
+                return true;
+            }
+
+            luminance = (Settings?.Canvas?.UsingWhiteboard ?? true) ? 1.0 : 0.0;
+            return true;
+        }
+
+        /// <summary>计算颜色的亮度（0=黑，1=白）。</summary>
+        private static double GetColorLuminance(Color color)
+        {
+            return (0.299 * color.R + 0.587 * color.G + 0.114 * color.B) / 255.0;
+        }
+
+        /// <summary>
+        /// 缩小采样后计算位图的平均亮度（0=黑，1=白）。
+        /// </summary>
+        private static double GetBitmapAverageLuminance(BitmapSource source)
+        {
+            if (source == null) return 1.0;
+
+            try
+            {
+                // 统一转为 Bgra32，并按长边 64 像素降采样，避免大图逐像素扫描
+                var converted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+                double scale = 64.0 / Math.Max(converted.PixelWidth, converted.PixelHeight);
+                BitmapSource sampled = scale < 1.0
+                    ? new TransformedBitmap(converted, new ScaleTransform(scale, scale))
+                    : (BitmapSource)converted;
+
+                int width = sampled.PixelWidth;
+                int height = sampled.PixelHeight;
+                if (width <= 0 || height <= 0) return 1.0;
+
+                int stride = width * 4;
+                var pixels = new byte[stride * height];
+                sampled.CopyPixels(pixels, stride, 0);
+
+                double sum = 0;
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    // Bgra32：B、G、R、A
+                    sum += 0.114 * pixels[i] + 0.587 * pixels[i + 1] + 0.299 * pixels[i + 2];
+                }
+
+                return sum / (pixels.Length / 4) / 255.0;
+            }
+            catch
+            {
+                return 1.0;
+            }
         }
 
         /// <summary>

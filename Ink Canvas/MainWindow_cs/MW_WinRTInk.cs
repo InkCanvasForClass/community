@@ -155,7 +155,6 @@ namespace Ink_Canvas
                         _winRTStrokeSessions.Begin(pointerId, _winRTInkHost?.AppliedConfig);
                         uiDispatcher.BeginInvoke(new Action(() =>
                         {
-                            CancelStartupFoldVerification();
                             if (!ReferenceEquals(_winRTInkInputGate, inputGate)) return;
                             // The ink HWND is NOACTIVATE. A deliberate board ink press must
                             // give routed keyboard commands back to the board, not a stale popup.
@@ -1136,6 +1135,8 @@ namespace Ink_Canvas
 
         private LogicalInkTool ResolveLogicalInkTool()
         {
+            if (_presentationElementSelection)
+                return LogicalInkTool.Cursor;
             if (IsBoardRoamingMode)
                 return LogicalInkTool.BoardRoam;
             if (drawingShapeMode != 0
@@ -1325,28 +1326,21 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// Classifies the top-level window under the cursor: the main window, our own wet-ink
-        /// overlay, or a foreign HWND (WPF Popup palettes, combo dropdowns, other apps).
-        /// WindowFromPoint is purely geometric — it walks sibling HWNDs top-down and reports
-        /// whichever covers the point, so the overlay's own HTTRANSPARENT does not hide it.
+        /// Distinguishes the main window from a separate HWND (the floating toolbar, a
+        /// popup, or another app). Use the overlay's guarded lookup so this also works
+        /// when the classifier itself was called from WM_NCHITTEST.
         /// </summary>
         private TopWindowClass ClassifyTopWindow(Point windowPoint)
         {
             try
             {
                 var screen = PointToScreen(windowPoint);
-                var topWindow = WindowFromPoint(new NativeWin32Point(
-                    (int)Math.Round(screen.X),
-                    (int)Math.Round(screen.Y)));
-                if (topWindow == IntPtr.Zero)
+                var overlay = _winRTInkOverlay;
+                var underlyingWindow = overlay?.FindUnderlyingWindow(
+                    (int)Math.Round(screen.X), (int)Math.Round(screen.Y)) ?? IntPtr.Zero;
+                if (underlyingWindow == IntPtr.Zero || underlyingWindow == _winRTInkMainHwnd)
                     return TopWindowClass.Main;
-
-                var mainHwnd = new WindowInteropHelper(this).Handle;
-                if (topWindow == mainHwnd)
-                    return TopWindowClass.Main;
-
-                var overlayHwnd = _winRTInkOverlay?.OverlayHandle ?? IntPtr.Zero;
-                if (topWindow == overlayHwnd)
+                if (underlyingWindow == overlay.OverlayHandle)
                     return TopWindowClass.Overlay;
 
                 return TopWindowClass.Foreign;
@@ -1363,9 +1357,8 @@ namespace Ink_Canvas
         // pass-through entirely (empirically confirmed: touch presses over the floating bar
         // produce no WM_NCHITTEST at all), so the authoritative chrome gate runs here, in
         // the CoreInkIndependentInputSource press handler. Every press is classified on the
-        // UI thread via a short synchronous marshal; chrome hits are then replayed to the
-        // window under the pointer as synthesized mouse messages (the same PostMessage
-        // technique the PPT media-control passthrough uses).
+        // UI thread via a short synchronous marshal; chrome hits are then replayed as
+        // mouse messages to the window underneath the overlay.
 
         /// <summary>
         /// Ink input thread: classifies one pointer press. Marshals the WPF hit-zone
@@ -1471,7 +1464,7 @@ namespace Ink_Canvas
                     screenX,
                     screenY,
                     _winRTInkMainHwnd,
-                    _winRTInkOverlay?.OverlayHandle ?? IntPtr.Zero) ?? IntPtr.Zero;
+                    _winRTInkOverlay) ?? IntPtr.Zero;
                 LogHelper.WriteLogToFile(
                     $"[WinRTInk] chrome forward down screen=({screenX:0},{screenY:0}) target=0x{target.ToString("X")}",
                     LogHelper.LogType.Event);
@@ -1528,22 +1521,6 @@ namespace Ink_Canvas
             public int Right;
             public int Bottom;
         }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativeWin32Point
-        {
-            public NativeWin32Point(int x, int y)
-            {
-                X = x;
-                Y = y;
-            }
-
-            public int X;
-            public int Y;
-        }
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr WindowFromPoint(NativeWin32Point point);
 
         private bool IsUiChromeHit(DependencyObject hit)
         {

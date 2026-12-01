@@ -1,6 +1,7 @@
 using Microsoft.Office.Interop.PowerPoint;
 using System;
 using System.IO;
+using Ink_Canvas.UInk;
 using System.Runtime.InteropServices;
 using System.Windows.Ink;
 
@@ -18,6 +19,15 @@ namespace Ink_Canvas.Helpers
         #endregion
 
         #region Private Fields
+        private readonly IPptSlideStorage _showInk;
+        private readonly Func<int, PptPageKey> _showKey;
+
+        internal PPTInkManager(IPptSlideStorage showInk, Func<int, PptPageKey> showKey) : this()
+        {
+            _showInk = showInk;
+            _showKey = showKey;
+        }
+
         private MemoryStream[] _memoryStreams;
         private const int DefaultMaxSlides = 100;
         private int _maxSlides = DefaultMaxSlides;
@@ -80,7 +90,9 @@ namespace Ink_Canvas.Helpers
         /// 如果已启用自动保存且设置了 <see cref="AutoSaveLocation"/>，则会尝试加载磁盘上的已保存墨迹文件。
         /// </remarks>
         /// <param name="presentation">要初始化的 PowerPoint Presentation 实例；为 null 时方法不执行任何操作并直接返回。</param>
-        public void InitializePresentation(Presentation presentation)
+        public void InitializePresentation(Presentation presentation) => InitializePresentation(presentation, true);
+
+        internal void InitializePresentation(Presentation presentation, bool loadSavedInk)
         {
             ThrowIfDisposed();
             if (presentation == null) return;
@@ -113,7 +125,7 @@ namespace Ink_Canvas.Helpers
                     _maxSlides = Math.Max(_maxSlides, slideCount);
                     _memoryStreams = new MemoryStream[capacity];
 
-                    if (IsAutoSaveEnabled && !string.IsNullOrEmpty(AutoSaveLocation))
+                    if (loadSavedInk && IsAutoSaveEnabled && !string.IsNullOrEmpty(AutoSaveLocation))
                         LoadSavedStrokes();
                 }
                 catch (Exception ex)
@@ -141,6 +153,11 @@ namespace Ink_Canvas.Helpers
                 try
                 {
                     if (!CanWriteInk(slideIndex)) return;
+                    if (_showInk != null)
+                    {
+                        _showInk.Write(_showKey(slideIndex), PptSlideStorage.Encode(strokes));
+                        return;
+                    }
                     if (slideIndex >= _memoryStreams.Length) return;
 
                     ReplaceSlideStream(slideIndex, strokes);
@@ -170,6 +187,11 @@ namespace Ink_Canvas.Helpers
             {
                 try
                 {
+                    if (_showInk != null)
+                    {
+                        _showInk.Write(_showKey(slideIndex), PptSlideStorage.Encode(strokes));
+                        return;
+                    }
                     if (slideIndex >= _memoryStreams.Length) return;
                     ReplaceSlideStream(slideIndex, strokes);
                     LogHelper.WriteLogToFile($"已强制保存第{slideIndex}页墨迹", LogHelper.LogType.Trace);
@@ -198,6 +220,7 @@ namespace Ink_Canvas.Helpers
             {
                 try
                 {
+                    if (_showInk != null) return PptSlideStorage.Decode(_showInk.Read(_showKey(slideIndex)));
                     if (slideIndex < _memoryStreams.Length && _memoryStreams[slideIndex] != null && _memoryStreams[slideIndex].Length > 0)
                     {
                         _memoryStreams[slideIndex].Position = 0;
@@ -287,21 +310,16 @@ namespace Ink_Canvas.Helpers
                         throw;
                     }
 
-                    for (int i = 1; i <= slideCount && i < _memoryStreams.Length; i++)
+                    for (int i = 1; i <= slideCount && (_showInk != null || i < _memoryStreams.Length); i++)
                     {
-                        if (_memoryStreams[i] == null) continue;
                         try
                         {
-                            if (_memoryStreams[i].Length > 8)
+                            var bytes = _showInk == null ? _memoryStreams[i]?.ToArray() : _showInk.Read(_showKey(i));
+                            if (bytes == null) continue;
+                            if (bytes.Length > 8)
                             {
-                                _memoryStreams[i].Position = 0;
-                                byte[] buf = new byte[_memoryStreams[i].Length];
-                                int read = _memoryStreams[i].Read(buf, 0, buf.Length);
-                                if (read > 0)
-                                {
-                                    string basePath = Path.Combine(folderPath, i.ToString("0000"));
-                                    File.WriteAllBytes(basePath + StrokeFileExtension, buf);
-                                }
+                                string basePath = Path.Combine(folderPath, i.ToString("0000"));
+                                File.WriteAllBytes(basePath + StrokeFileExtension, bytes);
                             }
                             else
                             {
@@ -348,15 +366,15 @@ namespace Ink_Canvas.Helpers
                     {
                         string nameWithoutExt = Path.GetFileNameWithoutExtension(file.Name);
                         if (!int.TryParse(nameWithoutExt, out int slideIndex) || slideIndex <= 0) continue;
-                        if (slideIndex >= _memoryStreams.Length) continue;
+                        if (_showInk == null && slideIndex >= _memoryStreams.Length) continue;
 
                         try
                         {
                             byte[] bytes = File.ReadAllBytes(file.FullName);
                             if (bytes.Length > 8)
                             {
-                                _memoryStreams[slideIndex] = new MemoryStream(bytes);
-                                _memoryStreams[slideIndex].Position = 0;
+                                if (_showInk != null) _showInk.Write(_showKey(slideIndex), bytes);
+                                else _memoryStreams[slideIndex] = new MemoryStream(bytes);
                                 loadedCount++;
                             }
                         }
@@ -388,6 +406,7 @@ namespace Ink_Canvas.Helpers
             ThrowIfDisposed();
             lock (_lockObject)
             {
+                _showInk?.Clear();
                 ClearAllStrokesInternal();
             }
         }
@@ -559,9 +578,8 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                string path = presentation.FullName;
-                string hash = HashHelper.GetFileHash(path);
-                return $"{presentation.Name}_{presentation.Slides.Count}_{hash}";
+                return PPTPresentationStorage.CreatePresentationId(
+                    presentation.Name, presentation.Slides.Count, presentation.FullName);
             }
             catch (Exception ex)
             {

@@ -23,6 +23,12 @@ namespace Ink_Canvas.IPC
         private volatile bool _isConnected;
         private bool _disposed;
 
+        private readonly string _pipeName;
+
+        public PPTAgentPipeClient() : this(PipeConstants.PipeName) { }
+
+        internal PPTAgentPipeClient(string pipeName) => _pipeName = pipeName;
+
         public event Action<bool> ConnectionChanged;
         public event Action<PPTState> StateReceived;
         public event Action<string, PPTState> EventReceived;
@@ -57,14 +63,16 @@ namespace Ink_Canvas.IPC
             }
         }
 
-        public bool SendCommand(string command, object data = null)
+        public bool SendCommand(string command, object data = null) => SendCommand(command, data, Guid.NewGuid().ToString("N"));
+
+        private bool SendCommand(string command, object data, string requestId)
         {
             var message = new PPTPipeMessage<object>
             {
                 Type = PPTMessageTypes.Command,
                 Cmd = command,
                 Data = data,
-                RequestId = Guid.NewGuid().ToString("N")
+                RequestId = requestId
             };
 
             // Commands are accepted into a bounded async sender; never wait for a pipe
@@ -164,14 +172,12 @@ namespace Ink_Canvas.IPC
                 NamedPipeClientStream pipe = null;
                 try
                 {
-                    pipe = new NamedPipeClientStream(".", PipeConstants.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                    pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                     await pipe.ConnectAsync(PipeConstants.ConnectTimeoutMilliseconds, token).ConfigureAwait(false);
 
                     _pipe = pipe;
                     SetConnected(true);
                     LogHelper.WriteLogToFile("[PPT-Agent] Pipe 已连接", LogHelper.LogType.Info);
-                    SendCommand(PPTCommands.State);
-
                     Listen(pipe, token);
                 }
                 catch (OperationCanceledException)
@@ -209,14 +215,16 @@ namespace Ink_Canvas.IPC
 
         private void Listen(NamedPipeClientStream pipe, CancellationToken token)
         {
+            var initialStateId = Guid.NewGuid().ToString("N");
+            SendCommand(PPTCommands.State, null, initialStateId);
             while (!token.IsCancellationRequested && pipe.IsConnected)
             {
                 var json = PipeFrame.ReadFrame(pipe);
-                DispatchMessage(json);
+                DispatchMessage(json, ref initialStateId);
             }
         }
 
-        private void DispatchMessage(string json)
+        private void DispatchMessage(string json, ref string initialStateId)
         {
             try
             {
@@ -225,6 +233,16 @@ namespace Ink_Canvas.IPC
                 var command = obj.Value<string>(nameof(PPTPipeMessage<object>.Cmd));
                 var requestId = obj.Value<string>(nameof(PPTPipeMessage<object>.RequestId));
                 var data = obj[nameof(PPTPipeMessage<object>.Data)];
+
+                // 加载项以 response 回应首次 state 查询；按管道顺序应用快照，再处理后续翻页事件。
+                if (initialStateId != null && requestId == initialStateId &&
+                    (type == PPTMessageTypes.Response || type == PPTMessageTypes.Error))
+                {
+                    initialStateId = null;
+                    if (type != PPTMessageTypes.Response || command != PPTCommands.State ||
+                        obj.Value<bool?>(nameof(PPTPipeMessage<object>.Success)) == false) return;
+                    type = PPTMessageTypes.State;
+                }
 
                 if ((type == PPTMessageTypes.Response || type == PPTMessageTypes.Error) && !string.IsNullOrEmpty(requestId))
                 {

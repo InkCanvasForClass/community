@@ -3,10 +3,11 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class PluginSettingsPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class PluginSettingsPage : SettingsPageBase
     {
         private PluginInfo _currentPlugin;
 

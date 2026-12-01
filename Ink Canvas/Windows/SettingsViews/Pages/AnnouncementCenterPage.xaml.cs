@@ -1,15 +1,16 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Models;
 using Ink_Canvas.Properties;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class AnnouncementCenterPage : Page
+    public partial class AnnouncementCenterPage : SettingsPageBase
     {
         public AnnouncementCenterPage()
         {
@@ -75,7 +76,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 AnnouncementService.MarkAsRead(SettingsManager.Settings, item.Id);
                 item.IsRead = true;
                 item.IsNew = false;
-                (Window.GetWindow(this) as SettingsWindow)?.UpdateAnnouncementUnreadBadge();
+                (Window.GetWindow(this) as ISettingsPageHost)?.UpdateAnnouncementUnreadBadge();
             }
         }
 
@@ -102,7 +103,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void MarkAllAsReadButton_Click(object sender, RoutedEventArgs e)
         {
             AnnouncementService.MarkAllAsRead(SettingsManager.Settings);
-            (Window.GetWindow(this) as SettingsWindow)?.UpdateAnnouncementUnreadBadge();
+            (Window.GetWindow(this) as ISettingsPageHost)?.UpdateAnnouncementUnreadBadge();
             LoadAnnouncements();
         }
     }

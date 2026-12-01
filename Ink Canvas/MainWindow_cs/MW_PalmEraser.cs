@@ -201,7 +201,6 @@ namespace Ink_Canvas
             if (!_winRTInkPalmPointer.HasValue && !isPalmEraserActive)
             {
                 _winRTInkPalmPointer = input.PointerId;
-                CancelStartupFoldVerification();
                 ShutdownWinRTInkPauseStraighten();
                 BeginPalmEraser(position, input.WidthDip, input.HeightDip);
             }

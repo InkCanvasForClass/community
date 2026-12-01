@@ -1,12 +1,14 @@
 using System.Windows;
 using System.Windows.Controls;
-using ModernControls = iNKORE.UI.WPF.Modern.Controls;
 
 namespace Ink_Canvas.Controls
 {
+    /// <summary>
+    /// 「标签 + 开关 + 提示」组合（纯 WPF），替代旧的 iNKORE 版实现。
+    /// </summary>
     public partial class LabeledToggleSwitch : UserControl
     {
-        public ModernControls.ToggleSwitch ToggleSwitchControl => ToggleSwitch;
+        public SettingsSwitch ToggleSwitchControl => ToggleSwitch;
 
         public static readonly DependencyProperty LabelProperty = DependencyProperty.Register(
             nameof(Label), typeof(string), typeof(LabeledToggleSwitch), new PropertyMetadata(string.Empty));
@@ -28,7 +30,7 @@ namespace Ink_Canvas.Controls
 
         private static void OnHintChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
-            if (d is LabeledToggleSwitch control)
+            if (d is LabeledToggleSwitch control && control.HintTextBlock != null)
             {
                 var hint = e.NewValue as string;
                 control.HintTextBlock.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;

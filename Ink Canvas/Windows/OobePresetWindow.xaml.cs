@@ -1,4 +1,4 @@
-using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows.SettingsViews.Handy;
 using System;
 using System.ComponentModel;
 using System.Windows;
@@ -9,7 +9,7 @@ using Screen = System.Windows.Forms.Screen;
 
 namespace Ink_Canvas.Windows
 {
-    public partial class OobePresetWindow : Window
+    public partial class OobePresetWindow : HandyControl.Controls.Window
     {
         public enum PresetKind { None, Standard, Lite }
 
@@ -17,8 +17,11 @@ namespace Ink_Canvas.Windows
 
         public OobePresetWindow()
         {
+            var isDark = OobeWindowChrome.ResolveIsDark();
+            OobeWindowChrome.ApplyApplicationTheme();
             InitializeComponent();
-            WindowBackdropHelper.Apply(this);
+            OobeWindowChrome.Apply(this);
+            Resources.MergedDictionaries.Add(SettingsSurfaceResources.Create(isDark));
         }
 
         #region 高DPI/多屏自适应窗口控制
@@ -102,23 +105,30 @@ namespace Ink_Canvas.Windows
             SelectedPreset = kind;
 
             // 重置所有卡片边框
-            var defaultBrush = (Brush)FindResource("SystemControlForegroundBaseLowBrush");
-            CardStandard.BorderBrush = defaultBrush;
-            CardLite.BorderBrush = defaultBrush;
+            var defaultBrush = TryFindResource("SettingsCardBorderBrush") as Brush
+                               ?? TryFindResource("BorderBrush") as Brush;
+            if (defaultBrush != null)
+            {
+                CardStandard.BorderBrush = defaultBrush;
+                CardLite.BorderBrush = defaultBrush;
+            }
             IconStandard.Opacity = 0;
             IconLite.Opacity = 0;
 
-            var accentBrush = (Brush)FindResource("SystemControlForegroundAccentBrush");
-            switch (kind)
+            var accentBrush = TryFindResource("PrimaryBrush") as Brush;
+            if (accentBrush != null)
             {
-                case PresetKind.Standard:
-                    CardStandard.BorderBrush = accentBrush;
-                    IconStandard.Opacity = 1;
-                    break;
-                case PresetKind.Lite:
-                    CardLite.BorderBrush = accentBrush;
-                    IconLite.Opacity = 1;
-                    break;
+                switch (kind)
+                {
+                    case PresetKind.Standard:
+                        CardStandard.BorderBrush = accentBrush;
+                        IconStandard.Opacity = 1;
+                        break;
+                    case PresetKind.Lite:
+                        CardLite.BorderBrush = accentBrush;
+                        IconLite.Opacity = 1;
+                        break;
+                }
             }
 
             BtnApply.IsEnabled = kind != PresetKind.None;

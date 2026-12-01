@@ -3,23 +3,24 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
-             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+             xmlns:local="clr-namespace:Ink_Canvas.Controls"
              mc:Ignorable="d" d:Width="300">
     <Grid Margin="12,8,10,5">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <ikw:SimpleStackPanel x:Name="TabsPanel" Grid.Column="0"
+        <local:SpacingStackPanel x:Name="TabsPanel" Grid.Column="0"
                               Orientation="Horizontal" VerticalAlignment="Center"
                               Spacing="4" />
         <Button x:Name="CloseButton" Grid.Column="1"
                 Cursor="Hand" VerticalAlignment="Center"
                 Padding="4" MinWidth="28" MinHeight="28"
                 Background="Transparent" BorderThickness="0">
-            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.ChromeCloseContrast}"
-                         Foreground="{DynamicResource FloatingBarPopupTitleForegroundBrush}" FontSize="16" />
+            <TextBlock Text="&#xEF2C;"
+                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                       Foreground="{DynamicResource FloatingBarPopupTitleForegroundBrush}" FontSize="16"
+                       VerticalAlignment="Center" />
             <Button.Template>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="RootBorder" Background="{TemplateBinding Background}"

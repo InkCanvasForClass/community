@@ -6,11 +6,12 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+using MessageBox = System.Windows.MessageBox;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class PrivacyPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class PrivacyPage : SettingsPageBase
     {
         private bool _isLoaded = false;
         private bool _isChangingTelemetryInternally;

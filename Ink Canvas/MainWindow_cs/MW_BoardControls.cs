@@ -38,6 +38,8 @@ namespace Ink_Canvas
             set
             {
                 if (_currentWhiteboardIndex == value) return;
+                if (_canvasGestureOwnsTouchInput) ResetCanvasGestureInput();
+                EndBoardTouchpadGesture();
                 _currentWhiteboardIndex = value;
                 RaisePluginEvent(PluginWhiteboardPageChanged, _currentWhiteboardIndex, WhiteboardTotalCount, nameof(PluginWhiteboardPageChanged));
             }
@@ -81,25 +83,18 @@ namespace Ink_Canvas
         /// </remarks>
         private void SaveStrokes(bool isBackupMain = false)
         {
+            EndBoardTouchpadGesture();
+            if (_canvasGestureOwnsTouchInput) ResetCanvasGestureInput();
+            EndBoardRoaming();
             ApplyFreezeStateToCurrentStrokes();
+            var uinkSlot = isBackupMain ? null : GetUInkSlot(CurrentWhiteboardIndex);
+            if (uinkSlot != null && _boardResources != null)
+                uinkSlot.Background = CurrentUInkBackground(uinkSlot);
 
             // 确保画布上的所有UI元素都被保存到时间机器历史记录中
             var currentHistory = timeMachine.ExportTimeMachineHistory();
-            var elementsInHistory = new HashSet<UIElement>();
-
-            // 收集已经在历史记录中的元素
-            if (currentHistory != null)
-            {
-                foreach (var h in currentHistory)
-                {
-                    if (h.CommitType == TimeMachineHistoryType.ElementInsert &&
-                        h.InsertedElement != null &&
-                        !h.StrokeHasBeenCleared)
-                    {
-                        elementsInHistory.Add(h.InsertedElement);
-                    }
-                }
-            }
+            // 已移除后重新出现的成员也需要补记，不能只检查是否曾经加入。
+            var recorded = new UInk.UInkHistorySnapshot(currentHistory);
 
             // 检查画布上的所有UI元素，确保它们都在历史记录中
             var missingElements = 0;
@@ -111,7 +106,7 @@ namespace Ink_Canvas
                     {
                         continue;
                     }
-                    if (!elementsInHistory.Contains(child))
+                    if (recorded.Owner(child) < 0)
                     {
                         timeMachine.CommitElementInsertHistory(child);
                         missingElements++;
@@ -124,28 +119,11 @@ namespace Ink_Canvas
             if (inkCanvas.Strokes.Count > 0)
             {
                 // 检查是否有墨迹没有在时间机器历史记录中
-                var strokesInHistory = new HashSet<Stroke>();
-                if (currentHistory != null)
-                {
-                    foreach (var h in currentHistory)
-                    {
-                        if (h.CommitType == TimeMachineHistoryType.UserInput &&
-                            h.CurrentStroke != null &&
-                            !h.StrokeHasBeenCleared)
-                        {
-                            foreach (Stroke stroke in h.CurrentStroke)
-                            {
-                                strokesInHistory.Add(stroke);
-                            }
-                        }
-                    }
-                }
-
                 // 收集没有在历史记录中的墨迹
                 var missingStrokes = new StrokeCollection();
                 foreach (Stroke stroke in inkCanvas.Strokes)
                 {
-                    if (!strokesInHistory.Contains(stroke))
+                    if (recorded.Owner(stroke) < 0)
                     {
                         missingStrokes.Add(stroke);
                     }
@@ -171,6 +149,7 @@ namespace Ink_Canvas
             {
                 var timeMachineHistory = timeMachine.ExportTimeMachineHistory();
                 TimeMachineHistories[CurrentWhiteboardIndex] = timeMachineHistory;
+                if (uinkSlot != null) uinkSlot.SavedHistory = timeMachineHistory;
                 // 保存多指书写模式状态
                 savedMultiTouchModeStates[CurrentWhiteboardIndex] = isInMultiTouchMode;
                 timeMachine.ClearStrokeHistory();
@@ -190,6 +169,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void ClearStrokes(bool isErasedByCode)
         {
+            EndBoardRoaming();
             ClearAllSelection();
             _currentCommitType = CommitReason.ClearingCanvas;
             if (isErasedByCode) _currentCommitType = CommitReason.CodeInput;
@@ -215,18 +195,6 @@ namespace Ink_Canvas
             ClearStrokes(true);
         }
 
-        private static HashSet<UIElement> CollectRemovedElementsFromHistory(TimeMachineHistory[] history)
-        {
-            var set = new HashSet<UIElement>();
-            if (history == null) return set;
-            foreach (var h in history)
-            {
-                if (h.CommitType == TimeMachineHistoryType.ElementInsert && h.StrokeHasBeenCleared && h.InsertedElement != null)
-                    set.Add(h.InsertedElement);
-            }
-            return set;
-        }
-
         /// <summary>
         /// 恢复指定白板页面的墨迹和元素信息
         /// </summary>
@@ -238,7 +206,7 @@ namespace Ink_Canvas
         /// - 恢复多指书写模式状态
         /// - 包含异常处理
         /// </remarks>
-        private void RestoreStrokes(bool isBackupMain = false)
+        private void RestoreStrokes(bool isBackupMain = false, bool throwOnError = false)
         {
             try
             {
@@ -258,6 +226,8 @@ namespace Ink_Canvas
                 // 这里必须清除图片，因为页面切换时需要完全重置画布状态
                 inkCanvas.Children.Clear();
 
+                if (!isBackupMain && InstallPendingUInkPage(targetIndex)) return;
+
                 // 如果历史记录为空，直接返回（新页面或空页面）
                 if (TimeMachineHistories[targetIndex] == null)
                 {
@@ -268,48 +238,17 @@ namespace Ink_Canvas
                     return;
                 }
 
-                if (isBackupMain)
-                {
-                    timeMachine.ImportTimeMachineHistory(TimeMachineHistories[0]);
-                    var removed0 = CollectRemovedElementsFromHistory(TimeMachineHistories[0]);
-                    var elementsToProcess = new List<UIElement>();
-                    foreach (var item in TimeMachineHistories[0])
-                    {
-                        if (item.CommitType == TimeMachineHistoryType.ElementInsert &&
-                            !item.StrokeHasBeenCleared &&
-                            item.InsertedElement != null &&
-                            !removed0.Contains(item.InsertedElement))
-                        {
-                            elementsToProcess.Add(item.InsertedElement);
-                        }
-                        ApplyHistoryToCanvas(item, null, removed0);
-                    }
-                    RestoreMultiTouchModeState(0);
-                    ProcessElementsAfterRestore(elementsToProcess);
-                }
-                else
-                {
-                    timeMachine.ImportTimeMachineHistory(TimeMachineHistories[CurrentWhiteboardIndex]);
-                    var removed = CollectRemovedElementsFromHistory(TimeMachineHistories[CurrentWhiteboardIndex]);
-                    var elementsToProcess = new List<UIElement>();
-                    foreach (var item in TimeMachineHistories[CurrentWhiteboardIndex])
-                    {
-                        if (item.CommitType == TimeMachineHistoryType.ElementInsert &&
-                            !item.StrokeHasBeenCleared &&
-                            item.InsertedElement != null &&
-                            !removed.Contains(item.InsertedElement))
-                        {
-                            elementsToProcess.Add(item.InsertedElement);
-                        }
-                        ApplyHistoryToCanvas(item, null, removed);
-                    }
-                    RestoreMultiTouchModeState(CurrentWhiteboardIndex);
-                    ProcessElementsAfterRestore(elementsToProcess);
-                }
-
-
+                var history = TimeMachineHistories[targetIndex];
+                timeMachine.ImportTimeMachineHistory(history);
+                var previous = _currentCommitType;
+                _currentCommitType = CommitReason.CodeInput;
+                List<UIElement> elements;
+                try { elements = RestorePageHistory(history); }
+                finally { _currentCommitType = previous; }
+                RestoreMultiTouchModeState(targetIndex);
+                ProcessElementsAfterRestore(elements);
             }
-            catch
+            catch when (!throwOnError)
             {
                 // ignored
             }
@@ -429,13 +368,13 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 处理白板页面索引按钮点击事件，显示或隐藏侧边页面列表
+        /// 处理白板页面索引按钮点击事件，显示或隐藏对应区域的页面列表
         /// </summary>
-        /// <param name="sender">事件发送者</param>
+        /// <param name="sender">触发点击的页码按钮（位于 left / right / center 等任意工具栏区域）</param>
         /// <param name="e">事件参数</param>
         /// <remarks>
-        /// - 处理左侧页面列表按钮点击：显示或隐藏左侧页面列表
-        /// - 处理右侧页面列表按钮点击：显示或隐藏右侧页面列表
+        /// - 从按钮的注册键反查所属区域，只操作该区域的面板
+        /// - 面板已展开时收起，否则先收起其他区域的面板再展开本区域
         /// - 显示页面列表时会刷新列表内容并滚动到当前页面
         /// </remarks>
         /// <summary>
@@ -466,60 +405,61 @@ namespace Ink_Canvas
 
         private async void BtnWhiteBoardPageIndex_Click(object sender, EventArgs e)
         {
-            var BtnLeftPageListWB = FindView("board.pageList.leftBtn") as Border;
-            var BtnRightPageListWB = FindView("board.pageList.rightBtn") as Border;
-            var BoardBorderLeftPageListView = FindView("board.pageList.leftBorder") as Border;
-            var BoardBorderRightPageListView = FindView("board.pageList.rightBorder") as Border;
-            var BlackBoardLeftSidePageListView = FindView("board.pageList.left") as System.Windows.Controls.ListView;
-            var BlackBoardRightSidePageListView = FindView("board.pageList.right") as System.Windows.Controls.ListView;
-            var BlackBoardLeftSidePageListScrollViewer = FindView("board.pageList.leftScrollViewer") as ScrollViewer;
-            var BlackBoardRightSidePageListScrollViewer = FindView("board.pageList.rightScrollViewer") as ScrollViewer;
-
-            if (sender == BtnLeftPageListWB)
+            // 页码按钮可以被自定义到任意工具栏区域，因此从注册键反查是哪个区域触发的点击
+            string areaId = null;
+            foreach (var id in GetPageInfoAreaIds())
             {
-                if (BoardBorderLeftPageListView?.Visibility == Visibility.Visible)
+                if (ReferenceEquals(FindView(PageListButtonViewKey(id)), sender))
                 {
-                    AnimationsHelper.HideWithSlideAndFade(BoardBorderLeftPageListView);
-                }
-                else
-                {
-                    AnimationsHelper.HideWithSlideAndFade(BoardBorderRightPageListView);
-                    // 视频展台特殊模式：刷新虚拟分页项（直播页文字 + 照片缩略图），不刷新普通白板页
-                    // 否则 RefreshBlackBoardSidePageListView 会用普通白板页的墨迹预览覆盖虚拟分页项
-                    if (_isVideoPresenterSpecialMode)
-                        RefreshBoothPageListView();
-                    else
-                        RefreshBlackBoardSidePageListView();
-                    EnsurePageListPanelHeight(BoardBorderLeftPageListView, BlackBoardLeftSidePageListScrollViewer, BtnLeftPageListWB);
-                    AnimationsHelper.ShowWithSlideFromBottomAndFade(BoardBorderLeftPageListView);
-                    await Task.Delay(1);
-                    if (BlackBoardLeftSidePageListView != null)
-                    {
-                        // 特殊模式下滚动到当前虚拟页（-1=直播页→0，0..N-1=照片页→index+1）
-                        int scrollIndex = _isVideoPresenterSpecialMode
-                            ? (_boothCurrentPhotoIndex + 1)
-                            : CurrentWhiteboardIndex - 1;
-                        var leftContainer = BlackBoardLeftSidePageListView.ItemContainerGenerator.ContainerFromIndex(
-                            scrollIndex) as ListViewItem;
-                        if (leftContainer != null)
-                        {
-                            ScrollViewToVerticalTop(leftContainer, BlackBoardLeftSidePageListScrollViewer);
-                        }
-                    }
+                    areaId = id;
+                    break;
                 }
             }
-            else if (sender == BtnRightPageListWB)
+            if (areaId == null) return;
+
+            var panel = FindView(PageListBorderViewKey(areaId)) as Border;
+            if (panel == null) return;
+
+            if (panel.Visibility == Visibility.Visible)
             {
-                if (BoardBorderRightPageListView?.Visibility == Visibility.Visible)
-                {
-                    AnimationsHelper.HideWithSlideAndFade(BoardBorderRightPageListView);
-                }
-                else
-                {
-                    ShowPageListRightPanel();
-                }
+                AnimationsHelper.HideWithSlideAndFade(panel);
+                return;
             }
 
+            // 同一时间只展开一个区域的面板
+            HideAllPageListPanels(panel);
+            await ShowPageListPanel(areaId, panel);
+        }
+
+        /// <summary>
+        /// 展开指定区域的页码预览面板：刷新列表内容、滚动到当前页并播放入场动画。
+        /// </summary>
+        /// <param name="areaId">面板所在的工具栏区域。</param>
+        /// <param name="panel">该区域的面板。</param>
+        private async Task ShowPageListPanel(string areaId, Border panel)
+        {
+            // 视频展台特殊模式：刷新虚拟分页项（直播页文字 + 照片缩略图），不刷新普通白板页
+            // 否则 RefreshBlackBoardSidePageListView 会用普通白板页的墨迹预览覆盖虚拟分页项
+            if (_isVideoPresenterSpecialMode)
+                RefreshBoothPageListView();
+            else
+                RefreshBlackBoardSidePageListView();
+
+            EnsurePageListPanelHeight(panel,
+                FindView(PageListScrollViewerKey(areaId)) as ScrollViewer,
+                FindView(PageListButtonViewKey(areaId)) as FrameworkElement);
+            AnimationsHelper.ShowWithSlideFromBottomAndFade(panel);
+            await Task.Delay(1);
+
+            var pageListView = FindView(PageListViewKey(areaId)) as System.Windows.Controls.ListView;
+            if (pageListView == null) return;
+
+            // 特殊模式下滚动到当前虚拟页（-1=直播页→0，0..N-1=照片页→index+1）
+            int scrollIndex = _isVideoPresenterSpecialMode
+                ? (_boothCurrentPhotoIndex + 1)
+                : CurrentWhiteboardIndex - 1;
+            if (pageListView.ItemContainerGenerator.ContainerFromIndex(scrollIndex) is ListViewItem container)
+                ScrollViewToVerticalTop(container, FindView(PageListScrollViewerKey(areaId)) as ScrollViewer);
         }
 
         /// <summary>
@@ -686,8 +626,6 @@ namespace Ink_Canvas
 
         private void BtnWhiteBoardAdd_Click(object sender, RoutedEventArgs e)
         {
-            var BlackBoardLeftSidePageListView = FindView("board.pageList.left") as System.Windows.Controls.ListView;
-
             MarkCurrentPageInkChanged();
             if (WhiteboardTotalCount >= 99) return;
             if (Settings.Automation.IsAutoSaveScreenshotAtClear &&
@@ -714,6 +652,7 @@ namespace Ink_Canvas
             {
                 for (var i = WhiteboardTotalCount; i > CurrentWhiteboardIndex; i--)
                 {
+                    _uinkBoard[i] = _uinkBoard[i - 1];
                     TimeMachineHistories[i] = TimeMachineHistories[i - 1];
                     savedMultiTouchModeStates[i] = savedMultiTouchModeStates[i - 1];
                     frozenPages[i] = frozenPages[i - 1];
@@ -721,6 +660,7 @@ namespace Ink_Canvas
                 }
             }
 
+            _uinkBoard[CurrentWhiteboardIndex] = null;
             // 确保新页面的历史记录为空
             TimeMachineHistories[CurrentWhiteboardIndex] = null;
             frozenPages[CurrentWhiteboardIndex] = false;
@@ -735,7 +675,7 @@ namespace Ink_Canvas
 
             if (WhiteboardTotalCount >= 99) BtnWhiteBoardAdd.IsEnabled = false;
 
-            if (BlackBoardLeftSidePageListView?.Visibility == Visibility.Visible)
+            if (IsAnyPageListPanelVisible())
             {
                 RefreshBlackBoardSidePageListView();
             }
@@ -755,9 +695,6 @@ namespace Ink_Canvas
         /// <param name="pageIndex">要删除的页码（1 到 WhiteboardTotalCount）</param>
         private void DeleteWhiteBoardPageByIndex(int pageIndex)
         {
-            var BoardBorderLeftPageListView = FindView("board.pageList.leftBorder") as Border;
-            var BoardBorderRightPageListView = FindView("board.pageList.rightBorder") as Border;
-
             if (WhiteboardTotalCount <= 1 || pageIndex < 1 || pageIndex > WhiteboardTotalCount)
                 return;
 
@@ -776,6 +713,9 @@ namespace Ink_Canvas
             if (deletingCurrentPluginPage) CaptureCurrentPluginPageStates();
             var removedPluginPage = RemovePluginWhiteboardPageId(pageIndex, oldPluginPageCount);
 
+            // 页面身份、尚未访问的原始页和背景随槽位一起移动。
+            Array.Copy(_uinkBoard, pageIndex + 1, _uinkBoard, pageIndex, WhiteboardTotalCount - pageIndex);
+            _uinkBoard[WhiteboardTotalCount] = null;
             if (pageIndex == CurrentWhiteboardIndex)
             {
                 PauseAllCanvasMediaPlayback();
@@ -786,7 +726,7 @@ namespace Ink_Canvas
                 {
                     for (var i = CurrentWhiteboardIndex; i < oldTotal; i++)
                     {
-                        TimeMachineHistories[i] = FlattenPageHistory(TimeMachineHistories[i + 1]);
+                        TimeMachineHistories[i] = ShiftUInkBoardHistory(i);
                         savedMultiTouchModeStates[i] = savedMultiTouchModeStates[i + 1];
                         frozenPages[i] = frozenPages[i + 1];
                         pageLastUserInkMutationUtc[i] = pageLastUserInkMutationUtc[i + 1];
@@ -806,7 +746,7 @@ namespace Ink_Canvas
             {
                 for (var i = pageIndex; i < WhiteboardTotalCount; i++)
                 {
-                    TimeMachineHistories[i] = FlattenPageHistory(TimeMachineHistories[i + 1]);
+                    TimeMachineHistories[i] = ShiftUInkBoardHistory(i);
                     savedMultiTouchModeStates[i] = savedMultiTouchModeStates[i + 1];
                     frozenPages[i] = frozenPages[i + 1];
                     pageLastUserInkMutationUtc[i] = pageLastUserInkMutationUtc[i + 1];
@@ -819,7 +759,7 @@ namespace Ink_Canvas
             {
                 for (var i = pageIndex; i < WhiteboardTotalCount; i++)
                 {
-                    TimeMachineHistories[i] = FlattenPageHistory(TimeMachineHistories[i + 1]);
+                    TimeMachineHistories[i] = ShiftUInkBoardHistory(i);
                     savedMultiTouchModeStates[i] = savedMultiTouchModeStates[i + 1];
                     frozenPages[i] = frozenPages[i + 1];
                     pageLastUserInkMutationUtc[i] = pageLastUserInkMutationUtc[i + 1];
@@ -843,8 +783,7 @@ namespace Ink_Canvas
 
             UpdateIndexInfoDisplay();
             if (WhiteboardTotalCount < 99) BtnWhiteBoardAdd.IsEnabled = true;
-            if (BoardBorderLeftPageListView?.Visibility == Visibility.Visible ||
-                BoardBorderRightPageListView?.Visibility == Visibility.Visible)
+            if (IsAnyPageListPanelVisible())
                 RefreshBlackBoardSidePageListView();
         }
 

@@ -85,10 +85,21 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         #region Appearance
 
+        /// <summary>
+        /// 外观页切换深/浅色后触发，供已经打开的窗口（设置窗口等）实时换肤。
+        /// </summary>
+        public static event Action<int> ThemeChangeRequested;
+
         public static void OnThemeChanged(int themeIndex)
         {
             var mw = GetMainWindow();
             if (mw != null) mw.ApplyTheme(themeIndex);
+            ThemeChangeRequested?.Invoke(themeIndex);
+        }
+
+        public static void OnGlobalUIFontChanged(string font)
+        {
+            GlobalFontHelper.Apply(font);
         }
 
         public static void OnLanguageChanged(string language)
@@ -320,13 +331,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                 mw._userHasDraggedFloatingBar = false;
                 mw.pointDesktop = new Point(-1, -1);
                 mw.pointPPT = new Point(-1, -1);
+                // 缩放变化后重新落位，回到居中模式
+                mw._floatingBarCenteredMode = true;
                 // 紧凑模式叠加缩放因子
                 double effectiveScale = actualScale;
                 if (SettingsManager.Settings.Appearance.CompactFloatingBar)
                     effectiveScale = actualScale * MainWindow.CompactFloatingBarScaleFactor;
                 mw.ViewboxFloatingBarScaleTransform.ScaleX = effectiveScale;
                 mw.ViewboxFloatingBarScaleTransform.ScaleY = effectiveScale;
-                  mw.RequestFloatingBarReposition();
+                // 折叠态由入口重建折叠位；展开态按当前场景重新居中
+                mw.ApplyFloatingBarPlacementForCurrentMode();
             }
         }
 

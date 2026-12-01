@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
     xmlns:props="clr-namespace:Ink_Canvas.Properties"
     mc:Ignorable="d"
     d:DesignWidth="760" d:DesignHeight="360"
@@ -35,10 +35,10 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal" Margin="4,6">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Globe}"
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Globe}"
                                 FontSize="14" Margin="0,0,8,0"
                                 VerticalAlignment="Center"
-                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                Foreground="{DynamicResource SecondaryTextBrush}"/>
                             <TextBlock Text="{Binding Display}"
                                 FontSize="13" VerticalAlignment="Center"
                                 TextTrimming="CharacterEllipsis"/>
@@ -50,15 +50,15 @@
             <Button Grid.Row="2" Click="AddButton_Click"
                 HorizontalAlignment="Left" Margin="0,12,0,0" Padding="10,6">
                 <StackPanel Orientation="Horizontal">
-                    <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Add}" FontSize="13" Margin="0,0,6,0"/>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Add}" FontSize="13" Margin="0,0,6,0"/>
                     <TextBlock Text="{x:Static props:PluginStrings.Market_AddSource}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
         </Grid>
 
         <Border Grid.Column="2"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource RegionBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1" CornerRadius="8" Padding="16">
             <Grid>
                 <Grid.RowDefinitions>
@@ -76,31 +76,31 @@
                 <StackPanel Grid.Row="1">
                     <TextBlock Text="{x:Static props:PluginStrings.Market_SourceIdLabel}"
                         FontSize="12" Margin="0,0,0,4"
-                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        Foreground="{DynamicResource SecondaryTextBrush}"/>
                     <TextBox x:Name="IdBox" Padding="8,6" Margin="0,0,0,12"/>
                 </StackPanel>
 
                 <StackPanel Grid.Row="2">
                     <TextBlock Text="{x:Static props:PluginStrings.Market_SourceUrlLabel}"
                         FontSize="12" Margin="0,0,0,4"
-                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        Foreground="{DynamicResource SecondaryTextBrush}"/>
                     <TextBox x:Name="UrlBox" Padding="8,6" Margin="0,0,0,8"/>
                 </StackPanel>
 
                 <TextBlock x:Name="HintText" Grid.Row="3"
                     TextWrapping="Wrap" MinHeight="20"
-                    Foreground="{DynamicResource SystemFillColorCriticalBrush}"/>
+                    Foreground="{DynamicResource DangerBrush}"/>
 
                 <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Click="RemoveButton_Click" x:Name="RemoveBtn" Padding="12,7" Margin="0,0,8,0">
                         <StackPanel Orientation="Horizontal">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Delete}" FontSize="13" Margin="0,0,6,0"/>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Delete}" FontSize="13" Margin="0,0,6,0"/>
                             <TextBlock Text="{x:Static props:PluginStrings.Market_RemoveSource}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="SaveBtn" Click="SaveButton_Click" Padding="14,7" IsDefault="True">
                         <StackPanel Orientation="Horizontal">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Save}" FontSize="13" Margin="0,0,6,0"/>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Save}" FontSize="13" Margin="0,0,6,0"/>
                             <TextBlock Text="{x:Static props:PluginStrings.Market_SaveSource}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -14,6 +15,21 @@ namespace Ink_Canvas
 {
     public partial class MainWindow
     {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeWin32Point
+        {
+            public NativeWin32Point(int x, int y)
+            {
+                X = x;
+                Y = y;
+            }
+
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(NativeWin32Point point);
         private WordLectureController _wordLecture;
         private WordToolbarPlacement _wordToolbarPlacement;
         private WordFocusToolbarPresentation _wordFocusToolbarPresentation;

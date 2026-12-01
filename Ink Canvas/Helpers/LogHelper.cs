@@ -12,7 +12,7 @@ namespace Ink_Canvas.Helpers
     {
         public static string LogFile = "Log.txt";
         private static string LogsFolder = "Logs";
-        private static string AppStartTime = DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss");
+        private static string AppStartTime = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
         private static readonly long MaxLogsFolderSizeBytes = 5 * 1024 * 1024; // 5MB
         [ThreadStatic] private static bool _isWritingLog;
         private static readonly Channel<Action> Writes = Channel.CreateBounded<Action>(2048);

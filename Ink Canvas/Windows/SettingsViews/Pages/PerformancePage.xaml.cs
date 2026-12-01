@@ -5,12 +5,12 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using MessageBox = System.Windows.MessageBox;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class PerformancePage : Page
+    public partial class PerformancePage : SettingsPageBase
     {
         private bool _isLoaded;
         private DispatcherTimer _uiUpdateTimer;
@@ -286,12 +286,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private static System.Windows.Media.Brush GetScoreBrush(int score)
         {
             if (score >= 85)
-                return (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("SystemFillColorGoodBrush");
+                return System.Windows.Application.Current.TryFindResource("SuccessBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Green;
             if (score >= 65)
-                return (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("SystemFillColorCautionBrush");
+                return System.Windows.Application.Current.TryFindResource("WarningBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Orange;
             if (score >= 45)
-                return (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("SystemFillColorCautionBrush");
-            return (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("SystemFillColorCriticalBrush");
+                return System.Windows.Application.Current.TryFindResource("WarningBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Orange;
+            return System.Windows.Application.Current.TryFindResource("DangerBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Red;
         }
     }
 }

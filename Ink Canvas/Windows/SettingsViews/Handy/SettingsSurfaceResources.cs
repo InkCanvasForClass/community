@@ -1,0 +1,104 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Media;
+
+namespace Ink_Canvas.Windows.SettingsViews.Handy
+{
+    /// <summary>
+    /// 设置窗口的控件表面覆盖层：把 HandyControls 主题里的 RegionBrush / SecondaryRegionBrush /
+    /// BorderBrush 等换成低透明度画刷，让 Mica 从输入框、按钮、下拉框背后透出来。
+    /// 页面把它合并在 hc:Theme 之后（后加入的合并字典优先），窗口级再合并一份给标题栏/导航区控件；
+    /// 深浅色切换时由 <see cref="ReapplyAll"/> 原地换值，DynamicResource 会自动重新解析。
+    /// </summary>
+    internal static class SettingsSurfaceResources
+    {
+        private static readonly List<WeakReference<ResourceDictionary>> Registries =
+            new List<WeakReference<ResourceDictionary>>();
+
+        /// <summary>当前窗口解析出来的深浅色，供新创建的页面直接取用。</summary>
+        public static bool CurrentIsDark { get; private set; } = true;
+
+        public static ResourceDictionary Create(bool isDark)
+        {
+            var dictionary = new ResourceDictionary();
+            Update(dictionary, isDark);
+
+            lock (Registries)
+            {
+                Registries.RemoveAll(reference => !reference.TryGetTarget(out _));
+                Registries.Add(new WeakReference<ResourceDictionary>(dictionary));
+            }
+
+            return dictionary;
+        }
+
+        public static void ReapplyAll(bool isDark)
+        {
+            CurrentIsDark = isDark;
+
+            lock (Registries)
+            {
+                Registries.RemoveAll(reference => !reference.TryGetTarget(out _));
+                foreach (var reference in Registries)
+                {
+                    if (reference.TryGetTarget(out var dictionary))
+                    {
+                        Update(dictionary, isDark);
+                    }
+                }
+            }
+        }
+
+        private static void Update(ResourceDictionary dictionary, bool isDark)
+        {
+            // 深色只留 4%~14% 白，浅色留 12%~26% 白/黑：够区分层级，又能透出 Mica。
+            dictionary["RegionBrush"] = Brush(isDark ? (byte)0x1A : (byte)0x33, 0xFF);
+            dictionary["SecondaryRegionBrush"] = Brush(isDark ? (byte)0x12 : (byte)0x26, 0xFF);
+            dictionary["ThirdlyRegionBrush"] = Brush(isDark ? (byte)0x1F : (byte)0x3D, 0xFF);
+            dictionary["BackgroundBrush"] = Brush(isDark ? (byte)0x0A : (byte)0x1A, 0xFF);
+            dictionary["BorderBrush"] = isDark
+                ? Brush(0x26, 0xFF)
+                : new SolidColorBrush(Color.FromArgb(0x2E, 0x00, 0x00, 0x00));
+            dictionary["SecondaryBorderBrush"] = isDark
+                ? Brush(0x1C, 0xFF)
+                : new SolidColorBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
+            dictionary["DarkDefaultBrush"] = isDark
+                ? Brush(0x12, 0xFF)
+                : new SolidColorBrush(Color.FromArgb(0x1F, 0x00, 0x00, 0x00));
+
+            // 下拉弹层底色：Popup 里叠在页面内容上，需要比 RegionBrush 更实一些才读得清；
+            // 保持半透明（不模糊），能隐约看到背后的内容。
+            dictionary["SettingsComboBoxDropDownBrush"] = isDark
+                ? new SolidColorBrush(Color.FromArgb(0xC8, 0x1C, 0x1C, 0x1C))
+                : new SolidColorBrush(Color.FromArgb(0xD4, 0xFA, 0xFA, 0xFA));
+
+            // 卡片左侧图标：hc 的 TextIconBrush 固定为白色（原本给强调色按钮用），
+            // 浅色主题下白图标会看不见；这里按主题给一个中性图标色，两类卡片共用。
+            dictionary["SettingsIconBrush"] = isDark
+                ? new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF))
+                : new SolidColorBrush(Color.FromArgb(0xE6, 0x21, 0x21, 0x21));
+
+            // 设置开关：选中轨道用亮蓝色（避免默认深蓝），未选中圆点按主题给中性灰，选中圆点为白色。
+            dictionary["SettingsSwitchTrackOnBrush"] = Solid(0x5B, 0x9D, 0xF9);
+            dictionary["SettingsSwitchThumbOffBrush"] = isDark
+                ? new SolidColorBrush(Color.FromRgb(0xDE, 0xDE, 0xDE))
+                : new SolidColorBrush(Color.FromRgb(0x6B, 0x6B, 0x6B));
+            dictionary["SettingsSwitchThumbOnBrush"] = Solid(0xFF, 0xFF, 0xFF);
+        }
+
+        private static SolidColorBrush Solid(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static SolidColorBrush Brush(byte alpha, byte channel)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, channel, channel, channel));
+            brush.Freeze();
+            return brush;
+        }
+    }
+}

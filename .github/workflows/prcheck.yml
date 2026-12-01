@@ -15,13 +15,29 @@ permissions:
   contents: read
 
 jobs:
+  ppt-regression:
+    name: PPT Regression (offline x64)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            6.0.x
+            10.0.x
+      - name: Run PPT module tests
+        run: dotnet test InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj -c Debug -p:Platform=x64 --filter 'Category!=Office'
+      - name: Run slideshow exit regressions
+        run: dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --ppt-only
+
   build-and-package:
     name: Build & Package
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        architecture: [AnyCPU, x86]
+        architecture: [x64, x86]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6

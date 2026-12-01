@@ -1,15 +1,16 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Models;
 using Ink_Canvas.Properties;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class NotificationPage : Page
+    public partial class NotificationPage : SettingsPageBase
     {
         private bool _isLoaded;
 
@@ -152,8 +153,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void ViewAnnouncementsButton_Click(object sender, RoutedEventArgs e)
         {
-            var settingsWindow = Window.GetWindow(this) as SettingsWindow;
-            settingsWindow?.NavigateToPage("AnnouncementCenterPage");
+            (Window.GetWindow(this) as ISettingsPageHost)?.NavigateToPage("AnnouncementCenterPage");
         }
 
         private void ToggleSwitchEnableDynamic_Toggled(object sender, RoutedEventArgs e)

@@ -11,4 +11,7 @@
     <Compile Include="../build/ReliabilityTests/PalmEngineRegression.cs" Link="PalmEngineRegression.cs" />
     <ProjectReference Include="..\Ink Canvas\InkCanvasForClass.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Ink;
+using Ink_Canvas.UInk;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -42,7 +44,7 @@ namespace Ink_Canvas.Helpers
             }
 
             var item = _currentStrokeHistory[_currentIndex];
-            if (item.CommitType != TimeMachineHistoryType.UserInput || item.StrokeHasBeenCleared)
+            if (item is UInkGroupHistory || item.CommitType != TimeMachineHistoryType.UserInput || item.StrokeHasBeenCleared)
             {
                 return false;
             }
@@ -86,20 +88,25 @@ namespace Ink_Canvas.Helpers
 
         public void CommitStrokeManipulationHistory(Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> stylusPointDictionary)
         {
-            // Own both endpoints once at commit. Callers can track live final
-            // points during a gesture without cloning on every input packet.
-            foreach (var stroke in new List<Stroke>(stylusPointDictionary.Keys))
-            {
-                var value = stylusPointDictionary[stroke];
-                stylusPointDictionary[stroke] = Tuple.Create(value.Item1.Clone(), value.Item2.Clone());
-            }
+            CommitStrokeManipulationHistory(stylusPointDictionary, null, null);
+        }
+
+        public void CommitStrokeManipulationHistory(
+            Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> stylusPointDictionary,
+            Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> drawingAttributes,
+            Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms)
+        {
             if (_currentIndex + 1 < _currentStrokeHistory.Count)
             {
                 _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
             }
             _currentStrokeHistory.Add(
                 new TimeMachineHistory(stylusPointDictionary,
-                    TimeMachineHistoryType.Manipulation));
+                    TimeMachineHistoryType.Manipulation)
+                {
+                    DrawingAttributes = drawingAttributes,
+                    ElementTransforms = elementTransforms
+                });
             _currentIndex = _currentStrokeHistory.Count - 1;
             NotifyUndoRedoState();
         }
@@ -161,6 +168,14 @@ namespace Ink_Canvas.Helpers
             item.StrokeHasBeenCleared = !item.StrokeHasBeenCleared;
             NotifyUndoRedoState();
             return item;
+        }
+
+        // 保存只读游标前的条目；保留 redo 分支，引用仅由 UI 线程短暂读取。
+        public TimeMachineHistory[] GetAppliedHistorySnapshot()
+        {
+            var applied = new TimeMachineHistory[_currentIndex + 1];
+            _currentStrokeHistory.CopyTo(0, applied, 0, applied.Length);
+            return applied;
         }
 
         public TimeMachineHistory[] ExportTimeMachineHistory()
@@ -237,6 +252,7 @@ namespace Ink_Canvas.Helpers
         //这里说一下 Tuple的 Value1 是初始值 ; Value 2 是改变值
         public Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> StylusPointDictionary;
         public Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> DrawingAttributes;
+        public Dictionary<UIElement, Tuple<Transform, Transform>> ElementTransforms;
         public UIElement InsertedElement; // 新增
         public string PluginId;
         public string PluginStateBefore;
@@ -299,6 +315,22 @@ namespace Ink_Canvas.Helpers
             CurrentStroke = consumedStrokes;
             StrokeHasBeenCleared = true;
         }
+    }
+
+    // 保留 UserInput 分类，既有翻页快照会据此识别已经入栈的笔迹。
+    public sealed class UInkGroupHistory : TimeMachineHistory
+    {
+        // 与本组 Media 的流序一一对应；资源缺失或尚未安装时槽位为空。
+        public readonly UIElement[] Elements;
+
+        public UInkGroupHistory(StrokeCollection strokes, int mediaCount)
+            : base(strokes, TimeMachineHistoryType.UserInput, false)
+        {
+            Elements = mediaCount == 0 ? Array.Empty<UIElement>() : new UIElement[mediaCount];
+        }
+
+        internal void ApplyTo(InkCanvas canvas, bool includeElements) =>
+            new UInkCanvasReplay(canvas, includeElements).Apply(this);
     }
 
     public enum TimeMachineHistoryType

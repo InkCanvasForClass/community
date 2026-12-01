@@ -282,4 +282,13 @@
   <data name="Menu_BoardDesc" xml:space="preserve">
     <value>挑挑白板工具菜单里要显示啥、排啥顺序，最多 9 个（3×3 排）。</value>
   </data>
+  <data name="Nav_Other" xml:space="preserve">
+    <value>其他</value>
+  </data>
+  <data name="Nav_CanvasSection" xml:space="preserve">
+    <value>画板与笔迹</value>
+  </data>
+  <data name="Nav_FloatingBarSection" xml:space="preserve">
+    <value>浮动栏</value>
+  </data>
 </root>

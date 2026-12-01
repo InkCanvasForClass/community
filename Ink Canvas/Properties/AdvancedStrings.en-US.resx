@@ -207,6 +207,12 @@
   <data name="Debug_RealtimeInkLog_Desc" xml:space="preserve">
     <value>When enabled, records realtime-ink input/redraw/FrameWait/slow events. Updates Configs/RealtimeInkDebugLive.json after each stroke and writes realtimeInk* fields into Configs/PerformanceHistory.json; finalizes on toggle-off or exit. Off by default; enable only while diagnosing realtime ink (TouchVelocity / realtime brush tip). Independent of the Performance page toggle. Built-in InkCanvas ink is not counted.</value>
   </data>
+  <data name="Debug_PopupAnimationLog_Header" xml:space="preserve">
+    <value>Enable menu animation debug log</value>
+  </data>
+  <data name="Debug_PopupAnimationLog_Desc" xml:space="preserve">
+    <value>When enabled, each menu popup state change (open/close/interrupt/finish) writes one [PopupAnim] log line with progress and direction, for diagnosing menu animations. Only state changes are logged, at most 8 lines per menu per second; no per-frame data. Off by default.</value>
+  </data>
   <data name="Debug_IconSettings" xml:space="preserve">
     <value>Icon Settings</value>
   </data>
@@ -305,4 +311,25 @@
   <data name="PalmInvalidNumber" xml:space="preserve"><value>Enter finite numbers; area may be zero, aspect ratio must be positive.</value></data>
   <data name="PalmPolicy" xml:space="preserve"><value>Area threshold {0:F1} physical px² · effective area multiplier {1:F2}</value></data>
   <data name="PalmObserving" xml:space="preserve"><value>Observing contact sources. Keep contact for at least 300 milliseconds.</value></data>
+  <data name="Debug_PerfSection" xml:space="preserve">
+    <value>Performance diagnostics</value>
+  </data>
+  <data name="Debug_RenderFpsOverlay_Header" xml:space="preserve">
+    <value>Show live frame rate</value>
+  </data>
+  <data name="Debug_RenderFpsOverlay_Desc" xml:space="preserve">
+    <value>Shows WPF's actual render frame rate and worst frame time in the top-right corner, measured against your display refresh rate. Use it to diagnose UI stutter and animation drops.</value>
+  </data>
+  <data name="Debug_UnlimitedFrameRate_Header" xml:space="preserve">
+    <value>Use refresh rate as frame budget</value>
+  </data>
+  <data name="Debug_UnlimitedFrameRate_Desc" xml:space="preserve">
+    <value>Uses the display refresh rate as the per-frame time budget and logs a render environment diagnostic (refresh rate, render tier, software vs hardware). Use it together with the frame rate display above. Note: WPF presentation is driven by compositor vsync, so the display refresh rate is the physical ceiling; this option cannot push the frame rate above it.</value>
+  </data>
+  <data name="Debug_AnimationSpeed_Header" xml:space="preserve">
+    <value>Global animation speed</value>
+  </data>
+  <data name="Debug_AnimationSpeed_Desc" xml:space="preserve">
+    <value>Debug aid: scales the playback speed of all UI animations from 0.1 to 10. The value is the speed itself: 10 is fastest, 0.1 is slowest, 1 is the original. Press Reset to return to 1 after debugging.</value>
+  </data>
 </root>

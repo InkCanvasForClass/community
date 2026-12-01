@@ -208,6 +208,12 @@
   <data name="Debug_RealtimeInkLog_Desc" xml:space="preserve">
     <value>开启后采集实时笔迹输入/重绘/FrameWait/慢事件。落笔后立刻更新 Configs/RealtimeInkDebugLive.json，并写入 Configs/PerformanceHistory.json 的 realtimeInk* 字段；关闭开关或退出时收尾。默认关闭；仅排查实时笔迹（TouchVelocity/实时笔锋）性能时临时开启。不依赖「性能」页监测开关。普通 InkCanvas 自带笔迹不会计入。</value>
   </data>
+  <data name="Debug_PopupAnimationLog_Header" xml:space="preserve">
+    <value>启用菜单动画调试日志</value>
+  </data>
+  <data name="Debug_PopupAnimationLog_Desc" xml:space="preserve">
+    <value>开启后菜单弹出/收起/打断/完成这几个状态切换会各写一条 [PopupAnim] 日志（含进度与方向），用于排查菜单动画。只在状态变化点记录，同一菜单每秒最多 8 条，不写逐帧数据。默认关闭。</value>
+  </data>
   <data name="Debug_IconSettings" xml:space="preserve">
     <value>图标设置</value>
   </data>
@@ -306,4 +312,25 @@
   <data name="PalmInvalidNumber" xml:space="preserve"><value>请输入有效数字；面积可为 0，长宽比必须大于 0。</value></data>
   <data name="PalmPolicy" xml:space="preserve"><value>面积阈值 {0:F1} 物理像素² · 生效面积倍率 {1:F2}</value></data>
   <data name="PalmObserving" xml:space="preserve"><value>正在观察接触来源，请保持按压至少 300 毫秒。</value></data>
+  <data name="Debug_PerfSection" xml:space="preserve">
+    <value>性能诊断</value>
+  </data>
+  <data name="Debug_RenderFpsOverlay_Header" xml:space="preserve">
+    <value>显示实时帧率</value>
+  </data>
+  <data name="Debug_RenderFpsOverlay_Desc" xml:space="preserve">
+    <value>在屏幕右上角显示 WPF 真实出帧率、最差帧耗时，并以显示器刷新率作为判读基准。用于排查界面卡顿与动画掉帧。</value>
+  </data>
+  <data name="Debug_UnlimitedFrameRate_Header" xml:space="preserve">
+    <value>按刷新率给足帧预算</value>
+  </data>
+  <data name="Debug_UnlimitedFrameRate_Desc" xml:space="preserve">
+    <value>按显示器刷新率设置单帧时间预算，并记录渲染环境诊断（刷新率/渲染层级/是否软件渲染），配合上方帧率显示使用。说明：WPF 的呈现节奏由合成器 vsync 驱动，显示器刷新率就是物理上限，本项不会、也无法把帧率推高到刷新率以上。</value>
+  </data>
+  <data name="Debug_AnimationSpeed_Header" xml:space="preserve">
+    <value>全局动画速度</value>
+  </data>
+  <data name="Debug_AnimationSpeed_Desc" xml:space="preserve">
+    <value>调试用：统一缩放全部界面动画的播放速度，范围 0.1 ~ 10。数值即倍速：10 最快，0.1 最慢，1 为原始速度。排查完记得点「重置」回到 1。</value>
+  </data>
 </root>

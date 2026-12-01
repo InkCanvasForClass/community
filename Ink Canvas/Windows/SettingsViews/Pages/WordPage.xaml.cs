@@ -2,7 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Threading;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using Page = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {

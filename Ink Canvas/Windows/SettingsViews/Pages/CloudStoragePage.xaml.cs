@@ -12,12 +12,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using MessageBox = System.Windows.MessageBox;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class CloudStoragePage : Page
+    public partial class CloudStoragePage : SettingsPageBase
     {
         private const string AppId = "app_WkjocWqsrVY7T6zQV2CfiA";
         private const string AppSecret = "o7dx5b5ASGUMcM72PCpmRQYAhSijqaOVHoGyBK0IxbA";
@@ -384,7 +384,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             try
             {
-                if (sender is iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggleSwitch &&
+                if (sender is Ink_Canvas.Windows.SettingsViews.Handy.Switch toggleSwitch &&
                     toggleSwitch.DataContext is IUploadProvider provider)
                 {
                     EnsureSettingsObjects();

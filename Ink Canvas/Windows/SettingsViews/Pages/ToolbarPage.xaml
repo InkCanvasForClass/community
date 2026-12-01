@@ -1,21 +1,20 @@
-<ui:Page xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.Windows.SettingsViews.Pages.ToolbarPage"
+<handy:SettingsPage xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.Windows.SettingsViews.Pages.ToolbarPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:local="clr-namespace:Ink_Canvas.Windows.SettingsViews.Pages"
       xmlns:helpers="clr-namespace:Ink_Canvas.Windows.SettingsViews.Helpers"
-      xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-      xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
       xmlns:dd="urn:gong-wpf-dragdrop"
       xmlns:toolbar="clr-namespace:Ink_Canvas.Controls.Toolbar.FloatingToolbar"
       xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
       xmlns:touch="clr-namespace:Ink_Canvas.Helpers"
       xmlns:sys="clr-namespace:System;assembly=mscorlib"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
-      Title="工具栏">
+      Title="{x:Static props:NavStrings.Nav_Toolbar}">
 
-    <Page.Resources>
+    <handy:SettingsPage.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="../Helpers/SharedSettingsResources.xaml"/>
@@ -31,27 +30,28 @@
         <helpers:StringToGeometryConverter x:Key="StringToGeometryConverter"/>
         <local:IdToPathDataConverter x:Key="IdToPathDataConverter"/>
 
-        <Style x:Key="CompactTabItemPivotStyle" TargetType="TabItem" BasedOn="{StaticResource {x:Static ui:ThemeKeys.TabItemPivotStyleKey}}">
+        <Style x:Key="CompactTabItemPivotStyle" TargetType="TabItem" BasedOn="{StaticResource TabItemPivotStyle}">
             <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="12,4"/>
         </Style>
 
         <DataTemplate x:Key="ToolbarItemTemplate" DataType="{x:Type toolbar:ToolbarComponentEntry}">
             <Border Cursor="Hand">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:FontIcon touch:TouchAwareDragDropHelper.IsGripHandle="True"
-                                 Icon="{x:Static ui:FluentSystemIcons.ReOrder_16_Regular}" FontSize="16"
+                    <handy:Icon touch:TouchAwareDragDropHelper.IsGripHandle="True"
+                                 Glyph="{x:Static handy:SettingsIcons.Sort}" FontSize="16"
                                  Cursor="SizeAll" VerticalAlignment="Center" Margin="-6,0,0,0"
                                  RenderTransformOrigin="0.5,0.5">
-                        <ui:FontIcon.RenderTransform>
+                        <handy:Icon.RenderTransform>
                             <RotateTransform Angle="90"/>
-                        </ui:FontIcon.RenderTransform>
-                    </ui:FontIcon>
+                        </handy:Icon.RenderTransform>
+                    </handy:Icon>
                     <Grid Width="16" Height="16" Margin="2,0,4,0" VerticalAlignment="Center">
                         <Path Data="{Binding Id, Converter={StaticResource IdToPathDataConverter}}"
                               Width="16" Height="16" Stretch="Uniform"
-                              Fill="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                              Fill="{DynamicResource PrimaryTextBrush}"
                               Visibility="{Binding Id, Converter={StaticResource IdToIconVisibilityConverter}}"/>
-                        <ui:FontIcon Icon="{Binding Id, Converter={StaticResource IdToIconKeyConverter}}" FontSize="16"
+                        <handy:Icon Glyph="{Binding Id, Converter={StaticResource IdToIconKeyConverter}}" FontSize="16"
                                      Visibility="{Binding Id, Converter={StaticResource IdToIconVisibilityConverter}, ConverterParameter=fontIcon}"/>
                     </Grid>
                     <TextBlock Text="{Binding Id, Converter={StaticResource IdToNameConverter}}"
@@ -70,7 +70,7 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
-                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Delete_16_Regular}" FontSize="16" Foreground="IndianRed"/>
+                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Delete_16_Regular}" FontSize="16" Foreground="IndianRed"/>
                     </Button>
                 </StackPanel>
             </Border>
@@ -89,15 +89,15 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <ui:FontIcon Grid.Column="0" touch:TouchAwareDragDropHelper.IsGripHandle="True"
-                             Icon="{x:Static ui:FluentSystemIcons.ReOrderDotsVertical_20_Filled}" FontSize="24"
+                <handy:Icon Grid.Column="0" touch:TouchAwareDragDropHelper.IsGripHandle="True"
+                             Glyph="{x:Static handy:SettingsIcons.More}" FontSize="24"
                              Cursor="SizeAll" Margin="-1,0,2,0" VerticalAlignment="Center"/>
                 <Grid Grid.Column="1" Width="32" Height="32" Margin="0,-4,4,0" VerticalAlignment="Center">
                     <Path Data="{Binding IconGeometry, Converter={StaticResource StringToGeometryConverter}}"
                           Width="32" Height="32" Stretch="Uniform"
-                          Fill="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                          Fill="{DynamicResource PrimaryTextBrush}"
                           Visibility="{Binding IconGeometry, Converter={StaticResource NullToVisibilityConverter}}"/>
-                    <ui:FontIcon Icon="{Binding IconKey}" FontSize="28"
+                    <handy:Icon GlyphSource="{Binding IconKey}" FontSize="28"
                                  Visibility="{Binding IconKey, Converter={StaticResource NullToVisibilityConverter}}"/>
                 </Grid>
 
@@ -118,7 +118,7 @@
             </Grid>
         </DataTemplate>
     </ResourceDictionary>
-    </Page.Resources>
+    </handy:SettingsPage.Resources>
 
     <Grid Margin="24,0,24,0">
         <Grid.RowDefinitions>
@@ -148,23 +148,23 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal">
                 <Button Click="ButtonRefreshConfig_Click" Style="{StaticResource BorderlessIconButtonStyle}" Padding="8,6" Margin="0,0,4,0"
                         ToolTip="{x:Static props:FloatingBarStrings.ToolbarPage_RefreshProfile}">
-                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ArrowSync_16_Regular}"/>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Sync}"/>
                 </Button>
                 <Button Click="ButtonNewConfig_Click" Style="{StaticResource BorderlessIconButtonStyle}" Padding="8,6" Margin="0,0,4,0"
                         ToolTip="{x:Static props:FloatingBarStrings.ToolbarPage_NewProfile}">
-                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Add_16_Regular}"/>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Add_16_Regular}"/>
                 </Button>
                 <Button Click="ButtonDuplicateConfig_Click" Style="{StaticResource BorderlessIconButtonStyle}" Padding="8,6" Margin="0,0,4,0"
                         ToolTip="{x:Static props:FloatingBarStrings.ToolbarPage_DuplicateProfile}">
-                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Copy_16_Regular}"/>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Copy_16_Regular}"/>
                 </Button>
                 <Button Click="ButtonDeleteConfig_Click" Style="{StaticResource BorderlessIconButtonStyle}" Padding="8,6" Margin="0,0,4,0"
                         ToolTip="{x:Static props:FloatingBarStrings.ToolbarPage_DeleteProfile}">
-                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Delete_16_Regular}"/>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Delete_16_Regular}"/>
                 </Button>
                 <Button Click="ButtonOpenConfigFolder_Click" Style="{StaticResource BorderlessIconButtonStyle}" Padding="8,6"
                         ToolTip="{x:Static props:FloatingBarStrings.ToolbarPage_OpenConfigFolder}">
-                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.FolderOpen_16_Regular}"/>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.FolderOpen_16_Regular}"/>
                 </Button>
             </StackPanel>
         </Grid>
@@ -190,15 +190,15 @@
                     <Button Click="ButtonCloseGroupChildren_Click" Style="{StaticResource BorderlessIconButtonStyle}" Padding="6,4" Margin="0,0,4,0"
                             ToolTip="{x:Static props:FloatingBarStrings.ToolbarPage_CloseGroupChildren}"
                             DockPanel.Dock="Right" VerticalAlignment="Center">
-                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Dismiss_16_Regular}"/>
+                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Cancel}"/>
                     </Button>
                     <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_GroupChildren}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" VerticalAlignment="Center"/>
                 </DockPanel>
                 <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_GroupChildrenHint}"
                            Opacity="0.65" FontSize="12" Margin="0,0,0,6"/>
-                <Border BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                <Border BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1" CornerRadius="6" Padding="4"
-                        Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                        Background="{DynamicResource SecondaryRegionBrush}"
                         MinHeight="40">
                     <ListView x:Name="GroupChildrenListBox"
                              ItemsSource="{Binding GroupChildren}"
@@ -252,13 +252,12 @@
 
         <!-- ===== GridSplitter ===== -->
         <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch"
-                      Background="{DynamicResource ControlStrokeColorDefaultBrush}"
+                      Background="{DynamicResource BorderBrush}"
                       ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
                       Cursor="SizeNS" Margin="0,1,0,1"/>
 
         <!-- ===== Section 3: 组件库 / 组件设置 / 高级设置 ===== -->
         <TabControl Grid.Row="3" x:Name="SettingsTabControl" Margin="0,4,0,0"
-                    Style="{StaticResource {x:Static ui:ThemeKeys.TabControlPivotStyleKey}}"
                     ItemContainerStyle="{StaticResource CompactTabItemPivotStyle}"
                     SelectedIndex="{Binding SettingsTabIndex}">
             <TabControl.Resources>
@@ -268,33 +267,35 @@
             <!-- ===== Tab 1: 组件库 ===== -->
             <TabItem Header="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentLibrary}">
                 <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
-                    <ikw:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
+                    <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentLibraryHint}"
                                    Opacity="0.65" FontSize="12" Margin="0,0,0,8"/>
-                        <ui:ListView ItemsSource="{Binding AvailableItems}"
+                        <ListView ItemsSource="{Binding AvailableItems}"
                                  ItemTemplate="{StaticResource LibraryItemTemplate}"
                                  dd:DragDrop.IsDragSource="True"
                                  touch:TouchAwareDragDropHelper.IsEnabled="True"
                                  Background="Transparent" BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  SelectionMode="Single"
                                  SelectionChanged="LibraryList_SelectionChanged">
-                            <ui:ListView.ItemContainerStyle>
-                                <Style TargetType="ui:ListViewItem">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
                                     <Setter Property="Padding" Value="8,0"/>
                                     <Setter Property="MinHeight" Value="0"/>
                                     <Setter Property="Margin" Value="1.5"/>
                                     <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                     <EventSetter Event="Loaded" Handler="ListViewItem_Loaded"/>
                                 </Style>
-                            </ui:ListView.ItemContainerStyle>
-                            <ui:ListView.ItemsPanel>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel Orientation="Horizontal"
                                                helpers:WrapPanelAutoResize.TargetWidth="225"/>
                                 </ItemsPanelTemplate>
-                            </ui:ListView.ItemsPanel>
-                        </ui:ListView>
-                    </ikw:SimpleStackPanel>
+                            </ListView.ItemsPanel>
+                        </ListView>
+                    </handy:SimpleStackPanel>
                 </ScrollViewer>
             </TabItem>
 
@@ -304,7 +305,7 @@
                     <Binding Path="SelectedEntry" Converter="{StaticResource NullToVisibilityConverter}"/>
                 </TabItem.Visibility>
                 <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
-                    <ikw:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
+                    <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentProperties}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
 
@@ -312,7 +313,7 @@
                         <StackPanel x:Name="PanelPluginCustomSettings" Visibility="Collapsed">
                         </StackPanel>
 
-                    </ikw:SimpleStackPanel>
+                    </handy:SimpleStackPanel>
                 </ScrollViewer>
             </TabItem>
 
@@ -322,7 +323,7 @@
                     <Binding Path="SelectedEntry" Converter="{StaticResource NullToVisibilityConverter}"/>
                 </TabItem.Visibility>
                 <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
-                    <ikw:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
+                    <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentProperties}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
 
@@ -332,26 +333,26 @@
                                                       SwitchName="ToggleSwitchShowSeparateBorder"
                                                       Toggled="CardShowSeparateBorder_Toggled"/>
 
-                        <ui:SettingsExpander Header="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyle}"
+                        <handy:SettingsExpander Header="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyle}"
                                              Description="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyleDesc}"
                                              IsExpanded="True">
-                            <ui:SettingsExpander.Items>
-                                <ui:SettingsCard ContentAlignment="Left">
+                            <handy:SettingsExpander.Items>
+                                <handy:SettingsCard HorizontalContentAlignment="Left">
                                     <CheckBox x:Name="CheckBoxRedStyleIcon"
                                               Content="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyleIcon}"
                                               Checked="CheckBoxRedStyleIcon_Changed"
                                               Unchecked="CheckBoxRedStyleIcon_Changed"/>
-                                </ui:SettingsCard>
-                                <ui:SettingsCard ContentAlignment="Left">
+                                </handy:SettingsCard>
+                                <handy:SettingsCard HorizontalContentAlignment="Left">
                                     <CheckBox x:Name="CheckBoxRedStyleText"
                                               Content="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyleText}"
                                               Checked="CheckBoxRedStyleText_Changed"
                                               Unchecked="CheckBoxRedStyleText_Changed"/>
-                                </ui:SettingsCard>
-                            </ui:SettingsExpander.Items>
-                        </ui:SettingsExpander>
+                                </handy:SettingsCard>
+                            </handy:SettingsExpander.Items>
+                        </handy:SettingsExpander>
 
-                    </ikw:SimpleStackPanel>
+                    </handy:SimpleStackPanel>
                 </ScrollViewer>
             </TabItem>
 
@@ -361,15 +362,15 @@
                     <Binding Path="SelectedEntry" Converter="{StaticResource NullToVisibilityConverter}"/>
                 </TabItem.Visibility>
                 <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
-                    <ikw:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
+                    <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_HideByRules}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4"/>
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_HideByRulesDesc}"
                                    Opacity="0.65" FontSize="12" Margin="0,0,0,8"/>
 
-                        <Border BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                        <Border BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1" CornerRadius="8" Padding="12"
-                                Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}">
+                                Background="{DynamicResource SecondaryRegionBrush}">
                             <StackPanel>
                                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
                                     <ComboBox x:Name="ComboBoxRulesetMode"
@@ -391,9 +392,9 @@
                                 <ItemsControl x:Name="ItemsControlGroups">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                            <Border BorderBrush="{DynamicResource BorderBrush}"
                                                     BorderThickness="1" CornerRadius="6" Padding="8"
-                                                    Margin="0,4" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                                                    Margin="0,4" Background="{DynamicResource RegionBrush}">
                                                 <StackPanel>
                                                     <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
                                                         <ComboBox SelectedIndex="{Binding Mode, Converter={StaticResource LogicalModeToIntConverter}, Mode=OneWay}"
@@ -413,7 +414,7 @@
                                                                     VerticalAlignment="Center" Margin="8,0,0,0">
                                                             <Ellipse Width="8" Height="8" Margin="0,0,4,0"
                                                                      Fill="{Binding State, Converter={StaticResource StateToBrushConverter}}"/>
-                                                            <ui:ToggleSwitch IsOn="{Binding IsEnabled}"
+                                                            <handy:Switch IsOn="{Binding IsEnabled}"
                                                                               Toggled="CheckBoxGroupEnabled_Changed"
                                                                               ToolTip="{x:Static props:FloatingBarStrings.ToolbarPage_EnableConditionGroup}" Margin="0,0,4,0"/>
                                                             <Button Content="{x:Static props:FloatingBarStrings.ToolbarPage_Duplicate}" Click="ButtonDuplicateGroup_Click"
@@ -463,7 +464,7 @@
                             </StackPanel>
                         </Border>
 
-                    </ikw:SimpleStackPanel>
+                    </handy:SimpleStackPanel>
                 </ScrollViewer>
             </TabItem>
         </TabControl>
@@ -472,4 +473,4 @@
         <Button Grid.Row="4" Content="{x:Static props:FloatingBarStrings.ToolbarPage_ResetLayout}" Click="ButtonReset_Click"
                 Padding="20,10" HorizontalAlignment="Left" Margin="0,12,0,16"/>
     </Grid>
-</ui:Page>
+</handy:SettingsPage>

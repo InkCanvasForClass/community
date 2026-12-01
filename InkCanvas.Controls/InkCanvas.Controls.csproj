@@ -36,8 +36,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="iNKORE.UI.WPF.Modern" Version="0.11.0" />
-    <PackageReference Include="iNKORE.UI.WPF" Version="1.2.8" />
+    <!-- 已迁移为纯 WPF 控件（不再依赖 iNKORE UI 库），因此本包不再包含 iNKORE 依赖。 -->
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.303" PrivateAssets="All" />
   </ItemGroup>
 

@@ -5,11 +5,12 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+using ContentDialogButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class ToolbarAppearancePage : Page
+    public partial class ToolbarAppearancePage : SettingsPageBase
     {
         private bool _isLoaded = false;
 
@@ -99,6 +100,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (CardDisableToolbarAnimation != null)
             {
                 CardDisableToolbarAnimation.IsOn = settings.Appearance.DisableToolbarAnimation;
+            }
+
+            // 加载工具栏动画手感（弹簧预设）
+            if (ComboBoxToolbarMotionPreset != null)
+            {
+                ComboBoxToolbarMotionPreset.SelectedIndex =
+                    Math.Max(0, Math.Min(2, settings.Appearance.ToolbarMotionPreset));
             }
 
             // 加载旧版浮动栏 UI 设置
@@ -263,6 +271,22 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (CardDisableToolbarAnimation == null) return;
 
             SettingsManager.Settings.Appearance.DisableToolbarAnimation = CardDisableToolbarAnimation.IsOn;
+            SettingsManager.SaveSettingsToFile();
+
+            // 立即生效：不必等下一次模式切换才把新设置应用到组件显隐
+            Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
+                !CardDisableToolbarAnimation.IsOn);
+        }
+
+        private void ComboBoxToolbarMotionPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            if (ComboBoxToolbarMotionPreset == null) return;
+
+            int preset = Math.Max(0, Math.Min(2, ComboBoxToolbarMotionPreset.SelectedIndex));
+            if (SettingsManager.Settings.Appearance.ToolbarMotionPreset == preset) return;
+
+            SettingsManager.Settings.Appearance.ToolbarMotionPreset = preset;
             SettingsManager.SaveSettingsToFile();
         }
 
@@ -535,14 +559,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (mw == null) return;
 
             var content = new AddCustomIconWindow(mw);
-            var dialog = new iNKORE.UI.WPF.Modern.Controls.ContentDialog
+            var dialog = new Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog
             {
                 Title = Properties.RandomStrings.Random_AddIcon_WindowTitle,
                 Content = content,
                 PrimaryButtonText = FloatingBarStrings.Tools_Save,
                 CloseButtonText = Properties.RandomStrings.Random_Cancel,
                 Owner = Window.GetWindow(this) ?? mw,
-                DefaultButton = iNKORE.UI.WPF.Modern.Controls.ContentDialogButton.Primary
+                DefaultButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton.Primary
             };
 
             content.OnInputChanged += () =>
@@ -571,13 +595,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (mw == null) return;
 
             var content = new CustomIconWindow(mw);
-            var dialog = new iNKORE.UI.WPF.Modern.Controls.ContentDialog
+            var dialog = new Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog
             {
                 Title = Properties.ThemeStrings.Theme_CustomFloatingIconLabel,
                 Content = content,
                 CloseButtonText = Properties.NotificationStrings.AnimationOff,
                 Owner = Window.GetWindow(this) ?? mw,
-                DefaultButton = iNKORE.UI.WPF.Modern.Controls.ContentDialogButton.Close
+                DefaultButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton.Close
             };
             await dialog.ShowAsync();
         }
