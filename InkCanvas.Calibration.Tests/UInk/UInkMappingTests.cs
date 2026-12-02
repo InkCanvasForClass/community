@@ -181,6 +181,8 @@ namespace InkCanvas.Calibration.Tests.UInk
                 Width = 4, Height = 4, IgnorePressure = false, FitToCurve = true
             });
             var fitted = stroke.GetBezierStylusPoints();
+            c.That(fitted.Any(p => !float.IsFinite(p.PressureFactor)),
+                "fixture reproduces WPF non-finite pressure interpolation");
             var ink = UInkConversion.StrokeToInk(stroke);
 
             c.Equal(fitted.Count, ink.Points.Length, "Bezier geometry is retained");
