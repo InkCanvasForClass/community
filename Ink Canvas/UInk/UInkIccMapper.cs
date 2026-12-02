@@ -168,6 +168,8 @@ namespace Ink_Canvas.UInk
                 if (page.Strokes != null)
                     for (int i = 0; i < page.Strokes.Count; i++)
                     {
+                        try
+                        {
                         var geometry = (page.Strokes[i] as FilledGlyphStroke)?.GlyphGeometry;
                         if (geometry == null && page.GlyphFallbacks != null)
                             page.GlyphFallbacks.TryGetValue(page.Strokes[i], out geometry);
@@ -214,12 +216,28 @@ namespace Ink_Canvas.UInk
                         if (geometry != null)
                         {
                             note?.Invoke("glyphOutline");
+                            // Convert the complete glyph outline before appending anything, so a bad
+                            // segment cannot leave a partially exported glyph in the document.
+                            var glyphInks = new List<UInkInk>();
                             foreach (var outline in IccShapeDescriptor.OutlineGlyph(geometry, page.Strokes[i].DrawingAttributes))
-                                Append(UInkConversion.StrokeToInk(outline, map: map, note: note), page.StrokeOwners, i);
+                            {
+                                var glyphInk = UInkConversion.StrokeToInk(outline, map: map, note: note);
+                                if (glyphInk != null) glyphInks.Add(glyphInk);
+                            }
+                            foreach (var glyphInk in glyphInks)
+                                Append(glyphInk, page.StrokeOwners, i);
                             continue;
                         }
                         var ink = UInkConversion.StrokeToInk(page.Strokes[i], map: map, note: note);
                         if (ink != null) Append(ink, page.StrokeOwners, i);
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException ||
+                            ex is ArgumentException || ex is ArithmeticException)
+                        {
+                            // A malformed/out-of-range stroke must not abort the complete document snapshot.
+                            // Keep the original WPF stroke untouched and continue with the remaining content.
+                            note?.Invoke($"strokeSkipped:{i}:{ex.GetType().Name}");
+                        }
                     }
 
                 // INK-3：交错的插入组必须合并。区间内遇到另一组则延长到其末端。
