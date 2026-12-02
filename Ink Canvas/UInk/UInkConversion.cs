@@ -77,8 +77,14 @@ namespace Ink_Canvas.UInk
                 var p = points[i];
                 var absolute = map.FromDip(p.X, p.Y);
                 float pressure = fittedPressures == null ? p.PressureFactor : fittedPressures[i];
+                if (fittedPressures != null && !float.IsFinite(p.PressureFactor))
+                    note?.Invoke("fitPressureInterpolationRecovered");
                 if (!float.IsFinite(pressure))
+                {
+                    note?.Invoke("pressureFallback");
                     pressure = i > 0 && fittedPressures != null ? fittedPressures[i - 1] : 0.5f;
+                }
+                if (pressure < 0 || pressure > 1) note?.Invoke("pressureClamped");
                 pressure = Math.Clamp(pressure, 0f, 1f);
                 float q = ignorePressure ? 1f : 0.25f + 1.5f * pressure;
                 var point = new UInkPoint((float)(absolute.X - previous.X), (float)(absolute.Y - previous.Y),
