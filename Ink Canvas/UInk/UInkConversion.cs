@@ -114,7 +114,18 @@ namespace Ink_Canvas.UInk
             int segment = 0;
             for (int i = 0; i < fitted.Count; i++)
             {
-                if (i > 0) fittedLength += Distance(fitted[i - 1], fitted[i]);
+                if (i == 0)
+                {
+                    result[i] = source[0].PressureFactor;
+                    continue;
+                }
+                if (i == fitted.Count - 1)
+                {
+                    result[i] = source[^1].PressureFactor;
+                    continue;
+                }
+
+                fittedLength += Distance(fitted[i - 1], fitted[i]);
                 while (segment < source.Count - 2 && fittedLength >= cumulative[segment + 1])
                     segment++;
 
