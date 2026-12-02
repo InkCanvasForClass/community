@@ -55,6 +55,11 @@ namespace Ink_Canvas.UInk
                 stroke.GetPropertyData(ImportedOpacityGuid) is float imported
                     ? imported : da.IsHighlighter ? 0.5f : da.Color.A / 255f;
             var points = da.FitToCurve ? stroke.GetBezierStylusPoints() : stroke.StylusPoints;
+            // WPF interpolates fitted pressure through float arc lengths. Very short segments
+            // after long paths can collapse the denominator to zero and produce NaN pressure.
+            // Recompute pressure samples with double precision while retaining WPF's curve.
+            var fittedPressures = da.FitToCurve
+                ? GetFittedPressureFactors(stroke.StylusPoints, points) : null;
             var ink = new UInkInk
             {
                 ContentId = contentId, UndoId = undoId,
@@ -71,7 +76,17 @@ namespace Ink_Canvas.UInk
             {
                 var p = points[i];
                 var absolute = map.FromDip(p.X, p.Y);
-                float q = ignorePressure ? 1f : 0.25f + 1.5f * p.PressureFactor;
+                float pressure = fittedPressures == null ? p.PressureFactor : fittedPressures[i];
+                if (fittedPressures != null && !float.IsFinite(p.PressureFactor))
+                    note?.Invoke("fitPressureInterpolationRecovered");
+                if (!float.IsFinite(pressure))
+                {
+                    note?.Invoke("pressureFallback");
+                    pressure = i > 0 && fittedPressures != null ? fittedPressures[i - 1] : 0.5f;
+                }
+                if (pressure < 0 || pressure > 1) note?.Invoke("pressureClamped");
+                pressure = Math.Clamp(pressure, 0f, 1f);
+                float q = ignorePressure ? 1f : 0.25f + 1.5f * pressure;
                 var point = new UInkPoint((float)(absolute.X - previous.X), (float)(absolute.Y - previous.Y),
                     (float)map.LengthFromDip(q * diameter));
                 if (!float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(point.Width) || point.Width <= 0)
@@ -84,6 +99,76 @@ namespace Ink_Canvas.UInk
             if (ink.Points.Length == 1 && stroke.ContainsPropertyData(IccShapeDescriptor.FocusProperty))
                 WriteFocusStyle(stroke, ink, map);
             return ink;
+        }
+
+        private static float[] GetFittedPressureFactors(StylusPointCollection source, StylusPointCollection fitted)
+        {
+            var result = new float[fitted.Count];
+            if (fitted.Count == 0 || source.Count == 0) return result;
+            if (source.Count == 1)
+            {
+                Array.Fill(result, source[0].PressureFactor);
+                return result;
+            }
+
+            // Mirror WPF's distance-based interpolation without its float precision loss.
+            var cumulative = new double[source.Count];
+            for (int i = 1; i < source.Count; i++)
+                cumulative[i] = cumulative[i - 1] + Distance(source[i - 1], source[i]);
+
+            double fittedLength = 0;
+            int segment = 0;
+            for (int i = 0; i < fitted.Count; i++)
+            {
+                if (i == 0)
+                {
+                    result[i] = source[0].PressureFactor;
+                    continue;
+                }
+                if (i == fitted.Count - 1)
+                {
+                    result[i] = source[^1].PressureFactor;
+                    continue;
+                }
+
+                fittedLength += Distance(fitted[i - 1], fitted[i]);
+                while (segment < source.Count - 2 && fittedLength >= cumulative[segment + 1])
+                    segment++;
+
+                if (fittedLength >= cumulative[^1])
+                {
+                    result[i] = source[^1].PressureFactor;
+                    continue;
+                }
+
+                // Duplicate source samples have no interpolation interval.
+                while (segment < source.Count - 2 && cumulative[segment + 1] <= cumulative[segment])
+                    segment++;
+
+                double span = cumulative[segment + 1] - cumulative[segment];
+                if (!(span > 0))
+                {
+                    result[i] = source[segment].PressureFactor;
+                    continue;
+                }
+
+                double t = Math.Clamp((fittedLength - cumulative[segment]) / span, 0, 1);
+                double p0 = source[segment].PressureFactor;
+                double p1 = source[segment + 1].PressureFactor;
+                result[i] = (float)(p0 + (p1 - p0) * t);
+            }
+
+            return result;
+        }
+
+        private static double Distance(StylusPoint a, StylusPoint b)
+        {
+            double dx = Math.Abs(b.X - a.X);
+            double dy = Math.Abs(b.Y - a.Y);
+            double max = Math.Max(dx, dy);
+            if (max == 0) return 0;
+            double min = Math.Min(dx, dy);
+            return max * Math.Sqrt(1 + (min / max) * (min / max));
         }
 
         public static List<UInkInk> StrokesToInks(StrokeCollection strokes, uint startContentId = 0, uint undoId = 0)
