@@ -168,8 +168,6 @@ namespace Ink_Canvas.UInk
                 if (page.Strokes != null)
                     for (int i = 0; i < page.Strokes.Count; i++)
                     {
-                        try
-                        {
                         var geometry = (page.Strokes[i] as FilledGlyphStroke)?.GlyphGeometry;
                         if (geometry == null && page.GlyphFallbacks != null)
                             page.GlyphFallbacks.TryGetValue(page.Strokes[i], out geometry);
@@ -230,14 +228,6 @@ namespace Ink_Canvas.UInk
                         }
                         var ink = UInkConversion.StrokeToInk(page.Strokes[i], map: map, note: note);
                         if (ink != null) Append(ink, page.StrokeOwners, i);
-                        }
-                        catch (Exception ex) when (ex is InvalidOperationException ||
-                            ex is ArgumentException || ex is ArithmeticException)
-                        {
-                            // A malformed/out-of-range stroke must not abort the complete document snapshot.
-                            // Keep the original WPF stroke untouched and continue with the remaining content.
-                            note?.Invoke($"strokeSkipped:{i}:{ex.GetType().Name}");
-                        }
                     }
 
                 // INK-3：交错的插入组必须合并。区间内遇到另一组则延长到其末端。
