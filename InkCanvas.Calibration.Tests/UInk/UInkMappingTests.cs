@@ -181,7 +181,14 @@ namespace InkCanvas.Calibration.Tests.UInk
                 Width = 4, Height = 4, IgnorePressure = false, FitToCurve = true
             });
             var fitted = stroke.GetBezierStylusPoints();
-            c.That(fitted.Any(p => !float.IsFinite(p.PressureFactor)),
+            bool hasNonFiniteWpfPressure = false;
+            foreach (var sample in fitted)
+                if (!float.IsFinite(sample.PressureFactor))
+                {
+                    hasNonFiniteWpfPressure = true;
+                    break;
+                }
+            c.That(hasNonFiniteWpfPressure,
                 "fixture reproduces WPF non-finite pressure interpolation");
             var ink = UInkConversion.StrokeToInk(stroke);
 
