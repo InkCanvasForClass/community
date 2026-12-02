@@ -172,6 +172,7 @@ namespace InkCanvas.Calibration.Tests.UInk
                 new StylusPoint(0, 0, 0.1f),
                 new StylusPoint(100000, 0, 0.3f),
                 new StylusPoint(100000.001, 0.001, 0.9f),
+                new StylusPoint(100000.001, 0.001, 0.6f),
                 new StylusPoint(100010, 100, 0.2f),
                 new StylusPoint(99990, 100, 0.8f)
             };
