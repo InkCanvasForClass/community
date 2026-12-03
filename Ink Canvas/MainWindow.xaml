@@ -246,6 +246,15 @@
                        ClipToBounds="False" 
                        Background="Transparent" />
 
+            <!-- 实时墨迹覆盖层：自绘笔画放在 InkCanvas 之上的独立层，
+                 不再作为 inkCanvas 的子元素参与它的布局/渲染路径。 -->
+            <Grid x:Name="RealtimeInkLayer" Panel.ZIndex="900" IsHitTestVisible="False" />
+
+            <!-- 已提交笔画的自绘层：raw 书写期间 InkPresenter 隐藏，由这一层显示历史墨迹，
+                 避免两指远距离时脏区并集把整屏笔画重新软件光栅化。 -->
+            <helpers:VisualCanvas x:Name="CommittedInkLayer" Panel.ZIndex="800"
+                                  IsHitTestVisible="False" Visibility="Collapsed" />
+
             <Canvas x:Name="EraserOverlayCanvas" d:Visibility="Collapsed"
                     Background="Transparent"
                     IsHitTestVisible="False"
@@ -1628,5 +1637,8 @@
                 </Border>
             </Border>
         </Grid>
+        <!-- 多鼠标软件光标层：仅多鼠标模式显示，不吃输入事件 -->
+        <Canvas x:Name="RawCursorLayer" Panel.ZIndex="10000"
+                IsHitTestVisible="False" Visibility="Collapsed" />
     </Grid>
 </helpers:PerformanceTransparentWin>

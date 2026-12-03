@@ -30,7 +30,7 @@ namespace Ink_Canvas
                 // HUD 需要刷新率作为判读基准，显示前先探测一次
                 RenderPacingController.ProbeDisplayRefreshRate();
 
-                _renderFpsOverlay = new RenderFpsOverlay();
+                _renderFpsOverlay = new RenderFpsOverlay(DescribeRawInputDebugSnapshot);
                 _renderFpsOverlay.Show();
             }
             catch (System.Exception ex)

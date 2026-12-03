@@ -39,11 +39,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     CardDisablePressure.IsOn = settings.Canvas.DisablePressure;
                     CardUseWinRTInk.IsOn = settings.Canvas.UseWinRTInk;
 
-                    int curveMode = 0;
-                    if (settings.Canvas.UseAdvancedBezierSmoothing) curveMode = 2;
-                    else if (settings.Canvas.FitToCurve) curveMode = 1;
-                    ComboBoxCurveSmoothingMode.SelectedIndex = curveMode;
-
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
                     LoadBrushAutoRestoreColor(settings.Canvas.BrushAutoRestoreColor);
 
@@ -141,33 +136,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsManager.SaveSettingsToFile();
             // 切换实验性墨迹管线：让 MainWindow 按当前逻辑工具挂载/卸载系统湿墨。
             (Application.Current.MainWindow as MainWindow)?.SyncWinRTInkPipelineWithLogicalTool();
-        }
-
-        private void ComboBoxCurveSmoothingMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!_isLoaded) return;
-            var item = ComboBoxCurveSmoothingMode?.SelectedItem as ComboBoxItem;
-            if (item == null) return;
-            var tag = item.Tag?.ToString() ?? "0";
-            switch (tag)
-            {
-                case "1":
-                    SettingsManager.Settings.Canvas.FitToCurve = true;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = false;
-                    break;
-                case "2":
-                    SettingsManager.Settings.Canvas.FitToCurve = false;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = true;
-                    break;
-                default:
-                    SettingsManager.Settings.Canvas.FitToCurve = false;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = false;
-                    break;
-            }
-            SettingsManager.SaveSettingsToFile();
-            SettingsActionHub.OnCurveSmoothingModeChanged(
-                SettingsManager.Settings.Canvas.FitToCurve,
-                SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing);
         }
 
         private void BrushAutoRestoreTimesTextBox_TextChanged(object sender, TextChangedEventArgs e)

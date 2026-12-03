@@ -281,8 +281,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             return true;
         }
 
-        public static bool MigrateUInkDefaultSaveFormat()
-        {
+        public static bool MigrateUInkDefaultSaveFormat()        {
             if (Settings == null || Settings.UInkDefaultMigrated) return false;
 
             var automation = Settings.Automation ??= new Automation();

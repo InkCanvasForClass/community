@@ -33,7 +33,7 @@ namespace Ink_Canvas
         private HwndSource _ownerHwndSource;
         private bool _floatingBarZOrderGuardInstalled;
         private bool _floatingBarZOrderAssertPending;
-        private DispatcherTimer _floatingBarZOrderWatchdog;
+        private ZOrderWatcher _floatingBarZOrderWatcher;
 
         /// <summary>桥接层是否已经主动显示过工具栏窗口（用于过滤启动早期的主窗口 IsVisibleChanged）。</summary>
         private bool _floatingBarWindowShown;
@@ -206,14 +206,13 @@ namespace Ink_Canvas
         /// </summary>
         private void StartFloatingBarZOrderWatchdog()
         {
-            if (_floatingBarZOrderWatchdog != null) return;
+            if (_floatingBarZOrderWatcher != null) return;
 
-            _floatingBarZOrderWatchdog = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = TimeSpan.FromMilliseconds(400)
-            };
-            _floatingBarZOrderWatchdog.Tick += (s, e) => _floatingToolbarWindow?.VerifyZOrderAboveOwner();
-            _floatingBarZOrderWatchdog.Start();
+            // 事件驱动：前台窗口变化或 Z 序重排时立刻校验工具栏层级，
+            // 不再用 400ms 定时器轮询。回调已在 UI 线程且同一轮事件会合并。
+            _floatingBarZOrderWatcher = new ZOrderWatcher(Dispatcher,
+                () => _floatingToolbarWindow?.VerifyZOrderAboveOwner());
+            _floatingBarZOrderWatcher.Start();
         }
 
         private void DisposeFloatingToolbarWindow()
@@ -235,8 +234,8 @@ namespace Ink_Canvas
             _floatingBarZOrderGuardInstalled = false;
             _ownerHwndSource = null;
 
-            _floatingBarZOrderWatchdog?.Stop();
-            _floatingBarZOrderWatchdog = null;
+            _floatingBarZOrderWatcher?.Dispose();
+            _floatingBarZOrderWatcher = null;
 
             try
             {

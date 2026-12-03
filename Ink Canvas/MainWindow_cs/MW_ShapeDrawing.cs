@@ -1148,6 +1148,8 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_TouchMove(object sender, TouchEventArgs e)
         {
+            if (IsWpfTouchSuppressedForRawInputStack(e, false)) return;
+
             if (IsBoardRoamingMode) return;
 
             // 视频展台特殊模式：触摸移动交给 VideoPresenterSpecialModeContainer 的 Manipulation 处理
@@ -1264,8 +1266,6 @@ namespace Ink_Canvas
         {
             _lastRawShapeEndP = endP;
             endP = SnapLineEndPointIfShiftPressed(iniP, endP, drawingShapeMode);
-            // 禁用原有的FitToCurve，使用新的高级贝塞尔曲线平滑
-            if (Settings.Canvas.FitToCurve) drawingAttributes.FitToCurve = false;
             // 在绘制过程中禁用浮动栏交互，避免干扰绘制
             ViewboxFloatingBar.IsHitTestVisible = false;
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
@@ -2048,8 +2048,7 @@ namespace Ink_Canvas
                 finally
                 {
                     RealtimeInkFrameScheduler.Cancel(sv);
-                    if (VisualCanvasList.TryGetValue(MouseRealtimeStrokeId, out var vc) && inkCanvas.Children.Contains(vc))
-                        inkCanvas.Children.Remove(vc);
+                    RemoveVisualCanvas(MouseRealtimeStrokeId);
                     StrokeVisualList.Remove(MouseRealtimeStrokeId);
                     VisualCanvasList.Remove(MouseRealtimeStrokeId);
                     TouchDownPointsList.Remove(MouseRealtimeStrokeId);
@@ -2254,8 +2253,6 @@ namespace Ink_Canvas
                     item.Value.Clear();
                 }
             }
-
-            if (Settings.Canvas.FitToCurve == true) drawingAttributes.FitToCurve = true;
         }
 
         internal static void CommitDrawnShape(TimeMachine machine, StrokeCollection strokes, int mode = 0)

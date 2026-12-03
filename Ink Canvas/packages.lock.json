@@ -397,6 +397,9 @@
       },
       "inkcanvas.pptagent.contracts": {
         "type": "Project"
+      },
+      "touchsuite.rawinput": {
+        "type": "Project"
       }
     },
     "net10.0-windows10.0.19041/win-arm64": {

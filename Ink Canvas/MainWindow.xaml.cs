@@ -998,15 +998,9 @@ namespace Ink_Canvas
                 drawingAttributes.Height = 2.5;
                 drawingAttributes.Width = 2.5;
                 drawingAttributes.IsHighlighter = false;
-                // 默认使用高级贝塞尔曲线平滑，如果未启用则使用原来的FitToCurve
-                if (Settings.Canvas.UseAdvancedBezierSmoothing)
-                {
-                    drawingAttributes.FitToCurve = false;
-                }
-                else
-                {
-                    drawingAttributes.FitToCurve = Settings.Canvas.FitToCurve;
-                }
+                // 平滑统一由 raw 实时模型器负责（设置 → 画布 → 启用平滑）；
+                // WPF 自带的 FitToCurve 会再叠一层曲线拟合，和实时平滑互相打架，固定关闭。
+                drawingAttributes.FitToCurve = false;
 
                 inkCanvas.Gesture += InkCanvas_Gesture;
             }
@@ -1679,6 +1673,9 @@ namespace Ink_Canvas
 
             isLoaded = true;
 
+            // 启动共享库 RawInput 输入栈；任何一步失败都会自动回退 WPF 内置触摸。
+            InitializeRawInputStack();
+
             // 应用颜色主题，这将考虑自定义背景色
             CheckColorTheme(true);
             ApplyFloatingBarTheme();
@@ -2073,6 +2070,9 @@ namespace Ink_Canvas
         {
             LogHelper.WriteLogToFile("[Exit] 主窗口 Closed，开始释放资源", LogHelper.LogType.Info);
 
+            // 先停输入栈：后续清理会让 inkCanvas/页面陆续失效，输入线程不应再投递新触点。
+            ShutdownRawInputStack();
+
             // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。
             // 先等待保存，再启动退出保险丝，避免保险丝提前中断写入。
             if (!_uinkSaves.DrainAsync().Wait(TimeSpan.FromSeconds(30)))
@@ -2163,8 +2163,11 @@ namespace Ink_Canvas
                 _windowOverviewModel = null;
             }
 
-            // 停止置顶维护定时器
+            // 停止置顶维护
             StopTopmostMaintenance();
+
+            // 停输入线程并恢复被多鼠标模式隐藏的系统指针
+            ShutdownRawInputStack();
 
             // 清理统一窗口置顶管理器
             WindowTopmostManager.Shutdown();

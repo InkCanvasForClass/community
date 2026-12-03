@@ -26,6 +26,7 @@ namespace Ink_Canvas.SettingsHost
                 ["SidebarPage"] = () => NavStrings.Nav_Sidebar,
                 ["HotkeyPage"] = () => NavStrings.Nav_Shortcuts,
                 ["CanvasPage"] = () => CanvasStrings.Canvas_GroupTitle,
+                ["InputPage"] = () => "输入",
                 ["InkRecognitionPage"] = () => CanvasStrings.InkRecog_Title,
                 ["PowerPointPage"] = () => PPTStrings.GroupTitle,
                 ["UpdatePage"] = () => NotificationStrings.Type_Update,

@@ -5952,6 +5952,11 @@ namespace Ink_Canvas
             // 否则会出现指示器已切到鼠标、形态仍停在批注的失步（退出白板时的两步走流程即如此）。
             UpdateToolbarComponentVisibility();
 
+            // WindowChrome 模式下窗口没有逐像素透明，点击穿透必须显式跟随工具模式：
+            // 鼠标模式放开（WS_EX_TRANSPARENT），批注/选择等模式收回，否则要么一直吞点击，
+            // 要么批注时点不到画布。
+            ApplyTransparentHitTestForCurrentMode("tool-mode");
+
             SyncWinRTInkPipelineWithLogicalTool();
         }
 

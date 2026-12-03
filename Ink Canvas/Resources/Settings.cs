@@ -35,6 +35,16 @@ namespace Ink_Canvas
         [JsonProperty("gesture")]
         public Gesture Gesture { get; set; } = new Gesture();
 
+        private InputSettings _input = new InputSettings();
+
+        /// <summary>触摸输入栈配置（RawInput / WPF 二选一）。旧配置缺字段或显式 null 时回退默认值。</summary>
+        [JsonProperty("input")]
+        public InputSettings Input
+        {
+            get => _input ?? (_input = new InputSettings());
+            set => _input = value;
+        }
+
         [JsonProperty("inkToShape")]
         public InkToShape InkToShape { get; set; } = new InkToShape();
 
@@ -372,6 +382,61 @@ namespace Ink_Canvas
         public string UsbAuthorizedSns { get; set; } = "";
     }
 
+    /// <summary>
+    /// 触摸输入栈设置。
+    /// <para>默认使用 TouchSuite.RawInput 共享库直接解析 HID 触摸报文；
+    /// 关闭后整体退回 WPF 内置触摸输入（画布墨迹、工具栏点击都由 WPF 处理）。</para>
+    /// </summary>
+    public class InputSettings
+    {
+        /// <summary>是否启用 RawInput 输入栈。false = 完全使用 WPF 原生触摸。</summary>
+        [JsonProperty("useRawInputStack")]
+        public bool UseRawInputStack { get; set; } = true;
+
+        /// <summary>输入模式（0=WPF 原生，1=RawInput）。仅用于设置页下拉框，持久化仍走 UseRawInputStack。</summary>
+        [JsonIgnore]
+        public int Mode
+        {
+            get => UseRawInputStack ? 1 : 0;
+            set => UseRawInputStack = value == 1;
+        }
+
+        /// <summary>
+        /// 鼠标是否也由 RawInput 驱动画布落笔。关闭则鼠标完全交给 WPF。
+        /// 工具栏、菜单、侧边栏始终由 WPF 处理，不受此开关影响。
+        /// </summary>
+        [JsonProperty("useRawInputMouse")]
+        public bool UseRawInputMouse { get; set; } = true;
+
+        /// <summary>
+        /// 多鼠标同时书写：≥2 只鼠标在同一时间段活动时，每只鼠标独立落笔。
+        /// 开启后会临时隐藏并钉住系统指针，退出书写状态后自动恢复。
+        /// 默认关闭：多鼠标判定容易把触控板/虚拟鼠标算进来，误开启会让系统指针被钉住、
+        /// 整个 UI 都点不动，需要用户明确开启。
+        /// </summary>
+        [JsonProperty("multiMouseWriting")]
+        public bool MultiMouseWriting { get; set; }
+
+        /// <summary>
+        /// raw 输入的实时墨迹平滑（TouchSuite.Ink / Inkeys 同款：滑动平均 + 弹簧阻尼 + 固定率重采样）。
+        /// 书写过程中平滑，抬手提交的就是平滑轨迹，收笔后不再整笔替换。默认开启。
+        /// </summary>
+        [JsonProperty("rawInputRealtimeSmoothing")]
+        public bool RawInputRealtimeSmoothing { get; set; } = true;
+
+        /// <summary>
+        /// 忽略上层应用，画布持续输入：raw 触摸/鼠标不再判断输入点是否落在画布上
+        /// （含被其他应用窗口盖住的区域），一律按画布书写落笔。
+        /// 默认关闭：保留命中判定，侧边栏、工具栏、其他窗口保持各自的输入行为。
+        /// </summary>
+        [JsonProperty("continuousCanvasInput")]
+        public bool ContinuousCanvasInput { get; set; }
+
+        /// <summary>右上角调试 HUD 是否显示输入调试行。</summary>
+        [JsonProperty("showInputDebug")]
+        public bool ShowInputDebug { get; set; } = true;
+    }
+
     public class Canvas
     {
         [JsonProperty("inkWidth")]
@@ -408,12 +473,6 @@ namespace Ink_Canvas
         public int EraserShapeType { get; set; } = 1; // 0 - 圆形擦  1 - 黑板擦（默认）
         [JsonProperty("hideStrokeWhenSelecting")]
         public bool HideStrokeWhenSelecting { get; set; } = true;
-        [JsonProperty("fitToCurve")]
-        public bool FitToCurve { get; set; } // 默认关闭原来的贝塞尔平滑
-        [JsonProperty("useAdvancedBezierSmoothing")]
-        public bool UseAdvancedBezierSmoothing { get; set; } = true; // 默认启用高级贝塞尔曲线平滑
-        [JsonProperty("mergeInkSmoothingWithUndo")]
-        public bool MergeInkSmoothingWithUndo { get; set; } = false;
         [JsonProperty("useAsyncInkSmoothing")]
         public bool UseAsyncInkSmoothing { get; set; } = true; // 默认启用异步墨迹平滑
         [JsonProperty("useHardwareAcceleration")]

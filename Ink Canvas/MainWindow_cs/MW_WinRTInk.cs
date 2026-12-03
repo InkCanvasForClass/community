@@ -97,6 +97,10 @@ namespace Ink_Canvas
 
         internal void TryStartWinRTInkPipeline()
         {
+            // RawInput 输入栈自己采集并渲染墨迹；WinRT 湿墨覆盖层由系统 InkPresenter 驱动，
+            // 同时开启会在同一笔上叠出两层墨迹。
+            if (_rawInputInitialized && IsRawInputStackEnabled)
+                return;
             if (Settings?.Canvas?.UseWinRTInk != true)
                 return;
             if (inkCanvas == null)

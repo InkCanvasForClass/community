@@ -38,13 +38,49 @@ namespace Ink_Canvas.Helpers
         private static long PendingEarliestRequestedAt;
 
         private static readonly Action GlobalDispatcherProbeAction = CompleteGlobalDispatcherProbe;
+
         private static DispatcherOperation GlobalDispatcherProbeOperation;
+
         private static long GlobalProbeStartedAt;
         private static double GlobalProbeDelayMs;
 
         private static bool IsRenderingSubscribed;
         private static long LastRenderingAt;
         private static long LastKickAt;
+
+        // ---- 帧率诊断（按秒聚合） ----
+        private static int _diagFrameCount;
+        private static double _diagIntervalSumMs;
+        private static double _diagIntervalMaxMs;
+        private static double _diagWorkSumMs;
+        private static long _diagWindowStartAt;
+
+        private static void AccumulateFrameDiagnostics(double intervalMs, double workMs)
+        {
+            // intervalMs == 0 表示距上一帧超过 100ms（中间空闲/断流），不计入连续帧统计。
+            if (intervalMs <= 0) return;
+
+            long now = Stopwatch.GetTimestamp();
+            if (_diagWindowStartAt == 0L) _diagWindowStartAt = now;
+
+            _diagFrameCount++;
+            _diagIntervalSumMs += intervalMs;
+            if (intervalMs > _diagIntervalMaxMs) _diagIntervalMaxMs = intervalMs;
+            _diagWorkSumMs += workMs;
+
+            if (now - _diagWindowStartAt < Stopwatch.Frequency) return;
+
+            LogHelper.WriteLogToFile(
+                $"[诊断] 墨迹帧 1秒 {_diagFrameCount} 帧 平均间隔={_diagIntervalSumMs / Math.Max(1, _diagFrameCount):F1}ms "
+                + $"最大={_diagIntervalMaxMs:F1}ms 平均自绘={_diagWorkSumMs / Math.Max(1, _diagFrameCount):F2}ms",
+                LogHelper.LogType.Trace);
+
+            _diagFrameCount = 0;
+            _diagIntervalSumMs = 0;
+            _diagIntervalMaxMs = 0;
+            _diagWorkSumMs = 0;
+            _diagWindowStartAt = now;
+        }
         private static int ActiveStrokeSessions;
         private static int IdleEmptyFrameCount;
         private static bool FrameKickPending;
@@ -390,8 +426,14 @@ namespace Ink_Canvas.Helpers
                     renderingIntervalMs);
             }
 
+            var frameWorkStart = Stopwatch.GetTimestamp();
             foreach (var pair in PendingSnapshot)
                 ExecuteRedraw(pair.Key, pair.Value.Kind);
+            var frameWorkMs = ToMilliseconds(Stopwatch.GetTimestamp() - frameWorkStart);
+
+            // 诊断：按秒聚合帧率与自绘耗时。单帧 60ms 可能只是空闲间隙，
+            // 「一秒内多少帧」才能区分「持续低帧率」和「偶发卡顿」。
+            AccumulateFrameDiagnostics(renderingIntervalMs, frameWorkMs);
 
             // 保留原有事件广播供其他模块使用
             RaiseRenderingSample(renderedAt, frameWaitSampleMs);

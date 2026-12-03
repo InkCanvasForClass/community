@@ -328,13 +328,6 @@
                     </handy:SettingsCard>
 
                     <controls:LabeledSettingsCard
-                            Header="{x:Static props:CanvasStrings.Canvas_MergeInkSmoothingWithUndo}"
-                            Description="{x:Static props:CanvasStrings.Canvas_MergeInkSmoothingWithUndoHint}"
-                            Icon="{x:Static handy:SettingsIcons.Undo}"
-                            SwitchName="ToggleSwitchMergeInkSmoothingWithUndo"
-                            helpers:SettingsBinder.PropertyPath="Canvas.MergeInkSmoothingWithUndo" />
-
-                    <controls:LabeledSettingsCard
                             Header="{x:Static props:CanvasStrings.Canvas_ShowCircleCenter}"
                             Icon="{x:Static handy:SettingsIcons.CircleRing}"
                             SwitchName="ToggleSwitchShowCircleCenter"
@@ -347,18 +340,13 @@
                             SwitchName="ToggleSwitchShowCoordinateUnitMarks"
                             helpers:SettingsBinder.PropertyPath="Canvas.ShowCoordinateUnitMarks" />
 
-                    <!-- 复杂下拉：映射到两个设置属性，需要 code-behind -->
-                    <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_CurveSmoothingMode}">
+                    <!-- 实时墨迹平滑：滑动平均 + 弹簧阻尼 + 固定率重采样（TouchSuite.Ink 同款） -->
+                    <handy:SettingsCard Header="启用平滑"
+                            Description="书写过程中实时平滑：滑动平均抑制抖动 + 弹簧阻尼跟随 + 固定率重采样；抬手提交的就是平滑轨迹，收笔后不再整笔替换。关闭则按设备原始采样点落墨。">
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
                         </handy:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="ComboBoxCurveSmoothingMode"
-                                  SelectedIndex="2"
-                                  SelectionChanged="ComboBoxCurveSmoothingMode_SelectionChanged">
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_CurveSmoothing_Off}" Tag="0" />
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WPFBezier}" Tag="1" />
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_AdvancedSmoothing}" Tag="2" />
-                        </ComboBox>
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="Input.RawInputRealtimeSmoothing" />
                     </handy:SettingsCard>
 
                     <!-- Expander + ToggleSwitch：ToggleSwitch 用声明式，Expander.IsExpanded 由 XAML Binding 驱动 -->

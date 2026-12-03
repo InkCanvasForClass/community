@@ -274,7 +274,7 @@ namespace Ink_Canvas
                 RealtimeInkPerformanceMonitor.EndStroke(visual);
             }
             if (VisualCanvasList.TryGetValue(id, out var canvas))
-                inkCanvas.Children.Remove(canvas);
+                RemoveVisualCanvas(canvas);
             StrokeVisualList.Remove(id);
             VisualCanvasList.Remove(id);
             TouchDownPointsList.Remove(id);

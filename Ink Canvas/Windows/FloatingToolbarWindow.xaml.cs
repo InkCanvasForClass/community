@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -43,7 +46,7 @@ namespace Ink_Canvas.Windows
         private const long ZOrderWarningIntervalMs = 5000;
         private long _lastZOrderWarningTick;
 
-        internal FloatingToolbarWindow(MainWindow owner)
+        internal FloatingToolbarWindow(MainWindow owner) : base(preferChromeRendering: false)
         {
             _owner = owner;
 
@@ -74,6 +77,7 @@ namespace Ink_Canvas.Windows
             {
                 source.AddHook(WndProc);
             }
+
         }
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

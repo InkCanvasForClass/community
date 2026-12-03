@@ -284,57 +284,8 @@ namespace Ink_Canvas
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
-            Debug.WriteLine($"墨迹平滑检查: UseAdvancedBezierSmoothing={Settings.Canvas.UseAdvancedBezierSmoothing}, wasStraightened={wasStraightened}");
-            Debug.WriteLine($"异步平滑设置: UseAsyncInkSmoothing={Settings.Canvas.UseAsyncInkSmoothing}, _inkSmoothingManager={_inkSmoothingManager != null}");
-
-            if (Settings.Canvas.UseAdvancedBezierSmoothing && !wasStraightened)
-            {
-                try
-                {
-                    Debug.WriteLine($"开始墨迹平滑处理: 原始点数={e.Stroke.StylusPoints.Count}, 直线拉直={wasStraightened}");
-
-                    if (inkCanvas.Strokes.Contains(e.Stroke))
-                    {
-                        if (Settings.Canvas.UseAsyncInkSmoothing && _inkSmoothingManager != null)
-                        {
-                            Debug.WriteLine("使用异步墨迹平滑");
-                            _ = ProcessStrokeAsync(e.Stroke);
-                        }
-                        else
-                        {
-                            var smoothedStroke = _inkSmoothingManager?.SmoothStroke(e.Stroke) ?? e.Stroke;
-
-                            if (smoothedStroke != e.Stroke)
-                            {
-                                // 补回平滑器未复制的 property data（激光笔迹标记），否则激光笔迹失效。
-                                InkSmoothingManager.CopyPropertyData(e.Stroke, smoothedStroke);
-                                SetNewBackupOfStroke();
-                                // 平滑始终走 TryReplaceLastUserInputHistory（1步撤销），
-                                // 替换原笔画为平滑后笔画，撤销时直接撤销整笔（不区分平滑前/后）。
-                                _currentCommitType = CommitReason.CodeInput;
-                                inkCanvas.Strokes.Remove(e.Stroke);
-                                inkCanvas.Strokes.Add(smoothedStroke);
-                                timeMachine.TryReplaceLastUserInputHistory(new StrokeCollection { smoothedStroke });
-                                _currentCommitType = CommitReason.UserInput;
-                                handwritingScheduleStroke = smoothedStroke;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        Debug.WriteLine("原始笔画不在画布中，跳过平滑处理");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"高级贝塞尔曲线平滑失败: {ex.Message}");
-                }
-            }
-            else if (Settings.Canvas.FitToCurve && !wasStraightened)
-            {
-                drawingAttributes.FitToCurve = true;
-            }
-
+            // 收笔后不再做整笔替换式平滑（高级贝塞尔 / WPF FitToCurve 已移除）：
+            // raw 路径的平滑在书写过程中完成，提交的就是最终轨迹，位置与粗细不会在抬手后跳变。
             return handwritingScheduleStroke;
         }
 
@@ -376,6 +327,20 @@ namespace Ink_Canvas
         {
             if (stroke == null)
                 return;
+
+            // 诊断：任何来源（raw 自绘 / WPF 原生 / WinRT）的落墨都会经过这里。
+            {
+                float pMin = 1f, pMax = 0f;
+                foreach (var sp in stroke.StylusPoints)
+                {
+                    if (sp.PressureFactor < pMin) pMin = sp.PressureFactor;
+                    if (sp.PressureFactor > pMax) pMax = sp.PressureFactor;
+                }
+                LogHelper.WriteLogToFile(
+                    $"[笔迹] 收集 点数={stroke.StylusPoints.Count} 宽={stroke.DrawingAttributes.Width:F2} "
+                    + $"ignoreP={stroke.DrawingAttributes.IgnorePressure} p={pMin:F2}~{pMax:F2}",
+                    LogHelper.LogType.Trace);
+            }
 
             _boothLastStrokeEndTime = DateTime.UtcNow;
 
@@ -469,8 +434,6 @@ namespace Ink_Canvas
             // 标记是否进行了直线拉直
             bool wasStraightened = isPauseStraightened;
             Stroke strokeForHandwritingBeautify = null;
-
-            if (Settings.Canvas.FitToCurve) drawingAttributes.FitToCurve = false;
 
             try
             {
@@ -1058,68 +1021,6 @@ namespace Ink_Canvas
             {
                 var canvasStrokeForHw = wasStraightened ? strokeForHandwritingBeautify : strokeAfterTailSync;
                 ScheduleHandwritingGlyphReplaceAfterStrokeCollected(canvasStrokeForHw);
-            }
-        }
-
-        /// <summary>
-        /// 异步处理笔画平滑
-        /// </summary>
-        /// <param name="originalStroke">原始笔画</param>
-        /// <returns>返回一个表示异步操作的Task</returns>
-        /// <remarks>
-        /// 异步处理笔画平滑的流程：
-        /// 1. 调用墨迹平滑管理器的SmoothStrokeAsync方法
-        /// 2. 在平滑完成后，在UI线程上执行笔画替换
-        /// 3. 如果原始笔画仍然存在于画布中且平滑后的笔画不同，则替换原始笔画
-        /// 4. 捕获并记录可能的异常
-        /// </remarks>
-        private async Task ProcessStrokeAsync(Stroke originalStroke)
-        {
-            try
-            {
-                Debug.WriteLine($"异步平滑开始: 原始点数={originalStroke.StylusPoints.Count}");
-                await _inkSmoothingManager.SmoothStrokeAsync(originalStroke, (original, smoothed) =>
-                {
-                    Debug.WriteLine($"异步平滑完成: 原始点数={original.StylusPoints.Count}, 平滑后点数={smoothed.StylusPoints.Count}");
-                    Debug.WriteLine($"墨迹比较: smoothed != original = {smoothed != original}");
-                    Debug.WriteLine($"画布包含原始墨迹: {inkCanvas.Strokes.Contains(original)}");
-
-                    // 在UI线程上执行笔画替换
-                    if (inkCanvas.Strokes.Contains(original) && smoothed != original)
-                    {
-                        Debug.WriteLine("异步替换原始笔画为平滑后的笔画");
-                        // 平滑器创建的新 Stroke 只克隆 DrawingAttributes，需补回 property data
-                        //（LaserRenderModeGuid 等，否则激光笔迹失效）。
-                        InkSmoothingManager.CopyPropertyData(original, smoothed);
-                        SetNewBackupOfStroke();
-                        if (Settings.Canvas.MergeInkSmoothingWithUndo)
-                        {
-                            _currentCommitType = CommitReason.CodeInput;
-                            inkCanvas.Strokes.Remove(original);
-                            inkCanvas.Strokes.Add(smoothed);
-                            timeMachine.TryReplaceLastUserInputHistory(new StrokeCollection { smoothed });
-                            _currentCommitType = CommitReason.UserInput;
-                        }
-                        else
-                        {
-                            _currentCommitType = CommitReason.ShapeRecognition;
-                            inkCanvas.Strokes.Remove(original);
-                            inkCanvas.Strokes.Add(smoothed);
-                            _currentCommitType = CommitReason.UserInput;
-                        }
-                        // 平滑后的识别快照由回调在画布替换完成后生成，避免防抖线程读取平滑前的旧点。
-                        MigrateHandwritingBeautifyCanvasStrokeReference(original, smoothed);
-                        UpdateHandwritingBeautifyRecognitionSnapshot(smoothed);
-                    }
-                    else
-                    {
-                        Debug.WriteLine($"异步平滑后的笔画与原始笔画相同，未进行替换 (contains={inkCanvas.Strokes.Contains(original)}, different={smoothed != original})");
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"异步墨迹平滑失败: {ex.Message}");
             }
         }
 

@@ -25,7 +25,8 @@ namespace Ink_Canvas.Windows.SettingsViews
         private const int WS_EX_NOACTIVATE = 0x08000000;
 
         private readonly Window _settingsWindow;
-        private DispatcherTimer _zOrderTimer;
+        private Ink_Canvas.Helpers.ZOrderWatcher _zOrderWatcher;
+        private long _lastZOrderTick;
 
         //[DllImport("user32.dll")]
         //private static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -73,11 +74,9 @@ namespace Ink_Canvas.Windows.SettingsViews
                 Height = screen.Bounds.Height;
                 PInvoke.MoveWindow(new HWND(hwnd), screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height, true);
 
-                // 启动 Z 序维持定时器：周期性将 Overlay 置于 SettingsWindow 之上。
-                // WindowTopmostManager 重排 SettingsWindow（SetTopmost）会把它提到 TOPMOST 顶，
-                // 盖住 Overlay；此处用 SetWindowPos(overlay, settingsHWND) 把 Overlay 重新提到
-                // SettingsWindow 之上，但低于被 BoostPopupWindowsAboveChildren 提升的 Popup。
-                StartZOrderTimer();
+                // 事件驱动：设置窗口激活、移动、显示状态变化或系统 Z 序重排时，
+                // 再把 Overlay 提到 SettingsWindow 之上；不再每 100ms 轮询 SetWindowPos。
+                StartZOrderWatcher();
             }
             catch (Exception ex)
             {
@@ -85,16 +84,31 @@ namespace Ink_Canvas.Windows.SettingsViews
             }
         }
 
-        private void StartZOrderTimer()
+        private void StartZOrderWatcher()
         {
-            if (_zOrderTimer != null) return;
+            if (_zOrderWatcher != null) return;
 
-            _zOrderTimer = new DispatcherTimer(DispatcherPriority.Send)
+            _zOrderWatcher = new Ink_Canvas.Helpers.ZOrderWatcher(Dispatcher, MaintainZOrderAboveSettings);
+            _zOrderWatcher.Start();
+
+            if (_settingsWindow != null)
             {
-                Interval = TimeSpan.FromMilliseconds(100)
-            };
-            _zOrderTimer.Tick += (s, e) => MaintainZOrderAboveSettings();
-            _zOrderTimer.Start();
+                _settingsWindow.Activated += OnSettingsWindowChanged;
+                _settingsWindow.LocationChanged += OnSettingsWindowChanged;
+                _settingsWindow.SizeChanged += OnSettingsWindowChanged;
+                _settingsWindow.IsVisibleChanged += OnSettingsWindowVisibilityChanged;
+                _settingsWindow.Closed += OnSettingsWindowChanged;
+            }
+        }
+
+        private void OnSettingsWindowChanged(object sender, EventArgs e)
+        {
+            MaintainZOrderAboveSettings();
+        }
+
+        private void OnSettingsWindowVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            MaintainZOrderAboveSettings();
         }
 
         private void MaintainZOrderAboveSettings()
@@ -103,10 +117,11 @@ namespace Ink_Canvas.Windows.SettingsViews
             if (overlayHandle == IntPtr.Zero) return;
             if (!NativeWindowHelper.IsWindowReady(overlayHandle)) return;
 
-            // 用 HWND_TOPMOST 绝对置顶 Overlay 到 TOPMOST 队列最顶。
-            // SettingsWindow 的 WPF Topmost=true 会在激活/失焦等事件时自动把它重新提到 TOPMOST 顶，
-            // 相对位置插入（SetWindowPos(overlay, settingsHWND)）会被它盖住；
-            // 改用 HWND_TOPMOST 绝对置顶 + 100ms 高频刷新，确保 Overlay 始终压在 SettingsWindow 之上。
+            // 事件可能在一个操作里连续到达，100ms 内只处理一次。
+            long now = Environment.TickCount64;
+            if (now - _lastZOrderTick < 100) return;
+            _lastZOrderTick = now;
+
             // Overlay 为 WS_EX_TRANSPARENT 点击穿透，不会阻挡 SettingsWindow 的鼠标操作，
             // 且 4 个按钮位于屏幕边缘，对设置区中央的 Popup 影响极小。
             PInvoke.SetWindowPos(new HWND(overlayHandle), new HWND(NativeWindowHelper.HWND_TOPMOST), 0, 0, 0, 0,
@@ -115,8 +130,17 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         private void PPTPageFlipPreviewOverlayWindow_Closed(object sender, EventArgs e)
         {
-            _zOrderTimer?.Stop();
-            _zOrderTimer = null;
+            _zOrderWatcher?.Dispose();
+            _zOrderWatcher = null;
+
+            if (_settingsWindow != null)
+            {
+                _settingsWindow.Activated -= OnSettingsWindowChanged;
+                _settingsWindow.LocationChanged -= OnSettingsWindowChanged;
+                _settingsWindow.SizeChanged -= OnSettingsWindowChanged;
+                _settingsWindow.IsVisibleChanged -= OnSettingsWindowVisibilityChanged;
+                _settingsWindow.Closed -= OnSettingsWindowChanged;
+            }
 
             if (ActiveInstance == this)
             {

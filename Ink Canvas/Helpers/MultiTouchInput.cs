@@ -11,7 +11,7 @@ namespace Ink_Canvas.Helpers
 {
     public class VisualCanvas : FrameworkElement
     {
-        private readonly List<DrawingVisual> _visuals = new List<DrawingVisual>();
+        private readonly List<Visual> _visuals = new List<Visual>();
 
         protected override Visual GetVisualChild(int index)
         {
@@ -29,18 +29,19 @@ namespace Ink_Canvas.Helpers
             CacheMode = null;
 
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.LowQuality);
-            RenderOptions.SetEdgeMode(this, EdgeMode.Aliased);
+            // 墨迹必须抗锯齿：Aliased 会让笔迹边缘呈台阶状，多指书写时尤其明显。
+            RenderOptions.SetEdgeMode(this, EdgeMode.Unspecified);
             RenderOptions.SetCachingHint(this, CachingHint.Unspecified);
         }
 
-        public void AddVisual(DrawingVisual visual)
+        public void AddVisual(Visual visual)
         {
             if (visual == null) return;
             _visuals.Add(visual);
             AddVisualChild(visual);
         }
 
-        public void RemoveVisual(DrawingVisual visual)
+        public void RemoveVisual(Visual visual)
         {
             if (visual == null) return;
             if (!_visuals.Remove(visual)) return;
@@ -56,7 +57,7 @@ namespace Ink_Canvas.Helpers
             _visuals.Clear();
         }
 
-        public IReadOnlyList<DrawingVisual> Visuals => _visuals;
+        public IReadOnlyList<Visual> Visuals => _visuals;
     }
 
     /// <summary>
@@ -66,8 +67,6 @@ namespace Ink_Canvas.Helpers
     {
         private int _lastCommittedPointCount = 0;
         private int _lastRenderedPointCount = -1;
-        private const int COMMIT_POINT_THRESHOLD = 48;
-        private DrawingVisual _activeVisual;
         private VisualCanvas _visualCanvas;
         private readonly Dictionary<Color, SolidColorBrush> _brushCache =
             new Dictionary<Color, SolidColorBrush>();
@@ -137,7 +136,10 @@ namespace Ink_Canvas.Helpers
 
         internal void InvalidateVisual()
         {
-            _visualCanvas?.InvalidateVisual();
+            // DrawingVisual 的内容变更由 RenderOpen 自己精确标脏（新旧内容包围盒）；
+            // 以前这里对整块 VisualCanvas 调 InvalidateVisual，会把整个画布范围牵进脏区，
+            // 多指远距离书写时两指的脏矩形并集接近整屏，软件合成成本随之暴涨。
+            // 因此不再做任何事：保留方法只为兼容调度器调用。
         }
 
         /// <summary>
@@ -168,7 +170,7 @@ namespace Ink_Canvas.Helpers
         /// <summary>
         /// 绘制点段到新的DrawingVisual
         /// </summary>
-        private static double PressureToVisualScale(float pressureFactor, bool ignorePressure)
+        internal static double PressureToVisualScale(float pressureFactor, bool ignorePressure)
         {
             if (ignorePressure)
                 return 1.0;
@@ -214,21 +216,28 @@ namespace Ink_Canvas.Helpers
         {
             var visual = new DrawingVisual();
             RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.LowQuality);
-            RenderOptions.SetEdgeMode(visual, EdgeMode.Aliased);
+            // 与 VisualCanvas 保持一致：活跃墨迹抗锯齿，避免笔迹边缘出现台阶。
+            RenderOptions.SetEdgeMode(visual, EdgeMode.Unspecified);
             RenderOptions.SetCachingHint(visual, CachingHint.Unspecified);
             return visual;
         }
 
         private void DrawSegment(DrawingVisual visual, int startIndex, int endIndex)
         {
-            if (Stroke == null || Stroke.StylusPoints.Count == 0 || visual == null) return;
+            if (visual == null) return;
+            using (var dc = visual.RenderOpen())
+                DrawSegments(dc, startIndex, endIndex);
+        }
+
+        private void DrawSegments(DrawingContext dc, int startIndex, int endIndex)
+        {
+            if (Stroke == null || Stroke.StylusPoints.Count == 0 || dc == null) return;
             if (startIndex >= endIndex || startIndex < 0 || endIndex > Stroke.StylusPoints.Count) return;
 
             var points = Stroke.StylusPoints;
             var drawingAttributes = Stroke.DrawingAttributes;
             var ignorePressure = drawingAttributes.IgnorePressure;
 
-            using (var dc = visual.RenderOpen())
             {
                 if (endIndex - startIndex >= 2)
                 {
@@ -256,27 +265,14 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private void CommitActiveVisual(int currentPointCount)
-        {
-            if (_activeVisual == null || currentPointCount <= _lastCommittedPointCount + 1)
-                return;
-
-            _lastCommittedPointCount = currentPointCount;
-            _activeVisual = null;
-            // Keep the per-stroke frozen Pen cache across visual commits.
-            // Long strokes are split into DrawingVisuals, but pressure values
-            // commonly revisit the same quantized widths. Clearing here would
-            // recreate those Pens every COMMIT_POINT_THRESHOLD points.
-        }
-
         /// <summary>
-        /// 重新画出笔迹
+        /// 追加式重绘：每帧只把「新增的点段」画进一个新的 DrawingVisual，旧视觉完全不动。
+        /// 以前是每帧重开同一个活跃 Visual 并重画最近一段点，WPF 会把旧内容包围盒与新内容
+        /// 包围盒一起标脏，快速书写时这段区间很长，多指拉开时还会并成接近整屏。
+        /// 追加式只标脏新增段，与希沃 DynamicRenderer 的做法一致。
         /// </summary>
         public void Redraw(bool forceRedraw = false)
         {
-            // 任何路径(旧 WPF 墨迹/新湿墨提交)走到这里都算一帧"墨迹入帧",
-            // HUD 用此计数得到墨迹帧率。放在最前面,即使 Stroke/_visualCanvas 为 null
-            // 也能保证每次进入 Redraw 入口就 +1(笔迹开始建立时 _visualCanvas 可能尚未挂载)。
             RealtimeInkFrameScheduler.RecordInkTick();
 
             if (Stroke == null || _visualCanvas == null) return;
@@ -284,79 +280,75 @@ namespace Ink_Canvas.Helpers
             var currentPointCount = Stroke.StylusPoints.Count;
             if (currentPointCount == 0) return;
 
-            // Duplicate requests can arrive while this stroke's point set is unchanged.
-            // Avoid reopening the DrawingVisual and replaying all active segments.
-            // ForceRedraw bypasses this guard for same-count point replacements.
-            if (!forceRedraw && currentPointCount == _lastRenderedPointCount)
+            if (forceRedraw || currentPointCount < _lastRenderedPointCount)
+            {
+                RebuildAll();
+                return;
+            }
+
+            if (currentPointCount == _lastRenderedPointCount)
                 return;
 
             var startedAt = RealtimeInkPerformanceMonitor.IsDebugLoggingEnabled ? Stopwatch.GetTimestamp() : 0L;
             var gen0CollectionCountStart = startedAt != 0L ? GC.CollectionCount(0) : -1;
             var gen1CollectionCountStart = startedAt != 0L ? GC.CollectionCount(1) : -1;
             var gen2CollectionCountStart = startedAt != 0L ? GC.CollectionCount(2) : -1;
-            var committed = false;
             try
             {
-                if (_activeVisual == null)
-                {
-                    _activeVisual = CreateDrawingVisual();
-                    _visualCanvas.AddVisual(_activeVisual);
-                }
+                // 与上一段的最后一个点连起来，避免相邻视觉之间出现断点。
+                var startIndex = _lastRenderedPointCount <= 0 ? 0 : _lastRenderedPointCount - 1;
+                var visual = CreateDrawingVisual();
+                DrawSegment(visual, startIndex, currentPointCount);
+                _visualCanvas.AddVisual(visual);
 
-                var activeStartIndex = _lastCommittedPointCount == 0 ? 0 : _lastCommittedPointCount - 1;
-                DrawSegment(_activeVisual, activeStartIndex, currentPointCount);
                 _lastRenderedPointCount = currentPointCount;
-
-                if (currentPointCount - _lastCommittedPointCount >= COMMIT_POINT_THRESHOLD)
-                {
-                    CommitActiveVisual(currentPointCount);
-                    committed = true;
-                }
+                _lastCommittedPointCount = currentPointCount;
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             finally
             {
                 if (startedAt != 0L)
+                {
                     RealtimeInkPerformanceMonitor.RecordRedraw(
                         this,
                         Stopwatch.GetTimestamp() - startedAt,
-                        committed,
+                        false,
                         forceRedraw,
                         gen0CollectionCountStart,
                         gen1CollectionCountStart,
                         gen2CollectionCountStart);
+                }
             }
         }
 
-        /// <summary>
-        /// 强制重绘。当点数回退（如停顿拉直替换 StylusPoints）时清除全部视觉重建；
-        /// 否则只清除活跃区段，保留已提交的视觉缓存。
-        /// </summary>
+        /// <summary>整笔重建：清空全部视觉，把当前点集一次性画成一个 DrawingVisual。</summary>
+        private void RebuildAll()
+        {
+            if (Stroke == null || _visualCanvas == null) return;
+
+            _visualCanvas.Clear();
+            _lastRenderedPointCount = -1;
+            _lastCommittedPointCount = 0;
+
+            var count = Stroke.StylusPoints.Count;
+            if (count == 0) return;
+
+            var visual = CreateDrawingVisual();
+            DrawSegment(visual, 0, count);
+            _visualCanvas.AddVisual(visual);
+
+            _lastRenderedPointCount = count;
+            _lastCommittedPointCount = count;
+        }
+
+        /// <summary>强制重绘。当点数回退（如停顿拉直替换 StylusPoints）时整笔重建。</summary>
         public void ForceRedraw()
         {
             if (Stroke == null || _visualCanvas == null) return;
 
             RealtimeInkFrameScheduler.RecordInkTick();
             RealtimeInkPerformanceMonitor.RecordForceRedraw(this);
-            var currentPointCount = Stroke.StylusPoints.Count;
-
-            // 点数回退（笔画被替换/缩短），必须清除全部已提交视觉重建
-            if (currentPointCount < _lastCommittedPointCount)
-            {
-                _visualCanvas.Clear();
-                _activeVisual = null;
-                _activePenCache.Clear();
-                _lastCommittedPointCount = 0;
-                _lastRenderedPointCount = -1;
-            }
-            else if (_activeVisual != null)
-            {
-                _visualCanvas.RemoveVisual(_activeVisual);
-                _activeVisual = null;
-                _activePenCache.Clear();
-            }
-
-            Redraw(true);
+            RebuildAll();
         }
 
         private readonly DrawingAttributes _drawingAttributes;

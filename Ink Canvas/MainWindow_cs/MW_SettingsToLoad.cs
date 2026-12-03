@@ -554,22 +554,8 @@ namespace Ink_Canvas
                 CheckEraserTypeTab();
 
 
-                // 初始化贝塞尔曲线平滑设置
-                if (Settings.Canvas.UseAdvancedBezierSmoothing)
-                {
-                    // 如果启用高级贝塞尔平滑，则禁用原来的FitToCurve
-                    drawingAttributes.FitToCurve = false;
-                }
-                else if (Settings.Canvas.FitToCurve)
-                {
-                    // 如果启用原来的FitToCurve，则禁用高级贝塞尔平滑
-                    drawingAttributes.FitToCurve = true;
-                }
-                else
-                {
-                    // 两者都禁用
-                    drawingAttributes.FitToCurve = false;
-                }
+                // 平滑统一由 raw 实时模型器负责；WPF 自带 FitToCurve 固定关闭。
+                drawingAttributes.FitToCurve = false;
 
                 // 初始化直线自动拉直相关设置
                 // 直线拉直灵敏度也在这里初始化，即使它存储在InkToShape中

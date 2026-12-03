@@ -31,20 +31,22 @@ namespace Ink_Canvas.Helpers
         private readonly TextBlock _fpsText;
         private readonly TextBlock _worstText;
         private readonly TextBlock _envText;
+        private readonly TextBlock _inputText;
+        private readonly Func<string> _inputDebugProvider;
         private readonly DispatcherTimer _refreshTimer;
         private bool _disposed;
-        private DispatcherTimer _zOrderGuard;
+        private ZOrderWatcher _zOrderWatcher;
+        private long _lastZOrderEnsureTick;
         private IntPtr _handle;
 
-        // 检查间隔：白板进出、窗口激活都会瞬间改变 Z 序，
-        // 500ms 足以让用户感觉不到，又不至于频繁调 Win32。
-        private static readonly TimeSpan ZOrderGuardInterval = TimeSpan.FromMilliseconds(500);
-
-        public RenderFpsOverlay()
+        public RenderFpsOverlay(Func<string> inputDebugProvider = null)
         {
-            MinWidth = 188;
-            Width = 260;
-            Height = 84;
+            _inputDebugProvider = inputDebugProvider;
+
+            bool hasInputDebug = inputDebugProvider != null;
+            MinWidth = hasInputDebug ? 280 : 188;
+            Width = hasInputDebug ? 380 : 260;
+            Height = hasInputDebug ? 118 : 84;
             ShowInTaskbar = false;
             Topmost = true;
             Focusable = false;
@@ -94,9 +96,21 @@ namespace Ink_Canvas.Helpers
                 TextWrapping = TextWrapping.NoWrap
             };
 
+            _inputText = new TextBlock
+            {
+                Foreground = new SolidColorBrush(Color.FromRgb(120, 220, 232)),
+                FontSize = 10,
+                Margin = new Thickness(0, 3, 0, 0),
+                Text = "输入  --",
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+                Visibility = hasInputDebug ? Visibility.Visible : Visibility.Collapsed
+            };
+
             panel.Children.Add(_fpsText);
             panel.Children.Add(_worstText);
             panel.Children.Add(_envText);
+            if (hasInputDebug) panel.Children.Add(_inputText);
             Content = root;
 
             _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -122,8 +136,8 @@ namespace Ink_Canvas.Helpers
                 _disposed = true;
                 _refreshTimer.Stop();
                 _refreshTimer.Tick -= RefreshTimer_Tick;
-                _zOrderGuard?.Stop();
-                _zOrderGuard = null;
+                _zOrderWatcher?.Dispose();
+                _zOrderWatcher = null;
                 if (Application.Current?.MainWindow != null)
                 {
                     Application.Current.MainWindow.Activated -= OnMainWindowActivated;
@@ -153,6 +167,7 @@ namespace Ink_Canvas.Helpers
                 var idlePieces = RenderPacingController.DescribeEnvironment();
                 if (RenderPacingController.IsUnlimitedFrameRate) idlePieces += " / 无限帧率";
                 _envText.Text = idlePieces;
+                UpdateInputDebug();
                 return;
             }
 
@@ -210,6 +225,30 @@ namespace Ink_Canvas.Helpers
             }
             if (RenderPacingController.IsUnlimitedFrameRate) pieces += " / 无限帧率";
             _envText.Text = pieces;
+            UpdateInputDebug();
+        }
+
+        /// <summary>刷新输入调试行；输入栈未启用或用户关闭时整行隐藏。</summary>
+        private void UpdateInputDebug()
+        {
+            if (_inputDebugProvider == null) return;
+
+            try
+            {
+                string text = _inputDebugProvider();
+                if (string.IsNullOrEmpty(text))
+                {
+                    _inputText.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
+                _inputText.Text = text;
+                _inputText.Visibility = Visibility.Visible;
+            }
+            catch
+            {
+                _inputText.Text = "输入  --";
+            }
         }
 
         /// <summary>
@@ -233,6 +272,14 @@ namespace Ink_Canvas.Helpers
 
                 if (_handle == IntPtr.Zero) return;
 
+                // 已经处于 TOPMOST 且上方没有任何窗口时不再 SetWindowPos：
+                // SetWindowPos 本身会再触发 EVENT_OBJECT_REORDER，无检查会形成事件自激循环。
+                int exStyle = PInvoke.GetWindowLong(new HWND(_handle),
+                    WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+                bool isTopmost = (exStyle & NativeWindowHelper.WS_EX_TOPMOST) != 0;
+                IntPtr above = PInvoke.GetWindow(new HWND(_handle), GET_WINDOW_CMD.GW_HWNDPREV);
+                if (isTopmost && above == IntPtr.Zero) return;
+
                 NativeWindowHelper.SetTopmost(_handle);
             }
             catch
@@ -243,25 +290,28 @@ namespace Ink_Canvas.Helpers
 
         private void StartZOrderGuard()
         {
-            _zOrderGuard?.Stop();
-            _zOrderGuard = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = ZOrderGuardInterval
-            };
-            _zOrderGuard.Tick += (_, _) =>
-            {
-                if (_disposed) return;
-                EnsureTopmost();
-            };
-            _zOrderGuard.Start();
+            // 事件驱动：前台切换 / Z 序重排时立即重新置顶，不再每 500ms 轮询。
+            _zOrderWatcher?.Dispose();
+            _zOrderWatcher = new ZOrderWatcher(Dispatcher, OnZOrderChanged);
+            _zOrderWatcher.Start();
 
-            // 只靠定时器轮询有一个可见缺陷：主窗口进白板时会激活并重新提升到 TOPMOST 组首位，
-            // HUD 要等下一次 tick 才回来，中间最长 500ms 被遮住。
-            // 因此再订阅主窗口的 Activated 事件做即时补救。
+            // 主窗口激活仍然单独兜一次：激活流程会在同一轮消息里连续改 Z 序，
+            // 事件回调可能要等下一次 Dispatcher 才执行。
             if (Application.Current?.MainWindow != null)
             {
                 Application.Current.MainWindow.Activated += OnMainWindowActivated;
             }
+        }
+
+        /// <summary>Z 序事件合并后重新置顶；全局事件可能很密，120ms 内只处理一次。</summary>
+        private void OnZOrderChanged()
+        {
+            if (_disposed) return;
+
+            long now = Environment.TickCount64;
+            if (now - _lastZOrderEnsureTick < 120) return;
+            _lastZOrderEnsureTick = now;
+            EnsureTopmost();
         }
 
         /// <summary>

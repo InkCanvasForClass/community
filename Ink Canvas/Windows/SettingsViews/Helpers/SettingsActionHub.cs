@@ -69,18 +69,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             }
         }
 
-        public static void OnCurveSmoothingModeChanged(bool fitToCurve, bool useAdvancedBezier)
-        {
-            var mw = GetMainWindow();
-            if (mw != null && mw.inkCanvas != null)
-            {
-                if (useAdvancedBezier)
-                    mw.inkCanvas.DefaultDrawingAttributes.FitToCurve = false;
-                else
-                    mw.inkCanvas.DefaultDrawingAttributes.FitToCurve = fitToCurve;
-            }
-        }
-
         #endregion
 
         #region Appearance

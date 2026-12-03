@@ -23,10 +23,8 @@ namespace Ink_Canvas.Helpers
         private Window _ownerWindow;
         private IntPtr _ownerHwnd = IntPtr.Zero;
         private bool _isInitialized = false;
-        private bool _needsUpdate = false;
+        private bool _positionUpdatePending = false;
         private bool _lastTopmostState = false;
-        private int _topmostCheckCounter = 0;
-        private const int TopmostCheckInterval = 25;
 
         #endregion
 
@@ -55,7 +53,9 @@ namespace Ink_Canvas.Helpers
 
             try
             {
-                CompositionTarget.Rendering += OnRendering;
+                // 不再挂 CompositionTarget.Rendering 周期性修 Z 序：
+                // 菜单打开期间每 25 帧对 Popup 和主窗口各 SetWindowPos 一次，
+                // 会和工具栏/置顶管理器互相重排，表现为菜单层级闪烁。
                 _activeInstances.Add(this);
                 _isInitialized = true;
             }
@@ -135,7 +135,16 @@ namespace Ink_Canvas.Helpers
 
         public void MarkNeedsUpdate()
         {
-            _needsUpdate = true;
+            if (_openPopups.Count == 0 || _positionUpdatePending) return;
+
+            // 只在下一次布局完成后刷新一次位置，不再靠渲染帧轮询。
+            _positionUpdatePending = true;
+            Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _positionUpdatePending = false;
+                foreach (var popup in _openPopups)
+                    UpdatePosition(popup);
+            }), DispatcherPriority.Loaded);
         }
 
         /// <summary>
@@ -261,43 +270,6 @@ namespace Ink_Canvas.Helpers
 
         #endregion
 
-        #region 内部实现 - 渲染回调
-
-        private void OnRendering(object sender, EventArgs e)
-        {
-            try
-            {
-                if (_openPopups.Count == 0) return;
-
-                if (_needsUpdate)
-                {
-                    foreach (var popup in _openPopups)
-                    {
-                        UpdatePosition(popup);
-                    }
-                    _needsUpdate = false;
-                }
-
-                _topmostCheckCounter++;
-                if (_topmostCheckCounter >= TopmostCheckInterval)
-                {
-                    _topmostCheckCounter = 0;
-                    foreach (var popup in _openPopups)
-                    {
-                        FixPopupZOrder(popup);
-                        if (popup.Child is FrameworkElement child)
-                            FixChildPopups(child);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[PopupManager] OnRendering error: {ex.Message}");
-            }
-        }
-
-        #endregion
-
         #region 核心：修复 Popup Z-Order
 
         private IntPtr GetPopupHwnd(Popup popup)
@@ -407,7 +379,6 @@ namespace Ink_Canvas.Helpers
 
             try
             {
-                CompositionTarget.Rendering -= OnRendering;
                 foreach (var popup in _registeredPopups)
                 {
                     popup.Opened -= OnPopupOpened;

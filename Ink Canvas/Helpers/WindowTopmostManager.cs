@@ -17,14 +17,12 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     public static class WindowTopmostManager
     {
-        private static readonly TimeSpan MaintenanceInterval = TimeSpan.FromMilliseconds(500);
-
         private static readonly List<ManagedWindow> ManagedWindows = new List<ManagedWindow>();
         /// <summary>自己维护层级、不参与自动置顶管理的窗口（如浮动工具栏窗口）。</summary>
         private static readonly HashSet<Window> ExcludedWindows = new HashSet<Window>();
         private static readonly HashSet<IntPtr> ExcludedHandles = new HashSet<IntPtr>();
         private static readonly object SyncRoot = new object();
-        private static DispatcherTimer _maintenanceTimer;
+        private static ZOrderWatcher _zOrderWatcher;
         private static Window _mainWindow;
         private static bool _isPaused;
         private static bool _mainWindowTopmostEnabled;
@@ -51,7 +49,7 @@ namespace Ink_Canvas.Helpers
                 {
                     _mainWindow = mainWindow;
                     _mainWindowTopmostEnabled = SettingsManager.Settings.Advanced.IsAlwaysOnTop;
-                    EnsureMaintenanceTimer();
+                    EnsureZOrderWatcher();
                 }
 
                 RegisterWindow(mainWindow, true);
@@ -59,7 +57,7 @@ namespace Ink_Canvas.Helpers
                 {
                     ScanOpenWindows();
                 }
-                StartTimer();
+                StartWatcher();
                 LogHelper.WriteLogToFile(
                     $"[Window] 置顶管理器已初始化: 主窗口置顶={_mainWindowTopmostEnabled}, 扫描现有窗口={!skipScan}",
                     LogHelper.LogType.Info);
@@ -72,7 +70,8 @@ namespace Ink_Canvas.Helpers
             {
                 lock (SyncRoot)
                 {
-                    _maintenanceTimer?.Stop();
+                    _zOrderWatcher?.Dispose();
+                    _zOrderWatcher = null;
                     _topmostMaintenanceEnabled = false;
                     _mainWindowTopmostEnabled = false;
                     _isPaused = false;
@@ -119,7 +118,7 @@ namespace Ink_Canvas.Helpers
                 {
                     _topmostMaintenanceEnabled = true;
                     _isPaused = false;
-                    StartTimer();
+                    StartWatcher();
                     ApplyZOrderCore();
                 }
             });
@@ -160,7 +159,7 @@ namespace Ink_Canvas.Helpers
                 lock (SyncRoot)
                 {
                     _isPaused = false;
-                    StartTimer();
+                    StartWatcher();
                     ApplyZOrderCore();
                 }
             });
@@ -271,13 +270,15 @@ namespace Ink_Canvas.Helpers
             return false;
         }
 
-        private static void MaintenanceTimer_Tick(object sender, EventArgs e)
+        private static void MaintenanceTick()
         {
             try
             {
                 lock (SyncRoot)
                 {
                     if (_isPaused) return;
+                    // 未启用置顶管理时，Z 序事件再密也没有需要维护的窗口。
+                    if (!_mainWindowTopmostEnabled && !_topmostMaintenanceEnabled) return;
 
                     if (_mainWindowTopmostEnabled || _topmostMaintenanceEnabled)
                     {
@@ -650,24 +651,16 @@ namespace Ink_Canvas.Helpers
             window.Closed -= Window_Closed;
         }
 
-        private static void EnsureMaintenanceTimer()
+        private static void EnsureZOrderWatcher()
         {
-            if (_maintenanceTimer != null) return;
-
-            _maintenanceTimer = new DispatcherTimer
-            {
-                Interval = MaintenanceInterval
-            };
-            _maintenanceTimer.Tick += MaintenanceTimer_Tick;
+            if (_zOrderWatcher != null) return;
+            _zOrderWatcher = new ZOrderWatcher(Dispatcher.CurrentDispatcher, MaintenanceTick);
         }
 
-        private static void StartTimer()
+        private static void StartWatcher()
         {
-            EnsureMaintenanceTimer();
-            if (!_maintenanceTimer.IsEnabled)
-            {
-                _maintenanceTimer.Start();
-            }
+            EnsureZOrderWatcher();
+            _zOrderWatcher.Start();
         }
 
         private static void RunOnDispatcher(Action action)
