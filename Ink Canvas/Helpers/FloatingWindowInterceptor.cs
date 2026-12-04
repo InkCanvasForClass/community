@@ -1,3 +1,10 @@
+// Portions of this floating-window interception implementation are derived from and adapt
+// DesktopDrawpadBlocker: https://github.com/Alan-CRL/DesktopDrawpadBlocker
+// Original author: Alan-CRL (AlanCRL Studio)
+// Original license: GNU General Public License v3.0 (GPL-3.0).
+// Adapted portions include window-identification data and related window-matching logic.
+// This file has been extended and modified for InkCanvasForClass Community Edition;
+// the applicable upstream attribution and GPL-3.0 licensing are retained.
 using Ink_Canvas.Properties;
 using System;
 using System.Collections.Generic;
