@@ -76,16 +76,49 @@ namespace Ink_Canvas.Windows
 
             if (HwndSource.FromHwnd(handle) is HwndSource source)
             {
-                source.AddHook(WndProc);
+                source.AddHook(WindowProc);
             }
 
         }
 
-        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WinPoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MinMaxInfo
+        {
+            public WinPoint Reserved;
+            public WinPoint MaxSize;
+            public WinPoint MaxPosition;
+            public WinPoint MinTrackSize;
+            public WinPoint MaxTrackSize;
+        }
+
+        private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             const int WM_NCHITTEST = 0x0084;
+            const int WM_GETMINMAXINFO = 0x0024;
             const int HTTRANSPARENT = -1;
             const int HTCLIENT = 1;
+
+            // 解除 Win32 对窗口尺寸的单屏限制（物理像素），否则 SetWindowPos 会被系统夹回一屏。
+            // 注意这不会解除 WPF 自身的布局宽度上限：窗口比「最大化屏幕宽度 + 边框」更宽时，
+            // 超出部分的内容仍会被布局裁剪，所以调用方的窗口长边必须限制在该上限以内。
+            if (msg == WM_GETMINMAXINFO)
+            {
+                var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                info.MaxSize.X = 30000;
+                info.MaxSize.Y = 30000;
+                info.MaxTrackSize.X = 30000;
+                info.MaxTrackSize.Y = 30000;
+                Marshal.StructureToPtr(info, lParam, false);
+                handled = true;
+                return IntPtr.Zero;
+            }
 
             if (msg != WM_NCHITTEST) return IntPtr.Zero;
 
@@ -124,36 +157,97 @@ namespace Ink_Canvas.Windows
             return new IntPtr(HTCLIENT);
         }
 
-        private int _lastWindowX = int.MinValue;
-        private int _lastWindowY;
-        private int _lastWindowWidth;
-        private int _lastWindowHeight;
 
-        /// <summary>按主窗口算好的屏幕矩形摆放自己（物理像素），不改 Z 序、不激活。</summary>
-        internal void SetBarWindowRect(int x, int y, int width, int height)
+        /// <summary>调试描边开关：窗口四周细线 + 中心圆点。</summary>
+        private bool _debugOverlayEnabled;
+
+        internal void SetDebugOverlayEnabled(bool enabled)
         {
-            if (!IsLoaded) return;
-
-            width = Math.Max(1, width);
-            height = Math.Max(1, height);
-            if (x == _lastWindowX && y == _lastWindowY
-                && width == _lastWindowWidth && height == _lastWindowHeight)
+            if (_debugOverlayEnabled == enabled
+                && DebugWindowBorder != null
+                && DebugWindowBorder.Visibility == (enabled ? Visibility.Visible : Visibility.Collapsed))
             {
                 return;
             }
 
+            _debugOverlayEnabled = enabled;
+            var visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            if (DebugWindowBorder != null) DebugWindowBorder.Visibility = visibility;
+            if (DebugCenterMarker != null) DebugCenterMarker.Visibility = visibility;
+            Helpers.LogHelper.WriteLogToFile(
+                $"[BarGeo] overlay enabled={enabled} border={DebugWindowBorder?.Visibility} marker={DebugCenterMarker?.Visibility}",
+                Helpers.LogHelper.LogType.Trace);
+        }
+
+        /// <summary>调试圆点的位置（窗口坐标 DIP），标在拖动把手的锚点上。</summary>
+        internal void SetDebugAnchor(double x, double y)
+        {
+            if (DebugCenterMarker == null) return;
+            const double radius = 12; // 与 XAML 里 Width/Height=24 对应
+            DebugCenterMarker.Margin = new Thickness(x - radius, y - radius, 0, 0);
+        }
+
+        /// <summary>当前客户区宽度（DIP）。WPF/系统可能把窗口截到上限，调用方要按它算锚点。</summary>
+        internal double ClientWidth => ActualWidth > 0 && !double.IsNaN(ActualWidth) ? ActualWidth : Width;
+
+        internal double ClientHeight => ActualHeight > 0 && !double.IsNaN(ActualHeight) ? ActualHeight : Height;
+
+        private double _lastDipWidth = double.NaN;
+        private double _lastDipHeight = double.NaN;
+
+        /// <summary>申请窗口尺寸（DIP）。设置与否由 WPF 决定是否真的能到这个尺寸。</summary>
+        internal void SetBarWindowSize(double width, double height)
+        {
+            if (width > 0 && !double.IsNaN(width) && !double.IsInfinity(width)
+                && (double.IsNaN(_lastDipWidth) || Math.Abs(_lastDipWidth - width) > 0.01))
+            {
+                _lastDipWidth = width;
+                Width = width;
+            }
+
+            if (height > 0 && !double.IsNaN(height) && !double.IsInfinity(height)
+                && (double.IsNaN(_lastDipHeight) || Math.Abs(_lastDipHeight - height) > 0.01))
+            {
+                _lastDipHeight = height;
+                Height = height;
+            }
+        }
+
+        private int _lastWindowX = int.MinValue;
+        private int _lastWindowY;
+
+        /// <summary>
+        /// 显式指定内容尺寸（DIP），让工具栏摆放区铺满整个窗口。
+        /// RootGrid 是 Canvas（不裁剪子元素），真正承载布局的是 ContentHost；
+        /// 两者都按申请的窗口尺寸设置，内容就能越过 WPF 的布局槽上限正常渲染。
+        /// </summary>
+        internal void SetBarContentSize(double width, double height)
+        {
+            if (RootGrid == null) return;
+            if (width > 0 && !double.IsNaN(width)) RootGrid.Width = width;
+            if (height > 0 && !double.IsNaN(height)) RootGrid.Height = height;
+            if (ContentHost == null) return;
+            if (width > 0 && !double.IsNaN(width)) ContentHost.Width = width;
+            if (height > 0 && !double.IsNaN(height)) ContentHost.Height = height;
+        }
+
+        /// <summary>按主窗口算好的屏幕位置摆放自己（物理像素），尺寸不变、不改 Z 序、不激活。</summary>
+        internal void SetBarWindowPosition(int x, int y)
+        {
+            if (!IsLoaded) return;
+            if (x == _lastWindowX && y == _lastWindowY) return;
+
             var rawHandle = new WindowInteropHelper(this).Handle;
             if (rawHandle == IntPtr.Zero) return;
 
-            PInvoke.SetWindowPos(new HWND(rawHandle), new HWND(IntPtr.Zero), x, y, width, height,
+            PInvoke.SetWindowPos(new HWND(rawHandle), new HWND(IntPtr.Zero), x, y, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
 
             _lastWindowX = x;
             _lastWindowY = y;
-            _lastWindowWidth = width;
-            _lastWindowHeight = height;
         }
 
         /// <summary>主窗口位置/尺寸/DPI 变化后重新计算窗口几何（小窗不再整屏跟随）。</summary>

@@ -28,7 +28,13 @@
           展开动作先有足够空间再动画，菜单走独立 Popup，不受窗口高度限制。
         - 空白像素由 WM_NCHITTEST 返回 HTTRANSPARENT，点击直接穿透到画布。
     -->
-    <Grid x:Name="RootGrid" Background="{x:Null}">
+    <!--
+        根元素必须是 Canvas：WPF 给窗口内容分配的布局槽只有「最大化屏幕宽度 + 边框」左右
+        （本机 3840px@250% 约 1550 DIP），Grid/Border 这类元素的 DesiredSize 超过槽会被
+        布局裁剪，窗口申请 2 倍宽时工具栏右半截就整段消失。Canvas 不裁剪子元素，
+        内容可以画到窗口布局宽度之外（仍在 HWND 表面内）。
+    -->
+    <Canvas x:Name="RootGrid" Background="{x:Null}">
         <Grid x:Name="ContentHost">
             <Viewbox Name="ViewboxFloatingBar" Margin="0,0,0,0" Cursor="Arrow"
                      Visibility="Collapsed"  d:Visibility="Visible"
@@ -70,6 +76,19 @@
                     </Canvas>
                 </Grid>
             </Viewbox>
+            <!-- 调试描边：窗口四周细线 + 锚点圆点（不参与命中和布局，位置由代码设置）。
+                 放在 ContentHost 里才能拿到完整窗口尺寸，不受 Canvas 内容尺寸影响。 -->
+            <Border x:Name="DebugWindowBorder"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    BorderBrush="#FF00E5FF"
+                    BorderThickness="1" />
+            <Ellipse x:Name="DebugCenterMarker"
+                     Width="24" Height="24"
+                     HorizontalAlignment="Left" VerticalAlignment="Top"
+                     Stroke="#FFFF00AA" StrokeThickness="2" Fill="#40FF00AA"
+                     Visibility="Collapsed"
+                     IsHitTestVisible="False" />
         </Grid>
-    </Grid>
+    </Canvas>
 </helpers:PerformanceTransparentWin>

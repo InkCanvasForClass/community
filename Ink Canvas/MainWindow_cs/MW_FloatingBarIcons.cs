@@ -2132,6 +2132,8 @@ namespace Ink_Canvas
 
             isFloatingBarHeadOnRight = headOnRight;
 
+            // 换边后把手相对工具栏起点的距离变了，窗口锚点必须重新量。
+            InvalidateFloatingBarWindowMetrics();
             SetFloatingBarHighlightPosition(_currentToolMode);
         }
 
@@ -2211,6 +2213,8 @@ namespace Ink_Canvas
 
             isFloatingBarHeadOnBottom = headOnBottom;
 
+            // 换边后把手相对工具栏起点的距离变了，窗口锚点必须重新量。
+            InvalidateFloatingBarWindowMetrics();
             SetFloatingBarHighlightPosition(_currentToolMode);
         }
 

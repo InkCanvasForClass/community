@@ -1931,6 +1931,13 @@ namespace Ink_Canvas
         public bool IsRealtimeInkDebugLogEnabled { get; set; } = false;
 
         /// <summary>
+        /// 工具栏窗口调试描边：窗口四周画一条细线、中心画一个圆点，
+        /// 用于核对小窗几何、把手锚点与动画余量。
+        /// </summary>
+        [JsonProperty("isFloatingBarWindowDebugOverlayEnabled")]
+        public bool IsFloatingBarWindowDebugOverlayEnabled { get; set; } = false;
+
+        /// <summary>
         /// 菜单弹出/收起动画的诊断日志（AnimationLog），默认关闭。
         /// 打开后每次状态切换往日志写一条，排查菜单动画问题时用。
         /// </summary>

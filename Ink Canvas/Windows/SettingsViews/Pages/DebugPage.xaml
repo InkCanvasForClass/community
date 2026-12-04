@@ -45,6 +45,13 @@ mc:Ignorable="d"
                     IsOn="False"
                     Toggled="ToggleSwitchRealtimeInkDebugLog_Toggled"/>
 
+                <controls:LabeledSettingsCard x:Name="ToggleSwitchFloatingBarWindowDebugOverlay"
+                    Header="工具栏窗口调试描边"
+                    Description="在工具栏窗口四周画一条细线、中心画一个圆点，用于核对窗口范围与把手锚点（不参与命中）"
+                    Icon="{x:Static handy:SettingsIcons.FullScreen}"
+                    IsOn="False"
+                    Toggled="ToggleSwitchFloatingBarWindowDebugOverlay_Toggled"/>
+
                 <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                     Text="{x:Static props:AdvancedStrings.Debug_PerfSection}" />
 

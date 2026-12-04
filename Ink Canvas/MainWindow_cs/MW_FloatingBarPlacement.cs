@@ -1,6 +1,10 @@
 ﻿using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows;
 using System;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Ink_Canvas
@@ -51,6 +55,21 @@ namespace Ink_Canvas
         private double _floatingBarWindowMaxLongExtent;
         private double _floatingBarWindowMaxThickness;
 
+        /// <summary>
+        /// 实测的工具栏几何（相对工具栏窗口）：长边尺寸、厚度、把手中心到长边起点的距离。
+        /// 用实测值而不是"宽度 - 把手宽"的公式，换边/展开后把手始终落在窗口正中。
+        /// </summary>
+        private bool _floatingBarWindowMetricsValid;
+        private double _floatingBarWindowMetricsExtent;
+        private double _floatingBarWindowMetricsThickness;
+        private double _floatingBarWindowMetricsHeadOffset;
+
+        /// <summary>
+        /// 长边在"最大宽度"之外再留的余量（DIP）：给弹簧过冲和居中跟随的临时位移用，
+        /// 避免动画瞬间被窗口边界裁掉。
+        /// </summary>
+        private const double FloatingBarWindowOvershootPadding = 64.0;
+
         /// <summary>合并同一帧内的多次位置变化，只做一次窗口几何更新。</summary>
         internal void ScheduleFloatingBarWindowGeometryUpdate()
         {
@@ -63,20 +82,104 @@ namespace Ink_Canvas
             }), DispatcherPriority.Render);
         }
 
+        /// <summary>工具栏尺寸/朝向/缩放/换边变化后作废实测几何，重新量取。</summary>
+        internal void InvalidateFloatingBarWindowMetrics()
+        {
+            _floatingBarWindowMetricsValid = false;
+            ScheduleFloatingBarWindowGeometryUpdate();
+        }
+
         /// <summary>工具栏方向/缩放变化后允许窗口重新量取尺寸（高水位缓存作废）。</summary>
         internal void ResetFloatingBarWindowSizeCache()
         {
             _floatingBarWindowMaxLongExtent = 0;
             _floatingBarWindowMaxThickness = 0;
+            _floatingBarWindowMetricsValid = false;
             ScheduleFloatingBarWindowGeometryUpdate();
         }
 
+        /// <summary>量取工具栏与把手的实际几何（窗口 DIP）。失败时调用方退回估算值。</summary>
+        private bool TryMeasureFloatingBarMetrics(FloatingToolbarWindow window, Viewbox bar, bool vertical,
+            out double extent, out double thickness, out double headOffset)
+        {
+            extent = _floatingBarWindowMetricsExtent;
+            thickness = _floatingBarWindowMetricsThickness;
+            headOffset = _floatingBarWindowMetricsHeadOffset;
+            if (_floatingBarWindowMetricsValid) return true;
+
+            var drag = FindDragHandleInRoot();
+            if (drag == null) return false;
+
+            try
+            {
+                bar.UpdateLayout();
+                if (drag.ActualWidth < 0.5 || drag.ActualHeight < 0.5) return false;
+
+                // 用**布局槽**累加把手在工具栏内的位置，而不是 TransformToAncestor：
+                // 弹簧/居中跟随/分段动画会改 RenderTransform，换算出来的坐标会把
+                // 动画中途的视觉偏移当成真实位置，动画结束后又不会再触发重算，
+                // 结果锚点被永久带偏（展开后整条栏偏右就是这么来的）。
+                var headSlot = LayoutInformation.GetLayoutSlot(drag);
+                double headCenter = GetLayoutOffsetAlongAxis(drag, bar, vertical)
+                    + (vertical ? headSlot.Height : headSlot.Width) / 2.0;
+
+                double measuredExtent = vertical ? bar.ActualHeight : bar.ActualWidth;
+                double measuredThickness = vertical ? bar.ActualWidth : bar.ActualHeight;
+
+                // LayoutTransform 不计入 ActualWidth/布局槽：按缩放后的估算值兜底取大。
+                double estimatedExtent = vertical ? GetFloatingBarScaledHeight() : GetFloatingBarScaledWidth();
+                double estimatedThickness = vertical ? GetFloatingBarScaledWidth() : GetFloatingBarScaledHeight();
+                if (estimatedExtent > measuredExtent + 0.5)
+                {
+                    headCenter *= estimatedExtent / measuredExtent;
+                }
+
+                measuredExtent = Math.Max(measuredExtent, estimatedExtent);
+                measuredThickness = Math.Max(measuredThickness, estimatedThickness);
+                if (!(measuredExtent > 0) || !(measuredThickness > 0)) return false;
+
+                _floatingBarWindowMetricsExtent = measuredExtent;
+                _floatingBarWindowMetricsThickness = measuredThickness;
+                _floatingBarWindowMetricsHeadOffset = headCenter;
+                _floatingBarWindowMetricsValid = true;
+
+                extent = measuredExtent;
+                thickness = measuredThickness;
+                headOffset = headCenter;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>沿长边方向累加布局槽原点，得到元素相对工具栏布局原点的偏移（不含 RenderTransform）。</summary>
+        private static double GetLayoutOffsetAlongAxis(FrameworkElement element, DependencyObject stopAncestor,
+            bool vertical)
+        {
+            double offset = 0;
+            DependencyObject current = element;
+            while (current != null && !ReferenceEquals(current, stopAncestor))
+            {
+                if (current is FrameworkElement fe)
+                {
+                    var slot = LayoutInformation.GetLayoutSlot(fe);
+                    offset += vertical ? slot.Y : slot.X;
+                }
+                current = VisualTreeHelper.GetParent(current);
+            }
+            return offset;
+        }
+
         /// <summary>
-        /// 依据目标 Margin 和工具栏当前尺寸，摆放工具栏小窗：
-        /// - 长边 = 2 × 工具栏长边（取历史最大值，保证展开动画先有足够空间再动画）；
+        /// 依据目标 Margin 和工具栏实际几何，摆放工具栏小窗：
+        /// - 长边固定为 2 × 工具栏历史最大长边 + <see cref="FloatingBarWindowOvershootPadding"/>，
+        ///   窗口尺寸不再随每次展开/收回来回变，过冲动画也有余量；
         /// - 短边 = 工具栏厚度；
-        /// - 拖动把手固定在长边正中，窗口跟随目标位置移动。
-        /// 同时把窗口内的 Viewbox Margin 写成固定锚点，让可视树始终完整落在窗口内。
+        /// - 拖动把手（实测位置）固定在小窗长边正中：窗口位置永远等于「把手屏幕坐标 - 半个窗口」，
+        ///   单一锚点、不做居中兜底，避免为对齐再挪一次窗口导致闪动。
+        ///   窗口本身可以比屏幕/WPF 布局槽更宽——内容根是 Canvas，不裁剪子元素。
         /// </summary>
         internal void UpdateFloatingBarWindowGeometry()
         {
@@ -84,50 +187,81 @@ namespace Ink_Canvas
             var bar = ViewboxFloatingBar;
             if (window == null || bar == null || !window.IsLoaded || !IsLoaded) return;
 
+            // 设置文件可能晚于窗口创建才加载，几何更新时顺便同步一次调试描边。
+            window.SetDebugOverlayEnabled(Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled);
+
             bool vertical = IsVerticalToolbar;
 
-            double barWidth = GetFloatingBarScaledWidth();
-            double barHeight = GetFloatingBarScaledHeight();
-            if (!(barWidth > 0) || double.IsNaN(barWidth) || double.IsInfinity(barWidth)) barWidth = 200;
-            if (!(barHeight > 0) || double.IsNaN(barHeight) || double.IsInfinity(barHeight)) barHeight = 58;
+            if (!TryMeasureFloatingBarMetrics(window, bar, vertical,
+                out double extent, out double thickness, out double headOffset))
+            {
+                // 兜底：量不到把手时退回旧公式，窗口仍跟随目标位置。
+                double fallbackWidth = Math.Max(1, GetFloatingBarScaledWidth());
+                double fallbackHeight = Math.Max(1, GetFloatingBarScaledHeight());
+                extent = vertical ? fallbackHeight : fallbackWidth;
+                thickness = vertical ? fallbackWidth : fallbackHeight;
 
-            double headWidth = Math.Min(barWidth, Math.Max(1, GetFloatingBarHeadScaledWidth()));
-            double headHeight = Math.Min(barHeight, Math.Max(1, GetFloatingBarHeadScaledHeight()));
+                double headExtent = vertical
+                    ? GetFloatingBarHeadScaledHeight()
+                    : GetFloatingBarHeadScaledWidth();
+                headOffset = FloatingBarHeadAtEnd
+                    ? Math.Max(0, extent - headExtent / 2.0)
+                    : Math.Min(extent, headExtent / 2.0);
+            }
 
-            double longExtent = vertical ? barHeight : barWidth;
-            double thickness = vertical ? barWidth : barHeight;
-            _floatingBarWindowMaxLongExtent = Math.Max(_floatingBarWindowMaxLongExtent, longExtent);
+            _floatingBarWindowMaxLongExtent = Math.Max(_floatingBarWindowMaxLongExtent, extent);
             _floatingBarWindowMaxThickness = Math.Max(_floatingBarWindowMaxThickness, thickness);
 
-            double windowWidth = vertical
-                ? _floatingBarWindowMaxThickness
-                : Math.Max(longExtent, _floatingBarWindowMaxLongExtent) * 2.0;
-            double windowHeight = vertical
-                ? Math.Max(longExtent, _floatingBarWindowMaxLongExtent) * 2.0
-                : _floatingBarWindowMaxThickness;
+            // 长边按历史最大宽度固定，再加一点过冲余量；窗口不会随每次展开/收起来回改尺寸。
+            double windowLongSide = Math.Max(extent, _floatingBarWindowMaxLongExtent) * 2.0
+                + FloatingBarWindowOvershootPadding;
+            double windowWidth = vertical ? _floatingBarWindowMaxThickness : windowLongSide;
+            double windowHeight = vertical ? windowLongSide : _floatingBarWindowMaxThickness;
 
             var margin = FloatingBarTargetMargin;
-            bool headAtEnd = FloatingBarHeadAtEnd;
 
-            double headCenterX = margin.Left + (headAtEnd ? barWidth - headWidth / 2.0 : headWidth / 2.0);
-            double headCenterY = margin.Top + (headAtEnd ? barHeight - headHeight / 2.0 : headHeight / 2.0);
+            // 申请窗口尺寸 + 显式内容尺寸。WPF Window 的 ActualWidth 仍会封顶在约 1550 DIP，
+            // 但 HWND 表面（WM_GETMINMAXINFO 已放开）配合 Canvas 内容根可以正常渲染更宽的内容。
+            window.SetBarWindowSize(windowWidth, windowHeight);
+            window.SetBarContentSize(windowWidth, windowHeight);
 
-            // 把手在长边正中：窗口以拖动图标为中心。
-            double windowLeft = vertical ? margin.Left : headCenterX - windowWidth / 2.0;
-            double windowTop = vertical ? headCenterY - windowHeight / 2.0 : margin.Top;
-
-            // 窗口内坐标：工具栏相对窗口左上角的位置。
-            double localHeadCenterX = headCenterX - windowLeft;
-            double localHeadCenterY = headCenterY - windowTop;
-            double localLeft = vertical
-                ? 0
-                : localHeadCenterX - (headAtEnd ? barWidth - headWidth / 2.0 : headWidth / 2.0);
-            double localTop = vertical
-                ? localHeadCenterY - (headAtEnd ? barHeight - headHeight / 2.0 : headHeight / 2.0)
-                : 0;
+            // 把手固定在窗口长边正中；2 倍宽 + 过冲余量保证整条工具栏始终落在窗口内。
+            double localLeft, localTop, windowLeft, windowTop;
+            if (vertical)
+            {
+                localTop = LocalAnchor(windowHeight, headOffset);
+                localLeft = Math.Max(0, (windowWidth - thickness) / 2.0);
+                windowLeft = margin.Left - localLeft;
+                windowTop = margin.Top - localTop;
+            }
+            else
+            {
+                localLeft = LocalAnchor(windowWidth, headOffset);
+                localTop = Math.Max(0, (windowHeight - thickness) / 2.0);
+                windowLeft = margin.Left - localLeft;
+                windowTop = margin.Top - localTop;
+            }
 
             bar.BeginAnimation(FrameworkElement.MarginProperty, null);
             bar.Margin = new Thickness(localLeft, localTop, -2000, -200);
+
+            bool debugOverlay = Settings?.Advanced?.IsFloatingBarWindowDebugOverlayEnabled == true;
+            if (debugOverlay)
+            {
+                // 圆点标在「锚点」上：正常情况下它应当正好压在拖动图标中心。
+                // 窗口被上限截短时把手不再位于窗口正中，圆点若画在窗口中心反而会误导。
+                double anchorX = vertical ? localLeft + thickness / 2.0 : localLeft + headOffset;
+                double anchorY = vertical ? localTop + headOffset : localTop + thickness / 2.0;
+                window.SetDebugAnchor(anchorX, anchorY);
+
+                LogHelper.WriteLogToFile(
+                    $"[BarGeo] target=({margin.Left:F1},{margin.Top:F1}) vertical={vertical} "
+                    + $"headAtEnd={FloatingBarHeadAtEnd} extent={extent:F1} thickness={thickness:F1} "
+                    + $"headOffset={headOffset:F1} local=({localLeft:F1},{localTop:F1}) "
+                    + $"winSize=({windowWidth:F1},{windowHeight:F1}) win=({windowLeft:F1},{windowTop:F1}) "
+                    + $"scale=({GetFloatingBarScaleX():F2},{GetFloatingBarScaleY():F2})",
+                    LogHelper.LogType.Trace);
+            }
 
             Point ownerOrigin;
             try { ownerOrigin = PointToScreen(new Point(0, 0)); }
@@ -143,10 +277,39 @@ namespace Ink_Canvas
 
             int x = (int)Math.Round(ownerOrigin.X + windowLeft * dpiScaleX);
             int y = (int)Math.Round(ownerOrigin.Y + windowTop * dpiScaleY);
-            int width = Math.Max(1, (int)Math.Round(windowWidth * dpiScaleX));
-            int height = Math.Max(1, (int)Math.Round(windowHeight * dpiScaleY));
-            window.SetBarWindowRect(x, y, width, height);
+            window.SetBarWindowPosition(x, y);
+
+            if (debugOverlay)
+            {
+                try
+                {
+                    bar.UpdateLayout();
+                    var drag = FindDragHandleInRoot();
+                    if (drag != null)
+                    {
+                        // 同样用布局槽校验（不含弹簧 RenderTransform）。
+                        var headSlot = LayoutInformation.GetLayoutSlot(drag);
+                        double headLocal = GetLayoutOffsetAlongAxis(drag, bar, vertical)
+                            + (vertical ? headSlot.Height : headSlot.Width) / 2.0;
+                        double anchor = (vertical ? localTop : localLeft) + headLocal;
+
+                        LogHelper.WriteLogToFile(
+                            $"[BarGeo] verify headLocal={headLocal:F1} anchor={anchor:F1} "
+                            + $"winCenter={(vertical ? windowHeight / 2.0 : windowWidth / 2.0):F1} "
+                            + $"bar=({bar.ActualWidth:F1},{bar.ActualHeight:F1})",
+                            LogHelper.LogType.Trace);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"[BarGeo] verify failed: {ex.Message}", LogHelper.LogType.Warning);
+                }
+            }
         }
+
+        /// <summary>窗口内长边锚点：把把手中心放在窗口正中。</summary>
+        private static double LocalAnchor(double clientExtent, double headOffset)
+            => clientExtent / 2.0 - headOffset;
 
         /// <summary>
         /// 是否应按 PPT 放映档落位。放映开始事件里 <see cref="IsInPPTPresentationMode"/> 要等

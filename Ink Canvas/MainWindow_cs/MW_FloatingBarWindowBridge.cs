@@ -46,6 +46,10 @@ namespace Ink_Canvas
 
         internal FloatingToolbarWindow FloatingToolbarWindowInstance => _floatingToolbarWindow;
 
+        /// <summary>调试页开关：工具栏窗口四周细线 + 中心圆点。</summary>
+        internal void SetFloatingBarWindowDebugOverlay(bool enabled)
+            => _floatingToolbarWindow?.SetDebugOverlayEnabled(enabled);
+
         internal Viewbox ViewboxFloatingBar => _floatingToolbarWindow?.ViewboxFloatingBar;
 
         internal ScaleTransform ViewboxFloatingBarScaleTransform => _floatingToolbarWindow?.ViewboxFloatingBarScaleTransform;
@@ -72,6 +76,8 @@ namespace Ink_Canvas
             if (_floatingToolbarWindow != null) return;
 
             _floatingToolbarWindow = new FloatingToolbarWindow(this);
+            _floatingToolbarWindow.SetDebugOverlayEnabled(
+                Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled);
 
             // 工具栏窗口自己维护「紧贴主窗口上方」的层级。交给 WindowTopmostManager
             // 统一置顶的话，主窗口每次激活重新置顶时都会把它压到画布下面。
@@ -96,6 +102,8 @@ namespace Ink_Canvas
             _floatingToolbarWindow.SyncToOwnerBounds();
             _floatingToolbarWindow.EnsureAboveOwner();
             SyncFloatingBarHostState();
+            // 设置可能晚于窗口创建才加载，这里再同步一次调试描边开关。
+            SetFloatingBarWindowDebugOverlay(Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled);
             _floatingBarWindowShown = true;
         }
 
@@ -111,14 +119,16 @@ namespace Ink_Canvas
 
             // 工具栏尺寸/缩放变化后重新计算小窗几何：
             // 长边取历史最大值，保证展开动画开始前窗口已经有足够空间。
-            ViewboxFloatingBar.SizeChanged += (s, e) => ScheduleFloatingBarWindowGeometryUpdate();
+            ViewboxFloatingBar.SizeChanged += (s, e) => InvalidateFloatingBarWindowMetrics();
+            // 窗口被 WPF/系统截到可用尺寸后，按实际客户区重新算一次锚点，直到收敛。
+            _floatingToolbarWindow.SizeChanged += (s, e) => ScheduleFloatingBarWindowGeometryUpdate();
             if (ViewboxFloatingBarScaleTransform != null)
             {
                 _floatingBarScaleXDescriptor = DependencyPropertyDescriptor.FromProperty(
                     ScaleTransform.ScaleXProperty, typeof(ScaleTransform));
                 _floatingBarScaleYDescriptor = DependencyPropertyDescriptor.FromProperty(
                     ScaleTransform.ScaleYProperty, typeof(ScaleTransform));
-                _floatingBarScaleChangedHandler = (s, e) => ScheduleFloatingBarWindowGeometryUpdate();
+                _floatingBarScaleChangedHandler = (s, e) => InvalidateFloatingBarWindowMetrics();
                 _floatingBarScaleXDescriptor?.AddValueChanged(
                     ViewboxFloatingBarScaleTransform, _floatingBarScaleChangedHandler);
                 _floatingBarScaleYDescriptor?.AddValueChanged(
