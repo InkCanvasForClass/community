@@ -55,6 +55,7 @@ namespace InkCanvas.Calibration.Tests
                     LateManipulationDoesNotTransformAgain, CaptureLossAllowsNextGesture,
                     PointGroupingAllowsNormalTwoFingerGesture, GestureHistoryIncludesInkAndImages,
                     PointGroupingRetainsRealPalmInput, DeactivationCancelsTheGesture,
+                    TouchMoveSamplesPreserveIntermediatePoints,
                     AdditionalContactsDoNotJump, DisabledGesturesPreserveMultiTouchWriting,
                     FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart })
                 {
@@ -92,6 +93,31 @@ namespace InkCanvas.Calibration.Tests
                 SettingsManager.Settings = previousSettings;
                 Application.Current.ShutdownMode = shutdownMode;
             }
+        }
+
+        private static void TouchMoveSamplesPreserveIntermediatePoints()
+        {
+            var intermediate = new[]
+            {
+                new Point(10, 12),
+                new Point(20, 25),
+                new Point(28, 40)
+            };
+            var current = new Point(35, 55);
+            var method = typeof(MainWindow).GetMethod(
+                "EnumerateTouchMovePoints",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+            Check(method != null, "Touch sample enumeration helper was not found");
+
+            var samples = ((IEnumerable<Point>)method.Invoke(null, new object[] { intermediate, current })).ToArray();
+            Check(samples.Length == 4, "Coalesced touch samples were dropped");
+            for (var i = 0; i < intermediate.Length; i++)
+                Near(samples[i], intermediate[i], $"Intermediate touch sample {i} was reordered or changed");
+            Near(samples[samples.Length - 1], current, "Current touch sample was not appended last");
+
+            var currentOnly = ((IEnumerable<Point>)method.Invoke(null, new object[] { null, current })).ToArray();
+            Check(currentOnly.Length == 1, "Empty intermediate sample collection should retain the current point");
+            Near(currentOnly[0], current, "Current-only touch sample changed");
         }
 
         private static Settings TranslationSettings()
