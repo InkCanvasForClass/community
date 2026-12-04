@@ -1,4 +1,5 @@
 using Microsoft.Office.Interop.PowerPoint;
+using InkCanvasPPTAgent.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -416,7 +417,7 @@ namespace Ink_Canvas.Helpers
                                         {
                                             try
                                             {
-                                                SlideShowNextSlide?.Invoke(_pptSlideShowWindow);
+                                                SlideShowNextSlide?.Invoke(CreateSlideShowState(_pptSlideShowWindow));
                                             }
                                             catch (Exception ex)
                                             {
@@ -1257,6 +1258,39 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        // ROT 的 COM 对象只能在拥有它们的监控 STA 线程中读取。
+        // 事件发往 UI Dispatcher 前，将需要的状态复制为纯托管 DTO。
+        private static PPTState CreateSlideShowState(object payload)
+        {
+            var state = new PPTState();
+            if (payload == null) return state;
+            try
+            {
+                dynamic window = payload;
+                dynamic view = window.View;
+                dynamic presentation = window.Presentation;
+                state.SlideIndex = (int)view.CurrentShowPosition;
+                state.SlideId = (int)view.Slide.SlideID;
+                state.PresentationName = (string)presentation.Name;
+                state.PresentationFullName = (string)presentation.FullName;
+                dynamic slides = presentation.Slides;
+                state.TotalSlides = (int)slides.Count;
+                state.IsRunning = true;
+                var ids = new int[state.TotalSlides];
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    try { ids[i] = (int)slides[i + 1].SlideID; }
+                    catch (COMException) { /* 缺失的单页 ID 由 UI 侧按位置处理。 */ }
+                }
+                state.SlideIds = ids;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"在 ROT STA 线程快照放映状态失败: {ex}", LogHelper.LogType.Warning);
+            }
+            return state;
+        }
+
         private void OnSlideShowBegin(object wn)
         {
             try
@@ -1330,7 +1364,7 @@ namespace Ink_Canvas.Helpers
                     SlideShowStateChanged?.Invoke(true);
                 }
 
-                SlideShowBegin?.Invoke(wn);
+                SlideShowBegin?.Invoke(CreateSlideShowState(wn));
             }
             catch (Exception ex)
             {
@@ -1363,7 +1397,7 @@ namespace Ink_Canvas.Helpers
                 }
 
                 UpdateCurrentPresentationInfo();
-                SlideShowNextSlide?.Invoke(wn);
+                SlideShowNextSlide?.Invoke(CreateSlideShowState(wn));
             }
             catch (Exception ex)
             {
