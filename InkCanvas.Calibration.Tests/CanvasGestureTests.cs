@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -55,6 +56,7 @@ namespace InkCanvas.Calibration.Tests
                     LateManipulationDoesNotTransformAgain, CaptureLossAllowsNextGesture,
                     PointGroupingAllowsNormalTwoFingerGesture, GestureHistoryIncludesInkAndImages,
                     PointGroupingRetainsRealPalmInput, DeactivationCancelsTheGesture,
+                    TouchMoveSamplesUseOnlyReportedPoints,
                     AdditionalContactsDoNotJump, DisabledGesturesPreserveMultiTouchWriting,
                     FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart })
                 {
@@ -92,6 +94,76 @@ namespace InkCanvas.Calibration.Tests
                 SettingsManager.Settings = previousSettings;
                 Application.Current.ShutdownMode = shutdownMode;
             }
+        }
+
+        private static void TouchMoveSamplesUseOnlyReportedPoints()
+        {
+            var intermediate = new[]
+            {
+                new Point(10, 12),
+                new Point(20, 25),
+                new Point(28, 40)
+            };
+            var current = new Point(35, 55);
+            var method = typeof(MainWindow).GetMethod(
+                "EnumerateTouchMovePoints",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+            Check(method != null, "Touch sample enumeration helper was not found");
+
+            var samples = ((IEnumerable<Point>)method.Invoke(null, new object[] { intermediate, current })).ToArray();
+            Check(samples.Length == 4, "Coalesced touch samples were dropped");
+            for (var i = 0; i < intermediate.Length; i++)
+                Near(samples[i], intermediate[i], $"Intermediate touch sample {i} was reordered or changed");
+            Near(samples[samples.Length - 1], current, "Current touch sample was not appended last");
+
+            // The normal multi-touch collector must store exactly these coordinates, without
+            // inserting linearly or curve-interpolated points between hardware samples.
+            using (var fixture = new Fixture(TranslationSettings()))
+            {
+                const int strokeId = 701;
+                var visual = Call(fixture.Window, "GetStrokeVisual", strokeId);
+                foreach (var point in samples)
+                    Call(fixture.Window, "AppendTouchSample", visual, strokeId, point);
+
+                var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+                Check(stroke.StylusPoints.Count == samples.Length,
+                    "Touch collector generated additional points between reported samples");
+                for (var i = 0; i < samples.Length; i++)
+                    Near(stroke.StylusPoints[i].ToPoint(), samples[i],
+                        $"Touch collector changed the coordinates of sample {i}");
+            }
+
+            // The realtime velocity-brush path must also keep the actual coordinates. It may
+            // derive pressure from speed, but it must not filter or interpolate the path itself.
+            var velocitySettings = TranslationSettings();
+            velocitySettings.Canvas.InkStyle = 3;
+            velocitySettings.Canvas.VelocityBrushTipMix = 1;
+            using (var fixture = new Fixture(velocitySettings))
+            {
+                const int strokeId = 702;
+                var visual = Call(fixture.Window, "GetStrokeVisual", strokeId);
+                Field<HashSet<int>>(fixture.Window, "_activeRealtimeTouchStrokeIds").Add(strokeId);
+                Call(fixture.Window, "InitializeRealtimeBrushTipStateFromPoint", strokeId, samples[0]);
+
+                var timestamp = Stopwatch.GetTimestamp();
+                foreach (var point in samples)
+                {
+                    timestamp += Math.Max(1, Stopwatch.Frequency / 120);
+                    Call(fixture.Window, "TryAppendRealtimeVelocityBrushTipSample",
+                        visual, strokeId, point, 0.5f, timestamp);
+                }
+
+                var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+                Check(stroke.StylusPoints.Count == samples.Length,
+                    "Realtime touch-velocity collector generated interpolated points");
+                for (var i = 0; i < samples.Length; i++)
+                    Near(stroke.StylusPoints[i].ToPoint(), samples[i],
+                        $"Realtime touch-velocity collector changed sample {i}");
+            }
+
+            var currentOnly = ((IEnumerable<Point>)method.Invoke(null, new object[] { null, current })).ToArray();
+            Check(currentOnly.Length == 1, "Empty intermediate sample collection should retain the current point");
+            Near(currentOnly[0], current, "Current-only touch sample changed");
         }
 
         private static Settings TranslationSettings()
