@@ -1,4 +1,4 @@
-﻿using Ink_Canvas.Helpers;
+using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows;
 using System;
 using System.Windows;
@@ -126,17 +126,24 @@ namespace Ink_Canvas
                 double measuredExtent = vertical ? bar.ActualHeight : bar.ActualWidth;
                 double measuredThickness = vertical ? bar.ActualWidth : bar.ActualHeight;
 
+                // 布局还没跑完时 ActualWidth/Height 是 0：拿它做比例换算会除零得到 ±Infinity，
+                // 一路传到 bar.Margin 会抛 ArgumentException（"-Infinity,... 不是 Margin 的有效值"）。
+                if (!(measuredExtent > 0.5) || !(measuredThickness > 0.5)) return false;
+
                 // LayoutTransform 不计入 ActualWidth/布局槽：按缩放后的估算值兜底取大。
                 double estimatedExtent = vertical ? GetFloatingBarScaledHeight() : GetFloatingBarScaledWidth();
                 double estimatedThickness = vertical ? GetFloatingBarScaledWidth() : GetFloatingBarScaledHeight();
                 if (estimatedExtent > measuredExtent + 0.5)
                 {
-                    headCenter *= estimatedExtent / measuredExtent;
+                    double ratio = estimatedExtent / measuredExtent;
+                    if (double.IsFinite(ratio)) headCenter *= ratio;
                 }
 
                 measuredExtent = Math.Max(measuredExtent, estimatedExtent);
                 measuredThickness = Math.Max(measuredThickness, estimatedThickness);
                 if (!(measuredExtent > 0) || !(measuredThickness > 0)) return false;
+                if (!double.IsFinite(headCenter)) return false;
+                headCenter = Math.Min(measuredExtent, Math.Max(0, headCenter));
 
                 _floatingBarWindowMetricsExtent = measuredExtent;
                 _floatingBarWindowMetricsThickness = measuredThickness;
@@ -218,6 +225,10 @@ namespace Ink_Canvas
             double windowWidth = vertical ? _floatingBarWindowMaxThickness : windowLongSide;
             double windowHeight = vertical ? windowLongSide : _floatingBarWindowMaxThickness;
 
+            // 任何一步量出非有限值都退回最小可用尺寸，绝不让 NaN/Infinity 流到窗口与 Margin 上。
+            if (!double.IsFinite(windowWidth) || windowWidth < 1) windowWidth = Math.Max(1, thickness);
+            if (!double.IsFinite(windowHeight) || windowHeight < 1) windowHeight = Math.Max(1, thickness);
+
             var margin = FloatingBarTargetMargin;
 
             // 申请窗口尺寸 + 显式内容尺寸。WPF Window 的 ActualWidth 仍会封顶在约 1550 DIP，
@@ -241,6 +252,9 @@ namespace Ink_Canvas
                 windowLeft = margin.Left - localLeft;
                 windowTop = margin.Top - localTop;
             }
+
+            if (!double.IsFinite(localLeft)) localLeft = 0;
+            if (!double.IsFinite(localTop)) localTop = 0;
 
             bar.BeginAnimation(FrameworkElement.MarginProperty, null);
             bar.Margin = new Thickness(localLeft, localTop, -2000, -200);

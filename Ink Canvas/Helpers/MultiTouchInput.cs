@@ -222,6 +222,60 @@ namespace Ink_Canvas.Helpers
             return visual;
         }
 
+        /// <summary>
+        /// 把新增点段交给独立墨水线程绘制（希沃 DynamicRenderer 同构）。
+        /// 返回 false 表示墨水线程不可用，调用方需要回退到主线程自绘。
+        /// </summary>
+        private bool TryRenderToInkThread(int startIndex, int endIndex, bool replace)
+        {
+            if (!InkLiveRender.Enabled || !InkLiveRender.IsReady) return false;
+            if (Stroke == null || _visualCanvas == null) return false;
+
+            var points = Stroke.StylusPoints;
+            if (points.Count == 0) return false;
+            if (startIndex < 0) startIndex = 0;
+            if (endIndex > points.Count) endIndex = points.Count;
+            if (startIndex >= endIndex) return true;
+
+            var drawingAttributes = Stroke.DrawingAttributes;
+            var ignorePressure = drawingAttributes.IgnorePressure;
+            var segmentCount = endIndex - startIndex;
+            InkLiveSegment[] segments;
+            if (segmentCount >= 2)
+            {
+                segments = new InkLiveSegment[segmentCount - 1];
+                var previousScale = PressureToVisualScale(points[startIndex].PressureFactor, ignorePressure);
+                for (var i = startIndex; i < endIndex - 1; i++)
+                {
+                    var nextScale = PressureToVisualScale(points[i + 1].PressureFactor, ignorePressure);
+                    segments[i - startIndex] = new InkLiveSegment
+                    {
+                        X1 = (float)points[i].X,
+                        Y1 = (float)points[i].Y,
+                        X2 = (float)points[i + 1].X,
+                        Y2 = (float)points[i + 1].Y,
+                        Thickness = Math.Max(0.35, drawingAttributes.Width * (previousScale + nextScale) / 2.0),
+                        IsDot = false
+                    };
+                    previousScale = nextScale;
+                }
+            }
+            else
+            {
+                segments = new InkLiveSegment[1];
+                var scale = PressureToVisualScale(points[startIndex].PressureFactor, ignorePressure);
+                segments[0] = new InkLiveSegment
+                {
+                    X1 = (float)points[startIndex].X,
+                    Y1 = (float)points[startIndex].Y,
+                    Thickness = Math.Max(0.35, drawingAttributes.Width * scale),
+                    IsDot = true
+                };
+            }
+
+            return InkLiveRender.Submit(this, segments, drawingAttributes.Color, replace);
+        }
+
         private void DrawSegment(DrawingVisual visual, int startIndex, int endIndex)
         {
             if (visual == null) return;
@@ -297,9 +351,12 @@ namespace Ink_Canvas.Helpers
             {
                 // 与上一段的最后一个点连起来，避免相邻视觉之间出现断点。
                 var startIndex = _lastRenderedPointCount <= 0 ? 0 : _lastRenderedPointCount - 1;
-                var visual = CreateDrawingVisual();
-                DrawSegment(visual, startIndex, currentPointCount);
-                _visualCanvas.AddVisual(visual);
+                if (!TryRenderToInkThread(startIndex, currentPointCount, false))
+                {
+                    var visual = CreateDrawingVisual();
+                    DrawSegment(visual, startIndex, currentPointCount);
+                    _visualCanvas.AddVisual(visual);
+                }
 
                 _lastRenderedPointCount = currentPointCount;
                 _lastCommittedPointCount = currentPointCount;
@@ -327,15 +384,19 @@ namespace Ink_Canvas.Helpers
             if (Stroke == null || _visualCanvas == null) return;
 
             _visualCanvas.Clear();
+            InkLiveRender.ClearStroke(this);
             _lastRenderedPointCount = -1;
             _lastCommittedPointCount = 0;
 
             var count = Stroke.StylusPoints.Count;
             if (count == 0) return;
 
-            var visual = CreateDrawingVisual();
-            DrawSegment(visual, 0, count);
-            _visualCanvas.AddVisual(visual);
+            if (!TryRenderToInkThread(0, count, true))
+            {
+                var visual = CreateDrawingVisual();
+                DrawSegment(visual, 0, count);
+                _visualCanvas.AddVisual(visual);
+            }
 
             _lastRenderedPointCount = count;
             _lastCommittedPointCount = count;

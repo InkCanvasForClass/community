@@ -250,6 +250,10 @@
                  不再作为 inkCanvas 的子元素参与它的布局/渲染路径。 -->
             <Grid x:Name="RealtimeInkLayer" Panel.ZIndex="900" IsHitTestVisible="False" />
 
+            <!-- 独立墨水线程渲染层：HostVisual 挂在这里，实时墨迹的合成不再占用 UI 线程。
+                 由设置项「高级 → 多线程墨迹渲染」控制，关闭时不创建渲染线程。 -->
+            <helpers:InkHostElement x:Name="MultithreadedInkLayer" Panel.ZIndex="901" IsHitTestVisible="False" />
+
             <!-- 已提交笔画的自绘层：raw 书写期间 InkPresenter 隐藏，由这一层显示历史墨迹，
                  避免两指远距离时脏区并集把整屏笔画重新软件光栅化。 -->
             <helpers:VisualCanvas x:Name="CommittedInkLayer" Panel.ZIndex="800"

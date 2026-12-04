@@ -95,6 +95,10 @@ namespace Ink_Canvas.Properties
 
         public static string LogRotateHint => ResourceManager.GetString(nameof(LogRotateHint), _resourceCulture);
 
+        public static string MultithreadedInk => ResourceManager.GetString(nameof(MultithreadedInk), _resourceCulture);
+
+        public static string MultithreadedInkHint => ResourceManager.GetString(nameof(MultithreadedInkHint), _resourceCulture);
+
         public static string NibModeBoundsWidthHeader => ResourceManager.GetString(nameof(NibModeBoundsWidthHeader), _resourceCulture);
 
         public static string QuadIRMode => ResourceManager.GetString(nameof(QuadIRMode), _resourceCulture);

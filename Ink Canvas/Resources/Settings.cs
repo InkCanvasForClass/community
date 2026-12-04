@@ -1931,6 +1931,13 @@ namespace Ink_Canvas
         public bool IsRealtimeInkDebugLogEnabled { get; set; } = false;
 
         /// <summary>
+        /// 实时墨迹改由独立墨水线程渲染（HostVisual + VisualTarget，与希沃 DynamicRenderer 同构）。
+        /// 打开后主 UI 线程不再参与实时笔迹的绘制与合成；关闭则回退主线程自绘。默认关闭。
+        /// </summary>
+        [JsonProperty("isMultithreadedInkEnabled")]
+        public bool IsMultithreadedInkEnabled { get; set; } = false;
+
+        /// <summary>
         /// 工具栏窗口调试描边：窗口四周画一条细线、中心画一个圆点，
         /// 用于核对小窗几何、把手锚点与动画余量。
         /// </summary>

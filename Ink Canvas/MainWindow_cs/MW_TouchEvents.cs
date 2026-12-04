@@ -1,4 +1,4 @@
-﻿using Ink_Canvas.Controls;
+using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
 using System;
@@ -1664,6 +1664,14 @@ namespace Ink_Canvas
         {
             if (VisualCanvasList.TryGetValue(id, out var canvas))
                 RemoveVisualCanvas(canvas);
+            // 提交后墨迹由主窗口负责显示，墨水线程上的实时副本要移除避免重影；
+            // 但清屏在墨水线程上是立即生效的，早于主窗口下一次出帧就会闪一帧空白，
+            // 所以延后到主线程出过画面之后再清。
+            if (StrokeVisualList.TryGetValue(id, out var strokeVisual))
+            {
+                if (InkLiveRender.Enabled) InkLiveRender.ClearStrokeDeferred(strokeVisual);
+                else InkLiveRender.ClearStroke(strokeVisual);
+            }
         }
 
         /// <summary>

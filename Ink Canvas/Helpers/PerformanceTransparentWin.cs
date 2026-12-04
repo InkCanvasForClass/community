@@ -64,8 +64,14 @@ namespace Ink_Canvas.Helpers
             // 透明窗口的"逐像素命中"在普通窗口上不存在，跨进程穿透改由
             // SetTransparentHitThrough() 动态加 WS_EX_TRANSPARENT 实现，见 ApplyHitThroughExStyle。
             _dwmEnabled = DwmCompositionHelper.IsCompositionEnabled();
+            // 设置项「以 WindowChrome 模式渲染」必须真正生效。原先写成
+            // (_dwmEnabled || 设置项)，只要 DWM 可用就永远走 chrome，设置项形同虚设，
+            // 关掉它也没法回落到 AllowsTransparency 分层窗——而「批注时下面的窗口被冻住」
+            // 正是 chrome 全屏置顶窗引起的：分层窗由系统按像素判定遮挡，不会把被它盖住的
+            // 窗口判成"已遮挡"从而停掉它们的重绘。
             _useWindowChromeRendering = preferChromeRendering
-                && (_dwmEnabled || SettingsManager.ReadEnableWindowChromeRendering());
+                && _dwmEnabled
+                && SettingsManager.ReadEnableWindowChromeRendering();
 
             if (IsUsingWindowChromeRendering)
             {
@@ -117,8 +123,8 @@ namespace Ink_Canvas.Helpers
 
         private void PerformanceTransparentWin_SourceInitialized(object sender, EventArgs e)
         {
-            if (!IsUsingWindowChromeRendering) return;
-
+            // 分层窗（AllowsTransparency）也要能整窗穿透：墨迹是窗口内容里的不透明像素，
+            // 光靠 WPF 的逐像素命中会让用户点不穿墨迹，必须同样走 WS_EX_TRANSPARENT。
             _hwnd = new WindowInteropHelper(this).Handle;
             // 穿透状态可能在 SourceInitialized 之前就被设置过，句柄出来后再落一次样式。
             ApplyHitThroughExStyle();
@@ -176,7 +182,6 @@ namespace Ink_Canvas.Helpers
 
         public void SetTransparentHitThrough()
         {
-            if (!IsUsingWindowChromeRendering) return;
             _transparentHitThrough = true;
             if (UseCursorAwareHitThrough)
             {
@@ -188,7 +193,6 @@ namespace Ink_Canvas.Helpers
 
         public void SetTransparentNotHitThrough()
         {
-            if (!IsUsingWindowChromeRendering) return;
             _transparentHitThrough = false;
             _cursorOverContent = false;
             EnsureMouseHook(false);
@@ -201,7 +205,12 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         private void ApplyHitThroughExStyle()
         {
-            if (!IsUsingWindowChromeRendering || _hwnd == IntPtr.Zero) return;
+            if (_hwnd == IntPtr.Zero)
+            {
+                try { _hwnd = new WindowInteropHelper(this).Handle; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
+            if (_hwnd == IntPtr.Zero) return;
 
             try
             {
@@ -233,6 +242,7 @@ namespace Ink_Canvas.Helpers
         {
             return InputHitTest(windowPoint) != null;
         }
+
 
         private void EnsureMouseHook(bool enable)
         {
@@ -283,7 +293,7 @@ namespace Ink_Canvas.Helpers
         private void HandleMouseHookMessage(int msg, IntPtr lParam)
         {
             if (!_transparentHitThrough || !UseCursorAwareHitThrough
-                || !IsUsingWindowChromeRendering || _hwnd == IntPtr.Zero)
+                || _hwnd == IntPtr.Zero)
             {
                 return;
             }
