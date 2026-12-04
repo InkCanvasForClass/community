@@ -112,34 +112,23 @@ namespace Ink_Canvas.IPC
             };
 
             using var timeout = new CancellationTokenSource(timeoutMilliseconds);
-            var connection = _pipe;
             try
             {
                 if (!await TrySendMessageAsync(message, timeout.Token).ConfigureAwait(false)) return default;
-                var completed = await Task.WhenAny(tcs.Task, Task.Delay(Timeout.Infinite, timeout.Token))
-                    .ConfigureAwait(false);
-
-                if (completed != tcs.Task)
-                {
-                    _pendingRequests.TryRemove(requestId, out _);
-                    if (connection != null && ReferenceEquals(Interlocked.CompareExchange(ref _pipe, null, connection), connection))
-                    {
-                        connection.Dispose();
-                        SetConnected(false);
-                    }
-                    LogHelper.WriteLogToFile($"PPT Agent 命令超时: {command}", LogHelper.LogType.Warning);
-                    return default;
-                }
-
-                var token = await tcs.Task.ConfigureAwait(false);
+                // A fully written request can expire independently of other requests on this pipe.
+                var token = await tcs.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
                 if (token == null || token.Type == JTokenType.Null)
                     return default;
 
                 return token.ToObject<T>();
             }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                LogHelper.WriteLogToFile($"PPT Agent 命令超时: {command}", LogHelper.LogType.Warning);
+                return default;
+            }
             catch (Exception ex)
             {
-                _pendingRequests.TryRemove(requestId, out _);
                 LogHelper.WriteLogToFile($"PPT Agent 请求失败 [{command}]: {ex}", LogHelper.LogType.Warning);
                 return default;
             }
