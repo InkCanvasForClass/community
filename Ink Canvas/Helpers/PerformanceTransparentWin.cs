@@ -25,6 +25,21 @@ namespace Ink_Canvas.Helpers
         private IntPtr _hwnd;
         private bool _transparentHitThrough;
 
+        // 光标位置感知的穿透：WS_EX_TRANSPARENT 是整窗生效的，会把侧边栏、翻页按钮
+        // 这些可见的半透明内容也一起穿透掉。这里用低级鼠标钩子跟踪光标，光标进入
+        // 可交互区域时临时去掉 WS_EX_TRANSPARENT，移出后再恢复，做到"内容可点、
+        // 空白和阴影照常穿透"。
+        private IntPtr _mouseHook;
+        private LowLevelMouseProc _mouseHookProc;
+        private bool _cursorOverContent;
+        private bool _mouseButtonDown;
+
+        /// <summary>
+        /// 是否启用"光标在可交互内容上时不穿透"的细分命中。
+        /// 只有主窗口这种既需要穿透又保留了可点 UI 的窗口才需要打开。
+        /// </summary>
+        protected virtual bool UseCursorAwareHitThrough => false;
+
         public bool IsUsingWindowChromeRendering => _useWindowChromeRendering && _dwmEnabled;
 
         public string TransparentHitTestState
@@ -122,6 +137,12 @@ namespace Ink_Canvas.Helpers
             {
                 source.AddHook(WindowChromeStyleHook);
             }
+
+            if (_transparentHitThrough)
+            {
+                EnsureMouseHook(true);
+                UpdateCursorAwareHitThrough(true);
+            }
         }
 
         private IntPtr WindowChromeStyleHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -157,6 +178,11 @@ namespace Ink_Canvas.Helpers
         {
             if (!IsUsingWindowChromeRendering) return;
             _transparentHitThrough = true;
+            if (UseCursorAwareHitThrough)
+            {
+                EnsureMouseHook(true);
+                UpdateCursorAwareHitThrough(true);
+            }
             ApplyHitThroughExStyle();
         }
 
@@ -164,6 +190,8 @@ namespace Ink_Canvas.Helpers
         {
             if (!IsUsingWindowChromeRendering) return;
             _transparentHitThrough = false;
+            _cursorOverContent = false;
+            EnsureMouseHook(false);
             ApplyHitThroughExStyle();
         }
 
@@ -178,7 +206,9 @@ namespace Ink_Canvas.Helpers
             try
             {
                 long exStyle = GetWindowLongPtr(_hwnd, GwlExStyle).ToInt64();
-                long target = _transparentHitThrough
+                bool wantTransparent = _transparentHitThrough
+                    && !(UseCursorAwareHitThrough && _cursorOverContent);
+                long target = wantTransparent
                     ? exStyle | WsExTransparent
                     : exStyle & ~WsExTransparent;
                 // WS_EX_TRANSPARENT 只有和 WS_EX_LAYERED 同时存在才真正跨进程穿透；
@@ -204,11 +234,125 @@ namespace Ink_Canvas.Helpers
             return InputHitTest(windowPoint) != null;
         }
 
+        private void EnsureMouseHook(bool enable)
+        {
+            if (!UseCursorAwareHitThrough) return;
+
+            try
+            {
+                if (enable)
+                {
+                    if (_mouseHook != IntPtr.Zero) return;
+                    _mouseHookProc = MouseHookCallback;
+                    _mouseHook = SetWindowsHookEx(WhMouseLl, _mouseHookProc, GetModuleHandle(null), 0);
+                    if (_mouseHook == IntPtr.Zero)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"[诊断] 光标命中钩子安装失败 err={Marshal.GetLastWin32Error()}",
+                            LogHelper.LogType.Warning);
+                    }
+                    else
+                    {
+                        LogHelper.WriteLogToFile("[诊断] 光标命中钩子已安装", LogHelper.LogType.Trace);
+                    }
+                }
+                else
+                {
+                    if (_mouseHook == IntPtr.Zero) return;
+                    UnhookWindowsHookEx(_mouseHook);
+                    _mouseHook = IntPtr.Zero;
+                    _mouseHookProc = null;
+                    _mouseButtonDown = false;
+                }
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
+        private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                try { HandleMouseHookMessage(wParam.ToInt32(), lParam); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
+
+            return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
+
+        private void HandleMouseHookMessage(int msg, IntPtr lParam)
+        {
+            if (!_transparentHitThrough || !UseCursorAwareHitThrough
+                || !IsUsingWindowChromeRendering || _hwnd == IntPtr.Zero)
+            {
+                return;
+            }
+
+            bool isDown = msg == WmLButtonDown || msg == WmRButtonDown || msg == WmMButtonDown;
+            bool isUp = msg == WmLButtonUp || msg == WmRButtonUp || msg == WmMButtonUp;
+            if (!isDown && !isUp && msg != WmMouseMove) return;
+
+            var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
+            var screenPoint = new Point(info.Pt.X, info.Pt.Y);
+
+            if (isDown)
+            {
+                // 按下事件必须先把样式切好再返回，否则这次点击已经被判定为穿透。
+                UpdateCursorAwareHitThrough(true, screenPoint);
+                _mouseButtonDown = true;
+            }
+            else if (isUp)
+            {
+                _mouseButtonDown = false;
+            }
+            else if (!_mouseButtonDown)
+            {
+                UpdateCursorAwareHitThrough(false, screenPoint);
+            }
+        }
+
+        private void UpdateCursorAwareHitThrough(bool force, Point? screenPoint = null)
+        {
+            if (!UseCursorAwareHitThrough || !IsLoaded || _hwnd == IntPtr.Zero) return;
+
+            Point screen = screenPoint ?? GetCursorPosition();
+            Point windowPoint;
+            try { windowPoint = PointFromScreen(screen); }
+            catch { return; }
+
+            bool overContent = windowPoint.X >= 0 && windowPoint.Y >= 0
+                && windowPoint.X <= ActualWidth && windowPoint.Y <= ActualHeight
+                && ShouldHandleWindowChromeHitTest(windowPoint);
+
+            if (overContent != _cursorOverContent)
+            {
+                _cursorOverContent = overContent;
+                ApplyHitThroughExStyle();
+            }
+            else if (force)
+            {
+                ApplyHitThroughExStyle();
+            }
+        }
+
+        private static Point GetCursorPosition()
+        {
+            return GetCursorPos(out var pt) ? new Point(pt.X, pt.Y) : new Point(-1, -1);
+        }
+
         private const int GwlExStyle = -20;
         private const long WsExLayered = 0x00080000L;
         private const long WsExTransparent = 0x00000020L;
         private const int HtTransparent = -1;
         private const int WmStyleChanging = 0x007C;
+        private const int WhMouseLl = 14;
+        private const int WmMouseMove = 0x0200;
+        private const int WmLButtonDown = 0x0201;
+        private const int WmLButtonUp = 0x0202;
+        private const int WmRButtonDown = 0x0204;
+        private const int WmRButtonUp = 0x0205;
+        private const int WmMButtonDown = 0x0207;
+        private const int WmMButtonUp = 0x0208;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct StyleStruct
@@ -216,6 +360,41 @@ namespace Ink_Canvas.Helpers
             public int StyleOld;
             public int StyleNew;
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MsllHookStruct
+        {
+            public NativePoint Pt;
+            public int MouseData;
+            public int Flags;
+            public int Time;
+            public IntPtr ExtraInfo;
+        }
+
+        private delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetWindowsHookEx(
+            int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out NativePoint lpPoint);
 
         private const uint SwpNoSize = 0x0001;
         private const uint SwpNoMove = 0x0002;

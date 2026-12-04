@@ -11,6 +11,12 @@ namespace Ink_Canvas
     public partial class MainWindow
     {
         /// <summary>
+        /// 主窗口在鼠标模式下要整窗穿透，但侧边栏、翻页按钮等可见内容仍需可点。
+        /// 由基类用光标位置动态切换 WS_EX_TRANSPARENT 实现。
+        /// </summary>
+        protected override bool UseCursorAwareHitThrough => true;
+
+        /// <summary>
         /// 媒体穿透区域的触摸扩展边距（像素），方便手指操作。
         /// </summary>
         private const double MediaTouchMargin = 15;
@@ -285,6 +291,11 @@ namespace Ink_Canvas
 
         protected override bool ShouldHandleWindowChromeHitTest(Point windowPoint)
         {
+
+            // 弹窗（ContentDialog）是主窗口内的覆盖层，必须始终接收点击。
+            if (iNKORE.UI.WPF.Modern.Controls.ContentDialog.GetOpenDialog(this) != null)
+                return true;
+
             return ContainsPoint(ViewboxFloatingBar, windowPoint)
                    || ContainsPoint(LeftSidePanel, windowPoint)
                    || ContainsPoint(RightSidePanel, windowPoint)
