@@ -321,7 +321,7 @@ namespace Ink_Canvas
                     return;
                 }
 
-                var margin = ViewboxFloatingBar.Margin;
+                var margin = FloatingBarTargetMargin;
                 double newMargin;
                 if (_floatingBarCenteredMode && !double.IsNaN(_floatingBarCenterLineTarget) &&
                     _floatingBarCenterTargetIsVertical == vertical)
@@ -349,7 +349,7 @@ namespace Ink_Canvas
                     : new Thickness(newMargin, margin.Top, margin.Right, margin.Bottom);
 
                 ViewboxFloatingBar.BeginAnimation(FrameworkElement.MarginProperty, null);
-                ViewboxFloatingBar.Margin = target;
+                FloatingBarTargetMargin = target;
                 ViewboxFloatingBar.UpdateLayout();
                 SetFloatingBarCenterFollowShift(0);
 
@@ -442,7 +442,7 @@ namespace Ink_Canvas
 
             if (extent <= 0.5 || double.IsNaN(extent) || double.IsInfinity(extent)) return false;
 
-            var margin = ViewboxFloatingBar.Margin;
+            var margin = FloatingBarTargetMargin;
             marginNow = vertical ? margin.Top : margin.Left;
             if (double.IsNaN(marginNow) || double.IsInfinity(marginNow)) return false;
 
@@ -553,7 +553,7 @@ namespace Ink_Canvas
                 // 宽栏的中心可能恰好落在吸附范围里，但把手仍贴着边。以松手刚确认的换边为准。
                 if (Settings.Appearance.AutoFlipWhenSpaceInsufficient && FloatingBarHeadAtEnd != PreferredFloatingBarHeadAtEnd) return;
 
-                var margin = ViewboxFloatingBar.Margin;
+                var margin = FloatingBarTargetMargin;
                 // 负值是折叠/贴边态，不参与吸附
                 if (margin.Left < -1 || margin.Top < -1) return;
 

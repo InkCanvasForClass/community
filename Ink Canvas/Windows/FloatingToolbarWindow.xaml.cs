@@ -14,23 +14,19 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace Ink_Canvas.Windows
 {
     /// <summary>
-    /// 浮动工具栏的承载窗口。
+    /// 浮动工具栏的承载窗口（小窗）。
     /// </summary>
     /// <remarks>
-    /// 这个窗口只做三件事：
+    /// 这个窗口做四件事：
     /// 1. 把工具栏可视树从 MainWindow 里搬出来，让它不再参与主窗口布局；
-    /// 2. 让窗口客户区与 MainWindow 客户区逐像素重合，于是窗口内坐标 == 主窗口客户区坐标，
-    ///    既有定位/居中/折叠代码照旧写 ViewboxFloatingBar.Margin 就能摆到原来的位置；
-    /// 3. 空白像素返回 HTTRANSPARENT，让点击穿透到画布。
+    /// 2. 窗口只覆盖工具栏附近的区域（长边 = 2 倍工具栏、短边 = 工具栏厚度，垂直工具栏宽高互换），
+    ///    以拖动把手为中心跟随目标位置移动；
+    /// 3. 窗口内 Viewbox 的 Margin 是固定锚点，真正的位置真值在主窗口的
+    ///    <c>FloatingBarTargetMargin</c>（主窗口客户区 DIP），由它换算窗口屏幕矩形；
+    /// 4. 空白像素返回 HTTRANSPARENT，让点击穿透到画布。
     ///
-    /// 它**不**接管动画：拆分阶段所有动画仍在原处跑，写的还是 ViewboxFloatingBar 的
-    /// Margin / RenderTransform。
-    ///
-    /// 为什么整块覆盖而不是只开一个小窗：WPF 在 FrameworkElement 的实际尺寸小于期望尺寸时
-    /// 会自动加 layout clip，布局位置落在窗口之外的子元素会被整体裁掉。
-    /// 实测同一个窗口里，布局在窗口内的元素能正常上屏，而越界后再用 RenderTransform
-    /// 拉回窗口内的一律不显示。所以工具栏必须始终布局在窗口内，
-    /// 而 Margin 是动画逐帧改写的量，窗口就必须大到能容纳它。
+    /// 长边取历史最大值：展开动作先有足够的窗口空间再播动画，避免动画过程中被窗口边界裁掉。
+    /// 弹菜单走独立的 Popup 窗口，不受本窗口高度限制。
     /// </remarks>
     public partial class FloatingToolbarWindow : Helpers.PerformanceTransparentWin
     {
@@ -51,6 +47,11 @@ namespace Ink_Canvas.Windows
             _owner = owner;
 
             InitializeComponent();
+
+            // 首帧由主窗口按落位结果摆放，先把窗口藏到屏幕外，避免在左上角闪一下。
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = -10000;
+            Top = -10000;
 
             // 拆分前，点在工具栏上的按下事件会冒泡到主窗口的 PreviewMouseDown，
             // 用来收起快捷面板。现在工具栏在别的窗口里，显式转发一次保持原语义。
@@ -123,37 +124,42 @@ namespace Ink_Canvas.Windows
             return new IntPtr(HTCLIENT);
         }
 
-        /// <summary>把窗口摆到 MainWindow 客户区的位置和大小上。</summary>
-        internal void SyncToOwnerBounds()
+        private int _lastWindowX = int.MinValue;
+        private int _lastWindowY;
+        private int _lastWindowWidth;
+        private int _lastWindowHeight;
+
+        /// <summary>按主窗口算好的屏幕矩形摆放自己（物理像素），不改 Z 序、不激活。</summary>
+        internal void SetBarWindowRect(int x, int y, int width, int height)
         {
             if (!IsLoaded) return;
 
-            var rawHandle = new WindowInteropHelper(this).Handle;
-            if (rawHandle == IntPtr.Zero) return;
-
-            Point origin;
-            Point corner;
-            try
-            {
-                origin = _owner.PointToScreen(new Point(0, 0));
-                // 用两个角点换算，顺带把 WindowChrome / 边框等差异吃掉。
-                corner = _owner.PointToScreen(new Point(_owner.ActualWidth, _owner.ActualHeight));
-            }
-            catch
+            width = Math.Max(1, width);
+            height = Math.Max(1, height);
+            if (x == _lastWindowX && y == _lastWindowY
+                && width == _lastWindowWidth && height == _lastWindowHeight)
             {
                 return;
             }
 
-            int x = (int)Math.Round(origin.X);
-            int y = (int)Math.Round(origin.Y);
-            int width = (int)Math.Round(corner.X - origin.X);
-            int height = (int)Math.Round(corner.Y - origin.Y);
-            if (width <= 0 || height <= 0) return;
+            var rawHandle = new WindowInteropHelper(this).Handle;
+            if (rawHandle == IntPtr.Zero) return;
 
             PInvoke.SetWindowPos(new HWND(rawHandle), new HWND(IntPtr.Zero), x, y, width, height,
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+
+            _lastWindowX = x;
+            _lastWindowY = y;
+            _lastWindowWidth = width;
+            _lastWindowHeight = height;
+        }
+
+        /// <summary>主窗口位置/尺寸/DPI 变化后重新计算窗口几何（小窗不再整屏跟随）。</summary>
+        internal void SyncToOwnerBounds()
+        {
+            _owner.UpdateFloatingBarWindowGeometry();
         }
 
         /// <summary>MainWindow 的 Margin / 位置 / 尺寸 / DPI 变化后重新对齐窗口。</summary>

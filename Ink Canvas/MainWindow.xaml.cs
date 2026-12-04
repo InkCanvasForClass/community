@@ -745,7 +745,7 @@ namespace Ink_Canvas
             }
             // 启动首帧直接定位：先清掉弹簧偏移，避免它与这次布局写入叠加
             FloatingBarSpring.SnapToLayout();
-            ViewboxFloatingBar.Margin = new Thickness(
+            FloatingBarTargetMargin = new Thickness(
                 (logicalScreenWidth - floatingBarWidth) / 2,
                 logicalScreenBottom - 60 - logicalScreenTop,
                 -2000, -200);

@@ -26,6 +26,129 @@ namespace Ink_Canvas
     public partial class MainWindow
     {
         /// <summary>
+        /// 浮动栏目标位置（主窗口客户区 DIP，Left/Top 为工具栏左上角，Right/Bottom 仅为占位）。
+        /// 工具栏窗口改成小窗后，布局真实值仍是主窗口坐标，窗口几何由它换算得出。
+        /// </summary>
+        internal static readonly DependencyProperty FloatingBarTargetMarginProperty =
+            DependencyProperty.Register(
+                nameof(FloatingBarTargetMargin),
+                typeof(Thickness),
+                typeof(MainWindow),
+                new PropertyMetadata(new Thickness(0, 0, -2000, -200), OnFloatingBarTargetMarginChanged));
+
+        internal Thickness FloatingBarTargetMargin
+        {
+            get => (Thickness)GetValue(FloatingBarTargetMarginProperty);
+            set => SetValue(FloatingBarTargetMarginProperty, value);
+        }
+
+        private static void OnFloatingBarTargetMarginChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            (d as MainWindow)?.ScheduleFloatingBarWindowGeometryUpdate();
+        }
+
+        private bool _floatingBarGeometryUpdateQueued;
+        private double _floatingBarWindowMaxLongExtent;
+        private double _floatingBarWindowMaxThickness;
+
+        /// <summary>合并同一帧内的多次位置变化，只做一次窗口几何更新。</summary>
+        internal void ScheduleFloatingBarWindowGeometryUpdate()
+        {
+            if (_floatingBarGeometryUpdateQueued) return;
+            _floatingBarGeometryUpdateQueued = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _floatingBarGeometryUpdateQueued = false;
+                UpdateFloatingBarWindowGeometry();
+            }), DispatcherPriority.Render);
+        }
+
+        /// <summary>工具栏方向/缩放变化后允许窗口重新量取尺寸（高水位缓存作废）。</summary>
+        internal void ResetFloatingBarWindowSizeCache()
+        {
+            _floatingBarWindowMaxLongExtent = 0;
+            _floatingBarWindowMaxThickness = 0;
+            ScheduleFloatingBarWindowGeometryUpdate();
+        }
+
+        /// <summary>
+        /// 依据目标 Margin 和工具栏当前尺寸，摆放工具栏小窗：
+        /// - 长边 = 2 × 工具栏长边（取历史最大值，保证展开动画先有足够空间再动画）；
+        /// - 短边 = 工具栏厚度；
+        /// - 拖动把手固定在长边正中，窗口跟随目标位置移动。
+        /// 同时把窗口内的 Viewbox Margin 写成固定锚点，让可视树始终完整落在窗口内。
+        /// </summary>
+        internal void UpdateFloatingBarWindowGeometry()
+        {
+            var window = _floatingToolbarWindow;
+            var bar = ViewboxFloatingBar;
+            if (window == null || bar == null || !window.IsLoaded || !IsLoaded) return;
+
+            bool vertical = IsVerticalToolbar;
+
+            double barWidth = GetFloatingBarScaledWidth();
+            double barHeight = GetFloatingBarScaledHeight();
+            if (!(barWidth > 0) || double.IsNaN(barWidth) || double.IsInfinity(barWidth)) barWidth = 200;
+            if (!(barHeight > 0) || double.IsNaN(barHeight) || double.IsInfinity(barHeight)) barHeight = 58;
+
+            double headWidth = Math.Min(barWidth, Math.Max(1, GetFloatingBarHeadScaledWidth()));
+            double headHeight = Math.Min(barHeight, Math.Max(1, GetFloatingBarHeadScaledHeight()));
+
+            double longExtent = vertical ? barHeight : barWidth;
+            double thickness = vertical ? barWidth : barHeight;
+            _floatingBarWindowMaxLongExtent = Math.Max(_floatingBarWindowMaxLongExtent, longExtent);
+            _floatingBarWindowMaxThickness = Math.Max(_floatingBarWindowMaxThickness, thickness);
+
+            double windowWidth = vertical
+                ? _floatingBarWindowMaxThickness
+                : Math.Max(longExtent, _floatingBarWindowMaxLongExtent) * 2.0;
+            double windowHeight = vertical
+                ? Math.Max(longExtent, _floatingBarWindowMaxLongExtent) * 2.0
+                : _floatingBarWindowMaxThickness;
+
+            var margin = FloatingBarTargetMargin;
+            bool headAtEnd = FloatingBarHeadAtEnd;
+
+            double headCenterX = margin.Left + (headAtEnd ? barWidth - headWidth / 2.0 : headWidth / 2.0);
+            double headCenterY = margin.Top + (headAtEnd ? barHeight - headHeight / 2.0 : headHeight / 2.0);
+
+            // 把手在长边正中：窗口以拖动图标为中心。
+            double windowLeft = vertical ? margin.Left : headCenterX - windowWidth / 2.0;
+            double windowTop = vertical ? headCenterY - windowHeight / 2.0 : margin.Top;
+
+            // 窗口内坐标：工具栏相对窗口左上角的位置。
+            double localHeadCenterX = headCenterX - windowLeft;
+            double localHeadCenterY = headCenterY - windowTop;
+            double localLeft = vertical
+                ? 0
+                : localHeadCenterX - (headAtEnd ? barWidth - headWidth / 2.0 : headWidth / 2.0);
+            double localTop = vertical
+                ? localHeadCenterY - (headAtEnd ? barHeight - headHeight / 2.0 : headHeight / 2.0)
+                : 0;
+
+            bar.BeginAnimation(FrameworkElement.MarginProperty, null);
+            bar.Margin = new Thickness(localLeft, localTop, -2000, -200);
+
+            Point ownerOrigin;
+            try { ownerOrigin = PointToScreen(new Point(0, 0)); }
+            catch { return; }
+
+            double dpiScaleX = 1, dpiScaleY = 1;
+            var source = PresentationSource.FromVisual(this);
+            if (source?.CompositionTarget != null)
+            {
+                dpiScaleX = source.CompositionTarget.TransformToDevice.M11;
+                dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
+            }
+
+            int x = (int)Math.Round(ownerOrigin.X + windowLeft * dpiScaleX);
+            int y = (int)Math.Round(ownerOrigin.Y + windowTop * dpiScaleY);
+            int width = Math.Max(1, (int)Math.Round(windowWidth * dpiScaleX));
+            int height = Math.Max(1, (int)Math.Round(windowHeight * dpiScaleY));
+            window.SetBarWindowRect(x, y, width, height);
+        }
+
+        /// <summary>
         /// 是否应按 PPT 放映档落位。放映开始事件里 <see cref="IsInPPTPresentationMode"/> 要等
         /// UpdateSlideShowStatus 排进 UI 队列执行后才置位；这段窗口期若按桌面档计算，
         /// Core 会用陈旧的桌面拖拽坐标（pointDesktop）覆盖算好的位置，表现为

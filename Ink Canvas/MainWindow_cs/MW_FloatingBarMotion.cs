@@ -72,8 +72,7 @@ namespace Ink_Canvas
             if (!animate || !IsFloatingBarMotionEnabled)
             {
                 spring.SnapToLayout();
-                ViewboxFloatingBar.BeginAnimation(MarginProperty, null);
-                ViewboxFloatingBar.Margin = targetMargin;
+                FloatingBarTargetMargin = targetMargin;
                 // 落位即真值：把跟随基准一起挪过来，否则下一次跨度变化会按旧位置补错量
                 SyncFloatingBarCenterFollowBaseline();
                 return Task.CompletedTask;
@@ -81,7 +80,7 @@ namespace Ink_Canvas
 
             // 视觉连续：起点 = 当前布局位置 + 当前弹簧偏移。
             // 这样即使上一次动画还没跑完，接手时也不会先跳回布局位置。
-            var currentMargin = ViewboxFloatingBar.Margin;
+            var currentMargin = FloatingBarTargetMargin;
             var offset = spring.CurrentOffset;
             var velocity = spring.CurrentVelocity;
             double visualLeft = currentMargin.Left + offset.X;
@@ -101,8 +100,7 @@ namespace Ink_Canvas
             }
 
             // 布局一次落到终点；之后所有逐帧变化都只发生在 RenderTransform 上。
-            ViewboxFloatingBar.BeginAnimation(MarginProperty, null);
-            ViewboxFloatingBar.Margin = targetMargin;
+            FloatingBarTargetMargin = targetMargin;
 
             // 跨度补间期间横向位置归居中跟随所有（上面那条守卫），基准不能在这里改写，
             // 否则会把它的托底补偿打断；其余情况落位即真值，基准跟着走。

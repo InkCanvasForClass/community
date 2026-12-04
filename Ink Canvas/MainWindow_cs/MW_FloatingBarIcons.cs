@@ -298,7 +298,9 @@ namespace Ink_Canvas
                         _cachedFloatingBarHeadHeight, _cachedScreenHeight, constrain: false))
                     : new Point(PlaceFloatingBarFromHead(head.X, _cachedFloatingBarWidth,
                         _cachedFloatingBarHeadWidth, _cachedScreenWidth, constrain: false), head.Y);
-                ViewboxFloatingBar.Margin = new Thickness(origin.X, origin.Y, -2000, -200);
+                FloatingBarTargetMargin = new Thickness(origin.X, origin.Y, -2000, -200);
+                // 拖动是连续交互，立即同步窗口位置，不等合并调度，避免工具栏"追手"。
+                UpdateFloatingBarWindowGeometry();
                 SaveFloatingBarHeadPosition(head);
                 _userHasDraggedFloatingBar = true;
 
@@ -2221,6 +2223,8 @@ namespace Ink_Canvas
             _floatingBarCenteredMode = true;
 
             RebuildToolbar();
+            // 方向/布局可能变了：长边和厚度互换，窗口尺寸缓存作废后重新量取。
+            ResetFloatingBarWindowSizeCache();
 
             // 折叠态先巩固外观：重建工具栏、切换演示源都不应把已收纳的浮动栏拉回屏幕内，
             // 也不应让侧边栏把手停留在展开流程收走的状态
@@ -2361,13 +2365,13 @@ namespace Ink_Canvas
         {
             ViewboxFloatingBar.UpdateLayout();
             RefreshFloatingBarSizeCache(true);
-            var margin = ViewboxFloatingBar.Margin;
+            var margin = FloatingBarTargetMargin;
             if (IsVerticalToolbar)
                 margin.Top = PlaceFloatingBarFromHead(head, _cachedFloatingBarHeight, _cachedFloatingBarHeadHeight, _cachedScreenHeight);
             else
                 margin.Left = PlaceFloatingBarFromHead(head, _cachedFloatingBarWidth, _cachedFloatingBarHeadWidth, _cachedScreenWidth);
 
-            ViewboxFloatingBar.Margin = new Thickness(margin.Left, margin.Top, -2000, -200);
+            FloatingBarTargetMargin = new Thickness(margin.Left, margin.Top, -2000, -200);
             SaveFloatingBarHeadPosition(new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop()));
             // 展开首帧就是居中跟随的基准，不能等下一帧再取。
             if (isExpanding) SyncFloatingBarCenterFollowBaseline();
@@ -2377,7 +2381,7 @@ namespace Ink_Canvas
         {
             if (IsVerticalToolbar)
             {
-                return ViewboxFloatingBar.Margin.Left;
+                return FloatingBarTargetMargin.Left;
             }
 
             var floatingBarWidth = GetFloatingBarScaledWidth();
@@ -2385,14 +2389,14 @@ namespace Ink_Canvas
             var headOffset = isFloatingBarHeadOnRight
                 ? Math.Max(0, floatingBarWidth - headWidth)
                 : 0;
-            return ViewboxFloatingBar.Margin.Left + headOffset;
+            return FloatingBarTargetMargin.Left + headOffset;
         }
 
         private double GetCurrentFloatingBarHeadTop()
         {
             if (!IsVerticalToolbar)
             {
-                return ViewboxFloatingBar.Margin.Top;
+                return FloatingBarTargetMargin.Top;
             }
 
             var floatingBarHeight = GetFloatingBarScaledHeight();
@@ -2400,7 +2404,7 @@ namespace Ink_Canvas
             var headOffset = isFloatingBarHeadOnBottom
                 ? Math.Max(0, floatingBarHeight - headHeight)
                 : 0;
-            return ViewboxFloatingBar.Margin.Top + headOffset;
+            return FloatingBarTargetMargin.Top + headOffset;
         }
 
         private static readonly Point NoFloatingBarHeadPosition = new Point(-1, -1);
@@ -2754,7 +2758,7 @@ namespace Ink_Canvas
                     && isFloatingBarHeadOnRight)
                 {
                     RefreshFloatingBarSizeCache(true);
-                    var headLeft = ViewboxFloatingBar.Margin.Left
+                    var headLeft = FloatingBarTargetMargin.Left
                                    + Math.Max(0, _cachedFloatingBarWidth - _cachedFloatingBarHeadWidth);
                     pos.X = ClampFloatingBarLeft(
                         headLeft - Math.Max(0, floatingBarWidth - _cachedFloatingBarHeadWidth),
@@ -3044,8 +3048,8 @@ namespace Ink_Canvas
                 {
                     // 检查浮动栏是否真的显示了
                     isFloatingBarVisible = ViewboxFloatingBar.Visibility == Visibility.Visible &&
-                                          ViewboxFloatingBar.Margin.Left >= 0 &&
-                                          ViewboxFloatingBar.Margin.Top >= 0;
+                                          FloatingBarTargetMargin.Left >= 0 &&
+                                          FloatingBarTargetMargin.Top >= 0;
                 });
 
                 if (!isFloatingBarVisible)
