@@ -381,100 +381,6 @@ namespace Ink_Canvas
                 yield return p;
         }
 
-        private static int GetTouchInterpolationStepCount(double distance, double spacing, int maxSteps = 24)
-        {
-            var safeSpacing = Math.Max(0.1, spacing);
-            var cappedMaxSteps = Math.Max(1, maxSteps);
-            return Math.Min(cappedMaxSteps, Math.Max(1, (int)Math.Ceiling(distance / safeSpacing)));
-        }
-
-        private static Point GetTouchInterpolationPoint(
-            RealtimeBrushTipState state,
-            Point to,
-            int stepIndex,
-            int stepCount)
-        {
-            var from = state.LastTouchPoint;
-            var chord = to - from;
-            var t = (double)stepIndex / stepCount;
-
-            if (state.HasTouchDirection && state.LastTouchDirection.LengthSquared > 0.0001)
-            {
-                var incoming = state.LastTouchDirection;
-                incoming.Normalize();
-                var current = chord;
-                current.Normalize();
-                var dot = Math.Max(-1, Math.Min(1, incoming.X * current.X + incoming.Y * current.Y));
-                if (Math.Acos(dot) < Math.PI * 0.72)
-                {
-                    var tangentLength = Math.Min(chord.Length * 0.45, 18);
-                    var c1 = from + incoming * tangentLength;
-                    var c2 = to - current * tangentLength;
-                    var u = 1 - t;
-                    return new Point(
-                        u * u * u * from.X + 3 * u * u * t * c1.X + 3 * u * t * t * c2.X + t * t * t * to.X,
-                        u * u * u * from.Y + 3 * u * u * t * c1.Y + 3 * u * t * t * c2.Y + t * t * t * to.Y);
-                }
-            }
-
-            return new Point(from.X + chord.X * t, from.Y + chord.Y * t);
-        }
-
-        // Target Added/Raw about 2x-4x for TouchVelocity: hard-cap steps and use larger spacing.
-        private static void GetTouchVelocityInterpolationParams(
-            RealtimeBrushTipState state,
-            Point to,
-            double speed,
-            out double spacing,
-            out int maxSteps)
-        {
-            var chord = to - state.LastTouchPoint;
-            var distance = chord.Length;
-            if (distance < 0.1)
-            {
-                spacing = 2.0;
-                maxSteps = 1;
-                return;
-            }
-
-            var turnAngleDegrees = 0.0;
-            if (state.HasTouchDirection && state.LastTouchDirection.LengthSquared > 0.0001)
-            {
-                var previous = state.LastTouchDirection;
-                previous.Normalize();
-                var current = chord;
-                current.Normalize();
-                var dot = Math.Max(-1, Math.Min(1, previous.X * current.X + previous.Y * current.Y));
-                turnAngleDegrees = Math.Acos(dot) * 180.0 / Math.PI;
-            }
-
-            // Straight motion: sparse samples. Curves keep denser samples but still hard-capped.
-            if (turnAngleDegrees >= 35.0)
-            {
-                spacing = 1.6;
-                maxSteps = 5;
-                return;
-            }
-
-            if (speed < 300.0)
-                spacing = 2.0;
-            else if (speed < 900.0)
-                spacing = 3.2;
-            else
-                spacing = 4.5;
-
-            if (turnAngleDegrees > 18.0)
-            {
-                var curvatureFactor = Math.Min(1.0, (turnAngleDegrees - 18.0) / 17.0);
-                spacing = spacing + (1.6 - spacing) * curvatureFactor;
-                maxSteps = 5;
-            }
-            else
-            {
-                maxSteps = 3;
-            }
-        }
-
         private static void UpdateTouchInterpolationState(RealtimeBrushTipState state, Point point)
         {
             var delta = point - state.LastTouchPoint;
@@ -503,7 +409,7 @@ namespace Ink_Canvas
             yield return currentPoint;
         }
 
-        private void AppendInterpolatedTouchPoints(StrokeVisual strokeVisual, int strokeId, Point point)
+        private void AppendTouchSample(StrokeVisual strokeVisual, int strokeId, Point point)
         {
             if (strokeVisual == null) return;
             var startedAt = RealtimeInkPerformanceMonitor.IsDebugLoggingEnabled ? Stopwatch.GetTimestamp() : 0L;
@@ -514,23 +420,15 @@ namespace Ink_Canvas
                 {
                     state = new RealtimeBrushTipState { HasTouchPoint = true, LastTouchPoint = point };
                     _realtimeBrushTipStates[strokeId] = state;
-                    strokeVisual.Add(new StylusPoint(point.X, point.Y, 0.5f));
-                    return;
                 }
-
-                if (!state.HasTouchPoint)
+                else
                 {
                     state.HasTouchPoint = true;
-                    state.LastTouchPoint = point;
-                    strokeVisual.Add(new StylusPoint(point.X, point.Y, 0.5f));
-                    return;
+                    UpdateTouchInterpolationState(state, point);
                 }
 
-                foreach (var p in InterpolateTouchPoints(state, point))
-                {
-                    strokeVisual.Add(new StylusPoint(p.X, p.Y, 0.5f));
-                }
-                UpdateTouchInterpolationState(state, point);
+                // Preserve the coordinates provided by WPF; do not synthesize points between samples.
+                strokeVisual.Add(new StylusPoint(point.X, point.Y, 0.5f));
             }
             finally
             {
@@ -545,6 +443,7 @@ namespace Ink_Canvas
                 }
             }
         }
+
         private bool TryAppendRealtimeVelocityBrushTipPoints(StrokeVisual strokeVisual, StylusEventArgs e)
         {
             if (!ShouldUseRealtimeVelocityBrushTip() || strokeVisual == null || e?.StylusDevice == null)
@@ -693,7 +592,8 @@ namespace Ink_Canvas
             float? motionSpeed = null,
             float? motionDt = null,
             bool updateSampleRate = true,
-            bool useMidPointChain = true)
+            bool useMidPointChain = true,
+            bool usePositionFilter = true)
         {
             var allow = strokeId == MouseRealtimeStrokeId
                 ? ShouldUseRealtimeVelocityBrushTipForMouse()
@@ -722,8 +622,8 @@ namespace Ink_Canvas
             var dist = (float)Math.Sqrt(dx * dx + dy * dy);
             var speed = Math.Max(0f, motionSpeed ?? dist / dt);
 
-            var filteredX = state.FilterX.Filter(rawX, dt, speed);
-            var filteredY = state.FilterY.Filter(rawY, dt, speed);
+            var filteredX = usePositionFilter ? state.FilterX.Filter(rawX, dt, speed) : rawX;
+            var filteredY = usePositionFilter ? state.FilterY.Filter(rawY, dt, speed) : rawY;
 
             rawPressure = RealtimeClamp(rawPressure, 0f, 1f);
             if (Math.Abs(rawPressure - 0.5f) > 0.02f)
@@ -786,6 +686,74 @@ namespace Ink_Canvas
             return true;
         }
 
+        private bool TryAppendRealtimeVelocityBrushTipSample(
+            StrokeVisual strokeVisual,
+            int strokeId,
+            Point point,
+            float rawPressure,
+            long inputTimestampTicks)
+        {
+            if (strokeVisual == null) return false;
+            if (!_realtimeBrushTipStates.TryGetValue(strokeId, out var state))
+                return TryAppendRealtimeVelocityBrushTipPoint(strokeVisual, strokeId, point, rawPressure);
+
+            var startedAt = RealtimeInkPerformanceMonitor.IsDebugLoggingEnabled ? Stopwatch.GetTimestamp() : 0L;
+            var initialPointCount = strokeVisual.Stroke?.StylusPoints.Count ?? 0;
+            try
+            {
+                if (!state.HasTouchPoint)
+                {
+                    state.HasTouchPoint = true;
+                    state.LastTouchPoint = point;
+                }
+
+                var eventDt = state.LastTouchInputTimestampTicks > 0
+                    ? Math.Max(
+                        0.001f,
+                        (float)((inputTimestampTicks - state.LastTouchInputTimestampTicks)
+                                / (double)Stopwatch.Frequency))
+                    : 1f / 60f;
+                var eventChord = point - state.LastTouchPoint;
+                if (eventChord.Length < 0.1 && state.HasSeed)
+                {
+                    UpdateTouchInterpolationState(state, point);
+                    state.LastTouchInputTimestampTicks = inputTimestampTicks;
+                    return false;
+                }
+
+                var eventSpeed = (float)(eventChord.Length / eventDt);
+                var sampleRate = 1f / eventDt;
+                state.SmoothedSampleRateHz = state.SmoothedSampleRateHz * 0.85f + sampleRate * 0.15f;
+
+                var appended = TryAppendRealtimeVelocityBrushTipPointCore(
+                    strokeVisual,
+                    strokeId,
+                    point,
+                    rawPressure,
+                    eventSpeed,
+                    eventDt,
+                    false,
+                    false,
+                    false);
+
+                UpdateTouchInterpolationState(state, point);
+                state.LastTouchInputTimestampTicks = inputTimestampTicks;
+                return appended;
+            }
+            finally
+            {
+                if (startedAt != 0L)
+                {
+                    var finalPointCount = strokeVisual.Stroke?.StylusPoints.Count ?? initialPointCount;
+                    RealtimeInkPerformanceMonitor.RecordInputEvent(
+                        strokeVisual,
+                        1,
+                        Math.Max(0, finalPointCount - initialPointCount),
+                        Stopwatch.GetTimestamp() - startedAt);
+                }
+            }
+        }
+
         private bool TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
             StrokeVisual strokeVisual,
             int strokeId,
@@ -809,70 +777,15 @@ namespace Ink_Canvas
                     return TryAppendRealtimeVelocityBrushTipPointCore(strokeVisual, strokeId, point, rawPressure);
                 }
 
-                var isTouchVelocity = _activeRealtimeTouchStrokeIds.Contains(strokeId);
-                if (isTouchVelocity)
+                foreach (var p in InterpolateTouchPoints(state, point))
                 {
-                    var touchInputTimestampTicks = inputTimestampTicks ?? Stopwatch.GetTimestamp();
-                    var eventDt = state.LastTouchInputTimestampTicks > 0
-                        ? Math.Max(
-                            0.001f,
-                            (float)((touchInputTimestampTicks - state.LastTouchInputTimestampTicks)
-                                    / (double)Stopwatch.Frequency))
-                        : 1f / 60f;
-                    var eventChord = point - state.LastTouchPoint;
-                    if (eventChord.Length < 0.1)
-                    {
-                        UpdateTouchInterpolationState(state, point);
-                        state.LastTouchInputTimestampTicks = touchInputTimestampTicks;
-                        return false;
-                    }
-
-                    var eventSpeed = (float)(eventChord.Length / eventDt);
-                    GetTouchVelocityInterpolationParams(
-                        state,
-                        point,
-                        eventSpeed,
-                        out var interpolationSpacing,
-                        out var maxSteps);
-                    var stepCount = GetTouchInterpolationStepCount(
-                        eventChord.Length,
-                        interpolationSpacing,
-                        maxSteps);
-                    var pointDt = eventDt / stepCount;
-                    var sampleRate = 1f / eventDt;
-                    state.SmoothedSampleRateHz = state.SmoothedSampleRateHz * 0.85f + sampleRate * 0.15f;
-                    for (var stepIndex = 1; stepIndex <= stepCount; stepIndex++)
-                    {
-                        var interpolatedPoint = GetTouchInterpolationPoint(
-                            state,
-                            point,
-                            stepIndex,
-                            stepCount);
-                        appended |= TryAppendRealtimeVelocityBrushTipPointCore(
-                            strokeVisual,
-                            strokeId,
-                            interpolatedPoint,
-                            rawPressure,
-                            eventSpeed,
-                            pointDt,
-                            false,
-                            false);
-                    }
-                    UpdateTouchInterpolationState(state, point);
-                    state.LastTouchInputTimestampTicks = touchInputTimestampTicks;
+                    appended |= TryAppendRealtimeVelocityBrushTipPointCore(
+                        strokeVisual,
+                        strokeId,
+                        p,
+                        rawPressure);
                 }
-                else
-                {
-                    foreach (var p in InterpolateTouchPoints(state, point))
-                    {
-                        appended |= TryAppendRealtimeVelocityBrushTipPointCore(
-                            strokeVisual,
-                            strokeId,
-                            p,
-                            rawPressure);
-                    }
-                    UpdateTouchInterpolationState(state, point);
-                }
+                UpdateTouchInterpolationState(state, point);
                 return appended;
             }
             finally
@@ -2099,7 +2012,7 @@ namespace Ink_Canvas
                     InitializeRealtimeBrushTipStateFromPoint(touchId, p);
                     var sv = GetStrokeVisual(touchId);
                     RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.TouchVelocity);
-                    TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, touchId, p);
+                    TryAppendRealtimeVelocityBrushTipSample(sv, touchId, p, 0.5f, Stopwatch.GetTimestamp());
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }
                 catch (Exception ex)
@@ -2124,7 +2037,7 @@ namespace Ink_Canvas
                     CancelPauseStraightenTimer(touchId);
                     var sv = GetStrokeVisual(touchId);
                     RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.TouchInterpolated);
-                    AppendInterpolatedTouchPoints(sv, touchId, p);
+                    AppendTouchSample(sv, touchId, p);
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }
                 catch (Exception ex)
@@ -2230,7 +2143,7 @@ namespace Ink_Canvas
                             ? previousTimestampTicks + (long)(elapsedTicks * ((i + 1d) / points.Count))
                             : currentTimestampTicks;
 
-                        appended |= TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
+                        appended |= TryAppendRealtimeVelocityBrushTipSample(
                             sv, touchId, points[i], 0.5f, sampleTimestampTicks);
                     }
 
@@ -2253,7 +2166,7 @@ namespace Ink_Canvas
                         e.GetIntermediateTouchPoints(inkCanvas)?.Select(point => point.Position),
                         e.GetTouchPoint(inkCanvas).Position);
                     foreach (var point in points)
-                        AppendInterpolatedTouchPoints(sv, touchId, point);
+                        AppendTouchSample(sv, touchId, point);
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }
                 catch (Exception ex)
