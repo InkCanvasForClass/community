@@ -329,7 +329,9 @@ namespace Ink_Canvas.Helpers
                                         if (!PPTROTConnectionHelper.AreComObjectsEqual(_pptSlideShowWindow, slideShowWindow))
                                         {
                                             bool isNewWindow = _pptSlideShowWindow == null;
-                                            PPTROTConnectionHelper.SafeReleaseComObject(_pptSlideShowWindow);
+                                            // 在释放 ROT RCW 前创建纯托管快照，供 UI 线程完成放映收尾与墨迹归档。
+                var slideShowState = CreateSlideShowState(_pptSlideShowWindow);
+                PPTROTConnectionHelper.SafeReleaseComObject(_pptSlideShowWindow);
                                             _pptSlideShowWindow = slideShowWindow;
 
                                             if (isNewWindow)
@@ -1428,7 +1430,7 @@ namespace Ink_Canvas.Helpers
                     SlideShowStateChanged?.Invoke(false);
                 }
 
-                SlideShowEnd?.Invoke(null);
+                SlideShowEnd?.Invoke(slideShowState);
             }
             catch (Exception ex)
             {
