@@ -213,7 +213,7 @@ namespace Ink_Canvas.Helpers
         public AsyncAdvancedBezierSmoothing(Dispatcher uiDispatcher)
         {
             _uiDispatcher = uiDispatcher;
-            _maxConcurrentTasks = Math.Max(1, Environment.ProcessorCount);
+            _maxConcurrentTasks = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
             _processingLimiter = new DynamicConcurrencyLimiter(_maxConcurrentTasks);
             _processingTasks = new ConcurrentDictionary<Stroke, CancellationTokenSource>();
         }
@@ -242,8 +242,16 @@ namespace Ink_Canvas.Helpers
             Action<Stroke, Stroke> onCompleted = null,
             CancellationToken cancellationToken = default)
         {
-            if (originalStroke == null || originalStroke.StylusPoints.Count < 2)
+            if (originalStroke == null || cancellationToken.IsCancellationRequested || originalStroke.StylusPoints.Count < 2)
                 return originalStroke;
+
+            if (_processingTasks.Count >= 64) return originalStroke;
+            // One immutable point snapshot instead of cloning a Stroke on the UI
+            // thread and copying its points a second time on the worker.
+            long copyStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            var snapshot = originalStroke.StylusPoints.ToArray();
+            double snapshotCopyMs = ToMilliseconds(System.Diagnostics.Stopwatch.GetTimestamp() - copyStarted);
+            var attributes = originalStroke.DrawingAttributes.Clone();
 
             // 取消之前对同一笔画的处理
             if (_processingTasks.TryGetValue(originalStroke, out var existingCts))
@@ -282,7 +290,7 @@ namespace Ink_Canvas.Helpers
                     sample.ThreadPoolQueueMs = ToMilliseconds(
                         System.Diagnostics.Stopwatch.GetTimestamp() - queueStartedAt);
                     var computeWatch = System.Diagnostics.Stopwatch.StartNew();
-                    var result = ProcessStrokeInternal(originalStroke, cts.Token);
+                    var result = ProcessStrokeInternal(snapshot, attributes, snapshotCopyMs, cts.Token);
                     computeWatch.Stop();
                     sample.ComputeMs = computeWatch.Elapsed.TotalMilliseconds;
                     sample.ComputeCompletedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
@@ -295,6 +303,7 @@ namespace Ink_Canvas.Helpers
                 sample.StrokeConstructionMs = computation.StrokeConstructionMs;
                 sample.InputPointCount = computation.InputPointCount;
                 sample.OutputPointCount = computation.OutputPointCount;
+                var processedStroke = computation.Stroke ?? originalStroke;
 
                 if (onCompleted != null && !cts.Token.IsCancellationRequested)
                 {
@@ -308,7 +317,7 @@ namespace Ink_Canvas.Helpers
                         var callbackWatch = System.Diagnostics.Stopwatch.StartNew();
                         try
                         {
-                            onCompleted(originalStroke, computation.Stroke);
+                            onCompleted(originalStroke, processedStroke);
                         }
                         finally
                         {
@@ -316,10 +325,10 @@ namespace Ink_Canvas.Helpers
                             sample.UiCallbackMs = callbackWatch.Elapsed.TotalMilliseconds;
                             sample.UiCallbackCompletedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
                         }
-                    });
+                    }, DispatcherPriority.Background, cts.Token);
                 }
 
-                return computation.Stroke;
+                return processedStroke;
             }
             catch (OperationCanceledException)
             {
@@ -344,13 +353,10 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private SmoothingComputationResult ProcessStrokeInternal(Stroke stroke, CancellationToken cancellationToken)
+        private SmoothingComputationResult ProcessStrokeInternal(StylusPoint[] originalPoints, DrawingAttributes attributes,
+            double pointCopyMs, CancellationToken cancellationToken)
         {
-            var result = new SmoothingComputationResult { Stroke = stroke };
-            var pointCopyWatch = System.Diagnostics.Stopwatch.StartNew();
-            var originalPoints = stroke.StylusPoints.ToArray();
-            pointCopyWatch.Stop();
-            result.PointCopyMs = pointCopyWatch.Elapsed.TotalMilliseconds;
+            var result = new SmoothingComputationResult { PointCopyMs = pointCopyMs };
             result.InputPointCount = originalPoints.Length;
 
             if (originalPoints.Length < 3)
@@ -396,7 +402,7 @@ namespace Ink_Canvas.Helpers
             var constructionWatch = System.Diagnostics.Stopwatch.StartNew();
             result.Stroke = new Stroke(new StylusPointCollection(smoothedPoints))
             {
-                DrawingAttributes = stroke.DrawingAttributes.Clone()
+                DrawingAttributes = attributes.Clone()
             };
             constructionWatch.Stop();
             result.StrokeConstructionMs = constructionWatch.Elapsed.TotalMilliseconds;
@@ -888,8 +894,8 @@ namespace Ink_Canvas.Helpers
             // 如果初始间隔产生过多点，逐步放大间隔而不是放弃平滑结果。
             for (int attempt = 0; attempt < 8; attempt++)
             {
-                var result = ResampleEquidistantOnce(points, interval);
-                if (result.Length <= maxPoints)
+                var result = ResampleEquidistantOnce(points, interval, maxPoints);
+                if (result != null)
                 {
                     return result;
                 }
@@ -901,7 +907,7 @@ namespace Ink_Canvas.Helpers
             return ResampleByPointCount(points, maxPoints);
         }
 
-        private StylusPoint[] ResampleEquidistantOnce(StylusPoint[] points, double interval)
+        private StylusPoint[] ResampleEquidistantOnce(StylusPoint[] points, double interval, int maxPoints)
         {
             var result = new List<StylusPoint>(points.Length) { points[0] };
             double accumulated = 0;
@@ -932,6 +938,10 @@ namespace Ink_Canvas.Helpers
                         startY + ratio * (current.Y - startY),
                         Math.Max((float)(startPressure * (1 - ratio) + current.PressureFactor * ratio), 0.1f));
                     result.Add(point);
+                    // This attempt would be discarded by the caller. Stop before
+                    // producing an oversized list/array; retry the same input with
+                    // the existing larger-interval policy.
+                    if (result.Count > maxPoints) return null;
 
                     startX = point.X;
                     startY = point.Y;
@@ -956,6 +966,7 @@ namespace Ink_Canvas.Helpers
                 Math.Abs(lastResult.Y - last.Y) > 1e-6)
             {
                 result.Add(last);
+                if (result.Count > maxPoints) return null;
             }
 
             return result.ToArray();

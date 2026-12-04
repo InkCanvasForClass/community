@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -73,7 +74,6 @@ namespace Ink_Canvas.Ink.WinRT
             return target;
         }
 
-        /// <summary>Replays a move for an already-forwarded pointer (button held).</summary>
         public void ForwardMove(double screenX, double screenY)
         {
             var target = _activeTargetHwnd;

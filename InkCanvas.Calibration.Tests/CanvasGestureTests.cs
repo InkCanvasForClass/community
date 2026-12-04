@@ -393,26 +393,16 @@ namespace InkCanvas.Calibration.Tests
         private static void PointGroupingRetainsRealPalmInput()
         {
             using var fixture = new Fixture(TranslationSettings());
-            SettingsManager.Settings.Advanced.TouchCalibration = new TouchCalibrationRecord
-            {
-                UsePointGrouping = true, OutlineWidth = 100, OutlineHeight = 80,
-                MinimumContacts = 3, WindowMilliseconds = 200,
-                Environment = (TouchCalibrationEnvironment)typeof(MainWindow).Assembly
-                    .GetType("Ink_Canvas.Ink.TouchCalibrationDisplay").GetMethod("Capture")
-                    .Invoke(null, new object[] { fixture.Window, "WPF" })
-            };
+            long now = Environment.TickCount64;
+            fixture.ConfigurePalmGrouping(() => now);
             var contacts = new[] { new Contact(201, fixture.Canvas, new Point(340, 220)),
                 new Contact(202, fixture.Canvas, new Point(350, 220)), new Contact(203, fixture.Canvas, new Point(360, 220)) };
             try
             {
                 foreach (var contact in contacts) { contact.Down(); Pump(); }
-                var tracker = typeof(MainWindow).GetField("_palmGroupTracker", Members).GetValue(fixture.Window);
-                foreach (var contact in contacts)
-                {
-                    Call(tracker, "Up", (long)contact.Id);
-                    Call(tracker, "Down", (long)contact.Id, contact.Position.X, contact.Position.Y, Environment.TickCount64 - 201);
-                }
-                Call(fixture.Window, "EvaluatePalmGroup");
+                now += 201;
+                foreach (var contact in contacts) contact.Move(contact.Position + new Vector(1, 0));
+                Pump();
                 Check(Field<bool>(fixture.Window, "isPalmEraserActive"), "Raw gesture tracking stole a calibrated palm group");
                 Check(!Field<bool>(fixture.Window, "_canvasGestureOwnsTouchInput"), "Palm contacts became a canvas gesture");
                 Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(200, 150), "Palm recognition moved unrelated ink");
@@ -518,7 +508,7 @@ namespace InkCanvas.Calibration.Tests
         }
 
         // Initialize the WPF base only, without starting the app's hardware, plugins or background services.
-        private sealed class Fixture : IDisposable
+        internal sealed class Fixture : IDisposable
         {
             public MainWindow Window { get; }
             public WpfInkCanvas Canvas { get; }
@@ -546,15 +536,12 @@ namespace InkCanvas.Calibration.Tests
                         new[] { typeof(Dictionary<,>), typeof(List<>), typeof(HashSet<>) }.Contains(type.GetGenericTypeDefinition()))
                         field.SetValue(Window, Activator.CreateInstance(type));
                 }
-                var tracker = typeof(MainWindow).GetField("_palmGroupTracker", Members);
-                tracker.SetValue(Window, Activator.CreateInstance(tracker.FieldType, true));
+                var tracker = typeof(MainWindow).GetField("_palmEngine", Members);
+                tracker.SetValue(Window, Activator.CreateInstance(tracker.FieldType, new object[] { null }));
                 var root = new Grid();
-                Canvas = new WpfInkCanvas { Width = 800, Height = 450, Background = Brushes.Transparent,
+                Canvas = new Ink_Canvas.Controls.HighlighterInkCanvas { Width = 800, Height = 450, Background = Brushes.Transparent,
                     EditingMode = editingMode, IsManipulationEnabled = true, ClipToBounds = false };
-                var bar = new Viewbox { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Bottom };
                 root.Children.Add(Canvas);
-                root.Children.Add(bar);
                 Window.Width = 800;
                 Window.Height = 450;
                 Window.Left = -10000;
@@ -564,7 +551,8 @@ namespace InkCanvas.Calibration.Tests
                 Window.ShowActivated = false;
                 Window.Content = root;
                 Set(Window, "inkCanvas", Canvas);
-                Set(Window, "ViewboxFloatingBar", bar);
+                Set(Window, "_floatingToolbarWindow", Activator.CreateInstance(typeof(Ink_Canvas.Windows.FloatingToolbarWindow),
+                    Members, null, new object[] { Window }, null));
                 Set(Window, "BlackboardUIGridForInkReplay", new Grid());
                 Set(Window, "InkCanvasGridForInkReplay", root);
                 Set(Window, "GridInkCanvasSelectionCover", new Grid { Visibility = Visibility.Collapsed });
@@ -574,7 +562,6 @@ namespace InkCanvas.Calibration.Tests
                 Set(Window, "_currentWhiteboardIndex", 1);
                 Set(Window, "frozenPages", new bool[101]);
                 Set(Window, "pageLastUserInkMutationUtc", new DateTime[101]);
-                Set(Window, "lastTouchDownStrokeCollection", new StrokeCollection());
                 Set(Window, "lastInkCanvasEditingMode", editingMode);
                 Set(Window, "BoundsWidth", settings.Startup.IsEnableNibMode ? 10 : 30);
                 Set(Window, "timeMachine", new TimeMachine());
@@ -602,6 +589,22 @@ namespace InkCanvas.Calibration.Tests
             private void Bind(RoutedEvent routedEvent, string method, Type handlerType) =>
                 Canvas.AddHandler(routedEvent, Delegate.CreateDelegate(handlerType, Window,
                     typeof(MainWindow).GetMethod(method, Members)));
+
+            public bool HasActiveRealtimeStroke(int id) => Field<HashSet<int>>(Window, "_activeRealtimeTouchStrokeIds").Contains(id);
+
+            public void ConfigurePalmGrouping(Func<long> clock)
+            {
+                SettingsManager.Settings.Advanced.TouchCalibration = new TouchCalibrationRecord
+                {
+                    UsePointGrouping = true, OutlineWidth = 100, OutlineHeight = 80,
+                    MinimumContacts = 3, WindowMilliseconds = 200,
+                    Environment = (TouchCalibrationEnvironment)typeof(MainWindow).Assembly
+                        .GetType("Ink_Canvas.Ink.TouchCalibrationDisplay").GetMethod("Capture")
+                        .Invoke(null, new object[] { Window, "WPF" })
+                };
+                var engine = typeof(MainWindow).GetField("_palmEngine", Members);
+                engine.SetValue(Window, Activator.CreateInstance(engine.FieldType, new object[] { clock }));
+            }
 
             public void Begin(Point first, Point second)
             {
@@ -655,12 +658,12 @@ namespace InkCanvas.Calibration.Tests
             public void Dispose()
             {
                 End();
-                Call(Window, "CancelPalmGroup", true);
+                Call(Window, "ResetPalmEraser");
                 Window.Close();
             }
         }
 
-        private static void Pump()
+        internal static void Pump()
         {
             var frame = new DispatcherFrame();
             var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(20) };
@@ -669,7 +672,7 @@ namespace InkCanvas.Calibration.Tests
             Dispatcher.PushFrame(frame);
         }
 
-        private sealed class Contact : TouchDevice
+        internal sealed class Contact : TouchDevice
         {
             private readonly WpfInkCanvas _canvas;
             private TouchAction _action;

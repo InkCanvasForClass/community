@@ -1,4 +1,4 @@
-using Ink_Canvas.Controls;
+﻿using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
@@ -321,7 +321,7 @@ namespace Ink_Canvas
             {
                 _popupManager = new PopupManagerHelper();
 
-                _popupManager.ShouldBeTopmost = () => Settings.Advanced.IsAlwaysOnTop;
+                _popupManager.ShouldBeTopmost = () => Settings.Advanced.IsAlwaysOnTop && !WindowTopmostManager.IsTopmostSuppressed;
 
                 _popupManager.RegisterPopup(BorderTools);
                 _popupManager.RegisterPopup(BoardBorderToolsPopup);
@@ -349,6 +349,7 @@ namespace Ink_Canvas
 
         internal void BeginFloatingBarDrag(Point pointer)
         {
+            ++_floatingBarPositionVersion;
             if (isViewboxFloatingBarMarginAnimationRunning)
             {
                 ViewboxFloatingBar.BeginAnimation(MarginProperty, null);
@@ -853,6 +854,7 @@ namespace Ink_Canvas
         /// <param name="e">鼠标按钮事件参数</param>
         internal void ImageBlackboard_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            InitializeBoardForStartup();
 
             LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
@@ -1899,6 +1901,18 @@ namespace Ink_Canvas
         /// 浮动工具栏边距动画是否正在运行
         /// </summary>
         private bool isViewboxFloatingBarMarginAnimationRunning;
+        private int _floatingBarPositionVersion;
+        private DispatcherCoalescedAction _floatingBarReposition;
+
+        internal void RequestFloatingBarReposition()
+        {
+            _floatingBarReposition ??= new DispatcherCoalescedAction(Dispatcher, TimeSpan.FromMilliseconds(80), () =>
+            {
+                if (Dispatcher.HasShutdownStarted || isFloatingBarFolded || currentMode != 0) return;
+                ViewboxFloatingBarMarginAnimation(IsInPPTPresentationMode ? 60 : 100, !IsInPPTPresentationMode);
+            });
+            _floatingBarReposition.Request();
+        }
         private bool isFloatingBarHeadOnRight;
         private bool isFloatingBarHeadOnBottom;
         private double _cachedFloatingBarHeight;
@@ -2407,6 +2421,7 @@ namespace Ink_Canvas
 
         private void SaveFloatingBarHeadPosition(Point head)
         {
+            if (IsWordFocusToolbarActive) return;
             var position = _floatingBarCenteredMode ? NoFloatingBarHeadPosition : head;
             if (IsPptPlacementScene)
                 pointPPT = position;
@@ -2467,6 +2482,32 @@ namespace Ink_Canvas
         /// 需要"位置生效后再做后续动作"的调用方（如折叠后自检）应 await 本方法，
         /// 而不是用固定延时猜测动画是否播完。
         /// </summary>
+        private async Task RunFloatingBarAnimationAsync(Func<Task> animation)
+        {
+            int generation = -1;
+            try
+            {
+                if (Dispatcher.HasShutdownStarted) return;
+                if (Dispatcher.CheckAccess())
+                {
+                    generation = _floatingBarPositionVersion + 1;
+                    await animation();
+                }
+                else
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        generation = _floatingBarPositionVersion + 1;
+                        return animation();
+                    }).Task.Unwrap();
+            }
+            catch (OperationCanceledException) when (Dispatcher.HasShutdownStarted) { }
+            catch (Exception ex)
+            {
+                if (generation == _floatingBarPositionVersion) isViewboxFloatingBarMarginAnimationRunning = false;
+                LogHelper.WriteLogToFile($"[Toolbar positioning] {ex}", LogHelper.LogType.Warning);
+            }
+        }
+
         internal async Task ViewboxFloatingBarMarginAnimationAsync(int MarginFromEdge,
             bool PosXCaculatedWithTaskbarHeight = false, bool skipAnimation = false)
         {
@@ -2476,6 +2517,7 @@ namespace Ink_Canvas
             }
 
             if (MarginFromEdge == 60) MarginFromEdge = 55;
+            ++_floatingBarPositionVersion;
 
             // 折叠态否决：折叠位是负值，任何正向边距都意味着“展开/居中”。
             // 折叠期间执行会把工具栏拉回屏幕内，而 isFloatingBarFolded 仍为 true。
@@ -2520,7 +2562,7 @@ namespace Ink_Canvas
                 // 不再重复写 Margin：Core 已把布局属性设成终点，弹簧也已静止在同一位置。
                 // 旧的"动画末尾再写一次"只会多触发一次布局，看起来像硬跳一下。
                 isViewboxFloatingBarMarginAnimationRunning = false;
-                if (!Topmost) ViewboxFloatingBar.Visibility = Visibility.Hidden;
+                if (!CanShowPresentationFloatingBar) ViewboxFloatingBar.Visibility = Visibility.Hidden;
 
                 if (!string.IsNullOrEmpty(_currentToolMode))
                 {
@@ -2536,6 +2578,8 @@ namespace Ink_Canvas
         /// 计算目标位置并落位。布局属性一次写到终点，视觉位移交给弹簧在合成线程上收敛。
         /// </summary>
         /// <returns>弹簧静止后完成的任务；同步落位时为已完成任务。</returns>
+        private bool CanShowPresentationFloatingBar => Topmost || WindowTopmostManager.IsTopmostSuppressed;
+
         private Task ViewboxFloatingBarMarginAnimationCore(int MarginFromEdge,
             bool PosXCaculatedWithTaskbarHeight = false, bool animate = false)
         {
@@ -2546,7 +2590,7 @@ namespace Ink_Canvas
                 return Task.CompletedTask;
             }
 
-            if (Topmost)
+            if (CanShowPresentationFloatingBar)
             {
                 ViewboxFloatingBar.Visibility = Visibility.Visible;
                 // 不在这里 Settle：那会把正在进行的背景宽度补间当场掐断，动画就没了。
@@ -2581,8 +2625,8 @@ namespace Ink_Canvas
                 toolbarHeight = ForegroundWindowInfo.GetTaskbarHeight(screen, dpiScaleY);
             }
 
-            // 非置顶时使用 rcWork 获取的任务栏高度，确保浮动栏完全隐藏到屏幕底部以下
-            if (!Topmost)
+            // 工具栏不可用时，将其移到任务栏下方。
+            if (!CanShowPresentationFloatingBar)
                 MarginFromEdge = -60 - (int)Math.Round(toolbarHeight);
 
             double baseWidth = ViewboxFloatingBar.ActualWidth;
@@ -2776,7 +2820,7 @@ namespace Ink_Canvas
             var motionTask = MoveFloatingBarTo(new Thickness(pos.X, pos.Y, 0, -20), animate);
 
             if (!animate) isViewboxFloatingBarMarginAnimationRunning = false;
-            if (!Topmost) ViewboxFloatingBar.Visibility = Visibility.Hidden;
+            if (!CanShowPresentationFloatingBar) ViewboxFloatingBar.Visibility = Visibility.Hidden;
 
             return motionTask;
         }
@@ -2785,7 +2829,11 @@ namespace Ink_Canvas
         /// 桌面模式下的浮动工具栏边距动画处理
         /// </summary>
         public async void PureViewboxFloatingBarMarginAnimationInDesktopMode()
+            => await RunFloatingBarAnimationAsync(PureViewboxFloatingBarMarginAnimationInDesktopModeAsync);
+
+        private async Task PureViewboxFloatingBarMarginAnimationInDesktopModeAsync()
         {
+            if (IsWordFocusToolbarActive) { _wordFocusToolbarPresentation.Refresh(); return; }
             // 在白板模式下不执行浮动栏动画
             if (currentMode == 1)
             {
@@ -2924,6 +2972,9 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="isRetry">是否为重试操作</param>
         public async void PureViewboxFloatingBarMarginAnimationInPPTMode(bool isRetry = false)
+            => await RunFloatingBarAnimationAsync(() => PureViewboxFloatingBarMarginAnimationInPPTModeAsync(isRetry));
+
+        private async Task PureViewboxFloatingBarMarginAnimationInPPTModeAsync(bool isRetry)
         {
             // 新增：在白板模式下不执行浮动栏动画
             if (currentMode == 1)
@@ -3038,6 +3089,7 @@ namespace Ink_Canvas
             if (Settings.ModeSettings.IsPPTOnlyMode && !isRetry)
             {
                 await Task.Delay(2000); // 等待动画完成后再检查
+                if (myVersion != Volatile.Read(ref _marginAnimationVersion) || isFloatingBarFolded) return;
 
                 bool isFloatingBarVisible = false;
                 await Dispatcher.InvokeAsync(() =>
@@ -3272,7 +3324,7 @@ namespace Ink_Canvas
             SetFloatingBarHighlightPosition("cursor");
 
             // 切换前自动截图保存墨迹
-            if (inkCanvas.Strokes.Count > 0 &&
+            if (!_wordAutoToolChanging && inkCanvas.Strokes.Count > 0 &&
                 inkCanvas.Strokes.Count > Settings.Automation.MinimumAutomationStrokeNumber)
             {
                 if (IsInPPTPresentationMode)
@@ -4222,6 +4274,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         private void BtnUndo_Click(object sender, RoutedEventArgs e)
         {
+            if (_wordLecture?.Undo(false) == true) return;
             ClearAllSelection();
 
             var item = timeMachine.Undo();
@@ -4239,6 +4292,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         private void BtnRedo_Click(object sender, RoutedEventArgs e)
         {
+            if (_wordLecture?.Undo(true) == true) return;
             ClearAllSelection();
 
             var item = timeMachine.Redo();
@@ -4445,7 +4499,7 @@ namespace Ink_Canvas
             if (Settings.Advanced.IsEnableAvoidFullScreenHelper &&
                 isFullScreenApplied &&
                 currentMode == 0 && // 不在白板模式
-                !IsInPPTPresentationMode) // 不在PPT放映模式
+                !IsInPPTPresentationMode && !IsWordFocusToolbarActive) // 不在演示布局中
             {
                 // 恢复为非画板模式，重新启用全屏限制
                 AvoidFullScreenHelper.SetBoardMode(false);
@@ -4471,6 +4525,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void SwitchBackground(object sender, RoutedEventArgs e)
         {
+            SuspendWordLecture();
             if (GridTransparencyFakeBackground.Background == Brushes.Transparent)
             {
                 if (currentMode == 0)
@@ -5925,7 +5980,7 @@ namespace Ink_Canvas
             if (mode != "select") LeavePresentationElementSelection();
             if (!string.Equals(mode, "roaming", StringComparison.Ordinal) && IsBoardRoamingMode)
             {
-                EndBoardRoaming();
+                CancelBoardRoamingInteraction();
                 ResetBoardRoamingContactState();
             }
             _currentToolMode = NormalizeToolModeForFreeze(mode);

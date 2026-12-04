@@ -41,6 +41,8 @@ namespace Ink_Canvas
 
         public void ReleaseMutexForRestart()
         {
+            if (MainWindow is MainWindow window && !window.SaveWordBeforeRestart())
+                throw new IOException("Word annotation save failed; restart cancelled.");
             try
             {
                 if (mutex != null)
@@ -431,6 +433,40 @@ namespace Ink_Canvas
             {
             }
 
+            // Associated-file launches only forward, before UIAccess, splash or watchdog startup.
+            var forwardingArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            if (!forwardingArgs.Any(a => a is "-m" or "--watchdog" or "--final-app"
+                    or "--update-mode" or "--skip-mutex-check" or "--enable-uia-topmost-helper"))
+            {
+                string associatedFile = FileAssociationManager.GetPluginFileFromArgs(forwardingArgs);
+                if (!string.IsNullOrEmpty(associatedFile)
+                    && Mutex.TryOpenExisting(StandardMutexName, out var existingMutex))
+                {
+                    using (existingMutex)
+                    {
+                        if (FileAssociationManager.TrySendPluginFileToExistingInstance(associatedFile))
+                        {
+                            // Never write the running instance's watchdog exit signal.
+                            Environment.Exit(0);
+                            return;
+                        }
+                    }
+                }
+            }
+
+            System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+
+            // 注意：此处显式禁用 Switch.System.Windows.Input.Stylus.EnablePointerSupport。
+            // 启用该开关会让 WPF 使用 WM_POINTER 触摸栈，导致 DragMove() 和 DoDragDrop()
+            // （gong-wpf-dragdrop 库内部使用）的模态消息循环无法接收触摸释放消息。
+            // 在模拟触摸屏（UU 远程、spacedesk 等远程控制软件注入的虚拟触摸）下，
+            // 拖动操作会进入假死状态，直到呼出鼠标或点击其他窗口生成真实鼠标消息才解除。
+            // AppContext.SetSwitch("Switch.System.Windows.Input.Stylus.EnablePointerSupport", true);
+
+            // SetCurrentProcessExplicitAppUserModelID 内部会初始化 Shell/COM，在 UIAccess
+            // 降权子进程的特殊令牌环境下会触发 native 堆损坏(0xC0000374)，稳定崩在此 P/Invoke
+            // 且 try/catch 挡不住（进程级 fail-fast）。该调用仅用于任务栏图标分组，对 UIAccess
+            // 子进程非关键，故仅在非 UIAccess 进程执行。（管理员主进程无 UIAccess，正常执行。）
             // 如果是看门狗子进程，直接进入看门狗主循环并终止主流程
             var args = Environment.GetCommandLineArgs();
             if (args.Length >= 2 && args[1] == "--watchdog")
@@ -2101,16 +2137,6 @@ namespace Ink_Canvas
 
                 try
                 {
-                    LogHelper.WriteLogToFile("启动IPC监听器");
-                    FileAssociationManager.StartIpcListener();
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLogToFile($"启动IPC监听器时出错: {ex.Message}", LogHelper.LogType.Error);
-                }
-
-                try
-                {
                     LogHelper.WriteLogToFile("初始化上传帮助类");
                     Helpers.UploadHelper.Initialize();
                 }
@@ -2169,6 +2195,8 @@ namespace Ink_Canvas
                 {
                     LogHelper.WriteLogToFile(string.Format("加载插件时出错: {0}", ex.Message), LogHelper.LogType.Error);
                 }
+                // URI handlers are now ready. Drain files queued during startup as well.
+                FileAssociationManager.StartIpcListener();
 
                 try
                 {
@@ -2558,6 +2586,9 @@ namespace Ink_Canvas
 
         private void App_Exit(object sender, ExitEventArgs e)
         {
+            global::Ink_Canvas.Windows.SettingsViews.Helpers.SettingsManager.FlushPendingSettings();
+            Helpers.AtomicFileWriter.Flush(TimeSpan.FromSeconds(2));
+            Helpers.LogHelper.Flush(TimeSpan.FromSeconds(1));
             LogHelper.WriteLogToFile(
                 $"[Exit] 开始应用退出清理: user={IsAppExitByUser}, code={e.ApplicationExitCode}, crashAction={CrashAction}",
                 LogHelper.LogType.Info);
@@ -2690,6 +2721,8 @@ namespace Ink_Canvas
             }
 
             LogHelper.WriteLogToFile("[Exit] 应用退出清理流程结束", LogHelper.LogType.Info);
+            Helpers.AtomicFileWriter.Flush(TimeSpan.FromSeconds(2));
+            Helpers.LogHelper.Flush(TimeSpan.FromSeconds(1));
         }
     }
 }

@@ -1,4 +1,4 @@
-using Ink_Canvas.Helpers;
+﻿using Ink_Canvas.Helpers;
 using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using iNKORE.UI.WPF.Modern.Controls;
 using System;
@@ -1148,6 +1148,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_TouchMove(object sender, TouchEventArgs e)
         {
+            if (ShouldDeferLegacyCanvasInput) return;
             if (IsBoardRoamingMode) return;
 
             // 视频展台特殊模式：触摸移动交给 VideoPresenterSpecialModeContainer 的 Manipulation 处理
@@ -1164,6 +1165,7 @@ namespace Ink_Canvas
                 if (dec.Count > 1)
                 {
                     isWaitUntilNextTouchDown = true;
+                    CancelShapePreview();
                     try
                     {
                         inkCanvas.Strokes.Remove(lastTempStroke);
@@ -1260,15 +1262,62 @@ namespace Ink_Canvas
             }
         }
 
-        private void MouseTouchMove(Point endP)
+        private Controls.ShapePreviewSession _shapePreview;
+        private DispatcherOperation _shapePreviewOperation;
+        private Point? _shapePreviewPoint;
+        private int _shapePreviewMode;
+        private bool _buildingTransientShape;
+        private StrokeCollection ShapeDrawingStrokes => _buildingTransientShape ? _shapePreview.Strokes : inkCanvas.Strokes;
+
+        private void MouseTouchMove(Point point)
+        {
+            if (Mouse.LeftButton == MouseButtonState.Pressed || drawingShapeMode != 0) DrawingActivity.Record();
+            if (drawingShapeMode == 0 || isWaitUntilNextTouchDown) return;
+            if (_shapePreviewMode != drawingShapeMode && (_shapePreviewPoint.HasValue || _shapePreview?.Strokes.Count > 0))
+                CancelShapePreview();
+            _shapePreviewPoint = point;
+            _shapePreviewMode = drawingShapeMode;
+            if (_shapePreviewOperation?.Status == DispatcherOperationStatus.Pending) return;
+            _shapePreviewOperation = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(FlushShapePreview));
+        }
+
+        private void FlushShapePreview()
+        {
+            if (_shapePreviewOperation?.Status == DispatcherOperationStatus.Pending) _shapePreviewOperation.Abort();
+            _shapePreviewOperation = null;
+            var point = _shapePreviewPoint;
+            _shapePreviewPoint = null;
+            if (IsCurrentPageFrozen) { CancelShapePreview(); return; }
+            if (drawingShapeMode != _shapePreviewMode || isWaitUntilNextTouchDown) { CancelShapePreview(); return; }
+            if (!point.HasValue) return;
+            // Multi-step solids/asymptotes retain their existing stage ownership.
+            _buildingTransientShape = drawingShapeMode is not (0 or 9 or 24 or 25);
+            if (_buildingTransientShape)
+            {
+                _shapePreview ??= new Controls.ShapePreviewSession(inkCanvas);
+                _shapePreview.Attach();
+            }
+            try { DrawShapePreview(point.Value); }
+            finally { _buildingTransientShape = false; }
+        }
+
+        private void CancelShapePreview()
+        {
+            bool pending = _shapePreview?.Strokes.Count > 0
+                || (_shapePreviewPoint.HasValue && _shapePreviewMode is not (0 or 9 or 24 or 25));
+            if (_shapePreviewOperation?.Status == DispatcherOperationStatus.Pending) _shapePreviewOperation.Abort();
+            _shapePreviewOperation = null;
+            _shapePreviewPoint = null;
+            _shapePreview?.Clear();
+            if (pending) { lastTempStroke = null; lastTempStrokeCollection = null; }
+        }
+
+        private void DrawShapePreview(Point endP)
         {
             _lastRawShapeEndP = endP;
             endP = SnapLineEndPointIfShiftPressed(iniP, endP, drawingShapeMode);
             // 禁用原有的FitToCurve，使用新的高级贝塞尔曲线平滑
             if (Settings.Canvas.FitToCurve) drawingAttributes.FitToCurve = false;
-            // 在绘制过程中禁用浮动栏交互，避免干扰绘制
-            ViewboxFloatingBar.IsHitTestVisible = false;
-            BlackboardUIGridForInkReplay.IsHitTestVisible = false;
             Stroke stroke;
             var strokes = new StrokeCollection();
             switch (drawingShapeMode)
@@ -1278,19 +1327,19 @@ namespace Ink_Canvas
                     stroke = GenerateLineStroke(iniP, endP);
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStroke);
+                        ShapeDrawingStrokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    inkCanvas.Strokes.Add(stroke);
+                    ShapeDrawingStrokes.Add(stroke);
                     break;
                 case 8:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     strokes.Add(GenerateDashedLineStrokeCollection(iniP, endP));
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1298,14 +1347,14 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 18:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     strokes.Add(GenerateDotLineStrokeCollection(iniP, endP));
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1313,7 +1362,7 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 2:
                     _currentCommitType = CommitReason.ShapeDrawing;
@@ -1321,12 +1370,12 @@ namespace Ink_Canvas
                         .Preview(inkCanvas.DefaultDrawingAttributes)[0];
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStroke);
+                        ShapeDrawingStrokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    inkCanvas.Strokes.Add(stroke);
+                    ShapeDrawingStrokes.Add(stroke);
                     break;
                 case 15:
                     _currentCommitType = CommitReason.ShapeDrawing;
@@ -1334,7 +1383,7 @@ namespace Ink_Canvas
                     if (strokes.Count == 0) return;
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1342,7 +1391,7 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 11:
                 case 12:
@@ -1355,7 +1404,7 @@ namespace Ink_Canvas
                     if (strokes.Count == 0) return;
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1363,7 +1412,7 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 3:
                 case 19:
@@ -1371,24 +1420,24 @@ namespace Ink_Canvas
                     stroke = UInk.IccShapeTools.Rectangle(iniP, endP, drawingShapeMode == 19, inkCanvas.DefaultDrawingAttributes);
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStroke);
+                        ShapeDrawingStrokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    inkCanvas.Strokes.Add(stroke);
+                    ShapeDrawingStrokes.Add(stroke);
                     break;
                 case 4:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     stroke = GenerateEllipseStroke(iniP, endP);
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStroke);
+                        ShapeDrawingStrokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    inkCanvas.Strokes.Add(stroke);
+                    ShapeDrawingStrokes.Add(stroke);
                     break;
                 case 5:
                     _currentCommitType = CommitReason.ShapeDrawing;
@@ -1397,12 +1446,12 @@ namespace Ink_Canvas
                         new Point(iniP.X + R, iniP.Y + R));
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStroke);
+                        ShapeDrawingStrokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    inkCanvas.Strokes.Add(stroke);
+                    ShapeDrawingStrokes.Add(stroke);
 
                     // 如果启用了圆心标记功能，则绘制圆心
                     if (Settings.Canvas.ShowCircleCenter)
@@ -1418,24 +1467,24 @@ namespace Ink_Canvas
                         new Point(iniP.X + halfA, iniP.Y + halfB));
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStroke);
+                        ShapeDrawingStrokes.Remove(lastTempStroke);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStroke = stroke;
-                    inkCanvas.Strokes.Add(stroke);
+                    ShapeDrawingStrokes.Add(stroke);
                     break;
                 case 23:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     strokes = UInk.IccShapeTools.EllipseWithFoci(iniP, endP, inkCanvas.DefaultDrawingAttributes);
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 10:
                     _currentCommitType = CommitReason.ShapeDrawing;
@@ -1444,7 +1493,7 @@ namespace Ink_Canvas
                         new Point(iniP.X + R, iniP.Y + R));
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1452,7 +1501,7 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 24:
                 case 25:
@@ -1485,7 +1534,7 @@ namespace Ink_Canvas
                     {
                         foreach (var tempStroke in lastTempStrokeCollection)
                         {
-                            if (inkCanvas.Strokes.Contains(tempStroke)) inkCanvas.Strokes.Remove(tempStroke);
+                            if (ShapeDrawingStrokes.Contains(tempStroke)) ShapeDrawingStrokes.Remove(tempStroke);
                         }
                     }
 
@@ -1494,12 +1543,12 @@ namespace Ink_Canvas
                     {
                         foreach (var asymptoteStroke in drawMultiStepShapeSpecialStrokeCollection)
                         {
-                            if (inkCanvas.Strokes.Contains(asymptoteStroke)) inkCanvas.Strokes.Remove(asymptoteStroke);
+                            if (ShapeDrawingStrokes.Contains(asymptoteStroke)) ShapeDrawingStrokes.Remove(asymptoteStroke);
                         }
                     }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 20:
                 case 21:
@@ -1509,7 +1558,7 @@ namespace Ink_Canvas
                     if (strokes.Count == 0) return;
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1517,7 +1566,7 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 6:
                 case 7:
@@ -1525,7 +1574,7 @@ namespace Ink_Canvas
                     strokes = UInk.IccShapeTools.Solid(drawingShapeMode == 6, iniP, endP, inkCanvas.DefaultDrawingAttributes);
                     try
                     {
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                     }
                     catch
                     {
@@ -1533,7 +1582,7 @@ namespace Ink_Canvas
                     }
 
                     lastTempStrokeCollection = strokes;
-                    inkCanvas.Strokes.Add(strokes);
+                    ShapeDrawingStrokes.Add(strokes);
                     break;
                 case 9:
                     // 画长方体
@@ -1543,7 +1592,7 @@ namespace Ink_Canvas
                         strokes = UInk.IccShapeTools.CuboidFront(iniP, endP, inkCanvas.DefaultDrawingAttributes);
                         try
                         {
-                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                            ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                         }
                         catch
                         {
@@ -1551,7 +1600,7 @@ namespace Ink_Canvas
                         }
 
                         lastTempStrokeCollection = strokes;
-                        inkCanvas.Strokes.Add(strokes);
+                        ShapeDrawingStrokes.Add(strokes);
                         CuboidFrontRectIniP = iniP;
                         CuboidFrontRectEndP = endP;
                     }
@@ -1561,7 +1610,7 @@ namespace Ink_Canvas
                             Math.Abs(CuboidFrontRectIniP.Y - endP.Y), inkCanvas.DefaultDrawingAttributes);
                         try
                         {
-                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                            ShapeDrawingStrokes.Remove(lastTempStrokeCollection);
                         }
                         catch
                         {
@@ -1569,7 +1618,7 @@ namespace Ink_Canvas
                         }
 
                         lastTempStrokeCollection = strokes;
-                        inkCanvas.Strokes.Add(strokes);
+                        ShapeDrawingStrokes.Add(strokes);
                     }
 
                     break;
@@ -1869,6 +1918,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_MouseDown(object sender, MouseButtonEventArgs e)
         {
+            if (ShouldDeferLegacyCanvasInput) return;
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
             if (e.ChangedButton == MouseButton.Left && inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke)
             {
@@ -1886,8 +1936,6 @@ namespace Ink_Canvas
                     && !_isBoardRoamingMultiTouchSuppressed)
                 {
                     inkCanvas.CaptureMouse();
-                    ViewboxFloatingBar.IsHitTestVisible = false;
-                    BlackboardUIGridForInkReplay.IsHitTestVisible = false;
                     BeginBoardRoaming(e.GetPosition(inkCanvas));
                 }
                 e.Handled = true;
@@ -1909,8 +1957,6 @@ namespace Ink_Canvas
             }
 
             inkCanvas.CaptureMouse();
-            ViewboxFloatingBar.IsHitTestVisible = false;
-            BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
             isMouseDown = true;
             if (NeedUpdateIniP()) iniP = e.GetPosition(inkCanvas);
@@ -1928,6 +1974,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_MouseMove(object sender, MouseEventArgs e)
         {
+            if (ShouldDeferLegacyCanvasInput) return;
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
             if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke
                 && e.LeftButton == MouseButtonState.Pressed
@@ -1999,6 +2046,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (ShouldDeferLegacyCanvasInput) return;
             EndSecAgentStrokeErase();
             // 视频展台特殊模式：结束鼠标拖动
             if (_isBoothMouseDragging)
@@ -2024,6 +2072,8 @@ namespace Ink_Canvas
             }
 
             var completedShapeMode = drawingShapeMode;
+            FlushShapePreview();
+            _shapePreview?.Commit();
 
             if (_isMouseRealtimeInking)
             {

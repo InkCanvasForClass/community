@@ -1992,11 +1992,15 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             => border != null && GetSeparateSegment(border);
 
         public static void UpdateVisibilityByMode(Panel rootPanel, bool isAnnotating, bool isPPTMode)
+            => UpdateVisibilityByMode(rootPanel, isAnnotating, isPPTMode, false, null);
+
+        public static void UpdateVisibilityByMode(Panel rootPanel, bool isAnnotating, bool isPPTMode, bool isWordFocusMode, FrameworkElement focusExit)
         {
             var context = new Dictionary<string, bool>
             {
                 ["isAnnotating"] = isAnnotating,
                 ["isPPTMode"] = isPPTMode,
+                ["isWordFocusMode"] = isWordFocusMode,
                 ["isContentCollapsedByUser"] = _isContentCollapsedByUser
             };
 
@@ -2021,7 +2025,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             _animateVisibilityChange = animateThisRound;
             try
             {
-                UpdatePanelVisibility(rootPanel, context);
+                UpdatePanelVisibility(rootPanel, context, focusExit);
             }
             finally
             {
@@ -4079,7 +4083,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         /// 上层分组是否已经判成隐藏。分组容器自己不再动画，而是把条件往下传，
         /// 由每个分组内组件各自出场/倒放。
         /// </param>
-        private static void UpdatePanelVisibility(Panel panel, Dictionary<string, bool> context, bool ancestorsHidden = false)
+        private static void UpdatePanelVisibility(Panel panel, Dictionary<string, bool> context, FrameworkElement focusExit, bool ancestorsHidden = false)
         {
             if (panel == null) return;
 
@@ -4091,7 +4095,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 if (child.Tag as string == InjectedTag)
                 {
                     var ruleset = GetHidingRuleset(child);
-                    bool shouldHide = ruleset != null && EvaluateRuleset(ruleset, context);
+                    bool shouldHide = !(ReferenceEquals(child, focusExit) && context["isWordFocusMode"]) && ruleset != null && EvaluateRuleset(ruleset, context);
 
                     // 分组容器（带注入标记的 Panel）不是组件：它只负责排版，
                     // 把"分组这一层的条件"往下传，显隐与动画交给每个分组内组件。
@@ -4108,7 +4112,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                             }
                             RevealGroupContainers(groupContainer);
                         }
-                        UpdatePanelVisibility(groupContainer, context, hiddenBelow);
+                        UpdatePanelVisibility(groupContainer, context, focusExit, hiddenBelow);
                         // 容器只做落定：里面还有活着的子组件就不能折，
                         // 折了会把正在倒放的组件一起切掉
                         SettleGroupContainers(groupContainer);
@@ -4132,7 +4136,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                         // 抑制会让段内每个按钮的缩放/透明度/滑入全部跳过，
                         // 结果是整段出现时只剩胶囊在长，组件"啪"地直接到位。
                         // 整段长大与组件各自出场是叠加效果，本来就该同时发生。
-                        UpdatePanelVisibility(sp, context);
+                        UpdatePanelVisibility(sp, context, focusExit);
                         bool anyVisible = HasVisibleLeafContent(sp);
                         AnimateSegmentTransition(border, vertical, beforeExtent, wasSegmentVisible, anyVisible);
                     }
@@ -4145,7 +4149,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                         {
                             if (gridChild is StackPanel sp2 && sp2.Tag as string == ContentPanelTag)
                             {
-                                UpdatePanelVisibility(sp2, context);
+                                UpdatePanelVisibility(sp2, context, focusExit);
                             }
                         }
                         bool anyVisible = false;
@@ -4399,6 +4403,19 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 return HasVisibleLeafContent(borderChild);
             }
             return true;
+        }
+
+        internal static FrameworkElement AddPresentationExit(IToolbarHost host, Panel root, Orientation orientation)
+        {
+            var view = BuildAndRegister(host, new Items.ExitToolItem(), orientation);
+            if (view == null) return null;
+            var rules = ToolbarRuleset.PPTOnly();
+            SetHidingRuleset(view, rules);
+            SetPreventHideOnDragClick(view, true);
+            var wrapper = WrapInSeparateBorder(view, rules, true, orientation);
+            wrapper.Margin = orientation == Orientation.Horizontal ? new Thickness(3, 0, 0, 0) : new Thickness(0, 3, 0, 0);
+            root.Children.Add(wrapper);
+            return wrapper;
         }
 
         /// <summary>是否还有正在倒放收起的后代——它仍在绘制，只是已经不占布局。</summary>

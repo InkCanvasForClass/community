@@ -359,7 +359,7 @@ namespace Ink_Canvas
                 {
                     // 静默保存
                     var capture = Settings.Automation.IsSaveStrokesAsUInK ? Stopwatch.StartNew() : null;
-                    SaveInkCanvasStrokes(false, false, timed: true);
+                    _ = SaveInkCanvasStrokesAsync(false, false, timed: true);
                     if (capture != null) Debug.WriteLine($"UInk 定时 UI 采集 {capture.ElapsedMilliseconds} ms");
                 }
             }

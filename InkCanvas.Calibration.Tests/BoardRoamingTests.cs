@@ -94,7 +94,7 @@ namespace InkCanvas.Calibration.Tests
         private static MainWindow CreateWindow(bool popupOpen = true)
         {
             var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
-            var canvas = new WpfInkCanvas
+            var canvas = new Ink_Canvas.Controls.HighlighterInkCanvas
             {
                 Width = 800, Height = 450, Background = Brushes.Transparent,
                 EditingMode = InkCanvasEditingMode.None, ClipToBounds = false
@@ -110,7 +110,7 @@ namespace InkCanvas.Calibration.Tests
             Set(window, "pageLastUserInkMutationUtc", new DateTime[101]);
             Set(window, "StrokeInitialHistory", new Dictionary<Stroke, StylusPointCollection>());
             Set(window, "timeMachine", new TimeMachine());
-            foreach (string name in new[] { "dec", "_boardRoamingContactIds", "circles" })
+            foreach (string name in new[] { "dec", "_boardRoamingContactIds", "_boardRoamingContacts", "circles" })
             {
                 var field = typeof(MainWindow).GetField(name, Members);
                 field.SetValue(window, Activator.CreateInstance(field.FieldType));

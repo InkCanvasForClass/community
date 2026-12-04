@@ -548,6 +548,7 @@ namespace Ink_Canvas
         /// <summary>进入视频展台特殊模式：白板背景变 #333333，隐藏所有选择框，准备全屏预览。</summary>
         private void EnterVideoPresenterSpecialMode()
         {
+            SuspendWordLecture();
             if (_isVideoPresenterSpecialMode) return;
             _isVideoPresenterSpecialMode = true;
             // 清空触点记账，避免上一次展台会话残留影响手势判定
@@ -592,6 +593,7 @@ namespace Ink_Canvas
             {
                 // 保存当前 inkCanvas EditingMode，退出时恢复
                 _inkEditingModeBeforeSpecialMode = inkCanvas?.EditingMode ?? InkCanvasEditingMode.Ink;
+                SuspendInkForVideoBooth();
 
                 // 显示深色背景容器
                 if (VideoPresenterSpecialModeContainer != null)
@@ -828,6 +830,13 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"ExitVideoPresenterSpecialMode 异常: {ex.Message}", LogHelper.LogType.Error);
+            }
+
+            // Restore outside camera cleanup so a device failure cannot strand board ink or pen color.
+            try { RestoreInkAfterVideoBooth(); }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"恢复展台前墨迹和笔色失败: {ex}", LogHelper.LogType.Error);
             }
 
             // 退出特殊模式后恢复白板正常页码显示。
@@ -1445,7 +1454,7 @@ namespace Ink_Canvas
                     }
                 }
 
-                Dispatcher.BeginInvoke(new Action(() =>
+                void PresentFrame()
                 {
                     // 左上角侧栏预览已移除（VideoPresenterPreviewImage 已从 XAML 删除），
                     // 不再需要把 e.Frame 同步到侧栏 Image。
@@ -1469,7 +1478,9 @@ namespace Ink_Canvas
 
                     // 实时上屏：刷新当前页的画面元素
                     TryUpdateLiveFrameOnCanvas(e.Frame);
-                }));
+                }
+                if (Dispatcher.CheckAccess()) PresentFrame();
+                else Dispatcher.BeginInvoke(new Action(PresentFrame));
             }
             catch
             {
@@ -3974,6 +3985,7 @@ namespace Ink_Canvas
         private void StartPaperDetectTimer()
         {
             if (PaperDetectOverlayCanvas == null) return;
+            if (VideoPresenterFullCanvasImage != null) VideoPresenterFullCanvasImage.AnalysisEnabled = true;
             // 显示覆盖层（即使还没检测到角点，也保持可见，检测到时再画框）
             PaperDetectOverlayCanvas.Visibility = Visibility.Visible;
 
@@ -3994,6 +4006,7 @@ namespace Ink_Canvas
         /// </summary>
         private void StopPaperDetectTimer()
         {
+            if (VideoPresenterFullCanvasImage != null) VideoPresenterFullCanvasImage.AnalysisEnabled = false;
             if (_paperDetectTimer != null)
             {
                 if (_paperDetectTimer.IsEnabled)
@@ -4043,7 +4056,7 @@ namespace Ink_Canvas
             // 书写/擦除进行中不做检测：
             // CopyBackBuffer 是 GPU→CPU 的全帧同步拷贝（4K 一帧约 33MB，且在 UI 线程执行），
             // 与墨迹渲染抢 UI 线程会造成笔迹卡顿。分辨率越高拷贝越贵，所以只在空闲时检测。
-            if (System.Windows.Input.Mouse.LeftButton == System.Windows.Input.MouseButtonState.Pressed
+            if (!DrawingActivity.IsQuiet(250) || System.Windows.Input.Mouse.LeftButton == System.Windows.Input.MouseButtonState.Pressed
                 || _boothDownTouchIds.Count > 0
                 || dec.Count > 0
                 || isTouchDown
@@ -4061,11 +4074,16 @@ namespace Ink_Canvas
 
             // 拿当前帧（D3DImage.CopyBackBuffer）
             BitmapSource frameSrc = null;
-            try { frameSrc = VideoPresenterFullCanvasImage.CaptureCurrentFrame(); }
+            var captureWatch = System.Diagnostics.Stopwatch.StartNew();
+            try { frameSrc = VideoPresenterFullCanvasImage.GetAnalysisFrame() ?? VideoPresenterFullCanvasImage.CaptureCurrentFrame(); }
             catch (Exception ex)
             {
                 LogBoothCallbackException("纸框实时检测 Tick 中抓取当前帧", ex);
             }
+            captureWatch.Stop();
+            if (_paperDetectTimer != null)
+                _paperDetectTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(captureWatch.Elapsed.TotalMilliseconds * 12,
+                    PaperDetectIntervalMs, 2000));
             if (frameSrc == null)
             {
                 System.Threading.Interlocked.Exchange(ref _paperDetectRunning, 0);

@@ -41,23 +41,86 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         // 清理后的内容，后续 ReloadSettingsFromFile 会继续写失败。
         internal static string LastSaveError { get; private set; }
 
-        public static void SaveSettingsToFile() => TrySaveSettingsToFile();
+        private static DispatcherCoalescedAction _pendingSave;
+        private static int _initialSavePosted;
+
+        public static void SaveSettingsToFile()
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted)
+            {
+                TrySaveSettingsToFile();
+                return;
+            }
+            if (!dispatcher.CheckAccess())
+            {
+                // Reuse the existing scheduler once initialized; no callback per slider tick.
+                var pending = System.Threading.Volatile.Read(ref _pendingSave);
+                if (pending != null) pending.Request();
+                else if (System.Threading.Interlocked.Exchange(ref _initialSavePosted, 1) == 0)
+                    _ = dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        System.Threading.Interlocked.Exchange(ref _initialSavePosted, 0);
+                        SaveSettingsToFile();
+                    }));
+                return;
+            }
+            _pendingSave ??= new DispatcherCoalescedAction(dispatcher, TimeSpan.FromMilliseconds(150), () => TrySaveSettingsToFile());
+            _pendingSave.Request();
+        }
+
+        internal static void FlushPendingSettings()
+        {
+            if (System.Windows.Application.Current?.Dispatcher.CheckAccess() == true)
+            {
+                if (System.Threading.Interlocked.Exchange(ref _initialSavePosted, 0) != 0)
+                    TrySaveSettingsToFile();
+                _pendingSave?.Flush();
+            }
+        }
+
+
+
+        private static long _saveVersion;
+        private static long _persistedVersion;
+
+        public static async System.Threading.Tasks.Task<bool> TrySaveSettingsToFileAsync()
+        {
+            FlushPendingSettings();
+            long version = System.Threading.Interlocked.Increment(ref _saveVersion);
+            try
+            {
+                string text = JsonConvert.SerializeObject(Settings, Formatting.Indented);
+                string root = App.RootPath;
+                return await System.Threading.Tasks.Task.Run(() => WriteSettingsSnapshot(version, root, text)).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                LastSaveError = ex.Message;
+                LogHelper.WriteLogToFile($"[Settings save] {ex}", LogHelper.LogType.Error);
+                return false;
+            }
+        }
 
         public static bool TrySaveSettingsToFile()
+            => WriteSettingsSnapshot(System.Threading.Interlocked.Increment(ref _saveVersion), App.RootPath, null);
+
+        private static bool WriteSettingsSnapshot(long version, string root, string text)
         {
             lock (_saveGate)
             {
                 LastSaveError = null;
                 try
                 {
-                    var text = JsonConvert.SerializeObject(Settings, Formatting.Indented);
-                    string configsDir = Path.Combine(App.RootPath, "Configs");
+                    if (version < _persistedVersion) return true;
+                    text ??= JsonConvert.SerializeObject(Settings, Formatting.Indented);
+                    string configsDir = Path.Combine(root, "Configs");
                     if (!Directory.Exists(configsDir))
                     {
                         ProcessProtectionManager.WithWriteAccess(configsDir, () => Directory.CreateDirectory(configsDir));
                     }
 
-                    var path = Path.Combine(App.RootPath, SettingsFileName);
+                    var path = Path.Combine(root, SettingsFileName);
                     // 临时文件 + File.Replace 原子替换，避免断电/进程被杀导致 Settings.json 半截。
                     // 同目录移动替换是原子操作（Windows 同卷 NTFS 保证）。
                     var tmpPath = path + ".tmp";
@@ -149,6 +212,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                         throw; // Keep the temp file if the final direct write fails, as it may be the only complete copy.
                     }
 
+                    _persistedVersion = version;
                     App.UpdateCachedSettingsJson(text);
                     return true;
                 }
@@ -169,25 +233,49 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             }
         }
 
-        public static bool TrySaveCalibration(Ink.TouchCalibrationRecord record, int? nibWidth = null)
+        private static readonly System.Threading.SemaphoreSlim CalibrationGate = new(1, 1);
+
+        public static async System.Threading.Tasks.Task<bool> TrySaveCalibrationAsync(Ink.TouchCalibrationRecord record, int? nibWidth = null,
+            Ink.PalmEraserOptions palmOptions = null)
         {
             if (record != null && !record.IsValid()) return false;
-            lock (_saveGate)
+            if (!await CalibrationGate.WaitAsync(0)) return false;
+            var previous = Settings.Advanced.TouchCalibration;
+            var previousNib = Settings.Advanced.NibModeBoundsWidth;
+            var previousOptions = Settings.Advanced.PalmEraser;
+            try
             {
-                var previous = Settings.Advanced.TouchCalibration;
-                var previousNib = Settings.Advanced.NibModeBoundsWidth;
                 Settings.Advanced.TouchCalibration = record;
+                if (palmOptions != null) Settings.Advanced.PalmEraser = palmOptions.Sanitize();
                 if (nibWidth.HasValue) Settings.Advanced.NibModeBoundsWidth = Math.Clamp(nibWidth.Value, 1, 50);
-                if (TrySaveSettingsToFile())
+                if (await TrySaveSettingsToFileAsync())
                 {
                     (System.Windows.Application.Current.MainWindow as MainWindow)?.ResetTouchCalibrationInput();
                     SettingsActionHub.OnNibModeBoundsWidthChanged();
                     return true;
                 }
                 Settings.Advanced.TouchCalibration = previous;
+                Settings.Advanced.PalmEraser = previousOptions;
                 Settings.Advanced.NibModeBoundsWidth = previousNib;
+                SaveSettingsToFile();
                 return false;
             }
+            catch (Exception ex)
+            {
+                Settings.Advanced.TouchCalibration = previous;
+                Settings.Advanced.PalmEraser = previousOptions;
+                Settings.Advanced.NibModeBoundsWidth = previousNib;
+                SaveSettingsToFile();
+                LogHelper.WriteLogToFile($"[Calibration save] {ex}", LogHelper.LogType.Error);
+                return false;
+            }
+            finally { CalibrationGate.Release(); }
+        }
+        public static void MigrateWordLinkSettings()
+        {
+            if (Settings == null || Settings.WordLink != null) return;
+            Settings.WordLink = new WordLinkSettings();
+            SaveSettingsToFile();
         }
 
         public static bool MigrateAutoStartSetting()
