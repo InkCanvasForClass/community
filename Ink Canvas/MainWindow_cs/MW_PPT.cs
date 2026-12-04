@@ -1487,8 +1487,31 @@ namespace Ink_Canvas
         /// </remarks>
         private async void OnPPTSlideShowBegin(object payload)
         {
-            var wn = payload as SlideShowWindow;
-            var agentState = payload as PPTState;
+            SlideShowWindow wn = null;
+            PPTState agentState = null;
+
+            // ROT 模式下 SlideShowBegin 的 payload 是 COM RCW。DispatchPPTEvent 把它封送到 UI 线程后，
+            // 该 RCW 可能已经失效，as 转换会抛 InvalidComObjectException。这里不让一个失效的
+            // payload 终止整个处理器，改为走下面的 _pptManager 兜底路径。
+            try
+            {
+                wn = payload as SlideShowWindow;
+            }
+            catch (InvalidComObjectException)
+            {
+                wn = null;
+                LogHelper.WriteLogToFile("[PPT] SlideShowBegin payload COM RCW 已失效，改用管理器兜底", LogHelper.LogType.Warning);
+            }
+
+            try
+            {
+                agentState = payload as PPTState;
+            }
+            catch (InvalidComObjectException)
+            {
+                agentState = null;
+            }
+
             // 放映已经开始：整个开始事件的执行期间都按放映档落位。
             // 不提前置 IsInPPTPresentationMode，避免 UpdateSlideShowStatus 误判
             // wasInSlideShow 而跳过放映提示；用短生命周期的场景标记覆盖这段窗口期。
@@ -1554,11 +1577,19 @@ namespace Ink_Canvas
                     }
                     else
                     {
-                        activePresentation = _pptManager?.GetCurrentActivePresentation() as Presentation;
-                        currentSlide = _pptManager?.GetCurrentSlideNumber() ?? 0;
-                        totalSlides = _pptManager?.SlidesCount ?? 0;
-                        presentationName = _pptManager?.GetPresentationName() ?? activePresentation?.Name;
-                        presentationFullName = _pptManager?.GetPresentationPath();
+                        try
+                        {
+                            activePresentation = _pptManager?.GetCurrentActivePresentation() as Presentation;
+                            currentSlide = _pptManager?.GetCurrentSlideNumber() ?? 0;
+                            totalSlides = _pptManager?.SlidesCount ?? 0;
+                            presentationName = _pptManager?.GetPresentationName() ?? activePresentation?.Name;
+                            presentationFullName = _pptManager?.GetPresentationPath();
+                        }
+                        catch (InvalidComObjectException)
+                        {
+                            // 管理器持有的 COM 引用同样可能已经失效；保留默认页码/名称，
+                            // 让 UI 初始化继续执行，而不是让整个放映开始事件失败。
+                        }
                     }
                 }
 
