@@ -487,6 +487,22 @@ namespace Ink_Canvas
             state.LastTouchPoint = point;
         }
 
+        /// <summary>
+        /// Enumerates all coalesced intermediate touch samples followed by the current sample.
+        /// </summary>
+        internal static IEnumerable<Point> EnumerateTouchMovePoints(
+            IEnumerable<Point> intermediatePoints,
+            Point currentPoint)
+        {
+            if (intermediatePoints != null)
+            {
+                foreach (var point in intermediatePoints)
+                    yield return point;
+            }
+
+            yield return currentPoint;
+        }
+
         private void AppendInterpolatedTouchPoints(StrokeVisual strokeVisual, int strokeId, Point point)
         {
             if (strokeVisual == null) return;
@@ -770,7 +786,12 @@ namespace Ink_Canvas
             return true;
         }
 
-        private bool TryAppendRealtimeVelocityBrushTipInterpolatedPoints(StrokeVisual strokeVisual, int strokeId, Point point, float rawPressure = 0.5f)
+        private bool TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
+            StrokeVisual strokeVisual,
+            int strokeId,
+            Point point,
+            float rawPressure = 0.5f,
+            long? inputTimestampTicks = null)
         {
             if (!_realtimeBrushTipStates.TryGetValue(strokeId, out var state))
                 return TryAppendRealtimeVelocityBrushTipPoint(strokeVisual, strokeId, point, rawPressure);
@@ -784,14 +805,14 @@ namespace Ink_Canvas
                 {
                     state.HasTouchPoint = true;
                     state.LastTouchPoint = point;
-                    state.LastTouchInputTimestampTicks = Stopwatch.GetTimestamp();
+                    state.LastTouchInputTimestampTicks = inputTimestampTicks ?? Stopwatch.GetTimestamp();
                     return TryAppendRealtimeVelocityBrushTipPointCore(strokeVisual, strokeId, point, rawPressure);
                 }
 
                 var isTouchVelocity = _activeRealtimeTouchStrokeIds.Contains(strokeId);
                 if (isTouchVelocity)
                 {
-                    var touchInputTimestampTicks = Stopwatch.GetTimestamp();
+                    var touchInputTimestampTicks = inputTimestampTicks ?? Stopwatch.GetTimestamp();
                     var eventDt = state.LastTouchInputTimestampTicks > 0
                         ? Math.Max(
                             0.001f,
@@ -2183,8 +2204,37 @@ namespace Ink_Canvas
                 if (!StrokeVisualList.TryGetValue(touchId, out var sv)) return;
                 try
                 {
-                    var p = e.GetTouchPoint(inkCanvas).Position;
-                    if (TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, touchId, p))
+                    // WPF may coalesce several hardware samples into one TouchMove event.
+                    // Replay those historical points before the current point instead of
+                    // throwing away the path between the previous and current event.
+                    var points = EnumerateTouchMovePoints(
+                        e.GetIntermediateTouchPoints(inkCanvas).Select(point => point.Position),
+                        e.GetTouchPoint(inkCanvas).Position).ToList();
+
+                    var state = _realtimeBrushTipStates.TryGetValue(touchId, out var brushTipState)
+                        ? brushTipState
+                        : null;
+                    var previousTimestampTicks = state?.LastTouchInputTimestampTicks ?? 0L;
+                    var currentTimestampTicks = Stopwatch.GetTimestamp();
+                    var elapsedTicks = previousTimestampTicks > 0
+                        ? Math.Max(points.Count, currentTimestampTicks - previousTimestampTicks)
+                        : 0L;
+                    var appended = false;
+
+                    for (var i = 0; i < points.Count; i++)
+                    {
+                        // Intermediate TouchPoint does not expose an individual timestamp.
+                        // Distribute the event's elapsed time evenly across the recovered samples
+                        // so the velocity filter does not mistake a batch for near-zero intervals.
+                        long sampleTimestampTicks = previousTimestampTicks > 0
+                            ? previousTimestampTicks + (long)(elapsedTicks * ((i + 1d) / points.Count))
+                            : currentTimestampTicks;
+
+                        appended |= TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
+                            sv, touchId, points[i], 0.5f, sampleTimestampTicks);
+                    }
+
+                    if (appended)
                         RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }
                 catch (Exception ex)
@@ -2199,8 +2249,11 @@ namespace Ink_Canvas
                 if (!StrokeVisualList.TryGetValue(touchId, out var sv)) return;
                 try
                 {
-                    var p = e.GetTouchPoint(inkCanvas).Position;
-                    AppendInterpolatedTouchPoints(sv, touchId, p);
+                    var points = EnumerateTouchMovePoints(
+                        e.GetIntermediateTouchPoints(inkCanvas).Select(point => point.Position),
+                        e.GetTouchPoint(inkCanvas).Position);
+                    foreach (var point in points)
+                        AppendInterpolatedTouchPoints(sv, touchId, point);
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }
                 catch (Exception ex)
