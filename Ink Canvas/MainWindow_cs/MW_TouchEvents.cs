@@ -2208,7 +2208,7 @@ namespace Ink_Canvas
                     // Replay those historical points before the current point instead of
                     // throwing away the path between the previous and current event.
                     var points = EnumerateTouchMovePoints(
-                        e.GetIntermediateTouchPoints(inkCanvas).Select(point => point.Position),
+                        e.GetIntermediateTouchPoints(inkCanvas)?.Select(point => point.Position),
                         e.GetTouchPoint(inkCanvas).Position).ToList();
 
                     var state = _realtimeBrushTipStates.TryGetValue(touchId, out var brushTipState)
@@ -2250,7 +2250,7 @@ namespace Ink_Canvas
                 try
                 {
                     var points = EnumerateTouchMovePoints(
-                        e.GetIntermediateTouchPoints(inkCanvas).Select(point => point.Position),
+                        e.GetIntermediateTouchPoints(inkCanvas)?.Select(point => point.Position),
                         e.GetTouchPoint(inkCanvas).Position);
                     foreach (var point in points)
                         AppendInterpolatedTouchPoints(sv, touchId, point);
