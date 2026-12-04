@@ -214,8 +214,16 @@ namespace Ink_Canvas.UInk
                         if (geometry != null)
                         {
                             note?.Invoke("glyphOutline");
+                            // Convert the complete glyph outline before appending anything, so a bad
+                            // segment cannot leave a partially exported glyph in the document.
+                            var glyphInks = new List<UInkInk>();
                             foreach (var outline in IccShapeDescriptor.OutlineGlyph(geometry, page.Strokes[i].DrawingAttributes))
-                                Append(UInkConversion.StrokeToInk(outline, map: map, note: note), page.StrokeOwners, i);
+                            {
+                                var glyphInk = UInkConversion.StrokeToInk(outline, map: map, note: note);
+                                if (glyphInk != null) glyphInks.Add(glyphInk);
+                            }
+                            foreach (var glyphInk in glyphInks)
+                                Append(glyphInk, page.StrokeOwners, i);
                             continue;
                         }
                         var ink = UInkConversion.StrokeToInk(page.Strokes[i], map: map, note: note);

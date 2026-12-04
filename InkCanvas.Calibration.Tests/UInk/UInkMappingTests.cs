@@ -21,6 +21,8 @@ namespace InkCanvas.Calibration.Tests.UInk
             suite.Test(nameof(CoordinatesAndMediaMatrix), CoordinatesAndMediaMatrix);
             suite.Test(nameof(PublicWidthsAndDeltas), PublicWidthsAndDeltas);
             suite.Test(nameof(ExportTipAndLogicalKind), ExportTipAndLogicalKind);
+            suite.Test(nameof(FitToCurvePressureUsesStableInterpolation), FitToCurvePressureUsesStableInterpolation);
+            suite.Test(nameof(OutOfRangeStrokeDoesNotAbortDocumentSave), OutOfRangeStrokeDoesNotAbortDocumentSave);
             suite.Test(nameof(CurrentPageFirst), CurrentPageFirst);
             suite.Test(nameof(RegistryFallbackAndLayerCuts), RegistryFallbackAndLayerCuts);
             suite.Test(nameof(CompositeUndo), CompositeUndo);
@@ -135,6 +137,74 @@ namespace InkCanvas.Calibration.Tests.UInk
             var (pages, bytes) = UInkTestApi.SavePagesAndReload(new[] { new StrokeCollection { stroke } }, 1);
             c.Equal(0, pages[0].Count, "laser excluded from saved page");
             c.That(!UInkWireInspection.Read(bytes, c).Exists(b => b.Type == 3), "no laser on wire");
+        }
+
+        private static void OutOfRangeStrokeDoesNotAbortDocumentSave(UInkChecks c)
+        {
+            var invalid = new Stroke(new StylusPointCollection { new StylusPoint(1, 1) },
+                new DrawingAttributes { Width = 2, Height = 2, IgnorePressure = true });
+            var valid = new Stroke(new StylusPointCollection { new StylusPoint(0, 0) },
+                new DrawingAttributes { Width = 2, Height = 2, IgnorePressure = true });
+            var page = new UInkPageInput
+            {
+                Canvas = new UInkCanvas(),
+                Strokes = new StrokeCollection { invalid, valid }
+            };
+            var notes = new List<string>();
+
+            // Extreme but finite anisotropic DPI makes only the first stroke's mapped X
+            // exceed float32; the second stroke remains representable.
+            var document = UInkIccMapper.BuildDocument(
+                UInkIccMapper.NewFileGuid(), null, null, new[] { page }, 1,
+                1e308, 1e-308, notes.Add);
+
+            c.Equal(1, document.Canvases[0].Blocks.Count, "valid stroke retained after invalid stroke");
+            c.That(document.Canvases[0].Blocks[0] is UInkInk, "remaining content is ink");
+            c.That(notes.Exists(n => n.StartsWith("strokeSkipped:0:", StringComparison.Ordinal)),
+                "invalid stroke is reported");
+            c.Equal(2, page.Strokes.Count, "source strokes are not modified");
+        }
+
+        private static void FitToCurvePressureUsesStableInterpolation(UInkChecks c)
+        {
+            var points = new StylusPointCollection
+            {
+                new StylusPoint(0, 0, 0.1f),
+                new StylusPoint(100000, 0, 0.3f),
+                new StylusPoint(100000.001, 0.001, 0.9f),
+                new StylusPoint(100000.001, 0.001, 0.6f),
+                new StylusPoint(100010, 100, 0.2f),
+                new StylusPoint(99990, 100, 0.8f)
+            };
+            var stroke = new Stroke(points, new DrawingAttributes
+            {
+                Width = 4, Height = 4, IgnorePressure = false, FitToCurve = true
+            });
+            var fitted = stroke.GetBezierStylusPoints();
+            bool hasNonFiniteWpfPressure = false;
+            foreach (var sample in fitted)
+                if (!float.IsFinite(sample.PressureFactor))
+                {
+                    hasNonFiniteWpfPressure = true;
+                    break;
+                }
+            c.That(hasNonFiniteWpfPressure,
+                "fixture reproduces WPF non-finite pressure interpolation");
+            var ink = UInkConversion.StrokeToInk(stroke);
+
+            c.Equal(fitted.Count, ink.Points.Length, "Bezier geometry is retained");
+            c.Near(1.6, ink.Points[0].Width, "first fitted pressure is preserved");
+            c.Near(5.8, ink.Points[^1].Width, "last fitted pressure is preserved");
+            for (int i = 0; i < ink.Points.Length; i++)
+                c.That(float.IsFinite(ink.Points[i].Width) && ink.Points[i].Width > 0,
+                    $"fitted pressure produces positive finite width {i}");
+
+            var (_, bytes) = UInkTestApi.SaveStrokesAndReload(new StrokeCollection { stroke }, 1);
+            var read = UInkReader.Read(bytes);
+            var saved = (UInkInk)read.Document.Canvases[0].Blocks[0];
+            c.Equal(fitted.Count, saved.Points.Length, "Bezier samples survive UInk save");
+            c.That(Array.TrueForAll(saved.Points, p => float.IsFinite(p.Width) && p.Width > 0),
+                "saved pressure widths are all valid");
         }
 
         private static void CurrentPageFirst(UInkChecks c)

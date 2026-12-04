@@ -219,6 +219,12 @@
 
 本项目使用了 [Inkeys](https://github.com/Alan-CRL/Inkeys) 的部分代码。该部分以 GPL-3.0 发布，著作权归 AlanCRL Studio 所有（© 2023–2026）；本项目保留其版权声明，并以同一许可证（GPL-3.0）公开全部对应源代码。
 
+### DesktopDrawpadBlocker（悬浮窗拦截）
+
+本项目的悬浮窗拦截模块使用并改编了 [DesktopDrawpadBlocker](https://github.com/Alan-CRL/DesktopDrawpadBlocker) 的部分实现，尤其包括窗口识别数据（窗口标题、类名等组合）以及相关匹配逻辑。原始项目由 [Alan-CRL（AlanCRL Studio）](https://github.com/Alan-CRL) 开发，采用 **GNU General Public License v3.0（GPL-3.0）** 发布。本项目在改编时对实现进行了扩展和修改；相关实现位于 `Ink Canvas/Helpers/FloatingWindowInterceptor.cs`。我们在此明确承认该模块与 DesktopDrawpadBlocker 的代码派生关系，并依据 GPL-3.0 保留来源与版权归属说明，以 GPL-3.0 发布对应修改后的源代码。
+
+可对照的上游实现：[DesktopDrawpadBlocker/DdbMain.cpp（2025-04-04 修订）](https://github.com/Alan-CRL/DesktopDrawpadBlocker/blob/43a490b0c02820cd1ef2f7c0b5fd1345bcdf9dab/DesktopDrawpadBlocker/DdbMain.cpp)。
+
 ### 浮动工具栏动效（移植自 Inkeys）
 
 浮动工具栏的展开/收起动效移植自 [Inkeys](https://github.com/Alan-CRL/Inkeys)，实现见 `Ink Canvas/Controls/Toolbar/FloatingToolbar/ToolbarRegistry.cs` 与 `Ink Canvas/MainWindow_cs/MW_FloatingBarCenterFollow.cs`：
@@ -237,13 +243,12 @@
 
 ### 友情链接
 
-以下项目均为独立项目，与本项目没有代码派生或隶属关系，列出仅为方便用户了解同类软件，不构成任何背书或推荐：
+以下项目与本项目没有代码派生或隶属关系，列出仅为方便用户了解同类软件，不构成任何背书或推荐。DesktopDrawpadBlocker 的代码复用关系另见上文「第三方组件」：
 
 - [Ink Canvas Plus](https://khyan.top/ic+)
 - [Ink Canvas Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry)
 - [NamePicker](https://github.com/NamePickerOrg/NamePicker)
 - [Inkeys](https://github.com/Alan-CRL/Inkeys)
-- [DesktopDrawpadBlocker](https://github.com/Alan-CRL/DesktopDrawpadBlocker)
 
 ### Inkeys
 
