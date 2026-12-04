@@ -2138,7 +2138,7 @@ namespace Ink_Canvas
                     {
                         // Intermediate TouchPoint does not expose an individual timestamp.
                         // Distribute the event's elapsed time evenly across the recovered samples
-                        // so the velocity filter does not mistake a batch for near-zero intervals.
+                        // so per-sample speed and speed-derived pressure use a reasonable share of the event interval.
                         long sampleTimestampTicks = previousTimestampTicks > 0
                             ? previousTimestampTicks + (long)(elapsedTicks * ((i + 1d) / points.Count))
                             : currentTimestampTicks;
