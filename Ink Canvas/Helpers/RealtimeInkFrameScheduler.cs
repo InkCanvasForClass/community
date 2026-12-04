@@ -219,6 +219,7 @@ namespace Ink_Canvas.Helpers
             ActiveStrokeSessions = 0;
             IdleEmptyFrameCount = 0;
             FrameKickPending = false;
+            StopPump();
             GlobalProbeDelayMs = 0;
             GlobalProbeStartedAt = 0;
             if (GlobalDispatcherProbeOperation?.Status == DispatcherOperationStatus.Pending)
@@ -308,12 +309,78 @@ namespace Ink_Canvas.Helpers
         private static void KickRender(StrokeVisual strokeVisual, long nowTicks)
         {
             EnsureRenderingSubscribed();
+            EnsurePumpRunning(strokeVisual.Dispatcher);
             FrameKickPending = true;
             IdleEmptyFrameCount = 0;
             LastKickAt = nowTicks;
             strokeVisual.InvalidateVisual();
             if (RealtimeInkPerformanceMonitor.IsDebugLoggingEnabled)
                 BeginGlobalDispatcherProbe(strokeVisual.Dispatcher, nowTicks);
+        }
+
+        // CompositionTarget.Rendering 只在 WPF 真的出帧时回调。若某一帧的 Redraw 没有新点，
+        // 没有制造真实脏区，渲染回调就再也不会来（Subscription 还在），墨迹会一直停住，
+        // 直到抬笔 Flush 之类的外部脏区把它救回来。这里用一个与渲染事件解耦的定时泵，
+        // 直接把待重绘批次画出来：AddVisual 本身就是真实脏区，会重新带动渲染。
+        private static DispatcherTimer _inkPumpTimer;
+        private static bool _inkPumpBusy;
+        private const int InkPumpIntervalMs = 10;
+
+        private static void EnsurePumpRunning(Dispatcher dispatcher)
+        {
+            if (dispatcher == null || _inkPumpTimer != null)
+                return;
+
+            _inkPumpTimer = new DispatcherTimer(
+                TimeSpan.FromMilliseconds(InkPumpIntervalMs),
+                DispatcherPriority.Render,
+                PumpTick,
+                dispatcher);
+            _inkPumpTimer.Start();
+        }
+
+        private static void StopPump()
+        {
+            if (_inkPumpTimer == null)
+                return;
+
+            _inkPumpTimer.Stop();
+            _inkPumpTimer = null;
+        }
+
+        private static void PumpTick(object sender, EventArgs e)
+        {
+            if (_inkPumpBusy)
+                return;
+
+            if (PendingRedraws.Count == 0)
+            {
+                if (ActiveStrokeSessions == 0)
+                    StopPump();
+                return;
+            }
+
+            _inkPumpBusy = true;
+            try
+            {
+                var completedBatch = PendingRedraws;
+                PendingRedraws = PendingSnapshot;
+                PendingSnapshot = completedBatch;
+                PendingRedraws.Clear();
+                PendingEarliestVisual = null;
+                PendingEarliestRequestedAt = 0L;
+
+                foreach (var pair in PendingSnapshot)
+                    ExecuteRedraw(pair.Key, pair.Value.Kind);
+
+                PendingSnapshot.Clear();
+                LastRenderingAt = Stopwatch.GetTimestamp();
+                FrameKickPending = false;
+            }
+            finally
+            {
+                _inkPumpBusy = false;
+            }
         }
 
         private static void BeginGlobalDispatcherProbe(Dispatcher dispatcher, long startedAt)
