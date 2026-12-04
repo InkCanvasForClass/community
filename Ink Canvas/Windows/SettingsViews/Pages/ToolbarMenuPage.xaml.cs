@@ -11,11 +11,11 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class ToolbarMenuPage : Page, IDropTarget
+    public partial class ToolbarMenuPage : SettingsPageBase, IDropTarget
     {
         private void ListViewItem_Loaded(object sender, RoutedEventArgs e)
         {

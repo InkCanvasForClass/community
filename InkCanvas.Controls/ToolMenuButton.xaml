@@ -3,12 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+             xmlns:local="clr-namespace:Ink_Canvas.Controls"
              mc:Ignorable="d">
     <Border x:Name="ButtonBorder"
             CornerRadius="4"
             Background="Transparent" d:Background="Red">
-        <ikw:SimpleStackPanel x:Name="ButtonPanel"
+        <local:SpacingStackPanel x:Name="ButtonPanel"
                               MouseDown="ButtonPanel_MouseDown"
                               MouseLeave="ButtonPanel_MouseLeave"
                               MouseUp="ButtonPanel_MouseUp"
@@ -35,6 +35,6 @@
                    FontSize="14" d:Content="田田田"
                    HorizontalAlignment="Center"
                    Foreground="{DynamicResource FloatBarForeground}" />
-        </ikw:SimpleStackPanel>
+        </local:SpacingStackPanel>
     </Border>
 </UserControl>

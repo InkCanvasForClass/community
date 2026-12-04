@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
@@ -17,7 +18,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         public string Role { get; set; }
     }
 
-    public partial class AboutPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class AboutPage : SettingsPageBase
     {
         private DispatcherTimer _usageRefreshTimer;
         private long _savedTotalSeconds;

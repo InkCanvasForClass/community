@@ -318,12 +318,9 @@ namespace Ink_Canvas
         {
             if (Settings.Appearance.IsShowQuickPanel)
             {
-                SidePannelMarginAnimation(-50);
+                SidePannelMarginAnimation(SidePanelEdgeHidden);
                 HideRightQuickPanel();
-                LeftUnFoldButtonQuickPanel.Visibility = Visibility.Visible;
-                await MoveQuickPanelTo(LeftUnFoldButtonQuickPanel, QuickPanelUnfoldedMargin, false);
-
-                StartAutoCollapseQuickPanelTimer();
+                await AnimateQuickPanelAsync(right: false, show: true);
             }
             else
             {
@@ -346,12 +343,9 @@ namespace Ink_Canvas
         {
             if (Settings.Appearance.IsShowQuickPanel)
             {
-                SidePannelMarginAnimation(-50);
+                SidePannelMarginAnimation(SidePanelEdgeHidden);
                 HideLeftQuickPanel();
-                RightUnFoldButtonQuickPanel.Visibility = Visibility.Visible;
-                await MoveQuickPanelTo(RightUnFoldButtonQuickPanel, QuickPanelUnfoldedMargin, true);
-
-                StartAutoCollapseQuickPanelTimer();
+                await AnimateQuickPanelAsync(right: true, show: true);
             }
             else
             {
@@ -359,40 +353,30 @@ namespace Ink_Canvas
             }
         }
 
-        /// <summary>
-        /// 隐藏左侧快捷面板。
-        /// </summary>
-        /// <remarks>
-        /// 操作包括：
-        /// 1. 检查左侧快捷面板是否可见，如果不可见则直接返回
-        /// 2. 执行左侧快捷面板的隐藏动画
-        /// 3. 等待动画完成后，设置左侧快捷面板的边距并将其折叠
-        /// </remarks>
-        private async void HideLeftQuickPanel()
-        {
-            if (LeftUnFoldButtonQuickPanel.Visibility == Visibility.Visible)
-            {
-                await MoveQuickPanelTo(LeftUnFoldButtonQuickPanel, QuickPanelFoldedMargin, false);
-                LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
-            }
-        }
+        private int _leftQuickPanelMotionVersion;
+        private int _rightQuickPanelMotionVersion;
 
-        /// <summary>
-        /// 隐藏右侧快捷面板。
-        /// </summary>
-        /// <remarks>
-        /// 操作包括：
-        /// 1. 检查右侧快捷面板是否可见，如果不可见则直接返回
-        /// 2. 执行右侧快捷面板的隐藏动画
-        /// 3. 等待动画完成后，设置右侧快捷面板的边距并将其折叠
-        /// </remarks>
-        private async void HideRightQuickPanel()
+        private void HideLeftQuickPanel() => _ = AnimateQuickPanelAsync(right: false, show: false);
+        private void HideRightQuickPanel() => _ = AnimateQuickPanelAsync(right: true, show: false);
+
+        private async Task AnimateQuickPanelAsync(bool right, bool show)
         {
-            if (RightUnFoldButtonQuickPanel.Visibility == Visibility.Visible)
+            var panel = right ? RightUnFoldButtonQuickPanel : LeftUnFoldButtonQuickPanel;
+            if (!show && panel.Visibility != Visibility.Visible) return;
+
+            int version = right ? ++_rightQuickPanelMotionVersion : ++_leftQuickPanelMotionVersion;
+            if (show)
             {
-                await MoveQuickPanelTo(RightUnFoldButtonQuickPanel, QuickPanelFoldedMargin, true);
-                RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
+                StopAutoCollapseQuickPanelTimer();
+                panel.Visibility = Visibility.Visible;
             }
+
+            await MoveQuickPanelTo(panel, show ? QuickPanelUnfoldedMargin : QuickPanelFoldedMargin, right);
+
+            // 弹簧被新请求接管时旧任务也会完成；只有最后一次请求能收尾。
+            if (version != (right ? _rightQuickPanelMotionVersion : _leftQuickPanelMotionVersion)) return;
+            if (!show) panel.Visibility = Visibility.Collapsed;
+            else if (panel.Visibility == Visibility.Visible) StartAutoCollapseQuickPanelTimer();
         }
 
         /// <summary>

@@ -1,7 +1,7 @@
 # InkCanvas 菜单弹出动画诊断
 
 把菜单弹出/收起动画的**几何行为**放进真实 WPF 管线跑一遍，输出逐帧曲线与几何检查结果。
-纯数学部分由 `InkCanvas.NativeInk.Tests` 覆盖；这里只做单测覆盖不到的事——真窗口、真 Popup、真变换。
+纯数学部分由 `InkCanvas.Calibration.Tests` 中的动画测试覆盖；这里用真窗口、真 Popup 和真变换补充验证。
 
 ## 跑法
 
@@ -45,8 +45,8 @@ dotnet run --project InkCanvas.PopupDiagnostics
 
 ## 为什么单独成工程
 
-1. 需要 `UseWPF` 和 STA 线程，不能塞进现有的控制台单测工程；
-2. 故意**不加入** `Ink Canvas.sln`，与 `InkCanvas.NativeInk.Tests` 一样不参与 CI——不想给发布流水线增加一个只为诊断存在的产物；
+1. 需要真实窗口和 Popup，与无需交互的动画单测分开运行；
+2. 故意**不加入** `Ink Canvas.sln`，避免给发布流水线增加只用于诊断的产物；
 3. 被测代码全部用 `<Compile Include>` 源码链接，避免"测的是拷贝、跑的是原版"。
 
 `MenuHarness` 里复刻了 `AnimationsHelper` 的打开顺序（包装 → 恢复可见 → IsOpen → 解析原点 → 写初值），

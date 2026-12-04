@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Windows;
@@ -7,16 +8,14 @@ using System.Windows.Interop;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
-using NavigationViewPaneDisplayMode = iNKORE.UI.WPF.Modern.Controls.NavigationViewPaneDisplayMode;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 using NavDirection = Ink_Canvas.Controls.PPTNavBar.NavDirection;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class PPTPageFlipPreviewPage : Page
+    public partial class PPTPageFlipPreviewPage : SettingsPageBase
     {
         private bool _isLoaded = false;
-        private NavigationViewPaneDisplayMode _originalPaneDisplayMode;
         private bool _originalIsInPPTPresentationMode;
         private ToolbarPosition _originalToolbarPosition;
         private DelayAction _sliderDelayAction = new DelayAction();
@@ -40,16 +39,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             TopInfoPanel.Margin = new Thickness(sideMargin, 12, 0, 12);
             SettingsContentGrid.Margin = new Thickness(sideMargin, 0, sideMargin, 0);
 
-            var settingsWindow = Window.GetWindow(this) as SettingsWindow;
-            if (settingsWindow != null)
+            var host = Window.GetWindow(this) as ISettingsPageHost;
+            if (host != null)
             {
-                _originalPaneDisplayMode = settingsWindow.NavigationViewControl.PaneDisplayMode;
-                settingsWindow.NavigationViewControl.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
-                settingsWindow.Closed += SettingsWindow_Closed;
+                host.CompactNavigationEnabled = true;
+                host.HostWindow.Closed += SettingsWindow_Closed;
 
-                // Temporarily set SettingsWindow topmost to ensure it stays in front of MainWindow
-                _originalSettingsWindowTopmost = settingsWindow.Topmost;
-                settingsWindow.Topmost = true;
+                // Temporarily set settings window topmost to ensure it stays in front of MainWindow
+                _originalSettingsWindowTopmost = host.HostWindow.Topmost;
+                host.HostWindow.Topmost = true;
             }
 
             // Force main window toolbar into PPT mode & bottom center position
@@ -95,11 +93,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             previewWin.Show();
             WindowTopmostManager.RegisterWindow(previewWin);
 
-            var overlayWin = new PPTPageFlipPreviewOverlayWindow(settingsWindow);
+            var overlayWin = new PPTPageFlipPreviewOverlayWindow(host?.HostWindow);
             overlayWin.Show();
 
             // Re-activate settings window so it remains in front
-            settingsWindow?.Activate();
+            host?.HostWindow?.Activate();
 
             _isLoaded = false;
             TabControlPositionSelect.SelectedIndex = 0; // Trigger load for Global tab
@@ -115,12 +113,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void Page_Unloaded(object sender, RoutedEventArgs e)
         {
-            var settingsWindow = Window.GetWindow(this) as SettingsWindow;
-            if (settingsWindow != null)
+            var host = Window.GetWindow(this) as ISettingsPageHost;
+            if (host != null)
             {
-                settingsWindow.NavigationViewControl.PaneDisplayMode = _originalPaneDisplayMode;
-                settingsWindow.Closed -= SettingsWindow_Closed;
-                settingsWindow.Topmost = _originalSettingsWindowTopmost;
+                host.CompactNavigationEnabled = false;
+                host.HostWindow.Closed -= SettingsWindow_Closed;
+                host.HostWindow.Topmost = _originalSettingsWindowTopmost;
             }
 
             // Restore main window toolbar mode & position & AvoidFullScreenHelper

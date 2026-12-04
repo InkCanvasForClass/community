@@ -532,7 +532,10 @@ namespace Ink_Canvas
         /// 执行 UI 可见性与布局初始设置、浮动栏位置计算与动画、日志文件清理与调试标记、定时器与撤销/重做绑定、输入事件与墨迹管理器初始化、
         /// 首页画布创建、左右侧面板的触摸滑动与点击分页交互绑定、无焦点与置顶模式应用、滑块触摸支持以及延迟的首-run OOBE 检查等启动工作。
         /// </remarks>
-        public MainWindow()
+        public MainWindow() : this(startApplicationServices: true) { }
+
+        // 隔离的 WPF 测试可装配同一棵视树，不启动更新、全局输入或 Office 联动。
+        internal MainWindow(bool startApplicationServices)
         {
             /*
                 处于画板模式内：Topmost == false / currentMode != 0
@@ -559,7 +562,7 @@ namespace Ink_Canvas
             WireUpImageOptionsPopupContentEvents();
             WireUpWhiteboardModeSelectionEvents();
             InitializeWhiteboardTipsAutoHide();
-            InitializeBoardTouchpadInput();
+            if (startApplicationServices) InitializeBoardTouchpadInput();
             BoardBorderToolsPopup.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]
                 {
@@ -705,6 +708,14 @@ namespace Ink_Canvas
             BorderDrawShape.IsOpen = false;
             BoardBorderDrawShape.IsOpen = false;
             GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
+
+            if (!startApplicationServices)
+            {
+                Loaded -= Window_Loaded;
+                Closing -= Window_Closing;
+                Closed -= Window_Closed;
+                return;
+            }
 
             var workingArea = Screen.PrimaryScreen.WorkingArea;
 
@@ -2062,6 +2073,11 @@ namespace Ink_Canvas
         {
             LogHelper.WriteLogToFile("[Exit] 主窗口 Closed，开始释放资源", LogHelper.LogType.Info);
 
+            // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。
+            // 先等待保存，再启动退出保险丝，避免保险丝提前中断写入。
+            if (!_uinkSaves.DrainAsync().Wait(TimeSpan.FromSeconds(30)))
+                LogHelper.WriteLogToFile("UInk 退出时等待保存超过 30 秒", LogHelper.LogType.Warning);
+
             // 进入不可逆的退出清理阶段：启动退出保险丝。
             // 后续清理链（相机/PPT COM/插件卸载等）任一步卡死时，由保险丝超时强制结束进程，
             // 否则会出现"窗口已关、任务管理器里进程仍挂着"的残留。
@@ -2296,9 +2312,7 @@ namespace Ink_Canvas
                         {
                             try
                             {
-                                var settingsWindow = new SettingsWindow();
-                                settingsWindow.Show();
-                                settingsWindow.NavigateToPage("UpdatePage");
+                                Ink_Canvas.SettingsHost.SettingsRoute.Open("UpdatePage");
                             }
                             catch (Exception ex)
                             {
@@ -3592,7 +3606,9 @@ namespace Ink_Canvas
                         {
                             // 打开文件
                             OpenSingleStrokeFile(icstkFile);
-                            ShowNotification(string.Format(Properties.MainWindowStrings.Main_StrokesFileLoaded, Path.GetFileName(icstkFile)));
+                            // UInk 异步解码完成后会报告实际打开结果。
+                            if (!FileAssociationManager.IsUInkStrokeFile(icstkFile))
+                                ShowNotification(string.Format(Properties.MainWindowStrings.Main_StrokesFileLoaded, Path.GetFileName(icstkFile)));
                         }
                         catch (Exception ex)
                         {

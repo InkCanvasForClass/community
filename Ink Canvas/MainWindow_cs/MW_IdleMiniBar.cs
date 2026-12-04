@@ -152,8 +152,12 @@ namespace Ink_Canvas
             if (IdleMiniBar == null) return;
 
             var host = GetIdleMiniBarHostSize();
-            double barW = IdleMiniBar.ActualWidth > 0 ? IdleMiniBar.ActualWidth : IdleMiniBar.MinWidth;
-            double barH = IdleMiniBar.ActualHeight > 0 ? IdleMiniBar.ActualHeight : IdleMiniBar.Height;
+            // 从右侧／底部恢复时，旧边距会把 ActualWidth/Height 限制在露出的区域内。
+            // 测量展开内容本身，不必先把控件移回屏内再重排。DesiredSize 包含 Margin，定位前剔除它。
+            var margin = IdleMiniBar.Margin;
+            IdleMiniBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double barW = IdleMiniBar.DesiredSize.Width - margin.Left - margin.Right;
+            double barH = IdleMiniBar.DesiredSize.Height - margin.Top - margin.Bottom;
             if (barW <= 0) barW = 160;
             if (barH <= 0) barH = 44;
 
@@ -253,7 +257,7 @@ namespace Ink_Canvas
         }
 
         /// <summary>拖动结束后吸附到最近的屏幕边缘；若贴边过深则收起为展开按钮。</summary>
-        private void SnapIdleMiniBarToEdge()
+        internal void SnapIdleMiniBarToEdge()
         {
             if (IdleMiniBar == null) return;
 
@@ -391,10 +395,11 @@ namespace Ink_Canvas
         /// <summary>从收起状态恢复为完整迷你栏并重新贴边定位。</summary>
         private void RestoreIdleMiniBarFromCollapse()
         {
-            if (IdleMiniBar == null || !_idleMiniBarActive) return;
+            if (IdleMiniBar == null || !_idleMiniBarActive || !_idleMiniBarCollapsed) return;
+            StopIdleMiniBarRestoreTimer();
+            _idleMiniBarSpring?.SnapToLayout();
             SetIdleMiniBarCollapsed(false);
-            IdleMiniBar.UpdateLayout();
-            _idleMiniBarPosition = new Point(-1, -1); // 触发默认吸边定位
+            _idleMiniBarPosition = new Point(-1, -1); // 回到默认底部居中位置
             PositionIdleMiniBar();
         }
 

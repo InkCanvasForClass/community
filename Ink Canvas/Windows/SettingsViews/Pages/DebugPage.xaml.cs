@@ -3,12 +3,12 @@ using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Threading.Tasks;
 using System.Windows;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using MessageBox = System.Windows.MessageBox;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class DebugPage : Page
+    public partial class DebugPage : SettingsPageBase
     {
         private bool _isLoaded;
 

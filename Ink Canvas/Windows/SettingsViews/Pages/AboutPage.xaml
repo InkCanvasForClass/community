@@ -1,224 +1,209 @@
-<ui:Page xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.Windows.SettingsViews.Pages.AboutPage"
+<handy:SettingsPage xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.Windows.SettingsViews.Pages.AboutPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:local="clr-namespace:Ink_Canvas.Windows.SettingsViews.Pages"
-      xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-      xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
       xmlns:sys="clr-namespace:System;assembly=mscorlib"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
 
       Title="{x:Static props:AboutStrings.Title}">
 
-    <ScrollViewer PanningMode="VerticalFirst">
-        <Grid Margin="59,0,59,0">
-            <FrameworkElement.Resources>
-                <sys:Double x:Key="SettingsCardSpacing">4</sys:Double>
-                <Style x:Key="SettingsSectionHeaderTextBlockStyle"
-                    BasedOn="{StaticResource BodyStrongTextBlockStyle}"
-                    TargetType="TextBlock">
-                    <Style.Setters>
-                        <Setter Property="Margin" Value="1,30,0,6" />
-                    </Style.Setters>
-                </Style>
-                <DataTemplate x:Key="DeveloperAvatarTemplate">
-                    <ikw:SimpleStackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                        <Image Source="{Binding AvatarPath}"
-                               VerticalAlignment="Center" HorizontalAlignment="Center"
-                               RenderOptions.BitmapScalingMode="HighQuality" Width="96" Height="96" Margin="0,0,0,6">
-                            <Image.Clip>
-                                <EllipseGeometry Center="48,48" RadiusX="48" RadiusY="48" />
-                            </Image.Clip>
-                        </Image>
-                        <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontSize="18" FontWeight="Bold"/>
-                        <TextBlock Text="{Binding Role}" HorizontalAlignment="Center" FontSize="12" TextElement.Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
-                    </ikw:SimpleStackPanel>
-                </DataTemplate>
-                <DataTemplate x:Key="ContributorAvatarTemplate">
-                    <ikw:SimpleStackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                        <Image Source="{Binding AvatarPath}"
-                               VerticalAlignment="Center" HorizontalAlignment="Center"
-                               RenderOptions.BitmapScalingMode="HighQuality" Width="48" Height="48" Margin="0,0,0,4">
-                            <Image.Clip>
-                                <EllipseGeometry Center="24,24" RadiusX="24" RadiusY="24" />
-                            </Image.Clip>
-                        </Image>
-                        <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontSize="12"/>
-                    </ikw:SimpleStackPanel>
-                </DataTemplate>
-            </FrameworkElement.Resources>
-            <Grid>
-                <ikw:SimpleStackPanel MaxWidth="1000"
-                    HorizontalAlignment="Stretch"
-                    Spacing="{StaticResource SettingsCardSpacing}">
+    <handy:SettingsPage.Resources>
+        <DataTemplate x:Key="DeveloperAvatarTemplate">
+            <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                <Image Source="{Binding AvatarPath}"
+                       VerticalAlignment="Center" HorizontalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality" Width="96" Height="96" Margin="0,0,0,6">
+                    <Image.Clip>
+                        <EllipseGeometry Center="48,48" RadiusX="48" RadiusY="48" />
+                    </Image.Clip>
+                </Image>
+                <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="{Binding Role}" HorizontalAlignment="Center" FontSize="12" Foreground="{DynamicResource PrimaryBrush}"/>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="ContributorAvatarTemplate">
+            <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                <Image Source="{Binding AvatarPath}"
+                       VerticalAlignment="Center" HorizontalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality" Width="48" Height="48" Margin="0,0,0,4">
+                    <Image.Clip>
+                        <EllipseGeometry Center="24,24" RadiusX="24" RadiusY="24" />
+                    </Image.Clip>
+                </Image>
+                <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontSize="12"/>
+            </StackPanel>
+        </DataTemplate>
+    </handy:SettingsPage.Resources>
 
-                    <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
-                        Text="{x:Static props:AboutStrings.Title}" />
 
-                    <ui:SettingsCard Header="{x:Static props:AboutStrings.VersionLabel}">
-                        <ui:SettingsCard.HeaderIcon>
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Info}" />
-                        </ui:SettingsCard.HeaderIcon>
-                        <TextBlock x:Name="AppVersionTextBlock" Text="1.X.X.X" FontWeight="Bold" VerticalAlignment="Center" />
-                    </ui:SettingsCard>
+<handy:SimpleStackPanel MaxWidth="1000"
+            HorizontalAlignment="Stretch"
+            Spacing="4">
 
-                    <ui:SettingsCard Header="{x:Static props:FeedbackStrings.About_FeedbackSection}">
-                        <ui:SettingsCard.HeaderIcon>
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Comment}" />
-                        </ui:SettingsCard.HeaderIcon>
-                        <Button x:Name="BtnReportIssue"
-                                Content="{x:Static props:FeedbackStrings.About_FeedbackButton}"
-                                Click="BtnReportIssue_Click" />
-                    </ui:SettingsCard>
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                Text="{x:Static props:AboutStrings.Title}" />
 
-                    <ui:SettingsExpander Header="{x:Static props:AboutStrings.DeviceInfo}"
-                            IsExpanded="True"
-                            d:Visibility="Visible" d:IsExpanded="True">
-                        <ui:SettingsExpander.HeaderIcon>
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Devices}" />
-                        </ui:SettingsExpander.HeaderIcon>
-                        <ui:SettingsExpander.Items>
-                            <ui:SettingsCard Header="{x:Static props:AboutStrings.DeviceIdLabel}">
-                                <TextBlock x:Name="DeviceIdTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
-                            </ui:SettingsCard>
-                            <ui:SettingsCard Header="{x:Static props:AboutStrings.UsageFrequencyLabel}">
-                                <TextBlock x:Name="UsageFrequencyTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
-                            </ui:SettingsCard>
-                            <ui:SettingsCard Header="{x:Static props:AboutStrings.UpdatePriorityLabel}">
-                                <TextBlock x:Name="UpdatePriorityTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
-                            </ui:SettingsCard>
-                            <ui:SettingsCard Header="{x:Static props:AboutStrings.LaunchCountLabel}">
-                                <TextBlock x:Name="LaunchCountTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
-                            </ui:SettingsCard>
-                            <ui:SettingsCard Header="{x:Static props:AboutStrings.TotalUsageLabel}">
-                                <TextBlock x:Name="TotalUsageTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
-                            </ui:SettingsCard>
-                            <ui:SettingsCard Header="">
-                                <Button x:Name="RefreshDeviceInfoButton" Content="{x:Static props:AboutStrings.RefreshDeviceInfo}"
-                                        Click="RefreshDeviceInfo_Click" />
-                            </ui:SettingsCard>
-                        </ui:SettingsExpander.Items>
-                    </ui:SettingsExpander>
+            <handy:SettingsCard Header="{x:Static props:AboutStrings.VersionLabel}">
+                <handy:SettingsCard.HeaderIcon>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" />
+                </handy:SettingsCard.HeaderIcon>
+                <TextBlock x:Name="AppVersionTextBlock" Text="1.X.X.X" FontWeight="Bold" VerticalAlignment="Center" />
+            </handy:SettingsCard>
 
-                    <Border Background="{DynamicResource {x:Static ui:ThemeKeys.LayerFillColorDefaultBrushKey}}"
-                            BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
-                            CornerRadius="4" BorderThickness="1" Padding="12,10" TextElement.FontSize="14">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
+            <handy:SettingsCard Header="{x:Static props:FeedbackStrings.About_FeedbackSection}">
+                <handy:SettingsCard.HeaderIcon>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Comment}" />
+                </handy:SettingsCard.HeaderIcon>
+                <Button x:Name="BtnReportIssue"
+                        Content="{x:Static props:FeedbackStrings.About_FeedbackButton}"
+                        Click="BtnReportIssue_Click" />
+            </handy:SettingsCard>
 
-                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8"
-                                                  TextElement.Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"
-                                                  Margin="0,3,0,0">
-                                <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Info}" FontSize="24"/>
-                                <TextBlock FontSize="16" VerticalAlignment="Center" FontWeight="SemiBold"
-                                           Text="{x:Static props:AboutStrings.LicenseTitle}" />
-                            </ikw:SimpleStackPanel>
+            <handy:SettingsExpander Header="{x:Static props:AboutStrings.DeviceInfo}"
+                    IsExpanded="True"
+                    d:Visibility="Visible" d:IsExpanded="True">
+                <handy:SettingsExpander.HeaderIcon>
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Devices}" />
+                </handy:SettingsExpander.HeaderIcon>
+                <handy:SettingsExpander.Items>
+                    <handy:SettingsCard Header="{x:Static props:AboutStrings.DeviceIdLabel}">
+                        <TextBlock x:Name="DeviceIdTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
+                    </handy:SettingsCard>
+                    <handy:SettingsCard Header="{x:Static props:AboutStrings.UsageFrequencyLabel}">
+                        <TextBlock x:Name="UsageFrequencyTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
+                    </handy:SettingsCard>
+                    <handy:SettingsCard Header="{x:Static props:AboutStrings.UpdatePriorityLabel}">
+                        <TextBlock x:Name="UpdatePriorityTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
+                    </handy:SettingsCard>
+                    <handy:SettingsCard Header="{x:Static props:AboutStrings.LaunchCountLabel}">
+                        <TextBlock x:Name="LaunchCountTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
+                    </handy:SettingsCard>
+                    <handy:SettingsCard Header="{x:Static props:AboutStrings.TotalUsageLabel}">
+                        <TextBlock x:Name="TotalUsageTextBlock" Text="{x:Static props:AboutStrings.DeviceInfo_Loading}" />
+                    </handy:SettingsCard>
+                    <handy:SettingsCard Header="">
+                        <Button x:Name="RefreshDeviceInfoButton" Content="{x:Static props:AboutStrings.RefreshDeviceInfo}"
+                                Click="RefreshDeviceInfo_Click" />
+                    </handy:SettingsCard>
+                </handy:SettingsExpander.Items>
+            </handy:SettingsExpander>
 
-                            <ikw:SimpleStackPanel Orientation="Vertical" Spacing="12" Grid.Row="1" Margin="5,10">
-                                <FrameworkElement.Resources>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="LineHeight" Value="21"/>
-                                        <Setter Property="TextWrapping" Value="Wrap"/>
-                                    </Style>
-                                </FrameworkElement.Resources>
+            <Border Background="{DynamicResource RegionBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    CornerRadius="4" BorderThickness="1" Padding="12,10" TextElement.FontSize="14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                                <TextBlock Text="GNU General Public License v3.0" FontSize="20" FontWeight="Bold"/>
-                                <TextBlock Text="{x:Static props:AboutStrings.LicenseBody}" FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <Separator Opacity="0.2"/>
-                            </ikw:SimpleStackPanel>
+                    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8"
+                                          TextElement.Foreground="{DynamicResource PrimaryBrush}"
+                                          Margin="0,3,0,0">
+                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" FontSize="24"/>
+                        <TextBlock FontSize="16" VerticalAlignment="Center" FontWeight="SemiBold"
+                                   Text="{x:Static props:AboutStrings.LicenseTitle}" />
+                    </handy:SimpleStackPanel>
 
-                            <ikw:SimpleStackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
-                                <ui:HyperlinkButton Content="ICC CE" NavigateUri="https://github.com/InkCanvasForClass/community/"/>
-                                <ui:HyperlinkButton Content="ICA" NavigateUri="https://github.com/ChangSakura/Ink-Canvas"/>
-                                <ui:HyperlinkButton Content="Ink Canvas" NavigateUri="https://github.com/WXRIW/Ink-Canvas"/>
-                            </ikw:SimpleStackPanel>
-                        </Grid>
-                    </Border>
+                    <handy:SimpleStackPanel Orientation="Vertical" Spacing="12" Grid.Row="1" Margin="5,10">
+                        <FrameworkElement.Resources>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="LineHeight" Value="21"/>
+                                <Setter Property="TextWrapping" Value="Wrap"/>
+                            </Style>
+                        </FrameworkElement.Resources>
 
-                    <!-- 第三方开源组件声明：iNKORE.UI.WPF.Modern 的许可证第 2 条要求在 README 或面向用户的 About 中清晰署名 -->
-                    <Border Background="{DynamicResource {x:Static ui:ThemeKeys.LayerFillColorDefaultBrushKey}}"
-                            BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
-                            CornerRadius="4" BorderThickness="1" Padding="12,10" TextElement.FontSize="14">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
+                        <TextBlock Text="GNU General Public License v3.0" FontSize="20" FontWeight="Bold"/>
+                        <TextBlock Text="{x:Static props:AboutStrings.LicenseBody}" FontSize="11"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" />
+                        <Separator Opacity="0.2"/>
+                    </handy:SimpleStackPanel>
 
-                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8" Margin="0,3,0,0"
-                                                  TextElement.Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}">
-                                <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Info}" FontSize="24"/>
-                                <TextBlock FontSize="16" VerticalAlignment="Center" FontWeight="SemiBold"
-                                           Text="第三方组件 / Third-Party Components" />
-                            </ikw:SimpleStackPanel>
+                    <handy:SimpleStackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
+                        <handy:LinkButton Content="ICC CE" NavigateUri="https://github.com/InkCanvasForClass/community/"/>
+                        <handy:LinkButton Content="ICA" NavigateUri="https://github.com/ChangSakura/Ink-Canvas"/>
+                        <handy:LinkButton Content="Ink Canvas" NavigateUri="https://github.com/WXRIW/Ink-Canvas"/>
+                    </handy:SimpleStackPanel>
+                </Grid>
+            </Border>
 
-                            <ikw:SimpleStackPanel Orientation="Vertical" Spacing="3" Grid.Row="1" Margin="5,10">
-                                <FrameworkElement.Resources>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="LineHeight" Value="21"/>
-                                        <Setter Property="TextWrapping" Value="Wrap"/>
-                                    </Style>
-                                </FrameworkElement.Resources>
+            <!-- 第三方开源组件声明：HandyControls 基于 MIT 许可证，需保留版权与许可声明 -->
+            <Border Background="{DynamicResource RegionBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    CornerRadius="4" BorderThickness="1" Padding="12,10" TextElement.FontSize="14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                                <TextBlock Text="iNKORE.UI.WPF.Modern" FontSize="16" FontWeight="Bold"/>
-                                <TextBlock Text="Project Name: iNKORE.UI.WPF.Modern" FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Text="Authors: iNKORE Studios and all iNKORE.UI.WPF.Modern contributors" FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <ui:HyperlinkButton Content="https://github.com/iNKORE-NET/UI.WPF.Modern"
-                                                    NavigateUri="https://github.com/iNKORE-NET/UI.WPF.Modern"
-                                                    HorizontalAlignment="Left" />
-                                <TextBlock Text="License: iNKORE.UI.WPF.Modern Software License（自定义许可证，非 OSI 认证）" FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </ikw:SimpleStackPanel>
-                        </Grid>
-                    </Border>
+                    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8" Margin="0,3,0,0"
+                                          TextElement.Foreground="{DynamicResource PrimaryBrush}">
+                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" FontSize="24"/>
+                        <TextBlock FontSize="16" VerticalAlignment="Center" FontWeight="SemiBold"
+                                   Text="第三方组件 / Third-Party Components" />
+                    </handy:SimpleStackPanel>
 
-                    <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
-                        Text="{x:Static props:AboutStrings.DevelopersLabel}" />
+                    <handy:SimpleStackPanel Orientation="Vertical" Spacing="3" Grid.Row="1" Margin="5,10">
+                        <FrameworkElement.Resources>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="LineHeight" Value="21"/>
+                                <Setter Property="TextWrapping" Value="Wrap"/>
+                            </Style>
+                        </FrameworkElement.Resources>
 
-                    <ItemsControl x:Name="DeveloperItemsControl"
-                                  ItemTemplate="{StaticResource DeveloperAvatarTemplate}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal" ItemWidth="130" Margin="0,0,0,8" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
+                        <TextBlock Text="HandyControls" FontSize="16" FontWeight="Bold"/>
+                        <TextBlock Text="Project Name: HandyControls (HandyControl)" FontSize="12"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" />
+                        <TextBlock Text="Authors: HandyOrg and HandyControls contributors" FontSize="12"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" />
+                        <handy:LinkButton Content="https://github.com/ghost1372/HandyControls"
+                                            NavigateUri="https://github.com/ghost1372/HandyControls"
+                                            HorizontalAlignment="Left" />
+                        <TextBlock Text="License: MIT License (Copyright © HandyOrg 2018-2026)" FontSize="12"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </handy:SimpleStackPanel>
+                </Grid>
+            </Border>
 
-                    <Separator Margin="0,8" />
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                Text="{x:Static props:AboutStrings.DevelopersLabel}" />
 
-                    <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
-                        Text="{x:Static props:AboutStrings.ThanksContributors}" />
+            <ItemsControl x:Name="DeveloperItemsControl"
+                          ItemTemplate="{StaticResource DeveloperAvatarTemplate}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" ItemWidth="130" Margin="0,0,0,8" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
 
-                    <ItemsControl x:Name="ContributorItemsControl"
-                                  ItemTemplate="{StaticResource ContributorAvatarTemplate}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal" ItemWidth="110" Margin="0,0,0,8" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
+            <Separator Margin="0,8" />
 
-                    <Separator Margin="0,8" />
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                Text="{x:Static props:AboutStrings.ThanksContributors}" />
 
-                    <ikw:SimpleStackPanel Spacing="3" Orientation="Vertical" Margin="0,0,0,24">
-                        <TextBlock Text="{x:Static props:AboutStrings.Copyright}" FontWeight="Bold" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Static props:AboutStrings.PhigrosCr}" FontWeight="Bold" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Static props:AboutStrings.OpenSourceSlogan}" FontWeight="Bold"
-                                   TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </ikw:SimpleStackPanel>
+            <ItemsControl x:Name="ContributorItemsControl"
+                          ItemTemplate="{StaticResource ContributorAvatarTemplate}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" ItemWidth="110" Margin="0,0,0,8" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
 
-                    <Rectangle Height="48" />
+            <Separator Margin="0,8" />
 
-                </ikw:SimpleStackPanel>
-            </Grid>
-        </Grid>
-    </ScrollViewer>
-</ui:Page>
+            <handy:SimpleStackPanel Spacing="3" Orientation="Vertical" Margin="0,0,0,24">
+                <TextBlock Text="{x:Static props:AboutStrings.Copyright}" FontWeight="Bold" TextWrapping="Wrap" />
+                <TextBlock Text="{x:Static props:AboutStrings.PhigrosCr}" FontWeight="Bold" TextWrapping="Wrap" />
+                <TextBlock Text="{x:Static props:AboutStrings.OpenSourceSlogan}" FontWeight="Bold"
+                           TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" />
+            </handy:SimpleStackPanel>
+
+        </handy:SimpleStackPanel>
+</handy:SettingsPage>

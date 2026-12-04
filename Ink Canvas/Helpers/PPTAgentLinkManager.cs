@@ -18,6 +18,12 @@ namespace Ink_Canvas.Helpers
         private string _lastPresentationName;
         private bool _disposed;
 
+        private readonly string _pipeName;
+
+        public PPTAgentLinkManager() : this(PipeConstants.PipeName) { }
+
+        internal PPTAgentLinkManager(string pipeName) => _pipeName = pipeName;
+
         public event Action<object> SlideShowBegin;
         public event Action<object> SlideShowNextSlide;
         public event Action<object> SlideShowEnd;
@@ -40,7 +46,7 @@ namespace Ink_Canvas.Helpers
             if (_disposed) return;
             if (_client != null) return;
 
-            _client = new PPTAgentPipeClient();
+            _client = new PPTAgentPipeClient(_pipeName);
             _client.ConnectionChanged += OnConnectionChanged;
             _client.StateReceived += state => HandleState(state, null);
             _client.EventReceived += (eventName, state) => HandleState(state, eventName);
@@ -82,7 +88,6 @@ namespace Ink_Canvas.Helpers
 
         public string GetPresentationName() => GetStateSnapshot().PresentationName ?? string.Empty;
 
-        // Agent 模式只同步演示名称，不跟踪完整文件路径，返回 null
         public string GetPresentationPath() => null;
 
         public bool TryShowSlideNavigation() => Send(PPTCommands.ShowSlideNavigation);
@@ -181,8 +186,11 @@ namespace Ink_Canvas.Helpers
             {
                 var oldRunning = _lastIsRunning;
                 var oldSlide = _lastSlideIndex;
+                var oldId = _lastState.SlideId;
                 var oldPresentation = _lastPresentationName;
 
+                bool changedPresentation = MainWindow.DifferentShow(_lastState.PresentationFullName, oldPresentation,
+                    state.PresentationFullName, state.PresentationName);
                 _lastState = state;
                 _lastIsRunning = state.IsRunning;
                 _lastSlideIndex = state.SlideIndex;
@@ -209,9 +217,13 @@ namespace Ink_Canvas.Helpers
                     raisePresentationOpen = hasPresentation && (!hadPresentation || !string.Equals(oldPresentation, state.PresentationName, StringComparison.OrdinalIgnoreCase));
                     raisePresentationClose = !hasPresentation && hadPresentation;
                     raiseSlideShowBegin = !oldRunning && state.IsRunning;
-                    raiseSlideShowNext = oldRunning && state.IsRunning && oldSlide > 0 && state.SlideIndex > 0 && oldSlide != state.SlideIndex;
+                    raiseSlideShowNext = oldRunning && state.IsRunning && oldSlide > 0 && state.SlideIndex > 0 &&
+                        (oldSlide != state.SlideIndex || oldId != state.SlideId);
                     raiseSlideShowEnd = oldRunning && !state.IsRunning;
                 }
+
+                if (changedPresentation && oldRunning && state.IsRunning && !raiseSlideShowBegin &&
+                    !raiseSlideShowEnd && !raisePresentationClose) raiseSlideShowNext = true;
 
                 if (oldRunning != state.IsRunning || raiseSlideShowBegin || raiseSlideShowEnd)
                 {
@@ -244,6 +256,8 @@ namespace Ink_Canvas.Helpers
                 return new PPTState
                 {
                     SlideIndex = _lastState.SlideIndex,
+                    SlideId = _lastState.SlideId,
+                    SlideIds = _lastState.SlideIds,
                     TotalSlides = _lastState.TotalSlides,
                     IsRunning = _lastState.IsRunning,
                     PresentationName = _lastState.PresentationName,

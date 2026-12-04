@@ -8,10 +8,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class StartupPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class StartupPage : SettingsPageBase
     {
         private bool _isLoaded = false;
 

@@ -50,6 +50,12 @@ namespace Ink_Canvas.Properties
 
         public static string Nav_Plugins => ResourceManager.GetString(nameof(Nav_Plugins), _resourceCulture);
 
+        public static string Nav_Other => ResourceManager.GetString(nameof(Nav_Other), _resourceCulture);
+
+        public static string Nav_CanvasSection => ResourceManager.GetString(nameof(Nav_CanvasSection), _resourceCulture);
+
+        public static string Nav_FloatingBarSection => ResourceManager.GetString(nameof(Nav_FloatingBarSection), _resourceCulture);
+
         public static string Nav_PPT_Settings => ResourceManager.GetString(nameof(Nav_PPT_Settings), _resourceCulture);
 
         public static string Nav_Shortcuts => ResourceManager.GetString(nameof(Nav_Shortcuts), _resourceCulture);

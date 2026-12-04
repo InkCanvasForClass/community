@@ -361,8 +361,11 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_StrokeCollected(object sender, InkCanvasStrokeCollectedEventArgs e)
         {
-            if (e?.Stroke != null)
-                ProcessCommittedStroke(e.Stroke);
+            if (e?.Stroke == null) return;
+            // 传统荧光笔允许叠色时 IsHighlighter 为 false，收笔的 DA 仍保留其矩形笔尖。
+            var attributes = e.Stroke.DrawingAttributes;
+            UInk.UInkConversion.SetLogicalPenKind(e.Stroke, attributes.IsHighlighter || attributes.StylusTip == StylusTip.Rectangle);
+            ProcessCommittedStroke(e.Stroke);
         }
 
         /// <summary>
@@ -641,6 +644,7 @@ namespace Ink_Canvas
                                 straightStroke.AddPropertyData(WinRTStrokeConverter.PauseStraightenedGuid, true);
                             }
                             straightStroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                            UInk.IccShapeDescriptor.Recognize(straightStroke, UInk.IccShapeDescriptor.Tool.Line);
 
                             // Replace the original stroke with the straightened one
                             ReplaceStrokesSafely(null, straightStroke, e.Stroke);
@@ -686,13 +690,17 @@ namespace Ink_Canvas
                                 if (!inkCanvas.Strokes.Contains(circles[i].Stroke))
                                     circles.RemoveAt(i);
 
+                            var shapeMode = ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine);
+                            var useWinRt = ShapeRecognitionRouter.ResolveUseWinRt(shapeMode) &&
+                                Helpers.WinRtInkShapeRecognizer.IsApiAvailable;
+                            if (useWinRt && newStrokes.Count > 0 && !TryPrepareWinRtShapeRecognitionBatch(newStrokes))
+                                return;
+
                             // 处理矩形参考线系统
                             ProcessRectangleGuideLines(e.Stroke);
 
-                            var shapeMode = ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine);
                             InkShapeRecognitionResult result = InkShapeRecognitionResult.Empty;
-
-                            if (ShapeRecognitionRouter.ResolveUseWinRt(shapeMode) && Helpers.WinRtInkShapeRecognizer.IsApiAvailable)
+                            if (useWinRt)
                             {
                                 result = await ModernInkAnalyzer.AnalyzeAsync(newStrokes);
                             }
@@ -767,13 +775,9 @@ namespace Ink_Canvas
                                         result.Centroid.Y - result.ShapeHeight / 2);
                                     var endP = new Point(result.Centroid.X + result.ShapeWidth / 2,
                                         result.Centroid.Y + result.ShapeHeight / 2);
-                                    var pointList = GenerateEllipseGeometry(iniP, endP);
-                                    var point = new StylusPointCollection(pointList);
-                                    var stroke = new Stroke(point)
-                                    {
-                                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                                    };
+                                    var stroke = GenerateEllipseStroke(iniP, endP);
                                     stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                    UInk.IccShapeDescriptor.Commit(new StrokeCollection { stroke }, 4);
                                     circles.Add(new Circle(result.Centroid, result.ShapeWidth / 2.0, stroke));
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
                                     newStrokes = new StrokeCollection();
@@ -864,19 +868,8 @@ namespace Ink_Canvas
 
                                                 newStrokes = new StrokeCollection();
 
-                                                var _pointList = GenerateEllipseGeometry(iniP, endP, false);
-                                                var _point = new StylusPointCollection(_pointList);
-                                                var _stroke = new Stroke(_point)
-                                                {
-                                                    DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                                                };
-                                                _stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
-                                                var _dashedLineStroke =
-                                                    GenerateDashedLineEllipseStrokeCollection(iniP, endP, true, false);
-                                                var strokes = new StrokeCollection {
-                                                    _stroke,
-                                                    _dashedLineStroke
-                                                };
+                                                var strokes = UInk.IccShapeTools.TangentEllipse(iniP, endP,
+                                                    inkCanvas.DefaultDrawingAttributes);
                                                 ReplaceStrokesSafely(result.StrokesToRemove, strokes, e.Stroke);
                                                 return;
                                             }
@@ -910,13 +903,9 @@ namespace Ink_Canvas
                                         p = new PointCollection { ellipseMajor0, ellipseMinor0, ellipseMajor1, ellipseMinor1 };
                                     }
 
-                                    var pointList = GenerateEllipseGeometry(iniP, endP);
-                                    var point = new StylusPointCollection(pointList);
-                                    var stroke = new Stroke(point)
-                                    {
-                                        DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
-                                    };
+                                    var stroke = GenerateEllipseStroke(iniP, endP);
                                     stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                    UInk.IccShapeDescriptor.Commit(new StrokeCollection { stroke }, 4);
 
                                     if (needRotation)
                                     {
@@ -961,6 +950,7 @@ namespace Ink_Canvas
                                         DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
                                     };
                                     stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                    UInk.IccShapeDescriptor.Recognize(stroke, UInk.IccShapeDescriptor.Tool.Polygon);
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
@@ -1003,6 +993,7 @@ namespace Ink_Canvas
                                         DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
                                     };
                                     stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                    UInk.IccShapeDescriptor.Recognize(stroke, UInk.IccShapeDescriptor.Tool.Polygon);
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
@@ -2289,6 +2280,12 @@ namespace Ink_Canvas
             return true;
         }
 
+        internal static void InheritRecognitionPenKind(Stroke source, Stroke replacement)
+        {
+            if (source != null)
+                UInk.UInkConversion.SetLogicalPenKind(replacement, UInk.UInkConversion.IsLogicalHighlighter(source));
+        }
+
         private void ReplaceStrokesSafely(StrokeCollection strokesToRemove, Stroke replacementStroke, Stroke fallbackOriginalStroke = null)
         {
             if (replacementStroke == null) return;
@@ -2302,6 +2299,7 @@ namespace Ink_Canvas
                 if (fallbackOriginalStroke != null && inkCanvas.Strokes.Contains(fallbackOriginalStroke))
                     inkCanvas.Strokes.Remove(fallbackOriginalStroke);
 
+                InheritRecognitionPenKind(fallbackOriginalStroke ?? strokesToRemove?.FirstOrDefault(), replacementStroke);
                 if (!inkCanvas.Strokes.Contains(replacementStroke))
                     inkCanvas.Strokes.Add(replacementStroke);
             }
@@ -2324,6 +2322,8 @@ namespace Ink_Canvas
                 if (fallbackOriginalStroke != null && inkCanvas.Strokes.Contains(fallbackOriginalStroke))
                     inkCanvas.Strokes.Remove(fallbackOriginalStroke);
 
+                var source = fallbackOriginalStroke ?? strokesToRemove?.FirstOrDefault();
+                foreach (var replacement in replacementStrokes) InheritRecognitionPenKind(source, replacement);
                 inkCanvas.Strokes.Add(replacementStrokes);
             }
             finally
@@ -2543,6 +2543,61 @@ namespace Ink_Canvas
             return a > 1e-2 && b > 1e-2;
         }
 
+        private const double ShapeCorrectionViewportSpanMultiplier = 8.0;
+
+        private Size GetShapeCorrectionSpanLimit()
+        {
+            var width = inkCanvas?.ActualWidth ?? 0;
+            var height = inkCanvas?.ActualHeight ?? 0;
+            return width > 0 && height > 0
+                ? new Size(width * ShapeCorrectionViewportSpanMultiplier, height * ShapeCorrectionViewportSpanMultiplier)
+                : Size.Empty;
+        }
+
+        private bool TryPrepareWinRtShapeRecognitionBatch(StrokeCollection strokes)
+        {
+            var limit = GetShapeCorrectionSpanLimit();
+            if (limit.IsEmpty)
+            {
+                strokes.Clear();
+                return false;
+            }
+
+            // 从最新一笔向前累积包围范围。旧笔画跨度太远时，只截去识别队列的前缀，
+            // 让新区域的笔画仍可纠正；最新笔画本身过大则跳过本轮。画布上的原笔画不动。
+            var bounds = Rect.Empty;
+            for (int i = strokes.Count - 1; i >= 0; i--)
+            {
+                var stroke = strokes[i];
+                if (stroke.ContainsPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid))
+                    continue;
+                if (TryExtendShapeRecognitionBounds(stroke, limit, ref bounds))
+                    continue;
+
+                for (; i >= 0; i--)
+                    strokes.RemoveAt(i);
+                return strokes.Count > 0;
+            }
+
+            return true;
+        }
+
+        private static bool TryExtendShapeRecognitionBounds(Stroke stroke, Size limit, ref Rect bounds)
+        {
+            // 只检查原始采样跨度，不构造笔画轮廓，也不因负坐标或位置越界而拒绝。
+            foreach (var point in stroke.StylusPoints)
+            {
+                if (!double.IsFinite(point.X) || !double.IsFinite(point.Y))
+                    return false;
+
+                bounds.Union(point.ToPoint());
+                if (bounds.Width > limit.Width || bounds.Height > limit.Height)
+                    return false;
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// 形状纠正拟合度门禁：把 WinRT/IACore 识别出的理想形状与原始笔画对比，
         /// 吻合度过低则返回 false（消费端 return，保留原笔画而不强行纠正）。
@@ -2565,14 +2620,10 @@ namespace Ink_Canvas
                     !double.IsFinite(result.Centroid.X) || !double.IsFinite(result.Centroid.Y))
                     return false;
 
-                // 形状比画布大得离谱（>8 倍画布尺寸）说明坐标系已被极端缩放，纠正无意义且易 OOM。
-                var canvasW = inkCanvas?.ActualWidth ?? 0;
-                var canvasH = inkCanvas?.ActualHeight ?? 0;
-                if (canvasW > 0 && canvasH > 0)
-                {
-                    if (result.ShapeWidth > canvasW * 8 || result.ShapeHeight > canvasH * 8)
-                        return false;
-                }
+                // 识别结果的跨度也要检查：引擎返回的尺寸可能超过原笔画的包围范围。
+                var limit = GetShapeCorrectionSpanLimit();
+                if (!limit.IsEmpty && (result.ShapeWidth > limit.Width || result.ShapeHeight > limit.Height))
+                    return false;
 
                 if (result.HotPoints != null)
                 {
@@ -3172,6 +3223,7 @@ namespace Ink_Canvas
                     DrawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone()
                 };
                 rectangleStroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                UInk.IccShapeDescriptor.Recognize(rectangleStroke, UInk.IccShapeDescriptor.Tool.Polygon);
 
                 // 移除原有的四条直线
                 SetNewBackupOfStroke();
@@ -3186,6 +3238,7 @@ namespace Ink_Canvas
                 }
 
                 // 添加新的矩形
+                InheritRecognitionPenKind(lines[lines.Count - 1].OriginalStroke, rectangleStroke);
                 inkCanvas.Strokes.Add(rectangleStroke);
                 _currentCommitType = CommitReason.UserInput;
 
@@ -3470,7 +3523,10 @@ namespace Ink_Canvas
                 }
 
                 foreach (Stroke s in result)
+                {
+                    InheritRecognitionPenKind(canvasStrokes[canvasStrokes.Count - 1], s);
                     inkCanvas.Strokes.Add(s);
+                }
                 _currentCommitType = CommitReason.UserInput;
 
                 foreach (Stroke s in canvasStrokes)

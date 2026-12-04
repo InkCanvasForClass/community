@@ -439,7 +439,7 @@ namespace Ink_Canvas
             LogHelper.WriteLogToFile("MW_Toolbar: RebuildToolbar 开始", LogHelper.LogType.Info);
             try
             {
-                _lastHighlightButton = null;
+                HideAllSelectionHighlights();
                 _quickColorPalette = null;
                 ToolbarRegistry.ClearInjected(StackPanelFloatingBarRoot);
                 InitializeToolbarPlugins();
@@ -745,6 +745,7 @@ namespace Ink_Canvas
                 !Settings.Appearance.DisableToolbarAnimation);
 
             ToolbarRegistry.UpdateVisibilityByMode(StackPanelFloatingBarRoot, IsAnnotating, isPPT);
+            RefreshFloatingBarHighlightPosition();
         }
 
         private void UpdateToolbarDimensions(Orientation orientation)

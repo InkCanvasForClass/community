@@ -9,6 +9,8 @@ namespace Ink_Canvas.UInk
     /// UInk 增量追加（可选崩溃保护路径）。只向既有对象流末尾最后一个 Canvas 追加已完整结束的
     /// Ink/Shape/Media，不更新 Header（读取端按对象流重算状态）。不满足追加条件时调用方应回退完整保存。
     /// </summary>
+    // SAVE-22/23：旧追加入口没有验证并截断坏尾，重做之前禁止接入。
+    [Obsolete("追加前尚未按 SAVE-22/23 校验并截断，请使用完整保存。")]
     public static class UInkAppend
     {
         /// <summary>

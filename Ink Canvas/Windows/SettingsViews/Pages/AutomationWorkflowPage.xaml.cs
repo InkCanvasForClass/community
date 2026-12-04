@@ -18,11 +18,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class AutomationWorkflowPage : Page, INotifyPropertyChanged
+    public partial class AutomationWorkflowPage : SettingsPageBase, INotifyPropertyChanged
     {
         private bool _isLoaded = false;
         private bool _isUpdatingEditor = false;

@@ -1,7 +1,6 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Controls;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -10,12 +9,14 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using ContentDialog = iNKORE.UI.WPF.Modern.Controls.ContentDialog;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using ContentDialog = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+using ContentDialogResult = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogResult;
+using ContentDialogButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class WhiteboardTipsPage : Page
+    public partial class WhiteboardTipsPage : SettingsPageBase
     {
         private bool _isLoaded = false;
         private List<TipsScheme> _allSchemes = new List<TipsScheme>();

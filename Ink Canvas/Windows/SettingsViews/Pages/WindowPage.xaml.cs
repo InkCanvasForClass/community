@@ -6,11 +6,12 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+using MessageBox = System.Windows.MessageBox;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class WindowPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class WindowPage : SettingsPageBase
     {
         private bool _isLoaded = false;
         private bool _isAdmin = false;

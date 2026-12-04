@@ -491,7 +491,6 @@ namespace Ink_Canvas.Helpers
                                 _pptSlideShowWindow = null;
                                 _lastPolledSlideNumber = -1;
                                 _polling = 1;
-                                SlidesCount = 0;
 
                                 _lastSlideShowState = false;
                                 _cachedIsInSlideShow = false;
@@ -511,8 +510,8 @@ namespace Ink_Canvas.Helpers
                             }
                             else
                             {
+                                // 未在放映不代表文稿已关闭；保留仍打开的演示文稿的页数。
                                 _lastPolledSlideNumber = -1;
-                                SlidesCount = 0;
                             }
                         }
                     }
@@ -1411,7 +1410,6 @@ namespace Ink_Canvas.Helpers
             try
             {
                 _updateTime = DateTime.Now;
-                SlidesCount = 0;
                 _lastPolledSlideNumber = -1;
                 _polling = 1;
 

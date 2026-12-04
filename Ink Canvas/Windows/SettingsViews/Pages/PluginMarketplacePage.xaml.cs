@@ -13,10 +13,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+using ContentDialogButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class PluginMarketplacePage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class PluginMarketplacePage : SettingsPageBase
     {
         private readonly PluginMarketService _market = PluginMarketService.Instance;
         private string _searchText = "";
@@ -174,13 +176,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             try
             {
                 var content = new PluginMarketSourcesWindow(_market.Sources);
-                var dialog = new iNKORE.UI.WPF.Modern.Controls.ContentDialog
+                var dialog = new Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog
                 {
                     Title = PluginStrings.Market_ManageSources,
                     Content = content,
                     CloseButtonText = Properties.NotificationStrings.AnimationOff,
                     Owner = Window.GetWindow(this) ?? Application.Current?.MainWindow,
-                    DefaultButton = iNKORE.UI.WPF.Modern.Controls.ContentDialogButton.Close,
+                    DefaultButton = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogButton.Close,
                     Resources =
                     {
                         ["ContentDialogMaxWidth"] = 860d,
@@ -263,9 +265,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private iNKORE.UI.WPF.Modern.Controls.ListViewItem CreatePluginListItem(MergedPluginInfo p)
+        private System.Windows.Controls.ListViewItem CreatePluginListItem(MergedPluginInfo p)
         {
-            var item = new iNKORE.UI.WPF.Modern.Controls.ListViewItem
+            var item = new System.Windows.Controls.ListViewItem
             {
                 Padding = new Thickness(10),
                 Margin = new Thickness(0),
@@ -286,15 +288,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 CornerRadius = new CornerRadius(6),
                 Margin = new Thickness(0, 0, 10, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                Child = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                 {
-                    Icon = iNKORE.UI.WPF.Modern.Common.IconKeys.SegoeFluentIcons.Puzzle,
+                    Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Puzzle,
                     FontSize = 18,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 }
             };
-            iconBorder.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
+            iconBorder.SetResourceReference(Border.BackgroundProperty, "SecondaryRegionBrush");
             Grid.SetColumn(iconBorder, 0);
             grid.Children.Add(iconBorder);
 
@@ -315,7 +317,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            versionText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+            versionText.SetResourceReference(TextBlock.ForegroundProperty, "ThirdlyTextBrush");
             titleRow.Children.Add(nameText);
             titleRow.Children.Add(versionText);
 
@@ -325,7 +327,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 FontSize = 11,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            descText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            descText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
 
             infoPanel.Children.Add(titleRow);
             infoPanel.Children.Add(descText);
@@ -343,9 +345,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 var btn = new Button { Padding = new Thickness(4), Tag = p.Id, ToolTip = PluginStrings.Market_Install };
                 btn.Click += InstallButton_Click;
-                btn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                btn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                 {
-                    Icon = iNKORE.UI.WPF.Modern.Common.IconKeys.SegoeFluentIcons.Download,
+                    Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Download,
                     FontSize = 14
                 };
                 actionPanel.Children.Add(btn);
@@ -354,21 +356,21 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 var btn = new Button { Padding = new Thickness(4), Tag = p.Id, ToolTip = PluginStrings.Market_Update, Margin = new Thickness(4, 0, 0, 0) };
                 btn.Click += InstallButton_Click;
-                btn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                btn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                 {
-                    Icon = iNKORE.UI.WPF.Modern.Common.IconKeys.SegoeFluentIcons.Upload,
+                    Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Upload,
                     FontSize = 14
                 };
                 actionPanel.Children.Add(btn);
             }
             if (p.IsLocal)
             {
-                var checkIcon = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                var checkIcon = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                 {
-                    Icon = iNKORE.UI.WPF.Modern.Common.IconKeys.SegoeFluentIcons.Completed,
+                    Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Completed,
                     FontSize = 14,
                     Margin = new Thickness(4, 0, 0, 0),
-                    Foreground = new SolidColorBrush((Color)Application.Current.FindResource("SystemAccentColor"))
+                    Foreground = Application.Current.TryFindResource("PrimaryBrush") as Brush ?? Brushes.DodgerBlue
                 };
                 actionPanel.Children.Add(checkIcon);
             }
@@ -381,7 +383,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(6, 0, 0, 0)
                 };
-                countText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+                countText.SetResourceReference(TextBlock.ForegroundProperty, "ThirdlyTextBrush");
                 actionPanel.Children.Add(countText);
             }
 
@@ -418,7 +420,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var projectUrl = p.MarketEntry?.Manifest?.Url;
             if (string.IsNullOrWhiteSpace(projectUrl))
                 projectUrl = p.LocalInfo?.Manifest?.Url;
-            DetailUrl.NavigateUri = TryGetWebUri(projectUrl, out var homepage) ? homepage : null;
+            DetailUrl.NavigateUri = TryGetWebUri(projectUrl, out var homepage) ? homepage?.ToString() : null;
             DetailUrl.Visibility = DetailUrl.NavigateUri != null ? Visibility.Visible : Visibility.Collapsed;
 
             // 按钮状态
@@ -507,7 +509,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void PluginListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            var selectedItem = PluginListBox.SelectedItem as iNKORE.UI.WPF.Modern.Controls.ListViewItem;
+            var selectedItem = PluginListBox.SelectedItem as System.Windows.Controls.ListViewItem;
             var plugin = selectedItem?.Tag as MergedPluginInfo;
             if (plugin != null)
                 ShowDetail(plugin);

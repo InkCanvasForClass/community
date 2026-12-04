@@ -1,6 +1,8 @@
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class FriendlyLinksPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class FriendlyLinksPage : SettingsPageBase
     {
         public FriendlyLinksPage()
         {

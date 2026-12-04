@@ -118,7 +118,9 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="InkCanvas.Calibration.Tests" />
+    <InternalsVisibleTo Include="InkCanvas.WinRTInk.Tests" />
     <None Include="app.manifest" />
+    <InternalsVisibleTo Include="InkCanvas.PPT.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Costura.Fody" Version="6.2.0">
@@ -129,6 +131,8 @@
     <!-- 组织维护的非官方 fork：包 ID 为 InkCanvasForClass.UI.WPF.Modern，程序集仍叫 iNKORE.UI.WPF.Modern -->
     <PackageReference Include="InkCanvasForClass.UI.WPF.Modern" Version="0.11.0-icc.7df536a" />
     <PackageReference Include="iNKORE.UI.WPF" Version="1.2.8" />
+    <!-- HandyControls（ghost1372 fork，MIT）：阶段2 起新设置窗口使用；旧壳仍用上面两个 iNKORE 包 -->
+    <PackageReference Include="HandyControls" Version="3.7.0" />
     <PackageReference Include="MdXaml" Version="1.27.0" />
     <PackageReference Include="Microsoft.Office.Interop.PowerPoint" Version="15.0.4420.1018" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.298">

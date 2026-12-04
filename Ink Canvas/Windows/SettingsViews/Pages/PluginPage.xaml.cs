@@ -1,7 +1,6 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using Microsoft.Win32;
 using System;
 using System.Diagnostics;
@@ -10,10 +9,11 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class PluginPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class PluginPage : SettingsPageBase
     {
         private readonly PluginMarketService _market = PluginMarketService.Instance;
 
@@ -21,10 +21,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             InitializeComponent();
             Loaded += PluginPage_Loaded;
+            Unloaded += PluginPage_Unloaded;
         }
 
         private void PluginPage_Loaded(object sender, RoutedEventArgs e)
         {
+            AttachTouchPanning();
             // 确保市场索引已加载（用于检查更新）
             if (_market.MergedPlugins == null || _market.MergedPlugins.Count == 0)
             {
@@ -50,10 +52,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                         HorizontalAlignment = HorizontalAlignment.Center,
                         Margin = new Thickness(0, 40, 0, 0)
                     };
-                    var icon = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                    var icon = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                     {
-                        Icon = SegoeFluentIcons.Puzzle,
+                        Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Puzzle,
                         FontSize = 48,
+                        Foreground = TryFindResource("PrimaryTextBrush") as Brush ?? Brushes.Gray,
                         Opacity = 0.4,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         Margin = new Thickness(0, 0, 0, 8)
@@ -62,7 +65,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     {
                         Text = PluginStrings.Plugin_NoPlugins,
                         TextWrapping = TextWrapping.Wrap,
-                        Foreground = TryFindResource("TextFillColorTertiaryBrush") as SolidColorBrush ?? Brushes.Gray,
+                        Foreground = TryFindResource("ThirdlyTextBrush") as Brush ?? Brushes.Gray,
                         HorizontalAlignment = HorizontalAlignment.Center
                     };
                     emptyPanel.Children.Add(icon);
@@ -94,8 +97,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Margin = new Thickness(0, 0, 0, 8),
                 Padding = new Thickness(16)
             };
-            card.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
-            card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+            card.SetResourceReference(Border.BackgroundProperty, "RegionBrush");
+            card.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
 
             var mainGrid = new Grid();
             mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -110,15 +113,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 CornerRadius = new CornerRadius(6),
                 Margin = new Thickness(0, 0, 12, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                Child = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                 {
-                    Icon = SegoeFluentIcons.Puzzle,
+                    Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Puzzle,
                     FontSize = 20,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 }
             };
-            iconBorder.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
+            iconBorder.SetResourceReference(Border.BackgroundProperty, "SecondaryRegionBrush");
             Grid.SetColumn(iconBorder, 0);
             mainGrid.Children.Add(iconBorder);
 
@@ -133,7 +136,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 8, 0)
             };
-            nameText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            nameText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryTextBrush");
 
             var versionText = new TextBlock
             {
@@ -141,7 +144,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            versionText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+            versionText.SetResourceReference(TextBlock.ForegroundProperty, "ThirdlyTextBrush");
 
             titlePanel.Children.Add(nameText);
             titlePanel.Children.Add(versionText);
@@ -163,7 +166,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(8, 0, 0, 0),
-                    Foreground = new SolidColorBrush((Color)Application.Current.FindResource("SystemAccentColor"))
+                    Foreground = Application.Current.TryFindResource("PrimaryBrush") as Brush ?? Brushes.DodgerBlue
                 };
                 titlePanel.Children.Add(updateTag);
             }
@@ -175,10 +178,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 0, 2)
             };
-            descriptionText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            descriptionText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
 
             var authorText = new TextBlock { Text = string.Format(PluginStrings.Plugin_Author, pluginInfo.Author), FontSize = 11 };
-            authorText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+            authorText.SetResourceReference(TextBlock.ForegroundProperty, "ThirdlyTextBrush");
 
             infoPanel.Children.Add(titlePanel);
             infoPanel.Children.Add(descriptionText);
@@ -202,9 +205,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Tag = pluginInfo
             };
             folderBtn.Click += OpenFolder_Click;
-            folderBtn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+            folderBtn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
             {
-                Icon = SegoeFluentIcons.FolderOpen,
+                Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.FolderOpen,
                 FontSize = 14
             };
             actionPanel.Children.Add(folderBtn);
@@ -219,9 +222,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Tag = pluginInfo
             };
             toggleBtn.Click += TogglePluginLoad_Click;
-            toggleBtn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+            toggleBtn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
             {
-                Icon = isLoaded ? SegoeFluentIcons.Upload : SegoeFluentIcons.Download,
+                Glyph = isLoaded ? Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Upload : Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Download,
                 FontSize = 14
             };
             actionPanel.Children.Add(toggleBtn);
@@ -238,9 +241,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     Tag = pluginInfo.Id
                 };
                 applyBtn.Click += ApplyPendingUpdate_Click;
-                applyBtn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                applyBtn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                 {
-                    Icon = SegoeFluentIcons.Refresh,
+                    Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Refresh,
                     FontSize = 14
                 };
                 actionPanel.Children.Add(applyBtn);
@@ -257,9 +260,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     Tag = marketInfo
                 };
                 updateBtn.Click += UpdatePlugin_Click;
-                updateBtn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                updateBtn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                 {
-                    Icon = SegoeFluentIcons.Upload,
+                    Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Upload,
                     FontSize = 14
                 };
                 actionPanel.Children.Add(updateBtn);
@@ -274,9 +277,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Tag = pluginInfo
             };
             deleteBtn.Click += DeletePlugin_Click;
-            deleteBtn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+            deleteBtn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
             {
-                Icon = SegoeFluentIcons.Delete,
+                Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Delete,
                 FontSize = 14
             };
             actionPanel.Children.Add(deleteBtn);
@@ -290,9 +293,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Tag = pluginInfo
             };
             exportBtn.Click += ExportConfig_Click;
-            exportBtn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+            exportBtn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
             {
-                Icon = SegoeFluentIcons.Save,
+                Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Save,
                 FontSize = 14
             };
             actionPanel.Children.Add(exportBtn);
@@ -306,9 +309,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Tag = pluginInfo
             };
             importBtn.Click += ImportConfig_Click;
-            importBtn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+            importBtn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
             {
-                Icon = SegoeFluentIcons.OpenFile,
+                Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.OpenFile,
                 FontSize = 14
             };
             actionPanel.Children.Add(importBtn);
@@ -325,9 +328,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     Tag = pluginInfo
                 };
                 resetBtn.Click += ResetError_Click;
-                resetBtn.Content = new iNKORE.UI.WPF.Modern.Controls.FontIcon
+                resetBtn.Content = new Ink_Canvas.Windows.SettingsViews.Handy.Icon
                 {
-                    Icon = SegoeFluentIcons.Refresh,
+                    Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Refresh,
                     FontSize = 14,
                     Foreground = new SolidColorBrush(Colors.OrangeRed)
                 };

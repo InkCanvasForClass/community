@@ -294,4 +294,13 @@
   <data name="Menu_BoardDesc" xml:space="preserve">
     <value>配置白板工具菜单中显示的项目和顺序，最多 9 个（3×3 布局）。</value>
   </data>
+  <data name="Nav_Other" xml:space="preserve">
+    <value>其他</value>
+  </data>
+  <data name="Nav_CanvasSection" xml:space="preserve">
+    <value>画板与笔迹</value>
+  </data>
+  <data name="Nav_FloatingBarSection" xml:space="preserve">
+    <value>浮动栏</value>
+  </data>
 </root>
