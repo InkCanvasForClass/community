@@ -9,7 +9,7 @@ on:
         type: choice
         options:
           - "1.8.1.1 (.NET 10)"
-          - "1.8.1.2 (.NET 6)"
+          - "1.8.1.2 (.NET 10)"
 
 permissions:
   actions: read
@@ -42,7 +42,7 @@ jobs:
               ;;
             "1.8.1.2 (.NET 10)")
               VERSION="1.8.1.2"
-              FRAMEWORK="NET 6"
+              FRAMEWORK="NET 10"
               RUN_ID="46350667229"
               EXPECTED_SHA="1da25ee5981a222f9b3bfe8528c85adc0b49a702"
               ;;
