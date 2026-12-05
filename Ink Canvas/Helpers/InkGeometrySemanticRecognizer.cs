@@ -160,6 +160,7 @@ namespace Ink_Canvas.Helpers
             var keep = new bool[points.Count];
             keep[0] = true;
             keep[points.Count - 1] = true;
+            int retainedPointCount = 2;
 
             var pending = new Stack<Tuple<int, int>>();
             pending.Push(Tuple.Create(0, points.Count - 1));
@@ -186,6 +187,13 @@ namespace Ink_Canvas.Helpers
                     continue;
 
                 keep[maximumIndex] = true;
+                retainedPointCount++;
+                // Solid edges should remain close to a straight segment. Stop early on
+                // complex freehand strokes instead of running an unbounded RDP pass on
+                // a large noisy trace on the UI thread.
+                if (retainedPointCount > 5)
+                    return new List<Point>();
+
                 pending.Push(Tuple.Create(first, maximumIndex));
                 pending.Push(Tuple.Create(maximumIndex, last));
             }
