@@ -199,7 +199,7 @@ namespace InkCanvas.Calibration.Tests
                 new Point(220, 220), new Point(100, 220)
             };
             Point offset = new Point(60, -40);
-            Point[] back = front.Select(point => point + offset).ToArray();
+            Point[] back = front.Select(point => new Point(point.X + offset.X, point.Y + offset.Y)).ToArray();
             var edges = new List<Tuple<Point, Point>>();
 
             for (int i = 0; i < 4; i++)
@@ -239,7 +239,7 @@ namespace InkCanvas.Calibration.Tests
                 new Point(100, 100), new Point(200, 100), new Point(150, 190)
             };
             Point offset = new Point(70, -40);
-            Point[] second = first.Select(point => point + offset).ToArray();
+            Point[] second = first.Select(point => new Point(point.X + offset.X, point.Y + offset.Y)).ToArray();
             var edges = new List<Tuple<Point, Point>>();
 
             for (int i = 0; i < 3; i++)
