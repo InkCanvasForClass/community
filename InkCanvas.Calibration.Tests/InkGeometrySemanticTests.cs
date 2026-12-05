@@ -30,6 +30,7 @@ namespace InkCanvas.Calibration.Tests
                 SelectsOnlyActiveConnectedComponent,
                 CapturesRecentTwentyAndRetainsActiveStroke,
                 HonorsConfiguredContextWindow,
+                HonorsPerSolidTypeToggles,
                 RecognitionDoesNotMutateSourcePoints,
                 ContextWindowBenchmark
             };
@@ -169,6 +170,29 @@ namespace InkCanvas.Calibration.Tests
                 Require(result.StrokesToRemove.Count == 12,
                     "The configured context window must not include unrelated strokes in the correction set");
             }
+        }
+
+        private static void HonorsPerSolidTypeToggles()
+        {
+            var cuboid = CreateCuboid();
+            var cuboidResult = InkGeometrySemanticRecognizer.Recognize(
+                cuboid, cuboid[cuboid.Count - 1], 20, false, true, true, true);
+            Require(!cuboidResult.IsSuccess, "Cuboid recognition must be disabled when its checkbox is off");
+
+            var pyramid = CreateSquarePyramid();
+            var pyramidResult = InkGeometrySemanticRecognizer.Recognize(
+                pyramid, pyramid[pyramid.Count - 1], 20, true, false, true, true);
+            Require(!pyramidResult.IsSuccess, "Square pyramid recognition must be disabled when its checkbox is off");
+
+            var prism = CreateTriangularPrism();
+            var prismResult = InkGeometrySemanticRecognizer.Recognize(
+                prism, prism[prism.Count - 1], 20, true, true, false, true);
+            Require(!prismResult.IsSuccess, "Triangular prism recognition must be disabled when its checkbox is off");
+
+            var tetrahedron = CreateTetrahedron();
+            var tetrahedronResult = InkGeometrySemanticRecognizer.Recognize(
+                tetrahedron, tetrahedron[tetrahedron.Count - 1], 20, true, true, true, false);
+            Require(!tetrahedronResult.IsSuccess, "Tetrahedron recognition must be disabled when its checkbox is off");
         }
 
         private static void RecognitionDoesNotMutateSourcePoints()
