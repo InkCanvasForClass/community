@@ -72,10 +72,10 @@ namespace Ink_Canvas.Helpers
                                  component.Edges.Count >= 3 &&
                                  component.Edges.Count <= 12;
 
-                if (!TryClassify(component, out var solidType, out var confidence))
+                if (!TryClassify(component, out var solidType, out var topologyScore))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
-                if (confidence < 0.82 || component.SourceStrokes.Count < 1)
+                if (topologyScore < 0.82 || component.SourceStrokes.Count < 1)
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
                 // Removing a WPF Stroke removes all of its segments. Never correct a
@@ -98,7 +98,7 @@ namespace Ink_Canvas.Helpers
 
                 var result = new InkGeometryRecognitionResult(
                     solidType,
-                    confidence,
+                    topologyScore,
                     windowSize,
                     sources,
                     segments);
@@ -296,10 +296,10 @@ namespace Ink_Canvas.Helpers
         private static bool TryClassify(
             GraphComponent component,
             out InkSolidGeometryType solidType,
-            out double confidence)
+            out double topologyScore)
         {
             solidType = InkSolidGeometryType.Unknown;
-            confidence = 0;
+            topologyScore = 0;
 
             int vertexCount = component.Vertices.Count;
             int edgeCount = component.Edges.Count;
@@ -311,7 +311,7 @@ namespace Ink_Canvas.Helpers
                 if (HasThreeParallelEdgeFamilies(component))
                 {
                     solidType = InkSolidGeometryType.Cuboid;
-                    confidence = 0.92;
+                    topologyScore = 0.92;
                     return true;
                 }
             }
@@ -323,7 +323,7 @@ namespace Ink_Canvas.Helpers
                 IsSquarePyramidTopology(component))
             {
                 solidType = InkSolidGeometryType.SquarePyramid;
-                confidence = 0.90;
+                topologyScore = 0.90;
                 return true;
             }
 
@@ -332,7 +332,7 @@ namespace Ink_Canvas.Helpers
                 IsTriangularPrismTopology(component))
             {
                 solidType = InkSolidGeometryType.TriangularPrism;
-                confidence = 0.90;
+                topologyScore = 0.90;
                 return true;
             }
 
@@ -340,7 +340,7 @@ namespace Ink_Canvas.Helpers
             if (vertexCount == 4 && edgeCount == 6 && degrees.All(degree => degree == 3))
             {
                 solidType = InkSolidGeometryType.Tetrahedron;
-                confidence = 0.88;
+                topologyScore = 0.88;
                 return true;
             }
 
@@ -772,13 +772,13 @@ namespace Ink_Canvas.Helpers
 
         public InkGeometryRecognitionResult(
             InkSolidGeometryType solidType,
-            double confidence,
+            double topologyScore,
             int contextStrokeCount,
             StrokeCollection strokesToRemove,
             IList<InkGeometryLineSegment> segments)
         {
             SolidType = solidType;
-            Confidence = confidence;
+            TopologyScore = topologyScore;
             ContextStrokeCount = contextStrokeCount;
             StrokesToRemove = strokesToRemove ?? new StrokeCollection();
             Segments = segments ?? new List<InkGeometryLineSegment>();
@@ -786,12 +786,12 @@ namespace Ink_Canvas.Helpers
 
         public bool IsSuccess =>
             SolidType != InkSolidGeometryType.Unknown &&
-            Confidence >= 0.82 &&
+            TopologyScore >= 0.82 &&
             StrokesToRemove.Count >= 1 &&
             Segments.Count >= 6;
 
         public InkSolidGeometryType SolidType { get; }
-        public double Confidence { get; }
+        public double TopologyScore { get; }
         public int ContextStrokeCount { get; }
         public StrokeCollection StrokesToRemove { get; }
         public IList<InkGeometryLineSegment> Segments { get; }
