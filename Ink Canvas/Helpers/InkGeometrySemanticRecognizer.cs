@@ -192,13 +192,13 @@ namespace Ink_Canvas.Helpers
             if (points.Count < 2)
                 return false;
 
-            var simplified = Simplify(points, SimplificationTolerance);
-            if (simplified.Count < 2 || simplified.Count > 5)
+            var simplified = SimplifyHandDrawnPath(points, SimplificationTolerance);
+            if (simplified.Count < 2 || simplified.Count > 13)
                 return false;
 
-            // Stage segments locally. If any part of the source Stroke is too short to
-            // model reliably, reject the whole Stroke instead of later deleting that
-            // unrepresented fragment during whole-Stroke replacement.
+            // Stage segments locally. A single gesture may contain several semantic
+            // edges, including a closed face outline. Never emit a partial description
+            // of a Stroke that the replacement path would later remove in its entirety.
             var extractedSegments = new List<RawSegment>(simplified.Count - 1);
             for (int i = 1; i < simplified.Count; i++)
             {
@@ -214,6 +214,49 @@ namespace Ink_Canvas.Helpers
                 output.Add(segment);
 
             return extractedSegments.Count > 0;
+        }
+
+        private static List<Point> SimplifyHandDrawnPath(IList<Point> points, double epsilon)
+        {
+            if (points == null || points.Count < 2)
+                return new List<Point>();
+
+            // Ramer-Douglas-Peucker assumes distinct endpoints. For a closed hand-drawn
+            // contour, choose a stable opposite pivot and unwrap the loop into an open
+            // path so the closing edge is retained instead of collapsing to zero length.
+            bool closed = points.Count > 3 && Distance(points[0], points[points.Count - 1]) <= epsilon;
+            if (!closed)
+                return Simplify(points, epsilon);
+
+            int pivot = 1;
+            double farthestDistance = 0;
+            for (int i = 1; i < points.Count - 1; i++)
+            {
+                double distance = Distance(points[0], points[i]);
+                if (distance > farthestDistance)
+                {
+                    farthestDistance = distance;
+                    pivot = i;
+                }
+            }
+
+            var unwrapped = new List<Point>(points.Count);
+            for (int i = pivot; i < points.Count - 1; i++)
+                unwrapped.Add(points[i]);
+            for (int i = 0; i <= pivot; i++)
+                unwrapped.Add(points[i]);
+
+            var simplified = Simplify(unwrapped, epsilon);
+            if (simplified.Count > 1 &&
+                Distance(simplified[0], simplified[simplified.Count - 1]) <= 0.001)
+                simplified.RemoveAt(simplified.Count - 1);
+
+            // Re-close the simplified contour. The final segment is important: it is
+            // a real part of the user's continuous gesture and must be represented.
+            if (simplified.Count >= 3)
+                simplified.Add(simplified[0]);
+
+            return simplified;
         }
 
         private static List<Point> Simplify(IList<Point> points, double epsilon)
