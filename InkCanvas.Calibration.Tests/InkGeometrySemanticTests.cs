@@ -23,6 +23,7 @@ namespace InkCanvas.Calibration.Tests
             var tests = new Action[]
             {
                 RecognizesCuboid,
+                RecognizesImperfectlyDrawnCuboid,
                 RecognizesSquarePyramid,
                 RecognizesTriangularPrism,
                 RecognizesTetrahedron,
@@ -65,6 +66,39 @@ namespace InkCanvas.Calibration.Tests
             Require(result.SolidType == InkSolidGeometryType.Cuboid, "Cuboid was classified as " + result.SolidType);
             Require(result.Segments.Count == 12, "Cuboid should produce 12 unique edges");
             Require(result.StrokesToRemove.Count == 12, "Cuboid should own all 12 source strokes");
+        }
+
+        private static void RecognizesImperfectlyDrawnCuboid()
+        {
+            var ideal = CreateCuboid();
+            var imperfect = new StrokeCollection();
+
+            for (int i = 0; i < ideal.Count; i++)
+            {
+                var source = ideal[i];
+                var points = new StylusPointCollection();
+                for (int pointIndex = 0; pointIndex < source.StylusPoints.Count; pointIndex++)
+                {
+                    StylusPoint point = source.StylusPoints[pointIndex];
+                    // Independently offset each endpoint by up to 4.5 px. The three
+                    // strokes meeting at a vertex therefore no longer share exact points.
+                    int xPattern = ((i * 2 + pointIndex) % 3) - 1;
+                    int yPattern = ((i + pointIndex * 2) % 3) - 1;
+                    points.Add(new StylusPoint(
+                        point.X + xPattern * 4.5,
+                        point.Y + yPattern * 4.5,
+                        point.PressureFactor));
+                }
+
+                imperfect.Add(new Stroke(points));
+            }
+
+            var result = InkGeometrySemanticRecognizer.Recognize(
+                imperfect, imperfect[imperfect.Count - 1]);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "A hand-drawn cuboid with small endpoint gaps should still be recognized");
+            Require(result.StrokesToRemove.Count == 12,
+                "Imperfect endpoint snapping must not omit source strokes");
         }
 
         private static void RecognizesSquarePyramid()
