@@ -29,6 +29,7 @@ namespace InkCanvas.Calibration.Tests
                 RejectsUnrelatedActiveStroke,
                 SelectsOnlyActiveConnectedComponent,
                 CapturesRecentTwentyAndRetainsActiveStroke,
+                HonorsConfiguredContextWindow,
                 RecognitionDoesNotMutateSourcePoints,
                 ContextWindowBenchmark
             };
@@ -140,6 +141,34 @@ namespace InkCanvas.Calibration.Tests
 
             var expanded = InkGeometryContextManager.Capture(strokes, active, 80);
             Require(expanded.Count == 25, "An expanded context should include all available strokes without padding");
+        }
+
+        private static void HonorsConfiguredContextWindow()
+        {
+            var canvas = new StrokeCollection();
+            for (int i = 0; i < 72; i++)
+            {
+                double x = 900 + (i % 12) * 40;
+                double y = 700 + (i / 12) * 40;
+                canvas.Add(Line(new Point(x, y), new Point(x + 24, y + 10)));
+            }
+
+            var target = CreateCuboid();
+            foreach (Stroke stroke in target)
+                canvas.Add(stroke);
+            Stroke active = target[target.Count - 1];
+
+            foreach (int window in new[] { 20, 40, 80 })
+            {
+                var result = InkGeometrySemanticRecognizer.Recognize(canvas, active, window);
+                Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                    "The cuboid should be recognized with configured context window " + window);
+                Require(result.ContextStrokeCount == window,
+                    "The configured context window should be honored exactly: expected " + window +
+                    ", got " + result.ContextStrokeCount);
+                Require(result.StrokesToRemove.Count == 12,
+                    "The configured context window must not include unrelated strokes in the correction set");
+            }
         }
 
         private static void RecognitionDoesNotMutateSourcePoints()
