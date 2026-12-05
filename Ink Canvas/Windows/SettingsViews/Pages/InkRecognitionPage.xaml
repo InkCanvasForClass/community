@@ -47,6 +47,26 @@
                         </ComboBox>
                     </ui:SettingsCard>
 
+                    <controls:LabeledSettingsCard x:Name="CardEnableSolidGeometryRecognition"
+                            Header="{x:Static props:CanvasStrings.InkRecog_SolidGeometryRecognition}"
+                            Description="{x:Static props:CanvasStrings.InkRecog_SolidGeometryRecognitionHint}"
+                            Icon="{x:Static ui:SegoeFluentIcons.Cube}"
+                            SwitchName="ToggleSwitchEnableSolidGeometryRecognition"
+                            Toggled="ToggleSwitchEnableSolidGeometryRecognition_Toggled" />
+
+                    <ui:SettingsCard Header="{x:Static props:CanvasStrings.InkRecog_SolidGeometryContextStrokeCount}"
+                            Description="{x:Static props:CanvasStrings.InkRecog_SolidGeometryContextStrokeCountHint}"
+                            Visibility="{Binding IsOn, ElementName=CardEnableSolidGeometryRecognition, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            d:Visibility="Visible">
+                        <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="SolidGeometryContextStrokeCountText"
+                                       VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                            <Slider x:Name="SolidGeometryContextStrokeCountSlider" Width="200" Minimum="5" Maximum="80"
+                                    Value="20" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    ValueChanged="SolidGeometryContextStrokeCountSlider_ValueChanged" />
+                        </ikw:SimpleStackPanel>
+                    </ui:SettingsCard>
+
                     <controls:LabeledSettingsCard x:Name="CardEnableWinRtHandwritingStrokeBeautify"
                             Header="{x:Static props:CanvasStrings.InkRecog_HandwritingBeautify}"
                             Description="{x:Static props:CanvasStrings.InkRecog_HandwritingBeautifyHint}"
