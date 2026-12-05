@@ -387,4 +387,16 @@
   <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
     <value>The original slide archive was preserved. This show was saved to {0}.</value>
   </data>
+  <data name="InkRecog_SolidGeometryRecognition" xml:space="preserve">
+    <value>Solid geometry recognition</value>
+  </data>
+  <data name="InkRecog_SolidGeometryRecognitionHint" xml:space="preserve">
+    <value>Use recent ink context to recognize and correct common wireframe solids.</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContextStrokeCount" xml:space="preserve">
+    <value>Context stroke count</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContextStrokeCountHint" xml:space="preserve">
+    <value>Number of recent strokes considered for solid geometry analysis (5–80).</value>
+  </data>
 </root>
