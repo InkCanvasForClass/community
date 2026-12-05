@@ -40,6 +40,18 @@ namespace Ink_Canvas.Properties
             return ResourceManager.GetString(key, _resourceCulture);
         }
 
+        public static string InkRecog_SolidGeometryTypes => ResourceManager.GetString(nameof(InkRecog_SolidGeometryTypes), _resourceCulture);
+
+        public static string InkRecog_SolidGeometryTypesHint => ResourceManager.GetString(nameof(InkRecog_SolidGeometryTypesHint), _resourceCulture);
+
+        public static string InkRecog_SolidGeometryCuboid => ResourceManager.GetString(nameof(InkRecog_SolidGeometryCuboid), _resourceCulture);
+
+        public static string InkRecog_SolidGeometrySquarePyramid => ResourceManager.GetString(nameof(InkRecog_SolidGeometrySquarePyramid), _resourceCulture);
+
+        public static string InkRecog_SolidGeometryTriangularPrism => ResourceManager.GetString(nameof(InkRecog_SolidGeometryTriangularPrism), _resourceCulture);
+
+        public static string InkRecog_SolidGeometryTetrahedron => ResourceManager.GetString(nameof(InkRecog_SolidGeometryTetrahedron), _resourceCulture);
+
         public static string InkRecog_SolidGeometryRecognition => ResourceManager.GetString(nameof(InkRecog_SolidGeometryRecognition), _resourceCulture);
 
         public static string InkRecog_SolidGeometryRecognitionHint => ResourceManager.GetString(nameof(InkRecog_SolidGeometryRecognitionHint), _resourceCulture);
