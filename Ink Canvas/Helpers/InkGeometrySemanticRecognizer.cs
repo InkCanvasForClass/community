@@ -240,22 +240,24 @@ namespace Ink_Canvas.Helpers
                 }
             }
 
-            var unwrapped = new List<Point>(points.Count);
-            for (int i = pivot; i < points.Count - 1; i++)
-                unwrapped.Add(points[i]);
+            // Split the cycle at its farthest point and simplify the two open arcs
+            // independently. Passing the whole loop to RDP would give it identical
+            // endpoints and collapse the contour into a degenerate segment.
+            var firstArc = new List<Point>();
             for (int i = 0; i <= pivot; i++)
-                unwrapped.Add(points[i]);
+                firstArc.Add(points[i]);
 
-            var simplified = Simplify(unwrapped, epsilon);
-            if (simplified.Count > 1 &&
-                Distance(simplified[0], simplified[simplified.Count - 1]) <= 0.001)
-                simplified.RemoveAt(simplified.Count - 1);
+            var secondArc = new List<Point>();
+            for (int i = pivot; i < points.Count; i++)
+                secondArc.Add(points[i]);
 
-            // Re-close the simplified contour. The final segment is important: it is
-            // a real part of the user's continuous gesture and must be represented.
-            if (simplified.Count >= 3)
-                simplified.Add(simplified[0]);
+            var simplified = Simplify(firstArc, epsilon);
+            var secondSimplified = Simplify(secondArc, epsilon);
+            for (int i = 1; i < secondSimplified.Count; i++)
+                simplified.Add(secondSimplified[i]);
 
+            // The last point is the original closure point (within epsilon of the
+            // first); preserve it so the closing edge remains part of the gesture.
             return simplified;
         }
 
