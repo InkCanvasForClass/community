@@ -706,44 +706,6 @@ jobs:
           scope: InkCanvasForClass/downloads
           identity: repo-sync
 
-      - name: Sync downloads repos(Universal)
-        env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
-        run: |
-          set -e
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-
-          REPO_DIR=$(mktemp -d)
-          git clone --depth 1 --filter=blob:none --branch main https://x-access-token:${{ steps.octo-sts-downloads.outputs.token }}@github.com/InkCanvasForClass/downloads.git "$REPO_DIR"
-
-          cd "$REPO_DIR"
-          IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
-          VERSION="${{ needs.prepare.outputs.version }}"
-          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64.zip InkCanvasForClass.CE.$VERSION.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained.zip"
-
-          if [ "$IS_PRERELEASE" == "true" ]; then
-            mkdir -p Beta
-            for f in $ZIP_FILES; do
-              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-                cp "$GITHUB_WORKSPACE/$f" Beta/
-                git add "Beta/$f"
-              fi
-            done
-            git commit -m "Add $VERSION PreRelease"
-          else
-            mkdir -p Release Beta
-            for f in $ZIP_FILES; do
-              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-                cp "$GITHUB_WORKSPACE/$f" Release/
-                cp "$GITHUB_WORKSPACE/$f" Beta/
-                git add "Release/$f" "Beta/$f"
-              fi
-            done
-            git commit -m "Add $VERSION Release"
-          fi
-          git push origin main
-
       - name: Update AutomaticUpdateVersionControl in beta repo
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
@@ -793,3 +755,43 @@ jobs:
             -f content="$CONTENT" \
             -f branch="net10" \
             ${SHA:+-f sha="$SHA"}
+
+      # Optional downloads mirror sync runs after beta release; mirror failures must not block it.
+      - name: Sync downloads repos(Universal)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
+        run: |
+          set -e
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
+          REPO_DIR=$(mktemp -d)
+          git clone --depth 1 --filter=blob:none --branch main https://x-access-token:${{ steps.octo-sts-downloads.outputs.token }}@github.com/InkCanvasForClass/downloads.git "$REPO_DIR"
+
+          cd "$REPO_DIR"
+          IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
+          VERSION="${{ needs.prepare.outputs.version }}"
+          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64.zip InkCanvasForClass.CE.$VERSION.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained.zip"
+
+          if [ "$IS_PRERELEASE" == "true" ]; then
+            mkdir -p Beta
+            for f in $ZIP_FILES; do
+              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
+                cp "$GITHUB_WORKSPACE/$f" Beta/
+                git add "Beta/$f"
+              fi
+            done
+            git commit -m "Add $VERSION PreRelease"
+          else
+            mkdir -p Release Beta
+            for f in $ZIP_FILES; do
+              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
+                cp "$GITHUB_WORKSPACE/$f" Release/
+                cp "$GITHUB_WORKSPACE/$f" Beta/
+                git add "Release/$f" "Beta/$f"
+              fi
+            done
+            git commit -m "Add $VERSION Release"
+          fi
+          git push origin main
