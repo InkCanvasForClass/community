@@ -66,6 +66,37 @@
                         </ikw:SimpleStackPanel>
                     </ui:SettingsCard>
 
+                    <ui:SettingsExpander Header="{x:Static props:CanvasStrings.InkRecog_SolidGeometryTypes}"
+                            Description="{x:Static props:CanvasStrings.InkRecog_SolidGeometryTypesHint}"
+                            Visibility="{Binding IsOn, ElementName=CardEnableSolidGeometryRecognition, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            IsExpanded="True" d:Visibility="Visible" d:IsExpanded="True">
+                        <ui:SettingsExpander.HeaderIcon>
+                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Cube}" />
+                        </ui:SettingsExpander.HeaderIcon>
+                        <ui:SettingsExpander.Items>
+                            <ui:SettingsCard ContentAlignment="Left">
+                                <CheckBox x:Name="CheckBoxSolidGeometryCuboid" IsChecked="True"
+                                          Content="{x:Static props:CanvasStrings.InkRecog_SolidGeometryCuboid}"
+                                          Checked="SolidGeometryType_CheckedChanged" Unchecked="SolidGeometryType_CheckedChanged" />
+                            </ui:SettingsCard>
+                            <ui:SettingsCard ContentAlignment="Left">
+                                <CheckBox x:Name="CheckBoxSolidGeometrySquarePyramid" IsChecked="True"
+                                          Content="{x:Static props:CanvasStrings.InkRecog_SolidGeometrySquarePyramid}"
+                                          Checked="SolidGeometryType_CheckedChanged" Unchecked="SolidGeometryType_CheckedChanged" />
+                            </ui:SettingsCard>
+                            <ui:SettingsCard ContentAlignment="Left">
+                                <CheckBox x:Name="CheckBoxSolidGeometryTriangularPrism" IsChecked="True"
+                                          Content="{x:Static props:CanvasStrings.InkRecog_SolidGeometryTriangularPrism}"
+                                          Checked="SolidGeometryType_CheckedChanged" Unchecked="SolidGeometryType_CheckedChanged" />
+                            </ui:SettingsCard>
+                            <ui:SettingsCard ContentAlignment="Left">
+                                <CheckBox x:Name="CheckBoxSolidGeometryTetrahedron" IsChecked="True"
+                                          Content="{x:Static props:CanvasStrings.InkRecog_SolidGeometryTetrahedron}"
+                                          Checked="SolidGeometryType_CheckedChanged" Unchecked="SolidGeometryType_CheckedChanged" />
+                            </ui:SettingsCard>
+                        </ui:SettingsExpander.Items>
+                    </ui:SettingsExpander>
+
                     <controls:LabeledSettingsCard x:Name="CardEnableWinRtHandwritingStrokeBeautify"
                             Header="{x:Static props:CanvasStrings.InkRecog_HandwritingBeautify}"
                             Description="{x:Static props:CanvasStrings.InkRecog_HandwritingBeautifyHint}"
