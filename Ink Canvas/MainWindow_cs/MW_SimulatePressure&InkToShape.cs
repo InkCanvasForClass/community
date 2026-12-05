@@ -700,7 +700,11 @@ namespace Ink_Canvas
                                     geometryResult = InkGeometrySemanticRecognizer.Recognize(
                                         inkCanvas.Strokes,
                                         geometryActiveStroke,
-                                        Settings.InkToShape.SolidGeometryContextStrokeCount);
+                                        Settings.InkToShape.SolidGeometryContextStrokeCount,
+                                        Settings.InkToShape.SolidGeometryEnableCuboid,
+                                        Settings.InkToShape.SolidGeometryEnableSquarePyramid,
+                                        Settings.InkToShape.SolidGeometryEnableTriangularPrism,
+                                        Settings.InkToShape.SolidGeometryEnableTetrahedron);
                                 }
                             }
                             catch (Exception geometryException)
