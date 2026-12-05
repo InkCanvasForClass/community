@@ -55,6 +55,7 @@ namespace InkCanvas.Calibration.Tests
                     LateManipulationDoesNotTransformAgain, CaptureLossAllowsNextGesture,
                     PointGroupingAllowsNormalTwoFingerGesture, GestureHistoryIncludesInkAndImages,
                     PointGroupingRetainsRealPalmInput, DeactivationCancelsTheGesture,
+                    RealtimeTouchVelocityPreservesRawCoordinates,
                     AdditionalContactsDoNotJump, DisabledGesturesPreserveMultiTouchWriting,
                     FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart })
                 {
@@ -368,6 +369,35 @@ namespace InkCanvas.Calibration.Tests
             fixture.MovePair(new Point(320, 230), new Point(520, 230));
             fixture.End();
             Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(240, 170), "Deactivation blocked the next gesture");
+        }
+
+        private static void RealtimeTouchVelocityPreservesRawCoordinates()
+        {
+            var points = new[]
+            {
+                new Point(10, 12),
+                new Point(20, 25),
+                new Point(28, 40),
+                new Point(35, 55)
+            };
+            var settings = TranslationSettings();
+            settings.Canvas.InkStyle = 3;
+            using var fixture = new Fixture(settings);
+            const int touchId = 703;
+            var visual = Call(fixture.Window, "GetStrokeVisual", touchId);
+            Field<HashSet<int>>(fixture.Window, "_activeRealtimeTouchStrokeIds").Add(touchId);
+            Call(fixture.Window, "InitializeRealtimeBrushTipStateFromPoint", touchId, points[0]);
+
+            foreach (var point in points)
+                Call(fixture.Window, "TryAppendRealtimeVelocityBrushTipInterpolatedPoints",
+                    visual, touchId, point, 0.5f);
+
+            var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+            Check(stroke.StylusPoints.Count == points.Length,
+                "Realtime touch-velocity collector generated points beyond the reported samples");
+            for (var i = 0; i < points.Length; i++)
+                Near(stroke.StylusPoints[i].ToPoint(), points[i],
+                    $"Realtime touch-velocity collector changed the coordinates of sample {i}");
         }
 
         private static void AdditionalContactsDoNotJump()
