@@ -56,6 +56,8 @@ namespace InkCanvas.Calibration.Tests
                     PointGroupingAllowsNormalTwoFingerGesture, GestureHistoryIncludesInkAndImages,
                     PointGroupingRetainsRealPalmInput, DeactivationCancelsTheGesture,
                     RealtimeTouchVelocityPreservesRawCoordinates,
+                    WpfTouchFallbackRestoresCoalescedSamples,
+                    WpfRealtimeTouchFallbackRestoresCoalescedSamples,
                     AdditionalContactsDoNotJump, DisabledGesturesPreserveMultiTouchWriting,
                     FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart })
                 {
@@ -390,7 +392,7 @@ namespace InkCanvas.Calibration.Tests
 
             foreach (var point in points)
                 Call(fixture.Window, "TryAppendRealtimeVelocityBrushTipInterpolatedPoints",
-                    visual, touchId, point, 0.5f);
+                    visual, touchId, point, 0.5f, null);
 
             var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
             Check(stroke.StylusPoints.Count == points.Length,
@@ -398,6 +400,114 @@ namespace InkCanvas.Calibration.Tests
             for (var i = 0; i < points.Length; i++)
                 Near(stroke.StylusPoints[i].ToPoint(), points[i],
                     $"Realtime touch-velocity collector changed the coordinates of sample {i}");
+        }
+
+        private static void WpfTouchFallbackRestoresCoalescedSamples()
+        {
+            using var fixture = new Fixture(TranslationSettings());
+            const int touchId = 704;
+            var start = new Point(10, 12);
+            var moveSamples = new[]
+            {
+                new Point(20, 24),
+                new Point(30, 38),
+                new Point(40, 52)
+            };
+            var upSamples = new[]
+            {
+                new Point(45, 57),
+                new Point(50, 62),
+                new Point(60, 74)
+            };
+            var contact = new Contact(touchId, fixture.Canvas, start);
+            try
+            {
+                contact.Down();
+                Pump();
+
+                var visual = Call(fixture.Window, "GetStrokeVisual", touchId);
+                Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Add(touchId);
+                fixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+                Call(fixture.Window, "AppendDirectTouchPoint", visual, touchId, start, 0.5f);
+
+                // Include the current point in the fake intermediate collection to verify that
+                // the event's current position is not appended twice.
+                contact.Move(moveSamples[moveSamples.Length - 1], moveSamples);
+                Pump();
+
+                var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+                Check(stroke.StylusPoints.Count == 1 + moveSamples.Length,
+                    "WPF multi-touch fallback discarded coalesced TouchMove samples or duplicated the current point");
+                Near(stroke.StylusPoints[0].ToPoint(), start, "WPF multi-touch fallback changed the down point");
+                for (var i = 0; i < moveSamples.Length; i++)
+                    Near(stroke.StylusPoints[i + 1].ToPoint(), moveSamples[i],
+                        $"WPF multi-touch fallback lost or changed move sample {i}");
+
+                contact.Up(upSamples[upSamples.Length - 1], upSamples);
+                Pump();
+
+                Check(stroke.StylusPoints.Count == 1 + moveSamples.Length + upSamples.Length,
+                    "WPF multi-touch fallback did not flush the final TouchUp samples before committing");
+                for (var i = 0; i < upSamples.Length; i++)
+                    Near(stroke.StylusPoints[1 + moveSamples.Length + i].ToPoint(), upSamples[i],
+                        $"WPF multi-touch fallback lost or changed TouchUp sample {i}");
+                Check(fixture.Canvas.Strokes.Contains(stroke),
+                    "WPF multi-touch fallback did not commit the stroke containing intermediate samples");
+            }
+            finally
+            {
+                contact.Up();
+                Pump();
+            }
+        }
+
+        private static void WpfRealtimeTouchFallbackRestoresCoalescedSamples()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.InkStyle = 3;
+            using var fixture = new Fixture(settings);
+            const int touchId = 705;
+            var start = new Point(12, 15);
+            var moveSamples = new[]
+            {
+                new Point(22, 28),
+                new Point(32, 43),
+                new Point(44, 59)
+            };
+            var contact = new Contact(touchId, fixture.Canvas, start);
+            try
+            {
+                contact.Down();
+                Pump();
+
+                Check(Field<HashSet<int>>(fixture.Window, "_activeRealtimeTouchStrokeIds").Contains(touchId),
+                    "WPF realtime touch fallback did not start its manual touch stroke");
+                var visual = Call(fixture.Window, "GetStrokeVisual", touchId);
+
+                contact.Move(moveSamples[moveSamples.Length - 1], moveSamples);
+                Pump();
+
+                var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+                Check(stroke.StylusPoints.Count == 1 + moveSamples.Length,
+                    "WPF realtime touch fallback discarded coalesced TouchMove samples or duplicated the current point");
+                Near(stroke.StylusPoints[0].ToPoint(), start, "WPF realtime touch fallback changed the down point");
+                for (var i = 0; i < moveSamples.Length; i++)
+                    Near(stroke.StylusPoints[i + 1].ToPoint(), moveSamples[i],
+                        $"WPF realtime touch fallback lost or changed move sample {i}");
+
+                // A stationary TouchUp must not append the same endpoint a second time.
+                contact.Up(moveSamples[moveSamples.Length - 1]);
+                Pump();
+                Check(stroke.StylusPoints.Count == 1 + moveSamples.Length,
+                    "WPF realtime touch fallback duplicated a stationary TouchUp endpoint");
+                Check(fixture.Canvas.Strokes.Contains(stroke),
+                    "WPF realtime touch fallback did not commit the recovered samples");
+            }
+            finally
+            {
+                contact.Up();
+                Pump();
+            }
         }
 
         private static void AdditionalContactsDoNotJump()
@@ -632,6 +742,7 @@ namespace InkCanvas.Calibration.Tests
             private readonly WpfInkCanvas _canvas;
             private TouchAction _action;
             private bool _active;
+            private Point[] _intermediatePoints = Array.Empty<Point>();
             public Point Position { get; set; }
             public Contact(int id, WpfInkCanvas canvas, Point point) : base(id) { _canvas = canvas; Position = point; }
             public void Down()
@@ -642,23 +753,43 @@ namespace InkCanvas.Calibration.Tests
                 _action = TouchAction.Down;
                 ReportDown();
             }
-            public void Move(Point point) { Position = point; ReportPosition(); }
+            public void Move(Point point, params Point[] intermediatePoints)
+            {
+                Position = point;
+                _intermediatePoints = intermediatePoints ?? Array.Empty<Point>();
+                try { ReportPosition(); }
+                finally { _intermediatePoints = Array.Empty<Point>(); }
+            }
             public void ReportPosition() { _action = TouchAction.Move; ReportMove(); }
-            public void Up()
+            public void Up() => Up(Position);
+            public void Up(Point finalPoint, params Point[] intermediatePoints)
             {
                 if (!_active) return;
+                Position = finalPoint;
+                _intermediatePoints = intermediatePoints ?? Array.Empty<Point>();
                 _action = TouchAction.Up;
-                ReportUp();
-                Deactivate();
-                _active = false;
+                try { ReportUp(); }
+                finally
+                {
+                    _intermediatePoints = Array.Empty<Point>();
+                    Deactivate();
+                    _active = false;
+                }
             }
-            public override TouchPoint GetTouchPoint(IInputElement relativeTo)
+            private TouchPoint CreateTouchPoint(IInputElement relativeTo, Point position)
             {
-                var point = relativeTo is UIElement element ? _canvas.TranslatePoint(Position, element) : Position;
+                var point = relativeTo is UIElement element ? _canvas.TranslatePoint(position, element) : position;
                 return new TouchPoint(this, point, new Rect(point, new Size(8, 8)), _action);
             }
-            public override TouchPointCollection GetIntermediateTouchPoints(IInputElement relativeTo) =>
-                new TouchPointCollection { GetTouchPoint(relativeTo) };
+            public override TouchPoint GetTouchPoint(IInputElement relativeTo) =>
+                CreateTouchPoint(relativeTo, Position);
+            public override TouchPointCollection GetIntermediateTouchPoints(IInputElement relativeTo)
+            {
+                var points = new TouchPointCollection();
+                foreach (var sample in _intermediatePoints)
+                    points.Add(CreateTouchPoint(relativeTo, sample));
+                return points;
+            }
         }
     }
 }

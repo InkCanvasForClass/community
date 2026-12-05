@@ -451,6 +451,103 @@ namespace Ink_Canvas
             UpdateTouchInterpolationState(state, point);
         }
 
+        /// <summary>
+        /// Enumerates WPF's coalesced touch samples in input order and appends the current
+        /// position when it is not already the final intermediate sample.
+        /// </summary>
+        internal static IEnumerable<Point> EnumerateTouchEventPoints(
+            IEnumerable<Point> intermediatePoints,
+            Point currentPoint)
+        {
+            var hasLastPoint = false;
+            var lastPoint = new Point();
+
+            if (intermediatePoints != null)
+            {
+                foreach (var point in intermediatePoints)
+                {
+                    hasLastPoint = true;
+                    lastPoint = point;
+                    yield return point;
+                }
+            }
+
+            if (!hasLastPoint || !AreTouchPointsEqual(lastPoint, currentPoint))
+                yield return currentPoint;
+        }
+
+        private static bool AreTouchPointsEqual(Point left, Point right)
+        {
+            const double tolerance = 0.0001;
+            return Math.Abs(left.X - right.X) <= tolerance
+                && Math.Abs(left.Y - right.Y) <= tolerance;
+        }
+
+        /// <summary>
+        /// Replays the samples reported by a WPF TouchMove/TouchUp event. Raw coordinates are
+        /// kept unchanged; realtime velocity receives evenly distributed timestamps because
+        /// WPF intermediate TouchPoint values do not carry per-sample timestamps.
+        /// </summary>
+        private bool AppendWpfTouchEventSamples(int strokeId, TouchEventArgs e)
+        {
+            if (!StrokeVisualList.TryGetValue(strokeId, out var strokeVisual) || strokeVisual == null)
+                return false;
+
+            var currentPoint = e.GetTouchPoint(inkCanvas).Position;
+            var points = EnumerateTouchEventPoints(
+                e.GetIntermediateTouchPoints(inkCanvas)?.Select(sample => sample.Position),
+                currentPoint).ToList();
+
+            if (_realtimeBrushTipStates.TryGetValue(strokeId, out var previousState)
+                && previousState.HasTouchPoint)
+            {
+                // Intermediate samples may repeat the last point already appended by the previous
+                // WPF event. Skip only that leading overlap; preserve the order and coordinates
+                // of every new sample in this event.
+                while (points.Count > 0 && AreTouchPointsEqual(points[0], previousState.LastTouchPoint))
+                    points.RemoveAt(0);
+            }
+
+            if (points.Count == 0)
+                return false;
+
+            if (_activeRealtimeTouchStrokeIds.Contains(strokeId))
+            {
+                _realtimeBrushTipStates.TryGetValue(strokeId, out var state);
+                var previousTimestampTicks = state?.LastTouchInputTimestampTicks ?? 0L;
+                var currentTimestampTicks = Stopwatch.GetTimestamp();
+                // Keep synthetic per-sample timestamps strictly increasing without moving
+                // the final timestamp ahead of the actual WPF event time.
+                var minimumElapsedTicks = Math.Max(1L, (long)points.Count);
+                var elapsedTicks = previousTimestampTicks > 0
+                    ? Math.Max(minimumElapsedTicks, currentTimestampTicks - previousTimestampTicks)
+                    : minimumElapsedTicks;
+                var startTimestampTicks = previousTimestampTicks > 0
+                    ? previousTimestampTicks
+                    : currentTimestampTicks - elapsedTicks;
+                var appended = false;
+
+                for (var i = 0; i < points.Count; i++)
+                {
+                    var sampleTimestampTicks = startTimestampTicks
+                        + (long)(elapsedTicks * ((i + 1d) / points.Count));
+                    appended |= TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
+                        strokeVisual, strokeId, points[i], 0.5f, sampleTimestampTicks);
+                }
+
+                return appended;
+            }
+
+            if (_activeTouchStrokeIds.Contains(strokeId))
+            {
+                foreach (var point in points)
+                    AppendDirectTouchPoint(strokeVisual, strokeId, point, 0.5f);
+                return true;
+            }
+
+            return false;
+        }
+
         private bool TryAppendRealtimeVelocityBrushTipPoints(StrokeVisual strokeVisual, StylusEventArgs e)
         {
             if (!ShouldUseRealtimeVelocityBrushTip() || strokeVisual == null || e?.StylusDevice == null)
@@ -693,8 +790,14 @@ namespace Ink_Canvas
             return true;
         }
 
-        private bool TryAppendRealtimeVelocityBrushTipInterpolatedPoints(StrokeVisual strokeVisual, int strokeId, Point point, float rawPressure = 0.5f)
+        private bool TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
+            StrokeVisual strokeVisual,
+            int strokeId,
+            Point point,
+            float rawPressure = 0.5f,
+            long? sampleTimestampTicks = null)
         {
+            var inputTimestampTicks = sampleTimestampTicks ?? Stopwatch.GetTimestamp();
             if (!_realtimeBrushTipStates.TryGetValue(strokeId, out var state))
             {
                 if (!_activeRealtimeTouchStrokeIds.Contains(strokeId))
@@ -705,7 +808,7 @@ namespace Ink_Canvas
                     LastRawX = (float)point.X,
                     LastRawY = (float)point.Y,
                     LastTimestampMs = RealtimeNowMs(),
-                    LastTouchInputTimestampTicks = Stopwatch.GetTimestamp(),
+                    LastTouchInputTimestampTicks = inputTimestampTicks,
                     HasTouchPoint = true,
                     LastTouchPoint = point
                 };
@@ -722,13 +825,13 @@ namespace Ink_Canvas
                 {
                     state.HasTouchPoint = true;
                     state.LastTouchPoint = point;
-                    state.LastTouchInputTimestampTicks = Stopwatch.GetTimestamp();
+                    state.LastTouchInputTimestampTicks = inputTimestampTicks;
                     if (!isTouchVelocity)
                         return TryAppendRealtimeVelocityBrushTipPointCore(strokeVisual, strokeId, point, rawPressure);
                 }
                 if (isTouchVelocity)
                 {
-                    var touchInputTimestampTicks = Stopwatch.GetTimestamp();
+                    var touchInputTimestampTicks = inputTimestampTicks;
                     var eventDt = state.LastTouchInputTimestampTicks > 0
                         ? Math.Max(
                             0.001f,
@@ -2220,8 +2323,7 @@ namespace Ink_Canvas
                 if (!StrokeVisualList.TryGetValue(touchId, out var sv)) return;
                 try
                 {
-                    var p = e.GetTouchPoint(inkCanvas).Position;
-                    if (TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, touchId, p))
+                    if (AppendWpfTouchEventSamples(touchId, e))
                         RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }
                 catch (Exception ex)
@@ -2236,9 +2338,8 @@ namespace Ink_Canvas
                 if (!StrokeVisualList.TryGetValue(touchId, out var sv)) return;
                 try
                 {
-                    var p = e.GetTouchPoint(inkCanvas).Position;
-                    AppendDirectTouchPoint(sv, touchId, p, 0.5f);
-                    RealtimeInkFrameScheduler.RequestRedraw(sv);
+                    if (AppendWpfTouchEventSamples(touchId, e))
+                        RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }
                 catch (Exception ex)
                 {
@@ -2297,6 +2398,8 @@ namespace Ink_Canvas
             // （PreviewTouchDown 中为了抑制 InkCanvas 内部框选临时切到了 None）
             if (_isVideoPresenterSpecialMode)
             {
+                // 补齐 TouchUp 与最后一次 TouchMove 之间的 WPF 历史采样，再提交笔迹。
+                AppendWpfTouchEventSamples(e.TouchDevice.Id, e);
                 // 多指书写：提交该触点累积的笔迹（与普通模式共用同一条提交路径）
                 CommitManualTouchStroke(e.TouchDevice.Id);
 
@@ -2355,6 +2458,8 @@ namespace Ink_Canvas
             }
 
             var touchId = e.TouchDevice.Id;
+            // TouchUp 也可能携带最后一批尚未由 TouchMove 派发的历史样本。
+            AppendWpfTouchEventSamples(touchId, e);
             CommitManualTouchStroke(touchId);
 
             if ((inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint || inkCanvas.EditingMode == InkCanvasEditingMode.Select) && !isPalmEraserActive)
