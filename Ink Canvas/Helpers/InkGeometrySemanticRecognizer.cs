@@ -12,7 +12,7 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     internal static class InkGeometrySemanticRecognizer
     {
-        private static readonly int[] ContextWindowSizes = { 20, 40, 80 };
+        private static readonly int[] ContextWindowSizes = { InkGeometryContextManager.DefaultContextStrokeCount, 40, 80 };
         private const double EndpointSnapTolerance = 10.0;
         private const double MinimumEdgeLength = 18.0;
         private const double SimplificationTolerance = 6.0;
@@ -135,19 +135,24 @@ namespace Ink_Canvas.Helpers
             if (simplified.Count < 2 || simplified.Count > 5)
                 return false;
 
-            bool added = false;
+            // Stage segments locally. If any part of the source Stroke is too short to
+            // model reliably, reject the whole Stroke instead of later deleting that
+            // unrepresented fragment during whole-Stroke replacement.
+            var extractedSegments = new List<RawSegment>(simplified.Count - 1);
             for (int i = 1; i < simplified.Count; i++)
             {
                 var start = simplified[i - 1];
                 var end = simplified[i];
                 if (Distance(start, end) < MinimumEdgeLength)
-                    continue;
+                    return false;
 
-                output.Add(new RawSegment(stroke, start, end));
-                added = true;
+                extractedSegments.Add(new RawSegment(stroke, start, end));
             }
 
-            return added;
+            foreach (var segment in extractedSegments)
+                output.Add(segment);
+
+            return extractedSegments.Count > 0;
         }
 
         private static List<Point> Simplify(IList<Point> points, double epsilon)
@@ -238,7 +243,6 @@ namespace Ink_Canvas.Helpers
                 if (visited.Contains(initialVertex) || adjacency[initialVertex].Count == 0)
                     continue;
 
-                var componentVertices = new HashSet<int>();
                 var componentEdges = new HashSet<GraphEdge>();
                 var queue = new Queue<int>();
                 queue.Enqueue(initialVertex);
@@ -247,7 +251,6 @@ namespace Ink_Canvas.Helpers
                 while (queue.Count > 0)
                 {
                     int vertex = queue.Dequeue();
-                    componentVertices.Add(vertex);
 
                     foreach (var edge in adjacency[vertex])
                     {
