@@ -682,7 +682,7 @@ namespace Ink_Canvas
                             ProcessRectangleGuideLines(e.Stroke);
 
                             // 立体图形语义识别独立于 IACore / WinRT 基础形状识别。
-                            // 默认查看最近 20 笔；仅存在部分立体拓扑时才扩大到 40 / 80 笔。
+                            // 上下文窗口由设置控制（默认 20 笔），不在后台隐式扩大窗口。
                             // 输入只读，不对原始 StylusPoints 做插值、平滑或重采样。
                             var geometryActiveStroke = wasStraightened &&
                                                        straightStrokeForHandwritingKey != null &&
