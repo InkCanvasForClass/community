@@ -170,9 +170,9 @@ namespace InkCanvas.Calibration.Tests
             var canvas = new StrokeCollection();
             for (int i = 0; i < 72; i++)
             {
-                double x = 800 + (i % 12) * 24;
-                double y = 500 + (i / 12) * 24;
-                canvas.Add(Line(new Point(x, y), new Point(x + 12, y + 8)));
+                double x = 800 + (i % 12) * 40;
+                double y = 500 + (i / 12) * 40;
+                canvas.Add(Line(new Point(x, y), new Point(x + 24, y + 10)));
             }
 
             var target = CreateCuboid();
