@@ -54,7 +54,7 @@ namespace Ink_Canvas.Helpers
                     continue;
             }
 
-            if (rawSegments.Count < 5)
+            if (rawSegments.Count < 3)
                 return RecognitionAttempt.Empty;
 
             var graph = BuildGraph(rawSegments);
@@ -69,7 +69,7 @@ namespace Ink_Canvas.Helpers
 
                 bool promising = component.Vertices.Count >= 4 &&
                                  component.Vertices.Count <= 8 &&
-                                 component.Edges.Count >= 5 &&
+                                 component.Edges.Count >= 3 &&
                                  component.Edges.Count <= 12;
 
                 if (!TryClassify(component, out var solidType, out var confidence))
