@@ -220,8 +220,22 @@ namespace InkCanvas.Calibration.Tests
             }
 
             var cuboid = CreateCuboid();
-            foreach (Stroke stroke in cuboid)
-                canvas.Add(stroke);
+
+            // Put the first half of the solid before enough unrelated strokes that
+            // those early edges fall outside the initial 20-stroke window. The last
+            // six edges still form a connected, promising partial cuboid.
+            for (int i = 0; i < 6; i++)
+                canvas.Add(cuboid[i]);
+
+            for (int i = 0; i < 14; i++)
+            {
+                double x = 1400 + (i % 7) * 35;
+                double y = 900 + (i / 7) * 35;
+                canvas.Add(Line(new Point(x, y), new Point(x + 20, y + 8)));
+            }
+
+            for (int i = 6; i < cuboid.Count; i++)
+                canvas.Add(cuboid[i]);
 
             var result = InkGeometrySemanticRecognizer.Recognize(
                 canvas, cuboid[cuboid.Count - 1], 20);
