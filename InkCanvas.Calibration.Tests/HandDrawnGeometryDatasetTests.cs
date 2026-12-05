@@ -30,6 +30,7 @@ namespace InkCanvas.Calibration.Tests
             {
                 RecognizesOneStrokeContainingMultipleEdges,
                 RecognizesOneEdgeSplitAcrossMultipleStrokes,
+                RecognizesNearMissPenLiftedEdge,
                 RecognizesSmallFreehandWobble,
                 RecognizesRepeatedTracingWithMatchingStyle,
                 RejectsSplitEdgeWithConflictingStyles,
@@ -88,6 +89,22 @@ namespace InkCanvas.Calibration.Tests
             Require(result.Segments.Count == 12, "A split edge must collapse into one semantic edge");
             Require(result.StrokesToRemove.Contains(firstHalf) && result.StrokesToRemove.Contains(secondHalf),
                 "Both fragments contributing to the merged edge must be replaced together");
+        }
+
+        private static void RecognizesNearMissPenLiftedEdge()
+        {
+            var strokes = CreateCuboidWithoutEdge(Front[0], Front[1]);
+            Point midpoint = new Point((Front[0].X + Front[1].X) / 2, (Front[0].Y + Front[1].Y) / 2);
+            var firstHalf = Line(Front[0], new Point(midpoint.X - 2, midpoint.Y));
+            var secondHalf = Line(new Point(midpoint.X + 2, midpoint.Y), Front[1]);
+            strokes.Insert(0, firstHalf);
+            strokes.Insert(1, secondHalf);
+
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, secondHalf);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "A small pen-lift gap on a straight edge should be joined without changing source strokes");
+            Require(result.StrokesToRemove.Contains(firstHalf) && result.StrokesToRemove.Contains(secondHalf),
+                "Both near-miss fragments must retain source provenance for safe replacement");
         }
 
         private static void RecognizesSmallFreehandWobble()
