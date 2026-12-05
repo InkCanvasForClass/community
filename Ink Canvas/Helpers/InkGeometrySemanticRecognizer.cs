@@ -12,10 +12,11 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     internal static class InkGeometrySemanticRecognizer
     {
-        private const double MinimumEndpointSnapTolerance = 10.0;
-        private const double MaximumEndpointSnapTolerance = 18.0;
+        private const double MinimumEndpointSnapTolerance = 14.0;
+        private const double MaximumEndpointSnapTolerance = 28.0;
         private const double MinimumEdgeLength = 12.0;
-        private const double SimplificationTolerance = 8.0;
+        private const double MinimumSimplificationTolerance = 8.0;
+        private const double MaximumSimplificationTolerance = 16.0;
         private const double ParallelAngleTolerance = 0.32; // approximately 18.3 degrees
 
         public static InkGeometryRecognitionResult Recognize(
@@ -192,7 +193,8 @@ namespace Ink_Canvas.Helpers
             if (points.Count < 2)
                 return false;
 
-            var simplified = SimplifyHandDrawnPath(points, SimplificationTolerance);
+            double simplificationTolerance = CalculateSimplificationTolerance(points);
+            var simplified = SimplifyHandDrawnPath(points, simplificationTolerance);
             if (simplified.Count < 2 || simplified.Count > 13)
                 return false;
 
@@ -214,6 +216,20 @@ namespace Ink_Canvas.Helpers
                 output.Add(segment);
 
             return extractedSegments.Count > 0;
+        }
+
+        private static double CalculateSimplificationTolerance(IList<Point> points)
+        {
+            // Scale line fitting to the gesture rather than applying one fixed pixel
+            // threshold to every drawing size. This absorbs natural hand tremor while
+            // retaining corners that represent separate semantic edges.
+            double minX = points.Min(point => point.X);
+            double maxX = points.Max(point => point.X);
+            double minY = points.Min(point => point.Y);
+            double maxY = points.Max(point => point.Y);
+            double diagonal = Distance(new Point(minX, minY), new Point(maxX, maxY));
+            return Math.Max(MinimumSimplificationTolerance,
+                Math.Min(MaximumSimplificationTolerance, diagonal * 0.045));
         }
 
         private static List<Point> SimplifyHandDrawnPath(IList<Point> points, double epsilon)
@@ -324,7 +340,7 @@ namespace Ink_Canvas.Helpers
             // but distinct vertices in compact diagrams are not merged indiscriminately.
             double endpointSnapTolerance = Math.Max(
                 MinimumEndpointSnapTolerance,
-                Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.12));
+                Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.18));
 
             var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(rawSegments, endpointSnapTolerance);
             var mergedHandDrawnFragments = MergeCollinearPenLiftFragments(junctionAwareSegments, endpointSnapTolerance);
@@ -406,7 +422,7 @@ namespace Ink_Canvas.Helpers
             for (int i = 0; i < segments.Count; i++)
                 splitParameters[i] = new List<double> { 0.0, 1.0 };
 
-            double maximumProjectionGap = Math.Max(4.0, snapTolerance * 0.45);
+            double maximumProjectionGap = Math.Max(6.0, snapTolerance * 0.65);
             for (int endpointSegmentIndex = 0; endpointSegmentIndex < segments.Count; endpointSegmentIndex++)
             {
                 var endpointSegment = segments[endpointSegmentIndex];
@@ -428,7 +444,7 @@ namespace Ink_Canvas.Helpers
 
                         double t = ((endpoint.X - host.Start.X) * dx +
                                     (endpoint.Y - host.Start.Y) * dy) / lengthSquared;
-                        if (t < 0.10 || t > 0.90)
+                        if (t < 0.08 || t > 0.92)
                             continue;
 
                         var projection = new Point(host.Start.X + t * dx, host.Start.Y + t * dy);
@@ -473,7 +489,7 @@ namespace Ink_Canvas.Helpers
             // Merge pen-lifted fragments before graph construction, but only at an
             // isolated degree-2 endpoint cluster. Crossings and real junctions remain.
             var segments = input.ToList();
-            const double maximumDeviationRadians = 0.30;
+            const double maximumDeviationRadians = 0.45;
             bool changed;
             do
             {
@@ -552,7 +568,7 @@ namespace Ink_Canvas.Helpers
             // A hand-drawn edge is often split across multiple pen lifts. Collapse
             // near-collinear degree-2 joints into one topological edge, while keeping
             // every contributing Stroke for safe removal and style validation.
-            const double maximumDeviationRadians = 0.30;
+            const double maximumDeviationRadians = 0.45;
             bool changed;
             do
             {
