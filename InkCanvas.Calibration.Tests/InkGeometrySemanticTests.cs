@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Input;
+using System.Windows.Media;
 using Ink_Canvas.Helpers;
 
 namespace InkCanvas.Calibration.Tests
@@ -30,7 +31,9 @@ namespace InkCanvas.Calibration.Tests
                 SelectsOnlyActiveConnectedComponent,
                 CapturesRecentTwentyAndRetainsActiveStroke,
                 HonorsConfiguredContextWindow,
+                RetriesPromisingPartialTopologyWithExpandedContext,
                 HonorsPerSolidTypeToggles,
+                PreservesSourceStylePerCorrectedEdge,
                 RecognitionDoesNotMutateSourcePoints,
                 ContextWindowBenchmark
             };
@@ -172,6 +175,30 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void RetriesPromisingPartialTopologyWithExpandedContext()
+        {
+            var canvas = new StrokeCollection();
+            for (int i = 0; i < 72; i++)
+            {
+                double x = 900 + (i % 12) * 40;
+                double y = 700 + (i / 12) * 40;
+                canvas.Add(Line(new Point(x, y), new Point(x + 24, y + 10)));
+            }
+
+            var cuboid = CreateCuboid();
+            foreach (Stroke stroke in cuboid)
+                canvas.Add(stroke);
+
+            var result = InkGeometrySemanticRecognizer.Recognize(
+                canvas, cuboid[cuboid.Count - 1], 20);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "A promising partial cuboid should be recognized after expanding the context window");
+            Require(result.ContextStrokeCount == 40,
+                "The retry should expand a 20-stroke context to 40 strokes");
+            Require(result.StrokesToRemove.Count == 12,
+                "Context expansion must not include unrelated historical strokes in the correction set");
+        }
+
         private static void HonorsPerSolidTypeToggles()
         {
             var cuboid = CreateCuboid();
@@ -193,6 +220,35 @@ namespace InkCanvas.Calibration.Tests
             var tetrahedronResult = InkGeometrySemanticRecognizer.Recognize(
                 tetrahedron, tetrahedron[tetrahedron.Count - 1], 20, true, true, true, false);
             Require(!tetrahedronResult.IsSuccess, "Tetrahedron recognition must be disabled when its checkbox is off");
+        }
+
+        private static void PreservesSourceStylePerCorrectedEdge()
+        {
+            var strokes = CreateCuboid();
+            for (int i = 0; i < strokes.Count; i++)
+            {
+                var attributes = strokes[i].DrawingAttributes.Clone();
+                attributes.Color = Color.FromRgb((byte)(20 + i * 15), (byte)(30 + i * 11), (byte)(40 + i * 9));
+                attributes.Width = 2 + i;
+                strokes[i].DrawingAttributes = attributes;
+            }
+
+            var result = InkGeometrySemanticRecognizer.Recognize(
+                strokes, strokes[strokes.Count - 1]);
+            Require(result.IsSuccess, "Styled cuboid fixture was not recognized");
+            Require(result.Segments.Count == strokes.Count,
+                "Every corrected edge must have a corresponding source edge");
+
+            var mappedSources = new HashSet<Stroke>();
+            foreach (var segment in result.Segments)
+            {
+                Require(segment.SourceStroke != null && result.StrokesToRemove.Contains(segment.SourceStroke),
+                    "Every replacement edge must reference a source stroke that is being replaced");
+                mappedSources.Add(segment.SourceStroke);
+            }
+
+            Require(mappedSources.Count == strokes.Count,
+                "Each independently styled source edge must retain its own style association");
         }
 
         private static void RecognitionDoesNotMutateSourcePoints()
