@@ -27,6 +27,14 @@ namespace Ink_Canvas.Helpers
         public static InkGeometryRecognitionResult Recognize(
             StrokeCollection canvasStrokes,
             Stroke activeStroke,
+            int contextStrokeCount)
+        {
+            return Recognize(canvasStrokes, activeStroke, contextStrokeCount, true, true, true, true);
+        }
+
+        public static InkGeometryRecognitionResult Recognize(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
             int contextStrokeCount,
             bool enableCuboid,
             bool enableSquarePyramid,
@@ -54,7 +62,7 @@ namespace Ink_Canvas.Helpers
                 canvasStrokes,
                 activeStroke,
                 contextStrokeCount);
-            return AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count).Result;
+            return AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count, true, true, true, true).Result;
         }
 
         private static RecognitionAttempt AnalyzeSnapshot(
