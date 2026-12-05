@@ -40,6 +40,14 @@ namespace Ink_Canvas.Properties
             return ResourceManager.GetString(key, _resourceCulture);
         }
 
+        public static string InkRecog_SolidGeometryRecognition => ResourceManager.GetString(nameof(InkRecog_SolidGeometryRecognition), _resourceCulture);
+
+        public static string InkRecog_SolidGeometryRecognitionHint => ResourceManager.GetString(nameof(InkRecog_SolidGeometryRecognitionHint), _resourceCulture);
+
+        public static string InkRecog_SolidGeometryContextStrokeCount => ResourceManager.GetString(nameof(InkRecog_SolidGeometryContextStrokeCount), _resourceCulture);
+
+        public static string InkRecog_SolidGeometryContextStrokeCountHint => ResourceManager.GetString(nameof(InkRecog_SolidGeometryContextStrokeCountHint), _resourceCulture);
+
         public static string Canvas_AdvancedSmoothing => ResourceManager.GetString(nameof(Canvas_AdvancedSmoothing), _resourceCulture);
 
         public static string Canvas_AskEachTime => ResourceManager.GetString(nameof(Canvas_AskEachTime), _resourceCulture);
