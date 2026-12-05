@@ -27,14 +27,19 @@ namespace Ink_Canvas.Helpers
         public static InkGeometryRecognitionResult Recognize(
             StrokeCollection canvasStrokes,
             Stroke activeStroke,
-            int contextStrokeCount)
+            int contextStrokeCount,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron)
         {
             if (canvasStrokes == null || activeStroke == null)
                 return InkGeometryRecognitionResult.Empty;
 
             int configuredCount = Math.Max(5, Math.Min(80, contextStrokeCount));
             var snapshot = InkGeometryContextManager.Capture(canvasStrokes, activeStroke, configuredCount);
-            return AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count).Result;
+            return AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count,
+                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron).Result;
         }
 
         internal static InkGeometryRecognitionResult RecognizeWithContextWindow(
@@ -55,7 +60,11 @@ namespace Ink_Canvas.Helpers
         private static RecognitionAttempt AnalyzeSnapshot(
             StrokeCollection snapshot,
             Stroke activeStroke,
-            int windowSize)
+            int windowSize,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron)
         {
             var rawSegments = new List<RawSegment>();
             foreach (Stroke stroke in snapshot)
@@ -82,7 +91,7 @@ namespace Ink_Canvas.Helpers
                                  component.Edges.Count >= 3 &&
                                  component.Edges.Count <= 12;
 
-                if (!TryClassify(component, out var solidType, out var topologyScore))
+                if (!TryClassify(component, enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron, out var solidType, out var topologyScore))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
                 if (topologyScore < 0.82 || component.SourceStrokes.Count < 1)
@@ -305,6 +314,10 @@ namespace Ink_Canvas.Helpers
 
         private static bool TryClassify(
             GraphComponent component,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron,
             out InkSolidGeometryType solidType,
             out double topologyScore)
         {
@@ -316,7 +329,7 @@ namespace Ink_Canvas.Helpers
             var degrees = component.GetDegrees();
 
             // Cuboid / cube wireframe: 8 vertices, 12 edges, degree 3 at every vertex.
-            if (vertexCount == 8 && edgeCount == 12 && degrees.All(degree => degree == 3))
+            if (enableCuboid && vertexCount == 8 && edgeCount == 12 && degrees.All(degree => degree == 3))
             {
                 if (HasThreeParallelEdgeFamilies(component))
                 {
@@ -327,7 +340,7 @@ namespace Ink_Canvas.Helpers
             }
 
             // Square pyramid: one degree-4 apex and four degree-3 base vertices.
-            if (vertexCount == 5 && edgeCount == 8 &&
+            if (enableSquarePyramid && vertexCount == 5 && edgeCount == 8 &&
                 degrees.Count(degree => degree == 4) == 1 &&
                 degrees.Count(degree => degree == 3) == 4 &&
                 IsSquarePyramidTopology(component))
@@ -338,7 +351,7 @@ namespace Ink_Canvas.Helpers
             }
 
             // Triangular prism: two disjoint triangular faces joined by three matching edges.
-            if (vertexCount == 6 && edgeCount == 9 && degrees.All(degree => degree == 3) &&
+            if (enableTriangularPrism && vertexCount == 6 && edgeCount == 9 && degrees.All(degree => degree == 3) &&
                 IsTriangularPrismTopology(component))
             {
                 solidType = InkSolidGeometryType.TriangularPrism;
@@ -347,7 +360,7 @@ namespace Ink_Canvas.Helpers
             }
 
             // Tetrahedron: complete graph K4.
-            if (vertexCount == 4 && edgeCount == 6 && degrees.All(degree => degree == 3))
+            if (enableTetrahedron && vertexCount == 4 && edgeCount == 6 && degrees.All(degree => degree == 3))
             {
                 solidType = InkSolidGeometryType.Tetrahedron;
                 topologyScore = 0.88;
