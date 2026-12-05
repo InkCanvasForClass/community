@@ -259,7 +259,7 @@ namespace Ink_Canvas.Helpers
                 }
 
                 components.Add(new GraphComponent(
-                    componentVertices.Select(index => vertices[index]).ToList(),
+                    vertices,
                     componentEdges.ToList()));
             }
 
