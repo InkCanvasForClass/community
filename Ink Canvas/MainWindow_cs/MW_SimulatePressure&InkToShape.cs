@@ -689,9 +689,22 @@ namespace Ink_Canvas
                                                        inkCanvas.Strokes.Contains(straightStrokeForHandwritingKey)
                                 ? straightStrokeForHandwritingKey
                                 : e.Stroke;
-                            var geometryResult = InkGeometrySemanticRecognizer.Recognize(
-                                inkCanvas.Strokes,
-                                geometryActiveStroke);
+                            var geometryResult = InkGeometryRecognitionResult.Empty;
+                            try
+                            {
+                                geometryResult = InkGeometrySemanticRecognizer.Recognize(
+                                    inkCanvas.Strokes,
+                                    geometryActiveStroke);
+                            }
+                            catch (Exception geometryException)
+                            {
+                                // Semantic recognition is additive: a failure here must not
+                                // prevent the regular IACore / WinRT shape recognizer from running.
+                                LogHelper.WriteLogToFile(
+                                    "[几何语义] 识别失败，回退基础形状识别: " + geometryException.Message,
+                                    LogHelper.LogType.Warning);
+                            }
+
                             if (geometryResult.IsSuccess)
                             {
                                 var geometryReplacements = new StrokeCollection();
