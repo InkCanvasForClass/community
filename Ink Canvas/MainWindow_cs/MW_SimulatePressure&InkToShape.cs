@@ -719,7 +719,6 @@ namespace Ink_Canvas
                             if (geometryResult.IsSuccess)
                             {
                                 var geometryReplacements = new StrokeCollection();
-                                var geometryStyleSource = geometryActiveStroke;
                                 foreach (var segment in geometryResult.Segments)
                                 {
                                     // 每条规则边只创建两个端点，不向原始轨迹写入采样点或插值点。
@@ -730,7 +729,7 @@ namespace Ink_Canvas
                                     };
                                     var correctedEdge = new Stroke(linePoints)
                                     {
-                                        DrawingAttributes = geometryStyleSource?.DrawingAttributes?.Clone()
+                                        DrawingAttributes = segment.SourceStroke?.DrawingAttributes?.Clone()
                                                             ?? inkCanvas.DefaultDrawingAttributes.Clone()
                                     };
                                     correctedEdge.DrawingAttributes.FitToCurve = false;
