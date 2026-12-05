@@ -12,7 +12,6 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     internal static class InkGeometrySemanticRecognizer
     {
-        private static readonly int[] ContextWindowSizes = { InkGeometryContextManager.DefaultContextStrokeCount, 40, 80 };
         private const double EndpointSnapTolerance = 10.0;
         private const double MinimumEdgeLength = 18.0;
         private const double SimplificationTolerance = 6.0;
@@ -22,24 +21,20 @@ namespace Ink_Canvas.Helpers
             StrokeCollection canvasStrokes,
             Stroke activeStroke)
         {
+            return Recognize(canvasStrokes, activeStroke, InkGeometryContextManager.DefaultContextStrokeCount);
+        }
+
+        public static InkGeometryRecognitionResult Recognize(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int contextStrokeCount)
+        {
             if (canvasStrokes == null || activeStroke == null)
                 return InkGeometryRecognitionResult.Empty;
 
-            foreach (var windowSize in ContextWindowSizes)
-            {
-                var snapshot = InkGeometryContextManager.Capture(canvasStrokes, activeStroke, windowSize);
-                var attempt = AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count);
-                if (attempt.Result.IsSuccess)
-                    return attempt.Result;
-
-                // Expand beyond the default 20 strokes only while the active connected
-                // component already looks like an incomplete solid. This avoids turning
-                // every normal drawing into an 80-stroke recognition request.
-                if (!attempt.HasPromisingPartialTopology)
-                    break;
-            }
-
-            return InkGeometryRecognitionResult.Empty;
+            int configuredCount = Math.Max(5, Math.Min(80, contextStrokeCount));
+            var snapshot = InkGeometryContextManager.Capture(canvasStrokes, activeStroke, configuredCount);
+            return AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count).Result;
         }
 
         internal static InkGeometryRecognitionResult RecognizeWithContextWindow(
