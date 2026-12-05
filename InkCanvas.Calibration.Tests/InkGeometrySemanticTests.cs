@@ -113,7 +113,7 @@ namespace InkCanvas.Calibration.Tests
             var expected = new HashSet<Stroke>(strokes);
             var unrelated = CreateTetrahedron();
             foreach (Stroke stroke in unrelated)
-                strokes.Add(stroke);
+                strokes.Add(Translate(stroke, 360, 320));
 
             var active = strokes[11];
             var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
@@ -299,6 +299,14 @@ namespace InkCanvas.Calibration.Tests
                 new StylusPoint(start.X, start.Y, 0.5f),
                 new StylusPoint(end.X, end.Y, 0.5f)
             });
+        }
+
+        private static Stroke Translate(Stroke source, double offsetX, double offsetY)
+        {
+            var points = new StylusPointCollection();
+            foreach (StylusPoint point in source.StylusPoints)
+                points.Add(new StylusPoint(point.X + offsetX, point.Y + offsetY, point.PressureFactor));
+            return new Stroke(points);
         }
 
         private static void Require(bool condition, string message)
