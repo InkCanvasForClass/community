@@ -399,4 +399,22 @@
   <data name="InkRecog_SolidGeometryContextStrokeCountHint" xml:space="preserve">
     <value>Number of recent strokes considered for solid geometry analysis (5–80).</value>
   </data>
+  <data name="InkRecog_SolidGeometryTypes" xml:space="preserve">
+    <value>Solid geometry types</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTypesHint" xml:space="preserve">
+    <value>Choose which solid shapes should be recognized and corrected automatically.</value>
+  </data>
+  <data name="InkRecog_SolidGeometryCuboid" xml:space="preserve">
+    <value>Cube / Cuboid</value>
+  </data>
+  <data name="InkRecog_SolidGeometrySquarePyramid" xml:space="preserve">
+    <value>Square pyramid</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTriangularPrism" xml:space="preserve">
+    <value>Triangular prism</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTetrahedron" xml:space="preserve">
+    <value>Tetrahedron</value>
+  </data>
 </root>
