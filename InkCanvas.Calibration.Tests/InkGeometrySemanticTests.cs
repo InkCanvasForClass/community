@@ -19,22 +19,37 @@ namespace InkCanvas.Calibration.Tests
 
         public static void RunAll()
         {
-            Run(nameof(RecognizesCuboid), RecognizesCuboid);
-            Run(nameof(RecognizesSquarePyramid), RecognizesSquarePyramid);
-            Run(nameof(RecognizesTriangularPrism), RecognizesTriangularPrism);
-            Run(nameof(RecognizesTetrahedron), RecognizesTetrahedron);
-            Run(nameof(RejectsIncompleteCuboid), RejectsIncompleteCuboid);
-            Run(nameof(RejectsUnrelatedActiveStroke), RejectsUnrelatedActiveStroke);
-            Run(nameof(SelectsOnlyActiveConnectedComponent), SelectsOnlyActiveConnectedComponent);
-            Run(nameof(CapturesRecentTwentyAndRetainsActiveStroke), CapturesRecentTwentyAndRetainsActiveStroke);
-            Run(nameof(RecognitionDoesNotMutateSourcePoints), RecognitionDoesNotMutateSourcePoints);
-            Run(nameof(ContextWindowBenchmark), ContextWindowBenchmark);
-        }
+            var tests = new Action[]
+            {
+                RecognizesCuboid,
+                RecognizesSquarePyramid,
+                RecognizesTriangularPrism,
+                RecognizesTetrahedron,
+                RejectsIncompleteCuboid,
+                RejectsUnrelatedActiveStroke,
+                SelectsOnlyActiveConnectedComponent,
+                CapturesRecentTwentyAndRetainsActiveStroke,
+                RecognitionDoesNotMutateSourcePoints,
+                ContextWindowBenchmark
+            };
 
-        private static void Run(string name, Action test)
-        {
-            test();
-            Console.WriteLine("PASS Geometry " + name);
+            int failed = 0;
+            foreach (var test in tests)
+            {
+                try
+                {
+                    test();
+                    Console.WriteLine("PASS Geometry " + test.Method.Name);
+                }
+                catch (Exception exception)
+                {
+                    failed++;
+                    Console.WriteLine("FAIL Geometry " + test.Method.Name + ": " + exception.GetBaseException());
+                }
+            }
+
+            if (failed > 0)
+                throw new InvalidOperationException("Geometry semantic tests: " + failed + " failure(s)");
         }
 
         private static void RecognizesCuboid()
