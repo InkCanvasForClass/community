@@ -259,7 +259,6 @@ namespace Ink_Canvas.Helpers
                             await webSocket.ConnectAsync(new Uri(candidateUrl), cancellationToken);
                             connected = true;
                             isRealtimePushUnavailable = false;
-                            ResetNetworkLogThrottle("announcement-websocket");
                             NotificationProviderRegistry.SetRunning(ProviderId, true, NotificationStrings.Provider_Running);
                             await ReceiveWebSocketMessagesAsync(webSocket, cancellationToken);
                         }
@@ -335,6 +334,8 @@ namespace Ink_Canvas.Helpers
                 } while (!result.EndOfMessage);
 
                 HandleWebSocketMessage(builder.ToString());
+                // A completed message proves the connection is usable; a successful handshake alone does not.
+                ResetNetworkLogThrottle("announcement-websocket");
             }
         }
 
