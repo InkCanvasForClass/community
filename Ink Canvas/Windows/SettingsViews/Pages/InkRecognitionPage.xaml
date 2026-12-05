@@ -50,7 +50,6 @@
                     <controls:LabeledSettingsCard x:Name="CardEnableSolidGeometryRecognition"
                             Header="{x:Static props:CanvasStrings.InkRecog_SolidGeometryRecognition}"
                             Description="{x:Static props:CanvasStrings.InkRecog_SolidGeometryRecognitionHint}"
-                            Icon="{x:Static ui:SegoeFluentIcons.Cube}"
                             SwitchName="ToggleSwitchEnableSolidGeometryRecognition"
                             Toggled="ToggleSwitchEnableSolidGeometryRecognition_Toggled" />
 
