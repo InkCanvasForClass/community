@@ -145,10 +145,10 @@ namespace Ink_Canvas.Helpers
                 var segments = new List<InkGeometryLineSegment>(component.Edges.Count);
                 foreach (var edge in component.Edges)
                 {
-                    // An edge represented by multiple source strokes has ambiguous style
-                    // ownership. Refuse whole-component replacement rather than silently
-                    // choosing one user's style.
-                    if (edge.SourceStrokes.Count != 1)
+                    // Several strokes may form one hand-drawn edge (for example, a
+                    // line continued after lifting the pen). They can be replaced only
+                    // when their visible drawing styles agree; otherwise preserve input.
+                    if (!HaveCompatibleDrawingAttributes(edge.SourceStrokes))
                         return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
 
                     segments.Add(new InkGeometryLineSegment(
@@ -301,6 +301,7 @@ namespace Ink_Canvas.Helpers
             }
 
             var edges = edgesByKey.Values.ToList();
+            CollapseCollinearDegreeTwoVertices(vertices, edges);
             var adjacency = new Dictionary<int, List<GraphEdge>>();
             for (int i = 0; i < vertices.Count; i++)
                 adjacency[i] = new List<GraphEdge>();
@@ -342,6 +343,104 @@ namespace Ink_Canvas.Helpers
             }
 
             return new Graph(vertices, edges, components);
+        }
+
+        private static void CollapseCollinearDegreeTwoVertices(
+            IList<Vertex> vertices,
+            IList<GraphEdge> edges)
+        {
+            // A hand-drawn edge is often split across multiple pen lifts. Collapse
+            // near-collinear degree-2 joints into one topological edge, while keeping
+            // every contributing Stroke for safe removal and style validation.
+            const double maximumDeviationRadians = 0.30;
+            bool changed;
+            do
+            {
+                changed = false;
+                var adjacency = new Dictionary<int, List<GraphEdge>>();
+                for (int i = 0; i < vertices.Count; i++)
+                    adjacency[i] = new List<GraphEdge>();
+                foreach (var edge in edges)
+                {
+                    adjacency[edge.Start].Add(edge);
+                    adjacency[edge.End].Add(edge);
+                }
+
+                for (int vertexIndex = 0; vertexIndex < vertices.Count; vertexIndex++)
+                {
+                    var incident = adjacency[vertexIndex];
+                    if (incident.Count != 2)
+                        continue;
+
+                    var first = incident[0];
+                    var second = incident[1];
+                    int firstOther = first.Start == vertexIndex ? first.End : first.Start;
+                    int secondOther = second.Start == vertexIndex ? second.End : second.Start;
+                    if (firstOther == secondOther)
+                        continue;
+
+                    Point center = vertices[vertexIndex].Position;
+                    Point firstPoint = vertices[firstOther].Position;
+                    Point secondPoint = vertices[secondOther].Position;
+                    double ax = firstPoint.X - center.X;
+                    double ay = firstPoint.Y - center.Y;
+                    double bx = secondPoint.X - center.X;
+                    double by = secondPoint.Y - center.Y;
+                    double lengths = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
+                    if (lengths < 0.001)
+                        continue;
+
+                    double cosine = (ax * bx + ay * by) / lengths;
+                    if (cosine > -Math.Cos(maximumDeviationRadians))
+                        continue;
+
+                    int start = Math.Min(firstOther, secondOther);
+                    int end = Math.Max(firstOther, secondOther);
+                    var merged = edges.FirstOrDefault(edge =>
+                        edge.Start == start && edge.End == end &&
+                        !ReferenceEquals(edge, first) && !ReferenceEquals(edge, second));
+
+                    edges.Remove(first);
+                    edges.Remove(second);
+                    if (merged == null)
+                    {
+                        merged = new GraphEdge(start, end);
+                        edges.Add(merged);
+                    }
+
+                    foreach (var source in first.SourceStrokes)
+                        merged.SourceStrokes.Add(source);
+                    foreach (var source in second.SourceStrokes)
+                        merged.SourceStrokes.Add(source);
+
+                    changed = true;
+                    break; // rebuild adjacency after each contraction
+                }
+            } while (changed);
+        }
+
+        private static bool HaveCompatibleDrawingAttributes(IEnumerable<Stroke> strokes)
+        {
+            var sourceStrokes = strokes.Where(stroke => stroke != null).ToArray();
+            if (sourceStrokes.Length == 0)
+                return false;
+
+            var baseline = sourceStrokes[0].DrawingAttributes;
+            if (baseline == null)
+                return sourceStrokes.All(stroke => stroke.DrawingAttributes == null);
+
+            return sourceStrokes.Skip(1).All(stroke =>
+            {
+                var attributes = stroke.DrawingAttributes;
+                return attributes != null &&
+                       attributes.Color == baseline.Color &&
+                       Math.Abs(attributes.Width - baseline.Width) < 0.01 &&
+                       Math.Abs(attributes.Height - baseline.Height) < 0.01 &&
+                       attributes.FitToCurve == baseline.FitToCurve &&
+                       attributes.IsHighlighter == baseline.IsHighlighter &&
+                       attributes.IgnorePressure == baseline.IgnorePressure &&
+                       attributes.StylusTip == baseline.StylusTip;
+            });
         }
 
         private static int GetOrAddVertex(IList<Vertex> vertices, Point point, double snapTolerance)
