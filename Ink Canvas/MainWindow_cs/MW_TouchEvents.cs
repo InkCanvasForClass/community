@@ -696,22 +696,36 @@ namespace Ink_Canvas
         private bool TryAppendRealtimeVelocityBrushTipInterpolatedPoints(StrokeVisual strokeVisual, int strokeId, Point point, float rawPressure = 0.5f)
         {
             if (!_realtimeBrushTipStates.TryGetValue(strokeId, out var state))
-                return TryAppendRealtimeVelocityBrushTipPoint(strokeVisual, strokeId, point, rawPressure);
+            {
+                if (!_activeRealtimeTouchStrokeIds.Contains(strokeId))
+                    return TryAppendRealtimeVelocityBrushTipPoint(strokeVisual, strokeId, point, rawPressure);
+
+                state = new RealtimeBrushTipState
+                {
+                    LastRawX = (float)point.X,
+                    LastRawY = (float)point.Y,
+                    LastTimestampMs = RealtimeNowMs(),
+                    LastTouchInputTimestampTicks = Stopwatch.GetTimestamp(),
+                    HasTouchPoint = true,
+                    LastTouchPoint = point
+                };
+                _realtimeBrushTipStates[strokeId] = state;
+            }
 
             var startedAt = RealtimeInkPerformanceMonitor.IsDebugLoggingEnabled ? Stopwatch.GetTimestamp() : 0L;
             var initialPointCount = strokeVisual?.Stroke?.StylusPoints.Count ?? 0;
             try
             {
                 var appended = false;
+                var isTouchVelocity = _activeRealtimeTouchStrokeIds.Contains(strokeId);
                 if (!state.HasTouchPoint)
                 {
                     state.HasTouchPoint = true;
                     state.LastTouchPoint = point;
                     state.LastTouchInputTimestampTicks = Stopwatch.GetTimestamp();
-                    return TryAppendRealtimeVelocityBrushTipPointCore(strokeVisual, strokeId, point, rawPressure);
+                    if (!isTouchVelocity)
+                        return TryAppendRealtimeVelocityBrushTipPointCore(strokeVisual, strokeId, point, rawPressure);
                 }
-
-                var isTouchVelocity = _activeRealtimeTouchStrokeIds.Contains(strokeId);
                 if (isTouchVelocity)
                 {
                     var touchInputTimestampTicks = Stopwatch.GetTimestamp();
