@@ -30,6 +30,8 @@ jobs:
         run: dotnet test InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj -c Debug -p:Platform=x64 --filter 'Category!=Office'
       - name: Run slideshow exit regressions
         run: dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --ppt-only
+      - name: Run geometry semantic regressions
+        run: dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --geometry-only
 
   build-and-package:
     name: Build & Package
