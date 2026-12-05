@@ -207,7 +207,7 @@ namespace Ink_Canvas.Helpers
                 if (Distance(start, end) < MinimumEdgeLength)
                     return false;
 
-                extractedSegments.Add(new RawSegment(stroke, start, end));
+                extractedSegments.Add(new RawSegment(new[] { stroke }, start, end));
             }
 
             foreach (var segment in extractedSegments)
@@ -327,7 +327,8 @@ namespace Ink_Canvas.Helpers
                 Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.12));
 
             var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(rawSegments, endpointSnapTolerance);
-            foreach (var raw in junctionAwareSegments)
+            var mergedHandDrawnFragments = MergeCollinearPenLiftFragments(junctionAwareSegments, endpointSnapTolerance);
+            foreach (var raw in mergedHandDrawnFragments)
             {
                 int start = GetOrAddVertex(vertices, raw.Start, endpointSnapTolerance);
                 int end = GetOrAddVertex(vertices, raw.End, endpointSnapTolerance);
@@ -344,7 +345,8 @@ namespace Ink_Canvas.Helpers
                     edgesByKey.Add(key, edge);
                 }
 
-                edge.SourceStrokes.Add(raw.SourceStroke);
+                foreach (var sourceStroke in raw.SourceStrokes)
+                    edge.SourceStrokes.Add(sourceStroke);
             }
 
             var edges = edgesByKey.Values.ToList();
@@ -414,7 +416,7 @@ namespace Ink_Canvas.Helpers
                     for (int hostIndex = 0; hostIndex < segments.Count; hostIndex++)
                     {
                         if (hostIndex == endpointSegmentIndex ||
-                            ReferenceEquals(segments[hostIndex].SourceStroke, endpointSegment.SourceStroke))
+                            segments[hostIndex].SourceStrokes.Overlaps(endpointSegment.SourceStrokes))
                             continue;
 
                         var host = segments[hostIndex];
@@ -457,11 +459,83 @@ namespace Ink_Canvas.Helpers
                     Point start = Interpolate(source.Start, source.End, startT);
                     Point end = Interpolate(source.Start, source.End, endT);
                     if (Distance(start, end) >= MinimumEdgeLength * 0.5)
-                        result.Add(new RawSegment(source.SourceStroke, start, end));
+                        result.Add(new RawSegment(source.SourceStrokes, start, end));
                 }
             }
 
             return result;
+        }
+
+        private static List<RawSegment> MergeCollinearPenLiftFragments(
+            IList<RawSegment> input,
+            double endpointTolerance)
+        {
+            // Merge pen-lifted fragments before graph construction, but only at an
+            // isolated degree-2 endpoint cluster. Crossings and real junctions remain.
+            var segments = input.ToList();
+            const double maximumDeviationRadians = 0.30;
+            bool changed;
+            do
+            {
+                changed = false;
+                for (int firstIndex = 0; firstIndex < segments.Count && !changed; firstIndex++)
+                {
+                    for (int secondIndex = firstIndex + 1; secondIndex < segments.Count && !changed; secondIndex++)
+                    {
+                        var first = segments[firstIndex];
+                        var second = segments[secondIndex];
+                        if (first.SourceStrokes.Overlaps(second.SourceStrokes))
+                            continue;
+
+                        Point[] firstEnds = { first.Start, first.End };
+                        Point[] secondEnds = { second.Start, second.End };
+                        for (int a = 0; a < 2 && !changed; a++)
+                        for (int b = 0; b < 2 && !changed; b++)
+                        {
+                            Point firstJoint = firstEnds[a];
+                            Point secondJoint = secondEnds[b];
+                            if (Distance(firstJoint, secondJoint) > endpointTolerance)
+                                continue;
+
+                            Point joint = Interpolate(firstJoint, secondJoint, 0.5);
+                            bool hasThirdEndpoint = false;
+                            for (int otherIndex = 0; otherIndex < segments.Count && !hasThirdEndpoint; otherIndex++)
+                            {
+                                if (otherIndex == firstIndex || otherIndex == secondIndex)
+                                    continue;
+                                var other = segments[otherIndex];
+                                hasThirdEndpoint = Distance(other.Start, joint) <= endpointTolerance ||
+                                                   Distance(other.End, joint) <= endpointTolerance;
+                            }
+                            if (hasThirdEndpoint)
+                                continue;
+
+                            Point firstOuter = firstEnds[1 - a];
+                            Point secondOuter = secondEnds[1 - b];
+                            double ax = firstOuter.X - joint.X;
+                            double ay = firstOuter.Y - joint.Y;
+                            double bx = secondOuter.X - joint.X;
+                            double by = secondOuter.Y - joint.Y;
+                            double lengths = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
+                            if (lengths < 0.001)
+                                continue;
+
+                            double cosine = (ax * bx + ay * by) / lengths;
+                            if (cosine > -Math.Cos(maximumDeviationRadians))
+                                continue;
+
+                            var sources = new HashSet<Stroke>(first.SourceStrokes);
+                            sources.UnionWith(second.SourceStrokes);
+                            segments.RemoveAt(secondIndex);
+                            segments.RemoveAt(firstIndex);
+                            segments.Add(new RawSegment(sources, firstOuter, secondOuter));
+                            changed = true;
+                        }
+                    }
+                }
+            } while (changed);
+
+            return segments;
         }
 
         private static Point Interpolate(Point start, Point end, double amount)
@@ -840,14 +914,14 @@ namespace Ink_Canvas.Helpers
 
         private sealed class RawSegment
         {
-            public RawSegment(Stroke sourceStroke, Point start, Point end)
+            public RawSegment(IEnumerable<Stroke> sourceStrokes, Point start, Point end)
             {
-                SourceStroke = sourceStroke;
+                SourceStrokes = new HashSet<Stroke>(sourceStrokes ?? Enumerable.Empty<Stroke>());
                 Start = start;
                 End = end;
             }
 
-            public Stroke SourceStroke { get; }
+            public HashSet<Stroke> SourceStrokes { get; }
             public Point Start { get; }
             public Point End { get; }
         }
