@@ -737,7 +737,7 @@ namespace Ink_Canvas
                                         geometryActiveStroke);
                                     newStrokes = new StrokeCollection();
                                     LogHelper.WriteLogToFile(
-                                        $"[几何语义] 识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，置信度={geometryResult.Confidence:P0}",
+                                        $"[几何语义] 识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，拓扑规则评分={geometryResult.TopologyScore:P0}",
                                         LogHelper.LogType.Info);
                                     return;
                                 }
