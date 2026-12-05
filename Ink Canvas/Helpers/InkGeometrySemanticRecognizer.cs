@@ -44,10 +44,10 @@ namespace Ink_Canvas.Helpers
             if (canvasStrokes == null || activeStroke == null)
                 return InkGeometryRecognitionResult.Empty;
 
-            int configuredCount = Math.Max(5, Math.Min(80, contextStrokeCount));
-            var snapshot = InkGeometryContextManager.Capture(canvasStrokes, activeStroke, configuredCount);
-            return AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count,
-                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron).Result;
+            return AnalyzeWithContextExpansion(
+                canvasStrokes, activeStroke, contextStrokeCount,
+                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron);
+
         }
 
         internal static InkGeometryRecognitionResult RecognizeWithContextWindow(
@@ -58,11 +58,37 @@ namespace Ink_Canvas.Helpers
             if (canvasStrokes == null || activeStroke == null)
                 return InkGeometryRecognitionResult.Empty;
 
-            var snapshot = InkGeometryContextManager.Capture(
-                canvasStrokes,
-                activeStroke,
-                contextStrokeCount);
-            return AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count, true, true, true, true).Result;
+            return AnalyzeWithContextExpansion(
+                canvasStrokes, activeStroke, contextStrokeCount,
+                true, true, true, true);
+        }
+
+        private static InkGeometryRecognitionResult AnalyzeWithContextExpansion(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int contextStrokeCount,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron)
+        {
+            int windowSize = Math.Max(5, Math.Min(80, contextStrokeCount));
+            while (true)
+            {
+                var snapshot = InkGeometryContextManager.Capture(canvasStrokes, activeStroke, windowSize);
+                var attempt = AnalyzeSnapshot(
+                    snapshot, activeStroke, snapshot.Count,
+                    enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron);
+
+                if (attempt.Result.IsSuccess || !attempt.HasPromisingPartialTopology || windowSize >= 80)
+                    return attempt.Result;
+
+                int expandedWindowSize = windowSize < 40 ? 40 : 80;
+                if (expandedWindowSize <= windowSize || snapshot.Count >= canvasStrokes.Count)
+                    return attempt.Result;
+
+                windowSize = expandedWindowSize;
+            }
         }
 
         private static RecognitionAttempt AnalyzeSnapshot(
@@ -118,9 +144,16 @@ namespace Ink_Canvas.Helpers
                 var segments = new List<InkGeometryLineSegment>(component.Edges.Count);
                 foreach (var edge in component.Edges)
                 {
+                    // An edge represented by multiple source strokes has ambiguous style
+                    // ownership. Refuse whole-component replacement rather than silently
+                    // choosing one user's style.
+                    if (edge.SourceStrokes.Count != 1)
+                        return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
+
                     segments.Add(new InkGeometryLineSegment(
                         graph.Vertices[edge.Start].Position,
-                        graph.Vertices[edge.End].Position));
+                        graph.Vertices[edge.End].Position,
+                        edge.SourceStrokes.First()));
                 }
 
                 var result = new InkGeometryRecognitionResult(
@@ -781,14 +814,16 @@ namespace Ink_Canvas.Helpers
 
     internal sealed class InkGeometryLineSegment
     {
-        public InkGeometryLineSegment(Point start, Point end)
+        public InkGeometryLineSegment(Point start, Point end, Stroke sourceStroke)
         {
             Start = start;
             End = end;
+            SourceStroke = sourceStroke;
         }
 
         public Point Start { get; }
         public Point End { get; }
+        public Stroke SourceStroke { get; }
     }
 
     internal sealed class InkGeometryRecognitionResult
