@@ -324,7 +324,8 @@ namespace Ink_Canvas.Helpers
                 MinimumEndpointSnapTolerance,
                 Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.12));
 
-            foreach (var raw in rawSegments)
+            var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(rawSegments, endpointSnapTolerance);
+            foreach (var raw in junctionAwareSegments)
             {
                 int start = GetOrAddVertex(vertices, raw.Start, endpointSnapTolerance);
                 int end = GetOrAddVertex(vertices, raw.End, endpointSnapTolerance);
@@ -387,6 +388,85 @@ namespace Ink_Canvas.Helpers
             }
 
             return new Graph(vertices, edges, components);
+        }
+
+        private static List<RawSegment> SplitAtNearbyHandDrawnJunctions(
+            IList<RawSegment> segments,
+            double snapTolerance)
+        {
+            // A hand-drawn endpoint may stop just short of, or slightly overshoot, an
+            // existing edge. Project only endpoints from a different source Stroke onto
+            // the interior of a host segment. Requiring a close interior projection avoids
+            // treating arbitrary long-line crossings as graph vertices.
+            var splitParameters = new List<double>[segments.Count];
+            for (int i = 0; i < segments.Count; i++)
+                splitParameters[i] = new List<double> { 0.0, 1.0 };
+
+            double maximumProjectionGap = Math.Max(4.0, snapTolerance * 0.45);
+            for (int endpointSegmentIndex = 0; endpointSegmentIndex < segments.Count; endpointSegmentIndex++)
+            {
+                var endpointSegment = segments[endpointSegmentIndex];
+                Point[] endpoints = { endpointSegment.Start, endpointSegment.End };
+                foreach (Point endpoint in endpoints)
+                {
+                    for (int hostIndex = 0; hostIndex < segments.Count; hostIndex++)
+                    {
+                        if (hostIndex == endpointSegmentIndex ||
+                            ReferenceEquals(segments[hostIndex].SourceStroke, endpointSegment.SourceStroke))
+                            continue;
+
+                        var host = segments[hostIndex];
+                        double dx = host.End.X - host.Start.X;
+                        double dy = host.End.Y - host.Start.Y;
+                        double lengthSquared = dx * dx + dy * dy;
+                        if (lengthSquared < MinimumEdgeLength * MinimumEdgeLength)
+                            continue;
+
+                        double t = ((endpoint.X - host.Start.X) * dx +
+                                    (endpoint.Y - host.Start.Y) * dy) / lengthSquared;
+                        if (t < 0.10 || t > 0.90)
+                            continue;
+
+                        var projection = new Point(host.Start.X + t * dx, host.Start.Y + t * dy);
+                        if (Distance(endpoint, projection) > maximumProjectionGap)
+                            continue;
+
+                        splitParameters[hostIndex].Add(t);
+                    }
+                }
+            }
+
+            var result = new List<RawSegment>(segments.Count);
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var source = segments[i];
+                var parameters = splitParameters[i]
+                    .Distinct()
+                    .OrderBy(value => value)
+                    .ToArray();
+
+                for (int p = 1; p < parameters.Length; p++)
+                {
+                    double startT = parameters[p - 1];
+                    double endT = parameters[p];
+                    if (endT - startT < 0.02)
+                        continue;
+
+                    Point start = Interpolate(source.Start, source.End, startT);
+                    Point end = Interpolate(source.Start, source.End, endT);
+                    if (Distance(start, end) >= MinimumEdgeLength * 0.5)
+                        result.Add(new RawSegment(source.SourceStroke, start, end));
+                }
+            }
+
+            return result;
+        }
+
+        private static Point Interpolate(Point start, Point end, double amount)
+        {
+            return new Point(
+                start.X + (end.X - start.X) * amount,
+                start.Y + (end.Y - start.Y) * amount);
         }
 
         private static void CollapseCollinearDegreeTwoVertices(
