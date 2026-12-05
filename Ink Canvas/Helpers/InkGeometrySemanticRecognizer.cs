@@ -348,7 +348,7 @@ namespace Ink_Canvas.Helpers
             // consolidated semantic edge and still preserves branch endpoints.
             var mergedPenLiftFragments = MergeCollinearPenLiftFragments(rawSegments, endpointSnapTolerance);
             var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(mergedPenLiftFragments, endpointSnapTolerance);
-            foreach (var raw in mergedHandDrawnFragments)
+            foreach (var raw in junctionAwareSegments)
             {
                 int start = GetOrAddVertex(vertices, raw.Start, endpointSnapTolerance);
                 int end = GetOrAddVertex(vertices, raw.End, endpointSnapTolerance);
@@ -433,6 +433,24 @@ namespace Ink_Canvas.Helpers
                 Point[] endpoints = { endpointSegment.Start, endpointSegment.End };
                 foreach (Point endpoint in endpoints)
                 {
+                    // Do not reinterpret an endpoint that already participates in a
+                    // multi-stroke vertex as a T-junction merely because its 2D
+                    // projection happens to lie near another edge (common in prisms).
+                    bool alreadyConnected = false;
+                    for (int otherIndex = 0; otherIndex < segments.Count && !alreadyConnected; otherIndex++)
+                    {
+                        if (otherIndex == endpointSegmentIndex ||
+                            segments[otherIndex].SourceStrokes.Overlaps(endpointSegment.SourceStrokes))
+                            continue;
+
+                        alreadyConnected =
+                            Distance(segments[otherIndex].Start, endpoint) <= snapTolerance ||
+                            Distance(segments[otherIndex].End, endpoint) <= snapTolerance;
+                    }
+
+                    if (alreadyConnected)
+                        continue;
+
                     for (int hostIndex = 0; hostIndex < segments.Count; hostIndex++)
                     {
                         if (hostIndex == endpointSegmentIndex ||
