@@ -12,10 +12,11 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     internal static class InkGeometrySemanticRecognizer
     {
-        private const double EndpointSnapTolerance = 10.0;
-        private const double MinimumEdgeLength = 18.0;
-        private const double SimplificationTolerance = 6.0;
-        private const double ParallelAngleTolerance = 0.20; // approximately 11.5 degrees
+        private const double MinimumEndpointSnapTolerance = 10.0;
+        private const double MaximumEndpointSnapTolerance = 18.0;
+        private const double MinimumEdgeLength = 12.0;
+        private const double SimplificationTolerance = 8.0;
+        private const double ParallelAngleTolerance = 0.32; // approximately 18.3 degrees
 
         public static InkGeometryRecognitionResult Recognize(
             StrokeCollection canvasStrokes,
@@ -272,11 +273,17 @@ namespace Ink_Canvas.Helpers
         {
             var vertices = new List<Vertex>();
             var edgesByKey = new Dictionary<long, GraphEdge>();
+            double medianEdgeLength = Median(rawSegments.Select(segment => Distance(segment.Start, segment.End)));
+            // Scale snapping to the drawing size, while keeping a hard cap so nearby
+            // but distinct vertices in compact diagrams are not merged indiscriminately.
+            double endpointSnapTolerance = Math.Max(
+                MinimumEndpointSnapTolerance,
+                Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.12));
 
             foreach (var raw in rawSegments)
             {
-                int start = GetOrAddVertex(vertices, raw.Start);
-                int end = GetOrAddVertex(vertices, raw.End);
+                int start = GetOrAddVertex(vertices, raw.Start, endpointSnapTolerance);
+                int end = GetOrAddVertex(vertices, raw.End, endpointSnapTolerance);
                 if (start == end)
                     continue;
 
@@ -337,20 +344,44 @@ namespace Ink_Canvas.Helpers
             return new Graph(vertices, edges, components);
         }
 
-        private static int GetOrAddVertex(IList<Vertex> vertices, Point point)
+        private static int GetOrAddVertex(IList<Vertex> vertices, Point point, double snapTolerance)
         {
+            // Select the nearest candidate rather than the first one encountered. This
+            // avoids order-dependent snapping when several endpoints are close together.
+            int nearestIndex = -1;
+            double nearestDistance = snapTolerance;
             for (int i = 0; i < vertices.Count; i++)
             {
-                var vertex = vertices[i];
-                if (Distance(vertex.Position, point) > EndpointSnapTolerance)
+                double distance = Distance(vertices[i].Position, point);
+                if (distance > nearestDistance)
                     continue;
 
-                vertex.AddSample(point);
-                return i;
+                nearestDistance = distance;
+                nearestIndex = i;
+            }
+
+            if (nearestIndex >= 0)
+            {
+                vertices[nearestIndex].AddSample(point);
+                return nearestIndex;
             }
 
             vertices.Add(new Vertex(point));
             return vertices.Count - 1;
+        }
+
+        private static double Median(IEnumerable<double> values)
+        {
+            var ordered = values.Where(value => value > 0 && !double.IsNaN(value) && !double.IsInfinity(value))
+                .OrderBy(value => value)
+                .ToArray();
+            if (ordered.Length == 0)
+                return 0;
+
+            int middle = ordered.Length / 2;
+            return ordered.Length % 2 == 0
+                ? (ordered[middle - 1] + ordered[middle]) / 2.0
+                : ordered[middle];
         }
 
         private static bool TryClassify(
@@ -436,7 +467,7 @@ namespace Ink_Canvas.Helpers
 
             for (int i = 0; i < groups.Count; i++)
             {
-                if (groups[i].LengthCoefficientOfVariation > 0.45)
+                if (groups[i].LengthCoefficientOfVariation > 0.65)
                     return false;
 
                 for (int j = i + 1; j < groups.Count; j++)
