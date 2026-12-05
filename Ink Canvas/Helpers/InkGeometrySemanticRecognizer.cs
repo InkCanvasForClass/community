@@ -342,8 +342,12 @@ namespace Ink_Canvas.Helpers
                 MinimumEndpointSnapTolerance,
                 Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.18));
 
-            var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(rawSegments, endpointSnapTolerance);
-            var mergedHandDrawnFragments = MergeCollinearPenLiftFragments(junctionAwareSegments, endpointSnapTolerance);
+            // Join isolated pen-lift fragments before endpoint-to-segment projection.
+            // Otherwise a nearby endpoint can split a fragment first and make the
+            // degree-2 join ambiguous. Junction projection then operates on the
+            // consolidated semantic edge and still preserves branch endpoints.
+            var mergedPenLiftFragments = MergeCollinearPenLiftFragments(rawSegments, endpointSnapTolerance);
+            var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(mergedPenLiftFragments, endpointSnapTolerance);
             foreach (var raw in mergedHandDrawnFragments)
             {
                 int start = GetOrAddVertex(vertices, raw.Start, endpointSnapTolerance);
@@ -422,7 +426,7 @@ namespace Ink_Canvas.Helpers
             for (int i = 0; i < segments.Count; i++)
                 splitParameters[i] = new List<double> { 0.0, 1.0 };
 
-            double maximumProjectionGap = Math.Max(6.0, snapTolerance * 0.65);
+            double maximumProjectionGap = Math.Max(4.0, snapTolerance * 0.45);
             for (int endpointSegmentIndex = 0; endpointSegmentIndex < segments.Count; endpointSegmentIndex++)
             {
                 var endpointSegment = segments[endpointSegmentIndex];
