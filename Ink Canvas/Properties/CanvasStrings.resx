@@ -387,4 +387,16 @@
   <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
     <value>已保留原放映归档，本场批注已另存至 {0}。</value>
   </data>
+  <data name="InkRecog_SolidGeometryRecognition" xml:space="preserve">
+    <value>立体几何图形语义识别</value>
+  </data>
+  <data name="InkRecog_SolidGeometryRecognitionHint" xml:space="preserve">
+    <value>结合最近的上下文墨迹识别并纠正常见线框立体图形。</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContextStrokeCount" xml:space="preserve">
+    <value>上下文墨迹数量</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContextStrokeCountHint" xml:space="preserve">
+    <value>参与立体图形语义分析的最近笔画数量（5–80）。</value>
+  </data>
 </root>
