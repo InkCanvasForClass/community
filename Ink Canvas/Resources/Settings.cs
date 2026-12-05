@@ -1687,6 +1687,14 @@ namespace Ink_Canvas
         /// <summary>立体几何语义识别使用的最近上下文笔画数量（5-80，默认 20）。</summary>
         [JsonProperty("solidGeometryContextStrokeCount")]
         public int SolidGeometryContextStrokeCount { get; set; } = 20;
+        [JsonProperty("solidGeometryEnableCuboid")]
+        public bool SolidGeometryEnableCuboid { get; set; } = true;
+        [JsonProperty("solidGeometryEnableSquarePyramid")]
+        public bool SolidGeometryEnableSquarePyramid { get; set; } = true;
+        [JsonProperty("solidGeometryEnableTriangularPrism")]
+        public bool SolidGeometryEnableTriangularPrism { get; set; } = true;
+        [JsonProperty("solidGeometryEnableTetrahedron")]
+        public bool SolidGeometryEnableTetrahedron { get; set; } = true;
     }
 
     public class RandSettings
