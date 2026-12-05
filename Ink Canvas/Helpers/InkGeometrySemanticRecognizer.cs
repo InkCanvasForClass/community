@@ -104,14 +104,14 @@ namespace Ink_Canvas.Helpers
             var rawSegments = new List<RawSegment>();
             foreach (Stroke stroke in snapshot)
             {
-                if (!TryExtractSegments(stroke, rawSegments))
+                if (!ExtractStrokeFeatures(stroke, rawSegments))
                     continue;
             }
 
             if (rawSegments.Count < 3)
                 return RecognitionAttempt.Empty;
 
-            var graph = BuildGraph(rawSegments);
+            var graph = BuildHandDrawnGeometryGraph(rawSegments);
             if (graph.Components.Count == 0)
                 return RecognitionAttempt.Empty;
 
@@ -126,7 +126,7 @@ namespace Ink_Canvas.Helpers
                                  component.Edges.Count >= 3 &&
                                  component.Edges.Count <= 12;
 
-                if (!TryClassify(component, enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron, out var solidType, out var topologyScore))
+                if (!TryMatchSolidTopology(component, enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron, out var solidType, out var topologyScore))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
                 if (topologyScore < 0.82 || component.SourceStrokes.Count < 1)
@@ -170,7 +170,7 @@ namespace Ink_Canvas.Helpers
             return RecognitionAttempt.Empty;
         }
 
-        private static bool TryExtractSegments(Stroke stroke, IList<RawSegment> output)
+        private static bool ExtractStrokeFeatures(Stroke stroke, IList<RawSegment> output)
         {
             if (stroke == null || stroke.StylusPoints == null || stroke.StylusPoints.Count < 2)
                 return false;
@@ -313,7 +313,7 @@ namespace Ink_Canvas.Helpers
             return simplified;
         }
 
-        private static Graph BuildGraph(IList<RawSegment> rawSegments)
+        private static Graph BuildHandDrawnGeometryGraph(IList<RawSegment> rawSegments)
         {
             var vertices = new List<Vertex>();
             var edgesByKey = new Dictionary<long, GraphEdge>();
@@ -607,7 +607,7 @@ namespace Ink_Canvas.Helpers
                 : ordered[middle];
         }
 
-        private static bool TryClassify(
+        private static bool TryMatchSolidTopology(
             GraphComponent component,
             bool enableCuboid,
             bool enableSquarePyramid,
