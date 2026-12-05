@@ -387,4 +387,34 @@
   <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
     <value>已保留原放映归档，本场批注已另存至 {0}。</value>
   </data>
+  <data name="InkRecog_SolidGeometryRecognition" xml:space="preserve">
+    <value>立体幾何圖形語義識別</value>
+  </data>
+  <data name="InkRecog_SolidGeometryRecognitionHint" xml:space="preserve">
+    <value>結合最近的上下文墨跡識別並糾正常見線框立體圖形。</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContextStrokeCount" xml:space="preserve">
+    <value>上下文墨跡數量</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContextStrokeCountHint" xml:space="preserve">
+    <value>參與立體圖形語義分析的最近筆畫數量（5–80）。</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTypes" xml:space="preserve">
+    <value>立體圖形類型</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTypesHint" xml:space="preserve">
+    <value>選擇需要自動識別並糾正的立體圖形。</value>
+  </data>
+  <data name="InkRecog_SolidGeometryCuboid" xml:space="preserve">
+    <value>正方體 / 長方體</value>
+  </data>
+  <data name="InkRecog_SolidGeometrySquarePyramid" xml:space="preserve">
+    <value>四棱錐</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTriangularPrism" xml:space="preserve">
+    <value>三棱柱</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTetrahedron" xml:space="preserve">
+    <value>四面體</value>
+  </data>
 </root>

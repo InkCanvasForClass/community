@@ -1,0 +1,1121 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Ink;
+
+namespace Ink_Canvas.Helpers
+{
+    /// <summary>
+    /// A conservative, backend-independent semantic pass for 2D projections of common
+    /// wire-frame solids. It never modifies input Stroke instances or their StylusPoints.
+    /// </summary>
+    internal static class InkGeometrySemanticRecognizer
+    {
+        private const double MinimumEndpointSnapTolerance = 10.0;
+        private const double MaximumEndpointSnapTolerance = 18.0;
+        private const double MinimumEdgeLength = 12.0;
+        private const double SimplificationTolerance = 8.0;
+        private const double ParallelAngleTolerance = 0.32; // approximately 18.3 degrees
+
+        public static InkGeometryRecognitionResult Recognize(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke)
+        {
+            return Recognize(canvasStrokes, activeStroke, InkGeometryContextManager.DefaultContextStrokeCount);
+        }
+
+        public static InkGeometryRecognitionResult Recognize(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int contextStrokeCount)
+        {
+            return Recognize(canvasStrokes, activeStroke, contextStrokeCount, true, true, true, true);
+        }
+
+        public static InkGeometryRecognitionResult Recognize(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int contextStrokeCount,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron)
+        {
+            if (canvasStrokes == null || activeStroke == null)
+                return InkGeometryRecognitionResult.Empty;
+
+            return AnalyzeWithContextExpansion(
+                canvasStrokes, activeStroke, contextStrokeCount,
+                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron);
+
+        }
+
+        internal static InkGeometryRecognitionResult RecognizeWithContextWindow(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int contextStrokeCount)
+        {
+            if (canvasStrokes == null || activeStroke == null)
+                return InkGeometryRecognitionResult.Empty;
+
+            return AnalyzeWithContextExpansion(
+                canvasStrokes, activeStroke, contextStrokeCount,
+                true, true, true, true);
+        }
+
+        private static InkGeometryRecognitionResult AnalyzeWithContextExpansion(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int contextStrokeCount,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron)
+        {
+            int windowSize = Math.Max(5, Math.Min(80, contextStrokeCount));
+            while (true)
+            {
+                var snapshot = InkGeometryContextManager.Capture(canvasStrokes, activeStroke, windowSize);
+                var attempt = AnalyzeSnapshot(
+                    snapshot, activeStroke, snapshot.Count,
+                    enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron);
+
+                if (attempt.Result.IsSuccess || !attempt.HasPromisingPartialTopology || windowSize >= 80)
+                    return attempt.Result;
+
+                int expandedWindowSize = windowSize < 40 ? 40 : 80;
+                if (expandedWindowSize <= windowSize || snapshot.Count >= canvasStrokes.Count)
+                    return attempt.Result;
+
+                windowSize = expandedWindowSize;
+            }
+        }
+
+        private static RecognitionAttempt AnalyzeSnapshot(
+            StrokeCollection snapshot,
+            Stroke activeStroke,
+            int windowSize,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron)
+        {
+            var rawSegments = new List<RawSegment>();
+            foreach (Stroke stroke in snapshot)
+            {
+                if (!ExtractStrokeFeatures(stroke, rawSegments))
+                    continue;
+            }
+
+            if (rawSegments.Count < 3)
+                return RecognitionAttempt.Empty;
+
+            var graph = BuildHandDrawnGeometryGraph(rawSegments);
+            if (graph.Components.Count == 0)
+                return RecognitionAttempt.Empty;
+
+            for (int componentIndex = 0; componentIndex < graph.Components.Count; componentIndex++)
+            {
+                var component = graph.Components[componentIndex];
+                if (!component.ContainsStroke(activeStroke))
+                    continue;
+
+                bool promising = component.Vertices.Count >= 4 &&
+                                 component.Vertices.Count <= 8 &&
+                                 component.Edges.Count >= 3 &&
+                                 component.Edges.Count <= 12;
+
+                if (!TryMatchSolidTopology(component, enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron, out var solidType, out var topologyScore))
+                    return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
+
+                if (topologyScore < 0.82 || component.SourceStrokes.Count < 1)
+                    return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
+
+                // Removing a WPF Stroke removes all of its segments. Never correct a
+                // component if one source Stroke also contributes geometry to another
+                // disconnected component.
+                if (graph.IsAnySourceStrokeSharedAcrossComponents(component))
+                    return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
+
+                var sources = new StrokeCollection();
+                foreach (Stroke source in component.SourceStrokes)
+                    sources.Add(source);
+
+                var segments = new List<InkGeometryLineSegment>(component.Edges.Count);
+                foreach (var edge in component.Edges)
+                {
+                    // Several strokes may form one hand-drawn edge (for example, a
+                    // line continued after lifting the pen). They can be replaced only
+                    // when their visible drawing styles agree; otherwise preserve input.
+                    if (!HaveCompatibleDrawingAttributes(edge.SourceStrokes))
+                        return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
+
+                    segments.Add(new InkGeometryLineSegment(
+                        graph.Vertices[edge.Start].Position,
+                        graph.Vertices[edge.End].Position,
+                        edge.SourceStrokes.First()));
+                }
+
+                var result = new InkGeometryRecognitionResult(
+                    solidType,
+                    topologyScore,
+                    windowSize,
+                    sources,
+                    segments);
+
+                return new RecognitionAttempt(result, true);
+            }
+
+            return RecognitionAttempt.Empty;
+        }
+
+        private static bool ExtractStrokeFeatures(Stroke stroke, IList<RawSegment> output)
+        {
+            if (stroke == null || stroke.StylusPoints == null || stroke.StylusPoints.Count < 2)
+                return false;
+
+            if (stroke.DrawingAttributes != null && stroke.DrawingAttributes.IsHighlighter)
+                return false;
+
+            var points = new List<Point>(stroke.StylusPoints.Count);
+            foreach (var stylusPoint in stroke.StylusPoints)
+            {
+                var point = stylusPoint.ToPoint();
+                if (!IsFinite(point))
+                    return false;
+
+                if (points.Count == 0 || Distance(points[points.Count - 1], point) > 1.5)
+                    points.Add(point);
+            }
+
+            if (points.Count < 2)
+                return false;
+
+            var simplified = SimplifyHandDrawnPath(points, SimplificationTolerance);
+            if (simplified.Count < 2 || simplified.Count > 13)
+                return false;
+
+            // Stage segments locally. A single gesture may contain several semantic
+            // edges, including a closed face outline. Never emit a partial description
+            // of a Stroke that the replacement path would later remove in its entirety.
+            var extractedSegments = new List<RawSegment>(simplified.Count - 1);
+            for (int i = 1; i < simplified.Count; i++)
+            {
+                var start = simplified[i - 1];
+                var end = simplified[i];
+                if (Distance(start, end) < MinimumEdgeLength)
+                    return false;
+
+                extractedSegments.Add(new RawSegment(stroke, start, end));
+            }
+
+            foreach (var segment in extractedSegments)
+                output.Add(segment);
+
+            return extractedSegments.Count > 0;
+        }
+
+        private static List<Point> SimplifyHandDrawnPath(IList<Point> points, double epsilon)
+        {
+            if (points == null || points.Count < 2)
+                return new List<Point>();
+
+            // Ramer-Douglas-Peucker assumes distinct endpoints. For a closed hand-drawn
+            // contour, choose a stable opposite pivot and unwrap the loop into an open
+            // path so the closing edge is retained instead of collapsing to zero length.
+            bool closed = points.Count > 3 && Distance(points[0], points[points.Count - 1]) <= epsilon;
+            if (!closed)
+                return Simplify(points, epsilon);
+
+            int pivot = 1;
+            double farthestDistance = 0;
+            for (int i = 1; i < points.Count - 1; i++)
+            {
+                double distance = Distance(points[0], points[i]);
+                if (distance > farthestDistance)
+                {
+                    farthestDistance = distance;
+                    pivot = i;
+                }
+            }
+
+            // Split the cycle at its farthest point and simplify the two open arcs
+            // independently. Passing the whole loop to RDP would give it identical
+            // endpoints and collapse the contour into a degenerate segment.
+            var firstArc = new List<Point>();
+            for (int i = 0; i <= pivot; i++)
+                firstArc.Add(points[i]);
+
+            var secondArc = new List<Point>();
+            for (int i = pivot; i < points.Count; i++)
+                secondArc.Add(points[i]);
+
+            var simplified = Simplify(firstArc, epsilon);
+            var secondSimplified = Simplify(secondArc, epsilon);
+            for (int i = 1; i < secondSimplified.Count; i++)
+                simplified.Add(secondSimplified[i]);
+
+            // The last point is the original closure point (within epsilon of the
+            // first); preserve it so the closing edge remains part of the gesture.
+            return simplified;
+        }
+
+        private static List<Point> Simplify(IList<Point> points, double epsilon)
+        {
+            var keep = new bool[points.Count];
+            keep[0] = true;
+            keep[points.Count - 1] = true;
+            int retainedPointCount = 2;
+
+            var pending = new Stack<Tuple<int, int>>();
+            pending.Push(Tuple.Create(0, points.Count - 1));
+
+            while (pending.Count > 0)
+            {
+                var range = pending.Pop();
+                int first = range.Item1;
+                int last = range.Item2;
+                double maximumDistance = epsilon;
+                int maximumIndex = -1;
+
+                for (int i = first + 1; i < last; i++)
+                {
+                    double distance = DistanceFromLine(points[first], points[last], points[i]);
+                    if (distance > maximumDistance)
+                    {
+                        maximumDistance = distance;
+                        maximumIndex = i;
+                    }
+                }
+
+                if (maximumIndex < 0)
+                    continue;
+
+                keep[maximumIndex] = true;
+                retainedPointCount++;
+                // Bound the amount of geometry emitted from one gesture. The bound
+                // is intentionally larger than the old five-point limit: natural users
+                // commonly trace an entire face or several connected edges in one stroke.
+                // More complex gestures are rejected atomically by the caller.
+                if (retainedPointCount > 13)
+                    return new List<Point>();
+
+                pending.Push(Tuple.Create(first, maximumIndex));
+                pending.Push(Tuple.Create(maximumIndex, last));
+            }
+
+            var simplified = new List<Point>();
+            for (int i = 0; i < points.Count; i++)
+            {
+                if (keep[i])
+                    simplified.Add(points[i]);
+            }
+
+            return simplified;
+        }
+
+        private static Graph BuildHandDrawnGeometryGraph(IList<RawSegment> rawSegments)
+        {
+            var vertices = new List<Vertex>();
+            var edgesByKey = new Dictionary<long, GraphEdge>();
+            double medianEdgeLength = Median(rawSegments.Select(segment => Distance(segment.Start, segment.End)));
+            // Scale snapping to the drawing size, while keeping a hard cap so nearby
+            // but distinct vertices in compact diagrams are not merged indiscriminately.
+            double endpointSnapTolerance = Math.Max(
+                MinimumEndpointSnapTolerance,
+                Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.12));
+
+            var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(rawSegments, endpointSnapTolerance);
+            foreach (var raw in junctionAwareSegments)
+            {
+                int start = GetOrAddVertex(vertices, raw.Start, endpointSnapTolerance);
+                int end = GetOrAddVertex(vertices, raw.End, endpointSnapTolerance);
+                if (start == end)
+                    continue;
+
+                int first = Math.Min(start, end);
+                int second = Math.Max(start, end);
+                long key = ((long)first << 32) | (uint)second;
+
+                if (!edgesByKey.TryGetValue(key, out var edge))
+                {
+                    edge = new GraphEdge(first, second);
+                    edgesByKey.Add(key, edge);
+                }
+
+                edge.SourceStrokes.Add(raw.SourceStroke);
+            }
+
+            var edges = edgesByKey.Values.ToList();
+            CollapseCollinearDegreeTwoVertices(vertices, edges);
+            var adjacency = new Dictionary<int, List<GraphEdge>>();
+            for (int i = 0; i < vertices.Count; i++)
+                adjacency[i] = new List<GraphEdge>();
+
+            foreach (var edge in edges)
+            {
+                adjacency[edge.Start].Add(edge);
+                adjacency[edge.End].Add(edge);
+            }
+
+            var components = new List<GraphComponent>();
+            var visited = new HashSet<int>();
+            foreach (var initialVertex in Enumerable.Range(0, vertices.Count))
+            {
+                if (visited.Contains(initialVertex) || adjacency[initialVertex].Count == 0)
+                    continue;
+
+                var componentEdges = new HashSet<GraphEdge>();
+                var queue = new Queue<int>();
+                queue.Enqueue(initialVertex);
+                visited.Add(initialVertex);
+
+                while (queue.Count > 0)
+                {
+                    int vertex = queue.Dequeue();
+
+                    foreach (var edge in adjacency[vertex])
+                    {
+                        componentEdges.Add(edge);
+                        int other = edge.Start == vertex ? edge.End : edge.Start;
+                        if (visited.Add(other))
+                            queue.Enqueue(other);
+                    }
+                }
+
+                components.Add(new GraphComponent(
+                    vertices,
+                    componentEdges.ToList()));
+            }
+
+            return new Graph(vertices, edges, components);
+        }
+
+        private static List<RawSegment> SplitAtNearbyHandDrawnJunctions(
+            IList<RawSegment> segments,
+            double snapTolerance)
+        {
+            // A hand-drawn endpoint may stop just short of, or slightly overshoot, an
+            // existing edge. Project only endpoints from a different source Stroke onto
+            // the interior of a host segment. Requiring a close interior projection avoids
+            // treating arbitrary long-line crossings as graph vertices.
+            var splitParameters = new List<double>[segments.Count];
+            for (int i = 0; i < segments.Count; i++)
+                splitParameters[i] = new List<double> { 0.0, 1.0 };
+
+            double maximumProjectionGap = Math.Max(4.0, snapTolerance * 0.45);
+            for (int endpointSegmentIndex = 0; endpointSegmentIndex < segments.Count; endpointSegmentIndex++)
+            {
+                var endpointSegment = segments[endpointSegmentIndex];
+                Point[] endpoints = { endpointSegment.Start, endpointSegment.End };
+                foreach (Point endpoint in endpoints)
+                {
+                    for (int hostIndex = 0; hostIndex < segments.Count; hostIndex++)
+                    {
+                        if (hostIndex == endpointSegmentIndex ||
+                            ReferenceEquals(segments[hostIndex].SourceStroke, endpointSegment.SourceStroke))
+                            continue;
+
+                        var host = segments[hostIndex];
+                        double dx = host.End.X - host.Start.X;
+                        double dy = host.End.Y - host.Start.Y;
+                        double lengthSquared = dx * dx + dy * dy;
+                        if (lengthSquared < MinimumEdgeLength * MinimumEdgeLength)
+                            continue;
+
+                        double t = ((endpoint.X - host.Start.X) * dx +
+                                    (endpoint.Y - host.Start.Y) * dy) / lengthSquared;
+                        if (t < 0.10 || t > 0.90)
+                            continue;
+
+                        var projection = new Point(host.Start.X + t * dx, host.Start.Y + t * dy);
+                        if (Distance(endpoint, projection) > maximumProjectionGap)
+                            continue;
+
+                        splitParameters[hostIndex].Add(t);
+                    }
+                }
+            }
+
+            var result = new List<RawSegment>(segments.Count);
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var source = segments[i];
+                var parameters = splitParameters[i]
+                    .Distinct()
+                    .OrderBy(value => value)
+                    .ToArray();
+
+                for (int p = 1; p < parameters.Length; p++)
+                {
+                    double startT = parameters[p - 1];
+                    double endT = parameters[p];
+                    if (endT - startT < 0.02)
+                        continue;
+
+                    Point start = Interpolate(source.Start, source.End, startT);
+                    Point end = Interpolate(source.Start, source.End, endT);
+                    if (Distance(start, end) >= MinimumEdgeLength * 0.5)
+                        result.Add(new RawSegment(source.SourceStroke, start, end));
+                }
+            }
+
+            return result;
+        }
+
+        private static Point Interpolate(Point start, Point end, double amount)
+        {
+            return new Point(
+                start.X + (end.X - start.X) * amount,
+                start.Y + (end.Y - start.Y) * amount);
+        }
+
+        private static void CollapseCollinearDegreeTwoVertices(
+            IList<Vertex> vertices,
+            IList<GraphEdge> edges)
+        {
+            // A hand-drawn edge is often split across multiple pen lifts. Collapse
+            // near-collinear degree-2 joints into one topological edge, while keeping
+            // every contributing Stroke for safe removal and style validation.
+            const double maximumDeviationRadians = 0.30;
+            bool changed;
+            do
+            {
+                changed = false;
+                var adjacency = new Dictionary<int, List<GraphEdge>>();
+                for (int i = 0; i < vertices.Count; i++)
+                    adjacency[i] = new List<GraphEdge>();
+                foreach (var edge in edges)
+                {
+                    adjacency[edge.Start].Add(edge);
+                    adjacency[edge.End].Add(edge);
+                }
+
+                for (int vertexIndex = 0; vertexIndex < vertices.Count; vertexIndex++)
+                {
+                    var incident = adjacency[vertexIndex];
+                    if (incident.Count != 2)
+                        continue;
+
+                    var first = incident[0];
+                    var second = incident[1];
+                    int firstOther = first.Start == vertexIndex ? first.End : first.Start;
+                    int secondOther = second.Start == vertexIndex ? second.End : second.Start;
+                    if (firstOther == secondOther)
+                        continue;
+
+                    Point center = vertices[vertexIndex].Position;
+                    Point firstPoint = vertices[firstOther].Position;
+                    Point secondPoint = vertices[secondOther].Position;
+                    double ax = firstPoint.X - center.X;
+                    double ay = firstPoint.Y - center.Y;
+                    double bx = secondPoint.X - center.X;
+                    double by = secondPoint.Y - center.Y;
+                    double lengths = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
+                    if (lengths < 0.001)
+                        continue;
+
+                    double cosine = (ax * bx + ay * by) / lengths;
+                    if (cosine > -Math.Cos(maximumDeviationRadians))
+                        continue;
+
+                    int start = Math.Min(firstOther, secondOther);
+                    int end = Math.Max(firstOther, secondOther);
+                    var merged = edges.FirstOrDefault(edge =>
+                        edge.Start == start && edge.End == end &&
+                        !ReferenceEquals(edge, first) && !ReferenceEquals(edge, second));
+
+                    edges.Remove(first);
+                    edges.Remove(second);
+                    if (merged == null)
+                    {
+                        merged = new GraphEdge(start, end);
+                        edges.Add(merged);
+                    }
+
+                    foreach (var source in first.SourceStrokes)
+                        merged.SourceStrokes.Add(source);
+                    foreach (var source in second.SourceStrokes)
+                        merged.SourceStrokes.Add(source);
+
+                    changed = true;
+                    break; // rebuild adjacency after each contraction
+                }
+            } while (changed);
+        }
+
+        private static bool HaveCompatibleDrawingAttributes(IEnumerable<Stroke> strokes)
+        {
+            var sourceStrokes = strokes.Where(stroke => stroke != null).ToArray();
+            if (sourceStrokes.Length == 0)
+                return false;
+
+            var baseline = sourceStrokes[0].DrawingAttributes;
+            if (baseline == null)
+                return sourceStrokes.All(stroke => stroke.DrawingAttributes == null);
+
+            return sourceStrokes.Skip(1).All(stroke =>
+            {
+                var attributes = stroke.DrawingAttributes;
+                return attributes != null &&
+                       attributes.Color == baseline.Color &&
+                       Math.Abs(attributes.Width - baseline.Width) < 0.01 &&
+                       Math.Abs(attributes.Height - baseline.Height) < 0.01 &&
+                       attributes.FitToCurve == baseline.FitToCurve &&
+                       attributes.IsHighlighter == baseline.IsHighlighter &&
+                       attributes.IgnorePressure == baseline.IgnorePressure &&
+                       attributes.StylusTip == baseline.StylusTip;
+            });
+        }
+
+        private static int GetOrAddVertex(IList<Vertex> vertices, Point point, double snapTolerance)
+        {
+            // Select the nearest candidate rather than the first one encountered. This
+            // avoids order-dependent snapping when several endpoints are close together.
+            int nearestIndex = -1;
+            double nearestDistance = snapTolerance;
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                double distance = Distance(vertices[i].Position, point);
+                if (distance > nearestDistance)
+                    continue;
+
+                nearestDistance = distance;
+                nearestIndex = i;
+            }
+
+            if (nearestIndex >= 0)
+            {
+                vertices[nearestIndex].AddSample(point);
+                return nearestIndex;
+            }
+
+            vertices.Add(new Vertex(point));
+            return vertices.Count - 1;
+        }
+
+        private static double Median(IEnumerable<double> values)
+        {
+            var ordered = values.Where(value => value > 0 && !double.IsNaN(value) && !double.IsInfinity(value))
+                .OrderBy(value => value)
+                .ToArray();
+            if (ordered.Length == 0)
+                return 0;
+
+            int middle = ordered.Length / 2;
+            return ordered.Length % 2 == 0
+                ? (ordered[middle - 1] + ordered[middle]) / 2.0
+                : ordered[middle];
+        }
+
+        private static bool TryMatchSolidTopology(
+            GraphComponent component,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron,
+            out InkSolidGeometryType solidType,
+            out double topologyScore)
+        {
+            solidType = InkSolidGeometryType.Unknown;
+            topologyScore = 0;
+
+            int vertexCount = component.Vertices.Count;
+            int edgeCount = component.Edges.Count;
+            var degrees = component.GetDegrees();
+
+            // Cuboid / cube wireframe: 8 vertices, 12 edges, degree 3 at every vertex.
+            if (enableCuboid && vertexCount == 8 && edgeCount == 12 && degrees.All(degree => degree == 3))
+            {
+                if (HasThreeParallelEdgeFamilies(component))
+                {
+                    solidType = InkSolidGeometryType.Cuboid;
+                    topologyScore = 0.92;
+                    return true;
+                }
+            }
+
+            // Square pyramid: one degree-4 apex and four degree-3 base vertices.
+            if (enableSquarePyramid && vertexCount == 5 && edgeCount == 8 &&
+                degrees.Count(degree => degree == 4) == 1 &&
+                degrees.Count(degree => degree == 3) == 4 &&
+                IsSquarePyramidTopology(component))
+            {
+                solidType = InkSolidGeometryType.SquarePyramid;
+                topologyScore = 0.90;
+                return true;
+            }
+
+            // Triangular prism: two disjoint triangular faces joined by three matching edges.
+            if (enableTriangularPrism && vertexCount == 6 && edgeCount == 9 && degrees.All(degree => degree == 3) &&
+                IsTriangularPrismTopology(component))
+            {
+                solidType = InkSolidGeometryType.TriangularPrism;
+                topologyScore = 0.90;
+                return true;
+            }
+
+            // Tetrahedron: complete graph K4.
+            if (enableTetrahedron && vertexCount == 4 && edgeCount == 6 && degrees.All(degree => degree == 3))
+            {
+                solidType = InkSolidGeometryType.Tetrahedron;
+                topologyScore = 0.88;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool HasThreeParallelEdgeFamilies(GraphComponent component)
+        {
+            var groups = new List<DirectionGroup>();
+            foreach (var edge in component.Edges)
+            {
+                var start = component.VerticesByIndex[edge.Start].Position;
+                var end = component.VerticesByIndex[edge.End].Position;
+                double angle = NormalizeUndirectedAngle(Math.Atan2(end.Y - start.Y, end.X - start.X));
+
+                DirectionGroup match = groups.FirstOrDefault(
+                    group => AngleDistance(group.MeanAngle, angle) <= ParallelAngleTolerance);
+                if (match == null)
+                {
+                    match = new DirectionGroup();
+                    groups.Add(match);
+                }
+
+                match.Add(angle, Distance(start, end));
+            }
+
+            if (groups.Count != 3 || groups.Any(group => group.Count != 4))
+                return false;
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                if (groups[i].LengthCoefficientOfVariation > 0.65)
+                    return false;
+
+                for (int j = i + 1; j < groups.Count; j++)
+                {
+                    var separation = AngleDistance(groups[i].MeanAngle, groups[j].MeanAngle);
+                    if (separation < 0.12)
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsSquarePyramidTopology(GraphComponent component)
+        {
+            int apex = -1;
+            for (int i = 0; i < component.Vertices.Count; i++)
+            {
+                if (component.GetDegree(i) == 4)
+                {
+                    apex = i;
+                    break;
+                }
+            }
+
+            if (apex < 0)
+                return false;
+
+            var baseVertices = Enumerable.Range(0, component.Vertices.Count)
+                .Where(index => index != apex)
+                .ToArray();
+
+            var baseEdges = new List<Tuple<int, int>>();
+            foreach (var edge in component.Edges)
+            {
+                int start = component.LocalIndexOf(edge.Start);
+                int end = component.LocalIndexOf(edge.End);
+                if (start != apex && end != apex)
+                    baseEdges.Add(Tuple.Create(start, end));
+            }
+
+            if (baseEdges.Count != 4)
+                return false;
+
+            foreach (int vertex in baseVertices)
+            {
+                if (baseEdges.Count(edge => edge.Item1 == vertex || edge.Item2 == vertex) != 2)
+                    return false;
+                if (!component.HasEdge(apex, vertex))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsTriangularPrismTopology(GraphComponent component)
+        {
+            var triangles = new List<int[]>();
+            int count = component.Vertices.Count;
+
+            for (int a = 0; a < count; a++)
+            for (int b = a + 1; b < count; b++)
+            for (int c = b + 1; c < count; c++)
+            {
+                if (component.HasEdge(a, b) && component.HasEdge(b, c) && component.HasEdge(c, a))
+                    triangles.Add(new[] { a, b, c });
+            }
+
+            for (int i = 0; i < triangles.Count; i++)
+            for (int j = i + 1; j < triangles.Count; j++)
+            {
+                var first = triangles[i];
+                var second = triangles[j];
+                if (first.Intersect(second).Any())
+                    continue;
+
+                int crossEdges = 0;
+                var matchedSecondVertices = new HashSet<int>();
+                foreach (int firstVertex in first)
+                {
+                    var matches = second.Where(secondVertex => component.HasEdge(firstVertex, secondVertex)).ToArray();
+                    if (matches.Length != 1 || !matchedSecondVertices.Add(matches[0]))
+                        break;
+                    crossEdges++;
+                }
+
+                if (crossEdges == 3 && matchedSecondVertices.Count == 3)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static double NormalizeUndirectedAngle(double angle)
+        {
+            while (angle < 0) angle += Math.PI;
+            while (angle >= Math.PI) angle -= Math.PI;
+            return angle;
+        }
+
+        private static double AngleDistance(double first, double second)
+        {
+            double delta = Math.Abs(first - second);
+            return Math.Min(delta, Math.PI - delta);
+        }
+
+        private static double Distance(Point first, Point second)
+        {
+            double dx = first.X - second.X;
+            double dy = first.Y - second.Y;
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        private static double DistanceFromLine(Point start, Point end, Point point)
+        {
+            double length = Distance(start, end);
+            if (length < 0.001)
+                return Distance(start, point);
+
+            return Math.Abs(
+                (end.Y - start.Y) * point.X -
+                (end.X - start.X) * point.Y +
+                end.X * start.Y - end.Y * start.X) / length;
+        }
+
+        private static bool IsFinite(Point point)
+        {
+            return double.IsFinite(point.X) && double.IsFinite(point.Y);
+        }
+
+        private sealed class RecognitionAttempt
+        {
+            public static readonly RecognitionAttempt Empty =
+                new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
+
+            public RecognitionAttempt(InkGeometryRecognitionResult result, bool hasPromisingPartialTopology)
+            {
+                Result = result;
+                HasPromisingPartialTopology = hasPromisingPartialTopology;
+            }
+
+            public InkGeometryRecognitionResult Result { get; }
+            public bool HasPromisingPartialTopology { get; }
+        }
+
+        private sealed class RawSegment
+        {
+            public RawSegment(Stroke sourceStroke, Point start, Point end)
+            {
+                SourceStroke = sourceStroke;
+                Start = start;
+                End = end;
+            }
+
+            public Stroke SourceStroke { get; }
+            public Point Start { get; }
+            public Point End { get; }
+        }
+
+        private sealed class Vertex
+        {
+            private double _sumX;
+            private double _sumY;
+            private int _sampleCount;
+
+            public Vertex(Point point)
+            {
+                AddSample(point);
+            }
+
+            public Point Position { get; private set; }
+
+            public void AddSample(Point point)
+            {
+                _sumX += point.X;
+                _sumY += point.Y;
+                _sampleCount++;
+                Position = new Point(_sumX / _sampleCount, _sumY / _sampleCount);
+            }
+        }
+
+        private sealed class GraphEdge
+        {
+            public GraphEdge(int start, int end)
+            {
+                Start = start;
+                End = end;
+                SourceStrokes = new HashSet<Stroke>();
+            }
+
+            public int Start { get; }
+            public int End { get; }
+            public HashSet<Stroke> SourceStrokes { get; }
+        }
+
+        private sealed class GraphComponent
+        {
+            private readonly Dictionary<int, int> _localIndices;
+
+            public GraphComponent(List<Vertex> vertices, List<GraphEdge> edges)
+            {
+                VerticesByIndex = new Dictionary<int, Vertex>();
+                var degrees = new Dictionary<int, int>();
+                var sources = new HashSet<Stroke>();
+
+                foreach (var edge in edges)
+                {
+                    VerticesByIndex[edge.Start] = null;
+                    VerticesByIndex[edge.End] = null;
+                    degrees[edge.Start] = degrees.TryGetValue(edge.Start, out var startDegree) ? startDegree + 1 : 1;
+                    degrees[edge.End] = degrees.TryGetValue(edge.End, out var endDegree) ? endDegree + 1 : 1;
+                    foreach (var source in edge.SourceStrokes)
+                        sources.Add(source);
+                }
+
+                // The caller passes the full vertex list; map global indexes to local indexes.
+                var orderedGlobalIndices = degrees.Keys.OrderBy(index => index).ToArray();
+                _localIndices = new Dictionary<int, int>();
+                for (int i = 0; i < orderedGlobalIndices.Length; i++)
+                {
+                    _localIndices[orderedGlobalIndices[i]] = i;
+                    VerticesByIndex[orderedGlobalIndices[i]] = vertices[orderedGlobalIndices[i]];
+                }
+
+                Vertices = orderedGlobalIndices.Select(index => vertices[index]).ToList();
+                Edges = edges;
+                Degrees = orderedGlobalIndices.Select(index => degrees[index]).ToArray();
+                SourceStrokes = sources;
+            }
+
+            public List<Vertex> Vertices { get; }
+            public Dictionary<int, Vertex> VerticesByIndex { get; }
+            public List<GraphEdge> Edges { get; }
+            public int[] Degrees { get; }
+            public HashSet<Stroke> SourceStrokes { get; }
+
+            public int GetDegree(int localIndex) => Degrees[localIndex];
+            public int[] GetDegrees() => Degrees;
+
+            public int LocalIndexOf(int globalIndex) => _localIndices.TryGetValue(globalIndex, out var local) ? local : -1;
+
+            public bool ContainsStroke(Stroke stroke) => SourceStrokes.Contains(stroke);
+
+            public bool HasEdge(int localStart, int localEnd)
+            {
+                if (localStart < 0 || localEnd < 0 || localStart >= Vertices.Count || localEnd >= Vertices.Count)
+                    return false;
+
+                int globalStart = _localIndices.First(pair => pair.Value == localStart).Key;
+                int globalEnd = _localIndices.First(pair => pair.Value == localEnd).Key;
+                return Edges.Any(edge =>
+                    (edge.Start == globalStart && edge.End == globalEnd) ||
+                    (edge.Start == globalEnd && edge.End == globalStart));
+            }
+        }
+
+        private sealed class Graph
+        {
+            public Graph(List<Vertex> vertices, List<GraphEdge> edges, List<GraphComponent> components)
+            {
+                Vertices = vertices;
+                Edges = edges;
+                Components = components;
+            }
+
+            public List<Vertex> Vertices { get; }
+            public List<GraphEdge> Edges { get; }
+            public List<GraphComponent> Components { get; }
+
+            public bool IsAnySourceStrokeSharedAcrossComponents(GraphComponent target)
+            {
+                var componentCounts = new Dictionary<Stroke, int>();
+                foreach (var component in Components)
+                {
+                    foreach (var source in component.SourceStrokes)
+                    {
+                        componentCounts[source] = componentCounts.TryGetValue(source, out var count) ? count + 1 : 1;
+                    }
+                }
+
+                return target.SourceStrokes.Any(source =>
+                    componentCounts.TryGetValue(source, out var count) && count > 1);
+            }
+        }
+
+        private sealed class DirectionGroup
+        {
+            private double _sumSin;
+            private double _sumCos;
+            private readonly List<double> _lengths = new List<double>();
+
+            public int Count => _lengths.Count;
+
+            public double MeanAngle
+            {
+                get
+                {
+                    double angle = Math.Atan2(_sumSin, _sumCos) / 2.0;
+                    return NormalizeUndirectedAngle(angle);
+                }
+            }
+
+            public double LengthCoefficientOfVariation
+            {
+                get
+                {
+                    if (_lengths.Count < 2)
+                        return 1;
+
+                    double mean = _lengths.Average();
+                    if (mean <= 0)
+                        return 1;
+
+                    double variance = _lengths.Select(length => (length - mean) * (length - mean)).Average();
+                    return Math.Sqrt(variance) / mean;
+                }
+            }
+
+            public void Add(double angle, double length)
+            {
+                _sumSin += Math.Sin(angle * 2.0);
+                _sumCos += Math.Cos(angle * 2.0);
+                _lengths.Add(length);
+            }
+        }
+    }
+
+    internal static class InkGeometryContextManager
+    {
+        public const int DefaultContextStrokeCount = 20;
+        private const int MaximumContextStrokeCount = 80;
+
+        public static StrokeCollection Capture(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int requestedCount = DefaultContextStrokeCount)
+        {
+            var snapshot = new StrokeCollection();
+            if (canvasStrokes == null)
+                return snapshot;
+
+            int limit = Math.Max(1, Math.Min(MaximumContextStrokeCount, requestedCount));
+            int start = Math.Max(0, canvasStrokes.Count - limit);
+            for (int i = start; i < canvasStrokes.Count; i++)
+                snapshot.Add(canvasStrokes[i]);
+
+            if (activeStroke != null && !snapshot.Contains(activeStroke))
+            {
+                snapshot.Add(activeStroke);
+                while (snapshot.Count > limit)
+                {
+                    int removeIndex = 0;
+                    while (removeIndex < snapshot.Count && ReferenceEquals(snapshot[removeIndex], activeStroke))
+                        removeIndex++;
+
+                    if (removeIndex >= snapshot.Count)
+                        break;
+
+                    snapshot.RemoveAt(removeIndex);
+                }
+            }
+
+            return snapshot;
+        }
+    }
+
+    internal enum InkSolidGeometryType
+    {
+        Unknown = 0,
+        Cuboid = 1,
+        SquarePyramid = 2,
+        TriangularPrism = 3,
+        Tetrahedron = 4
+    }
+
+    internal sealed class InkGeometryLineSegment
+    {
+        public InkGeometryLineSegment(Point start, Point end, Stroke sourceStroke)
+        {
+            Start = start;
+            End = end;
+            SourceStroke = sourceStroke;
+        }
+
+        public Point Start { get; }
+        public Point End { get; }
+        public Stroke SourceStroke { get; }
+    }
+
+    internal sealed class InkGeometryRecognitionResult
+    {
+        public static readonly InkGeometryRecognitionResult Empty =
+            new InkGeometryRecognitionResult(
+                InkSolidGeometryType.Unknown,
+                0,
+                0,
+                new StrokeCollection(),
+                new List<InkGeometryLineSegment>());
+
+        public InkGeometryRecognitionResult(
+            InkSolidGeometryType solidType,
+            double topologyScore,
+            int contextStrokeCount,
+            StrokeCollection strokesToRemove,
+            IList<InkGeometryLineSegment> segments)
+        {
+            SolidType = solidType;
+            TopologyScore = topologyScore;
+            ContextStrokeCount = contextStrokeCount;
+            StrokesToRemove = strokesToRemove ?? new StrokeCollection();
+            Segments = segments ?? new List<InkGeometryLineSegment>();
+        }
+
+        public bool IsSuccess =>
+            SolidType != InkSolidGeometryType.Unknown &&
+            TopologyScore >= 0.82 &&
+            StrokesToRemove.Count >= 1 &&
+            Segments.Count >= 6;
+
+        public InkSolidGeometryType SolidType { get; }
+        public double TopologyScore { get; }
+        public int ContextStrokeCount { get; }
+        public StrokeCollection StrokesToRemove { get; }
+        public IList<InkGeometryLineSegment> Segments { get; }
+    }
+}

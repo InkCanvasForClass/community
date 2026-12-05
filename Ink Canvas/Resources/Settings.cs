@@ -1681,6 +1681,20 @@ namespace Ink_Canvas
         /// <summary>收笔后延迟识别的毫秒数（300-5000，默认 2000），多笔一字时等用户写完再识别。</summary>
         [JsonProperty("handwritingBeautifyDebounceMs")]
         public int HandwritingBeautifyDebounceMs { get; set; } = 2000;
+        /// <summary>是否启用基于上下文墨迹的线框立体几何语义识别。</summary>
+        [JsonProperty("enableSolidGeometryRecognition")]
+        public bool EnableSolidGeometryRecognition { get; set; } = true;
+        /// <summary>立体几何语义识别使用的最近上下文笔画数量（5-80，默认 20）。</summary>
+        [JsonProperty("solidGeometryContextStrokeCount")]
+        public int SolidGeometryContextStrokeCount { get; set; } = 20;
+        [JsonProperty("solidGeometryEnableCuboid")]
+        public bool SolidGeometryEnableCuboid { get; set; } = true;
+        [JsonProperty("solidGeometryEnableSquarePyramid")]
+        public bool SolidGeometryEnableSquarePyramid { get; set; } = true;
+        [JsonProperty("solidGeometryEnableTriangularPrism")]
+        public bool SolidGeometryEnableTriangularPrism { get; set; } = true;
+        [JsonProperty("solidGeometryEnableTetrahedron")]
+        public bool SolidGeometryEnableTetrahedron { get; set; } = true;
     }
 
     public class RandSettings
