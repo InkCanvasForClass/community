@@ -28,7 +28,7 @@ namespace Ink_Canvas.Helpers
             foreach (var windowSize in ContextWindowSizes)
             {
                 var snapshot = InkGeometryContextManager.Capture(canvasStrokes, activeStroke, windowSize);
-                var attempt = AnalyzeSnapshot(snapshot, activeStroke, windowSize);
+                var attempt = AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count);
                 if (attempt.Result.IsSuccess)
                     return attempt.Result;
 
@@ -75,7 +75,7 @@ namespace Ink_Canvas.Helpers
                 if (!TryClassify(component, out var solidType, out var confidence))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
-                if (confidence < 0.82 || component.SourceStrokes.Count < 2)
+                if (confidence < 0.82 || component.SourceStrokes.Count < 1)
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
                 // Removing a WPF Stroke removes all of its segments. Never correct a
@@ -367,7 +367,7 @@ namespace Ink_Canvas.Helpers
                 for (int j = i + 1; j < groups.Count; j++)
                 {
                     var separation = AngleDistance(groups[i].MeanAngle, groups[j].MeanAngle);
-                    if (separation < 0.12 || separation > Math.PI / 2 - 0.04)
+                    if (separation < 0.12)
                         return false;
                 }
             }
@@ -776,7 +776,7 @@ namespace Ink_Canvas.Helpers
         public bool IsSuccess =>
             SolidType != InkSolidGeometryType.Unknown &&
             Confidence >= 0.82 &&
-            StrokesToRemove.Count >= 2 &&
+            StrokesToRemove.Count >= 1 &&
             Segments.Count >= 6;
 
         public InkSolidGeometryType SolidType { get; }
