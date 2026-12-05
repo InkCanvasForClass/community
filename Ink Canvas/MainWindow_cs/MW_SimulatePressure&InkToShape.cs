@@ -659,9 +659,12 @@ namespace Ink_Canvas
                     strokeForHandwritingBeautify = inkCanvas.Strokes[inkCanvas.Strokes.Count - 1];
 
 
-                if (ShapeRecognitionRouter.ShouldRunShapeRecognition(
-                        Settings.InkToShape.IsInkToShapeEnabled,
-                        ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine)))
+                bool runRegularShapeRecognition = ShapeRecognitionRouter.ShouldRunShapeRecognition(
+                    Settings.InkToShape.IsInkToShapeEnabled,
+                    ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine));
+
+                // 立体几何语义识别有自己的设置，不应被普通二维形状识别总开关或引擎可用性挡住。
+                if (runRegularShapeRecognition || Settings.InkToShape.EnableSolidGeometryRecognition)
                 {
                     async Task InkToShapeProcessCoreAsync()
                     {
@@ -746,6 +749,10 @@ namespace Ink_Canvas
                                     return;
                                 }
                             }
+
+                            // 普通二维形状识别仍遵循原来的总开关；立体语义识别已在上方独立执行。
+                            if (!runRegularShapeRecognition)
+                                return;
 
                             var shapeMode = ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine);
                             InkShapeRecognitionResult result = InkShapeRecognitionResult.Empty;
