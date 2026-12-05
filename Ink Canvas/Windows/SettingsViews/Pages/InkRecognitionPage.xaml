@@ -70,9 +70,6 @@
                             Description="{x:Static props:CanvasStrings.InkRecog_SolidGeometryTypesHint}"
                             Visibility="{Binding IsOn, ElementName=CardEnableSolidGeometryRecognition, Converter={StaticResource BooleanToVisibilityConverter}}"
                             IsExpanded="True" d:Visibility="Visible" d:IsExpanded="True">
-                        <ui:SettingsExpander.HeaderIcon>
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Cube}" />
-                        </ui:SettingsExpander.HeaderIcon>
                         <ui:SettingsExpander.Items>
                             <ui:SettingsCard ContentAlignment="Left">
                                 <CheckBox x:Name="CheckBoxSolidGeometryCuboid" IsChecked="True"
