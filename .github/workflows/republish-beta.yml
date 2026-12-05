@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$TARGET" in
-            "1.8.1.1 (.NET 6)")
+            "1.8.1.1 (.NET 10)")
               VERSION="1.8.1.1"
               FRAMEWORK="NET 10"
               RUN_ID="46318929539"
@@ -128,7 +128,7 @@ jobs:
           repository: InkCanvasForClass/community-beta
           token: ${{ steps.beta-token.outputs.token }}
           tag_name: ${{ steps.source.outputs.version }}
-          target_commitish: ${{ steps.source.outputs.source_sha }}
+          target_commitish: main
           name: ICC CE ${{ steps.source.outputs.version }} (${{ steps.source.outputs.framework }})
           body_path: release-notes.md
           draft: false
