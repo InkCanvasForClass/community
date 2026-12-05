@@ -31,6 +31,7 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesOneStrokeContainingMultipleEdges,
                 RecognizesOneEdgeSplitAcrossMultipleStrokes,
                 RecognizesNearMissPenLiftedEdge,
+                RecognizesUnsnappedEndpoints,
                 RecognizesSmallFreehandWobble,
                 RecognizesRepeatedTracingWithMatchingStyle,
                 RejectsSplitEdgeWithConflictingStyles,
@@ -95,8 +96,8 @@ namespace InkCanvas.Calibration.Tests
         {
             var strokes = CreateCuboidWithoutEdge(Front[0], Front[1]);
             Point midpoint = new Point((Front[0].X + Front[1].X) / 2, (Front[0].Y + Front[1].Y) / 2);
-            var firstHalf = Line(Front[0], new Point(midpoint.X - 2, midpoint.Y));
-            var secondHalf = Line(new Point(midpoint.X + 2, midpoint.Y), Front[1]);
+            var firstHalf = Line(Front[0], new Point(midpoint.X - 6, midpoint.Y));
+            var secondHalf = Line(new Point(midpoint.X + 6, midpoint.Y), Front[1]);
             strokes.Insert(0, firstHalf);
             strokes.Insert(1, secondHalf);
 
@@ -105,6 +106,32 @@ namespace InkCanvas.Calibration.Tests
                 "A small pen-lift gap on a straight edge should be joined without changing source strokes");
             Require(result.StrokesToRemove.Contains(firstHalf) && result.StrokesToRemove.Contains(secondHalf),
                 "Both near-miss fragments must retain source provenance for safe replacement");
+        }
+
+        private static void RecognizesUnsnappedEndpoints()
+        {
+            var ideal = CreateCuboid();
+            var strokes = new StrokeCollection();
+            for (int i = 0; i < ideal.Count; i++)
+            {
+                Stroke source = ideal[i];
+                StylusPoint start = source.StylusPoints[0];
+                StylusPoint end = source.StylusPoints[source.StylusPoints.Count - 1];
+                double startX = ((i * 7) % 5 - 2) * 3.5;
+                double startY = ((i * 3) % 5 - 2) * 3.5;
+                double endX = ((i * 11 + 1) % 5 - 2) * 3.5;
+                double endY = ((i * 13 + 2) % 5 - 2) * 3.5;
+                strokes.Add(new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(start.X + startX, start.Y + startY, 0.5f),
+                    new StylusPoint(end.X + endX, end.Y + endY, 0.5f)
+                }));
+            }
+
+            var active = strokes[strokes.Count - 1];
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "Independent endpoint offsets should still snap into the intended hand-drawn vertices");
         }
 
         private static void RecognizesSmallFreehandWobble()
@@ -118,7 +145,7 @@ namespace InkCanvas.Calibration.Tests
                 var points = new StylusPointCollection
                 {
                     new StylusPoint(start.X, start.Y, start.PressureFactor),
-                    new StylusPoint((start.X + end.X) / 2 + 2.0, (start.Y + end.Y) / 2 - 2.5, 0.5f),
+                    new StylusPoint((start.X + end.X) / 2 + 7.0, (start.Y + end.Y) / 2 - 8.0, 0.5f),
                     new StylusPoint(end.X, end.Y, end.PressureFactor)
                 };
                 strokes[i] = new Stroke(points);
