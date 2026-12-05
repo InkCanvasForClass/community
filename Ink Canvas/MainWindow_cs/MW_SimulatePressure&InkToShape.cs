@@ -681,6 +681,55 @@ namespace Ink_Canvas
                             // 处理矩形参考线系统
                             ProcessRectangleGuideLines(e.Stroke);
 
+                            // 立体图形语义识别独立于 IACore / WinRT 基础形状识别。
+                            // 默认查看最近 20 笔；仅存在部分立体拓扑时才扩大到 40 / 80 笔。
+                            // 输入只读，不对原始 StylusPoints 做插值、平滑或重采样。
+                            var geometryActiveStroke = wasStraightened &&
+                                                       straightStrokeForHandwritingKey != null &&
+                                                       inkCanvas.Strokes.Contains(straightStrokeForHandwritingKey)
+                                ? straightStrokeForHandwritingKey
+                                : e.Stroke;
+                            var geometryResult = InkGeometrySemanticRecognizer.Recognize(
+                                inkCanvas.Strokes,
+                                geometryActiveStroke);
+                            if (geometryResult.IsSuccess)
+                            {
+                                var geometryReplacements = new StrokeCollection();
+                                var geometryStyleSource = geometryActiveStroke;
+                                foreach (var segment in geometryResult.Segments)
+                                {
+                                    // 每条规则边只创建两个端点，不向原始轨迹写入采样点或插值点。
+                                    var linePoints = new StylusPointCollection
+                                    {
+                                        new StylusPoint(segment.Start.X, segment.Start.Y, 0.5f),
+                                        new StylusPoint(segment.End.X, segment.End.Y, 0.5f)
+                                    };
+                                    var correctedEdge = new Stroke(linePoints)
+                                    {
+                                        DrawingAttributes = geometryStyleSource?.DrawingAttributes?.Clone()
+                                                            ?? inkCanvas.DefaultDrawingAttributes.Clone()
+                                    };
+                                    correctedEdge.DrawingAttributes.FitToCurve = false;
+                                    correctedEdge.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                    UInk.IccShapeDescriptor.Recognize(correctedEdge, UInk.IccShapeDescriptor.Tool.Line);
+                                    geometryReplacements.Add(correctedEdge);
+                                }
+
+                                if (geometryReplacements.Count == geometryResult.Segments.Count &&
+                                    geometryReplacements.Count > 0)
+                                {
+                                    ReplaceStrokesSafely(
+                                        geometryResult.StrokesToRemove,
+                                        geometryReplacements,
+                                        geometryActiveStroke);
+                                    newStrokes = new StrokeCollection();
+                                    LogHelper.WriteLogToFile(
+                                        $"[几何语义] 识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，置信度={geometryResult.Confidence:P0}",
+                                        LogHelper.LogType.Info);
+                                    return;
+                                }
+                            }
+
                             var shapeMode = ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine);
                             InkShapeRecognitionResult result = InkShapeRecognitionResult.Empty;
 
