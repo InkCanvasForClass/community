@@ -292,10 +292,11 @@ namespace Ink_Canvas.Helpers
 
                 keep[maximumIndex] = true;
                 retainedPointCount++;
-                // Solid edges should remain close to a straight segment. Stop early on
-                // complex freehand strokes instead of running an unbounded RDP pass on
-                // a large noisy trace on the UI thread.
-                if (retainedPointCount > 5)
+                // Bound the amount of geometry emitted from one gesture. The bound
+                // is intentionally larger than the old five-point limit: natural users
+                // commonly trace an entire face or several connected edges in one stroke.
+                // More complex gestures are rejected atomically by the caller.
+                if (retainedPointCount > 13)
                     return new List<Point>();
 
                 pending.Push(Tuple.Create(first, maximumIndex));
