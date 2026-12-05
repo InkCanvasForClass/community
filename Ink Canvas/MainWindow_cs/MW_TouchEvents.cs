@@ -680,7 +680,7 @@ namespace Ink_Canvas
             }
             else
             {
-                // TouchVelocity already pre-interpolates geometrically; avoid another midpoint expansion.
+                // Raw touch samples keep their reported coordinates without midpoint expansion.
                 strokeVisual.Add(new StylusPoint(filteredX, filteredY, pressure));
                 state.LastSmoothX = filteredX;
                 state.LastSmoothY = filteredY;
