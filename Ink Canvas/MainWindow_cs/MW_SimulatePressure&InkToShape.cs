@@ -692,9 +692,13 @@ namespace Ink_Canvas
                             var geometryResult = InkGeometryRecognitionResult.Empty;
                             try
                             {
-                                geometryResult = InkGeometrySemanticRecognizer.Recognize(
-                                    inkCanvas.Strokes,
-                                    geometryActiveStroke);
+                                if (Settings.InkToShape.EnableSolidGeometryRecognition)
+                                {
+                                    geometryResult = InkGeometrySemanticRecognizer.Recognize(
+                                        inkCanvas.Strokes,
+                                        geometryActiveStroke,
+                                        Settings.InkToShape.SolidGeometryContextStrokeCount);
+                                }
                             }
                             catch (Exception geometryException)
                             {
