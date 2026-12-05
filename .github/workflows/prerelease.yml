@@ -699,13 +699,6 @@ jobs:
           scope: InkCanvasForClass/community-beta
           identity: repo-sync
 
-      - name: Get download token
-        uses: octo-sts/action@main
-        id: octo-sts-downloads
-        with:
-          scope: InkCanvasForClass/downloads
-          identity: repo-sync
-
       - name: Update AutomaticUpdateVersionControl in beta repo
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
@@ -755,6 +748,13 @@ jobs:
             -f content="$CONTENT" \
             -f branch="net10" \
             ${SHA:+-f sha="$SHA"}
+
+      - name: Get download token
+        uses: octo-sts/action@main
+        id: octo-sts-downloads
+        with:
+          scope: InkCanvasForClass/downloads
+          identity: repo-sync
 
       # Optional downloads mirror sync runs after beta release; mirror failures must not block it.
       - name: Sync downloads repos(Universal)
