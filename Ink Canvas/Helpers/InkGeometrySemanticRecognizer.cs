@@ -42,6 +42,21 @@ namespace Ink_Canvas.Helpers
             return InkGeometryRecognitionResult.Empty;
         }
 
+        internal static InkGeometryRecognitionResult RecognizeWithContextWindow(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int contextStrokeCount)
+        {
+            if (canvasStrokes == null || activeStroke == null)
+                return InkGeometryRecognitionResult.Empty;
+
+            var snapshot = InkGeometryContextManager.Capture(
+                canvasStrokes,
+                activeStroke,
+                contextStrokeCount);
+            return AnalyzeSnapshot(snapshot, activeStroke, snapshot.Count).Result;
+        }
+
         private static RecognitionAttempt AnalyzeSnapshot(
             StrokeCollection snapshot,
             Stroke activeStroke,
