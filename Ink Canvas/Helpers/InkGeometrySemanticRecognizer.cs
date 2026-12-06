@@ -784,14 +784,16 @@ namespace Ink_Canvas.Helpers
             var clusterMembers = Enumerable.Range(0, endpointCount)
                 .Select(index => new List<int> { index })
                 .ToArray();
-            // Small fragmented sketches need a wider join than their short raw
-            // fragments imply. Keep the original scale-relative limits for larger drawings.
-            double clusterJoinTolerance = Math.Max(
-                endpointSnapTolerance + Math.Min(4.0, endpointSnapTolerance * 0.1),
-                Math.Min(28.0, endpointSnapTolerance * 2.0));
-            double maximumClusterDiameter = Math.Max(
-                endpointSnapTolerance * 1.5,
-                Math.Min(42.0, endpointSnapTolerance * 2.1));
+            // The minimum snap radius can be dominated by many short pen-lift
+            // fragments. Give only that minimum-scale case a wider bounded join; larger
+            // drawings retain the original scale-relative limits.
+            bool minimumScaleSketch = endpointSnapTolerance <= MinimumEndpointSnapTolerance + 0.01;
+            double clusterJoinTolerance = minimumScaleSketch
+                ? 28.0
+                : endpointSnapTolerance + Math.Min(4.0, endpointSnapTolerance * 0.1);
+            double maximumClusterDiameter = minimumScaleSketch
+                ? 29.4
+                : endpointSnapTolerance * 1.5;
 
             for (int first = 0; first < endpointCount; first++)
             for (int second = first + 1; second < endpointCount; second++)
