@@ -380,12 +380,15 @@ namespace Ink_Canvas.Helpers
             double simplificationTolerance)
         {
             var result = new HashSet<int>();
-            if (points == null || points.Count < 4)
+            // An open two-edge gesture simplifies to exactly three points:
+            // start, semantic corner, end. Rejecting paths shorter than four
+            // points silently erased that real corner in continuous freehand strokes.
+            if (points == null || points.Count < 3)
                 return result;
 
             bool closed = Distance(points[0], points[points.Count - 1]) <= simplificationTolerance;
             int uniquePointCount = closed ? points.Count - 1 : points.Count;
-            if (uniquePointCount < 4)
+            if (uniquePointCount < 3)
                 return result;
 
             double pathLength = 0;
