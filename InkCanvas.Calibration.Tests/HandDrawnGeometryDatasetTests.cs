@@ -33,6 +33,8 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesNearMissPenLiftedEdge,
                 RecognizesUnsnappedEndpoints,
                 RecognizesSmallFreehandWobble,
+                RecognizesWobblyFreehandCuboid,
+                RecognizesRoughSingleStrokeFaceOutline,
                 RecognizesRepeatedTracingWithMatchingStyle,
                 RejectsSplitEdgeWithConflictingStyles,
                 RejectsAnUnfinishedHandDrawnSolid
@@ -156,6 +158,48 @@ namespace InkCanvas.Calibration.Tests
                 "Small hand tremor along otherwise straight edges prevented recognition");
         }
 
+        private static void RecognizesWobblyFreehandCuboid()
+        {
+            var ideal = CreateCuboid();
+            var strokes = new StrokeCollection();
+            for (int i = 0; i < ideal.Count; i++)
+            {
+                StylusPoint start = ideal[i].StylusPoints[0];
+                StylusPoint end = ideal[i].StylusPoints[ideal[i].StylusPoints.Count - 1];
+                strokes.Add(CreateWobblyStroke(
+                    start.ToPoint(), end.ToPoint(), i));
+            }
+
+            var active = strokes[strokes.Count - 1];
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "A cuboid drawn with visibly bowed, uneven freehand edges should be recognized");
+            Require(result.Segments.Count == 12,
+                "Curved samples along each hand-drawn edge must not become extra semantic edges");
+            Require(result.StrokesToRemove.Count == 12,
+                "All source freehand edges must remain associated with the recognized solid");
+        }
+
+        private static void RecognizesRoughSingleStrokeFaceOutline()
+        {
+            var strokes = CreateCuboidWithoutFrontFace();
+            Point midpoint = new Point((Front[0].X + Front[1].X) / 2.0, (Front[0].Y + Front[1].Y) / 2.0);
+            var roughPerimeter = CreateRoughClosedPolyline(new[]
+            {
+                midpoint, Front[1], Front[2], Front[3], Front[0], midpoint
+            }, seed: 7);
+            strokes.Insert(0, roughPerimeter);
+
+            var result = InkGeometrySemanticRecognizer.Recognize(
+                strokes, strokes[strokes.Count - 1]);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "A rough, continuously drawn face outline with an artificial pen-start seam should be recognized");
+            Require(result.StrokesToRemove.Contains(roughPerimeter),
+                "The entire rough perimeter stroke must be included in the correction set");
+            Require(result.Segments.Count == 12,
+                "The rough face outline must retain its four semantic corners without splitting its curved edges");
+        }
+
         private static void RecognizesRepeatedTracingWithMatchingStyle()
         {
             var strokes = CreateCuboid();
@@ -240,6 +284,76 @@ namespace InkCanvas.Calibration.Tests
                     continue;
                 strokes.Add(Line(start, end));
             }
+        }
+
+        private static Stroke CreateWobblyStroke(Point start, Point end, int seed)
+        {
+            const int sampleCount = 41;
+            double dx = end.X - start.X;
+            double dy = end.Y - start.Y;
+            double length = Math.Sqrt(dx * dx + dy * dy);
+            double tangentX = dx / length;
+            double tangentY = dy / length;
+            double normalX = -tangentY;
+            double normalY = tangentX;
+            double phase = seed * 0.71;
+            double startOffsetX = (((seed * 3) % 5) - 2) * 2.2;
+            double startOffsetY = (((seed * 7 + 1) % 5) - 2) * 2.2;
+            double endOffsetX = (((seed * 11 + 2) % 5) - 2) * 2.2;
+            double endOffsetY = (((seed * 13 + 3) % 5) - 2) * 2.2;
+            var points = new StylusPointCollection();
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                double t = i / (double)(sampleCount - 1);
+                double envelope = Math.Sin(Math.PI * t);
+                double normalOffset =
+                    12.0 * Math.Sin(Math.PI * t) +
+                    2.2 * Math.Sin(6.0 * Math.PI * t + phase) * envelope;
+                double tangentOffset = 1.8 * Math.Sin(3.0 * Math.PI * t + phase) * envelope;
+                double x = start.X + dx * t +
+                           normalX * normalOffset + tangentX * tangentOffset +
+                           startOffsetX * (1.0 - t) + endOffsetX * t;
+                double y = start.Y + dy * t +
+                           normalY * normalOffset + tangentY * tangentOffset +
+                           startOffsetY * (1.0 - t) + endOffsetY * t;
+                points.Add(new StylusPoint(x, y, 0.5f));
+            }
+
+            return new Stroke(points);
+        }
+
+        private static Stroke CreateRoughClosedPolyline(IList<Point> vertices, int seed)
+        {
+            const int samplesPerEdge = 12;
+            var points = new StylusPointCollection();
+            for (int edgeIndex = 1; edgeIndex < vertices.Count; edgeIndex++)
+            {
+                Point start = vertices[edgeIndex - 1];
+                Point end = vertices[edgeIndex];
+                double dx = end.X - start.X;
+                double dy = end.Y - start.Y;
+                double length = Math.Sqrt(dx * dx + dy * dy);
+                double normalX = -dy / length;
+                double normalY = dx / length;
+                double phase = seed * 0.53 + edgeIndex * 0.91;
+
+                for (int sample = 0; sample < samplesPerEdge; sample++)
+                {
+                    double t = sample / (double)samplesPerEdge;
+                    double envelope = Math.Sin(Math.PI * t);
+                    double wobble = 4.5 * Math.Sin(2.0 * Math.PI * t + phase) * envelope +
+                                    1.5 * Math.Sin(6.0 * Math.PI * t + phase) * envelope;
+                    points.Add(new StylusPoint(
+                        start.X + dx * t + normalX * wobble,
+                        start.Y + dy * t + normalY * wobble,
+                        0.5f));
+                }
+            }
+
+            Point closure = vertices[0];
+            points.Add(new StylusPoint(closure.X, closure.Y, 0.5f));
+            return new Stroke(points);
         }
 
         private static Stroke Line(Point start, Point end)
