@@ -47,83 +47,99 @@ namespace Ink_Canvas.Helpers
             _reverseIdMap[inkStroke.Id] = stroke;
         }
 
-        private CancellationTokenSource _cts;
-
         public async Task<InkShapeRecognitionResult> AnalyzeAsync(StrokeCollection strokes)
         {
-            if (_internalAnalyzer == null || strokes == null || strokes.Count == 0)
-                return InkShapeRecognitionResult.Empty;
-
-            var currentCts = new CancellationTokenSource();
-            CancellationTokenSource previousCts;
-            lock (_syncLock)
+            if (strokes == null || strokes.Count == 0)
             {
-                previousCts = _cts;
-                _cts = currentCts;
-                previousCts?.Cancel();
+                LogHelper.WriteLogToFile("[几何语义] WinRT分析 失败原因=EmptyInput", LogHelper.LogType.Info);
+                return InkShapeRecognitionResult.Empty;
             }
 
             await _analysisGate.WaitAsync().ConfigureAwait(true);
             try
             {
-                var token = currentCts.Token;
-                if (token.IsCancellationRequested || _internalAnalyzer == null)
+                if (_internalAnalyzer == null)
+                {
+                    LogHelper.WriteLogToFile("[几何语义] WinRT分析 失败原因=ApiUnavailable", LogHelper.LogType.Info);
                     return InkShapeRecognitionResult.Empty;
+                }
 
+                var conversionTimer = Stopwatch.StartNew();
+                int addedStrokeCount;
                 lock (_syncLock)
                 {
                     _internalAnalyzer.ClearDataForAllStrokes();
                     _strokeIdMap.Clear();
                     _reverseIdMap.Clear();
-
-                    foreach (var stroke in strokes)
+                    foreach (Stroke stroke in strokes)
                         AddStrokeInternal(stroke);
+                    addedStrokeCount = _strokeIdMap.Count;
+                }
+                conversionTimer.Stop();
+
+                if (addedStrokeCount == 0)
+                {
+                    LogHelper.WriteLogToFile(
+                        "[几何语义] WinRT分析 失败原因=NoStrokeAdded，输入笔画=" + strokes.Count +
+                        "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                        LogHelper.LogType.Info);
+                    return InkShapeRecognitionResult.Empty;
                 }
 
-                if (_strokeIdMap.Count == 0 || token.IsCancellationRequested)
-                    return InkShapeRecognitionResult.Empty;
+                var analysisTimer = Stopwatch.StartNew();
+                var analysisResult = await _internalAnalyzer.AnalyzeAsync().AsTask().ConfigureAwait(true);
+                analysisTimer.Stop();
 
-                var analysisResult = await _internalAnalyzer.AnalyzeAsync().AsTask(token).ConfigureAwait(true);
                 if (analysisResult == null ||
-                    analysisResult.Status != global::Windows.UI.Input.Inking.Analysis.InkAnalysisStatus.Updated ||
-                    token.IsCancellationRequested)
+                    analysisResult.Status != global::Windows.UI.Input.Inking.Analysis.InkAnalysisStatus.Updated)
+                {
+                    LogHelper.WriteLogToFile(
+                        "[几何语义] WinRT分析 失败原因=AnalysisNotUpdated，状态=" +
+                        (analysisResult == null ? "null" : analysisResult.Status.ToString()) +
+                        "，输入笔画=" + strokes.Count +
+                        "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
+                        "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                        LogHelper.LogType.Info);
                     return InkShapeRecognitionResult.Empty;
+                }
 
                 var drawing = WinRtInkShapeRecognizer.FindPrimaryDrawing(_internalAnalyzer);
                 if (drawing == null)
+                {
+                    LogHelper.WriteLogToFile(
+                        "[几何语义] WinRT分析 失败原因=NoDrawing，输入笔画=" + strokes.Count +
+                        "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
+                        "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                        LogHelper.LogType.Info);
                     return InkShapeRecognitionResult.Empty;
+                }
 
                 Dictionary<uint, Stroke> strokeMap;
                 lock (_syncLock)
                     strokeMap = new Dictionary<uint, Stroke>(_reverseIdMap);
 
                 var result = WinRtInkShapeRecognizer.CreateRecognitionResult(drawing, strokeMap);
-                LogHelper.WriteLogToFile(DiagnosticPrefix +
-                    " 结果=" + (result.IsSuccess ? "Success" : "InvalidGeometryOrNoStrokeAssociation") +
+                LogHelper.WriteLogToFile(
+                    "[几何语义] WinRT分析 结果=" +
+                    (result.IsSuccess ? "Success" : "InvalidGeometryOrNoStrokeAssociation") +
                     "，输入笔画=" + strokes.Count +
-                    "，候选笔画=" + (result.StrokesToRemove?.Count ?? 0) +
+                    "，新增笔画=" + addedStrokeCount +
+                    "，候选笔画=" + result.StrokesToRemove.Count +
                     "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
                     "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
                     LogHelper.LogType.Info);
                 return result;
             }
-            catch (OperationCanceledException) when (currentCts.IsCancellationRequested)
+            catch (Exception exception)
             {
-                return InkShapeRecognitionResult.Empty;
-            }
-            catch (Exception)
-            {
+                LogHelper.WriteLogToFile(
+                    "[几何语义] WinRT分析 失败原因=Exception，异常=" +
+                    exception.GetType().Name + ": " + exception.Message,
+                    LogHelper.LogType.Warning);
                 return InkShapeRecognitionResult.Empty;
             }
             finally
             {
-                lock (_syncLock)
-                {
-                    if (ReferenceEquals(_cts, currentCts))
-                        _cts = null;
-                }
-
-                currentCts.Dispose();
                 _analysisGate.Release();
             }
         }
@@ -154,6 +170,11 @@ namespace Ink_Canvas.Helpers
     /// <summary>基于 Windows.UI.Input.Inking.Analysis 的形状识别（适用于 64 位进程等场景）。</summary>
     internal static class WinRtInkShapeRecognizer
     {
+        // Reuse one analyzer for the shape-hint path. ModernInkAnalyzer serializes
+        // access and clears/rebuilds both stroke-ID maps for every independent context.
+        private static readonly Lazy<ModernInkAnalyzer> SharedAnalyzer =
+            new Lazy<ModernInkAnalyzer>(() => new ModernInkAnalyzer(), true);
+
         public static bool IsApiAvailable =>
             OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows10;
 
