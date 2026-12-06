@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Xml.Linq;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Input;
@@ -40,6 +42,7 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesNaturalPerspectiveTriangularPrism,
                 RecognizesNaturalPerspectiveTetrahedron,
                 RecognizesRoundedCornerCuboidGesture,
+                RecognizesRealWorldEightStrokeCuboid,
                 RecognizesRepeatedTracingWithMatchingStyle,
                 RejectsSplitEdgeWithConflictingStyles,
                 RejectsAnUnfinishedHandDrawnSolid
@@ -203,6 +206,70 @@ namespace InkCanvas.Calibration.Tests
                 "The entire rough perimeter stroke must be included in the correction set");
             Require(result.Segments.Count == 12,
                 "The rough face outline must retain its four semantic corners without splitting its curved edges");
+        }
+
+        private static void RecognizesRealWorldEightStrokeCuboid()
+        {
+            string fixturePath = Path.Combine(
+                AppContext.BaseDirectory,
+                "TestData",
+                "HandDrawnGeometry",
+                "cuboid-user-8-strokes.xml");
+            Require(File.Exists(fixturePath), "The original eight-stroke user fixture was not copied to the test output");
+
+            XDocument document = XDocument.Load(fixturePath);
+            XElement root = document.Root;
+            Require(root != null && (string)root.Attribute("StrokeCount") == "8",
+                "The real-world cuboid fixture must contain exactly eight source strokes");
+
+            var strokes = new StrokeCollection();
+            foreach (XElement strokeElement in root.Elements("Stroke"))
+            {
+                var stylusPoints = new StylusPointCollection();
+                XElement pointsElement = strokeElement.Element("StylusPoints");
+                Require(pointsElement != null, "A source stroke is missing its StylusPoints element");
+                foreach (XElement pointElement in pointsElement.Elements("StylusPoint"))
+                {
+                    double x = (double)pointElement.Attribute("X");
+                    double y = (double)pointElement.Attribute("Y");
+                    float pressure = (float?)pointElement.Attribute("PressureFactor") ?? 0.5f;
+                    stylusPoints.Add(new StylusPoint(x, y, pressure));
+                }
+
+                Require(stylusPoints.Count >= 2, "A real-world source stroke has fewer than two points");
+                strokes.Add(new Stroke(stylusPoints));
+            }
+
+            Require(strokes.Count == 8, "The fixture parser did not preserve all eight independent strokes");
+            var originalPoints = strokes.Select(stroke =>
+                stroke.StylusPoints.Cast<StylusPoint>().Select(point =>
+                    Tuple.Create(point.X, point.Y, point.PressureFactor)).ToArray()).ToArray();
+
+            Stroke active = strokes[strokes.Count - 1];
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "The original eight-stroke freehand cuboid was not recognized");
+            Require(result.Segments.Count == 12,
+                "The original freehand cuboid must produce twelve semantic edges");
+            Require(result.StrokesToRemove.Count == 8 &&
+                    strokes.All(stroke => result.StrokesToRemove.Contains(stroke)),
+                "All eight original strokes, including retraced composite edges, must retain provenance");
+
+            for (int strokeIndex = 0; strokeIndex < strokes.Count; strokeIndex++)
+            {
+                StylusPoint[] after = strokes[strokeIndex].StylusPoints.Cast<StylusPoint>().ToArray();
+                Require(after.Length == originalPoints[strokeIndex].Length,
+                    "Recognition changed the original point count of stroke " + strokeIndex);
+                for (int pointIndex = 0; pointIndex < after.Length; pointIndex++)
+                {
+                    var before = originalPoints[strokeIndex][pointIndex];
+                    Require(after[pointIndex].X == before.Item1 &&
+                            after[pointIndex].Y == before.Item2 &&
+                            after[pointIndex].PressureFactor == before.Item3,
+                        "Recognition modified original raw stylus data at stroke " + strokeIndex +
+                        ", point " + pointIndex);
+                }
+            }
         }
 
         private static void RecognizesRoundedCornerCuboidGesture()
