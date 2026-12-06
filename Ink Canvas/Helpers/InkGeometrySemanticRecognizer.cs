@@ -1047,6 +1047,7 @@ namespace Ink_Canvas.Helpers
             // isolated degree-2 endpoint cluster. Crossings and real junctions remain.
             var segments = input.ToList();
             const double maximumDeviationRadians = 0.45;
+            const double maximumAdaptiveGap = 28.0;
             bool changed;
             do
             {
@@ -1067,7 +1068,12 @@ namespace Ink_Canvas.Helpers
                         {
                             Point firstJoint = firstEnds[a];
                             Point secondJoint = secondEnds[b];
-                            if (Distance(firstJoint, secondJoint) > endpointTolerance)
+                            double firstLength = Distance(first.Start, first.End);
+                            double secondLength = Distance(second.Start, second.End);
+                            double pairEndpointTolerance = Math.Max(endpointTolerance,
+                                Math.Min(maximumAdaptiveGap, Math.Min(firstLength, secondLength) * 1.25));
+                            double endpointGap = Distance(firstJoint, secondJoint);
+                            if (endpointGap > pairEndpointTolerance)
                                 continue;
 
                             Point joint = Interpolate(firstJoint, secondJoint, 0.5);
@@ -1094,7 +1100,10 @@ namespace Ink_Canvas.Helpers
                                 continue;
 
                             double cosine = (ax * bx + ay * by) / lengths;
-                            if (cosine > -Math.Cos(maximumDeviationRadians))
+                            double allowedDeviation = endpointGap <= endpointTolerance
+                                ? maximumDeviationRadians
+                                : 0.22;
+                            if (cosine > -Math.Cos(allowedDeviation))
                                 continue;
 
                             var sources = new HashSet<Stroke>(first.SourceStrokes);
