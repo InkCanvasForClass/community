@@ -684,9 +684,9 @@ namespace Ink_Canvas
                             // 处理矩形参考线系统
                             ProcessRectangleGuideLines(e.Stroke);
 
-                            // 立体图形语义识别独立于 IACore / WinRT 基础形状识别。
-                            // 上下文窗口以设置值为起点，仅在出现有希望的部分拓扑时回退扩展。
-                            // 输入只读，不对原始 StylusPoints 做插值、平滑或重采样。
+                            // 立体几何融合识别：WinRT 与 IACore 先独立提供二维轮廓/角点证据，
+                            // 自研图结构层再结合完整上下文推断立体拓扑。任何一个后端失败都不阻断另一个。
+                            // 所有后端只读取快照；原始画布 Stroke / StylusPoints 不会被改写。
                             var geometryActiveStroke = wasStraightened &&
                                                        straightStrokeForHandwritingKey != null &&
                                                        inkCanvas.Strokes.Contains(straightStrokeForHandwritingKey)
@@ -697,6 +697,53 @@ namespace Ink_Canvas
                             {
                                 if (Settings.InkToShape.EnableSolidGeometryRecognition)
                                 {
+                                    int backendWindow = Math.Max(5, Math.Min(40,
+                                        Settings.InkToShape.SolidGeometryContextStrokeCount));
+                                    var backendSnapshot = new StrokeCollection();
+                                    int backendStart = Math.Max(0, inkCanvas.Strokes.Count - backendWindow);
+                                    for (int i = backendStart; i < inkCanvas.Strokes.Count; i++)
+                                        backendSnapshot.Add(inkCanvas.Strokes[i]);
+                                    if (!backendSnapshot.Contains(geometryActiveStroke))
+                                        backendSnapshot.Add(geometryActiveStroke);
+
+                                    var backendHints = new List<InkShapeRecognitionResult>(2);
+                                    var winRtTask = WinRtInkShapeRecognizer.RecognizeShapeAsync(backendSnapshot);
+                                    var iaCoreTask = Task.Run(() =>
+                                    {
+                                        var client = IpcIACoreClient.Instance;
+                                        if (!client.IsAvailable && client.IsHelperExecutableAvailable)
+                                            client.Start();
+                                        return client.IsAvailable
+                                            ? client.Recognize(backendSnapshot)
+                                            : InkShapeRecognitionResult.Empty;
+                                    });
+
+                                    try
+                                    {
+                                        var winRtHint = await winRtTask.ConfigureAwait(true);
+                                        if (winRtHint != null && winRtHint.IsSuccess)
+                                            backendHints.Add(winRtHint);
+                                    }
+                                    catch (Exception backendException)
+                                    {
+                                        LogHelper.WriteLogToFile(
+                                            "[几何语义] WinRT 候选提取失败: " + backendException.Message,
+                                            LogHelper.LogType.Warning);
+                                    }
+
+                                    try
+                                    {
+                                        var iaCoreHint = await iaCoreTask.ConfigureAwait(true);
+                                        if (iaCoreHint != null && iaCoreHint.IsSuccess)
+                                            backendHints.Add(iaCoreHint);
+                                    }
+                                    catch (Exception backendException)
+                                    {
+                                        LogHelper.WriteLogToFile(
+                                            "[几何语义] IACore 候选提取失败: " + backendException.Message,
+                                            LogHelper.LogType.Warning);
+                                    }
+
                                     geometryResult = InkGeometrySemanticRecognizer.Recognize(
                                         inkCanvas.Strokes,
                                         geometryActiveStroke,
@@ -704,15 +751,16 @@ namespace Ink_Canvas
                                         Settings.InkToShape.SolidGeometryEnableCuboid,
                                         Settings.InkToShape.SolidGeometryEnableSquarePyramid,
                                         Settings.InkToShape.SolidGeometryEnableTriangularPrism,
-                                        Settings.InkToShape.SolidGeometryEnableTetrahedron);
+                                        Settings.InkToShape.SolidGeometryEnableTetrahedron,
+                                        backendHints);
                                 }
                             }
                             catch (Exception geometryException)
                             {
-                                // Semantic recognition is additive: a failure here must not
-                                // prevent the regular IACore / WinRT shape recognizer from running.
+                                // Semantic recognition is additive: a backend or fusion failure
+                                // must never prevent ordinary 2D shape recognition from running.
                                 LogHelper.WriteLogToFile(
-                                    "[几何语义] 识别失败，回退基础形状识别: " + geometryException.Message,
+                                    "[几何语义] 融合识别失败，回退基础形状识别: " + geometryException.Message,
                                     LogHelper.LogType.Warning);
                             }
 
