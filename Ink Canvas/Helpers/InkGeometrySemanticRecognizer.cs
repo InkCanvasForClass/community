@@ -784,11 +784,14 @@ namespace Ink_Canvas.Helpers
             var clusterMembers = Enumerable.Range(0, endpointCount)
                 .Select(index => new List<int> { index })
                 .ToArray();
-            // A modestly wider bounded cluster handles short, naturally offset
-            // endpoints at a real corner. The diameter cap still prevents chain snapping.
-            double clusterJoinTolerance = endpointSnapTolerance +
-                Math.Min(6.0, endpointSnapTolerance * 0.4);
-            double maximumClusterDiameter = endpointSnapTolerance * 1.75;
+            // Small fragmented sketches need a wider join than their short raw
+            // fragments imply. Keep the original scale-relative limits for larger drawings.
+            double clusterJoinTolerance = Math.Max(
+                endpointSnapTolerance + Math.Min(4.0, endpointSnapTolerance * 0.1),
+                Math.Min(28.0, endpointSnapTolerance * 2.0));
+            double maximumClusterDiameter = Math.Max(
+                endpointSnapTolerance * 1.5,
+                Math.Min(42.0, endpointSnapTolerance * 2.1));
 
             for (int first = 0; first < endpointCount; first++)
             for (int second = first + 1; second < endpointCount; second++)
