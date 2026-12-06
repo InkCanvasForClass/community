@@ -45,6 +45,7 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesRoundedCornerCuboidGesture,
                 RecognizesRealWorldEightStrokeCuboid,
                 RecognizesOriginalSixteenStrokeUserCuboid,
+                RecognizesOriginalTwentyStrokeUserCuboid,
                 RecognizesUserPerspectiveCuboidWithSixCompositeStrokes,
                 RecognizesRepeatedTracingWithMatchingStyle,
                 RejectsAnInternalCrossingDiagonal,
@@ -312,6 +313,85 @@ namespace InkCanvas.Calibration.Tests
                             after[pointIndex].PressureFactor == before.Item3,
                         "Recognition modified original raw stylus data at stroke " + strokeIndex +
                         ", point " + pointIndex);
+                }
+            }
+        }
+
+
+        private static void RecognizesOriginalTwentyStrokeUserCuboid()
+        {
+            string fixturePath = Path.Combine(
+                AppContext.BaseDirectory,
+                "TestData",
+                "HandDrawnGeometry",
+                "cuboid-user-20-strokes.xml");
+            Require(File.Exists(fixturePath),
+                "The original 20-stroke user cuboid fixture was not copied to the test output");
+
+            XDocument document = XDocument.Load(fixturePath);
+            XElement root = document.Root;
+            Require(root != null && (string)root.Attribute("StrokeCount") == "20",
+                "The original user cuboid fixture must contain twenty source strokes");
+
+            var strokes = new StrokeCollection();
+            foreach (XElement strokeElement in root.Elements("Stroke"))
+            {
+                var points = new StylusPointCollection();
+                XElement pointsElement = strokeElement.Element("StylusPoints");
+                Require(pointsElement != null, "A user stroke is missing its StylusPoints element");
+                foreach (XElement pointElement in pointsElement.Elements("StylusPoint"))
+                {
+                    points.Add(new StylusPoint(
+                        (double)pointElement.Attribute("X"),
+                        (double)pointElement.Attribute("Y"),
+                        (float?)pointElement.Attribute("PressureFactor") ?? 0.5f));
+                }
+
+                Require(points.Count >= 2, "A user stroke contains fewer than two raw points");
+                strokes.Add(new Stroke(points));
+            }
+
+            Require(strokes.Count == 20, "The parser did not preserve all twenty original strokes");
+            int originalPointCount = strokes.Sum(stroke => stroke.StylusPoints.Count);
+            Require(originalPointCount == 970,
+                "The fixture parser did not preserve all 970 original stylus points");
+
+            var originalPoints = strokes.Select(stroke =>
+                stroke.StylusPoints.Cast<StylusPoint>()
+                    .Select(point => Tuple.Create(point.X, point.Y, point.PressureFactor))
+                    .ToArray()).ToArray();
+
+            Stroke active = strokes[strokes.Count - 1];
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            if (!result.IsSuccess || result.SolidType != InkSolidGeometryType.Cuboid ||
+                result.Segments.Count != 12 || result.StrokesToRemove.Count != 20)
+            {
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, active));
+                Console.WriteLine("original20.resultSources=[" +
+                    string.Join(",", result.StrokesToRemove.Select(stroke => strokes.IndexOf(stroke))) + "]");
+            }
+
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "The original 20-stroke real-world cuboid was not recognized");
+            Require(result.Segments.Count == 12,
+                "The original 20-stroke cuboid must resolve to twelve semantic edges");
+            Require(result.StrokesToRemove.Count == 20 &&
+                    strokes.All(stroke => result.StrokesToRemove.Contains(stroke)),
+                "All twenty original strokes, including short edge fragments and retracing, must retain source association");
+
+            for (int strokeIndex = 0; strokeIndex < strokes.Count; strokeIndex++)
+            {
+                StylusPoint[] after = strokes[strokeIndex].StylusPoints.Cast<StylusPoint>().ToArray();
+                Require(after.Length == originalPoints[strokeIndex].Length,
+                    "Recognition changed raw point count in original 20-stroke user stroke " + strokeIndex);
+                for (int pointIndex = 0; pointIndex < after.Length; pointIndex++)
+                {
+                    var before = originalPoints[strokeIndex][pointIndex];
+                    Require(after[pointIndex].X == before.Item1 &&
+                            after[pointIndex].Y == before.Item2 &&
+                            after[pointIndex].PressureFactor == before.Item3,
+                        "Recognition modified original 20-stroke raw stylus data at stroke " +
+                        strokeIndex + ", point " + pointIndex);
                 }
             }
         }
