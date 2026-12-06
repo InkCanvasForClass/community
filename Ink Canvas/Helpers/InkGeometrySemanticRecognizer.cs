@@ -1118,6 +1118,7 @@ namespace Ink_Canvas.Helpers
                         var candidate = new GraphComponent(graph.Vertices, candidateEdges);
                         if (!IsConnected(candidate) ||
                             !candidate.ContainsStroke(activeStroke) ||
+                            HasInternalOmittedEdge(component, candidate) ||
                             !TryMatchSolidTopology(candidate, enableCuboid, enableSquarePyramid,
                                 enableTriangularPrism, enableTetrahedron,
                                 out var candidateType, out var templateConfidence))
@@ -1163,6 +1164,17 @@ namespace Ink_Canvas.Helpers
             solidType = ordered[0].Item2;
             confidence = ordered[0].Item3;
             return true;
+        }
+
+        private static bool HasInternalOmittedEdge(
+            GraphComponent source,
+            GraphComponent candidate)
+        {
+            var candidateVertices = new HashSet<int>(candidate.VerticesByIndex.Keys);
+            return source.Edges.Any(edge =>
+                !candidate.Edges.Contains(edge) &&
+                candidateVertices.Contains(edge.Start) &&
+                candidateVertices.Contains(edge.End));
         }
 
         private static bool IsConnected(GraphComponent component)
