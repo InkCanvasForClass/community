@@ -364,7 +364,7 @@ namespace InkCanvas.Calibration.Tests
             Stroke active = strokes[strokes.Count - 1];
             var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
             if (!result.IsSuccess || result.SolidType != InkSolidGeometryType.Cuboid ||
-                result.Segments.Count != 12 || result.StrokesToRemove.Count != 20)
+                result.Segments.Count != 12 || result.StrokesToRemove.Count != 18)
             {
                 Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, active));
                 Console.WriteLine("original20.resultSources=[" +
@@ -375,9 +375,13 @@ namespace InkCanvas.Calibration.Tests
                 "The original 20-stroke real-world cuboid was not recognized");
             Require(result.Segments.Count == 12,
                 "The original 20-stroke cuboid must resolve to twelve semantic edges");
-            Require(result.StrokesToRemove.Count == 20 &&
-                    strokes.All(stroke => result.StrokesToRemove.Contains(stroke)),
-                "All twenty original strokes, including short edge fragments and retracing, must retain source association");
+            Require(result.StrokesToRemove.Count == 18 &&
+                    strokes.Where((stroke, index) => index != 14 && index != 15)
+                        .All(stroke => result.StrokesToRemove.Contains(stroke)),
+                "All eighteen cuboid-edge strokes, including short fragments, must retain source association");
+            Require(!result.StrokesToRemove.Contains(strokes[14]) &&
+                    !result.StrokesToRemove.Contains(strokes[15]),
+                "The independent internal chord must remain on the canvas rather than being erased with the cuboid");
 
             for (int strokeIndex = 0; strokeIndex < strokes.Count; strokeIndex++)
             {
