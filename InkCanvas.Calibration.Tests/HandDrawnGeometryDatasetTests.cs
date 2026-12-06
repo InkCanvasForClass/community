@@ -218,6 +218,12 @@ namespace InkCanvas.Calibration.Tests
 
             var active = strokes[strokes.Count - 1];
             var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            if (!result.IsSuccess || result.SolidType != InkSolidGeometryType.Cuboid ||
+                result.Segments.Count != 12 || result.StrokesToRemove.Count != 12)
+            {
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, active));
+                Console.WriteLine("wobbly.resultSources=[" + string.Join(",", result.StrokesToRemove.Select(stroke => strokes.IndexOf(stroke))) + "]");
+            }
             Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
                 "A cuboid drawn with visibly bowed, uneven freehand edges should be recognized");
             Require(result.Segments.Count == 12,
@@ -356,6 +362,11 @@ namespace InkCanvas.Calibration.Tests
                 "The original 16-stroke user cuboid, including four retraced connector edges, was not recognized");
             Require(result.Segments.Count == 12,
                 "The original user cuboid must resolve to twelve semantic edges");
+            if (!strokes.All(stroke => result.StrokesToRemove.Contains(stroke)))
+            {
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, strokes[strokes.Count - 1]));
+                Console.WriteLine("original16.resultSources=[" + string.Join(",", result.StrokesToRemove.Select(stroke => strokes.IndexOf(stroke))) + "]");
+            }
             Require(strokes.All(stroke => result.StrokesToRemove.Contains(stroke)),
                 "Every original or retraced stroke contributing to the cuboid must retain source association");
 
