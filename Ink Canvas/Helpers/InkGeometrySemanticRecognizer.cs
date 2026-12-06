@@ -17,6 +17,8 @@ namespace Ink_Canvas.Helpers
         private const double MinimumEdgeLength = 12.0;
         private const double MinimumSimplificationTolerance = 8.0;
         private const double MaximumSimplificationTolerance = 16.0;
+        private const int MaximumSimplifiedPointCount = 256;
+        private const int MaximumSemanticSegmentCount = 12;
         private const double ParallelAngleTolerance = 0.32; // approximately 18.3 degrees
 
         public static InkGeometryRecognitionResult Recognize(
@@ -195,27 +197,165 @@ namespace Ink_Canvas.Helpers
 
             double simplificationTolerance = CalculateSimplificationTolerance(points);
             var simplified = SimplifyHandDrawnPath(points, simplificationTolerance);
-            if (simplified.Count < 2 || simplified.Count > 13)
+            if (simplified.Count < 2 || simplified.Count > MaximumSimplifiedPointCount)
+                return false;
+
+            // RDP retains some local extrema on a naturally wobbly edge. Those are
+            // useful samples, but they are not necessarily semantic corners. Keep only
+            // persistent multi-scale turns as graph anchors; the points between anchors
+            // describe one curved hand-drawn edge, not many separate edges.
+            bool closed = simplified.Count > 3 &&
+                          Distance(simplified[0], simplified[simplified.Count - 1]) <= simplificationTolerance;
+            var semanticCorners = FindSemanticCornerIndices(simplified, simplificationTolerance);
+            var anchors = new SortedSet<int> { 0, simplified.Count - 1 };
+            foreach (int cornerIndex in semanticCorners)
+                anchors.Add(cornerIndex);
+
+            if (anchors.Count < 2 || anchors.Count - 1 > MaximumSemanticSegmentCount)
                 return false;
 
             // Stage segments locally. A single gesture may contain several semantic
             // edges, including a closed face outline. Never emit a partial description
             // of a Stroke that the replacement path would later remove in its entirety.
-            var extractedSegments = new List<RawSegment>(simplified.Count - 1);
-            for (int i = 1; i < simplified.Count; i++)
+            var anchorIndices = anchors.ToArray();
+            var extractedSegments = new List<RawSegment>(anchorIndices.Length - 1);
+            for (int i = 1; i < anchorIndices.Length; i++)
             {
-                var start = simplified[i - 1];
-                var end = simplified[i];
+                int startIndex = anchorIndices[i - 1];
+                int endIndex = anchorIndices[i];
+                var start = simplified[startIndex];
+                var end = simplified[endIndex];
                 if (Distance(start, end) < MinimumEdgeLength)
                     return false;
 
-                extractedSegments.Add(new RawSegment(new[] { stroke }, start, end));
+                bool startIsCorner = semanticCorners.Contains(startIndex);
+                bool endIsCorner = semanticCorners.Contains(endIndex);
+                if (closed && startIndex == 0 && semanticCorners.Contains(0))
+                    startIsCorner = true;
+                if (closed && endIndex == simplified.Count - 1 && semanticCorners.Contains(0))
+                    endIsCorner = true;
+
+                extractedSegments.Add(new RawSegment(
+                    new[] { stroke }, start, end, startIsCorner, endIsCorner));
             }
 
             foreach (var segment in extractedSegments)
                 output.Add(segment);
 
             return extractedSegments.Count > 0;
+        }
+
+        private static HashSet<int> FindSemanticCornerIndices(
+            IList<Point> points,
+            double simplificationTolerance)
+        {
+            var result = new HashSet<int>();
+            if (points == null || points.Count < 4)
+                return result;
+
+            bool closed = Distance(points[0], points[points.Count - 1]) <= simplificationTolerance;
+            int uniquePointCount = closed ? points.Count - 1 : points.Count;
+            if (uniquePointCount < 4)
+                return result;
+
+            double pathLength = 0;
+            for (int i = 1; i < points.Count; i++)
+                pathLength += Distance(points[i - 1], points[i]);
+
+            double shortWindow = Math.Max(8.0, Math.Min(18.0, pathLength * 0.035));
+            double longWindow = Math.Max(16.0, Math.Min(36.0, pathLength * 0.075));
+            var candidates = new List<Tuple<int, double>>();
+
+            int firstIndex = closed ? 0 : 1;
+            int lastIndex = closed ? uniquePointCount : points.Count - 1;
+            for (int i = firstIndex; i < lastIndex; i++)
+            {
+                Point current = points[i];
+                Point beforeShort = SampleAlongPath(points, i, shortWindow, -1, closed, uniquePointCount);
+                Point afterShort = SampleAlongPath(points, i, shortWindow, 1, closed, uniquePointCount);
+                Point beforeLong = SampleAlongPath(points, i, longWindow, -1, closed, uniquePointCount);
+                Point afterLong = SampleAlongPath(points, i, longWindow, 1, closed, uniquePointCount);
+
+                double shortTurn = CalculateTurnAngle(beforeShort, current, afterShort);
+                double longTurn = CalculateTurnAngle(beforeLong, current, afterLong);
+
+                // A real corner remains visible at both local and broader scales.
+                // High-frequency tremor may create a sharp local turn, but usually does
+                // not create the same persistent direction change over the wider window.
+                bool persistentCorner =
+                    (shortTurn >= 0.92 && longTurn >= 0.62) ||
+                    longTurn >= 1.18;
+                if (persistentCorner)
+                    candidates.Add(Tuple.Create(i, longTurn + shortTurn * 0.25));
+            }
+
+            // Non-maximum suppression prevents a rounded corner from becoming several
+            // adjacent graph vertices. Keep the strongest sample in each spatial region.
+            double minimumCornerSeparation = Math.Max(18.0, Math.Min(30.0, pathLength * 0.06));
+            foreach (var candidate in candidates.OrderByDescending(item => item.Item2))
+            {
+                if (result.Any(existing =>
+                    Distance(points[existing], points[candidate.Item1]) < minimumCornerSeparation))
+                    continue;
+
+                result.Add(candidate.Item1);
+            }
+
+            return result;
+        }
+
+        private static Point SampleAlongPath(
+            IList<Point> points,
+            int startIndex,
+            double distance,
+            int direction,
+            bool closed,
+            int uniquePointCount)
+        {
+            int currentIndex = startIndex;
+            Point current = points[currentIndex];
+            double remaining = distance;
+
+            for (int step = 0; step < points.Count; step++)
+            {
+                int nextIndex = currentIndex + direction;
+                if (closed)
+                {
+                    nextIndex = (nextIndex % uniquePointCount + uniquePointCount) % uniquePointCount;
+                }
+                else if (nextIndex < 0 || nextIndex >= points.Count)
+                {
+                    return current;
+                }
+
+                Point next = points[nextIndex];
+                double segmentLength = Distance(current, next);
+                if (segmentLength >= remaining && segmentLength > 0.001)
+                    return Interpolate(current, next, remaining / segmentLength);
+
+                remaining -= segmentLength;
+                currentIndex = nextIndex;
+                current = next;
+                if (remaining <= 0.001)
+                    return current;
+            }
+
+            return current;
+        }
+
+        private static double CalculateTurnAngle(Point before, Point current, Point after)
+        {
+            double ax = current.X - before.X;
+            double ay = current.Y - before.Y;
+            double bx = after.X - current.X;
+            double by = after.Y - current.Y;
+            double lengths = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
+            if (lengths < 0.001)
+                return 0;
+
+            double cosine = (ax * bx + ay * by) / lengths;
+            cosine = Math.Max(-1.0, Math.Min(1.0, cosine));
+            return Math.Acos(cosine);
         }
 
         private static double CalculateSimplificationTolerance(IList<Point> points)
@@ -314,7 +454,7 @@ namespace Ink_Canvas.Helpers
                 // is intentionally larger than the old five-point limit: natural users
                 // commonly trace an entire face or several connected edges in one stroke.
                 // More complex gestures are rejected atomically by the caller.
-                if (retainedPointCount > 13)
+                if (retainedPointCount > MaximumSimplifiedPointCount)
                     return new List<Point>();
 
                 pending.Push(Tuple.Create(first, maximumIndex));
@@ -354,6 +494,11 @@ namespace Ink_Canvas.Helpers
                 int end = GetOrAddVertex(vertices, raw.End, endpointSnapTolerance);
                 if (start == end)
                     continue;
+
+                if (raw.StartIsSemanticCorner)
+                    vertices[start].MarkSemanticCorner();
+                if (raw.EndIsSemanticCorner)
+                    vertices[end].MarkSemanticCorner();
 
                 int first = Math.Min(start, end);
                 int second = Math.Max(start, end);
@@ -497,7 +642,12 @@ namespace Ink_Canvas.Helpers
                     Point start = Interpolate(source.Start, source.End, startT);
                     Point end = Interpolate(source.Start, source.End, endT);
                     if (Distance(start, end) >= MinimumEdgeLength * 0.5)
-                        result.Add(new RawSegment(source.SourceStrokes, start, end));
+                    {
+                        bool startIsCorner = p == 1 && source.StartIsSemanticCorner;
+                        bool endIsCorner = p == parameters.Length - 1 && source.EndIsSemanticCorner;
+                        result.Add(new RawSegment(
+                            source.SourceStrokes, start, end, startIsCorner, endIsCorner));
+                    }
                 }
             }
 
@@ -612,6 +762,9 @@ namespace Ink_Canvas.Helpers
 
                     var first = incident[0];
                     var second = incident[1];
+                    if (vertices[vertexIndex].IsSemanticCorner)
+                        continue;
+
                     int firstOther = first.Start == vertexIndex ? first.End : first.Start;
                     int secondOther = second.Start == vertexIndex ? second.End : second.Start;
                     if (firstOther == secondOther)
@@ -629,7 +782,8 @@ namespace Ink_Canvas.Helpers
                         continue;
 
                     double cosine = (ax * bx + ay * by) / lengths;
-                    if (cosine > -Math.Cos(maximumDeviationRadians))
+                    bool sameContinuousStroke = first.SourceStrokes.Overlaps(second.SourceStrokes);
+                    if (!sameContinuousStroke && cosine > -Math.Cos(maximumDeviationRadians))
                         continue;
 
                     int start = Math.Min(firstOther, secondOther);
@@ -952,16 +1106,25 @@ namespace Ink_Canvas.Helpers
 
         private sealed class RawSegment
         {
-            public RawSegment(IEnumerable<Stroke> sourceStrokes, Point start, Point end)
+            public RawSegment(
+                IEnumerable<Stroke> sourceStrokes,
+                Point start,
+                Point end,
+                bool startIsSemanticCorner = false,
+                bool endIsSemanticCorner = false)
             {
                 SourceStrokes = new HashSet<Stroke>(sourceStrokes ?? Enumerable.Empty<Stroke>());
                 Start = start;
                 End = end;
+                StartIsSemanticCorner = startIsSemanticCorner;
+                EndIsSemanticCorner = endIsSemanticCorner;
             }
 
             public HashSet<Stroke> SourceStrokes { get; }
             public Point Start { get; }
             public Point End { get; }
+            public bool StartIsSemanticCorner { get; }
+            public bool EndIsSemanticCorner { get; }
         }
 
         private sealed class Vertex
@@ -976,6 +1139,12 @@ namespace Ink_Canvas.Helpers
             }
 
             public Point Position { get; private set; }
+            public bool IsSemanticCorner { get; private set; }
+
+            public void MarkSemanticCorner()
+            {
+                IsSemanticCorner = true;
+            }
 
             public void AddSample(Point point)
             {
