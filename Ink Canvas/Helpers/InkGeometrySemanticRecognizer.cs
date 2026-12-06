@@ -850,6 +850,15 @@ namespace Ink_Canvas.Helpers
                     firstTargetRoot == secondTargetRoot)
                     continue;
 
+                int firstSupportCount = CountIndependentEndpointSources(
+                    firstTargetRoot, segmentSources, parents, clusterMembers,
+                    endpointSources, endpointIsStrokeEndpoint);
+                int secondSupportCount = CountIndependentEndpointSources(
+                    secondTargetRoot, segmentSources, parents, clusterMembers,
+                    endpointSources, endpointIsStrokeEndpoint);
+                if (Math.Max(firstSupportCount, secondSupportCount) < 2)
+                    continue;
+
                 firstRoot = FindEndpointClusterRoot(parents, firstRoot);
                 secondRoot = FindEndpointClusterRoot(parents, secondRoot);
                 firstTargetRoot = FindEndpointClusterRoot(parents, firstTargetRoot);
@@ -1019,7 +1028,7 @@ namespace Ink_Canvas.Helpers
                         Distance(endpointPoints[endpointIndex], endpointPoints[member]));
                 }
 
-                if (supportingSources.Count < 2 || nearestDistance > bestDistance)
+                if (supportingSources.Count < 1 || nearestDistance > bestDistance)
                     continue;
 
                 bestDistance = nearestDistance;
@@ -1027,6 +1036,30 @@ namespace Ink_Canvas.Helpers
             }
 
             return bestRoot;
+        }
+
+        private static int CountIndependentEndpointSources(
+            int root,
+            ISet<Stroke> excludedSources,
+            int[] parents,
+            List<int>[] clusterMembers,
+            HashSet<Stroke>[] endpointSources,
+            bool[] endpointIsStrokeEndpoint)
+        {
+            root = FindEndpointClusterRoot(parents, root);
+            var sources = new HashSet<Stroke>();
+            foreach (int member in clusterMembers[root])
+            {
+                if (!endpointIsStrokeEndpoint[member] || endpointSources[member] == null)
+                    continue;
+                foreach (Stroke source in endpointSources[member])
+                {
+                    if (!excludedSources.Contains(source))
+                        sources.Add(source);
+                }
+            }
+
+            return sources.Count;
         }
 
         private static void UnionEndpointClusters(
