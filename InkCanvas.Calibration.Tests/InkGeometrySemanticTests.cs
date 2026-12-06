@@ -29,6 +29,7 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesTetrahedron,
                 RejectsIncompleteCuboid,
                 IgnoresDanglingConstructionStroke,
+                MatchesSolidSubgraphWithAttachedConstructionLoop,
                 RejectsCrossingConstructionLine,
                 RejectsWhenActiveStrokeIsOnlyConstructionNoise,
                 RejectsUnrelatedActiveStroke,
@@ -155,6 +156,28 @@ namespace InkCanvas.Calibration.Tests
                 "The dangling construction stroke must not become a solid edge");
             Require(result.StrokesToRemove.Count == 12 && !result.StrokesToRemove.Contains(constructionLine),
                 "Only the twelve solid source strokes may be replaced");
+        }
+
+        private static void MatchesSolidSubgraphWithAttachedConstructionLoop()
+        {
+            var strokes = CreateCuboid();
+            var loopA = Line(new Point(100, 100), new Point(65, 55));
+            var loopB = Line(new Point(65, 55), new Point(30, 90));
+            var loopC = Line(new Point(30, 90), new Point(100, 100));
+            strokes.Add(loopA);
+            strokes.Add(loopB);
+            strokes.Add(loopC);
+
+            var active = strokes[11];
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "The cuboid subgraph should be found despite an attached construction loop");
+            Require(result.Segments.Count == 12 && result.StrokesToRemove.Count == 12,
+                "Only the twelve cuboid edges should be selected for replacement");
+            Require(!result.StrokesToRemove.Contains(loopA) &&
+                    !result.StrokesToRemove.Contains(loopB) &&
+                    !result.StrokesToRemove.Contains(loopC),
+                "The attached construction loop must remain on the canvas");
         }
 
         private static void RejectsCrossingConstructionLine()
