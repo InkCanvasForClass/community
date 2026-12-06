@@ -54,6 +54,9 @@ namespace Ink_Canvas
         private bool _boothMirrorVertical;
         // 进入特殊模式前 inkCanvas 的 EditingMode，退出时恢复
         private InkCanvasEditingMode _inkEditingModeBeforeSpecialMode = InkCanvasEditingMode.Ink;
+        // 进入特殊模式前的逻辑工具模式（cursor/pen/select/...），退出时恢复，
+        // 避免展台内部根据 EditingMode 推导出的 pen 状态带回白板，导致浮动工具栏误入批注形态。
+        private string _toolModeBeforeSpecialMode = "cursor";
         // 特殊模式 + 非笔模式下，触摸期间临时切到 None 避免 InkCanvas 内部框选；手指抬起后恢复
         // （不能改用 e.Handled=true 抑制 PreviewTouchDown，否则 WPF 不会把触摸提升为 Manipulation，
         //  导致 VideoPresenterSpecialMode_ManipulationDelta 收不到拖动/缩放事件）
@@ -282,6 +285,10 @@ namespace Ink_Canvas
                 _popupManager?.BringToFront(BoothPopup);
                 return;
             }
+
+            // 此入口（浮动栏、展台菜单、URL 等）一律显示「最小化」；
+            // 只有白板工具栏的视频展台组件打开时才显示「返回白板」。
+            _boothOpenedFromWhiteboardToolbar = false;
 
             AnimationsHelper.ShowPopupWithSlideAndFade(BoothPopup);
             _popupManager?.BringToFront(BoothPopup);
@@ -550,6 +557,13 @@ namespace Ink_Canvas
         {
             if (_isVideoPresenterSpecialMode) return;
             _isVideoPresenterSpecialMode = true;
+            _toolModeBeforeSpecialMode = string.IsNullOrWhiteSpace(_currentToolMode)
+                ? "cursor"
+                : _currentToolMode;
+            // 任何入口进入展台时，先移除任务栏占位窗口
+            CloseBoothTaskbarPlaceholder();
+            // 进入展台即开始新的展台会话，清除「返回白板后待最小化」的状态
+            _boothReturnedToWhiteboard = false;
             // 清空触点记账，避免上一次展台会话残留影响手势判定
             _boothDownTouchIds.Clear();
             // 展台不支持双指旋转手势，置灰对应开关
@@ -707,28 +721,12 @@ namespace Ink_Canvas
                 // "cursor"，会导致笔按钮没有蓝色背景（点一次"选择"再点回"笔"才恢复）。
                 if (inkCanvas != null)
                 {
-                    string logicalMode;
-                    switch (inkCanvas.EditingMode)
-                    {
-                        case InkCanvasEditingMode.Ink:
-                            logicalMode = drawingAttributes?.IsHighlighter == true ? "color" : "pen";
-                            break;
-                        case InkCanvasEditingMode.Select:
-                            logicalMode = "select";
-                            break;
-                        case InkCanvasEditingMode.EraseByPoint:
-                            logicalMode = "eraser";
-                            break;
-                        case InkCanvasEditingMode.EraseByStroke:
-                            logicalMode = "eraserByStrokes";
-                            break;
-                        default:
-                            logicalMode = _currentToolMode;
-                            break;
-                    }
-                    UpdateCurrentToolMode(logicalMode);
+                    // 进入展台前是什么工具，进入后就是什么工具；不要根据物理 EditingMode
+                    // 反推 pen。白板入口会把 EditingMode 设为 Ink（ColorSwitchCheck），
+                    // 反推会把鼠标/框选等工具强行变成笔，浮动工具栏随之进入批注形态。
+                    UpdateCurrentToolMode(_toolModeBeforeSpecialMode);
                     // HideSubPanels 同时负责浮动栏和板工具栏按钮的高亮（含 pen 的蓝色背景）
-                    HideSubPanels(logicalMode, true);
+                    HideSubPanels(_toolModeBeforeSpecialMode, true);
                 }
             }
             catch (Exception ex)
@@ -796,6 +794,12 @@ namespace Ink_Canvas
 
                 // 退出展台：重建白板工具栏，移除展台专用组件
                 RebuildBoardToolbar();
+
+                // 展台内部可能把逻辑工具改成 pen；回到白板时恢复进入展台前的工具，
+                // 否则浮动工具栏会保持批注形态（按钮高亮与 IsAnnotating 都以 _currentToolMode 为准）。
+                UpdateCurrentToolMode(_toolModeBeforeSpecialMode);
+                SetFloatingBarHighlightPosition(_toolModeBeforeSpecialMode);
+                TraceToolbarMode("booth exit restore tool mode");
 
                 // 停止 VideoCaptureElement 预览，释放 DirectShow 图
                 try { VideoPresenterFullCanvasImage?.Stop(); }
@@ -1276,13 +1280,16 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 底部"关闭"按钮：完全退出视频展台模式（退出特殊模式 + 关闭菜单 + 停止预览）。
-        /// 调用后 _isVideoPresenterSpecialMode = false，白板恢复正常模式。
+        /// 底部"关闭"按钮：彻底退出视频展台模式（退出特殊模式 + 关闭菜单 + 停止预览 + 清空照片/墨迹）。
+        /// 白板工具栏进入的展台退出后留在白板，其余入口回到桌面。调用后 _isVideoPresenterSpecialMode = false。
         /// </summary>
         private void BtnExitVideoPresenter_Click(object sender, RoutedEventArgs e)
         {
-            ExitVideoPresenterSpecialMode();
-            CloseVideoPresenterSidebarAndReleaseResources();
+            // 展台菜单「关闭」= 彻底退出：清空照片与墨迹、释放资源；是否退出白板由入口来源决定
+            if (IsVideoBoothActive)
+                ExitVideoBoothAndClear();
+            else
+                CloseVideoPresenterSidebarAndReleaseResources();
         }
 
         private void CloseVideoPresenterSidebarAndReleaseResources()
@@ -4737,8 +4744,32 @@ namespace Ink_Canvas
                 //  - VideoPresenterSpecialModeContainer / GridBackgroundCover 仍可见（白板背景持续显示 #333333）
                 //  - 重新打开白板时 ToggleVideoPresenterSidebar 会以为"已在特殊模式"，
                 //    只展开侧栏而不重新启动预览，导致用户进入"空黑屏 + 占位文字"状态
-                ExitVideoPresenterSpecialMode();
-                CloseVideoPresenterSidebarAndReleaseResources();
+                // 若先从白板进入展台、点「返回白板」保留了照片，则退出白板时保留展台会话，
+                // 并创建一个「视频展台」任务栏占位窗口；主窗口本身不最小化。
+                // 只要是从展台「返回白板」保留的会话，无论有没有照片，都应视为展台仍独立存在。
+                if (_boothReturnedToWhiteboard)
+                {
+                    _boothReturnedToWhiteboard = false;
+                    LogHelper.WriteLogToFile(
+                        $"[BoothTaskbar] 白板退出，保留展台会话: photos={_capturedPhotos.Count}, currentMode={currentMode}",
+                        LogHelper.LogType.Info);
+                    ExitVideoPresenterSpecialMode();
+                    CloseVideoPresenterSidebarAndReleaseResources();
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                        new Action(ShowRetainedBoothTaskbarPlaceholder));
+                }
+                else if (IsVideoBoothActive)
+                {
+                    // 展台仍在：离开白板即离开展台，清空本次照片与墨迹；
+                    // 此处白板已经在退出流程中，不再回退去调用 ImageBlackboard_MouseUp
+                    ExitVideoBoothAndClear(exitWhiteboard: false);
+                }
+                else
+                {
+                    // 没开过展台/展台已退出：保持原有白板退出清理，不触碰展台数据
+                    ExitVideoPresenterSpecialMode();
+                    CloseVideoPresenterSidebarAndReleaseResources();
+                }
 
                 if (inkCanvas != null)
                 {
@@ -4967,34 +4998,31 @@ namespace Ink_Canvas
         /// <summary>当前展台预览缩放倍率（未激活时为 1.0）。供 IVideoBoothService 读取。</summary>
         public double VideoBoothZoomScale => _isVideoPresenterSpecialMode ? _boothPreviewScale : 1.0;
 
-        /// <summary>记录 P 打开展台前是否已处于白板模式：退出展台时据此决定是否连白板一起退出（从哪里来回哪去）。</summary>
-        private bool _boothToggleCameFromWhiteboard = true;
+        /// <summary>记录展台是否由白板工具栏的「视频展台」组件打开：只有该入口显示「返回白板」，其余入口显示「最小化」。</summary>
+        private bool _boothOpenedFromWhiteboardToolbar;
 
         /// <summary>
         /// 开关视频展台：未激活时进入白板并打开展台（不弹菜单，直接进全屏预览）；
-        /// 已激活时完全退出（等同展台菜单「关闭」按钮），
-        /// 且「从哪里来回哪去」——若进入展台前不在白板，退出展台后连白板一起退出回到桌面。
+        /// 已激活时完全退出（等同展台菜单「关闭」按钮）：白板工具栏进入的留在白板，其余入口回到桌面。
         /// 供 IVideoBoothService 调用，须在 UI 线程。
         /// </summary>
         public void ToggleVideoBooth()
         {
+            ToggleVideoBoothCore(openedFromWhiteboardToolbar: false);
+        }
+
+        /// <summary>实际开关逻辑；只有白板工具栏的「视频展台」组件入口传 true。</summary>
+        private void ToggleVideoBoothCore(bool openedFromWhiteboardToolbar)
+        {
             if (_isVideoPresenterSpecialMode)
             {
-                var cameFromWhiteboard = _boothToggleCameFromWhiteboard;
-                _boothToggleCameFromWhiteboard = true;
-
-                BtnExitVideoPresenter_Click(null, null);
-
-                // 从哪里来回哪去：进入展台前不在白板 → 退出展台后也退出白板
-                if (!cameFromWhiteboard && currentMode == 1)
-                {
-                    ImageBlackboard_MouseUp(null, null);
-                }
+                // 再次调用 = 彻底退出展台：清空本次照片与墨迹、释放资源并回到入口位置
+                ExitVideoBoothAndClear();
                 return;
             }
 
-            // 打开展台前记录当前是否已在白板
-            _boothToggleCameFromWhiteboard = currentMode == 1;
+            // 记录入口来源：只有白板工具栏的视频展台组件会显示「返回白板」
+            _boothOpenedFromWhiteboardToolbar = openedFromWhiteboardToolbar;
             if (currentMode != 1)
             {
                 // ImageBlackboard_MouseUp 是切换语义：只在非白板时调用一次进入白板

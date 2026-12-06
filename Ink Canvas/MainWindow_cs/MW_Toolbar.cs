@@ -744,6 +744,7 @@ namespace Ink_Canvas
             Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
                 !Settings.Appearance.DisableToolbarAnimation);
 
+            TraceToolbarMode("UpdateToolbarComponentVisibility");
             ToolbarRegistry.UpdateVisibilityByMode(StackPanelFloatingBarRoot, IsAnnotating, isPPT);
             RefreshFloatingBarHighlightPosition();
         }

@@ -3632,6 +3632,7 @@ namespace Ink_Canvas
         /// <param name="additionalActions">可选的额外操作委托</param>
         internal bool SetCurrentToolMode(InkCanvasEditingMode newMode, Action additionalActions = null)
         {
+            TraceToolbarMode("SetCurrentToolMode(" + newMode + ") begin");
             try
             {
                 if (newMode == InkCanvasEditingMode.Select && TryEnterPresentationElementSelection())

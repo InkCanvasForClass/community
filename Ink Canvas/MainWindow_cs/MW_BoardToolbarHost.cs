@@ -299,6 +299,8 @@ namespace Ink_Canvas
                 BoardToolbarRegistry.EnsureBoothImportSeeded();
                 // 独立的「扫描」组件：放进中间栏展台分组（矫正右边），老用户也能拿到
                 BoardToolbarRegistry.EnsureBoothScanSeeded();
+                // 独立的「导出」组件：放进中间栏展台分组（导入之后、展台菜单之前），老用户也能拿到
+                BoardToolbarRegistry.EnsureBoothExportSeeded();
 
                 var host = (IBoardToolbarHost)this;
 

@@ -100,6 +100,12 @@ namespace Ink_Canvas
         [JsonProperty("boothScanToolbarSeeded")]
         public bool BoothScanToolbarSeeded { get; set; } = false;
 
+        /// <summary>
+        /// 是否已把独立的「导出」组件播种到中间栏展台分组（仅播一次，老用户升级保障）。
+        /// </summary>
+        [JsonProperty("boothExportToolbarSeeded")]
+        public bool BoothExportToolbarSeeded { get; set; } = false;
+
         [JsonProperty("performance")]
         public PerformanceSettings Performance { get; set; } = new PerformanceSettings();
 

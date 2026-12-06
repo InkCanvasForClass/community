@@ -846,6 +846,43 @@ namespace Ink_Canvas
         /// </summary>
         private bool suppressNextPenPaletteOpen;
 
+        private static int _toolbarTraceSequence;
+
+        /// <summary>
+        /// 诊断用：记录浮动工具栏批注形态相关的工具模式、编辑模式与调用栈。
+        /// 复现问题后在本机 Logs/Log.txt 搜索 [ToolbarTrace]，即可定位是哪条路径改了状态。
+        /// </summary>
+        internal void TraceToolbarMode(string tag)
+        {
+            try
+            {
+                var frames = new StackTrace(1, false).GetFrames();
+                var callers = frames == null
+                    ? string.Empty
+                    : string.Join(" <- ", frames
+                        .Take(8)
+                        .Select(frame =>
+                        {
+                            var method = frame.GetMethod();
+                            if (method == null) return "?";
+                            var typeName = method.DeclaringType?.Name ?? "?";
+                            return typeName + "." + method.Name;
+                        }));
+
+                var sequence = Interlocked.Increment(ref _toolbarTraceSequence);
+                LogHelper.WriteLogToFile(
+                    $"[ToolbarTrace] #{sequence} {tag} mode={_currentToolMode} annotating={IsAnnotating} " +
+                    $"editing={inkCanvas?.EditingMode} currentMode={currentMode} ppt={IsInPPTPresentationMode} " +
+                    $"booth={_isVideoPresenterSpecialMode} callers={callers}",
+                    // 默认日志等级是 Trace，Info 会被过滤；用 Trace 保证落盘且不淹没 Warning
+                    LogHelper.LogType.Trace);
+            }
+            catch
+            {
+                // 诊断日志绝不能影响 UI 线程
+            }
+        }
+
         /// <summary>
         /// 白板按钮点击事件处理
         /// </summary>
@@ -858,6 +895,7 @@ namespace Ink_Canvas
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             if (isDisplayingOrHidingBlackboard) return;
             isDisplayingOrHidingBlackboard = true;
+            TraceToolbarMode("ImageBlackboard begin");
 
             // 本方法开头会先展开工具栏，因此必须在展开之前记录进入前的形态，
             // 退出白板时才能原样恢复（收纳的还收纳、展开的还展开）。
@@ -875,8 +913,6 @@ namespace Ink_Canvas
             {
                 _ = UnFoldFloatingBarByCode();
             }
-
-            if (inkCanvas.EditingMode == InkCanvasEditingMode.Select) PenIcon_Click(null, null);
 
             if (currentMode == 0)
             {
@@ -1018,6 +1054,7 @@ namespace Ink_Canvas
                 if (GetSelectionBGLeft() != 28)
                 {
                     // 退出白板是程序内部的状态同步，不应触发笔设置弹窗。
+                    TraceToolbarMode("whiteboard exit before forced pen");
                     suppressNextPenPaletteOpen = true;
                     PenIcon_Click(null, null);
                 }
@@ -1033,7 +1070,9 @@ namespace Ink_Canvas
                 // 工具栏形态统一由 SwitchBackground 收尾恢复，这里不再抢先显示。
             }
 
+            TraceToolbarMode("ImageBlackboard before SwitchBackground");
             SwitchBackground(null, null);
+            TraceToolbarMode("ImageBlackboard after SwitchBackground");
 
             if (currentMode == 0)
             {
@@ -1083,14 +1122,13 @@ namespace Ink_Canvas
             {
                 UpdateIndexInfoDisplay();
 
-                // 进入白板模式时显式切换到笔模式：SwitchBackground 不会更新 _currentToolMode，
-                // 这里需要复用 PenIcon_Click 的完整切笔逻辑，但应避免被误判为"再次点击笔"而弹出笔设置面板。
-                if (inkCanvas.EditingMode != InkCanvasEditingMode.Ink
-                    && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
-                {
-                    suppressNextPenPaletteOpen = true;
-                    PenIcon_Click(null, null);
-                }
+                // 进入白板时保留用户当前的工具（鼠标/橡皮/框选等），不要强行切到笔，
+                // 否则浮动工具栏会在进入白板后无故进入批注形态。原生湿墨迹管线以
+                // _currentToolMode 为唯一依据，这里只同步一次管线，保证从批注状态进入白板时
+                // 笔输入仍走 Ink 路径。
+                SetFloatingBarHighlightPosition(_currentToolMode);
+                SyncWinRTInkPipelineWithLogicalTool();
+                TraceToolbarMode("whiteboard entry after tool sync");
             }
 
             // 退出白板收尾：走到这里时 SwitchToDefaultPen / CheckColorTheme 等可能改写浮动栏位置的
@@ -1102,6 +1140,8 @@ namespace Ink_Canvas
                 ViewboxFloatingBar.UpdateLayout();
                 RestoreFoldedAppearance();
             }
+
+            TraceToolbarMode("ImageBlackboard end");
         }
 
         #endregion
@@ -2316,6 +2356,7 @@ namespace Ink_Canvas
         private void SetFloatingBarContentVisibility(bool visible)
         {
             ToolbarRegistry.IsContentCollapsedByUser = !visible;
+            TraceToolbarMode("SetFloatingBarContentVisibility(" + visible + ")");
             ToolbarRegistry.UpdateVisibilityByMode(
                 FloatingBarRootPanel,
                 IsAnnotating,
@@ -3407,6 +3448,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void PenIcon_Click(object sender, MouseButtonEventArgs e)
         {
+            TraceToolbarMode("PenIcon_Click begin");
             if (TryBlockFrozenPageMutation("切换到画笔")) return;
 
             CancelBoardRoamingInteraction();
@@ -4471,6 +4513,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void SwitchBackground(object sender, RoutedEventArgs e)
         {
+            TraceToolbarMode("SwitchBackground begin");
             if (GridTransparencyFakeBackground.Background == Brushes.Transparent)
             {
                 if (currentMode == 0)
@@ -5920,6 +5963,7 @@ namespace Ink_Canvas
         /// <param name="mode">模式名称</param>
         private void UpdateCurrentToolMode(string mode)
         {
+            TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") begin");
             if (_canvasGestureOwnsTouchInput && !string.Equals(_currentToolMode, mode, StringComparison.Ordinal))
                 ResetCanvasGestureInput(false);
             if (mode != "select") LeavePresentationElementSelection();
@@ -5929,6 +5973,7 @@ namespace Ink_Canvas
                 ResetBoardRoamingContactState();
             }
             _currentToolMode = NormalizeToolModeForFreeze(mode);
+            TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") assigned=" + _currentToolMode);
 
             // 工具切换为非笔模式（橡皮/框选/图形/漫游/鼠标）时，扩展画布提示立即消失
             if (_currentToolMode != "pen" && _currentToolMode != "color")
