@@ -757,10 +757,10 @@ namespace InkCanvas.Calibration.Tests
         {
             const int samplesPerEdge = 12;
             var points = new StylusPointCollection();
-            for (int edgeIndex = 1; edgeIndex < vertices.Count; edgeIndex++)
+            for (int edgeIndex = 0; edgeIndex < vertices.Count; edgeIndex++)
             {
-                Point start = vertices[edgeIndex - 1];
-                Point end = vertices[edgeIndex];
+                Point start = vertices[edgeIndex];
+                Point end = vertices[(edgeIndex + 1) % vertices.Count];
                 double dx = end.X - start.X;
                 double dy = end.Y - start.Y;
                 double length = Math.Sqrt(dx * dx + dy * dy);
