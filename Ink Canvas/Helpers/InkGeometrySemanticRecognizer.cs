@@ -1099,7 +1099,7 @@ namespace Ink_Canvas.Helpers
 
                 var selected = new List<GraphEdge>(targetCount);
                 var selectedSet = new HashSet<GraphEdge>();
-                Search(0, 0);
+                Search(0, targetCount);
                 if (examined >= maximumCandidates)
                     break;
 
@@ -1182,6 +1182,19 @@ namespace Ink_Canvas.Helpers
             if (component == null || component.Vertices.Count == 0 || component.Edges.Count == 0)
                 return false;
 
+            var adjacency = Enumerable.Range(0, component.Vertices.Count)
+                .Select(_ => new List<int>())
+                .ToArray();
+            foreach (var edge in component.Edges)
+            {
+                int start = component.LocalIndexOf(edge.Start);
+                int end = component.LocalIndexOf(edge.End);
+                if (start < 0 || end < 0)
+                    return false;
+                adjacency[start].Add(end);
+                adjacency[end].Add(start);
+            }
+
             var visited = new HashSet<int>();
             var queue = new Queue<int>();
             queue.Enqueue(0);
@@ -1190,12 +1203,10 @@ namespace Ink_Canvas.Helpers
             while (queue.Count > 0)
             {
                 int current = queue.Dequeue();
-                for (int next = 0; next < component.Vertices.Count; next++)
+                foreach (int next in adjacency[current])
                 {
-                    if (visited.Contains(next) || !component.HasEdge(current, next))
-                        continue;
-                    visited.Add(next);
-                    queue.Enqueue(next);
+                    if (visited.Add(next))
+                        queue.Enqueue(next);
                 }
             }
 
