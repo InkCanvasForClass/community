@@ -1268,25 +1268,26 @@ namespace Ink_Canvas.Helpers
                                 continue;
 
                             Point joint = Interpolate(firstJoint, secondJoint, 0.5);
+                            Point firstOuter = firstEnds[1 - a];
+                            Point secondOuter = secondEnds[1 - b];
+                            double junctionEndpointGap = Math.Max(4.0, endpointTolerance * 0.45);
                             bool hasThirdEndpoint = false;
                             for (int otherIndex = 0; otherIndex < segments.Count && !hasThirdEndpoint; otherIndex++)
                             {
                                 if (otherIndex == firstIndex || otherIndex == secondIndex)
                                     continue;
                                 var other = segments[otherIndex];
-                                // A nearby but visibly offset corner must not block the
-                                // merge of two collinear pen-lift fragments. Only treat a
-                                // third endpoint as a real junction when it lies within the
-                                // same tight gap accepted by endpoint-to-segment projection.
-                                double junctionEndpointGap = Math.Max(4.0, endpointTolerance * 0.70);
-                                hasThirdEndpoint = Distance(other.Start, joint) <= junctionEndpointGap ||
-                                                   Distance(other.End, joint) <= junctionEndpointGap;
+                                // A third endpoint blocks the merge only when it is both
+                                // near the joint and lies on the candidate merged line.
+                                // A nearby off-line corner is a near miss, not a T-junction.
+                                hasThirdEndpoint =
+                                    (Distance(other.Start, joint) <= endpointTolerance &&
+                                     DistanceFromLine(firstOuter, secondOuter, other.Start) <= junctionEndpointGap) ||
+                                    (Distance(other.End, joint) <= endpointTolerance &&
+                                     DistanceFromLine(firstOuter, secondOuter, other.End) <= junctionEndpointGap);
                             }
                             if (hasThirdEndpoint)
                                 continue;
-
-                            Point firstOuter = firstEnds[1 - a];
-                            Point secondOuter = secondEnds[1 - b];
                             double ax = firstOuter.X - joint.X;
                             double ay = firstOuter.Y - joint.Y;
                             double bx = secondOuter.X - joint.X;
