@@ -821,6 +821,74 @@ namespace Ink_Canvas.Helpers
                 clusterMembers[secondRoot].Clear();
             }
 
+            // Some users draw a complete edge as several short strokes whose
+            // endpoints stop just outside two already well-supported corners. Only
+            // bridge such a fragment when BOTH ends independently resolve to
+            // different multi-stroke corner clusters; this avoids globally widening
+            // the endpoint snap radius.
+            const double maximumSupportedEndpointGap = 26.0;
+            const double maximumSupportedClusterDiameter = 48.0;
+            for (int segmentIndex = 0; segmentIndex < junctionAwareSegments.Count; segmentIndex++)
+            {
+                int firstEndpoint = segmentIndex * 2;
+                int secondEndpoint = firstEndpoint + 1;
+                int firstRoot = FindEndpointClusterRoot(parents, firstEndpoint);
+                int secondRoot = FindEndpointClusterRoot(parents, secondEndpoint);
+                if (firstRoot == secondRoot)
+                    continue;
+
+                var segmentSources = junctionAwareSegments[segmentIndex].SourceStrokes;
+                int firstTargetRoot = FindSupportedEndpointCluster(
+                    firstEndpoint, firstRoot, secondRoot, segmentSources,
+                    parents, clusterMembers, endpointPoints, endpointSources,
+                    endpointIsStrokeEndpoint, maximumSupportedEndpointGap);
+                int secondTargetRoot = FindSupportedEndpointCluster(
+                    secondEndpoint, firstRoot, secondRoot, segmentSources,
+                    parents, clusterMembers, endpointPoints, endpointSources,
+                    endpointIsStrokeEndpoint, maximumSupportedEndpointGap);
+                if (firstTargetRoot < 0 || secondTargetRoot < 0 ||
+                    firstTargetRoot == secondTargetRoot)
+                    continue;
+
+                firstRoot = FindEndpointClusterRoot(parents, firstRoot);
+                secondRoot = FindEndpointClusterRoot(parents, secondRoot);
+                firstTargetRoot = FindEndpointClusterRoot(parents, firstTargetRoot);
+                secondTargetRoot = FindEndpointClusterRoot(parents, secondTargetRoot);
+                if (firstRoot == firstTargetRoot || secondRoot == secondTargetRoot ||
+                    firstTargetRoot == secondTargetRoot)
+                    continue;
+
+                bool withinDiameter = true;
+                foreach (int firstMember in clusterMembers[firstRoot])
+                foreach (int secondMember in clusterMembers[firstTargetRoot])
+                {
+                    if (Distance(endpointPoints[firstMember], endpointPoints[secondMember]) >
+                        maximumSupportedClusterDiameter)
+                    {
+                        withinDiameter = false;
+                        break;
+                    }
+                }
+                if (!withinDiameter)
+                    continue;
+
+                foreach (int firstMember in clusterMembers[secondRoot])
+                foreach (int secondMember in clusterMembers[secondTargetRoot])
+                {
+                    if (Distance(endpointPoints[firstMember], endpointPoints[secondMember]) >
+                        maximumSupportedClusterDiameter)
+                    {
+                        withinDiameter = false;
+                        break;
+                    }
+                }
+                if (!withinDiameter)
+                    continue;
+
+                UnionEndpointClusters(parents, clusterMembers, firstRoot, firstTargetRoot);
+                UnionEndpointClusters(parents, clusterMembers, secondRoot, secondTargetRoot);
+            }
+
             var endpointVertexIndices = new int[endpointCount];
             var verticesByCluster = new Dictionary<int, int>();
             for (int endpointIndex = 0; endpointIndex < endpointCount; endpointIndex++)
@@ -912,6 +980,76 @@ namespace Ink_Canvas.Helpers
             }
 
             return new Graph(vertices, edges, components);
+        }
+
+        private static int FindSupportedEndpointCluster(
+            int endpointIndex,
+            int excludedRootA,
+            int excludedRootB,
+            ISet<Stroke> excludedSources,
+            int[] parents,
+            List<int>[] clusterMembers,
+            Point[] endpointPoints,
+            HashSet<Stroke>[] endpointSources,
+            bool[] endpointIsStrokeEndpoint,
+            double maximumGap)
+        {
+            int bestRoot = -1;
+            double bestDistance = maximumGap;
+            for (int rootIndex = 0; rootIndex < parents.Length; rootIndex++)
+            {
+                if (FindEndpointClusterRoot(parents, rootIndex) != rootIndex ||
+                    rootIndex == excludedRootA || rootIndex == excludedRootB)
+                    continue;
+
+                var supportingSources = new HashSet<Stroke>();
+                double nearestDistance = double.MaxValue;
+                foreach (int member in clusterMembers[rootIndex])
+                {
+                    if (endpointIsStrokeEndpoint[member] && endpointSources[member] != null)
+                    {
+                        foreach (Stroke source in endpointSources[member])
+                        {
+                            if (!excludedSources.Contains(source))
+                                supportingSources.Add(source);
+                        }
+                    }
+
+                    nearestDistance = Math.Min(nearestDistance,
+                        Distance(endpointPoints[endpointIndex], endpointPoints[member]));
+                }
+
+                if (supportingSources.Count < 2 || nearestDistance > bestDistance)
+                    continue;
+
+                bestDistance = nearestDistance;
+                bestRoot = rootIndex;
+            }
+
+            return bestRoot;
+        }
+
+        private static void UnionEndpointClusters(
+            int[] parents,
+            List<int>[] clusterMembers,
+            int firstRoot,
+            int secondRoot)
+        {
+            firstRoot = FindEndpointClusterRoot(parents, firstRoot);
+            secondRoot = FindEndpointClusterRoot(parents, secondRoot);
+            if (firstRoot == secondRoot)
+                return;
+
+            if (clusterMembers[firstRoot].Count < clusterMembers[secondRoot].Count)
+            {
+                int temporary = firstRoot;
+                firstRoot = secondRoot;
+                secondRoot = temporary;
+            }
+
+            parents[secondRoot] = firstRoot;
+            clusterMembers[firstRoot].AddRange(clusterMembers[secondRoot]);
+            clusterMembers[secondRoot].Clear();
         }
 
         private static int FindEndpointClusterRoot(int[] parents, int index)
