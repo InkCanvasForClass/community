@@ -177,8 +177,13 @@ namespace Ink_Canvas.Helpers
                                  candidate.Edges.Count >= 3 &&
                                  candidate.Edges.Count <= 12;
 
-                if (!TryMatchSolidTopology(candidate, enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron, out var solidType, out var topologyScore))
+                if (!TryMatchSolidSubgraph(
+                    graph, candidate, activeStroke,
+                    enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
+                    out var matchedComponent, out var solidType, out var topologyScore))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
+
+                candidate = matchedComponent;
 
                 if (topologyScore < 0.82 || component.SourceStrokes.Count < 1)
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
@@ -1036,6 +1041,153 @@ namespace Ink_Canvas.Helpers
             return ordered.Length % 2 == 0
                 ? (ordered[middle - 1] + ordered[middle]) / 2.0
                 : ordered[middle];
+        }
+
+        private static bool TryMatchSolidSubgraph(
+            Graph graph,
+            GraphComponent component,
+            Stroke activeStroke,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron,
+            out GraphComponent matchedComponent,
+            out InkSolidGeometryType solidType,
+            out double confidence)
+        {
+            matchedComponent = null;
+            solidType = InkSolidGeometryType.Unknown;
+            confidence = 0;
+
+            // Fast path: exact component topology remains the highest-confidence case.
+            if (component.ContainsStroke(activeStroke) &&
+                TryMatchSolidTopology(component, enableCuboid, enableSquarePyramid,
+                    enableTriangularPrism, enableTetrahedron, out solidType, out confidence))
+            {
+                matchedComponent = component;
+                return true;
+            }
+
+            // Bounded edge-subgraph search handles a small number of connected
+            // construction/crossing edges without weakening the solid templates.
+            // The search is deliberately capped to keep input latency predictable.
+            const int maximumSearchEdges = 20;
+            const int maximumCandidates = 50000;
+            const double minimumConfidence = 0.82;
+            const double ambiguityMargin = 0.035;
+            if (component.Edges.Count <= 0 || component.Edges.Count > maximumSearchEdges)
+                return false;
+
+            var activeEdges = component.Edges
+                .Where(edge => edge.SourceStrokes.Contains(activeStroke))
+                .ToArray();
+            if (activeEdges.Length == 0)
+                return false;
+
+            var ranked = new List<Tuple<GraphComponent, InkSolidGeometryType, double>>();
+            int examined = 0;
+            int[] targetEdgeCounts = new[] { 6, 8, 9, 12 }
+                .Where(count => count < component.Edges.Count)
+                .Distinct()
+                .OrderBy(count => count)
+                .ToArray();
+
+            foreach (int targetCount in targetEdgeCounts)
+            {
+                if (targetCount > component.Edges.Count || activeEdges.Length > targetCount)
+                    continue;
+
+                var selected = new List<GraphEdge>(targetCount);
+                var selectedSet = new HashSet<GraphEdge>();
+                Search(0, 0);
+                if (examined >= maximumCandidates)
+                    break;
+
+                void Search(int startIndex, int remaining)
+                {
+                    if (examined >= maximumCandidates)
+                        return;
+
+                    if (remaining == 0)
+                    {
+                        examined++;
+                        if (!activeEdges.Any(selectedSet.Contains))
+                            return;
+
+                        var candidateEdges = selected.ToList();
+                        var candidate = new GraphComponent(graph.Vertices, candidateEdges);
+                        if (!IsConnected(candidate) ||
+                            !candidate.ContainsStroke(activeStroke) ||
+                            !TryMatchSolidTopology(candidate, enableCuboid, enableSquarePyramid,
+                                enableTriangularPrism, enableTetrahedron,
+                                out var candidateType, out var templateConfidence))
+                            return;
+
+                        // Each omitted edge lowers confidence. Whole-Stroke safety is
+                        // checked by the caller before replacement, so an omitted edge
+                        // sharing a selected source stroke will still cause rejection.
+                        int omittedEdges = component.Edges.Count - candidateEdges.Count;
+                        double candidateConfidence = templateConfidence -
+                            Math.Min(0.12, omittedEdges * 0.018);
+                        if (candidateConfidence < minimumConfidence)
+                            return;
+
+                        ranked.Add(Tuple.Create(candidate, candidateType, candidateConfidence));
+                        return;
+                    }
+
+                    int lastStart = component.Edges.Count - remaining;
+                    for (int i = startIndex; i <= lastStart && examined < maximumCandidates; i++)
+                    {
+                        var edge = component.Edges[i];
+                        selected.Add(edge);
+                        selectedSet.Add(edge);
+                        Search(i + 1, remaining - 1);
+                        selected.RemoveAt(selected.Count - 1);
+                        selectedSet.Remove(edge);
+                    }
+                }
+            }
+
+            if (ranked.Count == 0)
+                return false;
+
+            var ordered = ranked
+                .OrderByDescending(item => item.Item3)
+                .ToArray();
+            if (ordered.Length > 1 &&
+                ordered[0].Item3 - ordered[1].Item3 < ambiguityMargin)
+                return false;
+
+            matchedComponent = ordered[0].Item1;
+            solidType = ordered[0].Item2;
+            confidence = ordered[0].Item3;
+            return true;
+        }
+
+        private static bool IsConnected(GraphComponent component)
+        {
+            if (component == null || component.Vertices.Count == 0 || component.Edges.Count == 0)
+                return false;
+
+            var visited = new HashSet<int>();
+            var queue = new Queue<int>();
+            queue.Enqueue(0);
+            visited.Add(0);
+
+            while (queue.Count > 0)
+            {
+                int current = queue.Dequeue();
+                for (int next = 0; next < component.Vertices.Count; next++)
+                {
+                    if (visited.Contains(next) || !component.HasEdge(current, next))
+                        continue;
+                    visited.Add(next);
+                    queue.Enqueue(next);
+                }
+            }
+
+            return visited.Count == component.Vertices.Count;
         }
 
         private static bool TryMatchSolidTopology(
