@@ -142,12 +142,20 @@ namespace Ink_Canvas.Helpers
                 if (!component.ContainsStroke(activeStroke))
                     continue;
 
-                bool promising = component.Vertices.Count >= 4 &&
-                                 component.Vertices.Count <= 8 &&
-                                 component.Edges.Count >= 3 &&
-                                 component.Edges.Count <= 12;
+                // Ignore dangling construction strokes while retaining only the
+                // graph's 2-core. This is deliberately conservative: a source Stroke
+                // that contributes both to the solid and to discarded geometry makes
+                // whole-Stroke replacement unsafe and is rejected below.
+                var candidate = CreateTopologyCore(graph, component);
+                if (candidate == null || !candidate.ContainsStroke(activeStroke))
+                    return RecognitionAttempt.Empty;
 
-                if (!TryMatchSolidTopology(component, enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron, out var solidType, out var topologyScore))
+                bool promising = candidate.Vertices.Count >= 4 &&
+                                 candidate.Vertices.Count <= 8 &&
+                                 candidate.Edges.Count >= 3 &&
+                                 candidate.Edges.Count <= 12;
+
+                if (!TryMatchSolidTopology(candidate, enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron, out var solidType, out var topologyScore))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
                 if (topologyScore < 0.82 || component.SourceStrokes.Count < 1)
@@ -156,15 +164,24 @@ namespace Ink_Canvas.Helpers
                 // Removing a WPF Stroke removes all of its segments. Never correct a
                 // component if one source Stroke also contributes geometry to another
                 // disconnected component.
-                if (graph.IsAnySourceStrokeSharedAcrossComponents(component))
+                if (graph.IsAnySourceStrokeSharedAcrossComponents(candidate))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
                 var sources = new StrokeCollection();
-                foreach (Stroke source in component.SourceStrokes)
+                foreach (Stroke source in candidate.SourceStrokes)
                     sources.Add(source);
 
-                var segments = new List<InkGeometryLineSegment>(component.Edges.Count);
-                foreach (var edge in component.Edges)
+                // A WPF Stroke is indivisible. If any selected source also owns a
+                // pruned branch, replacing it would silently erase user ink.
+                var discardedSources = component.Edges
+                    .Where(edge => !candidate.Edges.Contains(edge))
+                    .SelectMany(edge => edge.SourceStrokes)
+                    .ToHashSet();
+                if (candidate.SourceStrokes.Any(discardedSources.Contains))
+                    return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
+
+                var segments = new List<InkGeometryLineSegment>(candidate.Edges.Count);
+                foreach (var edge in candidate.Edges)
                 {
                     // Several strokes may form one hand-drawn edge (for example, a
                     // line continued after lifting the pen). They can be replaced only
@@ -555,6 +572,44 @@ namespace Ink_Canvas.Helpers
             }
 
             return simplified;
+        }
+
+        private static GraphComponent CreateTopologyCore(Graph graph, GraphComponent component)
+        {
+            var remaining = new HashSet<GraphEdge>(component.Edges);
+            bool changed;
+            do
+            {
+                changed = false;
+                var degrees = new Dictionary<int, int>();
+                foreach (var edge in remaining)
+                {
+                    degrees[edge.Start] = degrees.TryGetValue(edge.Start, out int startDegree)
+                        ? startDegree + 1 : 1;
+                    degrees[edge.End] = degrees.TryGetValue(edge.End, out int endDegree)
+                        ? endDegree + 1 : 1;
+                }
+
+                var leaves = new HashSet<int>(degrees.Where(pair => pair.Value == 1).Select(pair => pair.Key));
+                if (leaves.Count == 0)
+                    break;
+
+                foreach (var edge in remaining.ToArray())
+                {
+                    if (leaves.Contains(edge.Start) || leaves.Contains(edge.End))
+                    {
+                        remaining.Remove(edge);
+                        changed = true;
+                    }
+                }
+            } while (changed);
+
+            if (remaining.Count < 6)
+                return null;
+            if (remaining.Count == component.Edges.Count)
+                return component;
+
+            return new GraphComponent(graph.Vertices, remaining.ToList());
         }
 
         private static Graph BuildHandDrawnGeometryGraph(IList<RawSegment> rawSegments)
