@@ -3570,12 +3570,12 @@ namespace Ink_Canvas
         {
             try
             {
-                // 检查启动参数中是否有.icstk文件
-                string icstkFile = FileAssociationManager.GetIcstkFileFromArgs(App.StartArgs);
+                // 检查启动参数中是否有墨迹文件
+                string strokeFile = FileAssociationManager.GetIcstkFileFromArgs(App.StartArgs);
 
-                if (!string.IsNullOrEmpty(icstkFile))
+                if (!string.IsNullOrEmpty(strokeFile))
                 {
-                    LogHelper.WriteLogToFile($"检测到命令行参数中的.icstk文件: {icstkFile}", LogHelper.LogType.Event);
+                    LogHelper.WriteLogToFile($"检测到命令行参数中的墨迹文件: {strokeFile}", LogHelper.LogType.Event);
 
                     // 延迟执行，确保UI已完全加载
                     Dispatcher.BeginInvoke(new Action(() =>
@@ -3583,10 +3583,7 @@ namespace Ink_Canvas
                         try
                         {
                             // 打开文件
-                            OpenSingleStrokeFile(icstkFile);
-                            // UInk 异步解码完成后会报告实际打开结果。
-                            if (!FileAssociationManager.IsUInkStrokeFile(icstkFile))
-                                ShowNotification(string.Format(Properties.MainWindowStrings.Main_StrokesFileLoaded, Path.GetFileName(icstkFile)));
+                            OpenStrokeFileFromShell(strokeFile);
                         }
                         catch (Exception ex)
                         {
