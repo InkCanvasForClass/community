@@ -88,7 +88,7 @@ namespace Ink_Canvas.Helpers
             }
 
             var finalResult = Recognize(strokes, activeStroke);
-            report.AppendLine($"final: success={finalResult.IsSuccess}; type={finalResult.SolidType}; score={finalResult.Confidence:F3}; semanticEdges={finalResult.Segments.Count}; sourceStrokes={finalResult.StrokesToRemove?.Count ?? 0}");
+            report.AppendLine($"final: success={finalResult.IsSuccess}; type={finalResult.SolidType}; score={finalResult.TopologyScore:F3}; semanticEdges={finalResult.Segments.Count}; sourceStrokes={finalResult.StrokesToRemove?.Count ?? 0}");
             return report.ToString();
         }
 
