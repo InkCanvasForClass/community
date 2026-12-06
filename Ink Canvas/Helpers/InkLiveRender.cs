@@ -34,12 +34,20 @@ namespace Ink_Canvas.Helpers
         private const double ThicknessQuantization = 16.0;
 
         private static readonly object SyncRoot = new object();
-        private static readonly Dictionary<object, ContainerVisual> StrokeContainers =
-            new Dictionary<object, ContainerVisual>();
+        private static readonly Dictionary<object, StrokeLayerSlot> StrokeSlots =
+            new Dictionary<object, StrokeLayerSlot>();
+        private static readonly HashSet<object> RetiringKeys = new HashSet<object>();
         private static readonly Dictionary<(Color Color, int ThicknessSixteenths), Pen> PenCache =
             new Dictionary<(Color, int), Pen>();
         private static readonly Dictionary<Color, SolidColorBrush> BrushCache =
             new Dictionary<Color, SolidColorBrush>();
+
+        private sealed class StrokeLayerSlot
+        {
+            public ContainerVisual Root;
+            public ContainerVisual Confirmed;
+            public DrawingVisual Prediction;
+        }
 
         private static Thread _thread;
         private static Dispatcher _dispatcher;
@@ -82,6 +90,7 @@ namespace Ink_Canvas.Helpers
                 var thread = new Thread(() => ThreadBody(hostVisual, ready))
                 {
                     IsBackground = true,
+                    Priority = ThreadPriority.Highest,
                     Name = "InkRenderThread"
                 };
                 thread.SetApartmentState(ApartmentState.STA);
@@ -146,16 +155,64 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        /// <summary>移除某条笔画在墨水线程上的全部视觉（抬笔提交后调用）。</summary>
+        /// <summary>单独更新墨水线程上的瞬时预测段，不重绘已确认的笔画段落。</summary>
+        internal static bool SubmitPrediction(object strokeKey, InkLiveSegment[] segments, Color color)
+        {
+            var dispatcher = _dispatcher;
+            if (dispatcher == null || _root == null || strokeKey == null) return false;
+            var payload = segments ?? Array.Empty<InkLiveSegment>();
+            try
+            {
+                dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+                {
+                    try
+                    {
+                        DrawPredictionOnInkThread(strokeKey, payload, color);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine("[InkLiveRender] 预测绘制失败: " + ex);
+                    }
+                }));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[InkLiveRender] 预测投递失败: " + ex);
+                return false;
+            }
+        }
+
+        internal static void ClearPrediction(object strokeKey)
+        {
+            var dispatcher = _dispatcher;
+            if (dispatcher == null || strokeKey == null) return;
+            try
+            {
+                dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+                {
+                    if (!StrokeSlots.TryGetValue(strokeKey, out var slot) || slot.Prediction == null) return;
+                    using (slot.Prediction.RenderOpen())
+                    {
+                    }
+                }));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[InkLiveRender] 清除预测失败: " + ex);
+            }
+        }
+
         /// <summary>
-        /// 等主线程真正出过画面后再移除实时副本。
-        /// 抬笔时主窗口要把这一笔交回 InkPresenter 显示，而墨水线程的清屏是立即生效的：
-        /// 两边不同步就会露出一帧空白，看起来就是抬笔闪一下。延后两帧再清，交接就看不出来。
+        /// 等主线程真正完成提交帧渲染后再移除实时副本，消除抬笔交接时的单帧闪断/闪烁。
+        /// 预测尾巴会立刻清除，只保留已确认笔身到 WPF 渲染完成之后再卸载。
         /// </summary>
-        internal static void ClearStrokeDeferred(object strokeKey)
+        internal static void ClearStrokeDeferred(object strokeKey, bool isTranslucent = false)
         {
             if (strokeKey == null) return;
             if (!IsReady) return;
+
+            ClearPrediction(strokeKey);
 
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
@@ -166,10 +223,17 @@ namespace Ink_Canvas.Helpers
 
             if (!dispatcher.CheckAccess())
             {
-                dispatcher.BeginInvoke(new Action(() => ClearStrokeDeferred(strokeKey)), DispatcherPriority.Render);
+                dispatcher.BeginInvoke(
+                    new Action(() => ClearStrokeDeferred(strokeKey, isTranslucent)),
+                    DispatcherPriority.Render);
                 return;
             }
 
+            // 标记该 key 进入退出序列：如果排队中的晚到绘制到达，不再新建容器残留。
+            var inkDispatcher = _dispatcher;
+            inkDispatcher?.BeginInvoke(DispatcherPriority.Render, new Action(() => RetiringKeys.Add(strokeKey)));
+
+            int targetRenderTicks = isTranslucent ? 1 : 2;
             int frames = 0;
             EventHandler onRendering = null;
             bool finished = false;
@@ -181,18 +245,23 @@ namespace Ink_Canvas.Helpers
                 finished = true;
                 if (onRendering != null) CompositionTarget.Rendering -= onRendering;
                 if (fallback != null) fallback.Stop();
-                ClearStroke(strokeKey);
+                // 等当前 Render 管线（优先级 7）彻底把提交笔画刷到合成表面之后再在墨水线程删副本；
+                // 使用 Loaded（优先级 6，紧随 Render 且高于 Input 5）避免连续快写时被输入事件饿死导致荧光笔双层叠暗。
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                    ClearStroke(strokeKey);
+                else
+                    dispatcher.BeginInvoke(new Action(() => ClearStroke(strokeKey)), DispatcherPriority.Loaded);
             };
 
             onRendering = (s, e) =>
             {
-                if (++frames >= 2) finish();
+                if (++frames >= targetRenderTicks) finish();
             };
 
             CompositionTarget.Rendering += onRendering;
 
             // 窗口静止时 CompositionTarget.Rendering 不会再来，用定时器兜底，避免副本永远留着。
-            fallback = new DispatcherTimer(TimeSpan.FromMilliseconds(120), DispatcherPriority.Background,
+            fallback = new DispatcherTimer(TimeSpan.FromMilliseconds(90), DispatcherPriority.Background,
                 (s, e) => finish(), dispatcher);
             fallback.Start();
         }
@@ -205,11 +274,12 @@ namespace Ink_Canvas.Helpers
             {
                 dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
                 {
+                    RetiringKeys.Remove(strokeKey);
                     if (_root == null) return;
-                    if (StrokeContainers.TryGetValue(strokeKey, out var container))
+                    if (StrokeSlots.TryGetValue(strokeKey, out var slot))
                     {
-                        StrokeContainers.Remove(strokeKey);
-                        _root.Children.Remove(container);
+                        StrokeSlots.Remove(strokeKey);
+                        _root.Children.Remove(slot.Root);
                     }
                 }));
             }
@@ -219,28 +289,33 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private static void DrawOnInkThread(object strokeKey, InkLiveSegment[] segments, Color color, bool replace)
+        private static StrokeLayerSlot EnsureStrokeSlot(object strokeKey)
         {
-            if (_root == null) return;
+            if (StrokeSlots.TryGetValue(strokeKey, out var slot))
+                return slot;
 
-            if (!StrokeContainers.TryGetValue(strokeKey, out var container))
+            var root = new ContainerVisual();
+            var confirmed = new ContainerVisual();
+            var prediction = new DrawingVisual();
+            RenderOptions.SetBitmapScalingMode(prediction, BitmapScalingMode.LowQuality);
+            RenderOptions.SetEdgeMode(prediction, EdgeMode.Unspecified);
+            RenderOptions.SetCachingHint(prediction, CachingHint.Unspecified);
+
+            root.Children.Add(confirmed);
+            root.Children.Add(prediction);
+            slot = new StrokeLayerSlot
             {
-                container = new ContainerVisual();
-                StrokeContainers[strokeKey] = container;
-                _root.Children.Add(container);
-            }
-            else if (replace)
-            {
-                container.Children.Clear();
-            }
+                Root = root,
+                Confirmed = confirmed,
+                Prediction = prediction
+            };
+            StrokeSlots[strokeKey] = slot;
+            _root.Children.Add(root);
+            return slot;
+        }
 
-            if (segments.Length == 0) return;
-
-            var visual = new DrawingVisual();
-            RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.LowQuality);
-            RenderOptions.SetEdgeMode(visual, EdgeMode.Unspecified);
-            RenderOptions.SetCachingHint(visual, CachingHint.Unspecified);
-
+        private static void DrawSegmentsToVisual(DrawingVisual visual, InkLiveSegment[] segments, Color color)
+        {
             using (var dc = visual.RenderOpen())
             {
                 for (var i = 0; i < segments.Length; i++)
@@ -259,8 +334,34 @@ namespace Ink_Canvas.Helpers
                     }
                 }
             }
+        }
 
-            container.Children.Add(visual);
+        private static void DrawOnInkThread(object strokeKey, InkLiveSegment[] segments, Color color, bool replace)
+        {
+            if (_root == null) return;
+            if (RetiringKeys.Contains(strokeKey)) return;
+
+            var slot = EnsureStrokeSlot(strokeKey);
+            if (replace)
+                slot.Confirmed.Children.Clear();
+
+            if (segments.Length == 0) return;
+
+            var visual = new DrawingVisual();
+            RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.LowQuality);
+            RenderOptions.SetEdgeMode(visual, EdgeMode.Unspecified);
+            RenderOptions.SetCachingHint(visual, CachingHint.Unspecified);
+            DrawSegmentsToVisual(visual, segments, color);
+            slot.Confirmed.Children.Add(visual);
+        }
+
+        private static void DrawPredictionOnInkThread(object strokeKey, InkLiveSegment[] segments, Color color)
+        {
+            if (_root == null) return;
+            if (RetiringKeys.Contains(strokeKey)) return;
+            if (!StrokeSlots.TryGetValue(strokeKey, out var slot) || slot.Prediction == null) return;
+
+            DrawSegmentsToVisual(slot.Prediction, segments, color);
         }
 
         private static SolidColorBrush GetBrush(Color color)

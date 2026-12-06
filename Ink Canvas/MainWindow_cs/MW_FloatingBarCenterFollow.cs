@@ -18,8 +18,8 @@ namespace Ink_Canvas
     {
         private const double FloatingBarCenterFollowEpsilon = 1e-4;
         private const double FloatingBarCenterFollowCenterTolerance = 24.0;
-        private const double FloatingBarCenterSnapVerticalTolerance = 90.0;
-        private const double FloatingBarCenterSnapHorizontalTolerance = 120.0;
+        private const double FloatingBarCenterSnapCrossTolerance = 90.0;
+        private const double FloatingBarCenterSnapAlongTolerance = 120.0;
 
         private TranslateTransform _floatingBarCenterFollowTransform;
 
@@ -48,6 +48,7 @@ namespace Ink_Canvas
 
         private double _floatingBarCenterLineTarget = double.NaN;
         private double _floatingBarCenterTopTarget = double.NaN;
+        private double _floatingBarCenterLeftTarget = double.NaN;
         private bool _floatingBarCenterTargetIsVertical;
 
         private double _floatingBarLastHeadScreen = double.NaN;
@@ -147,6 +148,7 @@ namespace Ink_Canvas
         private void OnFloatingBarExtentFrame()
         {
             UpdateFloatingBarCenterFollow(commit: false);
+            SyncFloatingBarSelectionOnLayoutFrame();
             FloatingBarTraceSnapshot("extent-frame");
             CheckFloatingBarHeadJump("extent-frame");
             CheckFloatingBarGripDrift("extent-frame");
@@ -164,6 +166,8 @@ namespace Ink_Canvas
             CheckFloatingBarGripDrift("center-settle");
             UpdateFloatingBarCenterFollow(commit: true);
             CheckFloatingBarGripDrift("center-commit");
+            ClearFloatingBarSelectionClipIfSettled();
+            RefreshFloatingBarHighlightPosition();
 
             ClearFloatingBarAnimationPinnedHead();
 
@@ -526,6 +530,7 @@ namespace Ink_Canvas
             if (vertical)
             {
                 _floatingBarCenterLineTarget = pos.Y + floatingBarHeight / 2.0;
+                _floatingBarCenterLeftTarget = pos.X;
             }
             else
             {
@@ -539,57 +544,77 @@ namespace Ink_Canvas
         {
             try
             {
-                if (IsVerticalToolbar) return;
+                bool vertical = IsVerticalToolbar;
                 if (isFloatingBarFolded) return;
                 if (ViewboxFloatingBar == null) return;
-                if (double.IsNaN(_floatingBarCenterLineTarget) ||
-                    double.IsNaN(_floatingBarCenterTopTarget)) return;
-                if (_floatingBarCenterTargetIsVertical) return;
+                if (double.IsNaN(_floatingBarCenterLineTarget)) return;
+                if (_floatingBarCenterTargetIsVertical != vertical) return;
+                if (vertical ? double.IsNaN(_floatingBarCenterLeftTarget) : double.IsNaN(_floatingBarCenterTopTarget))
+                    return;
 
                 var margin = FloatingBarTargetMargin;
                 if (margin.Left < -1 || margin.Top < -1) return;
 
-                double width = GetFloatingBarScaledWidth();
-                if (!(width > 0) || !double.IsFinite(width)) return;
+                double barExtent = vertical ? GetFloatingBarScaledHeight() : GetFloatingBarScaledWidth();
+                if (!(barExtent > 0) || !double.IsFinite(barExtent)) return;
 
-                double targetLeft = _floatingBarCenterLineTarget - width / 2.0;
                 double screenWidth = GetFloatingBarScreenWidth(Settings.Advanced.IsEnableAvoidFullScreenHelper);
-                if (screenWidth > 0 && double.IsFinite(screenWidth))
-                {
-                    targetLeft = ClampFloatingBarLeft(targetLeft, width, screenWidth);
-                }
+                double screenHeight = GetFloatingBarScreenHeight(Settings.Advanced.IsEnableAvoidFullScreenHelper);
+                double screenExtent = vertical ? screenHeight : screenWidth;
 
                 // 自动翻转后仍处于非预设方向时：
                 // - 若开启「空间充足时自动翻回」，说明此时依然贴边受限、不得误吸回居中；
                 // - 若关闭「空间充足时自动翻回」（默认），只要当前把手并不处于贴边受限区
-                //   （排除超宽栏被贴边挤在中央附近的误吸），即可保持翻转方向正常吸附进入居中模式。
+                //   （排除超宽/超高栏被贴边挤在中央附近的误吸），即可保持翻转方向正常吸附进入居中模式。
                 if (Settings.Appearance.AutoFlipWhenSpaceInsufficient && FloatingBarHeadAtEnd != PreferredFloatingBarHeadAtEnd)
                 {
                     if (Settings.Appearance.AutoFlipBackWhenSpaceSufficient) return;
 
-                    double headLeft = GetCurrentFloatingBarHeadLeft();
-                    double headWidth = GetFloatingBarHeadScaledWidth();
-                    if (screenWidth > 0 && double.IsFinite(screenWidth) && double.IsFinite(headLeft) && headWidth > 0)
+                    double headPos = vertical ? GetCurrentFloatingBarHeadTop() : GetCurrentFloatingBarHeadLeft();
+                    double headExtent = vertical ? GetFloatingBarHeadScaledHeight() : GetFloatingBarHeadScaledWidth();
+                    if (screenExtent > 0 && double.IsFinite(screenExtent) && double.IsFinite(headPos) && headExtent > 0)
                     {
                         bool wouldFitPreferred = FloatingBarEdgeGeometry.ChooseHeadAtEnd(
-                            headLeft, width, headWidth, screenWidth,
+                            headPos, barExtent, headExtent, screenExtent,
                             FloatingBarHeadAtEnd, PreferredFloatingBarHeadAtEnd,
                             flipBackWhenSpaceSufficient: true) == PreferredFloatingBarHeadAtEnd;
                         if (!wouldFitPreferred) return;
                     }
                 }
 
-                double targetTop = _floatingBarCenterTopTarget;
+                double targetLeft;
+                double targetTop;
+                if (vertical)
+                {
+                    targetLeft = _floatingBarCenterLeftTarget;
+                    targetTop = _floatingBarCenterLineTarget - barExtent / 2.0;
+                    if (screenHeight > 0 && double.IsFinite(screenHeight))
+                    {
+                        targetTop = ClampFloatingBarLeft(targetTop, barExtent, screenHeight);
+                    }
 
-                if (Math.Abs(margin.Left - targetLeft) > FloatingBarCenterSnapHorizontalTolerance) return;
-                if (Math.Abs(margin.Top - targetTop) > FloatingBarCenterSnapVerticalTolerance) return;
+                    if (Math.Abs(margin.Left - targetLeft) > FloatingBarCenterSnapCrossTolerance) return;
+                    if (Math.Abs(margin.Top - targetTop) > FloatingBarCenterSnapAlongTolerance) return;
+                }
+                else
+                {
+                    targetLeft = _floatingBarCenterLineTarget - barExtent / 2.0;
+                    if (screenWidth > 0 && double.IsFinite(screenWidth))
+                    {
+                        targetLeft = ClampFloatingBarLeft(targetLeft, barExtent, screenWidth);
+                    }
+                    targetTop = _floatingBarCenterTopTarget;
+
+                    if (Math.Abs(margin.Left - targetLeft) > FloatingBarCenterSnapAlongTolerance) return;
+                    if (Math.Abs(margin.Top - targetTop) > FloatingBarCenterSnapCrossTolerance) return;
+                }
 
                 _floatingBarCenteredMode = true;
                 _floatingBarRestoreCenteredAfterExpand = false;
                 SaveFloatingBarHeadPosition(NoFloatingBarHeadPosition);
 
                 ToolbarRegistry.MotionTrace(
-                    $"居中吸附 命中 margin=({margin.Left:F1},{margin.Top:F1})→目标=({targetLeft:F1},{targetTop:F1})");
+                    $"居中吸附 命中 vertical={vertical} margin=({margin.Left:F1},{margin.Top:F1})→目标=({targetLeft:F1},{targetTop:F1})");
 
                 ViewboxFloatingBar.BeginAnimation(MarginProperty, null);
                 ResetFloatingBarCenterFollow();

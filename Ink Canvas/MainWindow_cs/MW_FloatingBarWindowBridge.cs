@@ -77,6 +77,7 @@ namespace Ink_Canvas
             if (_floatingToolbarWindow != null) return;
 
             _floatingToolbarWindow = new FloatingToolbarWindow(this);
+            Controls.TapClickHelper.DisableStylusGestures(_floatingToolbarWindow);
             _floatingToolbarWindow.SetDebugOverlayEnabled(
                 Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled);
 

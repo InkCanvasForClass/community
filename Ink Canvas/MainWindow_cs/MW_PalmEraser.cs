@@ -271,6 +271,8 @@ namespace Ink_Canvas
             if (StrokeVisualList.TryGetValue(id, out var visual))
             {
                 RealtimeInkFrameScheduler.Cancel(visual);
+                visual.ClearPrediction();
+                InkLiveRender.ClearStroke(visual);
                 RealtimeInkPerformanceMonitor.EndStroke(visual);
             }
             if (VisualCanvasList.TryGetValue(id, out var canvas))

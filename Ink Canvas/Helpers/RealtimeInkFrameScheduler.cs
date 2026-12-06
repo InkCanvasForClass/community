@@ -166,6 +166,15 @@ namespace Ink_Canvas.Helpers
             Request(strokeVisual, RedrawRequestKind.Force);
         }
 
+        public static void Flush()
+        {
+            if (PendingRedraws.Count == 0)
+                return;
+
+            DrainPendingBatchNow();
+            UnsubscribeIfIdle();
+        }
+
         public static void Flush(StrokeVisual strokeVisual, bool forceRedraw = false)
         {
             if (strokeVisual == null)
@@ -236,6 +245,21 @@ namespace Ink_Canvas.Helpers
         {
             if (strokeVisual == null)
                 return;
+
+            if (InkLiveRender.Enabled && InkLiveRender.IsReady)
+            {
+                if (PendingRedraws.TryGetValue(strokeVisual, out var existing))
+                {
+                    if (existing.Kind == RedrawRequestKind.Force)
+                        requestKind = RedrawRequestKind.Force;
+                    PendingRedraws.Remove(strokeVisual);
+                    if (ReferenceEquals(PendingEarliestVisual, strokeVisual))
+                        RecalculatePendingEarliest();
+                }
+
+                ExecuteRedraw(strokeVisual, requestKind);
+                return;
+            }
 
             var now = Stopwatch.GetTimestamp();
 
@@ -324,7 +348,7 @@ namespace Ink_Canvas.Helpers
         // 直接把待重绘批次画出来：AddVisual 本身就是真实脏区，会重新带动渲染。
         private static DispatcherTimer _inkPumpTimer;
         private static bool _inkPumpBusy;
-        private const int InkPumpIntervalMs = 10;
+        private const int InkPumpIntervalMs = 4;
 
         private static void EnsurePumpRunning(Dispatcher dispatcher)
         {
@@ -348,17 +372,10 @@ namespace Ink_Canvas.Helpers
             _inkPumpTimer = null;
         }
 
-        private static void PumpTick(object sender, EventArgs e)
+        private static void DrainPendingBatchNow()
         {
-            if (_inkPumpBusy)
+            if (_inkPumpBusy || PendingRedraws.Count == 0)
                 return;
-
-            if (PendingRedraws.Count == 0)
-            {
-                if (ActiveStrokeSessions == 0)
-                    StopPump();
-                return;
-            }
 
             _inkPumpBusy = true;
             try
@@ -381,6 +398,21 @@ namespace Ink_Canvas.Helpers
             {
                 _inkPumpBusy = false;
             }
+        }
+
+        private static void PumpTick(object sender, EventArgs e)
+        {
+            if (_inkPumpBusy)
+                return;
+
+            if (PendingRedraws.Count == 0)
+            {
+                if (ActiveStrokeSessions == 0)
+                    StopPump();
+                return;
+            }
+
+            DrainPendingBatchNow();
         }
 
         private static void BeginGlobalDispatcherProbe(Dispatcher dispatcher, long startedAt)

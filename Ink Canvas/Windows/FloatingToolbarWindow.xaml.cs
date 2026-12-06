@@ -58,6 +58,8 @@ namespace Ink_Canvas.Windows
             RootGrid.PreviewMouseDown += (s, e) => _owner.HandleAutoCollapseOnMouseDown(e);
             RootGrid.MouseMove += RootGrid_MouseMove;
             RootGrid.MouseUp += RootGrid_MouseUp;
+            PreviewMouseMove += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
+            PreviewMouseUp += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
             RootGrid.LostMouseCapture += RootGrid_LostMouseCapture;
 
             SourceInitialized += OnSourceInitialized;
@@ -122,16 +124,26 @@ namespace Ink_Canvas.Windows
 
             if (msg != WM_NCHITTEST) return IntPtr.Zero;
 
-            if (_forceHitTestTransparent || ContentHost.Visibility != Visibility.Visible)
-            {
-                handled = true;
-                return new IntPtr(HTTRANSPARENT);
-            }
-
             // lParam 是屏幕物理像素坐标，先转成窗口内的 DIP 再做命中测试。
             long packed = lParam.ToInt64();
             int screenX = unchecked((short)(packed & 0xFFFF));
             int screenY = unchecked((short)((packed >> 16) & 0xFFFF));
+
+            bool overContent = HitTestScreenPoint(screenX, screenY);
+            handled = true;
+            return new IntPtr(overContent ? HTCLIENT : HTTRANSPARENT);
+        }
+
+        /// <summary>
+        /// 屏幕物理像素坐标是否命中工具栏上的非透明交互内容。
+        /// 供 RawInput 落笔判定与多鼠标悬停切换共用，确保只有实际点到工具栏控件时才拦截画布书写。
+        /// </summary>
+        internal bool HitTestScreenPoint(int screenX, int screenY)
+        {
+            if (_forceHitTestTransparent || !IsLoaded || !IsVisible || ContentHost.Visibility != Visibility.Visible)
+            {
+                return false;
+            }
 
             Point local;
             try
@@ -142,19 +154,10 @@ namespace Ink_Canvas.Windows
             }
             catch
             {
-                return IntPtr.Zero;
+                return false;
             }
 
-            // 命中测试为空说明这片像素完全透明，交还给下面的窗口（画布）。
-            var hit = RootGrid.InputHitTest(local);
-            if (hit == null)
-            {
-                handled = true;
-                return new IntPtr(HTTRANSPARENT);
-            }
-
-            handled = true;
-            return new IntPtr(HTCLIENT);
+            return RootGrid.InputHitTest(local) != null;
         }
 
 

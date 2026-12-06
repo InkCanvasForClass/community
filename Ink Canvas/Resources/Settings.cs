@@ -947,6 +947,18 @@ namespace Ink_Canvas
         Bottom = 3
     }
 
+    public enum HorizontalToolbarDockEdge
+    {
+        Bottom = 0,
+        Top = 1
+    }
+
+    public enum VerticalToolbarDockEdge
+    {
+        Right = 0,
+        Left = 1
+    }
+
     public class Appearance
     {
         [JsonProperty("isColorfulViewboxFloatingBar")]
@@ -1129,6 +1141,12 @@ namespace Ink_Canvas
 
         [JsonProperty("toolbarPosition")]
         public ToolbarPosition ToolbarPosition { get; set; } = ToolbarPosition.Right;
+
+        [JsonProperty("horizontalToolbarDockEdge")]
+        public HorizontalToolbarDockEdge HorizontalToolbarDockEdge { get; set; } = HorizontalToolbarDockEdge.Bottom;
+
+        [JsonProperty("verticalToolbarDockEdge")]
+        public VerticalToolbarDockEdge VerticalToolbarDockEdge { get; set; } = VerticalToolbarDockEdge.Right;
 
         [JsonProperty("reverseToolbarContent")]
         public bool ReverseToolbarContent { get; set; } = false;

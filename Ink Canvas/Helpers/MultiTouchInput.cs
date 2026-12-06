@@ -68,6 +68,9 @@ namespace Ink_Canvas.Helpers
         private int _lastCommittedPointCount = 0;
         private int _lastRenderedPointCount = -1;
         private VisualCanvas _visualCanvas;
+        private DrawingVisual _predictionVisual;
+        private readonly List<Point> _predictionPoints = new List<Point>();
+        private bool _predictionDirty;
         private readonly Dictionary<Color, SolidColorBrush> _brushCache =
             new Dictionary<Color, SolidColorBrush>();
         // Pressure changes can produce a nearly unique floating-point width for every segment.
@@ -341,7 +344,10 @@ namespace Ink_Canvas.Helpers
             }
 
             if (currentPointCount == _lastRenderedPointCount)
+            {
+                if (_predictionDirty) RenderPredictionVisual();
                 return;
+            }
 
             var startedAt = RealtimeInkPerformanceMonitor.IsDebugLoggingEnabled ? Stopwatch.GetTimestamp() : 0L;
             var gen0CollectionCountStart = startedAt != 0L ? GC.CollectionCount(0) : -1;
@@ -360,6 +366,7 @@ namespace Ink_Canvas.Helpers
 
                 _lastRenderedPointCount = currentPointCount;
                 _lastCommittedPointCount = currentPointCount;
+                if (_predictionDirty) RenderPredictionVisual();
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             finally
@@ -384,15 +391,30 @@ namespace Ink_Canvas.Helpers
             if (Stroke == null || _visualCanvas == null) return;
 
             _visualCanvas.Clear();
-            InkLiveRender.ClearStroke(this);
+            _predictionVisual = null;
             _lastRenderedPointCount = -1;
             _lastCommittedPointCount = 0;
 
             var count = Stroke.StylusPoints.Count;
-            if (count == 0) return;
-
-            if (!TryRenderToInkThread(0, count, true))
+            if (count == 0)
             {
+                InkLiveRender.ClearStroke(this);
+                return;
+            }
+
+            if (InkLiveRender.Enabled && InkLiveRender.IsReady)
+            {
+                if (!TryRenderToInkThread(0, count, true))
+                {
+                    InkLiveRender.ClearStroke(this);
+                    var fallbackVisual = CreateDrawingVisual();
+                    DrawSegment(fallbackVisual, 0, count);
+                    _visualCanvas.AddVisual(fallbackVisual);
+                }
+            }
+            else
+            {
+                InkLiveRender.ClearStroke(this);
                 var visual = CreateDrawingVisual();
                 DrawSegment(visual, 0, count);
                 _visualCanvas.AddVisual(visual);
@@ -400,6 +422,100 @@ namespace Ink_Canvas.Helpers
 
             _lastRenderedPointCount = count;
             _lastCommittedPointCount = count;
+            if (_predictionPoints.Count > 0)
+            {
+                _predictionDirty = true;
+                RenderPredictionVisual();
+            }
+        }
+
+        public void SetPredictionPoints(IReadOnlyList<Point> points)
+        {
+            if (points == null || points.Count < 2)
+            {
+                if (_predictionPoints.Count == 0) return;
+                _predictionPoints.Clear();
+                _predictionDirty = true;
+                return;
+            }
+
+            _predictionPoints.Clear();
+            for (int i = 0; i < points.Count; i++)
+                _predictionPoints.Add(points[i]);
+            _predictionDirty = true;
+        }
+
+        public void ClearPrediction()
+        {
+            if (_predictionPoints.Count == 0 && _predictionVisual == null && !_predictionDirty)
+                return;
+
+            _predictionPoints.Clear();
+            _predictionDirty = false;
+            if (_predictionVisual != null)
+            {
+                using (_predictionVisual.RenderOpen())
+                {
+                }
+            }
+            if (InkLiveRender.Enabled && InkLiveRender.IsReady)
+                InkLiveRender.ClearPrediction(this);
+        }
+
+        private void RenderPredictionVisual()
+        {
+            _predictionDirty = false;
+            if (Stroke == null || _visualCanvas == null) return;
+
+            var drawingAttributes = Stroke.DrawingAttributes;
+            if (InkLiveRender.Enabled && InkLiveRender.IsReady)
+            {
+                if (_predictionPoints.Count < 2)
+                {
+                    InkLiveRender.ClearPrediction(this);
+                    return;
+                }
+
+                var ignorePressure = drawingAttributes.IgnorePressure;
+                var endScale = Stroke.StylusPoints.Count > 0
+                    ? PressureToVisualScale(Stroke.StylusPoints[Stroke.StylusPoints.Count - 1].PressureFactor, ignorePressure)
+                    : 1.0;
+                double thickness = Math.Max(0.35, drawingAttributes.Width * endScale);
+                var segments = new InkLiveSegment[_predictionPoints.Count - 1];
+                for (int i = 0; i < _predictionPoints.Count - 1; i++)
+                {
+                    segments[i] = new InkLiveSegment
+                    {
+                        X1 = (float)_predictionPoints[i].X,
+                        Y1 = (float)_predictionPoints[i].Y,
+                        X2 = (float)_predictionPoints[i + 1].X,
+                        Y2 = (float)_predictionPoints[i + 1].Y,
+                        Thickness = thickness,
+                        IsDot = false
+                    };
+                }
+                InkLiveRender.SubmitPrediction(this, segments, drawingAttributes.Color);
+                return;
+            }
+
+            if (_predictionVisual == null)
+            {
+                _predictionVisual = CreateDrawingVisual();
+                _visualCanvas.AddVisual(_predictionVisual);
+            }
+
+            using (var dc = _predictionVisual.RenderOpen())
+            {
+                if (_predictionPoints.Count < 2) return;
+                var ignorePressure = drawingAttributes.IgnorePressure;
+                var endScale = Stroke.StylusPoints.Count > 0
+                    ? PressureToVisualScale(Stroke.StylusPoints[Stroke.StylusPoints.Count - 1].PressureFactor, ignorePressure)
+                    : 1.0;
+                double thickness = Math.Max(0.35, drawingAttributes.Width * endScale);
+                var pen = GetPen(drawingAttributes.Color, thickness);
+                for (int i = 0; i < _predictionPoints.Count - 1; i++)
+                    dc.DrawLine(pen, _predictionPoints[i], _predictionPoints[i + 1]);
+            }
         }
 
         /// <summary>强制重绘。当点数回退（如停顿拉直替换 StylusPoints）时整笔重建。</summary>

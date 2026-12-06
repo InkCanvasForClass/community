@@ -351,6 +351,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             if (mw != null) mw.UpdateToolbarPosition();
         }
 
+        public static void OnToolbarDockEdgeChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw != null) mw.UpdateToolbarDockEdge();
+        }
+
         public static void OnReverseToolbarContentChanged(bool isOn)
         {
             var mw = GetMainWindow();

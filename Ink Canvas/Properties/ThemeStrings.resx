@@ -333,6 +333,27 @@
   <data name="Theme_FlipContentOnAutoFlip" xml:space="preserve">
     <value>自动翻转后翻转组件内容</value>
   </data>
+  <data name="Theme_ToolbarDockEdge" xml:space="preserve">
+    <value>吸附位置</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeHorizontalHint" xml:space="preserve">
+    <value>选择工具栏居中与吸附时停靠在屏幕上边或下边</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeVerticalHint" xml:space="preserve">
+    <value>选择工具栏居中与吸附时停靠在屏幕左边或右边</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Top" xml:space="preserve">
+    <value>上方</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Bottom" xml:space="preserve">
+    <value>下方</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Left" xml:space="preserve">
+    <value>左侧</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Right" xml:space="preserve">
+    <value>右侧</value>
+  </data>
   <data name="Theme_ColorfulFloatingBar" xml:space="preserve">
     <value>彩色浮动工具栏</value>
   </data>

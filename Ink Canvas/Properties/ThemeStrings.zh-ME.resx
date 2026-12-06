@@ -333,6 +333,27 @@
   <data name="Theme_FlipContentOnAutoFlip" xml:space="preserve">
     <value>翻个底朝天</value>
   </data>
+  <data name="Theme_ToolbarDockEdge" xml:space="preserve">
+    <value>贴边吸附</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeHorizontalHint" xml:space="preserve">
+    <value>选择横条吸附在屏幕上边还是下边</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeVerticalHint" xml:space="preserve">
+    <value>选择竖条吸附在屏幕左边还是右边</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Top" xml:space="preserve">
+    <value>上方</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Bottom" xml:space="preserve">
+    <value>下方</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Left" xml:space="preserve">
+    <value>左侧</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Right" xml:space="preserve">
+    <value>右侧</value>
+  </data>
   <data name="Theme_ColorfulFloatingBar" xml:space="preserve">
     <value>彩虹屁保护罩</value>
   </data>

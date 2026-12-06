@@ -20,6 +20,8 @@ namespace Ink_Canvas.Controls
         public PopupTitleBar()
         {
             InitializeComponent();
+            TapClickHelper.DisableStylusGestures(this);
+            TapClickHelper.DisableStylusGestures(CloseButton);
         }
     }
 }

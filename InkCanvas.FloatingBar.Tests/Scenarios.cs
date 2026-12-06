@@ -71,6 +71,8 @@ namespace InkCanvas.FloatingBar.Tests
             appearance.IsAutoCollapseQuickPanel = false;
             appearance.IsShowQuickPanel = true;
             appearance.ToolbarPosition = position;
+            appearance.HorizontalToolbarDockEdge = HorizontalToolbarDockEdge.Bottom;
+            appearance.VerticalToolbarDockEdge = VerticalToolbarDockEdge.Right;
             appearance.ToolbarMotionPreset = preset;
             appearance.ViewboxFloatingBarScaleTransformValue = scale;
             appearance.EnableFloatingBarShadow = true;

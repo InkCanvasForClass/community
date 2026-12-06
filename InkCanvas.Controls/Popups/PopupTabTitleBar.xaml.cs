@@ -52,6 +52,8 @@ namespace Ink_Canvas.Controls
         public PopupTabTitleBar()
         {
             InitializeComponent();
+            TapClickHelper.DisableStylusGestures(this);
+            TapClickHelper.DisableStylusGestures(CloseButton);
             Tabs = new ObservableCollection<PopupTabItem>();
             Tabs.CollectionChanged += Tabs_CollectionChanged;
         }
@@ -84,14 +86,14 @@ namespace Ink_Canvas.Controls
                 Cursor = Cursors.Hand
             };
 
-            border.MouseUp += (s, e) =>
+            TapClickHelper.AttachTap(border, e =>
             {
                 if (SelectedIndex != index)
                 {
                     SelectedIndex = index;
                 }
-                e.Handled = true;
-            };
+                if (e != null) e.Handled = true;
+            });
 
             var grid = new Grid();
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });

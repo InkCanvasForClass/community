@@ -333,6 +333,27 @@
   <data name="Theme_FlipContentOnAutoFlip" xml:space="preserve">
     <value>Flip toolbar content when auto-flipping</value>
   </data>
+  <data name="Theme_ToolbarDockEdge" xml:space="preserve">
+    <value>Dock position</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeHorizontalHint" xml:space="preserve">
+    <value>Choose whether the horizontal toolbar docks to the top or bottom edge</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeVerticalHint" xml:space="preserve">
+    <value>Choose whether the vertical toolbar docks to the left or right edge</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Top" xml:space="preserve">
+    <value>Top</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Bottom" xml:space="preserve">
+    <value>Bottom</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Left" xml:space="preserve">
+    <value>Left</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Right" xml:space="preserve">
+    <value>Right</value>
+  </data>
   <data name="Theme_ColorfulFloatingBar" xml:space="preserve">
     <value>Colorful floating toolbar</value>
   </data>

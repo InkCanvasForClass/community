@@ -215,7 +215,7 @@
                     </handy:SimpleStackPanel>
 
                     <Rectangle Height="16" />
-                    <handy:SettingsCard Header="工具栏位置" Description="设置工具栏相对于拖动图标的显示位置">
+                    <handy:SettingsExpander Header="工具栏位置" Description="设置工具栏相对于拖动图标的显示位置" IsExpanded="True">
                         <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
                             <ComboBox x:Name="ToolbarPositionComboBox" MinWidth="200" SelectionChanged="ToolbarPositionComboBox_SelectionChanged">
                                 <ComboBoxItem Tag="Right" Content="右侧" />
@@ -224,7 +224,28 @@
                                 <ComboBoxItem Tag="Bottom" Content="下方" />
                             </ComboBox>
                         </handy:SimpleStackPanel>
-                    </handy:SettingsCard>
+                        <handy:SettingsExpander.Items>
+                            <handy:SettingsCard x:Name="CardHorizontalToolbarDockEdge"
+                                                Header="{x:Static props:ThemeStrings.Theme_ToolbarDockEdge}"
+                                                Description="{x:Static props:ThemeStrings.Theme_ToolbarDockEdgeHorizontalHint}">
+                                <ComboBox x:Name="HorizontalToolbarDockEdgeComboBox" MinWidth="200"
+                                          SelectionChanged="HorizontalToolbarDockEdgeComboBox_SelectionChanged">
+                                    <ComboBoxItem Tag="Top" Content="{x:Static props:ThemeStrings.Theme_ToolbarDockEdge_Top}" />
+                                    <ComboBoxItem Tag="Bottom" Content="{x:Static props:ThemeStrings.Theme_ToolbarDockEdge_Bottom}" />
+                                </ComboBox>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard x:Name="CardVerticalToolbarDockEdge"
+                                                Header="{x:Static props:ThemeStrings.Theme_ToolbarDockEdge}"
+                                                Description="{x:Static props:ThemeStrings.Theme_ToolbarDockEdgeVerticalHint}"
+                                                Visibility="Collapsed">
+                                <ComboBox x:Name="VerticalToolbarDockEdgeComboBox" MinWidth="200"
+                                          SelectionChanged="VerticalToolbarDockEdgeComboBox_SelectionChanged">
+                                    <ComboBoxItem Tag="Left" Content="{x:Static props:ThemeStrings.Theme_ToolbarDockEdge_Left}" />
+                                    <ComboBoxItem Tag="Right" Content="{x:Static props:ThemeStrings.Theme_ToolbarDockEdge_Right}" />
+                                </ComboBox>
+                            </handy:SettingsCard>
+                        </handy:SettingsExpander.Items>
+                    </handy:SettingsExpander>
                     <Rectangle Height="16" />
                     <controls:LabeledSettingsCard x:Name="CardReverseToolbarContent"
                             Header="翻转组件内容"

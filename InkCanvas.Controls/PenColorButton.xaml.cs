@@ -110,6 +110,11 @@ namespace Ink_Canvas.Controls
         {
             InitializeComponent();
             Loaded += PenColorButton_Loaded;
+            TapClickHelper.AttachTap(this, e =>
+            {
+                if (!IsEnabled) return;
+                ButtonMouseUp?.Invoke(this, e);
+            });
         }
 
         private void PenColorButton_Loaded(object sender, RoutedEventArgs e)
@@ -135,7 +140,6 @@ namespace Ink_Canvas.Controls
 
         private void ButtonBorder_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            ButtonMouseUp?.Invoke(this, e);
         }
     }
 }

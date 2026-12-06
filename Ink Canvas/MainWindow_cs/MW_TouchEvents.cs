@@ -1513,7 +1513,11 @@ namespace Ink_Canvas
             try
             {
                 if (StrokeVisualList.TryGetValue(e.StylusDevice.Id, out var strokeVisual))
+                {
                     RealtimeInkFrameScheduler.Cancel(strokeVisual);
+                    strokeVisual.ClearPrediction();
+                    InkLiveRender.ClearStroke(strokeVisual);
+                }
                 StrokeVisualList.Remove(e.StylusDevice.Id);
                 VisualCanvasList.Remove(e.StylusDevice.Id);
                 TouchDownPointsList.Remove(e.StylusDevice.Id);
@@ -1527,7 +1531,11 @@ namespace Ink_Canvas
                     foreach (var canvas in VisualCanvasList.Values.ToList())
                         RemoveVisualCanvas(canvas);
                     foreach (var pendingStrokeVisual in StrokeVisualList.Values.ToList())
+                    {
                         RealtimeInkFrameScheduler.Cancel(pendingStrokeVisual);
+                        pendingStrokeVisual.ClearPrediction();
+                        InkLiveRender.ClearStroke(pendingStrokeVisual);
+                    }
                     StrokeVisualList.Clear();
                     VisualCanvasList.Clear();
                     TouchDownPointsList.Clear();
@@ -1695,7 +1703,10 @@ namespace Ink_Canvas
             // 所以延后到主线程出过画面之后再清。
             if (StrokeVisualList.TryGetValue(id, out var strokeVisual))
             {
-                if (InkLiveRender.Enabled) InkLiveRender.ClearStrokeDeferred(strokeVisual);
+                strokeVisual.ClearPrediction();
+                bool isTranslucent = strokeVisual.Stroke?.DrawingAttributes.IsHighlighter == true
+                    || (strokeVisual.Stroke?.DrawingAttributes.Color.A ?? 255) < 255;
+                if (InkLiveRender.Enabled) InkLiveRender.ClearStrokeDeferred(strokeVisual, isTranslucent);
                 else InkLiveRender.ClearStroke(strokeVisual);
             }
         }
@@ -2602,6 +2613,7 @@ namespace Ink_Canvas
                 }
 
                 RealtimeInkFrameScheduler.Flush(sv);
+                sv?.ClearPrediction();
                 var stroke = sv?.Stroke;
                 if (stroke != null)
                 {
@@ -2927,6 +2939,7 @@ namespace Ink_Canvas
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             }
             if (selection.Count == 0) TransformCanvasImages(matrix);
+            SyncCommittedInkLayerForGesture(matrix, selection.Count == 0);
             foreach (var circle in circles)
             {
                 if (!strokes.Contains(circle.Stroke)) continue;

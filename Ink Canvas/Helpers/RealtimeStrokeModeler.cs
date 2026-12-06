@@ -44,6 +44,20 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         private const double DirectTrackInterval = 0.0018;
 
+        // ---- 曲率感知预测（对齐 TouchSuite.Ink.Core StrokeModeler.BuildPrediction） ----
+        private const double MotionWindowSeconds = 0.09;
+        private const int MotionWindowMax = 40;
+        private const double PredictMinSpeed = 25.0;
+        private const double PredictMaxSpeed = 125.0;
+        private const double PredictMaxArc = 42.0;
+        private const double PredictMinLead = 0.012;
+        private const double PredictMaxLead = 0.032;
+        private const double PredictStepDt = 1.0 / 600.0;
+        private const double EmitSpacing = 2.5;
+        private const double MaxTurnRate = 18.0;
+        private const double PredictSmoothTau = 0.032;
+        private const double OmegaDeadZone = 1.2;
+
         /// <summary>提交笔画上打的标记：该笔已实时平滑，收笔后贝塞尔平滑不要再整笔替换它。</summary>
         public static readonly Guid RawRealtimeSmoothedGuid =
             new Guid("8E1F3A54-6C7B-4D2E-9F5A-C0D81B2E7A3C");
@@ -56,15 +70,38 @@ namespace Ink_Canvas.Helpers
             public double Dist;          // 距上一个采样的距离
         }
 
+        private readonly struct MotionSample
+        {
+            public MotionSample(double x, double y, double t)
+            {
+                X = x;
+                Y = y;
+                T = t;
+            }
+
+            public double X { get; }
+            public double Y { get; }
+            public double T { get; }
+        }
+
         private readonly List<WobbleSample> _window = new List<WobbleSample>();
+        private readonly Queue<MotionSample> _motion = new Queue<MotionSample>();
         private double _sumWx, _sumWy, _sumDur, _sumDist;
 
         private double _tipX, _tipY;           // 模型笔尖（弹簧端点）
         private double _velX, _velY;           // 笔尖速度 px/s（弹簧状态，不是输入速度）
         private double _anchorX, _anchorY;     // 上一次输入（wobble 平滑后）的位置
         private double _lastInputT;            // 上一次输入的时间
+        private double _lastMotionT;           // 运动学窗口里最后一个采样的时间
         private double _inputInterval = 1.0 / 120.0;   // 采样间隔的指数平均
         private double _rawX, _rawY;                    // 最后一个原始采样位置（收尾要追到它）
+        private double _lastPredictDir = double.NaN;
+        private double _pSpeed, _pDirSin, _pDirCos, _pOmega, _pLag, _pConf;
+        private double _pLastT;
+        private bool _pInit, _pLagInit, _pConfInit;
+
+        public long LastInputTimestamp { get; private set; }
+        public bool HasVelocity { get; private set; }
 
         public void Reset(double x, double y) => Reset(x, y, 0);
 
@@ -76,6 +113,7 @@ namespace Ink_Canvas.Helpers
         public void Reset(double x, double y, long ticks)
         {
             _window.Clear();
+            _motion.Clear();
             _sumWx = _sumWy = _sumDur = _sumDist = 0;
 
             double t = ResolveSeconds(ticks);
@@ -87,9 +125,15 @@ namespace Ink_Canvas.Helpers
             _rawX = x;
             _rawY = y;
             _lastInputT = t;
+            _lastMotionT = t;
             _inputInterval = 1.0 / 120.0;
+            _lastPredictDir = double.NaN;
+            _pInit = _pLagInit = _pConfInit = false;
+            HasVelocity = false;
+            LastInputTimestamp = ticks > 0 ? ticks : Stopwatch.GetTimestamp();
 
             _window.Add(new WobbleSample { X = x, Y = y, T = t });
+            PushMotion(x, y, t);
         }
 
         /// <summary>
@@ -117,6 +161,9 @@ namespace Ink_Canvas.Helpers
             _inputInterval += (Math.Clamp(dt, 1.0 / 1000.0, 0.05) - _inputInterval) * 0.2;
 
             (double ax, double ay) = Wobble(x, y, t);
+            double motionT = t > _lastMotionT ? t : _lastMotionT + 0.0005;
+            PushMotion(x, y, motionT);
+            LastInputTimestamp = ticks > 0 ? ticks : Stopwatch.GetTimestamp();
 
             int steps = (int)Math.Ceiling(dt * MinOutputRate);
             steps = Math.Clamp(steps, 1, MaxStepsPerInput);
@@ -151,7 +198,261 @@ namespace Ink_Canvas.Helpers
             _lastInputT = t;
             _rawX = x;
             _rawY = y;
+            HasVelocity = _motion.Count >= 3 && (_lastMotionT - _motion.Peek().T) >= 0.012;
+            if (!HasVelocity)
+                _lastPredictDir = double.NaN;
             return added;
+        }
+
+        /// <summary>
+        /// 实时预测延伸段（不写进提交笔画，只在视觉层追上手指并抵消 1 帧合成延迟）。
+        /// </summary>
+        public int BuildPrediction(double ageSeconds, List<Point> output)
+        {
+            output.Clear();
+            if (!HasVelocity) return 0;
+            if (!TryGetSmoothedMotion(out double speed, out double omega, out double dirRad)) return 0;
+            if (speed < PredictMinSpeed) return 0;
+
+            double speedConf = Clamp01((speed - PredictMinSpeed) / (PredictMaxSpeed - PredictMinSpeed));
+
+            double omegaMag = Math.Abs(omega);
+            if (omegaMag < OmegaDeadZone)
+            {
+                omega = 0;
+            }
+            else
+            {
+                double ramp = SmoothStep01((omegaMag - OmegaDeadZone) / OmegaDeadZone);
+                omega = Math.Sign(omega) * (omegaMag - OmegaDeadZone) * ramp;
+            }
+
+            omega = Math.Clamp(omega, -MaxTurnRate, MaxTurnRate);
+            double turnConf = 1.0 - SmoothStep01((Math.Abs(omega) - 6.0) / 14.0);
+
+            double reverseConf = 1.0;
+            if (!double.IsNaN(_lastPredictDir))
+            {
+                double diff = Math.Abs(NormalizeAngle(dirRad - _lastPredictDir));
+                if (diff > 100.0 * Math.PI / 180.0)
+                    reverseConf = 0.35;
+                else if (diff > 55.0 * Math.PI / 180.0)
+                    reverseConf = 0.75;
+            }
+            _lastPredictDir = dirRad;
+
+            double conf = speedConf * turnConf * reverseConf;
+            if (conf <= 0.02) return 0;
+
+            _pConf = _pConfInit ? _pConf + (conf - _pConf) * 0.3 : conf;
+            _pConfInit = true;
+            conf = _pConf;
+
+            double stale = Math.Max(0.0, ageSeconds - _inputInterval * 1.2);
+            double nominalLead = Math.Clamp(_inputInterval * 2.2, PredictMinLead, PredictMaxLead);
+            double remain = nominalLead - stale;
+            if (remain <= 0.002) return 0;
+            double freshness = remain / nominalLead;
+            double lead = remain * conf;
+
+            double lagX = _rawX - _tipX, lagY = _rawY - _tipY;
+            double lagNow = Math.Sqrt(lagX * lagX + lagY * lagY);
+            _pLag = _pLagInit ? _pLag + (lagNow - _pLag) * 0.25 : lagNow;
+            _pLagInit = true;
+            double lagBudget = Math.Min(_pLag, PredictMaxArc * 0.6) * freshness;
+            double target = speed * lead + lagBudget;
+            if (target < 1.0) return 0;
+            target = Math.Min(target, PredictMaxArc);
+
+            double px = _tipX, py = _tipY;
+            output.Add(new Point(px, py));
+            double travelled = 0.0, ang = 0.0;
+            double nextEmit = EmitSpacing;
+            int guard = 0;
+
+            while (travelled < target && guard++ < 500)
+            {
+                ang += omega * PredictStepDt;
+                double dir = dirRad + ang;
+                px += Math.Cos(dir) * speed * PredictStepDt;
+                py += Math.Sin(dir) * speed * PredictStepDt;
+                travelled += speed * PredictStepDt;
+
+                if (travelled + 1e-6 >= nextEmit)
+                {
+                    output.Add(new Point(px, py));
+                    nextEmit += EmitSpacing;
+                }
+            }
+
+            if (travelled > 0 && (output.Count == 1 || travelled - (nextEmit - EmitSpacing) > 0.4))
+                output.Add(new Point(px, py));
+
+            return output.Count;
+        }
+
+        private bool TryGetSmoothedMotion(out double speed, out double omega, out double dirRad)
+        {
+            if (!FitMotion(out double rawSpeed, out double rawDir, out double rawOmega, out double tEnd))
+            {
+                speed = omega = dirRad = 0;
+                return false;
+            }
+
+            double rawSin = Math.Sin(rawDir);
+            double rawCos = Math.Cos(rawDir);
+            if (!_pInit)
+            {
+                _pSpeed = rawSpeed;
+                _pDirSin = rawSin;
+                _pDirCos = rawCos;
+                _pOmega = rawOmega;
+                _pLastT = tEnd;
+                _pInit = true;
+            }
+            else
+            {
+                double dt = tEnd - _pLastT;
+                if (dt > 0)
+                {
+                    double alpha = 1.0 - Math.Exp(-dt / PredictSmoothTau);
+                    _pSpeed += (rawSpeed - _pSpeed) * alpha;
+                    _pDirSin += (rawSin - _pDirSin) * alpha;
+                    _pDirCos += (rawCos - _pDirCos) * alpha;
+                    _pOmega += (rawOmega - _pOmega) * alpha;
+                    _pLastT = tEnd;
+                }
+            }
+
+            double dirLen = Math.Sqrt(_pDirSin * _pDirSin + _pDirCos * _pDirCos);
+            if (dirLen < 1e-6)
+            {
+                dirRad = rawDir;
+                _pDirSin = rawSin;
+                _pDirCos = rawCos;
+            }
+            else
+            {
+                dirRad = Math.Atan2(_pDirSin, _pDirCos);
+            }
+
+            speed = _pSpeed;
+            omega = _pOmega;
+            return true;
+        }
+
+        private bool FitMotion(out double speed, out double dirRad, out double omega, out double tEnd)
+        {
+            speed = dirRad = omega = tEnd = 0;
+            int n = _motion.Count;
+            if (n < 3) return false;
+
+            tEnd = _lastMotionT;
+            double minDt = tEnd - _motion.Peek().T;
+            if (minDt < 0.008) return false;
+
+            const double halfLife = 0.032;
+            double sw = 0, st = 0, st2 = 0, st3 = 0, st4 = 0;
+            double sx = 0, stx = 0, st2x = 0;
+            double sy = 0, sty = 0, st2y = 0;
+
+            foreach (var p in _motion)
+            {
+                double u = p.T - tEnd;
+                double w = Math.Exp(u / halfLife);
+                double u2 = u * u;
+                double u3 = u2 * u;
+                double u4 = u2 * u2;
+                sw += w;
+                st += w * u;
+                st2 += w * u2;
+                st3 += w * u3;
+                st4 += w * u4;
+                sx += w * p.X;
+                stx += w * u * p.X;
+                st2x += w * u2 * p.X;
+                sy += w * p.Y;
+                sty += w * u * p.Y;
+                st2y += w * u2 * p.Y;
+            }
+
+            double vx, vy, ax, ay;
+            if (n >= 4 && Solve3(sw, st, st2, st, st2, st3, st2, st3, st4, sx, stx, st2x, out _, out vx, out double c2x)
+                && Solve3(sw, st, st2, st, st2, st3, st2, st3, st4, sy, sty, st2y, out _, out vy, out double c2y))
+            {
+                ax = 2.0 * c2x;
+                ay = 2.0 * c2y;
+            }
+            else if (Solve2(sw, st, st, st2, sx, stx, out _, out vx)
+                && Solve2(sw, st, st, st2, sy, sty, out _, out vy))
+            {
+                ax = 0;
+                ay = 0;
+            }
+            else
+            {
+                return false;
+            }
+
+            speed = Math.Sqrt(vx * vx + vy * vy);
+            if (speed < 1e-3) return false;
+
+            dirRad = Math.Atan2(vy, vx);
+            omega = (vx * ay - vy * ax) / (speed * speed);
+            return true;
+        }
+
+        private static bool Solve2(double a11, double a12, double a21, double a22,
+            double b1, double b2, out double x0, out double x1)
+        {
+            x0 = x1 = 0;
+            double det = a11 * a22 - a12 * a21;
+            if (Math.Abs(det) < 1e-10) return false;
+            x0 = (b1 * a22 - b2 * a12) / det;
+            x1 = (a11 * b2 - a21 * b1) / det;
+            return true;
+        }
+
+        private static bool Solve3(double a11, double a12, double a13,
+            double a21, double a22, double a23,
+            double a31, double a32, double a33,
+            double b1, double b2, double b3,
+            out double c0, out double c1, out double c2)
+        {
+            c0 = c1 = c2 = 0;
+            double det = a11 * (a22 * a33 - a23 * a32)
+                       - a12 * (a21 * a33 - a23 * a31)
+                       + a13 * (a21 * a32 - a22 * a31);
+            if (Math.Abs(det) < 1e-10) return false;
+
+            c0 = (b1 * (a22 * a33 - a23 * a32) - a12 * (b2 * a33 - a23 * b3) + a13 * (b2 * a32 - a22 * b3)) / det;
+            c1 = (a11 * (b2 * a33 - a23 * b3) - b1 * (a21 * a33 - a23 * a31) + a13 * (a21 * b3 - b2 * a31)) / det;
+            c2 = (a11 * (a22 * b3 - b2 * a32) - a12 * (a21 * b3 - b2 * a31) + b1 * (a21 * a32 - a22 * a31)) / det;
+            return true;
+        }
+
+        private void PushMotion(double x, double y, double t)
+        {
+            _motion.Enqueue(new MotionSample(x, y, t));
+            _lastMotionT = t;
+            double cutoff = t - MotionWindowSeconds;
+            while (_motion.Count > 2 && (_motion.Count > MotionWindowMax || _motion.Peek().T < cutoff))
+                _motion.Dequeue();
+        }
+
+        private static double NormalizeAngle(double a)
+        {
+            while (a > Math.PI) a -= 2.0 * Math.PI;
+            while (a < -Math.PI) a += 2.0 * Math.PI;
+            return a;
+        }
+
+        private static double Clamp01(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
+
+        private static double SmoothStep01(double t)
+        {
+            t = Clamp01(t);
+            return t * t * (3.0 - 2.0 * t);
         }
 
         /// <summary>

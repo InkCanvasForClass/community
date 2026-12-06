@@ -300,7 +300,7 @@ namespace Ink_Canvas
             bool extentOrFlipActive = ToolbarRegistry.IsExtentAnimating || ToolbarRegistry.IsSideSwitching;
 
             // 跨度/换边动画进行中，若是无垂直移动的纯沿轴落位，由居中跟随独占（绝不在动画中途强行 Flush 改写 bar.Margin）。
-            bool savedHeadAnchored = !_floatingBarCenteredMode && !IsVerticalToolbar && !isFloatingBarFolded &&
+            bool savedHeadAnchored = !_floatingBarCenteredMode && !isFloatingBarFolded &&
                                      Settings.Appearance.AutoFlipWhenSpaceInsufficient &&
                                      (IsPptPlacementScene ? pointPPT : pointDesktop) != NoFloatingBarHeadPosition;
             if (extentOrFlipActive &&

@@ -239,9 +239,9 @@ namespace Ink_Canvas
             if (BackgroundPalettePopupContent == null) return;
 
             var content = BackgroundPalettePopupContent;
-            content.WhiteboardBtn.MouseUp += WhiteboardModeBtn_MouseUp;
-            content.BlackboardBtn.MouseUp += BlackboardModeBtn_MouseUp;
-            content.DarkModeBtnControl.MouseUp += DarkModeBtn_MouseUp;
+            TapClickHelper.AttachTap(content.WhiteboardBtn, e => WhiteboardModeBtn_MouseUp(content.WhiteboardBtn, e));
+            TapClickHelper.AttachTap(content.BlackboardBtn, e => BlackboardModeBtn_MouseUp(content.BlackboardBtn, e));
+            TapClickHelper.AttachTap(content.DarkModeBtnControl, e => DarkModeBtn_MouseUp(content.DarkModeBtnControl, e));
             content.RSlider.ValueChanged += BackgroundRSlider_ValueChanged;
             content.GSlider.ValueChanged += BackgroundGSlider_ValueChanged;
             content.BSlider.ValueChanged += BackgroundBSlider_ValueChanged;
@@ -288,6 +288,26 @@ namespace Ink_Canvas
             content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
+        }
+
+        private CustomPopupPlacement[] CreateFloatingBarSubPopupPlacements(Size popupSize, Size targetSize)
+        {
+            if (IsVerticalToolbar)
+            {
+                double y = (targetSize.Height - popupSize.Height) / 2;
+                var left = new CustomPopupPlacement(new Point(-popupSize.Width - 8, y), PopupPrimaryAxis.Horizontal);
+                var right = new CustomPopupPlacement(new Point(targetSize.Width + 8, y), PopupPrimaryAxis.Horizontal);
+                return Settings.Appearance.VerticalToolbarDockEdge == VerticalToolbarDockEdge.Left
+                    ? new[] { right, left }
+                    : new[] { left, right };
+            }
+
+            double x = targetSize.Width / 2 - popupSize.Width / 2;
+            var above = new CustomPopupPlacement(new Point(x, -popupSize.Height - 8), PopupPrimaryAxis.Vertical);
+            var below = new CustomPopupPlacement(new Point(x, targetSize.Height + 8), PopupPrimaryAxis.Vertical);
+            return Settings.Appearance.HorizontalToolbarDockEdge == HorizontalToolbarDockEdge.Top
+                ? new[] { below, above }
+                : new[] { above, below };
         }
 
         private bool _penPaletteEventsWired;
@@ -355,8 +375,8 @@ namespace Ink_Canvas
             content.LaserPenColorTeal.ButtonMouseUp += BtnLaserPenColorTeal_Click;
             content.LaserPenColorOrange.ButtonMouseUp += BtnLaserPenColorOrange_Click;
 
-            content.ColorThemeSwitch.MouseUp += ColorThemeSwitch_MouseUp;
-            content.LaserPenColorThemeSwitch.MouseUp += ColorThemeSwitch_MouseUp;
+            TapClickHelper.AttachTap(content.ColorThemeSwitch, e => ColorThemeSwitch_MouseUp(content.ColorThemeSwitch, e));
+            TapClickHelper.AttachTap(content.LaserPenColorThemeSwitch, e => ColorThemeSwitch_MouseUp(content.LaserPenColorThemeSwitch, e));
             content.CloseButtonControl.Click += CloseBordertools_Click;
         }
 
@@ -410,8 +430,8 @@ namespace Ink_Canvas
             var content = BoardImageOptionsPopupContent;
             if (content == null) return;
 
-            content.ScreenshotOption.MouseUp += ImageOptionScreenshot_MouseUp;
-            content.SelectFileOption.MouseUp += ImageOptionSelectFile_MouseUp;
+            TapClickHelper.AttachTap(content.ScreenshotOption, e => ImageOptionScreenshot_MouseUp(content.ScreenshotOption, e));
+            TapClickHelper.AttachTap(content.SelectFileOption, e => ImageOptionSelectFile_MouseUp(content.SelectFileOption, e));
             content.CloseButtonControl.Click += CloseBordertools_Click;
         }
 
@@ -572,28 +592,10 @@ namespace Ink_Canvas
                 };
 
             BorderTools.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BorderDrawShape.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BoardBorderDrawShape.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]
@@ -604,16 +606,7 @@ namespace Ink_Canvas
                 };
 
             PenPalette.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BoardPenPalette.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]
@@ -624,16 +617,7 @@ namespace Ink_Canvas
                 };
 
             EraserSizePanel.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BoardEraserSizePanel.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]
@@ -652,16 +636,7 @@ namespace Ink_Canvas
                 };
 
             TwoFingerGestureBorder.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BoardTwoFingerGestureBorder.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]

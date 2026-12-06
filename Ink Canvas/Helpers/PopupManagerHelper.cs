@@ -70,6 +70,11 @@ namespace Ink_Canvas.Helpers
             if (popup == null || _registeredPopups.Contains(popup)) return;
 
             _registeredPopups.Add(popup);
+            Controls.TapClickHelper.ConfigurePopupForTouch(popup);
+            if (popup.Child != null)
+            {
+                SliderTouchHelper.AddTouchSupportToAllSliders(popup.Child);
+            }
             popup.Opened += OnPopupOpened;
             popup.Closed += OnPopupClosed;
 
@@ -97,9 +102,11 @@ namespace Ink_Canvas.Helpers
             var popup = sender as Popup;
             if (popup == null) return;
 
+            Controls.TapClickHelper.ConfigurePopupForTouch(popup);
             if (popup.Child is FrameworkElement child)
             {
                 child.Visibility = Visibility.Visible;
+                SliderTouchHelper.AddTouchSupportToAllSliders(child);
             }
 
             _openPopups.Add(popup);

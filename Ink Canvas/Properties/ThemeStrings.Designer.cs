@@ -224,6 +224,20 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_FlipContentOnAutoFlip => ResourceManager.GetString(nameof(Theme_FlipContentOnAutoFlip), _resourceCulture);
 
+        public static string Theme_ToolbarDockEdge => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdgeHorizontalHint => ResourceManager.GetString(nameof(Theme_ToolbarDockEdgeHorizontalHint), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdgeVerticalHint => ResourceManager.GetString(nameof(Theme_ToolbarDockEdgeVerticalHint), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge_Top => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge_Top), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge_Bottom => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge_Bottom), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge_Left => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge_Left), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge_Right => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge_Right), _resourceCulture);
+
         public static string Theme_ColorfulFloatingBar => ResourceManager.GetString(nameof(Theme_ColorfulFloatingBar), _resourceCulture);
 
         public static string Theme_ColorfulFloatingBarHint => ResourceManager.GetString(nameof(Theme_ColorfulFloatingBarHint), _resourceCulture);
