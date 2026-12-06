@@ -183,7 +183,6 @@ namespace Ink_Canvas.Helpers
 
         private static async Task WarmupCoreAsync()
         {
-            var timer = Stopwatch.StartNew();
             try
             {
                 // Use a private synthetic stroke so the first user stroke does not pay
