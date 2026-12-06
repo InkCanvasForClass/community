@@ -1177,6 +1177,17 @@ namespace Ink_Canvas.Helpers
                         if (t < 0.08 || t > 0.92)
                             continue;
 
+                        // A projection very near a host endpoint creates a tiny spur
+                        // owned by the same WPF Stroke. Prefer endpoint clustering for
+                        // these near-end joins so 2-core pruning cannot discard part of
+                        // a selected source Stroke.
+                        double hostLength = Math.Sqrt(lengthSquared);
+                        double projectionTailLength = Math.Min(t, 1.0 - t) * hostLength;
+                        double minimumProjectionTailLength = Math.Max(
+                            MinimumEdgeLength * 1.75, snapTolerance * 0.75);
+                        if (projectionTailLength < minimumProjectionTailLength)
+                            continue;
+
                         var projection = new Point(host.Start.X + t * dx, host.Start.Y + t * dy);
                         if (Distance(endpoint, projection) > maximumProjectionGap)
                             continue;
@@ -1270,8 +1281,9 @@ namespace Ink_Canvas.Helpers
                             Point joint = Interpolate(firstJoint, secondJoint, 0.5);
                             Point firstOuter = firstEnds[1 - a];
                             Point secondOuter = secondEnds[1 - b];
-                            double junctionEndpointGap = Math.Min(
-                                10.0, Math.Max(4.0, endpointTolerance * 0.70));
+                            double junctionEndpointGap = pairEndpointTolerance > endpointTolerance
+                                ? Math.Max(4.0, endpointTolerance * 0.70)
+                                : endpointTolerance;
                             bool hasThirdEndpoint = false;
                             for (int otherIndex = 0; otherIndex < segments.Count && !hasThirdEndpoint; otherIndex++)
                             {
