@@ -44,6 +44,7 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesNaturalPerspectiveTetrahedron,
                 RecognizesRoundedCornerCuboidGesture,
                 RecognizesRealWorldEightStrokeCuboid,
+                RecognizesUserPerspectiveCuboidWithSixCompositeStrokes,
                 RecognizesRepeatedTracingWithMatchingStyle,
                 RejectsAnInternalCrossingDiagonal,
                 RejectsSplitEdgeWithConflictingStyles,
@@ -304,6 +305,62 @@ namespace InkCanvas.Calibration.Tests
                             after[pointIndex].PressureFactor == before.Item3,
                         "Recognition modified original raw stylus data at stroke " + strokeIndex +
                         ", point " + pointIndex);
+                }
+            }
+        }
+
+        private static void RecognizesUserPerspectiveCuboidWithSixCompositeStrokes()
+        {
+            // Geometry transcribed from the newly reported screenshot: two strongly
+            // skewed quadrilateral faces, with four connecting edges. Each face is
+            // drawn as one continuous, naturally bowed pen stroke.
+            Point[] upper =
+            {
+                new Point(160, 8), new Point(367, 26),
+                new Point(263, 163), new Point(31, 162)
+            };
+            Point[] lower =
+            {
+                new Point(107, 245), new Point(367, 237),
+                new Point(209, 360), new Point(0, 363)
+            };
+
+            var strokes = new StrokeCollection
+            {
+                CreateRoughClosedPolyline(upper, 17),
+                CreateRoughClosedPolyline(lower, 23)
+            };
+            for (int i = 0; i < upper.Length; i++)
+                strokes.Add(CreateWobblyStroke(upper[i], lower[i], 31 + i));
+
+            var originalPoints = strokes.Select(stroke =>
+                stroke.StylusPoints.Cast<StylusPoint>()
+                    .Select(point => Tuple.Create(point.X, point.Y, point.PressureFactor))
+                    .ToArray()).ToArray();
+
+            Stroke active = strokes[strokes.Count - 1];
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "The reported strongly skewed six-stroke cuboid was not recognized");
+            Require(result.Segments.Count == 12,
+                "The reported cuboid must resolve to twelve semantic edges");
+            Require(result.StrokesToRemove.Count == 6 &&
+                    strokes.All(stroke => result.StrokesToRemove.Contains(stroke)),
+                "All six composite source strokes must retain provenance");
+
+            for (int strokeIndex = 0; strokeIndex < strokes.Count; strokeIndex++)
+            {
+                StylusPoint[] after = strokes[strokeIndex].StylusPoints.Cast<StylusPoint>().ToArray();
+                Require(after.Length == originalPoints[strokeIndex].Length,
+                    "Recognition changed raw point count in reported cuboid stroke " + strokeIndex);
+                for (int pointIndex = 0; pointIndex < after.Length; pointIndex++)
+                {
+                    var before = originalPoints[strokeIndex][pointIndex];
+                    Require(after[pointIndex].X == before.Item1 &&
+                            after[pointIndex].Y == before.Item2 &&
+                            after[pointIndex].PressureFactor == before.Item3,
+                        "Recognition modified raw stylus data in reported cuboid stroke " +
+                        strokeIndex + ", point " + pointIndex);
                 }
             }
         }
