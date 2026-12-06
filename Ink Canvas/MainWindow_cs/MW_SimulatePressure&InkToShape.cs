@@ -728,18 +728,17 @@ namespace Ink_Canvas
                                         {
                                             // WinRT analyzer and its WPF Stroke-to-WinRT conversion stay on
                                             // the owning Dispatcher. Do not run both engines in parallel.
-                                            var backendTimer = Stopwatch.StartNew();
                                             try
                                             {
                                                 var winRtHint = await WinRtInkShapeRecognizer
                                                     .RecognizeShapeAsync(backendSnapshot).ConfigureAwait(true);
                                                 if (winRtHint != null && winRtHint.IsSuccess)
                                                     backendHints.Add(winRtHint);
-                                                
+
                                             }
                                             catch (Exception backendException)
                                             {
-                                                
+
                                             }
                                         }
                                         else
