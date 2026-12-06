@@ -736,9 +736,8 @@ namespace Ink_Canvas
                                                     backendHints.Add(winRtHint);
 
                                             }
-                                            catch (Exception backendException)
+                                            catch (Exception)
                                             {
-
                                             }
                                         }
                                         else
