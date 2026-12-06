@@ -1235,7 +1235,12 @@ namespace Ink_Canvas.Helpers
             // Cuboid / cube wireframe: 8 vertices, 12 edges, degree 3 at every vertex.
             if (enableCuboid && vertexCount == 8 && edgeCount == 12 && degrees.All(degree => degree == 3))
             {
-                if (HasThreeParallelEdgeFamilies(component))
+                // Perspective projection does not preserve parallelism: opposite
+                // world-space edge families may converge in the image. The cuboid's
+                // 1-skeleton is the 3-cube graph, which is a connected 3-regular
+                // bipartite graph with four vertices in each partition. Validate that
+                // invariant instead of requiring three image-space parallel families.
+                if (IsCuboidGraphTopology(component))
                 {
                     solidType = InkSolidGeometryType.Cuboid;
                     topologyScore = 0.92;
@@ -1272,6 +1277,48 @@ namespace Ink_Canvas.Helpers
             }
 
             return false;
+        }
+
+        private static bool IsCuboidGraphTopology(GraphComponent component)
+        {
+            int count = component.Vertices.Count;
+            if (count != 8 || component.Edges.Count != 12 ||
+                component.GetDegrees().Any(degree => degree != 3))
+                return false;
+
+            // Bipartite coloring is sufficient here: a simple 3-regular bipartite
+            // graph with 8 vertices has 4 vertices per side and is K4,4 minus a
+            // perfect matching, i.e. exactly the cube graph.
+            var colors = Enumerable.Repeat(-1, count).ToArray();
+            var queue = new Queue<int>();
+            colors[0] = 0;
+            queue.Enqueue(0);
+
+            while (queue.Count > 0)
+            {
+                int current = queue.Dequeue();
+                for (int neighbor = 0; neighbor < count; neighbor++)
+                {
+                    if (!component.HasEdge(current, neighbor))
+                        continue;
+
+                    if (colors[neighbor] < 0)
+                    {
+                        colors[neighbor] = 1 - colors[current];
+                        queue.Enqueue(neighbor);
+                    }
+                    else if (colors[neighbor] == colors[current])
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (colors.Any(color => color < 0))
+                return false;
+
+            return colors.Count(color => color == 0) == 4 &&
+                   colors.Count(color => color == 1) == 4;
         }
 
         private static bool HasThreeParallelEdgeFamilies(GraphComponent component)
