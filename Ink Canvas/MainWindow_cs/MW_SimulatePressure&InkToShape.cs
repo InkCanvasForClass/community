@@ -735,19 +735,11 @@ namespace Ink_Canvas
                                                     .RecognizeShapeAsync(backendSnapshot).ConfigureAwait(true);
                                                 if (winRtHint != null && winRtHint.IsSuccess)
                                                     backendHints.Add(winRtHint);
-                                                LogHelper.WriteLogToFile(
-                                                    "[几何语义] 后端=WinRT，成功=" +
-                                                    (winRtHint != null && winRtHint.IsSuccess) +
-                                                    "，候选笔画=" + (winRtHint?.StrokesToRemove?.Count ?? 0) +
-                                                    "，耗时=" + backendTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
-                                                    LogHelper.LogType.Info);
+                                                
                                             }
                                             catch (Exception backendException)
                                             {
-                                                LogHelper.WriteLogToFile(
-                                                    "[几何语义] WinRT 识别失败，回退自研拓扑识别: " +
-                                                    backendException.Message,
-                                                    LogHelper.LogType.Warning);
+                                                
                                             }
                                         }
                                         else
