@@ -1278,7 +1278,7 @@ namespace Ink_Canvas.Helpers
                                 // merge of two collinear pen-lift fragments. Only treat a
                                 // third endpoint as a real junction when it lies within the
                                 // same tight gap accepted by endpoint-to-segment projection.
-                                double junctionEndpointGap = Math.Max(4.0, endpointTolerance * 0.45);
+                                double junctionEndpointGap = Math.Max(4.0, endpointTolerance * 0.70);
                                 hasThirdEndpoint = Distance(other.Start, joint) <= junctionEndpointGap ||
                                                    Distance(other.End, joint) <= junctionEndpointGap;
                             }
