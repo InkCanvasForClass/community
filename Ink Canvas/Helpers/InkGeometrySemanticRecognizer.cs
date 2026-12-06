@@ -1291,23 +1291,39 @@ namespace Ink_Canvas.Helpers
                             double junctionEndpointGap = pairEndpointTolerance > endpointTolerance
                                 ? Math.Max(4.0, endpointTolerance * 0.70)
                                 : endpointTolerance;
-                            bool hasThirdEndpoint = false;
-                            for (int otherIndex = 0; otherIndex < segments.Count && !hasThirdEndpoint; otherIndex++)
-                            {
-                                if (otherIndex == firstIndex || otherIndex == secondIndex)
-                                    continue;
-                                var other = segments[otherIndex];
-                                // Keep genuine nearby T-junctions, but do not let a
-                                // slightly farther offset corner block collinear fragments.
-                                hasThirdEndpoint = Distance(other.Start, joint) <= junctionEndpointGap ||
-                                                   Distance(other.End, joint) <= junctionEndpointGap;
-                            }
-                            if (hasThirdEndpoint)
-                                continue;
                             double ax = firstOuter.X - joint.X;
                             double ay = firstOuter.Y - joint.Y;
                             double bx = secondOuter.X - joint.X;
                             double by = secondOuter.Y - joint.Y;
+                            double candidateAngle = NormalizeUndirectedAngle(
+                                Math.Atan2(secondOuter.Y - firstOuter.Y, secondOuter.X - firstOuter.X));
+                            bool hasThirdJunction = false;
+                            for (int otherIndex = 0; otherIndex < segments.Count && !hasThirdJunction; otherIndex++)
+                            {
+                                if (otherIndex == firstIndex || otherIndex == secondIndex)
+                                    continue;
+
+                                var other = segments[otherIndex];
+                                bool endpointNearGap =
+                                    Distance(other.Start, joint) <= junctionEndpointGap ||
+                                    Distance(other.End, joint) <= junctionEndpointGap;
+                                if (!endpointNearGap)
+                                    continue;
+
+                                // A pen-lifted edge may be visually interrupted where it
+                                // crosses another projected edge. Such a crossing is not a
+                                // 3D vertex: do not let the unrelated host endpoint prevent
+                                // the collinear fragments from being reconstructed. A
+                                // near-collinear endpoint remains a genuine junction and
+                                // continues to block merging.
+                                double otherAngle = NormalizeUndirectedAngle(
+                                    Math.Atan2(other.End.Y - other.Start.Y, other.End.X - other.Start.X));
+                                bool isProjectedCrossing =
+                                    AngleDistance(candidateAngle, otherAngle) > 0.45;
+                                hasThirdJunction = !isProjectedCrossing;
+                            }
+                            if (hasThirdJunction)
+                                continue;
                             double lengths = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
                             if (lengths < 0.001)
                                 continue;
