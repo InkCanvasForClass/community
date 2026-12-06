@@ -2,6 +2,7 @@ using Newtonsoft.Json;
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
@@ -12,6 +13,25 @@ namespace Ink_Canvas.Helpers
     internal static class TelemetryUploader
     {
         private const string UploadUrl = "https://dev-api.dy.ci/api/telemetry/client/upload/";
+        private static readonly object NetworkLogSyncRoot = new object();
+        private static readonly Dictionary<string, DateTime> NetworkLogTimestamps = new Dictionary<string, DateTime>();
+        private static readonly TimeSpan NetworkLogThrottleInterval = TimeSpan.FromMinutes(5);
+
+        private static void WriteThrottledNetworkLog(string dataType, string message)
+        {
+            var now = DateTime.UtcNow;
+            lock (NetworkLogSyncRoot)
+            {
+                if (NetworkLogTimestamps.TryGetValue(dataType, out var lastLoggedAt) && now - lastLoggedAt < NetworkLogThrottleInterval) return;
+                NetworkLogTimestamps[dataType] = now;
+            }
+            LogHelper.WriteLogToFile(message, LogHelper.LogType.Info);
+        }
+
+        private static void ResetNetworkLogThrottle(string dataType)
+        {
+            lock (NetworkLogSyncRoot) NetworkLogTimestamps.Remove(dataType);
+        }
 
         public static async Task UploadTelemetryIfNeededAsync()
         {
@@ -129,11 +149,12 @@ namespace Ink_Canvas.Helpers
             {
                 if (response.IsSuccessStatusCode)
                 {
+                    ResetNetworkLogThrottle(dataType);
                     LogHelper.WriteLogToFile($"TelemetryUploader | {dataType} 数据已上报", LogHelper.LogType.Event);
                 }
                 else
                 {
-                    LogHelper.WriteLogToFile($"TelemetryUploader | {dataType} 上传失败: HTTP {(int)response.StatusCode}", LogHelper.LogType.Warning);
+                    WriteThrottledNetworkLog(dataType, $"TelemetryUploader | {dataType} 上传失败: HTTP {(int)response.StatusCode}");
                 }
             }
         }

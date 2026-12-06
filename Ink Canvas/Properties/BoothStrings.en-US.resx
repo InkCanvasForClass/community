@@ -54,6 +54,48 @@
   <data name="Import" xml:space="preserve">
     <value>Import</value>
   </data>
+  <data name="Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="ExportTitle" xml:space="preserve">
+    <value>Export booth photos</value>
+  </data>
+  <data name="ExportSelectAll" xml:space="preserve">
+    <value>Select all</value>
+  </data>
+  <data name="ExportSelectNone" xml:space="preserve">
+    <value>Select none</value>
+  </data>
+  <data name="ExportFolder" xml:space="preserve">
+    <value>Export folder</value>
+  </data>
+  <data name="ExportBrowse" xml:space="preserve">
+    <value>Browse…</value>
+  </data>
+  <data name="ExportStart" xml:space="preserve">
+    <value>Start export</value>
+  </data>
+  <data name="ExportCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="ExportEmpty" xml:space="preserve">
+    <value>No photos captured yet</value>
+  </data>
+  <data name="ExportDone" xml:space="preserve">
+    <value>Exported {0} photo(s) to: {1}</value>
+  </data>
+  <data name="ExportFailed" xml:space="preserve">
+    <value>Export failed</value>
+  </data>
+  <data name="BackToWhiteboard" xml:space="preserve">
+    <value>Back to whiteboard</value>
+  </data>
+  <data name="Minimize" xml:space="preserve">
+    <value>Minimize</value>
+  </data>
+  <data name="ExitBooth" xml:space="preserve">
+    <value>Exit booth</value>
+  </data>
   <data name="ToolbarMenu" xml:space="preserve">
     <value>Booth Menu</value>
   </data>

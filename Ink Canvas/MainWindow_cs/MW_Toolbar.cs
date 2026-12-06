@@ -757,6 +757,7 @@ namespace Ink_Canvas
             Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
                 !Settings.Appearance.DisableToolbarAnimation);
 
+            TraceToolbarMode("UpdateToolbarComponentVisibility");
             // 换边态下抓手是锚点，不参与 FLIP 让位（同 ApplyFloatingBarContentCollapsed）。
             ToolbarRegistry.UpdateVisibilityByMode(
                 StackPanelFloatingBarRoot,

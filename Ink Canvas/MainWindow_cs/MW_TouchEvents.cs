@@ -62,7 +62,7 @@ namespace Ink_Canvas
         private bool palmEraserWasEnabledBeforeMultiTouch;
         private InkCanvasEditingMode palmEraserPreviousEditingMode = InkCanvasEditingMode.Ink;
         private readonly Dictionary<int, RealtimeBrushTipState> _realtimeBrushTipStates = new Dictionary<int, RealtimeBrushTipState>();
-        private readonly Guid RealtimeVelocityBrushTipAppliedGuid = new Guid("74E57D95-945F-4A8C-B52A-7D3EF2D4FD5B");
+        private static readonly Guid RealtimeVelocityBrushTipAppliedGuid = new Guid("74E57D95-945F-4A8C-B52A-7D3EF2D4FD5B");
         internal const int MouseRealtimeStrokeId = -100001;
         private readonly HashSet<int> _activeRealtimeTouchStrokeIds = new HashSet<int>();
         private readonly HashSet<int> _activeRealtimeStylusStrokeIds = new HashSet<int>();
@@ -451,6 +451,17 @@ namespace Ink_Canvas
             UpdateTouchInterpolationState(state, point);
         }
 
+        private void AppendTouchSample(StrokeVisual strokeVisual, int strokeId, Point point) =>
+            AppendDirectTouchPoint(strokeVisual, strokeId, point, 0.5f);
+
+        /// <summary>
+        /// Enumerates all coalesced intermediate touch samples followed by the current sample.
+        /// </summary>
+        internal static IEnumerable<Point> EnumerateTouchMovePoints(
+            IEnumerable<Point> intermediatePoints,
+            Point currentPoint) =>
+            EnumerateTouchEventPoints(intermediatePoints, currentPoint);
+
         /// <summary>
         /// Enumerates WPF's coalesced touch samples in input order and appends the current
         /// position when it is not already the final intermediate sample.
@@ -547,7 +558,6 @@ namespace Ink_Canvas
 
             return false;
         }
-
         private bool TryAppendRealtimeVelocityBrushTipPoints(StrokeVisual strokeVisual, StylusEventArgs e)
         {
             if (!ShouldUseRealtimeVelocityBrushTip() || strokeVisual == null || e?.StylusDevice == null)
@@ -789,6 +799,19 @@ namespace Ink_Canvas
             state.LastTimestampMs = nowMs;
             return true;
         }
+
+        private bool TryAppendRealtimeVelocityBrushTipSample(
+            StrokeVisual strokeVisual,
+            int strokeId,
+            Point point,
+            float rawPressure,
+            long inputTimestampTicks) =>
+            TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
+                strokeVisual,
+                strokeId,
+                point,
+                rawPressure,
+                inputTimestampTicks);
 
         private bool TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
             StrokeVisual strokeVisual,

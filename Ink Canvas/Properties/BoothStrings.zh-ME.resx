@@ -54,6 +54,48 @@
   <data name="Import" xml:space="preserve">
     <value>收入相簿</value>
   </data>
+  <data name="Export" xml:space="preserve">
+    <value>打包带走</value>
+  </data>
+  <data name="ExportTitle" xml:space="preserve">
+    <value>展台照片打包</value>
+  </data>
+  <data name="ExportSelectAll" xml:space="preserve">
+    <value>统统要</value>
+  </data>
+  <data name="ExportSelectNone" xml:space="preserve">
+    <value>一概不要</value>
+  </data>
+  <data name="ExportFolder" xml:space="preserve">
+    <value>存放地点</value>
+  </data>
+  <data name="ExportBrowse" xml:space="preserve">
+    <value>挑个地方…</value>
+  </data>
+  <data name="ExportStart" xml:space="preserve">
+    <value>开始搬走</value>
+  </data>
+  <data name="ExportCancel" xml:space="preserve">
+    <value>算了</value>
+  </data>
+  <data name="ExportEmpty" xml:space="preserve">
+    <value>相簿空空如也</value>
+  </data>
+  <data name="ExportDone" xml:space="preserve">
+    <value>搬走了 {0} 张照片，放在：{1}</value>
+  </data>
+  <data name="ExportFailed" xml:space="preserve">
+    <value>没能搬走</value>
+  </data>
+  <data name="BackToWhiteboard" xml:space="preserve">
+    <value>溜回白板</value>
+  </data>
+  <data name="Minimize" xml:space="preserve">
+    <value>缩成小点</value>
+  </data>
+  <data name="ExitBooth" xml:space="preserve">
+    <value>收摊跑路</value>
+  </data>
   <data name="ToolbarMenu" xml:space="preserve">
     <value>投影法阵菜单</value>
   </data>
