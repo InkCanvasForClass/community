@@ -31,6 +31,7 @@ namespace InkCanvas.Calibration.Tests
             var cases = new Action[]
             {
                 RecognizesOneStrokeContainingMultipleEdges,
+                RecognizesThreePointOpenCompositeStroke,
                 RecognizesOneEdgeSplitAcrossMultipleStrokes,
                 RecognizesNearMissPenLiftedEdge,
                 RecognizesUnsnappedEndpoints,
@@ -83,6 +84,40 @@ namespace InkCanvas.Calibration.Tests
             Require(result.StrokesToRemove.Contains(perimeter),
                 "The multi-edge source stroke was not included in the correction set");
             Require(result.Segments.Count == 12, "The continuous gesture should produce four separate corrected edges");
+        }
+
+        private static void RecognizesThreePointOpenCompositeStroke()
+        {
+            // This mirrors the real failure mode: one pen-down gesture draws two
+            // adjacent cuboid edges and RDP leaves only start/corner/end.
+            var strokes = CreateCuboidWithoutFrontFace();
+            strokes.Add(Line(Front[2], Front[3]));
+            strokes.Add(Line(Front[3], Front[0]));
+
+            var composite = Polyline(new[] { Front[0], Front[1], Front[2] });
+            strokes.Add(composite);
+
+            var originalPoints = composite.StylusPoints.Cast<StylusPoint>()
+                .Select(point => Tuple.Create(point.X, point.Y, point.PressureFactor)).ToArray();
+
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, composite);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "An open three-point composite stroke must preserve its middle semantic corner");
+            Require(result.Segments.Count == 12,
+                "The three-point composite stroke must contribute two distinct semantic edges");
+            Require(result.StrokesToRemove.Contains(composite),
+                "The composite source stroke must remain associated with the corrected geometry");
+
+            Require(composite.StylusPoints.Count == originalPoints.Length,
+                "Recognition changed the original three-point composite stroke");
+            for (int i = 0; i < originalPoints.Length; i++)
+            {
+                StylusPoint point = composite.StylusPoints[i];
+                Require(point.X == originalPoints[i].Item1 &&
+                        point.Y == originalPoints[i].Item2 &&
+                        point.PressureFactor == originalPoints[i].Item3,
+                    "Recognition modified raw composite-stroke data at point " + i);
+            }
         }
 
         private static void RecognizesOneEdgeSplitAcrossMultipleStrokes()
