@@ -2280,18 +2280,53 @@ namespace Ink_Canvas.Helpers
         Tetrahedron = 4
     }
 
+    /// <summary>
+    /// Visibility is a geometric property of an edge in the projected solid,
+    /// not a synonym for the source stroke's dash pattern.
+    /// </summary>
+    internal enum InkGeometryEdgeVisibility
+    {
+        Unknown = 0,
+        Visible = 1,
+        Hidden = 2
+    }
+
+    /// <summary>
+    /// Rendering intent for a semantic edge. Kept separate from visibility so
+    /// imported or user-authored line styles can be preserved independently.
+    /// </summary>
+    internal enum InkGeometryLineStyle
+    {
+        Solid = 0,
+        Dashed = 1,
+        Dotted = 2,
+        DashDot = 3
+    }
+
     internal sealed class InkGeometryLineSegment
     {
-        public InkGeometryLineSegment(Point start, Point end, Stroke sourceStroke)
+        public InkGeometryLineSegment(
+            Point start,
+            Point end,
+            Stroke sourceStroke,
+            InkGeometryEdgeVisibility visibility = InkGeometryEdgeVisibility.Unknown,
+            InkGeometryLineStyle lineStyle = InkGeometryLineStyle.Solid,
+            string occludedByFaceId = null)
         {
             Start = start;
             End = end;
             SourceStroke = sourceStroke;
+            Visibility = visibility;
+            LineStyle = lineStyle;
+            OccludedByFaceId = occludedByFaceId;
         }
 
         public Point Start { get; }
         public Point End { get; }
         public Stroke SourceStroke { get; }
+        public InkGeometryEdgeVisibility Visibility { get; }
+        public InkGeometryLineStyle LineStyle { get; }
+        public string OccludedByFaceId { get; }
     }
 
     internal sealed class InkGeometryRecognitionResult
