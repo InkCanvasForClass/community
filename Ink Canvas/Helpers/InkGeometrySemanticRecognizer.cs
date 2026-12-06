@@ -42,6 +42,11 @@ namespace Ink_Canvas.Helpers
                 report.AppendLine($"stroke[{i}].points={strokes[i].StylusPoints?.Count ?? 0}; extractedSegments={raw.Count - before}; accepted={accepted}");
             }
             report.AppendLine($"stage1.rawSegments={raw.Count}; strokesWithSegments={strokeSegmentCounts.Count(count => count > 0)}");
+            for (int i = 0; i < raw.Count; i++)
+            {
+                var segment = raw[i];
+                report.AppendLine($"  raw[{i}]={segment.Start.X:F1},{segment.Start.Y:F1}->{segment.End.X:F1},{segment.End.Y:F1}; sources=[{string.Join(",", segment.SourceStrokes.Select(source => strokes.IndexOf(source)))}]; corners={segment.StartIsSemanticCorner}/{segment.EndIsSemanticCorner}");
+            }
             if (raw.Count < 3)
                 return report.AppendLine("stop=raw-segment-count-below-3").ToString();
 
@@ -55,6 +60,8 @@ namespace Ink_Canvas.Helpers
 
             var graph = BuildHandDrawnGeometryGraph(raw);
             report.AppendLine($"stage3.graph: vertices={graph.Vertices.Count}; edges={graph.Edges.Count}; components={graph.Components.Count}");
+            for (int i = 0; i < graph.Vertices.Count; i++)
+                report.AppendLine($"  vertex[{i}]={graph.Vertices[i].Position.X:F1},{graph.Vertices[i].Position.Y:F1}; semanticCorner={graph.Vertices[i].IsSemanticCorner}");
             var strokeIds = strokes.Select((stroke, index) => new { stroke, index })
                 .ToDictionary(item => item.stroke, item => item.index);
             for (int c = 0; c < graph.Components.Count; c++)
