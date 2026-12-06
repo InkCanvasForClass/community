@@ -1291,39 +1291,50 @@ namespace Ink_Canvas.Helpers
                             double junctionEndpointGap = pairEndpointTolerance > endpointTolerance
                                 ? Math.Max(4.0, endpointTolerance * 0.70)
                                 : endpointTolerance;
+                            bool hasThirdEndpoint = false;
+                            for (int otherIndex = 0; otherIndex < segments.Count && !hasThirdEndpoint; otherIndex++)
+                            {
+                                if (otherIndex == firstIndex || otherIndex == secondIndex)
+                                    continue;
+                                var other = segments[otherIndex];
+                                Point nearbyEndpoint = Distance(other.Start, joint) <= junctionEndpointGap
+                                    ? other.Start
+                                    : other.End;
+                                bool endpointNearGap = Distance(nearbyEndpoint, joint) <= junctionEndpointGap;
+                                if (!endpointNearGap)
+                                    continue;
+
+                                // Ignore a third endpoint only when its own segment
+                                // demonstrably passes through the candidate gap. A
+                                // merely non-collinear T-junction must still block the
+                                // merge; this keeps construction branches and real
+                                // vertices intact.
+                                double otherDx = other.End.X - other.Start.X;
+                                double otherDy = other.End.Y - other.Start.Y;
+                                double otherLengthSquared = otherDx * otherDx + otherDy * otherDy;
+                                double projection = otherLengthSquared < 0.001
+                                    ? -1
+                                    : ((joint.X - other.Start.X) * otherDx +
+                                       (joint.Y - other.Start.Y) * otherDy) / otherLengthSquared;
+                                double projectedX = other.Start.X + projection * otherDx;
+                                double projectedY = other.Start.Y + projection * otherDy;
+                                double distanceToOtherLine = projection < 0 || projection > 1
+                                    ? double.MaxValue
+                                    : Distance(joint, new Point(projectedX, projectedY));
+                                double otherAngle = NormalizeUndirectedAngle(
+                                    Math.Atan2(otherDy, otherDx));
+                                bool isProjectedCrossing =
+                                    AngleDistance(candidateAngle, otherAngle) > 0.45 &&
+                                    projection >= 0.08 && projection <= 0.92 &&
+                                    distanceToOtherLine <= junctionEndpointGap;
+                                hasThirdEndpoint = !isProjectedCrossing;
+                            }
+                            if (hasThirdEndpoint)
+                                continue;
                             double ax = firstOuter.X - joint.X;
                             double ay = firstOuter.Y - joint.Y;
                             double bx = secondOuter.X - joint.X;
                             double by = secondOuter.Y - joint.Y;
-                            double candidateAngle = NormalizeUndirectedAngle(
-                                Math.Atan2(secondOuter.Y - firstOuter.Y, secondOuter.X - firstOuter.X));
-                            bool hasThirdJunction = false;
-                            for (int otherIndex = 0; otherIndex < segments.Count && !hasThirdJunction; otherIndex++)
-                            {
-                                if (otherIndex == firstIndex || otherIndex == secondIndex)
-                                    continue;
-
-                                var other = segments[otherIndex];
-                                bool endpointNearGap =
-                                    Distance(other.Start, joint) <= junctionEndpointGap ||
-                                    Distance(other.End, joint) <= junctionEndpointGap;
-                                if (!endpointNearGap)
-                                    continue;
-
-                                // A pen-lifted edge may be visually interrupted where it
-                                // crosses another projected edge. Such a crossing is not a
-                                // 3D vertex: do not let the unrelated host endpoint prevent
-                                // the collinear fragments from being reconstructed. A
-                                // near-collinear endpoint remains a genuine junction and
-                                // continues to block merging.
-                                double otherAngle = NormalizeUndirectedAngle(
-                                    Math.Atan2(other.End.Y - other.Start.Y, other.End.X - other.Start.X));
-                                bool isProjectedCrossing =
-                                    AngleDistance(candidateAngle, otherAngle) > 0.45;
-                                hasThirdJunction = !isProjectedCrossing;
-                            }
-                            if (hasThirdJunction)
-                                continue;
                             double lengths = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
                             if (lengths < 0.001)
                                 continue;
