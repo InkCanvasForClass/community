@@ -28,7 +28,13 @@ namespace Ink_Canvas.Helpers
             if (!WinRtInkShapeRecognizer.IsApiAvailable)
                 return;
 
+            var initializationTimer = Stopwatch.StartNew();
             _internalAnalyzer = new global::Windows.UI.Input.Inking.Analysis.InkAnalyzer();
+            initializationTimer.Stop();
+            LogHelper.WriteLogToFile(
+                "[几何语义] WinRT分析器初始化耗时=" +
+                initializationTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                LogHelper.LogType.Info);
         }
 
         private void AddStrokeInternal(Stroke stroke)
@@ -182,33 +188,58 @@ namespace Ink_Canvas.Helpers
         // access and clears/rebuilds both stroke-ID maps for every independent context.
         private static readonly Lazy<ModernInkAnalyzer> SharedAnalyzer =
             new Lazy<ModernInkAnalyzer>(() => new ModernInkAnalyzer(), true);
+        private static int _warmupStarted;
 
         public static bool IsApiAvailable =>
             OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows10;
 
         public static void Warmup()
         {
-            if (!IsApiAvailable) return;
+            if (!IsApiAvailable || Interlocked.Exchange(ref _warmupStarted, 1) != 0)
+                return;
+
             try
             {
-                var d = Application.Current?.Dispatcher;
-                if (d == null) return;
-                d.BeginInvoke(new Action(async () =>
-                {
-                    try
-                    {
-                        // 空 StrokeCollection 在 RecognizeShapeAsync 入口会直接返回，无法预热 WinRT InkAnalyzer。
-                        await RecognizeShapeAsync(CreateMinimalWarmupStrokeCollection()).ConfigureAwait(true);
-                    }
-                    catch
-                    {
-                        // ignore
-                    }
-                }));
+                var dispatcher = Application.Current?.Dispatcher;
+                if (dispatcher == null)
+                    return;
+
+                Action startWarmup = () => _ = WarmupCoreAsync();
+                if (dispatcher.CheckAccess())
+                    startWarmup();
+                else
+                    dispatcher.BeginInvoke(startWarmup);
             }
-            catch
+            catch (Exception exception)
             {
-                // ignore
+                LogHelper.WriteLogToFile(
+                    "[几何语义] WinRT预热调度失败: " + exception.GetType().Name,
+                    LogHelper.LogType.Warning);
+            }
+        }
+
+        private static async Task WarmupCoreAsync()
+        {
+            var timer = Stopwatch.StartNew();
+            try
+            {
+                // Use a private synthetic stroke so the first user stroke does not pay
+                // the WinRT analyzer activation and first AnalyzeAsync initialization cost.
+                await RecognizeShapeAsync(CreateMinimalWarmupStrokeCollection()).ConfigureAwait(true);
+            }
+            catch (Exception exception)
+            {
+                LogHelper.WriteLogToFile(
+                    "[几何语义] WinRT预热失败: " + exception.GetType().Name,
+                    LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                timer.Stop();
+                LogHelper.WriteLogToFile(
+                    "[几何语义] WinRT预热完成，耗时=" +
+                    timer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                    LogHelper.LogType.Info);
             }
         }
 
