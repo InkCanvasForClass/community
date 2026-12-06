@@ -147,7 +147,19 @@ namespace Ink_Canvas.Helpers
                 // that contributes both to the solid and to discarded geometry makes
                 // whole-Stroke replacement unsafe and is rejected below.
                 var candidate = CreateTopologyCore(graph, component);
-                if (candidate == null || !candidate.ContainsStroke(activeStroke))
+                if (candidate == null)
+                {
+                    // A partial solid may have leaves until its missing edges are
+                    // supplied by older context. Preserve the original component's
+                    // retry signal instead of letting core pruning suppress expansion.
+                    bool partialPromising = component.Vertices.Count >= 4 &&
+                                            component.Vertices.Count <= 8 &&
+                                            component.Edges.Count >= 3 &&
+                                            component.Edges.Count <= 12;
+                    return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, partialPromising);
+                }
+
+                if (!candidate.ContainsStroke(activeStroke))
                     return RecognitionAttempt.Empty;
 
                 bool promising = candidate.Vertices.Count >= 4 &&
