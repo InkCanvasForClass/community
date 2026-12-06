@@ -493,9 +493,12 @@ namespace Ink_Canvas.Helpers
                 // A real corner remains visible at both local and broader scales.
                 // High-frequency tremor may create a sharp local turn, but usually does
                 // not create the same persistent direction change over the wider window.
+                // Strong perspective can produce very obtuse interior corners,
+                // whose direction change is only 35-50 degrees. Keep the multi-scale
+                // persistence requirement, but do not discard those real vertices.
                 bool persistentCorner =
-                    (shortTurn >= 0.92 && longTurn >= 0.62) ||
-                    longTurn >= 1.18;
+                    (shortTurn >= 0.55 && longTurn >= 0.35) ||
+                    longTurn >= 1.0;
                 if (persistentCorner)
                     candidates.Add(Tuple.Create(i, longTurn + shortTurn * 0.25));
             }
@@ -737,17 +740,102 @@ namespace Ink_Canvas.Helpers
             // consolidated semantic edge and still preserves branch endpoints.
             var mergedPenLiftFragments = MergeCollinearPenLiftFragments(rawSegments, endpointSnapTolerance);
             var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(mergedPenLiftFragments, endpointSnapTolerance);
-            foreach (var raw in junctionAwareSegments)
+
+            // Build endpoint clusters from the complete endpoint set instead of
+            // assigning vertices incrementally. Incremental nearest-centroid snapping
+            // is order-dependent: a retraced edge can bridge two endpoint samples that
+            // are each close to the same real corner, while neither sample is close
+            // enough to the first centroid when it is processed. A bounded transitive
+            // cluster retains that evidence without allowing an arbitrarily long chain.
+            int endpointCount = junctionAwareSegments.Count * 2;
+            var endpointPoints = new Point[endpointCount];
+            var endpointCorners = new bool[endpointCount];
+            for (int i = 0; i < junctionAwareSegments.Count; i++)
             {
-                int start = GetOrAddVertex(vertices, raw.Start, endpointSnapTolerance);
-                int end = GetOrAddVertex(vertices, raw.End, endpointSnapTolerance);
-                if (start == end)
+                endpointPoints[i * 2] = junctionAwareSegments[i].Start;
+                endpointPoints[i * 2 + 1] = junctionAwareSegments[i].End;
+                endpointCorners[i * 2] = junctionAwareSegments[i].StartIsSemanticCorner;
+                endpointCorners[i * 2 + 1] = junctionAwareSegments[i].EndIsSemanticCorner;
+            }
+
+            var parents = Enumerable.Range(0, endpointCount).ToArray();
+            var clusterMembers = Enumerable.Range(0, endpointCount)
+                .Select(index => new List<int> { index })
+                .ToArray();
+            double clusterJoinTolerance = endpointSnapTolerance +
+                Math.Min(4.0, endpointSnapTolerance * 0.1);
+            double maximumClusterDiameter = endpointSnapTolerance * 1.5;
+
+            for (int first = 0; first < endpointCount; first++)
+            for (int second = first + 1; second < endpointCount; second++)
+            {
+                if (Distance(endpointPoints[first], endpointPoints[second]) > clusterJoinTolerance)
                     continue;
 
-                if (raw.StartIsSemanticCorner)
-                    vertices[start].MarkSemanticCorner();
-                if (raw.EndIsSemanticCorner)
-                    vertices[end].MarkSemanticCorner();
+                int firstRoot = FindEndpointClusterRoot(parents, first);
+                int secondRoot = FindEndpointClusterRoot(parents, second);
+                if (firstRoot == secondRoot)
+                    continue;
+
+                bool withinDiameter = true;
+                foreach (int firstMember in clusterMembers[firstRoot])
+                {
+                    foreach (int secondMember in clusterMembers[secondRoot])
+                    {
+                        if (Distance(endpointPoints[firstMember], endpointPoints[secondMember]) >
+                            maximumClusterDiameter)
+                        {
+                            withinDiameter = false;
+                            break;
+                        }
+                    }
+
+                    if (!withinDiameter)
+                        break;
+                }
+
+                if (!withinDiameter)
+                    continue;
+
+                if (clusterMembers[firstRoot].Count < clusterMembers[secondRoot].Count)
+                {
+                    int temporary = firstRoot;
+                    firstRoot = secondRoot;
+                    secondRoot = temporary;
+                }
+
+                parents[secondRoot] = firstRoot;
+                clusterMembers[firstRoot].AddRange(clusterMembers[secondRoot]);
+                clusterMembers[secondRoot].Clear();
+            }
+
+            var endpointVertexIndices = new int[endpointCount];
+            var verticesByCluster = new Dictionary<int, int>();
+            for (int endpointIndex = 0; endpointIndex < endpointCount; endpointIndex++)
+            {
+                int root = FindEndpointClusterRoot(parents, endpointIndex);
+                if (!verticesByCluster.TryGetValue(root, out int vertexIndex))
+                {
+                    vertexIndex = vertices.Count;
+                    verticesByCluster.Add(root, vertexIndex);
+                    vertices.Add(new Vertex(endpointPoints[endpointIndex]));
+                }
+                else
+                {
+                    vertices[vertexIndex].AddSample(endpointPoints[endpointIndex]);
+                }
+
+                if (endpointCorners[endpointIndex])
+                    vertices[vertexIndex].MarkSemanticCorner();
+                endpointVertexIndices[endpointIndex] = vertexIndex;
+            }
+
+            for (int i = 0; i < junctionAwareSegments.Count; i++)
+            {
+                int start = endpointVertexIndices[i * 2];
+                int end = endpointVertexIndices[i * 2 + 1];
+                if (start == end)
+                    continue;
 
                 int first = Math.Min(start, end);
                 int second = Math.Max(start, end);
@@ -759,7 +847,7 @@ namespace Ink_Canvas.Helpers
                     edgesByKey.Add(key, edge);
                 }
 
-                foreach (var sourceStroke in raw.SourceStrokes)
+                foreach (var sourceStroke in junctionAwareSegments[i].SourceStrokes)
                     edge.SourceStrokes.Add(sourceStroke);
             }
 
@@ -806,6 +894,22 @@ namespace Ink_Canvas.Helpers
             }
 
             return new Graph(vertices, edges, components);
+        }
+
+        private static int FindEndpointClusterRoot(int[] parents, int index)
+        {
+            int root = index;
+            while (parents[root] != root)
+                root = parents[root];
+
+            while (parents[index] != index)
+            {
+                int next = parents[index];
+                parents[index] = root;
+                index = next;
+            }
+
+            return root;
         }
 
         private static List<RawSegment> SplitAtNearbyHandDrawnJunctions(
