@@ -33,7 +33,7 @@ namespace Ink_Canvas.Helpers
             Stroke activeStroke,
             int contextStrokeCount)
         {
-            return Recognize(canvasStrokes, activeStroke, contextStrokeCount, true, true, true, true);
+            return Recognize(canvasStrokes, activeStroke, contextStrokeCount, true, true, true, true, null);
         }
 
         public static InkGeometryRecognitionResult Recognize(
@@ -45,12 +45,27 @@ namespace Ink_Canvas.Helpers
             bool enableTriangularPrism,
             bool enableTetrahedron)
         {
+            return Recognize(canvasStrokes, activeStroke, contextStrokeCount,
+                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron, null);
+        }
+
+        internal static InkGeometryRecognitionResult Recognize(
+            StrokeCollection canvasStrokes,
+            Stroke activeStroke,
+            int contextStrokeCount,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron,
+            IList<InkShapeRecognitionResult> backendHints)
+        {
             if (canvasStrokes == null || activeStroke == null)
                 return InkGeometryRecognitionResult.Empty;
 
             return AnalyzeWithContextExpansion(
                 canvasStrokes, activeStroke, contextStrokeCount,
-                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron);
+                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
+                backendHints);
 
         }
 
@@ -74,7 +89,8 @@ namespace Ink_Canvas.Helpers
             bool enableCuboid,
             bool enableSquarePyramid,
             bool enableTriangularPrism,
-            bool enableTetrahedron)
+            bool enableTetrahedron,
+            IList<InkShapeRecognitionResult> backendHints = null)
         {
             int windowSize = Math.Max(5, Math.Min(80, contextStrokeCount));
             while (true)
@@ -82,7 +98,8 @@ namespace Ink_Canvas.Helpers
                 var snapshot = InkGeometryContextManager.Capture(canvasStrokes, activeStroke, windowSize);
                 var attempt = AnalyzeSnapshot(
                     snapshot, activeStroke, snapshot.Count,
-                    enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron);
+                    enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
+                    backendHints);
 
                 if (attempt.Result.IsSuccess || !attempt.HasPromisingPartialTopology || windowSize >= 80)
                     return attempt.Result;
@@ -102,12 +119,13 @@ namespace Ink_Canvas.Helpers
             bool enableCuboid,
             bool enableSquarePyramid,
             bool enableTriangularPrism,
-            bool enableTetrahedron)
+            bool enableTetrahedron,
+            IList<InkShapeRecognitionResult> backendHints = null)
         {
             var rawSegments = new List<RawSegment>();
             foreach (Stroke stroke in snapshot)
             {
-                if (!ExtractStrokeFeatures(stroke, rawSegments))
+                if (!ExtractStrokeFeatures(stroke, rawSegments, backendHints))
                     continue;
             }
 
@@ -173,7 +191,10 @@ namespace Ink_Canvas.Helpers
             return RecognitionAttempt.Empty;
         }
 
-        private static bool ExtractStrokeFeatures(Stroke stroke, IList<RawSegment> output)
+        private static bool ExtractStrokeFeatures(
+            Stroke stroke,
+            IList<RawSegment> output,
+            IList<InkShapeRecognitionResult> backendHints = null)
         {
             if (stroke == null || stroke.StylusPoints == null || stroke.StylusPoints.Count < 2)
                 return false;
@@ -207,6 +228,7 @@ namespace Ink_Canvas.Helpers
             bool closed = simplified.Count > 3 &&
                           Distance(simplified[0], simplified[simplified.Count - 1]) <= simplificationTolerance;
             var semanticCorners = FindSemanticCornerIndices(simplified, simplificationTolerance);
+            AddBackendCornerHints(stroke, simplified, semanticCorners, backendHints, simplificationTolerance);
 
             // A closed contour can begin anywhere along an edge. Treating the pen-down
             // seam as a mandatory graph vertex creates an artificial extra edge and can
@@ -225,6 +247,7 @@ namespace Ink_Canvas.Helpers
                     rotated.Add(rotated[0]);
                     simplified = rotated;
                     semanticCorners = FindSemanticCornerIndices(simplified, simplificationTolerance);
+                    AddBackendCornerHints(stroke, simplified, semanticCorners, backendHints, simplificationTolerance);
                 }
             }
 
@@ -264,6 +287,48 @@ namespace Ink_Canvas.Helpers
                 output.Add(segment);
 
             return extractedSegments.Count > 0;
+        }
+
+        private static void AddBackendCornerHints(
+            Stroke stroke,
+            IList<Point> simplified,
+            ISet<int> semanticCorners,
+            IList<InkShapeRecognitionResult> backendHints,
+            double simplificationTolerance)
+        {
+            if (stroke == null || simplified == null || semanticCorners == null ||
+                backendHints == null || backendHints.Count == 0)
+                return;
+
+            double maximumDistance = Math.Max(12.0, simplificationTolerance * 2.0);
+            foreach (var hint in backendHints)
+            {
+                if (hint == null || !hint.IsSuccess || hint.HotPoints == null ||
+                    hint.HotPoints.Count < 3 || hint.StrokesToRemove == null ||
+                    !hint.StrokesToRemove.Contains(stroke))
+                    continue;
+
+                foreach (Point hotPoint in hint.HotPoints)
+                {
+                    int nearestIndex = -1;
+                    double nearestDistance = double.MaxValue;
+                    for (int i = 0; i < simplified.Count; i++)
+                    {
+                        double distance = Distance(simplified[i], hotPoint);
+                        if (distance < nearestDistance)
+                        {
+                            nearestDistance = distance;
+                            nearestIndex = i;
+                        }
+                    }
+
+                    // Backend hot points are evidence, not commands. Only accept points
+                    // that lie close to this source stroke's simplified contour.
+                    if (nearestIndex > 0 && nearestIndex < simplified.Count - 1 &&
+                        nearestDistance <= maximumDistance)
+                        semanticCorners.Add(nearestIndex);
+                }
+            }
         }
 
         private static HashSet<int> FindSemanticCornerIndices(
