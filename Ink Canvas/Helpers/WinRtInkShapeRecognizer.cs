@@ -54,11 +54,11 @@ namespace Ink_Canvas.Helpers
             _reverseIdMap[inkStroke.Id] = stroke;
         }
 
-        public async Task<InkShapeRecognitionResult> AnalyzeAsync(StrokeCollection strokes)
+        public async Task<InkShapeRecognitionResult> AnalyzeAsync(StrokeCollection strokes, bool isWarmup = false)
         {
             if (strokes == null || strokes.Count == 0)
             {
-                LogHelper.WriteLogToFile("[几何语义] WinRT分析 失败原因=EmptyInput", LogHelper.LogType.Info);
+                LogHelper.WriteLogToFile("[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupEmptyInput" : "EmptyInput"), LogHelper.LogType.Info);
                 return InkShapeRecognitionResult.Empty;
             }
 
@@ -67,7 +67,7 @@ namespace Ink_Canvas.Helpers
             {
                 if (_internalAnalyzer == null)
                 {
-                    LogHelper.WriteLogToFile("[几何语义] WinRT分析 失败原因=ApiUnavailable", LogHelper.LogType.Info);
+                    LogHelper.WriteLogToFile("[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupApiUnavailable" : "ApiUnavailable"), LogHelper.LogType.Info);
                     return InkShapeRecognitionResult.Empty;
                 }
 
@@ -87,7 +87,7 @@ namespace Ink_Canvas.Helpers
                 if (addedStrokeCount == 0)
                 {
                     LogHelper.WriteLogToFile(
-                        "[几何语义] WinRT分析 失败原因=NoStrokeAdded，输入笔画=" + strokes.Count +
+                        "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupNoStrokeAdded" : "NoStrokeAdded") + "，输入笔画=" + strokes.Count +
                         "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
                         LogHelper.LogType.Info);
                     return InkShapeRecognitionResult.Empty;
@@ -101,7 +101,7 @@ namespace Ink_Canvas.Helpers
                     analysisResult.Status != global::Windows.UI.Input.Inking.Analysis.InkAnalysisStatus.Updated)
                 {
                     LogHelper.WriteLogToFile(
-                        "[几何语义] WinRT分析 失败原因=AnalysisNotUpdated，状态=" +
+                        "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupAnalysisNotUpdated" : "AnalysisNotUpdated") + "，状态=" +
                         (analysisResult == null ? "null" : analysisResult.Status.ToString()) +
                         "，输入笔画=" + strokes.Count +
                         "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
@@ -114,7 +114,7 @@ namespace Ink_Canvas.Helpers
                 if (drawing == null)
                 {
                     LogHelper.WriteLogToFile(
-                        "[几何语义] WinRT分析 失败原因=NoDrawing，输入笔画=" + strokes.Count +
+                        "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupNoDrawing" : "NoDrawing") + "，输入笔画=" + strokes.Count +
                         "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
                         "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
                         LogHelper.LogType.Info);
@@ -127,7 +127,7 @@ namespace Ink_Canvas.Helpers
 
                 var result = WinRtInkShapeRecognizer.CreateRecognitionResult(drawing, strokeMap);
                 LogHelper.WriteLogToFile(
-                    "[几何语义] WinRT分析 结果=" +
+                    "[几何语义] WinRT分析 结果=" + (isWarmup ? "Warmup" : "") +
                     (result.IsSuccess ? "Success" : "InvalidGeometryOrNoStrokeAssociation") +
                     "，输入笔画=" + strokes.Count +
                     "，新增笔画=" + addedStrokeCount +
@@ -195,13 +195,13 @@ namespace Ink_Canvas.Helpers
 
         public static void Warmup()
         {
-            if (!IsApiAvailable || Interlocked.Exchange(ref _warmupStarted, 1) != 0)
+            if (!IsApiAvailable)
                 return;
 
             try
             {
                 var dispatcher = Application.Current?.Dispatcher;
-                if (dispatcher == null)
+                if (dispatcher == null || Interlocked.Exchange(ref _warmupStarted, 1) != 0)
                     return;
 
                 Action startWarmup = () => _ = WarmupCoreAsync();
@@ -225,7 +225,7 @@ namespace Ink_Canvas.Helpers
             {
                 // Use a private synthetic stroke so the first user stroke does not pay
                 // the WinRT analyzer activation and first AnalyzeAsync initialization cost.
-                await RecognizeShapeAsync(CreateMinimalWarmupStrokeCollection()).ConfigureAwait(true);
+                await SharedAnalyzer.Value.AnalyzeAsync(CreateMinimalWarmupStrokeCollection(), isWarmup: true).ConfigureAwait(true);
             }
             catch (Exception exception)
             {
