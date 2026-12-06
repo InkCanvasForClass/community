@@ -262,6 +262,7 @@ namespace Ink_Canvas.Helpers
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
                 candidate = matchedComponent;
+                AbsorbCollinearRetraceSources(graph, component, candidate);
 
                 if (topologyScore < 0.82 || component.SourceStrokes.Count < 1)
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
@@ -402,7 +403,8 @@ namespace Ink_Canvas.Helpers
                     endIsCorner = true;
 
                 extractedSegments.Add(new RawSegment(
-                    new[] { stroke }, start, end, startIsCorner, endIsCorner));
+                    new[] { stroke }, start, end, startIsCorner, endIsCorner,
+                    startIndex == 0, endIndex == simplified.Count - 1, closed));
             }
 
             foreach (var segment in extractedSegments)
@@ -750,12 +752,22 @@ namespace Ink_Canvas.Helpers
             int endpointCount = junctionAwareSegments.Count * 2;
             var endpointPoints = new Point[endpointCount];
             var endpointCorners = new bool[endpointCount];
+            var endpointIsStrokeEndpoint = new bool[endpointCount];
+            var endpointPreservesCorners = new bool[endpointCount];
+            var endpointSources = new HashSet<Stroke>[endpointCount];
             for (int i = 0; i < junctionAwareSegments.Count; i++)
             {
-                endpointPoints[i * 2] = junctionAwareSegments[i].Start;
-                endpointPoints[i * 2 + 1] = junctionAwareSegments[i].End;
-                endpointCorners[i * 2] = junctionAwareSegments[i].StartIsSemanticCorner;
-                endpointCorners[i * 2 + 1] = junctionAwareSegments[i].EndIsSemanticCorner;
+                var segment = junctionAwareSegments[i];
+                endpointPoints[i * 2] = segment.Start;
+                endpointPoints[i * 2 + 1] = segment.End;
+                endpointCorners[i * 2] = segment.StartIsSemanticCorner;
+                endpointCorners[i * 2 + 1] = segment.EndIsSemanticCorner;
+                endpointIsStrokeEndpoint[i * 2] = segment.StartIsStrokeEndpoint;
+                endpointIsStrokeEndpoint[i * 2 + 1] = segment.EndIsStrokeEndpoint;
+                endpointPreservesCorners[i * 2] = segment.PreserveSemanticCorners;
+                endpointPreservesCorners[i * 2 + 1] = segment.PreserveSemanticCorners;
+                endpointSources[i * 2] = segment.SourceStrokes;
+                endpointSources[i * 2 + 1] = segment.SourceStrokes;
             }
 
             var parents = Enumerable.Range(0, endpointCount).ToArray();
@@ -825,7 +837,13 @@ namespace Ink_Canvas.Helpers
                     vertices[vertexIndex].AddSample(endpointPoints[endpointIndex]);
                 }
 
-                if (endpointCorners[endpointIndex])
+                int[] cluster = clusterMembers[root].ToArray();
+                bool cornerHasIndependentStrokeEndpoint = endpointSources[endpointIndex] != null &&
+                    cluster.Any(member => endpointIsStrokeEndpoint[member] &&
+                        endpointSources[member] != null &&
+                        endpointSources[member].Any(source => !endpointSources[endpointIndex].Contains(source)));
+                if (endpointCorners[endpointIndex] &&
+                    (endpointPreservesCorners[endpointIndex] || cornerHasIndependentStrokeEndpoint))
                     vertices[vertexIndex].MarkSemanticCorner();
                 endpointVertexIndices[endpointIndex] = vertexIndex;
             }
@@ -929,8 +947,19 @@ namespace Ink_Canvas.Helpers
             {
                 var endpointSegment = segments[endpointSegmentIndex];
                 Point[] endpoints = { endpointSegment.Start, endpointSegment.End };
-                foreach (Point endpoint in endpoints)
+                bool[] isStrokeEndpoint =
                 {
+                    endpointSegment.StartIsStrokeEndpoint,
+                    endpointSegment.EndIsStrokeEndpoint
+                };
+                for (int endpointIndex = 0; endpointIndex < endpoints.Length; endpointIndex++)
+                {
+                    // A semantic corner inside a continuous stroke is not a pen-up
+                    // endpoint. Projecting it onto another edge invents a T-junction
+                    // from the bend of a bowed edge.
+                    if (!isStrokeEndpoint[endpointIndex])
+                        continue;
+                    Point endpoint = endpoints[endpointIndex];
                     // Do not reinterpret an endpoint that already participates in a
                     // multi-stroke vertex as a T-junction merely because its 2D
                     // projection happens to lie near another edge (common in prisms).
@@ -998,8 +1027,11 @@ namespace Ink_Canvas.Helpers
                     {
                         bool startIsCorner = p == 1 && source.StartIsSemanticCorner;
                         bool endIsCorner = p == parameters.Length - 1 && source.EndIsSemanticCorner;
+                        bool startIsStrokeEndpoint = p == 1 && source.StartIsStrokeEndpoint;
+                        bool endIsStrokeEndpoint = p == parameters.Length - 1 && source.EndIsStrokeEndpoint;
                         result.Add(new RawSegment(
-                            source.SourceStrokes, start, end, startIsCorner, endIsCorner));
+                            source.SourceStrokes, start, end, startIsCorner, endIsCorner,
+                            startIsStrokeEndpoint, endIsStrokeEndpoint, source.PreserveSemanticCorners));
                     }
                 }
             }
@@ -1084,6 +1116,104 @@ namespace Ink_Canvas.Helpers
             return new Point(
                 start.X + (end.X - start.X) * amount,
                 start.Y + (end.Y - start.Y) * amount);
+        }
+
+        private static void AbsorbCollinearRetraceSources(
+            Graph graph,
+            GraphComponent component,
+            GraphComponent matched)
+        {
+            if (graph == null || component == null || matched == null)
+                return;
+
+            // A retraced edge can be drawn slightly beyond both semantic vertices.
+            // Keep that source associated with the matched edge only when its entire
+            // extracted geometry is a close, near-collinear cover of that edge.
+            // This does not add topology edges or absorb crossing/branching strokes.
+            foreach (Stroke source in component.SourceStrokes.ToArray())
+            {
+                if (matched.SourceStrokes.Contains(source))
+                    continue;
+
+                var discardedEdges = component.Edges
+                    .Where(edge => !matched.Edges.Contains(edge) && edge.SourceStrokes.Contains(source))
+                    .ToArray();
+                if (discardedEdges.Length == 0)
+                    continue;
+
+                var sourceEdges = component.Edges
+                    .Where(edge => edge.SourceStrokes.Contains(source))
+                    .ToArray();
+                if (sourceEdges.Length != discardedEdges.Length)
+                    continue;
+
+                var assignments = new List<Tuple<GraphEdge, GraphEdge>>();
+                bool fullyCovered = true;
+                foreach (var sourceEdge in sourceEdges)
+                {
+                    GraphEdge target = matched.Edges.FirstOrDefault(candidateEdge =>
+                        IsCollinearRetrace(graph, sourceEdge, candidateEdge) &&
+                        HaveCompatibleDrawingAttributes(
+                            sourceEdge.SourceStrokes.Concat(candidateEdge.SourceStrokes)));
+                    if (target == null)
+                    {
+                        fullyCovered = false;
+                        break;
+                    }
+
+                    assignments.Add(Tuple.Create(sourceEdge, target));
+                }
+
+                if (!fullyCovered)
+                    continue;
+
+                foreach (var assignment in assignments)
+                {
+                    assignment.Item2.SourceStrokes.Add(source);
+                    assignment.Item1.SourceStrokes.Remove(source);
+                }
+            }
+        }
+
+        private static bool IsCollinearRetrace(Graph graph, GraphEdge source, GraphEdge target)
+        {
+            Point sourceStart = graph.Vertices[source.Start].Position;
+            Point sourceEnd = graph.Vertices[source.End].Position;
+            Point targetStart = graph.Vertices[target.Start].Position;
+            Point targetEnd = graph.Vertices[target.End].Position;
+
+            double targetDx = targetEnd.X - targetStart.X;
+            double targetDy = targetEnd.Y - targetStart.Y;
+            double targetLength = Math.Sqrt(targetDx * targetDx + targetDy * targetDy);
+            double sourceDx = sourceEnd.X - sourceStart.X;
+            double sourceDy = sourceEnd.Y - sourceStart.Y;
+            double sourceLength = Math.Sqrt(sourceDx * sourceDx + sourceDy * sourceDy);
+            if (targetLength < MinimumEdgeLength || sourceLength < MinimumEdgeLength)
+                return false;
+
+            double cosine = Math.Abs((targetDx * sourceDx + targetDy * sourceDy) /
+                (targetLength * sourceLength));
+            if (cosine < Math.Cos(0.22))
+                return false;
+
+            double maximumOffset = Math.Max(8.0, Math.Min(14.0, targetLength * 0.06));
+            if (DistanceFromLine(targetStart, targetEnd, sourceStart) > maximumOffset ||
+                DistanceFromLine(targetStart, targetEnd, sourceEnd) > maximumOffset)
+                return false;
+
+            double startT = ((sourceStart.X - targetStart.X) * targetDx +
+                             (sourceStart.Y - targetStart.Y) * targetDy) /
+                            (targetLength * targetLength);
+            double endT = ((sourceEnd.X - targetStart.X) * targetDx +
+                           (sourceEnd.Y - targetStart.Y) * targetDy) /
+                          (targetLength * targetLength);
+            double overlap = Math.Max(0.0,
+                Math.Min(1.0, Math.Max(startT, endT)) -
+                Math.Max(0.0, Math.Min(startT, endT)));
+            double extension = Math.Max(
+                Math.Max(0.0, -Math.Min(startT, endT)),
+                Math.Max(0.0, Math.Max(startT, endT) - 1.0));
+            return overlap >= 0.80 && extension <= 0.22;
         }
 
         private static void CollapseCollinearDegreeTwoVertices(
@@ -1681,13 +1811,19 @@ namespace Ink_Canvas.Helpers
                 Point start,
                 Point end,
                 bool startIsSemanticCorner = false,
-                bool endIsSemanticCorner = false)
+                bool endIsSemanticCorner = false,
+                bool startIsStrokeEndpoint = true,
+                bool endIsStrokeEndpoint = true,
+                bool preserveSemanticCorners = false)
             {
                 SourceStrokes = new HashSet<Stroke>(sourceStrokes ?? Enumerable.Empty<Stroke>());
                 Start = start;
                 End = end;
                 StartIsSemanticCorner = startIsSemanticCorner;
                 EndIsSemanticCorner = endIsSemanticCorner;
+                StartIsStrokeEndpoint = startIsStrokeEndpoint;
+                EndIsStrokeEndpoint = endIsStrokeEndpoint;
+                PreserveSemanticCorners = preserveSemanticCorners;
             }
 
             public HashSet<Stroke> SourceStrokes { get; }
@@ -1695,6 +1831,9 @@ namespace Ink_Canvas.Helpers
             public Point End { get; }
             public bool StartIsSemanticCorner { get; }
             public bool EndIsSemanticCorner { get; }
+            public bool StartIsStrokeEndpoint { get; }
+            public bool EndIsStrokeEndpoint { get; }
+            public bool PreserveSemanticCorners { get; }
         }
 
         private sealed class Vertex
