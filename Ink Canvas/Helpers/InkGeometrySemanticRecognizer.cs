@@ -160,7 +160,17 @@ namespace Ink_Canvas.Helpers
                 }
 
                 if (!candidate.ContainsStroke(activeStroke))
-                    return RecognitionAttempt.Empty;
+                {
+                    // The newest stroke may be one edge of a still-incomplete solid
+                    // whose current 2-core does not retain every edge yet. Keep the
+                    // original component eligible for context expansion; once a full
+                    // core exists, the active-stroke ownership check is applied again.
+                    bool partialPromising = component.Vertices.Count >= 4 &&
+                                            component.Vertices.Count <= 8 &&
+                                            component.Edges.Count >= 3 &&
+                                            component.Edges.Count <= 12;
+                    return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, partialPromising);
+                }
 
                 bool promising = candidate.Vertices.Count >= 4 &&
                                  candidate.Vertices.Count <= 8 &&
