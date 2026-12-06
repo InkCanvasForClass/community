@@ -719,42 +719,115 @@ namespace Ink_Canvas
                                         if (!backendSnapshot.Contains(geometryActiveStroke))
                                             backendSnapshot.Add(geometryActiveStroke);
 
-                                        var backendHints = new List<InkShapeRecognitionResult>(2);
-                                        var winRtTask = WinRtInkShapeRecognizer.RecognizeShapeAsync(backendSnapshot);
-                                        var iaCoreTask = Task.Run(() =>
-                                        {
-                                            var client = IpcIACoreClient.Instance;
-                                            if (!client.IsAvailable && client.IsHelperExecutableAvailable)
-                                                client.Start();
-                                            return client.IsAvailable
-                                                ? client.Recognize(backendSnapshot)
-                                                : InkShapeRecognitionResult.Empty;
-                                        });
+                                        var backendHints = new List<InkShapeRecognitionResult>(1);
+                                        var selectedEngine = ShapeRecognitionRouter.FromSettingsInt(
+                                            Settings.InkToShape.ShapeRecognitionEngine);
+                                        bool useWinRtBackend = ShapeRecognitionRouter.ResolveUseWinRt(selectedEngine);
 
-                                        try
+                                        if (useWinRtBackend)
                                         {
-                                            var winRtHint = await winRtTask.ConfigureAwait(true);
-                                            if (winRtHint != null && winRtHint.IsSuccess)
-                                                backendHints.Add(winRtHint);
+                                            // WinRT analyzer and its WPF Stroke-to-WinRT conversion stay on
+                                            // the owning Dispatcher. Do not run both engines in parallel.
+                                            var backendTimer = Stopwatch.StartNew();
+                                            try
+                                            {
+                                                var winRtHint = await WinRtInkShapeRecognizer
+                                                    .RecognizeShapeAsync(backendSnapshot).ConfigureAwait(true);
+                                                if (winRtHint != null && winRtHint.IsSuccess)
+                                                    backendHints.Add(winRtHint);
+                                                LogHelper.WriteLogToFile(
+                                                    "[几何语义] 后端=WinRT，成功=" +
+                                                    (winRtHint != null && winRtHint.IsSuccess) +
+                                                    "，候选笔画=" + (winRtHint?.StrokesToRemove?.Count ?? 0) +
+                                                    "，耗时=" + backendTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                                                    LogHelper.LogType.Info);
+                                            }
+                                            catch (Exception backendException)
+                                            {
+                                                LogHelper.WriteLogToFile(
+                                                    "[几何语义] WinRT 识别失败，回退自研拓扑识别: " +
+                                                    backendException.Message,
+                                                    LogHelper.LogType.Warning);
+                                            }
                                         }
-                                        catch (Exception backendException)
+                                        else
                                         {
-                                            LogHelper.WriteLogToFile(
-                                                "[几何语义] WinRT 候选提取失败: " + backendException.Message,
-                                                LogHelper.LogType.Warning);
-                                        }
+                                            // WPF Stroke / StrokeCollection are Dispatcher-affine. Copy
+                                            // their value data on the UI thread, then construct a worker-owned
+                                            // collection inside Task.Run. Only plain values cross threads.
+                                            var pointSnapshot = backendSnapshot
+                                                .Select(stroke => stroke.StylusPoints.ToArray())
+                                                .ToArray();
+                                            var backendTimer = Stopwatch.StartNew();
+                                            try
+                                            {
+                                                var iaCoreData = await Task.Run(() =>
+                                                {
+                                                    var workerStrokes = new StrokeCollection();
+                                                    foreach (var points in pointSnapshot)
+                                                        workerStrokes.Add(new Stroke(new StylusPointCollection(points)));
 
-                                        try
-                                        {
-                                            var iaCoreHint = await iaCoreTask.ConfigureAwait(true);
-                                            if (iaCoreHint != null && iaCoreHint.IsSuccess)
-                                                backendHints.Add(iaCoreHint);
-                                        }
-                                        catch (Exception backendException)
-                                        {
-                                            LogHelper.WriteLogToFile(
-                                                "[几何语义] IACore 候选提取失败: " + backendException.Message,
-                                                LogHelper.LogType.Warning);
+                                                    var client = IpcIACoreClient.Instance;
+                                                    if (!client.IsAvailable && client.IsHelperExecutableAvailable)
+                                                        client.Start();
+                                                    var result = client.IsAvailable
+                                                        ? client.Recognize(workerStrokes)
+                                                        : InkShapeRecognitionResult.Empty;
+
+                                                    var sourceIndices = result != null && result.IsSuccess
+                                                        ? result.StrokesToRemove
+                                                            .Select(workerStrokes.IndexOf)
+                                                            .Where(index => index >= 0)
+                                                            .ToArray()
+                                                        : Array.Empty<int>();
+                                                    var hotPoints = result != null && result.IsSuccess
+                                                        ? result.HotPoints.ToArray()
+                                                        : Array.Empty<Point>();
+
+                                                    // Do not return WPF Freezable collections across threads.
+                                                    return Tuple.Create(
+                                                        result != null && result.IsSuccess,
+                                                        result?.ShapeName ?? string.Empty,
+                                                        result?.Centroid ?? new Point(),
+                                                        hotPoints,
+                                                        result?.ShapeWidth ?? 0,
+                                                        result?.ShapeHeight ?? 0,
+                                                        sourceIndices,
+                                                        backendTimer.Elapsed.TotalMilliseconds);
+                                                }).ConfigureAwait(true);
+
+                                                if (iaCoreData.Item1)
+                                                {
+                                                    var associatedStrokes = new StrokeCollection();
+                                                    foreach (int index in iaCoreData.Item7)
+                                                        if (index >= 0 && index < backendSnapshot.Count)
+                                                            associatedStrokes.Add(backendSnapshot[index]);
+
+                                                    if (associatedStrokes.Count > 0)
+                                                    {
+                                                        backendHints.Add(new InkShapeRecognitionResult(
+                                                            iaCoreData.Item2,
+                                                            iaCoreData.Item3,
+                                                            new PointCollection(iaCoreData.Item4),
+                                                            iaCoreData.Item5,
+                                                            iaCoreData.Item6,
+                                                            associatedStrokes));
+                                                    }
+                                                }
+
+                                                LogHelper.WriteLogToFile(
+                                                    "[几何语义] 后端=IACore，成功=" + iaCoreData.Item1 +
+                                                    "，候选笔画=" + iaCoreData.Item7.Length +
+                                                    "，耗时=" + iaCoreData.Item8.ToString("F1") + "ms",
+                                                    LogHelper.LogType.Info);
+                                            }
+                                            catch (Exception backendException)
+                                            {
+                                                LogHelper.WriteLogToFile(
+                                                    "[几何语义] IACore 识别失败，回退自研拓扑识别: " +
+                                                    backendException.Message,
+                                                    LogHelper.LogType.Warning);
+                                            }
                                         }
 
                                         if (backendHints.Count > 0)
