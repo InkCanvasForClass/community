@@ -2712,7 +2712,9 @@ namespace Ink_Canvas
 
         private bool RestoreCenteredFloatingBarDirection()
         {
-            if (!Settings.Appearance.AutoFlipWhenSpaceInsufficient || FloatingBarHeadAtEnd == PreferredFloatingBarHeadAtEnd)
+            if (!Settings.Appearance.AutoFlipWhenSpaceInsufficient
+                || !Settings.Appearance.AutoFlipBackWhenSpaceSufficient
+                || FloatingBarHeadAtEnd == PreferredFloatingBarHeadAtEnd)
                 return false;
 
             SetFloatingBarHeadPlacement(PreferredFloatingBarHeadAtEnd);

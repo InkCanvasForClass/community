@@ -610,6 +610,29 @@ namespace InkCanvas.FloatingBar.Tests
                 Check((bool)shouldFlip.Invoke(_window, new object[] { 10.0, false }),
                     "must still flip when opposite edge lacks space");
 
+                // 翻转状态且关闭自动翻回时，把工具栏拖回底部中央附近必须能正常吸附进入居中模式，同时保持已翻转方向
+                var dragBegin = typeof(MainWindow).GetMethod("BeginFloatingBarDrag", flags);
+                var dragMove = typeof(MainWindow).GetMethod("DragFloatingBarTo", flags);
+                var getHeadLeft = typeof(MainWindow).GetMethod("GetCurrentFloatingBarHeadLeft", flags);
+                var getHeadAtEndProp = typeof(MainWindow).GetProperty("FloatingBarHeadAtEnd", flags);
+                double barWidth = _window.ViewboxFloatingBar.ActualWidth;
+                double centerBarLeft = (screenWidth - barWidth) / 2.0;
+                double targetHeadLeft = centerBarLeft + Math.Max(0, barWidth - 58.0);
+                double curHeadLeft = (double)getHeadLeft.Invoke(_window, null);
+                var dragStartPt = new Point(curHeadLeft + 29, _window.FloatingBarTargetMargin.Top + 29);
+                dragBegin.Invoke(_window, new object[] { dragStartPt, (Point?)_window.PointToScreen(dragStartPt) });
+                var dragCenterPt = new Point(targetHeadLeft + 29 + 20, dragStartPt.Y);
+                dragMove.Invoke(_window, new object[] { dragCenterPt, (Point?)_window.PointToScreen(dragCenterPt) });
+                await Record("flipped-center-snap",
+                    () => Do(() => _window.EndFloatingBarDrag(dragCenterPt)),
+                    () => SampleScreen(),
+                    () => Idle);
+
+                Check(_window._floatingBarCenteredMode,
+                    "flipped toolbar dragged back to bottom-center must snap into centered mode when AutoFlipBackWhenSpaceSufficient is false");
+                Check((bool)getHeadAtEndProp.GetValue(_window),
+                    "flipped toolbar must keep its flipped direction after snapping to center");
+
                 // 开启「空间充足时自动翻回」后，在屏幕中央应自动翻回预设方向
                 appearance.AutoFlipBackWhenSpaceSufficient = true;
                 Check((bool)shouldFlip.Invoke(_window, new object[] { screenWidth / 2.0, false }),

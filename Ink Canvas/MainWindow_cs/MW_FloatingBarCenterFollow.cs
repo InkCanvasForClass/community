@@ -545,7 +545,6 @@ namespace Ink_Canvas
                 if (double.IsNaN(_floatingBarCenterLineTarget) ||
                     double.IsNaN(_floatingBarCenterTopTarget)) return;
                 if (_floatingBarCenterTargetIsVertical) return;
-                if (Settings.Appearance.AutoFlipWhenSpaceInsufficient && FloatingBarHeadAtEnd != PreferredFloatingBarHeadAtEnd) return;
 
                 var margin = FloatingBarTargetMargin;
                 if (margin.Left < -1 || margin.Top < -1) return;
@@ -558,6 +557,26 @@ namespace Ink_Canvas
                 if (screenWidth > 0 && double.IsFinite(screenWidth))
                 {
                     targetLeft = ClampFloatingBarLeft(targetLeft, width, screenWidth);
+                }
+
+                // 自动翻转后仍处于非预设方向时：
+                // - 若开启「空间充足时自动翻回」，说明此时依然贴边受限、不得误吸回居中；
+                // - 若关闭「空间充足时自动翻回」（默认），只要当前把手并不处于贴边受限区
+                //   （排除超宽栏被贴边挤在中央附近的误吸），即可保持翻转方向正常吸附进入居中模式。
+                if (Settings.Appearance.AutoFlipWhenSpaceInsufficient && FloatingBarHeadAtEnd != PreferredFloatingBarHeadAtEnd)
+                {
+                    if (Settings.Appearance.AutoFlipBackWhenSpaceSufficient) return;
+
+                    double headLeft = GetCurrentFloatingBarHeadLeft();
+                    double headWidth = GetFloatingBarHeadScaledWidth();
+                    if (screenWidth > 0 && double.IsFinite(screenWidth) && double.IsFinite(headLeft) && headWidth > 0)
+                    {
+                        bool wouldFitPreferred = FloatingBarEdgeGeometry.ChooseHeadAtEnd(
+                            headLeft, width, headWidth, screenWidth,
+                            FloatingBarHeadAtEnd, PreferredFloatingBarHeadAtEnd,
+                            flipBackWhenSpaceSufficient: true) == PreferredFloatingBarHeadAtEnd;
+                        if (!wouldFitPreferred) return;
+                    }
                 }
 
                 double targetTop = _floatingBarCenterTopTarget;
