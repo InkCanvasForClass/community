@@ -1274,8 +1274,13 @@ namespace Ink_Canvas.Helpers
                                 if (otherIndex == firstIndex || otherIndex == secondIndex)
                                     continue;
                                 var other = segments[otherIndex];
-                                hasThirdEndpoint = Distance(other.Start, joint) <= endpointTolerance ||
-                                                   Distance(other.End, joint) <= endpointTolerance;
+                                // A nearby but visibly offset corner must not block the
+                                // merge of two collinear pen-lift fragments. Only treat a
+                                // third endpoint as a real junction when it lies within the
+                                // same tight gap accepted by endpoint-to-segment projection.
+                                double junctionEndpointGap = Math.Max(4.0, endpointTolerance * 0.45);
+                                hasThirdEndpoint = Distance(other.Start, joint) <= junctionEndpointGap ||
+                                                   Distance(other.End, joint) <= junctionEndpointGap;
                             }
                             if (hasThirdEndpoint)
                                 continue;
@@ -1585,9 +1590,6 @@ namespace Ink_Canvas.Helpers
 
             // Bounded edge-subgraph search handles a small number of connected
             // construction/crossing edges without weakening the solid templates.
-            // Omitted internal chords are left untouched when they belong to independent
-            // source Strokes; the caller rejects any source shared with selected geometry.
-            // If the active Stroke is itself a chord, it cannot be omitted from a match.
             // The search is deliberately capped to keep input latency predictable.
             const int maximumSearchEdges = 20;
             const int maximumCandidates = 50000;
@@ -1636,6 +1638,7 @@ namespace Ink_Canvas.Helpers
                         var candidate = new GraphComponent(graph.Vertices, candidateEdges);
                         if (!IsConnected(candidate) ||
                             !candidate.ContainsStroke(activeStroke) ||
+                            HasInternalOmittedEdge(component, candidate) ||
                             !TryMatchSolidTopology(candidate, enableCuboid, enableSquarePyramid,
                                 enableTriangularPrism, enableTetrahedron,
                                 out var candidateType, out var templateConfidence))
@@ -1681,6 +1684,17 @@ namespace Ink_Canvas.Helpers
             solidType = ordered[0].Item2;
             confidence = ordered[0].Item3;
             return true;
+        }
+
+        private static bool HasInternalOmittedEdge(
+            GraphComponent source,
+            GraphComponent candidate)
+        {
+            var candidateVertices = new HashSet<int>(candidate.VerticesByIndex.Keys);
+            return source.Edges.Any(edge =>
+                !candidate.Edges.Contains(edge) &&
+                candidateVertices.Contains(edge.Start) &&
+                candidateVertices.Contains(edge.End));
         }
 
         private static bool IsConnected(GraphComponent component)
