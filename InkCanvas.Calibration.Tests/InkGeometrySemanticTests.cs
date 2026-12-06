@@ -29,6 +29,7 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesTetrahedron,
                 RejectsIncompleteCuboid,
                 IgnoresDanglingConstructionStroke,
+                RejectsCrossingConstructionLine,
                 RejectsWhenActiveStrokeIsOnlyConstructionNoise,
                 RejectsUnrelatedActiveStroke,
                 SelectsOnlyActiveConnectedComponent,
@@ -154,6 +155,19 @@ namespace InkCanvas.Calibration.Tests
                 "The dangling construction stroke must not become a solid edge");
             Require(result.StrokesToRemove.Count == 12 && !result.StrokesToRemove.Contains(constructionLine),
                 "Only the twelve solid source strokes may be replaced");
+        }
+
+        private static void RejectsCrossingConstructionLine()
+        {
+            var strokes = CreateCuboid();
+            // This diagonal joins two existing vertices and crosses the face interior.
+            // It is not a dangling branch, so the conservative core matcher must reject
+            // rather than silently deleting or reinterpreting the construction line.
+            strokes.Add(Line(new Point(100, 100), new Point(220, 220)));
+
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, strokes[strokes.Count - 2]);
+            Require(!result.IsSuccess,
+                "A connected crossing construction line must not be silently absorbed into a cuboid");
         }
 
         private static void RejectsWhenActiveStrokeIsOnlyConstructionNoise()
