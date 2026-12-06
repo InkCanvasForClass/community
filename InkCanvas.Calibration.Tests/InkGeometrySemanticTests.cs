@@ -28,6 +28,8 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesTriangularPrism,
                 RecognizesTetrahedron,
                 RejectsIncompleteCuboid,
+                IgnoresDanglingConstructionStroke,
+                RejectsWhenActiveStrokeIsOnlyConstructionNoise,
                 RejectsUnrelatedActiveStroke,
                 SelectsOnlyActiveConnectedComponent,
                 CapturesRecentTwentyAndRetainsActiveStroke,
@@ -135,6 +137,34 @@ namespace InkCanvas.Calibration.Tests
             var active = strokes[strokes.Count - 1];
             var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
             Require(!result.IsSuccess, "An 11-edge incomplete cuboid must not be corrected as a complete cuboid");
+        }
+
+        private static void IgnoresDanglingConstructionStroke()
+        {
+            var strokes = CreateCuboid();
+            var constructionLine = Line(new Point(100, 100), new Point(55, 65));
+            strokes.Add(constructionLine);
+
+            var active = strokes[strokes.Count - 2];
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "A dangling construction stroke attached to a cuboid vertex should not block recognition");
+            Require(result.Segments.Count == 12,
+                "The dangling construction stroke must not become a solid edge");
+            Require(result.StrokesToRemove.Count == 12 && !result.StrokesToRemove.Contains(constructionLine),
+                "Only the twelve solid source strokes may be replaced");
+        }
+
+        private static void RejectsWhenActiveStrokeIsOnlyConstructionNoise()
+        {
+            var strokes = CreateCuboid();
+            var constructionLine = Line(new Point(100, 100), new Point(55, 65));
+            strokes.Add(constructionLine);
+
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, constructionLine);
+            Require(!result.IsSuccess,
+                "A construction-only active stroke must not trigger replacement of an older solid");
         }
 
         private static void RejectsUnrelatedActiveStroke()
