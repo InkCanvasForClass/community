@@ -45,6 +45,7 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesRoundedCornerCuboidGesture,
                 RecognizesRealWorldEightStrokeCuboid,
                 RecognizesRepeatedTracingWithMatchingStyle,
+                RejectsAnInternalCrossingDiagonal,
                 RejectsSplitEdgeWithConflictingStyles,
                 RejectsAnUnfinishedHandDrawnSolid
             };
@@ -504,6 +505,20 @@ namespace InkCanvas.Calibration.Tests
             }
 
             return new Stroke(points);
+        }
+
+        private static void RejectsAnInternalCrossingDiagonal()
+        {
+            var strokes = CreateCuboid();
+            // The diagonal crosses the front face and connects two existing
+            // semantic vertices. It must not be silently discarded as an
+            // unrelated dangling construction stroke.
+            var crossing = Line(Front[0], Front[2]);
+            strokes.Add(crossing);
+
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, crossing);
+            Require(!result.IsSuccess,
+                "An internal face diagonal must prevent automatic replacement of an ambiguous wireframe");
         }
 
         private static void RejectsSplitEdgeWithConflictingStyles()
