@@ -684,8 +684,8 @@ namespace Ink_Canvas
                             // 处理矩形参考线系统
                             ProcessRectangleGuideLines(e.Stroke);
 
-                            // 立体几何融合识别：WinRT 与 IACore 先独立提供二维轮廓/角点证据，
-                            // 自研图结构层再结合完整上下文推断立体拓扑。任何一个后端失败都不阻断另一个。
+                            // 立体几何融合识别：先由自研图结构层分析完整上下文；证据不足时，
+                            // 再按用户选择调用 WinRT 或 IACore 中的单个二维提示后端，失败则回退自研拓扑。
                             // 所有后端只读取快照；原始画布 Stroke / StylusPoints 不会被改写。
                             var geometryActiveStroke = wasStraightened &&
                                                        straightStrokeForHandwritingKey != null &&
