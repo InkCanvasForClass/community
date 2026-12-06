@@ -39,6 +39,7 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesNaturalPerspectiveSquarePyramid,
                 RecognizesNaturalPerspectiveTriangularPrism,
                 RecognizesNaturalPerspectiveTetrahedron,
+                RecognizesRoundedCornerCuboidGesture,
                 RecognizesRepeatedTracingWithMatchingStyle,
                 RejectsSplitEdgeWithConflictingStyles,
                 RejectsAnUnfinishedHandDrawnSolid
@@ -202,6 +203,68 @@ namespace InkCanvas.Calibration.Tests
                 "The entire rough perimeter stroke must be included in the correction set");
             Require(result.Segments.Count == 12,
                 "The rough face outline must retain its four semantic corners without splitting its curved edges");
+        }
+
+        private static void RecognizesRoundedCornerCuboidGesture()
+        {
+            var strokes = CreateCuboidWithoutFrontFace();
+            var roundedPerimeter = CreateRoundedCornerPolyline(Front, radius: 14.0);
+            strokes.Insert(0, roundedPerimeter);
+
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, roundedPerimeter);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "A cuboid face traced with visibly rounded vertex transitions was not recognized");
+            Require(result.Segments.Count == 12,
+                "Rounded corner transitions must resolve to four semantic perimeter edges");
+            Require(result.StrokesToRemove.Contains(roundedPerimeter),
+                "The rounded multi-edge gesture must retain its source-stroke association");
+        }
+
+        private static Stroke CreateRoundedCornerPolyline(IList<Point> vertices, double radius)
+        {
+            var points = new List<Point>();
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                Point previous = vertices[(i - 1 + vertices.Count) % vertices.Count];
+                Point current = vertices[i];
+                Point next = vertices[(i + 1) % vertices.Count];
+
+                double incomingLength = (previous - current).Length;
+                double outgoingLength = (next - current).Length;
+                double incomingRatio = Math.Min(0.35, radius / Math.Max(1.0, incomingLength));
+                double outgoingRatio = Math.Min(0.35, radius / Math.Max(1.0, outgoingLength));
+                Point incoming = current + (previous - current) * incomingRatio;
+                Point outgoing = current + (next - current) * outgoingRatio;
+
+                if (i == 0)
+                    points.Add(incoming);
+
+                // Quadratic Bezier arc: the original vertex is the control point.
+                // The incoming/outgoing tangent segments stay straight, creating a
+                // genuine rounded transition rather than merely bowing each edge.
+                const int arcSamples = 8;
+                for (int sample = 1; sample <= arcSamples; sample++)
+                {
+                    double t = sample / (double)arcSamples;
+                    double inverse = 1.0 - t;
+                    Point point = new Point(
+                        inverse * inverse * incoming.X +
+                        2.0 * inverse * t * current.X +
+                        t * t * outgoing.X,
+                        inverse * inverse * incoming.Y +
+                        2.0 * inverse * t * current.Y +
+                        t * t * outgoing.Y);
+                    points.Add(point);
+                }
+
+                Point nextVertex = vertices[(i + 1) % vertices.Count];
+                double nextIncomingRatio = Math.Min(
+                    0.35, radius / Math.Max(1.0, (current - nextVertex).Length));
+                Point nextIncoming = nextVertex + (current - nextVertex) * nextIncomingRatio;
+                points.Add(nextIncoming);
+            }
+
+            return Polyline(points);
         }
 
         private static void RecognizesRepeatedTracingWithMatchingStyle()
