@@ -764,6 +764,12 @@ namespace InkCanvas.Calibration.Tests
                 double dx = end.X - start.X;
                 double dy = end.Y - start.Y;
                 double length = Math.Sqrt(dx * dx + dy * dy);
+                // A closed contour can contain an intentional repeated seam point.
+                // Do not normalize a zero-length edge: that produces NaN coordinates
+                // and fails before the recognizer is exercised.
+                if (length <= 1e-6)
+                    continue;
+
                 double normalX = -dy / length;
                 double normalY = dx / length;
                 double phase = seed * 0.53 + edgeIndex * 0.91;
