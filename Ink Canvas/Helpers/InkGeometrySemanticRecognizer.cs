@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Windows;
 using System.Windows.Ink;
 
@@ -20,6 +21,76 @@ namespace Ink_Canvas.Helpers
         private const int MaximumSimplifiedPointCount = 256;
         private const int MaximumSemanticSegmentCount = 12;
         private const double ParallelAngleTolerance = 0.32; // approximately 18.3 degrees
+
+        // Test-only, side-effect-free stage diagnostics. This deliberately does not
+        // write to the application log or alter the production recognition path.
+        internal static string GetDiagnosticReport(StrokeCollection strokes, Stroke activeStroke)
+        {
+            var report = new StringBuilder();
+            report.AppendLine("=== Hand-drawn geometry diagnostic ===");
+            report.AppendLine($"input.strokes={strokes?.Count ?? 0}; activeStrokeIndex={(strokes == null || activeStroke == null ? -1 : strokes.IndexOf(activeStroke))}");
+            if (strokes == null || activeStroke == null || !strokes.Contains(activeStroke))
+                return report.AppendLine("stop=invalid-input-or-active-stroke-not-in-context").ToString();
+
+            var raw = new List<RawSegment>();
+            var strokeSegmentCounts = new List<int>();
+            for (int i = 0; i < strokes.Count; i++)
+            {
+                int before = raw.Count;
+                bool accepted = ExtractStrokeFeatures(strokes[i], raw);
+                strokeSegmentCounts.Add(raw.Count - before);
+                report.AppendLine($"stroke[{i}].points={strokes[i].StylusPoints?.Count ?? 0}; extractedSegments={raw.Count - before}; accepted={accepted}");
+            }
+            report.AppendLine($"stage1.rawSegments={raw.Count}; strokesWithSegments={strokeSegmentCounts.Count(count => count > 0)}");
+            if (raw.Count < 3)
+                return report.AppendLine("stop=raw-segment-count-below-3").ToString();
+
+            double medianLength = Median(raw.Select(segment => Distance(segment.Start, segment.End)));
+            double snapTolerance = Math.Max(MinimumEndpointSnapTolerance,
+                Math.Min(MaximumEndpointSnapTolerance, medianLength * 0.18));
+            var merged = MergeCollinearPenLiftFragments(raw, snapTolerance);
+            report.AppendLine($"stage2.penLiftMerge: before={raw.Count}; after={merged.Count}; merged={raw.Count - merged.Count}; endpointSnapTolerance={snapTolerance:F2}");
+            var junctionSegments = SplitAtNearbyHandDrawnJunctions(merged, snapTolerance);
+            report.AppendLine($"stage2.junctionProjection: before={merged.Count}; after={junctionSegments.Count}; splitDelta={junctionSegments.Count - merged.Count}");
+
+            var graph = BuildHandDrawnGeometryGraph(raw);
+            report.AppendLine($"stage3.graph: vertices={graph.Vertices.Count}; edges={graph.Edges.Count}; components={graph.Components.Count}");
+            var strokeIds = strokes.Select((stroke, index) => new { stroke, index })
+                .ToDictionary(item => item.stroke, item => item.index);
+            for (int c = 0; c < graph.Components.Count; c++)
+            {
+                var component = graph.Components[c];
+                report.AppendLine($"component[{c}]: vertices={component.Vertices.Count}; edges={component.Edges.Count}; degrees=[{string.Join(",", component.GetDegrees())}]; sources=[{string.Join(",", component.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]; containsActive={component.ContainsStroke(activeStroke)}");
+                foreach (var edge in component.Edges)
+                {
+                    report.AppendLine($"  edge {edge.Start}-{edge.End}: sources=[{string.Join(",", edge.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]");
+                }
+
+                var core = CreateTopologyCore(graph, component);
+                if (core == null)
+                {
+                    report.AppendLine($"stage4.core[{c}]: null (remaining edges below minimum); originalEdges={component.Edges.Count}");
+                    continue;
+                }
+                report.AppendLine($"stage4.core[{c}]: vertices={core.Vertices.Count}; edges={core.Edges.Count}; degrees=[{string.Join(",", core.GetDegrees())}]; removedEdges={component.Edges.Count - core.Edges.Count}; sources=[{string.Join(",", core.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]; containsActive={core.ContainsStroke(activeStroke)}");
+
+                bool topology = TryMatchSolidTopology(core, true, true, true, true, out var exactType, out var exactScore);
+                report.AppendLine($"stage5.exactTopology[{c}]: matched={topology}; type={exactType}; score={exactScore:F3}; cuboidGraph={IsCuboidGraphTopology(core)}");
+                bool subgraph = TryMatchSolidSubgraph(graph, core, activeStroke, true, true, true, true,
+                    out var matched, out var matchedType, out var matchedScore);
+                report.AppendLine($"stage5.subgraphMatch[{c}]: matched={subgraph}; type={matchedType}; score={matchedScore:F3}; matchedVertices={matched?.Vertices.Count ?? 0}; matchedEdges={matched?.Edges.Count ?? 0}; matchedSources=[{string.Join(",", matched?.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id) ?? Enumerable.Empty<int>())}]");
+                if (subgraph && matched != null)
+                {
+                    var discardedSources = component.Edges.Where(edge => !matched.Edges.Contains(edge))
+                        .SelectMany(edge => edge.SourceStrokes).ToHashSet();
+                    report.AppendLine($"  provenance: sharedAcrossComponents={graph.IsAnySourceStrokeSharedAcrossComponents(matched)}; selectedSourcesWithDiscardedGeometry={string.Join(",", matched.SourceStrokes.Where(discardedSources.Contains).Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1))}; incompatibleStyles={matched.Edges.Count(edge => !HaveCompatibleDrawingAttributes(edge.SourceStrokes))}");
+                }
+            }
+
+            var finalResult = Recognize(strokes, activeStroke);
+            report.AppendLine($"final: success={finalResult.IsSuccess}; type={finalResult.SolidType}; score={finalResult.Confidence:F3}; semanticEdges={finalResult.Segments.Count}; sourceStrokes={finalResult.StrokesToRemove?.Count ?? 0}");
+            return report.ToString();
+        }
 
         public static InkGeometryRecognitionResult Recognize(
             StrokeCollection canvasStrokes,
