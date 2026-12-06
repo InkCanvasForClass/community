@@ -1270,21 +1270,18 @@ namespace Ink_Canvas.Helpers
                             Point joint = Interpolate(firstJoint, secondJoint, 0.5);
                             Point firstOuter = firstEnds[1 - a];
                             Point secondOuter = secondEnds[1 - b];
-                            double junctionEndpointGap = Math.Max(4.0, endpointTolerance * 0.45);
+                            double junctionEndpointGap = Math.Min(
+                                10.0, Math.Max(4.0, endpointTolerance * 0.70));
                             bool hasThirdEndpoint = false;
                             for (int otherIndex = 0; otherIndex < segments.Count && !hasThirdEndpoint; otherIndex++)
                             {
                                 if (otherIndex == firstIndex || otherIndex == secondIndex)
                                     continue;
                                 var other = segments[otherIndex];
-                                // A third endpoint blocks the merge only when it is both
-                                // near the joint and lies on the candidate merged line.
-                                // A nearby off-line corner is a near miss, not a T-junction.
-                                hasThirdEndpoint =
-                                    (Distance(other.Start, joint) <= endpointTolerance &&
-                                     DistanceFromLine(firstOuter, secondOuter, other.Start) <= junctionEndpointGap) ||
-                                    (Distance(other.End, joint) <= endpointTolerance &&
-                                     DistanceFromLine(firstOuter, secondOuter, other.End) <= junctionEndpointGap);
+                                // Keep genuine nearby T-junctions, but do not let a
+                                // slightly farther offset corner block collinear fragments.
+                                hasThirdEndpoint = Distance(other.Start, joint) <= junctionEndpointGap ||
+                                                   Distance(other.End, joint) <= junctionEndpointGap;
                             }
                             if (hasThirdEndpoint)
                                 continue;
