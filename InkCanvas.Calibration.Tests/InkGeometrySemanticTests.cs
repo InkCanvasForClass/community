@@ -36,7 +36,8 @@ namespace InkCanvas.Calibration.Tests
                 HonorsPerSolidTypeToggles,
                 PreservesSourceStylePerCorrectedEdge,
                 RecognitionDoesNotMutateSourcePoints,
-                ContextWindowBenchmark
+                ContextWindowBenchmark,
+                MeasuresRecognitionBackendLatencyAndStrokeAssociation
             };
 
             int failed = 0;
@@ -361,6 +362,65 @@ namespace InkCanvas.Calibration.Tests
                 Console.WriteLine($"{window},{iterations},{recognized},{totalMilliseconds / iterations:F3},{maxMilliseconds:F3}");
                 Require(recognized == iterations, "The cuboid should remain recognizable with context window " + window);
             }
+        }
+
+        private static void MeasuresRecognitionBackendLatencyAndStrokeAssociation()
+        {
+            var strokes = CreateCuboid();
+            var sourceSet = new HashSet<Stroke>(strokes);
+
+            var winRtTimer = Stopwatch.StartNew();
+            var winRtResult = WinRtInkShapeRecognizer.RecognizeShapeAsync(strokes)
+                .GetAwaiter().GetResult();
+            winRtTimer.Stop();
+            ValidateBackendStrokeAssociation("WinRT", winRtResult, sourceSet);
+            Console.WriteLine(
+                "Ink backend,WinRT,available=" + WinRtInkShapeRecognizer.IsApiAvailable +
+                ",success=" + (winRtResult != null && winRtResult.IsSuccess) +
+                ",mapped_strokes=" + (winRtResult?.StrokesToRemove?.Count ?? 0) +
+                ",elapsed_ms=" + winRtTimer.Elapsed.TotalMilliseconds.ToString("F2"));
+
+            var client = IpcIACoreClient.Instance;
+            bool helperPresent = client.IsHelperExecutableAvailable;
+            bool started = false;
+            InkShapeRecognitionResult iaCoreResult = InkShapeRecognitionResult.Empty;
+            var iaCoreTimer = Stopwatch.StartNew();
+            try
+            {
+                if (helperPresent)
+                {
+                    started = client.IsAvailable || client.Start();
+                    if (started)
+                        iaCoreResult = client.Recognize(strokes);
+                }
+            }
+            finally
+            {
+                iaCoreTimer.Stop();
+            }
+
+            ValidateBackendStrokeAssociation("IACore", iaCoreResult, sourceSet);
+            Console.WriteLine(
+                "Ink backend,IACore,helper_present=" + helperPresent +
+                ",available=" + client.IsAvailable +
+                ",success=" + (iaCoreResult != null && iaCoreResult.IsSuccess) +
+                ",mapped_strokes=" + (iaCoreResult?.StrokesToRemove?.Count ?? 0) +
+                ",elapsed_ms=" + iaCoreTimer.Elapsed.TotalMilliseconds.ToString("F2"));
+        }
+
+        private static void ValidateBackendStrokeAssociation(
+            string backendName,
+            InkShapeRecognitionResult result,
+            ISet<Stroke> sourceStrokes)
+        {
+            if (result == null || !result.IsSuccess)
+                return;
+
+            Require(result.StrokesToRemove != null && result.StrokesToRemove.Count > 0,
+                backendName + " returned a successful candidate without source-stroke provenance");
+            foreach (Stroke mappedStroke in result.StrokesToRemove)
+                Require(sourceStrokes.Contains(mappedStroke),
+                    backendName + " returned a stroke that was not part of the submitted multi-stroke snapshot");
         }
 
         private static StrokeCollection CreateCuboid()
