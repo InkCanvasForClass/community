@@ -1826,7 +1826,9 @@ namespace Ink_Canvas.Helpers
                 PreserveSemanticCorners = preserveSemanticCorners;
             }
 
-            public HashSet<Stroke> SourceStrokes { get; }
+            public HashSet<Stroke> SourceStrokes => Edges
+                .SelectMany(edge => edge.SourceStrokes)
+                .ToHashSet();
             public Point Start { get; }
             public Point End { get; }
             public bool StartIsSemanticCorner { get; }
@@ -1886,7 +1888,6 @@ namespace Ink_Canvas.Helpers
             {
                 VerticesByIndex = new Dictionary<int, Vertex>();
                 var degrees = new Dictionary<int, int>();
-                var sources = new HashSet<Stroke>();
 
                 foreach (var edge in edges)
                 {
@@ -1894,8 +1895,6 @@ namespace Ink_Canvas.Helpers
                     VerticesByIndex[edge.End] = null;
                     degrees[edge.Start] = degrees.TryGetValue(edge.Start, out var startDegree) ? startDegree + 1 : 1;
                     degrees[edge.End] = degrees.TryGetValue(edge.End, out var endDegree) ? endDegree + 1 : 1;
-                    foreach (var source in edge.SourceStrokes)
-                        sources.Add(source);
                 }
 
                 // The caller passes the full vertex list; map global indexes to local indexes.
@@ -1910,7 +1909,8 @@ namespace Ink_Canvas.Helpers
                 Vertices = orderedGlobalIndices.Select(index => vertices[index]).ToList();
                 Edges = edges;
                 Degrees = orderedGlobalIndices.Select(index => degrees[index]).ToArray();
-                SourceStrokes = sources;
+                // Keep provenance live because matched retrace sources may be absorbed
+                // into a semantic edge after the topology subgraph is selected.
             }
 
             public List<Vertex> Vertices { get; }
