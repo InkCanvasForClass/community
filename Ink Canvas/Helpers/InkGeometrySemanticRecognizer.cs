@@ -207,6 +207,27 @@ namespace Ink_Canvas.Helpers
             bool closed = simplified.Count > 3 &&
                           Distance(simplified[0], simplified[simplified.Count - 1]) <= simplificationTolerance;
             var semanticCorners = FindSemanticCornerIndices(simplified, simplificationTolerance);
+
+            // A closed contour can begin anywhere along an edge. Treating the pen-down
+            // seam as a mandatory graph vertex creates an artificial extra edge and can
+            // split one real side into two. Rotate the closed path to a detected corner
+            // before extracting semantic segments, so its duplicated first/last point
+            // is a real corner rather than an arbitrary start location.
+            if (closed && semanticCorners.Count > 0)
+            {
+                int pivot = semanticCorners.OrderBy(index => index).First();
+                if (pivot > 0 && pivot < simplified.Count - 1)
+                {
+                    var rotated = new List<Point>(simplified.Count);
+                    int uniqueCount = simplified.Count - 1;
+                    for (int offset = 0; offset < uniqueCount; offset++)
+                        rotated.Add(simplified[(pivot + offset) % uniqueCount]);
+                    rotated.Add(rotated[0]);
+                    simplified = rotated;
+                    semanticCorners = FindSemanticCornerIndices(simplified, simplificationTolerance);
+                }
+            }
+
             var anchors = new SortedSet<int> { 0, simplified.Count - 1 };
             foreach (int cornerIndex in semanticCorners)
                 anchors.Add(cornerIndex);
