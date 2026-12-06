@@ -327,8 +327,8 @@ namespace InkCanvas.Calibration.Tests
 
             var strokes = new StrokeCollection
             {
-                CreateRoughClosedPolyline(upper, 17),
-                CreateRoughClosedPolyline(lower, 23)
+                CreateRoundedCornerPolyline(upper, radius: 13.0),
+                CreateRoundedCornerPolyline(lower, radius: 13.0)
             };
             for (int i = 0; i < upper.Length; i++)
                 strokes.Add(CreateWobblyStroke(upper[i], lower[i], 31 + i));
