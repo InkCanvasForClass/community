@@ -55,8 +55,18 @@ namespace Ink_Canvas.Helpers
                 Math.Min(MaximumEndpointSnapTolerance, medianLength * 0.18));
             var merged = MergeCollinearPenLiftFragments(raw, snapTolerance);
             report.AppendLine($"stage2.penLiftMerge: before={raw.Count}; after={merged.Count}; merged={raw.Count - merged.Count}; endpointSnapTolerance={snapTolerance:F2}");
+            for (int i = 0; i < merged.Count; i++)
+            {
+                var segment = merged[i];
+                report.AppendLine($"  merged[{i}]={segment.Start.X:F1},{segment.Start.Y:F1}->{segment.End.X:F1},{segment.End.Y:F1}; sources=[{string.Join(",", segment.SourceStrokes.Select(source => strokes.IndexOf(source)))}]");
+            }
             var junctionSegments = SplitAtNearbyHandDrawnJunctions(merged, snapTolerance);
             report.AppendLine($"stage2.junctionProjection: before={merged.Count}; after={junctionSegments.Count}; splitDelta={junctionSegments.Count - merged.Count}");
+            for (int i = 0; i < junctionSegments.Count; i++)
+            {
+                var segment = junctionSegments[i];
+                report.AppendLine($"  junction[{i}]={segment.Start.X:F1},{segment.Start.Y:F1}->{segment.End.X:F1},{segment.End.Y:F1}; sources=[{string.Join(",", segment.SourceStrokes.Select(source => strokes.IndexOf(source)))}]");
+            }
 
             var graph = BuildHandDrawnGeometryGraph(raw);
             report.AppendLine($"stage3.graph: vertices={graph.Vertices.Count}; edges={graph.Edges.Count}; components={graph.Components.Count}");
@@ -70,7 +80,7 @@ namespace Ink_Canvas.Helpers
                 report.AppendLine($"component[{c}]: vertices={component.Vertices.Count}; edges={component.Edges.Count}; degrees=[{string.Join(",", component.GetDegrees())}]; sources=[{string.Join(",", component.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]; containsActive={component.ContainsStroke(activeStroke)}");
                 foreach (var edge in component.Edges)
                 {
-                    report.AppendLine($"  edge {edge.Start}-{edge.End}: sources=[{string.Join(",", edge.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]");
+                    report.AppendLine($"  edge {edge.Start}-{edge.End} ({graph.Vertices[edge.Start].Position.X:F1},{graph.Vertices[edge.Start].Position.Y:F1}->{graph.Vertices[edge.End].Position.X:F1},{graph.Vertices[edge.End].Position.Y:F1}): sources=[{string.Join(",", edge.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]");
                 }
 
                 var core = CreateTopologyCore(graph, component);
