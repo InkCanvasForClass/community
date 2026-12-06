@@ -189,14 +189,9 @@ namespace Ink_Canvas.Helpers
                 // the WinRT analyzer activation and first AnalyzeAsync initialization cost.
                 await SharedAnalyzer.Value.AnalyzeAsync(CreateMinimalWarmupStrokeCollection()).ConfigureAwait(true);
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-
-            }
-            finally
-            {
-                timer.Stop();
-
+                // Warmup is best-effort; recognition remains available on demand.
             }
         }
 
