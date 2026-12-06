@@ -195,14 +195,16 @@ namespace Ink_Canvas.Windows
         private double _lastDipWidth = double.NaN;
         private double _lastDipHeight = double.NaN;
 
-        /// <summary>申请窗口尺寸（DIP）。设置与否由 WPF 决定是否真的能到这个尺寸。</summary>
-        internal void SetBarWindowSize(double width, double height)
+        /// <summary>申请窗口尺寸（DIP）。返回值表示尺寸是否真的发生了变化。</summary>
+        internal bool SetBarWindowSize(double width, double height)
         {
+            bool changed = false;
             if (width > 0 && !double.IsNaN(width) && !double.IsInfinity(width)
                 && (double.IsNaN(_lastDipWidth) || Math.Abs(_lastDipWidth - width) > 0.01))
             {
                 _lastDipWidth = width;
                 Width = width;
+                changed = true;
             }
 
             if (height > 0 && !double.IsNaN(height) && !double.IsInfinity(height)
@@ -210,7 +212,10 @@ namespace Ink_Canvas.Windows
             {
                 _lastDipHeight = height;
                 Height = height;
+                changed = true;
             }
+
+            return changed;
         }
 
         private int _lastWindowX = int.MinValue;
@@ -232,15 +237,27 @@ namespace Ink_Canvas.Windows
         }
 
         /// <summary>按主窗口算好的屏幕位置摆放自己（物理像素），尺寸不变、不改 Z 序、不激活。</summary>
-        internal void SetBarWindowPosition(int x, int y)
+        internal bool SetBarWindowPosition(int x, int y)
         {
-            if (!IsLoaded) return;
-            if (x == _lastWindowX && y == _lastWindowY) return;
+            if (!IsLoaded) return false;
 
             var rawHandle = new WindowInteropHelper(this).Handle;
-            if (rawHandle == IntPtr.Zero) return;
+            if (rawHandle == IntPtr.Zero) return false;
 
-            PInvoke.SetWindowPos(new HWND(rawHandle), new HWND(IntPtr.Zero), x, y, 0, 0,
+            var hwnd = new HWND(rawHandle);
+            // 与真实 HWND 矩形比对，避免陈旧缓存误跳过或触发多余 SetWindowPos
+            if (PInvoke.GetWindowRect(hwnd, out var rect))
+            {
+                _lastWindowX = rect.left;
+                _lastWindowY = rect.top;
+                if (rect.left == x && rect.top == y) return false;
+            }
+            else if (x == _lastWindowX && y == _lastWindowY)
+            {
+                return false;
+            }
+
+            PInvoke.SetWindowPos(hwnd, new HWND(IntPtr.Zero), x, y, 0, 0,
                 SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
@@ -248,6 +265,58 @@ namespace Ink_Canvas.Windows
 
             _lastWindowX = x;
             _lastWindowY = y;
+            return true;
+        }
+
+        /// <summary>
+        /// 取窗口当前所在的屏幕物理像素位置（拖动/刚体弹簧锚点）：优先直接读 Win32 实测矩形，
+        /// 拿不到才退回缓存。
+        /// </summary>
+        internal bool TryGetBarWindowPositionPx(out int x, out int y)
+        {
+            var rawHandle = new WindowInteropHelper(this).Handle;
+            if (rawHandle != IntPtr.Zero && PInvoke.GetWindowRect(new HWND(rawHandle), out var rect))
+            {
+                _lastWindowX = rect.left;
+                _lastWindowY = rect.top;
+                x = rect.left;
+                y = rect.top;
+                return true;
+            }
+
+            if (_lastWindowX != int.MinValue)
+            {
+                x = _lastWindowX;
+                y = _lastWindowY;
+                return true;
+            }
+
+            x = 0;
+            y = 0;
+            return false;
+        }
+
+        /// <summary>
+        /// 取窗口此刻真实的屏幕矩形（物理像素，直接问 Win32，不吃任何缓存）。
+        /// 排障用：和主窗口算出来的目标位置、工具栏真实渲染位置对照，才能分清是"窗口挪偏了"
+        /// 还是"内容在窗口里滑了"。
+        /// </summary>
+        internal bool TryGetBarWindowRectPx(out int x, out int y, out int width, out int height)
+        {
+            x = 0;
+            y = 0;
+            width = 0;
+            height = 0;
+
+            var rawHandle = new WindowInteropHelper(this).Handle;
+            if (rawHandle == IntPtr.Zero) return false;
+            if (!PInvoke.GetWindowRect(new HWND(rawHandle), out var rect)) return false;
+
+            x = rect.left;
+            y = rect.top;
+            width = rect.right - rect.left;
+            height = rect.bottom - rect.top;
+            return true;
         }
 
         /// <summary>主窗口位置/尺寸/DPI 变化后重新计算窗口几何（小窗不再整屏跟随）。</summary>

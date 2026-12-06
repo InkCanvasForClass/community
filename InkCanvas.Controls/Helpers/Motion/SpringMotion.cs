@@ -126,6 +126,7 @@ namespace Ink_Canvas.Helpers.Motion
             }
 
             _clock.Restart();
+            TextOptions.SetTextHintingMode(_element, TextHintingMode.Animated);
             CompositionTarget.Rendering += OnRendering;
 
             _watchdog?.Stop();
@@ -222,6 +223,7 @@ namespace Ink_Canvas.Helpers.Motion
         {
             CompositionTarget.Rendering -= OnRendering;
             _clock.Stop();
+            _element.ClearValue(TextOptions.TextHintingModeProperty);
 
             _watchdog?.Stop();
             _watchdog = null;

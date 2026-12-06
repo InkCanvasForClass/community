@@ -1,6 +1,7 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Helpers.Motion;
 using Ink_Canvas.Properties;
 using Ink_Canvas.WorkflowAutomation;
 using iNKORE.UI.WPF.Modern;
@@ -280,7 +281,7 @@ namespace Ink_Canvas
             if (isDragDropInEffect) DragFloatingBarTo(e.GetPosition(null));
         }
 
-        internal void DragFloatingBarTo(Point currentPos)
+        internal void DragFloatingBarTo(Point currentPos, Point? screenPx = null)
         {
             if (isDragDropInEffect)
             {
@@ -288,19 +289,60 @@ namespace Ink_Canvas
                 if (Math.Abs(currentPos.X - downPos.X) > 10 || Math.Abs(currentPos.Y - downPos.Y) > 10)
                 {
                     _floatingBarCenteredMode = false;
+                    _floatingBarRestoreCenteredAfterExpand = false;
+
+                    // 若在收起/展开或模式切换动画尚未播完时开始拖动，立刻把把手钉在指针下方落定跨度动画，
+                    // 防止拖动期间宽度继续变化把把手从指针下推走，也保证松手到边缘时能完整播放换边动画。
+                    if (ToolbarRegistry.IsExtentAnimating)
+                    {
+                        var liveHead = currentPos - _floatingBarDragOffset;
+                        SettleExtentAnimationKeepingHead(IsVerticalToolbar ? liveHead.Y : liveHead.X);
+                        if (screenPx.HasValue
+                            && _floatingToolbarWindow != null
+                            && _floatingToolbarWindow.TryGetBarWindowPositionPx(out _floatingBarDragWindowX, out _floatingBarDragWindowY))
+                        {
+                            _floatingBarDragScreenAnchored = true;
+                            _floatingBarDragPointerScreenX = screenPx.Value.X;
+                            _floatingBarDragPointerScreenY = screenPx.Value.Y;
+                        }
+                    }
                 }
 
                 // 始终按按下时在把手上的抓取点定位，不累加换边或夹紧造成的位移。
                 var head = currentPos - _floatingBarDragOffset;
-                RefreshFloatingBarSizeCache();
+                // 拖动中不换边、也不往屏幕里夹：把手在哪边就按哪边摆，整条栏完全跟着指针走
+                //（允许拖出屏幕）。越界翻转统一推到抬手之后，由 EndFloatingBarDrag 里的
+                // PlaceFloatingBarAfterHeadToggle 做一次（那边用的是默认的 constrain:true + allowFlip:true）。
+                // 这样拖动期间位置恒等于指针位置，不会被换边重排打断，也才有条件把拖动交给
+                // 系统的 WM_NCHITTEST→HTCAPTION 循环（系统循环没法在拖动中途改抓取锚点）。
                 var origin = IsVerticalToolbar
                     ? new Point(head.X, PlaceFloatingBarFromHead(head.Y, _cachedFloatingBarHeight,
-                        _cachedFloatingBarHeadHeight, _cachedScreenHeight, constrain: false))
+                        _cachedFloatingBarHeadHeight, _cachedScreenHeight, constrain: false, allowFlip: false))
                     : new Point(PlaceFloatingBarFromHead(head.X, _cachedFloatingBarWidth,
-                        _cachedFloatingBarHeadWidth, _cachedScreenWidth, constrain: false), head.Y);
+                        _cachedFloatingBarHeadWidth, _cachedScreenWidth, constrain: false, allowFlip: false), head.Y);
                 FloatingBarTargetMargin = new Thickness(origin.X, origin.Y, -2000, -200);
-                // 拖动是连续交互，立即同步窗口位置，不等合并调度，避免工具栏"追手"。
-                UpdateFloatingBarWindowGeometry();
+
+                // 拖动过程按 ~120ms 抽样记一行：指针、窗口、工具栏三处真实坐标对不上时，日志里一眼能看出来
+                //（以前拖动路径一行日志都没有，"往右又往左"只能靠猜）。
+                long traceNow = Environment.TickCount64;
+                if (traceNow - _floatingBarDragTraceTick >= 120)
+                {
+                    _floatingBarDragTraceTick = traceNow;
+                    if (IsFloatingBarTraceEnabled)
+                    {
+                        FloatingBarTrace(
+                            $"drag-move ptr=({currentPos.X:F1},{currentPos.Y:F1}) screenPx={(screenPx.HasValue ? $"({screenPx.Value.X:F0},{screenPx.Value.Y:F0})" : "null")} " +
+                            FloatingBarGeoSnapshot());
+                    }
+                }
+
+                // 拖动是纯平移：按指针的屏幕位移直接搬窗口，不做任何量测/布局。
+                // 以前这里每个鼠标事件都跑一次完整几何（强制布局 + 重新量取 + SetWindowPos + 重写 Margin），
+                // 笔的移动事件到 120~240Hz 时等于每秒几百次布局——那就是拖动卡顿的来源。
+                if (!TryMoveFloatingBarWindowWithPointer(screenPx))
+                {
+                    UpdateFloatingBarWindowGeometry(force: true);
+                }
                 SaveFloatingBarHeadPosition(head);
                 _userHasDraggedFloatingBar = true;
 
@@ -349,24 +391,97 @@ namespace Ink_Canvas
             }
         }
 
-        internal void BeginFloatingBarDrag(Point pointer)
+        /// <summary>拖动起点的窗口位置 / 指针屏幕坐标（物理像素）；拖动期间只按相对位移平移窗口。</summary>
+        private bool _floatingBarDragScreenAnchored;
+        private int _floatingBarDragWindowX;
+        private int _floatingBarDragWindowY;
+        private double _floatingBarDragPointerScreenX;
+        private double _floatingBarDragPointerScreenY;
+
+        /// <summary>上一次写 drag-move 日志的时刻（Environment.TickCount64）：拖动过程按 ~120ms 抽样。</summary>
+        private long _floatingBarDragTraceTick;
+
+        /// <summary>
+        /// 拖动期间只搬窗口：窗口位置 = 拖动起点位置 + 指针相对起点的位移。
+        /// 尺寸、内容偏移、量测一概不碰，所以一个鼠标事件只是一次 SetWindowPos。
+        /// </summary>
+        private bool TryMoveFloatingBarWindowWithPointer(Point? screenPx)
         {
+            if (!_floatingBarDragScreenAnchored || !screenPx.HasValue) return false;
+
+            var window = _floatingToolbarWindow;
+            if (window == null || !window.IsLoaded) return false;
+
+            int x = _floatingBarDragWindowX + (int)Math.Round(screenPx.Value.X - _floatingBarDragPointerScreenX);
+            int y = _floatingBarDragWindowY + (int)Math.Round(screenPx.Value.Y - _floatingBarDragPointerScreenY);
+            window.SetBarWindowPosition(x, y);
+
+            // 缓存就是"已提交的窗口矩形"：拖动直接搬了 HWND，这里不跟上的话，
+            // 抬手那一帧的冻结路径（RepositionFloatingBarWindowOnly）会拿旧矩形把整条栏拉回起点。
+            _floatingBarCachedWindowX = x;
+            _floatingBarCachedWindowY = y;
+            return true;
+        }
+
+
+        /// <summary>拖动收尾：解掉拖动锚点；若没有进行中的跨度/换边动画则补一次几何对齐。</summary>
+        private void EndFloatingBarWindowDragTracking()
+        {
+            _floatingBarDragScreenAnchored = false;
+            if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching)
+            {
+                ScheduleFloatingBarWindowGeometryUpdate();
+            }
+        }
+
+        internal void BeginFloatingBarDrag(Point pointer, Point? screenPx = null)
+        {
+            // 换边裁剪还没播完就又抓起来了：先把裁剪拆掉，否则半途的裁剪会被拖着一走动。
+            CancelFloatingBarHeadFlipAnimation();
+            // 动画落定后的"夹回屏幕"不能在拖动中途触发：拖动期间位置只听指针的。
+            _floatingBarConstrainWhenSettled = false;
+
             if (isViewboxFloatingBarMarginAnimationRunning)
             {
                 ViewboxFloatingBar.BeginAnimation(MarginProperty, null);
                 isViewboxFloatingBarMarginAnimationRunning = false;
             }
 
-            // 拖动是直接接管布局位置的交互：先把弹簧偏移归零，
+            // 拖动是直接接管布局位置的交互：先把补偿和弹簧偏移清掉，
             // 否则残留的视觉偏移会和鼠标位移叠加，表现为"拖起来发飘"。
             FlushFloatingBarCenterFollow();
-            FloatingBarSpring.SnapToLayout();
+            // 弹簧还在飞（居中吸附 / 落位动画没播完）时，把当前视觉位置就地冻结成布局位置，
+            // 而不是瞬间弹回布局终点——那是一按下把手就先跳一段的来源。
+            FreezeFloatingBarSpringIntoLayout();
+            // 拖动会整体改写落位：上一段补间的不动点作废，抬手落位后由落位代码重新捕获。
+            _floatingBarCenterFollowHeadAnchor = double.NaN;
 
             downPos = pointer;
-            _floatingBarDragOffset = downPos - new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop());
+            // 先刷新尺寸缓存再算抓取偏移：否则头宽还是上一段的旧值，偏移再差半个头宽。
             RefreshFloatingBarSizeCache(true);
+            _floatingBarDragOffset = downPos - new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop());
             isDragDropInEffect = true;
             GridForFloatingBarDraging.Visibility = Visibility.Visible;
+
+            // 记下窗口此刻的真实位置和指针位置：之后每个移动事件只做一次相对平移。
+            _floatingBarDragScreenAnchored = screenPx.HasValue
+                && _floatingToolbarWindow != null
+                && _floatingToolbarWindow.TryGetBarWindowPositionPx(out _floatingBarDragWindowX, out _floatingBarDragWindowY);
+            if (_floatingBarDragScreenAnchored)
+            {
+                _floatingBarDragPointerScreenX = screenPx.Value.X;
+                _floatingBarDragPointerScreenY = screenPx.Value.Y;
+            }
+
+            if (IsFloatingBarTraceEnabled)
+            {
+                FloatingBarTrace(
+                    $"drag-begin ptr=({pointer.X:F1},{pointer.Y:F1}) screenPx={(screenPx.HasValue ? $"({screenPx.Value.X:F0},{screenPx.Value.Y:F0})" : "null")} " +
+                    $"anchored={_floatingBarDragScreenAnchored} winAnchor=({_floatingBarDragWindowX},{_floatingBarDragWindowY}) " +
+                    $"dragOffset=({_floatingBarDragOffset.X:F1},{_floatingBarDragOffset.Y:F1}) " +
+                    $"spring=({CurrentFloatingBarSpringOffset.X:F1},{CurrentFloatingBarSpringOffset.Y:F1}) " +
+                    FloatingBarGeoSnapshot());
+            }
         }
 
         /// <summary>
@@ -387,35 +502,80 @@ namespace Ink_Canvas
             if (isClick)
             {
                 var headPos = IsVerticalToolbar ? GetCurrentFloatingBarHeadTop() : GetCurrentFloatingBarHeadLeft();
+                double headExtent = IsVerticalToolbar ? GetFloatingBarHeadScaledHeight() : GetFloatingBarHeadScaledWidth();
+                SyncFloatingBarCenterFollowBaseline();
+                SetFloatingBarAnimationPinnedHead(headPos + headExtent / 2.0);
+                if (IsFloatingBarMotionEnabled)
+                {
+                    ToolbarRegistry.TriggerHeadClickPulse(BorderFloatingBarMoveControls);
+                }
                 if (IsFloatingBarContentVisible())
                 {
+                    // 移植自 Inkeys ClearBottomDockCenterForFold：居中态点击收起时把手留在原地，内容折入把手背后。
+                    SuspendCenteredModeForHeadCollapse();
                     SetFloatingBarContentVisibility(false);
-                    UpdateToolbarComponentVisibility();
-                    PlaceFloatingBarAfterHeadToggle(headPos, false);
+                    HideAllSelectionHighlights();
                 }
                 else
                 {
+                    // 折叠态点击展开前，按未来展开宽度预先校准方向（对齐 Inkeys：折叠也以未来展开宽度评估）：
+                    // 此时只有 58×58 拖动把手可见，静默换边 0px 跳动，紧接着内容直接朝屏内扇出。
+                    RefreshFloatingBarSizeCache(true);
+                    if (ShouldFlipFloatingBarHead(headPos, useExpandedExtentWhenCollapsed: true))
+                    {
+                        SetFloatingBarHeadPlacement(!FloatingBarHeadAtEnd, suppressHighlightAndGeometry: true);
+                        ViewboxFloatingBar.UpdateLayout();
+                        RefreshFloatingBarSizeCache(true);
+                        SyncFloatingBarCenterFollowBaseline();
+                    }
+
                     SetFloatingBarContentVisibility(true);
-                    UpdateToolbarComponentVisibility();
-                    PlaceFloatingBarAfterHeadToggle(headPos, true);
+                    RefreshFloatingBarHighlightPosition();
                 }
+
+                // 动画期间允许溢出屏幕：把手停在原地、内容该伸出去就伸出去，落定后若真越界再柔和拉回屏内
+                // （见 Placement.cs 的 ConstrainFloatingBarToScreenAfterSettle）。
+                // 关闭动画或没有可动画分段时当场落位。
+                if (ToolbarRegistry.IsExtentAnimating)
+                    _floatingBarConstrainWhenSettled = true;
+                else
+                    PlaceFloatingBarAfterHeadToggle(headPos, IsFloatingBarContentVisible(), constrain: true);
             }
             else
             {
                 var headPos = IsVerticalToolbar ? GetCurrentFloatingBarHeadTop() : GetCurrentFloatingBarHeadLeft();
-                PlaceFloatingBarAfterHeadToggle(
-                    headPos,
-                    IsFloatingBarContentVisible());
-                _popupManager?.MarkNeedsUpdate();
+                var contentVisible = IsFloatingBarContentVisible();
+                bool headAtEndBefore = FloatingBarHeadAtEnd;
 
-                // 差不多靠近底栏且差不多居中：动画吸附回去，并重新进入居中模式
-                TrySnapFloatingBarToCenteredPosition();
+                // 单次 400ms 关键帧换边：把手 0px 漂移、零 HWND 挪动（见 MW_FloatingBarHeadFlip.cs）。
+                bool flipAnimated = TryStartFloatingBarHeadFlipAnimation(headPos, contentVisible);
+                if (IsFloatingBarTraceEnabled)
+                {
+                    bool atEndAfter = FloatingBarHeadAtEnd;
+                    FloatingBarTrace(
+                        $"drag-end head={headPos:F1} contentVisible={contentVisible} atEnd={headAtEndBefore}->{atEndAfter} " +
+                        $"flip={(flipAnimated ? "animation" : (atEndAfter != headAtEndBefore ? "instant" : "none"))} " +
+                        FloatingBarGeoSnapshot());
+                }
+
+                if (!flipAnimated)
+                {
+                    PlaceFloatingBarAfterHeadToggle(
+                        headPos,
+                        contentVisible);
+                    _popupManager?.MarkNeedsUpdate();
+
+                    // 差不多靠近底栏且差不多居中：动画吸附回去，并重新进入居中模式
+                    TrySnapFloatingBarToCenteredPosition();
+                    SetFloatingBarHighlightPosition(_currentToolMode);
+
+                    FloatingBarTraceSnapshot("drag-end-placed");
+                }
             }
 
-            // 每次点击或拖动结束后都重新定位高光
-            SetFloatingBarHighlightPosition(_currentToolMode);
-
             GridForFloatingBarDraging.Visibility = Visibility.Collapsed;
+
+            EndFloatingBarWindowDragTracking();
         }
 
         #endregion 浮動工具欄的拖動實現
@@ -787,16 +947,24 @@ namespace Ink_Canvas
                 // 最后那次居中会把刚恢复的收纳覆盖掉。
                 if (autoAlignCenter) // 控制居中
                 {
-                    var placement = IsInPPTPresentationMode
-                        ? FloatingBarPlacement.PptExpanded
-                        : Topmost
-                            ? FloatingBarPlacement.DesktopExpanded
-                            : FloatingBarPlacement.FullScreenExpanded;
+                    // 工具栏正在播放跨度/换边动画时，居中跟随已逐帧保中心并在落定原子提交，
+                    // 绝不能在 50ms 后异步调 ShowFloatingBar 打断动画造成跳闪。
+                    if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching
+                        && !isFloatingBarFolded && !isDragDropInEffect)
+                    {
+                        var placement = IsInPPTPresentationMode
+                            ? FloatingBarPlacement.PptExpanded
+                            : Topmost
+                                ? FloatingBarPlacement.DesktopExpanded
+                                : FloatingBarPlacement.FullScreenExpanded;
 
-                    // 延迟期间收纳可能刚好发生（退出白板的收纳是异步启动的），
-                    // 折叠否决由落位入口在真正写值前判断，而不是只看这里的一次快照。
-                    await Task.Delay(50);
-                    ShowFloatingBar(placement);
+                        await Task.Delay(50);
+                        if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching
+                            && !isFloatingBarFolded && !isDragDropInEffect)
+                        {
+                            ShowFloatingBar(placement);
+                        }
+                    }
                 }
             }
 
@@ -2049,17 +2217,20 @@ namespace Ink_Canvas
             return (useWorkingArea ? screen.WorkingArea.Width : screen.Bounds.Width) / dpiScaleX;
         }
 
-        private void SetFloatingBarHeadPlacement(bool headOnRight)
+        private void SetFloatingBarHeadPlacement(bool headOnRight, bool suppressHighlightAndGeometry = false)
         {
             if (FloatingBarRootPanel == null) return;
 
             if (IsVerticalToolbar)
             {
-                SetFloatingBarHeadPlacementVertical(headOnRight);
+                SetFloatingBarHeadPlacementVertical(headOnRight, suppressHighlightAndGeometry);
                 return;
             }
 
             if (isFloatingBarHeadOnRight == headOnRight) return;
+
+            // 换边后把手换到另一端，旧不动点不再对应同一个物理位置，等落位代码重设。
+            _floatingBarCenterFollowHeadAnchor = double.NaN;
 
             var rootChildren = FloatingBarRootPanel.Children;
             var rootList = rootChildren.OfType<FrameworkElement>().ToList();
@@ -2130,17 +2301,26 @@ namespace Ink_Canvas
                 }
             }
 
+            NormalizeFloatingBarRootChildMargins(rootChildren, dragElement, vertical: false);
+            if (dragElement != null) Panel.SetZIndex(dragElement, InkeysToolbarAnimator.HeadZIndex);
+
             isFloatingBarHeadOnRight = headOnRight;
 
-            // 换边后把手相对工具栏起点的距离变了，窗口锚点必须重新量。
-            InvalidateFloatingBarWindowMetrics();
-            SetFloatingBarHighlightPosition(_currentToolMode);
+            if (!suppressHighlightAndGeometry)
+            {
+                // 换边后把手相对工具栏起点的距离变了，窗口锚点必须重新量。
+                InvalidateFloatingBarWindowMetrics();
+                SetFloatingBarHighlightPosition(_currentToolMode);
+            }
         }
 
-        private void SetFloatingBarHeadPlacementVertical(bool headOnBottom)
+        private void SetFloatingBarHeadPlacementVertical(bool headOnBottom, bool suppressHighlightAndGeometry = false)
         {
             if (FloatingBarRootPanel == null) return;
             if (isFloatingBarHeadOnBottom == headOnBottom) return;
+
+            // 换边后把手换到另一端，旧不动点不再对应同一个物理位置，等落位代码重设。
+            _floatingBarCenterFollowHeadAnchor = double.NaN;
 
             var rootChildren = FloatingBarRootPanel.Children;
             var rootList = rootChildren.OfType<FrameworkElement>().ToList();
@@ -2211,11 +2391,59 @@ namespace Ink_Canvas
                 }
             }
 
+            NormalizeFloatingBarRootChildMargins(rootChildren, dragElement, vertical: true);
+            if (dragElement != null) Panel.SetZIndex(dragElement, InkeysToolbarAnimator.HeadZIndex);
+
             isFloatingBarHeadOnBottom = headOnBottom;
 
-            // 换边后把手相对工具栏起点的距离变了，窗口锚点必须重新量。
-            InvalidateFloatingBarWindowMetrics();
-            SetFloatingBarHighlightPosition(_currentToolMode);
+            if (!suppressHighlightAndGeometry)
+            {
+                // 换边后把手相对工具栏起点的距离变了，窗口锚点必须重新量。
+                InvalidateFloatingBarWindowMetrics();
+                SetFloatingBarHighlightPosition(_currentToolMode);
+            }
+        }
+
+        private static void NormalizeFloatingBarRootChildMargins(
+            UIElementCollection rootChildren, FrameworkElement dragElement, bool vertical)
+        {
+            if (rootChildren == null) return;
+
+            bool hasContentBorders = false;
+            foreach (var elem in rootChildren.OfType<FrameworkElement>())
+            {
+                if (elem.Tag as string == ToolbarRegistry.ContentBorderTag)
+                {
+                    hasContentBorders = true;
+                    break;
+                }
+            }
+
+            if (!hasContentBorders)
+            {
+                if (dragElement != null) dragElement.Margin = new Thickness(0);
+                return;
+            }
+
+            bool isFirst = true;
+            foreach (var elem in rootChildren.OfType<FrameworkElement>())
+            {
+                bool managed = ReferenceEquals(elem, dragElement)
+                    || elem.Tag as string == ToolbarRegistry.ContentBorderTag;
+                if (!managed) continue;
+
+                // 已折叠分段不占布局且不应把后方的拖动把手推偏 3px（折叠态静默换边必须 0px 跳动）。
+                if (elem.Visibility != Visibility.Visible)
+                {
+                    elem.Margin = new Thickness(0);
+                    continue;
+                }
+
+                elem.Margin = isFirst
+                    ? new Thickness(0)
+                    : (vertical ? new Thickness(0, 3, 0, 0) : new Thickness(3, 0, 0, 0));
+                isFirst = false;
+            }
         }
 
         internal void UpdateToolbarPosition()
@@ -2323,11 +2551,27 @@ namespace Ink_Canvas
 
         private void SetFloatingBarContentVisibility(bool visible)
         {
-            ToolbarRegistry.IsContentCollapsedByUser = !visible;
+            // 点击折叠/展开会整段换掉内容：换边过渡正在播就先拆掉，否则两段动画会抢同一批分段。
+            CancelFloatingBarHeadFlipAnimation();
+
+            ApplyFloatingBarContentCollapsed(!visible);
+        }
+
+        /// <summary>
+        /// 只改"内容收起/展开"这一件事（点击折叠与换边过渡共用）。
+        /// 单独抽出来是为了让换边过渡能自己驱动收起/展开，而不会在调用
+        /// <see cref="SetFloatingBarContentVisibility"/> 时把自己的状态机取消掉。
+        /// </summary>
+        private void ApplyFloatingBarContentCollapsed(bool collapsed)
+        {
+            ToolbarRegistry.IsContentCollapsedByUser = collapsed;
+            // 换边态下抓手就是整条工具栏的不动点：给它补 FLIP 位移等于把锚点搬走，
+            // 所以把抓手排除在让位动画之外（FloatingBarHeadAtEnd = 抓手在末端）。
             ToolbarRegistry.UpdateVisibilityByMode(
                 FloatingBarRootPanel,
                 IsAnnotating,
-                IsInPPTPresentationMode);
+                IsInPPTPresentationMode,
+                FloatingBarHeadAtEnd);
         }
 
         private double ClampFloatingBarLeft(double left, double floatingBarWidth, double screenWidth)
@@ -2339,18 +2583,42 @@ namespace Ink_Canvas
         private bool FloatingBarHeadAtEnd => IsVerticalToolbar ? isFloatingBarHeadOnBottom : isFloatingBarHeadOnRight;
         private bool PreferredFloatingBarHeadAtEnd => Settings.Appearance.ToolbarPosition is ToolbarPosition.Top or ToolbarPosition.Left;
 
+        private double GetFloatingBarEffectiveFlipExtent(bool vertical)
+        {
+            double current = vertical ? _cachedFloatingBarHeight : _cachedFloatingBarWidth;
+            double headExtent = vertical ? _cachedFloatingBarHeadHeight : _cachedFloatingBarHeadWidth;
+            if (!IsFloatingBarContentVisible())
+            {
+                double scale = vertical ? GetFloatingBarScaleY() : GetFloatingBarScaleX();
+                if (!(scale > 0) || !double.IsFinite(scale)) scale = 1.0;
+                double expanded = ToolbarRegistry.LastExpandedTotalExtent * scale;
+                if (!double.IsFinite(expanded) || expanded <= headExtent + 1.0)
+                    expanded = ToolbarRegistry.MaximumPossibleExtent * scale;
+                if (double.IsFinite(expanded) && expanded > headExtent + 1.0)
+                    return expanded;
+            }
+            return current;
+        }
+
         // 只在确定要落位时调用：换边会重排 WPF 可视树，不能用它来试算候选位置。
         private double PlaceFloatingBarFromHead(double head, double extent, double headExtent, double screenExtent,
-            bool constrain = true)
+            bool constrain = true, bool allowFlip = true)
         {
             bool atEnd = FloatingBarHeadAtEnd;
-            if (Settings.Appearance.AutoFlipWhenSpaceInsufficient)
+            // 拖动过程中传 allowFlip:false —— 换边要重排可视树（SetFloatingBarHeadPlacement + UpdateLayout），
+            // 而拖动快路径只按指针位移平移窗口，做不了重排；拖动中换边还会改变抓取点相对窗口的偏移，
+            // 下一个事件又按旧锚点把窗口算回去，表现就是「不抬手不归位」。越界翻转统一推迟到抬手。
+            if (allowFlip && Settings.Appearance.AutoFlipWhenSpaceInsufficient)
             {
-                bool next = FloatingBarEdgeGeometry.ChooseHeadAtEnd(head, extent, headExtent, screenExtent,
-                    atEnd, PreferredFloatingBarHeadAtEnd);
+                double evalExtent = IsFloatingBarContentVisible()
+                    ? extent
+                    : Math.Max(extent, GetFloatingBarEffectiveFlipExtent(IsVerticalToolbar));
+                bool next = FloatingBarEdgeGeometry.ChooseHeadAtEnd(head, evalExtent, headExtent, screenExtent,
+                    atEnd, PreferredFloatingBarHeadAtEnd,
+                    Settings.Appearance.AutoFlipBackWhenSpaceSufficient);
                 if (next != atEnd)
                 {
-                    SetFloatingBarHeadPlacement(next);
+                    SetFloatingBarHeadPlacement(next, suppressHighlightAndGeometry: !IsFloatingBarContentVisible());
                     // 换边会改变把手外边距，用新尺寸保持同一抓取点。
                     ViewboxFloatingBar.UpdateLayout();
                     RefreshFloatingBarSizeCache(true);
@@ -2365,20 +2633,40 @@ namespace Ink_Canvas
                 : head - (atEnd ? Math.Max(0, extent - headExtent) : 0);
         }
 
-        private void PlaceFloatingBarAfterHeadToggle(double head, bool isExpanding)
+        private void PlaceFloatingBarAfterHeadToggle(double head, bool isExpanding, bool constrain = true)
         {
             ViewboxFloatingBar.UpdateLayout();
             RefreshFloatingBarSizeCache(true);
             var margin = FloatingBarTargetMargin;
             if (IsVerticalToolbar)
-                margin.Top = PlaceFloatingBarFromHead(head, _cachedFloatingBarHeight, _cachedFloatingBarHeadHeight, _cachedScreenHeight);
+                margin.Top = PlaceFloatingBarFromHead(head, _cachedFloatingBarHeight, _cachedFloatingBarHeadHeight, _cachedScreenHeight, constrain);
             else
-                margin.Left = PlaceFloatingBarFromHead(head, _cachedFloatingBarWidth, _cachedFloatingBarHeadWidth, _cachedScreenWidth);
+                margin.Left = PlaceFloatingBarFromHead(head, _cachedFloatingBarWidth, _cachedFloatingBarHeadWidth, _cachedScreenWidth, constrain);
 
             FloatingBarTargetMargin = new Thickness(margin.Left, margin.Top, -2000, -200);
             SaveFloatingBarHeadPosition(new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop()));
             // 展开首帧就是居中跟随的基准，不能等下一帧再取。
             if (isExpanding) SyncFloatingBarCenterFollowBaseline();
+
+            // 展开补间已经开始、目标 Margin 又刚被改写：同步纠偏一次，别等排队的更新——
+            // 否则第一帧的 RenderTransform 补偿会叠在旧的内容偏移上，整条栏瞬移一下。
+            if (ToolbarRegistry.IsExtentAnimating) UpdateFloatingBarWindowGeometry();
+        }
+
+        /// <summary>抓手中心的 owner 局部 DIP 坐标（真实渲染口径，量不到返回 false）。</summary>
+        private bool TryGetFloatingBarHeadOwnerPoint(out Point ownerPoint)
+        {
+            ownerPoint = default;
+            if (!TryGetFloatingBarHeadScreenPoint(out Point screenPoint)) return false;
+            try
+            {
+                ownerPoint = PointFromScreen(screenPoint);
+                return double.IsFinite(ownerPoint.X) && double.IsFinite(ownerPoint.Y);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private double GetCurrentFloatingBarHeadLeft()
@@ -2557,9 +2845,11 @@ namespace Ink_Canvas
             if (Topmost)
             {
                 ViewboxFloatingBar.Visibility = Visibility.Visible;
-                // 不在这里 Settle：那会把正在进行的背景宽度补间当场掐断，动画就没了。
-                // 动画期间不动 Margin，胶囊从既有锚点展开/收起，收尾由 ExtentSettled 统一处理。
-                ViewboxFloatingBar.UpdateLayout();
+                // 动画进行中跳过整树 UpdateLayout，避免打断当前帧的跨度补间。
+                if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching)
+                {
+                    ViewboxFloatingBar.UpdateLayout();
+                }
             }
             isViewboxFloatingBarMarginAnimationRunning = true;
 
@@ -2756,7 +3046,12 @@ namespace Ink_Canvas
                 // 自动翻转启用且主按钮位于右侧时，以右侧（主按钮）为固定点重新计算水平位置。
                 // 批注状态变更时工具栏组件显隐会使宽度变化，若沿用居中或保存的左侧位置，
                 // 主按钮会被推出屏幕边缘造成意外遮挡；此处与拖动时的实时翻转逻辑保持一致。
+                // 仅限居中模式：把手锚定模式下上面的 ResolveExpandedFloatingBarPosition 已按保存的把手位置落位。
+                // 这里若再用 FloatingBarTargetMargin.Left + 缓存宽度反推把手，两者都可能是居中跟随
+                // 补偿提交前的旧值：换边后切工具，跟随刚把栏向左托 240px，这里又按旧 Left 把它拉回去，
+                // 宽度对不上时还会被 ClampFloatingBarLeft 夹到屏幕边。同一个不变量不该由两处各算一遍。
                 if (MarginFromEdge >= 0
+                    && _floatingBarCenteredMode
                     && Settings.Appearance.AutoFlipWhenSpaceInsufficient
                     && !IsVerticalToolbar
                     && isFloatingBarHeadOnRight)
@@ -3321,8 +3616,12 @@ namespace Ink_Canvas
             if (!isFloatingBarFolded)
             {
                 HideSubPanels("cursor", true);
-                await Task.Delay(50);
-                ApplyFloatingBarPlacementForCurrentMode();
+                if (!ToolbarRegistry.IsExtentAnimating)
+                {
+                    await Task.Delay(50);
+                    if (!ToolbarRegistry.IsExtentAnimating)
+                        ApplyFloatingBarPlacementForCurrentMode();
+                }
             }
         }
 
@@ -5336,8 +5635,9 @@ namespace Ink_Canvas
 
                 if (selectionBG == null || indicatorBar == null || container == null) return;
 
-                // 宿主被迷你栏、白板或收纳状态隐藏时不要留动画；恢复可见后会重新定位。
-                if (isFloatingBarFolded || ViewboxFloatingBar?.IsVisible != true)
+                // 宿主被迷你栏、白板、收纳或换边/把手折叠隐藏时不要留动画；恢复可见后会重新定位。
+                if (isFloatingBarFolded || ViewboxFloatingBar?.IsVisible != true
+                    || ToolbarRegistry.IsSideSwitching || ToolbarRegistry.IsContentCollapsedByUser)
                 {
                     _floatingBarHighlightRefreshPending = false;
                     HideAllSelectionHighlights();

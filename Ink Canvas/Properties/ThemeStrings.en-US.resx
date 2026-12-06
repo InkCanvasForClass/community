@@ -327,6 +327,9 @@
   <data name="Theme_HideFloatingBarBorderHint" xml:space="preserve">
     <value>Sets the floating bar border thickness to 0 for a borderless look.</value>
   </data>
+  <data name="Theme_AutoFlipBackWhenSpaceSufficient" xml:space="preserve">
+    <value>Auto-flip back when space is sufficient</value>
+  </data>
   <data name="Theme_FlipContentOnAutoFlip" xml:space="preserve">
     <value>Flip toolbar content when auto-flipping</value>
   </data>

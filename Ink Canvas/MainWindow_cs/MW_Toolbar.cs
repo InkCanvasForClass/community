@@ -1,6 +1,7 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Helpers.Motion;
 using System;
 using System.Linq;
 using System.Windows;
@@ -323,6 +324,9 @@ namespace Ink_Canvas
                 // 跨度变化（展开/收起/切模式）过程中让整条栏在居中轴上不动
                 HookFloatingBarCenterFollow();
 
+                // 补间收尾补一次窗口几何：动画期间窗口尺寸是冻结的，收尾要跟真实落位对齐
+                HookFloatingBarWindowGeometryMotion();
+
                 // 根据位置设置拖动图标的位置
                 SetToolbarHeadPosition(position);
 
@@ -349,6 +353,9 @@ namespace Ink_Canvas
             var otherElements = rootList.Where(c => c != dragElement).ToList();
 
             rootChildren.Clear();
+
+            // 重排把手端点会改变锚定端（右/下 vs 左/上）和轴线，上一段的不动点作废。
+            _floatingBarCenterFollowHeadAnchor = double.NaN;
 
             var reverseContent = Settings.Appearance.ReverseToolbarContent;
 
@@ -431,6 +438,10 @@ namespace Ink_Canvas
                     break;
             }
 
+            bool vertical = position is ToolbarPosition.Top or ToolbarPosition.Bottom;
+            NormalizeFloatingBarRootChildMargins(rootChildren, dragElement, vertical);
+            if (dragElement != null) Panel.SetZIndex(dragElement, InkeysToolbarAnimator.HeadZIndex);
+
             SetFloatingBarHighlightPosition(_currentToolMode);
         }
 
@@ -441,6 +452,7 @@ namespace Ink_Canvas
             {
                 HideAllSelectionHighlights();
                 _quickColorPalette = null;
+                ToolbarRegistry.SettleExtentAnimations(StackPanelFloatingBarRoot);
                 ToolbarRegistry.ClearInjected(StackPanelFloatingBarRoot);
                 InitializeToolbarPlugins();
                 UpdateToolbarComponentVisibility();
@@ -449,6 +461,7 @@ namespace Ink_Canvas
                 RefreshGestureButtonIcon();
                 SetFloatingBarHighlightPosition(_currentToolMode);
                 ApplyCompactFloatingBarMode(Settings.Appearance.CompactFloatingBar);
+                ResetFloatingBarWindowSizeCache();
                 ApplyHideFloatingBarBorder(Settings.Appearance.HideFloatingBarBorder);
                 ApplyFloatingBarBorderColor();
                 Dispatcher.BeginInvoke(new Action(() =>
@@ -744,7 +757,12 @@ namespace Ink_Canvas
             Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
                 !Settings.Appearance.DisableToolbarAnimation);
 
-            ToolbarRegistry.UpdateVisibilityByMode(StackPanelFloatingBarRoot, IsAnnotating, isPPT);
+            // 换边态下抓手是锚点，不参与 FLIP 让位（同 ApplyFloatingBarContentCollapsed）。
+            ToolbarRegistry.UpdateVisibilityByMode(
+                StackPanelFloatingBarRoot,
+                IsAnnotating,
+                isPPT,
+                FloatingBarHeadAtEnd);
             RefreshFloatingBarHighlightPosition();
         }
 

@@ -27,6 +27,7 @@ namespace InkCanvas.FloatingBar.Tests
 
         internal async Task<int> Run()
         {
+            await FlickerAuditCases();
             await WindowCases();
             await ComponentCases();
             await InteractionCases();

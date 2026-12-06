@@ -327,6 +327,9 @@
   <data name="Theme_HideFloatingBarBorderHint" xml:space="preserve">
     <value>物理超度</value>
   </data>
+  <data name="Theme_AutoFlipBackWhenSpaceSufficient" xml:space="preserve">
+    <value>地方够了自动翻回去</value>
+  </data>
   <data name="Theme_FlipContentOnAutoFlip" xml:space="preserve">
     <value>翻个底朝天</value>
   </data>

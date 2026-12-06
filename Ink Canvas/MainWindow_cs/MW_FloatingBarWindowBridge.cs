@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows;
 
@@ -118,10 +119,25 @@ namespace Ink_Canvas
             DpiChanged += (s, e) => _floatingToolbarWindow?.OnOwnerGeometryChanged();
 
             // 工具栏尺寸/缩放变化后重新计算小窗几何：
-            // 长边取历史最大值，保证展开动画开始前窗口已经有足够空间。
-            ViewboxFloatingBar.SizeChanged += (s, e) => InvalidateFloatingBarWindowMetrics();
-            // 窗口被 WPF/系统截到可用尺寸后，按实际客户区重新算一次锚点，直到收敛。
-            _floatingToolbarWindow.SizeChanged += (s, e) => ScheduleFloatingBarWindowGeometryUpdate();
+            // 动画与拖动期间禁止 SizeChanged 触发重测和重排窗口，避免逐帧与动画抢同一个 HWND。
+            ViewboxFloatingBar.SizeChanged += (s, e) =>
+            {
+                if (ToolbarRegistry.IsExtentAnimating || ToolbarRegistry.IsSideSwitching
+                    || isDragDropInEffect || IsFloatingBarWindowSpringRunning)
+                {
+                    return;
+                }
+                InvalidateFloatingBarWindowMetrics();
+            };
+            _floatingToolbarWindow.SizeChanged += (s, e) =>
+            {
+                if (ToolbarRegistry.IsExtentAnimating || ToolbarRegistry.IsSideSwitching
+                    || isDragDropInEffect || IsFloatingBarWindowSpringRunning)
+                {
+                    return;
+                }
+                ScheduleFloatingBarWindowGeometryUpdate();
+            };
             if (ViewboxFloatingBarScaleTransform != null)
             {
                 _floatingBarScaleXDescriptor = DependencyPropertyDescriptor.FromProperty(
@@ -338,11 +354,23 @@ namespace Ink_Canvas
             }
         }
 
+        /// <summary>
+        /// 工具栏窗口内的指针位置 → 屏幕物理像素。
+        /// 拖动只按这个坐标的增量平移窗口，和布局坐标系（DIP）彻底解耦，换 DPI/缩放都不会漂。
+        /// </summary>
+        private Point? ToScreenPixels(MouseEventArgs e)
+        {
+            if (_floatingToolbarWindow == null) return null;
+
+            try { return _floatingToolbarWindow.PointToScreen(e.GetPosition(_floatingToolbarWindow)); }
+            catch { return null; }
+        }
+
         internal void HandleFloatingBarHeadMouseDown(MouseButtonEventArgs e)
-            => BeginFloatingBarDrag(ToOwnerPoint(e));
+            => BeginFloatingBarDrag(ToOwnerPoint(e), ToScreenPixels(e));
 
         internal void HandleFloatingBarHeadMouseMove(MouseEventArgs e)
-            => DragFloatingBarTo(ToOwnerPoint(e));
+            => DragFloatingBarTo(ToOwnerPoint(e), ToScreenPixels(e));
 
         internal void HandleFloatingBarHeadMouseUp(MouseButtonEventArgs e)
             => EndFloatingBarDrag(ToOwnerPoint(e));
@@ -352,6 +380,7 @@ namespace Ink_Canvas
         {
             isDragDropInEffect = false;
             GridForFloatingBarDraging.Visibility = Visibility.Collapsed;
+            EndFloatingBarWindowDragTracking();
         }
 
         #endregion

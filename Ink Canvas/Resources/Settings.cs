@@ -1130,6 +1130,9 @@ namespace Ink_Canvas
         [JsonProperty("autoFlipWhenSpaceInsufficient")]
         public bool AutoFlipWhenSpaceInsufficient { get; set; } = true;
 
+        [JsonProperty("autoFlipBackWhenSpaceSufficient")]
+        public bool AutoFlipBackWhenSpaceSufficient { get; set; } = false;
+
         [JsonProperty("flipContentOnAutoFlip")]
         public bool FlipContentOnAutoFlip { get; set; } = false;
 

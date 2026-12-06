@@ -8,7 +8,7 @@ namespace Ink_Canvas.Helpers
         private const double FlipHysteresis = 20;
 
         public static bool ChooseHeadAtEnd(double head, double extent, double headExtent, double screenExtent,
-            bool headAtEnd, bool preferEnd)
+            bool headAtEnd, bool preferEnd, bool flipBackWhenSpaceSufficient = false)
         {
             double tools = Math.Max(0, extent - headExtent);
             if (tools == 0) return headAtEnd;
@@ -24,8 +24,10 @@ namespace Ink_Canvas.Helpers
                 return opposite >= tools || opposite > current + FlipHysteresis ? !headAtEnd : headAtEnd;
             }
 
-            // 当前一侧放得下：只有预设方向留足余量才翻回。松手沿用拖动时的阈值。
-            return headAtEnd != preferEnd && opposite >= tools + FlipHysteresis ? preferEnd : headAtEnd;
+            // 当前一侧放得下：仅开启「空间充足时自动翻回」且预设方向留足余量时才翻回，否则保持当前方向。
+            return flipBackWhenSpaceSufficient && headAtEnd != preferEnd && opposite >= tools + FlipHysteresis
+                ? preferEnd
+                : headAtEnd;
         }
 
         public static double OriginForHead(double head, double extent, double headExtent, double screenExtent,

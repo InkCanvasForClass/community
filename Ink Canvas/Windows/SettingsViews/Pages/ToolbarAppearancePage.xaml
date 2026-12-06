@@ -263,6 +263,12 @@
                                 Toggled="AutoFlipWhenSpaceInsufficientToggleSwitch_Toggled" />
                         <handy:SettingsExpander.Items>
                             <handy:SettingsCard HorizontalContentAlignment="Left">
+                                <CheckBox x:Name="ToggleSwitchAutoFlipBackWhenSpaceSufficient"
+                                          Content="{x:Static props:ThemeStrings.Theme_AutoFlipBackWhenSpaceSufficient}"
+                                          Checked="AutoFlipBackWhenSpaceSufficientToggleSwitch_Toggled"
+                                          Unchecked="AutoFlipBackWhenSpaceSufficientToggleSwitch_Toggled" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard HorizontalContentAlignment="Left">
                                 <CheckBox x:Name="ToggleSwitchFlipContentOnAutoFlip"
                                           Content="{x:Static props:ThemeStrings.Theme_FlipContentOnAutoFlip}"
                                           Checked="FlipContentOnAutoFlipToggleSwitch_Toggled"

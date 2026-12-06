@@ -34,18 +34,27 @@
         布局裁剪，窗口申请 2 倍宽时工具栏右半截就整段消失。Canvas 不裁剪子元素，
         内容可以画到窗口布局宽度之外（仍在 HWND 表面内）。
     -->
-    <Canvas x:Name="RootGrid" Background="{x:Null}">
+    <!-- 左上对齐：窗口先撑大、内容尺寸后写入的那一帧，显式宽高 + Stretch 会把内容居中到新窗口里（整条栏横闪半个增量） -->
+    <Canvas x:Name="RootGrid" Background="{x:Null}" HorizontalAlignment="Left" VerticalAlignment="Top">
         <Grid x:Name="ContentHost">
+            <!-- 关闭工具栏自身及内部容器的布局取整与像素吸附：
+                 1) 左侧/上方布局（把手在末端）动画期间，分段跨度与前导占位经 LayoutRounding 逐帧取整
+                    后会与连续浮点 RenderTransform 互相抵消产生 ±0.5~1.5px 锯齿抖动；
+                 2) 动画落定将浮点 shift 原子提交进 ViewboxFloatingBar.Margin 时，若 Viewbox 开启
+                    LayoutRounding 会在 .5px 处因奇偶舍入跳变 1px；
+                 静止态组件尺寸本就是整数 DIP，关闭取整后动画与落定全程零锯齿、零跳变。 -->
             <Viewbox Name="ViewboxFloatingBar" Margin="0,0,0,0" Cursor="Arrow"
                      Visibility="Collapsed"  d:Visibility="Visible"
                      HorizontalAlignment="Left" VerticalAlignment="Top"
                      Stretch="None"
-                     UseLayoutRounding="True" SnapsToDevicePixels="True"
+                     UseLayoutRounding="False" SnapsToDevicePixels="False"
                      RenderTransformOrigin="0.5,0.5">
                 <Viewbox.LayoutTransform>
                     <ScaleTransform x:Name="ViewboxFloatingBarScaleTransform" ScaleX="1" ScaleY="1" />
                 </Viewbox.LayoutTransform>
-                <Grid Name="GridFloatingBarContainer">
+                <Grid Name="GridFloatingBarContainer"
+                      UseLayoutRounding="False"
+                      SnapsToDevicePixels="False">
                     <ikw:SimpleStackPanel Name="StackPanelFloatingBarRoot" Orientation="Horizontal" >
                         <Border Name="BorderFloatingBarMoveControls" Margin="0" Padding="0"
                                 Width="58" Height="58"
