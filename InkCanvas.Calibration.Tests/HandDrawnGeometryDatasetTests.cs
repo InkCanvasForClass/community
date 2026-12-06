@@ -35,6 +35,10 @@ namespace InkCanvas.Calibration.Tests
                 RecognizesSmallFreehandWobble,
                 RecognizesWobblyFreehandCuboid,
                 RecognizesRoughSingleStrokeFaceOutline,
+                RecognizesNaturalPerspectiveCuboid,
+                RecognizesNaturalPerspectiveSquarePyramid,
+                RecognizesNaturalPerspectiveTriangularPrism,
+                RecognizesNaturalPerspectiveTetrahedron,
                 RecognizesRepeatedTracingWithMatchingStyle,
                 RejectsSplitEdgeWithConflictingStyles,
                 RejectsAnUnfinishedHandDrawnSolid
@@ -211,6 +215,130 @@ namespace InkCanvas.Calibration.Tests
                 "A matching-style repeated edge trace should not invalidate the solid");
             Require(result.StrokesToRemove.Contains(duplicate),
                 "The repeated source trace must be removed with the rest of its semantic edge");
+        }
+
+        private static void RecognizesNaturalPerspectiveCuboid()
+        {
+            Point[] front =
+            {
+                new Point(90, 130), new Point(230, 100),
+                new Point(250, 225), new Point(110, 255)
+            };
+            Point[] back = front.Select(point => new Point(point.X + 78, point.Y - 72)).ToArray();
+            var edges = new List<Tuple<Point, Point>>();
+            for (int i = 0; i < 4; i++)
+            {
+                edges.Add(Tuple.Create(front[i], front[(i + 1) % 4]));
+                edges.Add(Tuple.Create(back[i], back[(i + 1) % 4]));
+                edges.Add(Tuple.Create(front[i], back[i]));
+            }
+
+            AssertNaturalizedSolid(edges, InkSolidGeometryType.Cuboid, 12,
+                "A naturally bowed cuboid in a strongly oblique perspective was not recognized");
+        }
+
+        private static void RecognizesNaturalPerspectiveSquarePyramid()
+        {
+            Point[] basePoints =
+            {
+                new Point(95, 160), new Point(220, 125),
+                new Point(255, 225), new Point(125, 260)
+            };
+            Point apex = new Point(175, 45);
+            var edges = new List<Tuple<Point, Point>>();
+            for (int i = 0; i < 4; i++)
+            {
+                edges.Add(Tuple.Create(basePoints[i], basePoints[(i + 1) % 4]));
+                edges.Add(Tuple.Create(apex, basePoints[i]));
+            }
+
+            AssertNaturalizedSolid(edges, InkSolidGeometryType.SquarePyramid, 8,
+                "A naturally bowed square pyramid with an oblique base was not recognized");
+        }
+
+        private static void RecognizesNaturalPerspectiveTriangularPrism()
+        {
+            Point[] first =
+            {
+                new Point(90, 150), new Point(205, 105), new Point(155, 245)
+            };
+            Point[] second =
+            {
+                new Point(180, 95), new Point(295, 70), new Point(245, 195)
+            };
+            var edges = new List<Tuple<Point, Point>>();
+            for (int i = 0; i < 3; i++)
+            {
+                edges.Add(Tuple.Create(first[i], first[(i + 1) % 3]));
+                edges.Add(Tuple.Create(second[i], second[(i + 1) % 3]));
+                edges.Add(Tuple.Create(first[i], second[i]));
+            }
+
+            AssertNaturalizedSolid(edges, InkSolidGeometryType.TriangularPrism, 9,
+                "A naturally bowed triangular prism with non-uniform projected faces was not recognized");
+        }
+
+        private static void RecognizesNaturalPerspectiveTetrahedron()
+        {
+            Point[] vertices =
+            {
+                new Point(90, 210), new Point(235, 185),
+                new Point(170, 65), new Point(195, 275)
+            };
+            var edges = new List<Tuple<Point, Point>>();
+            for (int i = 0; i < vertices.Length; i++)
+            for (int j = i + 1; j < vertices.Length; j++)
+                edges.Add(Tuple.Create(vertices[i], vertices[j]));
+
+            AssertNaturalizedSolid(edges, InkSolidGeometryType.Tetrahedron, 6,
+                "A naturally bowed tetrahedron with an asymmetric projection was not recognized");
+        }
+
+        private static void AssertNaturalizedSolid(
+            IList<Tuple<Point, Point>> edges,
+            InkSolidGeometryType expectedType,
+            int expectedEdgeCount,
+            string failureMessage)
+        {
+            var strokes = new StrokeCollection();
+            for (int i = 0; i < edges.Count; i++)
+                strokes.Add(CreateRoundedWobblyStroke(edges[i].Item1, edges[i].Item2, i));
+
+            Stroke active = strokes[strokes.Count - 1];
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            Require(result.IsSuccess && result.SolidType == expectedType, failureMessage);
+            Require(result.Segments.Count == expectedEdgeCount,
+                "Natural perspective fixture produced an unexpected semantic edge count: " + expectedType);
+            Require(result.StrokesToRemove.Count == expectedEdgeCount,
+                "Natural perspective fixture lost source-stroke provenance: " + expectedType);
+        }
+
+        private static Stroke CreateRoundedWobblyStroke(Point start, Point end, int seed)
+        {
+            const int sampleCount = 25;
+            double dx = end.X - start.X;
+            double dy = end.Y - start.Y;
+            double length = Math.Sqrt(dx * dx + dy * dy);
+            double normalX = -dy / length;
+            double normalY = dx / length;
+            double phase = seed * 0.67;
+            var points = new StylusPointCollection();
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                double t = i / (double)(sampleCount - 1);
+                double envelope = Math.Sin(Math.PI * t);
+                // Smooth, low-amplitude curvature plus a small asymmetric tremor.
+                // The envelope rounds the visible transition into each shared vertex
+                // without changing the source endpoints or the solid's graph topology.
+                double bow = 5.5 * Math.Sin(Math.PI * t) +
+                             1.8 * Math.Sin(4.0 * Math.PI * t + phase) * envelope;
+                double x = start.X + dx * t + normalX * bow;
+                double y = start.Y + dy * t + normalY * bow;
+                points.Add(new StylusPoint(x, y, 0.5f));
+            }
+
+            return new Stroke(points);
         }
 
         private static void RejectsSplitEdgeWithConflictingStyles()
