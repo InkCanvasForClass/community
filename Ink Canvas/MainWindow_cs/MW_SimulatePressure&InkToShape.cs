@@ -818,7 +818,7 @@ namespace Ink_Canvas
                                                 LogHelper.WriteLogToFile(
                                                     "[几何语义] 后端=IACore，成功=" + iaCoreData.Item1 +
                                                     "，候选笔画=" + iaCoreData.Item7.Length +
-                                                    "，耗时=" + iaCoreData.Item8.ToString("F1") + "ms",
+                                                    "，耗时=" + iaCoreData.Rest.Item1.ToString("F1") + "ms",
                                                     LogHelper.LogType.Info);
                                             }
                                             catch (Exception backendException)
