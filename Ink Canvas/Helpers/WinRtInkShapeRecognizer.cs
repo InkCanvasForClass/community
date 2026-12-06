@@ -1,7 +1,6 @@
 using OSVersionExtension;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -28,10 +27,8 @@ namespace Ink_Canvas.Helpers
             if (!WinRtInkShapeRecognizer.IsApiAvailable)
                 return;
 
-            var initializationTimer = Stopwatch.StartNew();
             _internalAnalyzer = new global::Windows.UI.Input.Inking.Analysis.InkAnalyzer();
-            initializationTimer.Stop();
-            
+
         }
 
         private void AddStrokeInternal(Stroke stroke)
@@ -55,22 +52,19 @@ namespace Ink_Canvas.Helpers
         {
             if (strokes == null || strokes.Count == 0)
             {
-                
+
                 return InkShapeRecognitionResult.Empty;
             }
 
-            var queueTimer = Stopwatch.StartNew();
             await _analysisGate.WaitAsync().ConfigureAwait(true);
-            queueTimer.Stop();
             try
             {
                 if (_internalAnalyzer == null)
                 {
-                    
+
                     return InkShapeRecognitionResult.Empty;
                 }
 
-                var conversionTimer = Stopwatch.StartNew();
                 int addedStrokeCount;
                 lock (_syncLock)
                 {
@@ -81,31 +75,26 @@ namespace Ink_Canvas.Helpers
                         AddStrokeInternal(stroke);
                     addedStrokeCount = _strokeIdMap.Count;
                 }
-                conversionTimer.Stop();
 
                 if (addedStrokeCount == 0)
                 {
-                    
+
                     return InkShapeRecognitionResult.Empty;
                 }
 
-                var analysisTimer = Stopwatch.StartNew();
                 var analysisResult = await _internalAnalyzer.AnalyzeAsync().AsTask().ConfigureAwait(true);
-                analysisTimer.Stop();
 
                 if (analysisResult == null ||
                     analysisResult.Status != global::Windows.UI.Input.Inking.Analysis.InkAnalysisStatus.Updated)
                 {
-                    
+
                     return InkShapeRecognitionResult.Empty;
                 }
 
-                var candidateTimer = Stopwatch.StartNew();
                 var drawing = WinRtInkShapeRecognizer.FindPrimaryDrawing(_internalAnalyzer);
-                candidateTimer.Stop();
                 if (drawing == null)
                 {
-                    
+
                     return InkShapeRecognitionResult.Empty;
                 }
 
@@ -113,15 +102,12 @@ namespace Ink_Canvas.Helpers
                 lock (_syncLock)
                     strokeMap = new Dictionary<uint, Stroke>(_reverseIdMap);
 
-                var mappingTimer = Stopwatch.StartNew();
                 var result = WinRtInkShapeRecognizer.CreateRecognitionResult(drawing, strokeMap);
-                mappingTimer.Stop();
-                
+
                 return result;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                
                 return InkShapeRecognitionResult.Empty;
             }
             finally
@@ -191,7 +177,7 @@ namespace Ink_Canvas.Helpers
             }
             catch (Exception exception)
             {
-                
+
             }
         }
 
@@ -206,12 +192,12 @@ namespace Ink_Canvas.Helpers
             }
             catch (Exception exception)
             {
-                
+
             }
             finally
             {
                 timer.Stop();
-                
+
             }
         }
 
