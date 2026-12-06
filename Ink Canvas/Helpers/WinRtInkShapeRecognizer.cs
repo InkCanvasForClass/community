@@ -97,7 +97,15 @@ namespace Ink_Canvas.Helpers
                 lock (_syncLock)
                     strokeMap = new Dictionary<uint, Stroke>(_reverseIdMap);
 
-                return WinRtInkShapeRecognizer.CreateRecognitionResult(drawing, strokeMap);
+                var result = WinRtInkShapeRecognizer.CreateRecognitionResult(drawing, strokeMap);
+                LogHelper.WriteLogToFile(DiagnosticPrefix +
+                    " 结果=" + (result.IsSuccess ? "Success" : "InvalidGeometryOrNoStrokeAssociation") +
+                    "，输入笔画=" + strokes.Count +
+                    "，候选笔画=" + (result.StrokesToRemove?.Count ?? 0) +
+                    "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
+                    "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                    LogHelper.LogType.Info);
+                return result;
             }
             catch (OperationCanceledException) when (currentCts.IsCancellationRequested)
             {
@@ -176,45 +184,12 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>由 <see cref="ModernInkProcessor"/> / <see cref="InkRecognitionManager"/> 在 UI 上 await（勿在收笔回调中同步阻塞）。</summary>
-        internal static async Task<InkShapeRecognitionResult> RecognizeShapeAsync(StrokeCollection strokes)
+        internal static Task<InkShapeRecognitionResult> RecognizeShapeAsync(StrokeCollection strokes)
         {
             if (!IsApiAvailable || strokes == null || strokes.Count == 0)
-                return InkShapeRecognitionResult.Empty;
+                return Task.FromResult(InkShapeRecognitionResult.Empty);
 
-            try
-            {
-                var analyzer = new WinRtInkAnalyzer();
-                var idToWpf = new Dictionary<uint, Stroke>();
-                var added = 0;
-                foreach (Stroke s in strokes)
-                {
-                    var inkStroke = CreateInkStrokeFromWpf(s);
-                    if (inkStroke == null)
-                        continue;
-
-                    analyzer.AddDataForStroke(inkStroke);
-                    analyzer.SetStrokeDataKind(
-                        inkStroke.Id,
-                        global::Windows.UI.Input.Inking.Analysis.InkAnalysisStrokeKind.Drawing);
-                    idToWpf[inkStroke.Id] = s;
-                    added++;
-                }
-
-                if (added == 0)
-                    return InkShapeRecognitionResult.Empty;
-
-                var analysisResult = await analyzer.AnalyzeAsync().AsTask().ConfigureAwait(true);
-                if (analysisResult == null ||
-                    analysisResult.Status != global::Windows.UI.Input.Inking.Analysis.InkAnalysisStatus.Updated)
-                    return InkShapeRecognitionResult.Empty;
-
-                var drawing = FindPrimaryDrawing(analyzer);
-                return CreateRecognitionResult(drawing, idToWpf);
-            }
-            catch (Exception)
-            {
-                return InkShapeRecognitionResult.Empty;
-            }
+            return SharedAnalyzer.Value.AnalyzeAsync(strokes);
         }
 
         internal static InkShapeRecognitionResult CreateRecognitionResult(
