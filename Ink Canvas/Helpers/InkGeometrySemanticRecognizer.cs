@@ -1826,9 +1826,7 @@ namespace Ink_Canvas.Helpers
                 PreserveSemanticCorners = preserveSemanticCorners;
             }
 
-            public HashSet<Stroke> SourceStrokes => Edges
-                .SelectMany(edge => edge.SourceStrokes)
-                .ToHashSet();
+            public HashSet<Stroke> SourceStrokes { get; }
             public Point Start { get; }
             public Point End { get; }
             public bool StartIsSemanticCorner { get; }
