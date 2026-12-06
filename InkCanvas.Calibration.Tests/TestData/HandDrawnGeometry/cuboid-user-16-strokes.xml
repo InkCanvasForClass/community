@@ -998,3 +998,81 @@
       <StylusPoint X="1188.54519957844" Y="780.089864937505" PressureFactor="0.23112836" />
       <StylusPoint X="1188.011158621886" Y="783.0419489906313" PressureFactor="0.21803051" />
       <StylusPoint X="1187.477117665332" Y="785.9940330437577" PressureFactor="0.20493266" />
+      <StylusPoint X="1186.9425770002892" Y="788.9460263162407" PressureFactor="0.19167522" />
+      <StylusPoint X="1186.4041683977869" Y="791.8973169113451" PressureFactor="0.17718256" />
+      <StylusPoint X="1185.8657597952847" Y="794.8486075064495" PressureFactor="0.1626899" />
+      <StylusPoint X="1185.2683626683809" Y="797.787398599241" PressureFactor="0.14592762" />
+      <StylusPoint X="1184.5635045793574" Y="800.70341901658" PressureFactor="0.12503071" />
+      <StylusPoint X="1183.833506799446" Y="803.613100880875" PressureFactor="0.10503664" />
+      <StylusPoint X="1183.6298715170751" Y="804.3885616626484" PressureFactor="0.1" />
+    </StylusPoints>
+  </Stroke>
+  <Stroke DrawingAttributes="Color=#FFDC2626;Width=2.5;Height=2.5;FitToCurve=False;IsHighlighter=False;IgnorePressure=False;StylusTip=Ellipse;">
+    <StylusPoints>
+      <StylusPoint X="1169.8599200415051" Y="665.6929227576525" PressureFactor="0.5" />
+      <StylusPoint X="1169.1417319502264" Y="668.5914567336998" PressureFactor="0.5" />
+      <StylusPoint X="1168.4776482696802" Y="671.5170258266246" PressureFactor="0.5" />
+      <StylusPoint X="1167.7915221661785" Y="674.437109889788" PressureFactor="0.5" />
+      <StylusPoint X="1167.0080481931673" Y="677.3329981013068" PressureFactor="0.5" />
+      <StylusPoint X="1166.1681304069718" Y="680.2124884327277" PressureFactor="0.5" />
+      <StylusPoint X="1165.2779976153174" Y="683.0773904577927" PressureFactor="0.5" />
+      <StylusPoint X="1164.3501833502457" Y="685.9300347222337" PressureFactor="0.5" />
+      <StylusPoint X="1163.3844177715955" Y="688.7703334472087" PressureFactor="0.5" />
+      <StylusPoint X="1162.4191465462018" Y="691.6107996780157" PressureFactor="0.5" />
+      <StylusPoint X="1161.4594151732522" Y="694.4531430231759" PressureFactor="0.5" />
+      <StylusPoint X="1160.4996838003026" Y="697.2954863683361" PressureFactor="0.5" />
+      <StylusPoint X="1159.5438174843273" Y="700.139127532817" PressureFactor="0.5" />
+      <StylusPoint X="1158.5936509016158" Y="702.9846825692025" PressureFactor="0.5" />
+      <StylusPoint X="1157.6434843189043" Y="705.830237605588" PressureFactor="0.5" />
+      <StylusPoint X="1156.6813609140959" Y="708.6717497920432" PressureFactor="0.5" />
+      <StylusPoint X="1155.7097020759536" Y="711.5100378504087" PressureFactor="0.5" />
+      <StylusPoint X="1154.7380432378113" Y="714.3483259087742" PressureFactor="0.5" />
+      <StylusPoint X="1153.7725613743855" Y="717.1887111547279" PressureFactor="0.5" />
+      <StylusPoint X="1152.815270238192" Y="720.031877291373" PressureFactor="0.5" />
+      <StylusPoint X="1151.8579791019984" Y="722.8750434280181" PressureFactor="0.5" />
+      <StylusPoint X="1150.906544433891" Y="725.7201159481388" PressureFactor="0.49893427" />
+      <StylusPoint X="1150.0067426292023" Y="728.5819958743899" PressureFactor="0.48847258" />
+      <StylusPoint X="1149.1069408245137" Y="731.4438758006411" PressureFactor="0.4780109" />
+      <StylusPoint X="1148.207139019825" Y="734.3057557268922" PressureFactor="0.46754923" />
+      <StylusPoint X="1147.2961863083979" Y="737.1640848374843" PressureFactor="0.45736945" />
+      <StylusPoint X="1146.3754748478457" Y="740.0193064412146" PressureFactor="0.4474364" />
+      <StylusPoint X="1145.4547633872935" Y="742.8745280449448" PressureFactor="0.43750334" />
+      <StylusPoint X="1144.5340519267413" Y="745.729749648675" PressureFactor="0.42757028" />
+      <StylusPoint X="1143.652410288226" Y="748.5971911801564" PressureFactor="0.41782355" />
+      <StylusPoint X="1142.7821247598592" Y="751.4681845795071" PressureFactor="0.40813097" />
+      <StylusPoint X="1141.9118392314924" Y="754.3391779788578" PressureFactor="0.3984384" />
+      <StylusPoint X="1141.0415537031256" Y="757.2101713782085" PressureFactor="0.38874584" />
+      <StylusPoint X="1140.193530017394" Y="760.0878111802584" PressureFactor="0.37936953" />
+      <StylusPoint X="1139.347362216792" Y="762.9660050676163" PressureFactor="0.37001958" />
+      <StylusPoint X="1138.5011944161897" Y="765.8441989549741" PressureFactor="0.36066967" />
+      <StylusPoint X="1137.6550266155875" Y="768.7223928423319" PressureFactor="0.35131973" />
+      <StylusPoint X="1136.8017113407716" Y="771.598475050951" PressureFactor="0.34230083" />
+      <StylusPoint X="1135.947859347567" Y="774.474398689315" PressureFactor="0.33330676" />
+      <StylusPoint X="1135.0940073543622" Y="777.3503223276789" PressureFactor="0.32431272" />
+      <StylusPoint X="1134.2401553611578" Y="780.2262459660428" PressureFactor="0.31531864" />
+      <StylusPoint X="1133.366507495033" Y="783.0961968884125" PressureFactor="0.30591154" />
+      <StylusPoint X="1132.4872521844545" Y="785.9644559594902" PressureFactor="0.29638743" />
+      <StylusPoint X="1131.6079968738761" Y="788.832715030568" PressureFactor="0.28686336" />
+      <StylusPoint X="1130.7287415632977" Y="791.7009741016458" PressureFactor="0.27733925" />
+      <StylusPoint X="1129.8859390744922" Y="794.5799731576975" PressureFactor="0.26798105" />
+      <StylusPoint X="1129.0695999012978" Y="797.4667690206411" PressureFactor="0.2587433" />
+      <StylusPoint X="1128.2532607281032" Y="800.3535648835847" PressureFactor="0.24950552" />
+      <StylusPoint X="1127.4369215549088" Y="803.2403607465283" PressureFactor="0.24026775" />
+      <StylusPoint X="1126.635689922866" Y="806.1312585453619" PressureFactor="0.23109971" />
+      <StylusPoint X="1125.879941042195" Y="809.0345056291225" PressureFactor="0.22214153" />
+      <StylusPoint X="1125.1241921615238" Y="811.937752712883" PressureFactor="0.21318334" />
+      <StylusPoint X="1124.3684432808527" Y="814.8409997966436" PressureFactor="0.20422517" />
+      <StylusPoint X="1123.6126944001815" Y="817.7442468804041" PressureFactor="0.19526698" />
+      <StylusPoint X="1122.9119687202106" Y="820.6611114788554" PressureFactor="0.18618353" />
+      <StylusPoint X="1122.226389210938" Y="823.5817245543013" PressureFactor="0.1770656" />
+      <StylusPoint X="1121.5408097016652" Y="826.5023376297472" PressureFactor="0.16794766" />
+      <StylusPoint X="1120.8552301923926" Y="829.4229507051931" PressureFactor="0.15882973" />
+      <StylusPoint X="1120.1880026930464" Y="832.3477190898236" PressureFactor="0.14888632" />
+      <StylusPoint X="1119.5486279964073" Y="835.2787939775222" PressureFactor="0.13769008" />
+      <StylusPoint X="1118.909253299768" Y="838.2098688652209" PressureFactor="0.12649384" />
+      <StylusPoint X="1118.2698786031287" Y="841.1409437529195" PressureFactor="0.11529761" />
+      <StylusPoint X="1117.641540901935" Y="844.0743998389048" PressureFactor="0.10582476" />
+      <StylusPoint X="1117.24112674337" Y="845.9511093478194" PressureFactor="0.1" />
+    </StylusPoints>
+  </Stroke>
+</InkCanvasStrokes>
