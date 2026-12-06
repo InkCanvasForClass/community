@@ -101,6 +101,12 @@ namespace Ink_Canvas
         /// <param name="item">时间机器历史记录项</param>
         internal void ApplyHistoryToCanvas(TimeMachineHistory item, InkCanvas applyCanvas = null, bool? includeElements = null)
         {
+            if (item.GroupedHistories != null)
+            {
+                foreach (var entry in item.GroupedHistories)
+                    ApplyHistoryToCanvas(entry, applyCanvas, includeElements);
+                return;
+            }
             _currentCommitType = CommitReason.CodeInput;
             try
             {
