@@ -155,16 +155,23 @@ namespace Ink_Canvas.Helpers
 
         public void Dispose()
         {
-            lock (_syncLock)
+            _analysisGate.Wait();
+            try
             {
-                _cts?.Cancel();
-                _cts?.Dispose();
-                _cts = null;
-                _internalAnalyzer = null;
+                lock (_syncLock)
+                {
+                    _internalAnalyzer = null;
+                    _strokeIdMap.Clear();
+                    _reverseIdMap.Clear();
+                }
             }
-
-            _analysisGate.Dispose();
+            finally
+            {
+                _analysisGate.Release();
+                _analysisGate.Dispose();
+            }
         }
+
     }
 
     /// <summary>基于 Windows.UI.Input.Inking.Analysis 的形状识别（适用于 64 位进程等场景）。</summary>
