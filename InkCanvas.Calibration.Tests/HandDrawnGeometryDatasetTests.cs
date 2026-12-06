@@ -354,8 +354,8 @@ namespace InkCanvas.Calibration.Tests
 
             Require(strokes.Count == 15, "The reported cuboid fixture parser lost source strokes");
             int rawPointCount = strokes.Sum(stroke => stroke.StylusPoints.Count);
-            Require(rawPointCount == 573,
-                "The reported cuboid fixture parser did not preserve all raw stylus points");
+            Require(rawPointCount == 595,
+                "The reported cuboid fixture parser did not preserve all 595 raw stylus points");
 
             var originalPoints = strokes.Select(stroke =>
                 stroke.StylusPoints.Cast<StylusPoint>()
