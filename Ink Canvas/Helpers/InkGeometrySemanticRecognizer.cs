@@ -1219,6 +1219,8 @@ namespace Ink_Canvas.Helpers
             var segments = input.ToList();
             const double maximumDeviationRadians = 0.45;
             const double maximumAdaptiveGap = 28.0;
+            double medianSegmentLength = Median(segments.Select(segment =>
+                Distance(segment.Start, segment.End)));
             bool changed;
             do
             {
@@ -1241,8 +1243,13 @@ namespace Ink_Canvas.Helpers
                             Point secondJoint = secondEnds[b];
                             double firstLength = Distance(first.Start, first.End);
                             double secondLength = Distance(second.Start, second.End);
-                            double pairEndpointTolerance = Math.Max(endpointTolerance,
-                                Math.Min(maximumAdaptiveGap, Math.Min(firstLength, secondLength) * 1.25));
+                            bool bothAreShortFragments =
+                                firstLength <= medianSegmentLength * 1.25 &&
+                                secondLength <= medianSegmentLength * 1.25;
+                            double pairEndpointTolerance = bothAreShortFragments
+                                ? Math.Max(endpointTolerance,
+                                    Math.Min(maximumAdaptiveGap, Math.Min(firstLength, secondLength) * 1.25))
+                                : endpointTolerance;
                             double endpointGap = Distance(firstJoint, secondJoint);
                             if (endpointGap > pairEndpointTolerance)
                                 continue;
