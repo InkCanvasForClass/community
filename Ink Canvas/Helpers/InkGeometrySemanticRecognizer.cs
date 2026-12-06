@@ -784,9 +784,11 @@ namespace Ink_Canvas.Helpers
             var clusterMembers = Enumerable.Range(0, endpointCount)
                 .Select(index => new List<int> { index })
                 .ToArray();
+            // A modestly wider bounded cluster handles short, naturally offset
+            // endpoints at a real corner. The diameter cap still prevents chain snapping.
             double clusterJoinTolerance = endpointSnapTolerance +
-                Math.Min(4.0, endpointSnapTolerance * 0.1);
-            double maximumClusterDiameter = endpointSnapTolerance * 1.5;
+                Math.Min(6.0, endpointSnapTolerance * 0.4);
+            double maximumClusterDiameter = endpointSnapTolerance * 1.75;
 
             for (int first = 0; first < endpointCount; first++)
             for (int second = first + 1; second < endpointCount; second++)
