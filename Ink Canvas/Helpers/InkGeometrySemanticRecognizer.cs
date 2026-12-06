@@ -1246,7 +1246,10 @@ namespace Ink_Canvas.Helpers
                             bool bothAreShortFragments =
                                 firstLength <= medianSegmentLength * 1.25 &&
                                 secondLength <= medianSegmentLength * 1.25;
-                            double pairEndpointTolerance = bothAreShortFragments
+                            bool extendsAnExistingFragmentChain =
+                                Math.Min(firstLength, secondLength) <= medianSegmentLength * 1.25 &&
+                                (first.SourceStrokes.Count > 1 || second.SourceStrokes.Count > 1);
+                            double pairEndpointTolerance = bothAreShortFragments || extendsAnExistingFragmentChain
                                 ? Math.Max(endpointTolerance,
                                     Math.Min(maximumAdaptiveGap, Math.Min(firstLength, secondLength) * 1.25))
                                 : endpointTolerance;
