@@ -31,10 +31,7 @@ namespace Ink_Canvas.Helpers
             var initializationTimer = Stopwatch.StartNew();
             _internalAnalyzer = new global::Windows.UI.Input.Inking.Analysis.InkAnalyzer();
             initializationTimer.Stop();
-            LogHelper.WriteLogToFile(
-                "[几何语义] WinRT分析器初始化耗时=" +
-                initializationTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
-                LogHelper.LogType.Info);
+            
         }
 
         private void AddStrokeInternal(Stroke stroke)
@@ -54,11 +51,11 @@ namespace Ink_Canvas.Helpers
             _reverseIdMap[inkStroke.Id] = stroke;
         }
 
-        public async Task<InkShapeRecognitionResult> AnalyzeAsync(StrokeCollection strokes, bool isWarmup = false)
+        public async Task<InkShapeRecognitionResult> AnalyzeAsync(StrokeCollection strokes)
         {
             if (strokes == null || strokes.Count == 0)
             {
-                LogHelper.WriteLogToFile("[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupEmptyInput" : "EmptyInput"), LogHelper.LogType.Info);
+                
                 return InkShapeRecognitionResult.Empty;
             }
 
@@ -69,7 +66,7 @@ namespace Ink_Canvas.Helpers
             {
                 if (_internalAnalyzer == null)
                 {
-                    LogHelper.WriteLogToFile("[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupApiUnavailable" : "ApiUnavailable"), LogHelper.LogType.Info);
+                    
                     return InkShapeRecognitionResult.Empty;
                 }
 
@@ -88,11 +85,7 @@ namespace Ink_Canvas.Helpers
 
                 if (addedStrokeCount == 0)
                 {
-                    LogHelper.WriteLogToFile(
-                        "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupNoStrokeAdded" : "NoStrokeAdded") + "，输入笔画=" + strokes.Count +
-                        "，等待耗时=" + queueTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                        "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
-                        LogHelper.LogType.Info);
+                    
                     return InkShapeRecognitionResult.Empty;
                 }
 
@@ -103,14 +96,7 @@ namespace Ink_Canvas.Helpers
                 if (analysisResult == null ||
                     analysisResult.Status != global::Windows.UI.Input.Inking.Analysis.InkAnalysisStatus.Updated)
                 {
-                    LogHelper.WriteLogToFile(
-                        "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupAnalysisNotUpdated" : "AnalysisNotUpdated") + "，状态=" +
-                        (analysisResult == null ? "null" : analysisResult.Status.ToString()) +
-                        "，输入笔画=" + strokes.Count +
-                        "，等待耗时=" + queueTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                        "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                        "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
-                        LogHelper.LogType.Info);
+                    
                     return InkShapeRecognitionResult.Empty;
                 }
 
@@ -119,13 +105,7 @@ namespace Ink_Canvas.Helpers
                 candidateTimer.Stop();
                 if (drawing == null)
                 {
-                    LogHelper.WriteLogToFile(
-                        "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupNoDrawing" : "NoDrawing") + "，输入笔画=" + strokes.Count +
-                        "，等待耗时=" + queueTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                        "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                        "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                        "，候选提取耗时=" + candidateTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
-                        LogHelper.LogType.Info);
+                    
                     return InkShapeRecognitionResult.Empty;
                 }
 
@@ -136,26 +116,12 @@ namespace Ink_Canvas.Helpers
                 var mappingTimer = Stopwatch.StartNew();
                 var result = WinRtInkShapeRecognizer.CreateRecognitionResult(drawing, strokeMap);
                 mappingTimer.Stop();
-                LogHelper.WriteLogToFile(
-                    "[几何语义] WinRT分析 结果=" + (isWarmup ? "Warmup" : "") +
-                    (result.IsSuccess ? "Success" : "InvalidGeometryOrNoStrokeAssociation") +
-                    "，输入笔画=" + strokes.Count +
-                    "，新增笔画=" + addedStrokeCount +
-                    "，候选笔画=" + result.StrokesToRemove.Count +
-                    "，等待耗时=" + queueTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                    "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                    "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                    "，候选提取耗时=" + candidateTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                    "，结果映射耗时=" + mappingTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
-                    LogHelper.LogType.Info);
+                
                 return result;
             }
             catch (Exception exception)
             {
-                LogHelper.WriteLogToFile(
-                    "[几何语义] WinRT分析 失败原因=Exception，异常=" +
-                    exception.GetType().Name + ": " + exception.Message,
-                    LogHelper.LogType.Warning);
+                
                 return InkShapeRecognitionResult.Empty;
             }
             finally
@@ -225,9 +191,7 @@ namespace Ink_Canvas.Helpers
             }
             catch (Exception exception)
             {
-                LogHelper.WriteLogToFile(
-                    "[几何语义] WinRT预热调度失败: " + exception.GetType().Name,
-                    LogHelper.LogType.Warning);
+                
             }
         }
 
@@ -238,21 +202,16 @@ namespace Ink_Canvas.Helpers
             {
                 // Use a private synthetic stroke so the first user stroke does not pay
                 // the WinRT analyzer activation and first AnalyzeAsync initialization cost.
-                await SharedAnalyzer.Value.AnalyzeAsync(CreateMinimalWarmupStrokeCollection(), isWarmup: true).ConfigureAwait(true);
+                await SharedAnalyzer.Value.AnalyzeAsync(CreateMinimalWarmupStrokeCollection()).ConfigureAwait(true);
             }
             catch (Exception exception)
             {
-                LogHelper.WriteLogToFile(
-                    "[几何语义] WinRT预热失败: " + exception.GetType().Name,
-                    LogHelper.LogType.Warning);
+                
             }
             finally
             {
                 timer.Stop();
-                LogHelper.WriteLogToFile(
-                    "[几何语义] WinRT预热完成，耗时=" +
-                    timer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
-                    LogHelper.LogType.Info);
+                
             }
         }
 
