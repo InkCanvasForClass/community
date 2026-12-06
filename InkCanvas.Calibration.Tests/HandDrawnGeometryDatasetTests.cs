@@ -350,6 +350,8 @@ namespace InkCanvas.Calibration.Tests
                     .ToArray()).ToArray();
 
             var result = InkGeometrySemanticRecognizer.Recognize(strokes, strokes[strokes.Count - 1]);
+            if (!result.IsSuccess || result.SolidType != InkSolidGeometryType.Cuboid)
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, strokes[strokes.Count - 1]));
             Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
                 "The original 16-stroke user cuboid, including four retraced connector edges, was not recognized");
             Require(result.Segments.Count == 12,
@@ -405,6 +407,8 @@ namespace InkCanvas.Calibration.Tests
 
             Stroke active = strokes[strokes.Count - 1];
             var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            if (!result.IsSuccess || result.SolidType != InkSolidGeometryType.Cuboid)
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, active));
             Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
                 "The reported strongly skewed six-stroke cuboid was not recognized");
             Require(result.Segments.Count == 12,
