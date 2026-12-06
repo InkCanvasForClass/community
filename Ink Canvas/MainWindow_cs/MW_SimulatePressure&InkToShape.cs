@@ -697,53 +697,8 @@ namespace Ink_Canvas
                             {
                                 if (Settings.InkToShape.EnableSolidGeometryRecognition)
                                 {
-                                    int backendWindow = Math.Max(5, Math.Min(40,
-                                        Settings.InkToShape.SolidGeometryContextStrokeCount));
-                                    var backendSnapshot = new StrokeCollection();
-                                    int backendStart = Math.Max(0, inkCanvas.Strokes.Count - backendWindow);
-                                    for (int i = backendStart; i < inkCanvas.Strokes.Count; i++)
-                                        backendSnapshot.Add(inkCanvas.Strokes[i]);
-                                    if (!backendSnapshot.Contains(geometryActiveStroke))
-                                        backendSnapshot.Add(geometryActiveStroke);
-
-                                    var backendHints = new List<InkShapeRecognitionResult>(2);
-                                    var winRtTask = WinRtInkShapeRecognizer.RecognizeShapeAsync(backendSnapshot);
-                                    var iaCoreTask = Task.Run(() =>
-                                    {
-                                        var client = IpcIACoreClient.Instance;
-                                        if (!client.IsAvailable && client.IsHelperExecutableAvailable)
-                                            client.Start();
-                                        return client.IsAvailable
-                                            ? client.Recognize(backendSnapshot)
-                                            : InkShapeRecognitionResult.Empty;
-                                    });
-
-                                    try
-                                    {
-                                        var winRtHint = await winRtTask.ConfigureAwait(true);
-                                        if (winRtHint != null && winRtHint.IsSuccess)
-                                            backendHints.Add(winRtHint);
-                                    }
-                                    catch (Exception backendException)
-                                    {
-                                        LogHelper.WriteLogToFile(
-                                            "[几何语义] WinRT 候选提取失败: " + backendException.Message,
-                                            LogHelper.LogType.Warning);
-                                    }
-
-                                    try
-                                    {
-                                        var iaCoreHint = await iaCoreTask.ConfigureAwait(true);
-                                        if (iaCoreHint != null && iaCoreHint.IsSuccess)
-                                            backendHints.Add(iaCoreHint);
-                                    }
-                                    catch (Exception backendException)
-                                    {
-                                        LogHelper.WriteLogToFile(
-                                            "[几何语义] IACore 候选提取失败: " + backendException.Message,
-                                            LogHelper.LogType.Warning);
-                                    }
-
+                                    // 先运行低开销的本地图结构识别。只有纯几何证据不足时才调用
+                                    // WinRT/IACore，避免每次收笔都启动双引擎分析。
                                     geometryResult = InkGeometrySemanticRecognizer.Recognize(
                                         inkCanvas.Strokes,
                                         geometryActiveStroke,
@@ -751,8 +706,70 @@ namespace Ink_Canvas
                                         Settings.InkToShape.SolidGeometryEnableCuboid,
                                         Settings.InkToShape.SolidGeometryEnableSquarePyramid,
                                         Settings.InkToShape.SolidGeometryEnableTriangularPrism,
-                                        Settings.InkToShape.SolidGeometryEnableTetrahedron,
-                                        backendHints);
+                                        Settings.InkToShape.SolidGeometryEnableTetrahedron);
+
+                                    if (!geometryResult.IsSuccess)
+                                    {
+                                        int backendWindow = Math.Max(5, Math.Min(40,
+                                            Settings.InkToShape.SolidGeometryContextStrokeCount));
+                                        var backendSnapshot = new StrokeCollection();
+                                        int backendStart = Math.Max(0, inkCanvas.Strokes.Count - backendWindow);
+                                        for (int i = backendStart; i < inkCanvas.Strokes.Count; i++)
+                                            backendSnapshot.Add(inkCanvas.Strokes[i]);
+                                        if (!backendSnapshot.Contains(geometryActiveStroke))
+                                            backendSnapshot.Add(geometryActiveStroke);
+
+                                        var backendHints = new List<InkShapeRecognitionResult>(2);
+                                        var winRtTask = WinRtInkShapeRecognizer.RecognizeShapeAsync(backendSnapshot);
+                                        var iaCoreTask = Task.Run(() =>
+                                        {
+                                            var client = IpcIACoreClient.Instance;
+                                            if (!client.IsAvailable && client.IsHelperExecutableAvailable)
+                                                client.Start();
+                                            return client.IsAvailable
+                                                ? client.Recognize(backendSnapshot)
+                                                : InkShapeRecognitionResult.Empty;
+                                        });
+
+                                        try
+                                        {
+                                            var winRtHint = await winRtTask.ConfigureAwait(true);
+                                            if (winRtHint != null && winRtHint.IsSuccess)
+                                                backendHints.Add(winRtHint);
+                                        }
+                                        catch (Exception backendException)
+                                        {
+                                            LogHelper.WriteLogToFile(
+                                                "[几何语义] WinRT 候选提取失败: " + backendException.Message,
+                                                LogHelper.LogType.Warning);
+                                        }
+
+                                        try
+                                        {
+                                            var iaCoreHint = await iaCoreTask.ConfigureAwait(true);
+                                            if (iaCoreHint != null && iaCoreHint.IsSuccess)
+                                                backendHints.Add(iaCoreHint);
+                                        }
+                                        catch (Exception backendException)
+                                        {
+                                            LogHelper.WriteLogToFile(
+                                                "[几何语义] IACore 候选提取失败: " + backendException.Message,
+                                                LogHelper.LogType.Warning);
+                                        }
+
+                                        if (backendHints.Count > 0)
+                                        {
+                                            geometryResult = InkGeometrySemanticRecognizer.Recognize(
+                                                inkCanvas.Strokes,
+                                                geometryActiveStroke,
+                                                Settings.InkToShape.SolidGeometryContextStrokeCount,
+                                                Settings.InkToShape.SolidGeometryEnableCuboid,
+                                                Settings.InkToShape.SolidGeometryEnableSquarePyramid,
+                                                Settings.InkToShape.SolidGeometryEnableTriangularPrism,
+                                                Settings.InkToShape.SolidGeometryEnableTetrahedron,
+                                                backendHints);
+                                        }
+                                    }
                                 }
                             }
                             catch (Exception geometryException)
