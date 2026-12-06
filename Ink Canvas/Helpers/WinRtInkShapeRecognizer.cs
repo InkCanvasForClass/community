@@ -62,7 +62,9 @@ namespace Ink_Canvas.Helpers
                 return InkShapeRecognitionResult.Empty;
             }
 
+            var queueTimer = Stopwatch.StartNew();
             await _analysisGate.WaitAsync().ConfigureAwait(true);
+            queueTimer.Stop();
             try
             {
                 if (_internalAnalyzer == null)
@@ -88,6 +90,7 @@ namespace Ink_Canvas.Helpers
                 {
                     LogHelper.WriteLogToFile(
                         "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupNoStrokeAdded" : "NoStrokeAdded") + "，输入笔画=" + strokes.Count +
+                        "，等待耗时=" + queueTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
                         "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
                         LogHelper.LogType.Info);
                     return InkShapeRecognitionResult.Empty;
@@ -104,19 +107,24 @@ namespace Ink_Canvas.Helpers
                         "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupAnalysisNotUpdated" : "AnalysisNotUpdated") + "，状态=" +
                         (analysisResult == null ? "null" : analysisResult.Status.ToString()) +
                         "，输入笔画=" + strokes.Count +
+                        "，等待耗时=" + queueTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
                         "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
                         "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
                         LogHelper.LogType.Info);
                     return InkShapeRecognitionResult.Empty;
                 }
 
+                var candidateTimer = Stopwatch.StartNew();
                 var drawing = WinRtInkShapeRecognizer.FindPrimaryDrawing(_internalAnalyzer);
+                candidateTimer.Stop();
                 if (drawing == null)
                 {
                     LogHelper.WriteLogToFile(
                         "[几何语义] WinRT分析 失败原因=" + (isWarmup ? "WarmupNoDrawing" : "NoDrawing") + "，输入笔画=" + strokes.Count +
+                        "，等待耗时=" + queueTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
                         "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                        "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                        "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
+                        "，候选提取耗时=" + candidateTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
                         LogHelper.LogType.Info);
                     return InkShapeRecognitionResult.Empty;
                 }
@@ -125,15 +133,20 @@ namespace Ink_Canvas.Helpers
                 lock (_syncLock)
                     strokeMap = new Dictionary<uint, Stroke>(_reverseIdMap);
 
+                var mappingTimer = Stopwatch.StartNew();
                 var result = WinRtInkShapeRecognizer.CreateRecognitionResult(drawing, strokeMap);
+                mappingTimer.Stop();
                 LogHelper.WriteLogToFile(
                     "[几何语义] WinRT分析 结果=" + (isWarmup ? "Warmup" : "") +
                     (result.IsSuccess ? "Success" : "InvalidGeometryOrNoStrokeAssociation") +
                     "，输入笔画=" + strokes.Count +
                     "，新增笔画=" + addedStrokeCount +
                     "，候选笔画=" + result.StrokesToRemove.Count +
+                    "，等待耗时=" + queueTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
                     "，转换耗时=" + conversionTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
-                    "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
+                    "，分析耗时=" + analysisTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
+                    "，候选提取耗时=" + candidateTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms" +
+                    "，结果映射耗时=" + mappingTimer.Elapsed.TotalMilliseconds.ToString("F1") + "ms",
                     LogHelper.LogType.Info);
                 return result;
             }
