@@ -1915,7 +1915,9 @@ namespace Ink_Canvas.Helpers
             public Dictionary<int, Vertex> VerticesByIndex { get; }
             public List<GraphEdge> Edges { get; }
             public int[] Degrees { get; }
-            public HashSet<Stroke> SourceStrokes { get; }
+            public HashSet<Stroke> SourceStrokes => Edges
+                .SelectMany(edge => edge.SourceStrokes)
+                .ToHashSet();
 
             public int GetDegree(int localIndex) => Degrees[localIndex];
             public int[] GetDegrees() => Degrees;
