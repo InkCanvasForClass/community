@@ -689,6 +689,8 @@ namespace InkCanvas.Calibration.Tests
 
             Stroke active = strokes[strokes.Count - 1];
             var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            if (!result.IsSuccess || result.SolidType != expectedType)
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, active));
             Require(result.IsSuccess && result.SolidType == expectedType, failureMessage);
             Require(result.Segments.Count == expectedEdgeCount,
                 "Natural perspective fixture produced an unexpected semantic edge count: " + expectedType);
