@@ -1288,6 +1288,8 @@ namespace Ink_Canvas.Helpers
                             Point joint = Interpolate(firstJoint, secondJoint, 0.5);
                             Point firstOuter = firstEnds[1 - a];
                             Point secondOuter = secondEnds[1 - b];
+                            double candidateAngle = NormalizeUndirectedAngle(
+                                Math.Atan2(secondOuter.Y - firstOuter.Y, secondOuter.X - firstOuter.X));
                             double junctionEndpointGap = pairEndpointTolerance > endpointTolerance
                                 ? Math.Max(4.0, endpointTolerance * 0.70)
                                 : endpointTolerance;
