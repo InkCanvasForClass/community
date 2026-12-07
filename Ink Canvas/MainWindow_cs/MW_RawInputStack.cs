@@ -67,11 +67,6 @@ namespace Ink_Canvas
         /// <summary>已被 raw 接管、需要在 Move/Up 继续屏蔽的触摸 Stylus 设备。</summary>
         private readonly HashSet<int> _rawSuppressedWpfStyli = new HashSet<int>();
         private readonly HashSet<int> _rawDecIds = new HashSet<int>();
-        /// <summary>已经转成鼠标消息投递给主窗口的触点（画布上的非笔工具）。</summary>
-        private readonly Dictionary<int, RawMouseRoute> _rawMouseRoutes =
-            new Dictionary<int, RawMouseRoute>();
-        /// <summary>同一时刻只允许一个触点驱动鼠标（WPF 只有一套鼠标状态）。</summary>
-        private int _rawMouseRouteOwner = -1;
 
         /// <summary>每个活动 raw 笔画一个实时平滑模型（触摸/鼠标共用，抬手/取消时移除）。</summary>
         private readonly Dictionary<int, RealtimeStrokeModeler> _rawModelers =
@@ -116,10 +111,8 @@ namespace Ink_Canvas
         private sealed class RawContactState
         {
             public bool StrokeActive;
-            /// <summary>落笔命中工具栏/弹窗/遮挡窗：整笔抑制到抬笔，不再进入书写或路由。</summary>
+            /// <summary>落笔命中工具栏/弹窗/遮挡窗：整笔抑制到抬笔，不再进入书写。</summary>
             public bool SuppressedByUi;
-            /// <summary>该画布触点当前是否通过合成鼠标驱动 WPF（选择/橡皮/形状等非笔工具）。</summary>
-            public bool MouseRoute;
             public bool Palm;
             public PalmEraserContactTracker PalmTracker;
             /// <summary>最后一次的 InkCanvas 坐标（双指手势起手/增量都靠它）。</summary>
@@ -127,14 +120,6 @@ namespace Ink_Canvas
             public double LastY;
             /// <summary>最后一次收到该触点报文的时间，用于设备静默/拔出时的超时兜底。</summary>
             public long LastSeenTick;
-        }
-
-        private sealed class RawMouseRoute
-        {
-            public IntPtr Hwnd;
-            public long LastSeenTick;
-            public int LastScreenX;
-            public int LastScreenY;
         }
 
         /// <summary>触点超过这个时间没有任何报文就强制结束（设备掉线/输入线程异常时防止永久卡住）。</summary>
@@ -628,7 +613,6 @@ namespace Ink_Canvas
                 {
                     contactDump.Append(kv.Key).Append(kv.Value.StrokeActive ? 'A' : '-');
                     if (kv.Value.SuppressedByUi) contactDump.Append('S');
-                    if (kv.Value.MouseRoute) contactDump.Append('M');
                     if (kv.Value.Palm) contactDump.Append('P');
                     contactDump.Append(' ');
                 }
@@ -839,8 +823,6 @@ namespace Ink_Canvas
             _rawContactTracker = null;
             _rawDrainPending = false;
             _rawInputItems.Clear();
-            _rawMouseRoutes.Clear();
-            _rawMouseRouteOwner = -1;
             _rawMainWindowHandle = IntPtr.Zero;
 
             // 退出 RawInput 模式后把 WPF 手势能力还回去（设置关闭并重启时生效）。
@@ -889,7 +871,7 @@ namespace Ink_Canvas
 
             try
             {
-                if (!CanRawStackOwnInput() && CountActiveCanvasRawContacts() > 0)
+                if (!CanRawStackOwnTouchInput() && CountActiveCanvasRawContacts() > 0)
                     AbortRawContacts();
 
                 foreach (var item in _rawInputItems)
@@ -982,7 +964,6 @@ namespace Ink_Canvas
                 }
 
                 FlushStaleRawContacts();
-                FlushStaleRawMouseRoutes();
                 FlushStaleRawMouseContacts();
                 UpdateRawMouseMode();
                 UpdateCommittedInkRendering();
@@ -991,6 +972,9 @@ namespace Ink_Canvas
                 // 输入线程异常 / 设备被拔掉时，触点表可能永远不空；这里只做“已经空了但状态没恢复”的兜底。
                 if (CountActiveCanvasRawContacts() == 0 && !HasActiveCanvasRawMouse() && _rawStackHasWriting)
                     RestoreRawEditingModeIfIdle();
+
+                // 兜底：书写/手势异常结束时浮动工具栏可能仍处于不可命中状态，空闲时恢复。
+                EnsureFloatingBarInteractiveIfIdle();
             }
             catch (Exception ex)
             {
@@ -1089,6 +1073,10 @@ namespace Ink_Canvas
         private void HandleRawContactDown(ContactTracker.ContactEvent ev, long ticks)
         {
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
+            // raw 只接管笔工具下的画布书写/画布手势（含视频展台的笔工具书写）。
+            // 选择、橡皮、形状、黑板漫游、冻结页等一律交回 WPF 原生触摸与 Manipulation，
+            // 否则会吞掉翻页按钮的点击和展台的双指缩放/旋转。
+            if (!CanRawStackOwnTouchInput()) return;
             if (!TryGetRawScreenPixel(ev.X, ev.Y, out int screenX, out int screenY))
             {
                 RawDiag($"按下丢弃：坐标换算失败 id={ev.StableId} canvas=({ev.X:F1},{ev.Y:F1})");
@@ -1118,25 +1106,18 @@ namespace Ink_Canvas
 
             RawDiag($"按下进入画布 id={ev.StableId} canvas=({point.X:F1},{point.Y:F1}) " +
                     $"W={ev.W:F1} H={ev.H:F1} P={ev.Pressure01:F2} " +
-                    $"multi={MultiTouchWritingEnabled} own={CanRawStackOwnInput()} " +
+                    $"multi={MultiTouchWritingEnabled} own={CanRawStackOwnTouchInput()} " +
                     $"contacts={_rawContacts.Count} palm={_rawPalmActive}");
 
             // 手势结束后的剩余手指：本轮不落笔、不点击，直到全部抬起。
             if (_rawGestureCompleted) return;
 
-            // 多指书写：每个画布触点独立处理（笔工具成笔，其他工具各自走鼠标）。
+            // 多指书写：每个画布触点独立成笔。
             if (MultiTouchWritingEnabled)
             {
                 if (_rawPalmActive) return;
-                if (CanRawStackOwnInput())
-                {
-                    if (TryUpdateRawPalm(ev.StableId, state, point, ev.W, ev.H)) return;
-                    BeginRawStroke(ev.StableId, state, point, ev.Pressure01, ticks);
-                }
-                else
-                {
-                    StartRawWindowMouseRoute(ev, _rawMainWindowHandle, screenX, screenY);
-                }
+                if (TryUpdateRawPalm(ev.StableId, state, point, ev.W, ev.H)) return;
+                BeginRawStroke(ev.StableId, state, point, ev.Pressure01, ticks);
                 return;
             }
 
@@ -1156,16 +1137,8 @@ namespace Ink_Canvas
             // 手掌擦进行中：本轮所有触点都不书写，只记账，直到全部抬起。
             if (_rawPalmActive) return;
 
-            if (CanRawStackOwnInput())
-            {
-                if (TryUpdateRawPalm(ev.StableId, state, point, ev.W, ev.H)) return;
-                BeginRawStroke(ev.StableId, state, point, ev.Pressure01, ticks);
-            }
-            else
-            {
-                // 选择/橡皮/形状等非笔工具：合成鼠标，走 WPF 的鼠标路径。
-                StartRawWindowMouseRoute(ev, _rawMainWindowHandle, screenX, screenY);
-            }
+            if (TryUpdateRawPalm(ev.StableId, state, point, ev.W, ev.H)) return;
+            BeginRawStroke(ev.StableId, state, point, ev.Pressure01, ticks);
         }
 
         private void HandleRawContactMove(ContactTracker.ContactEvent ev, long ticks)
@@ -1188,7 +1161,6 @@ namespace Ink_Canvas
             }
             if (_rawGestureCompleted) return;
 
-            if (ContinueRawMouseRoute(ev, WM_MOUSEMOVE)) return;
             if (state == null) return;
 
             var point = new Point(ev.X, ev.Y);
@@ -1263,8 +1235,6 @@ namespace Ink_Canvas
         private void HandleRawContactUp(ContactTracker.ContactEvent ev)
         {
             if (!_rawInputInitialized) return;
-
-            ContinueRawMouseRoute(ev, WM_LBUTTONUP);
 
             if (!_rawContacts.TryGetValue(ev.StableId, out var state))
                 return;
@@ -1405,7 +1375,6 @@ namespace Ink_Canvas
         private void EnterRawGesture()
         {
             CancelAllRawStrokes();
-            EndAllRawMouseRoutes();
 
             if (_rawPalmActive || isPalmEraserActive)
             {
@@ -1448,9 +1417,14 @@ namespace Ink_Canvas
 
         private bool CanStartRawCanvasGesture()
         {
-            if (IsCurrentPageFrozen || IsBoardRoamingMode || _isVideoPresenterSpecialMode) return false;
+            if (IsCurrentPageFrozen || IsBoardRoamingMode) return false;
             if (drawingShapeMode != 0) return false;
             if (_pluginCanvasGestureHandler != null) return false;
+
+            // 视频展台：raw 接管书写后，双指就是预览画面的平移/缩放（旋转按约定禁用）。
+            if (_isVideoPresenterSpecialMode)
+                return BoothTwoFingerTranslateEnabled || BoothTwoFingerZoomEnabled;
+
             return CanUseCanvasTwoFingerGesture();
         }
 
@@ -1494,6 +1468,17 @@ namespace Ink_Canvas
             double scale = _rawGestureLastDistance > 1 ? distance / _rawGestureLastDistance : 1;
             double degrees = (angle - _rawGestureLastAngle) * 180.0 / Math.PI;
 
+            // 视频展台：双指作用于摄像头预览画面 + 画布墨迹，不走普通画布变换。
+            if (_isVideoPresenterSpecialMode)
+            {
+                UpdateRawBoothGesture(centerX, centerY, deltaX, deltaY, scale);
+                _rawGestureLastCenterX = centerX;
+                _rawGestureLastCenterY = centerY;
+                _rawGestureLastDistance = distance;
+                _rawGestureLastAngle = angle;
+                return;
+            }
+
             // 先旋转/缩放、后平移：缩放中心用当前两指中点，
             // 若先平移，ScaleAt 的中心会落在已平移的坐标系里，表现为画布缩放漂移。
             var matrix = Matrix.Identity;
@@ -1525,6 +1510,43 @@ namespace Ink_Canvas
             _rawGestureLastAngle = angle;
         }
 
+        /// <summary>
+        /// 空闲时兜底恢复浮动工具栏的命中能力。
+        /// <para>书写/手势期间会临时把 ViewboxFloatingBar.IsHitTestVisible 设为 false，
+        /// 让笔/touch 不被工具栏抢走；如果手势或触摸在异常路径结束（提前 return、丢 Up、
+        /// 切到选择模式等）没有恢复，浮窗的 WM_NCHITTEST 会整块返回 HTTRANSPARENT，
+        /// 表现就是“工具栏穿透输入”，点击直接画到画布上。</para>
+        /// </summary>
+        internal void EnsureFloatingBarInteractiveIfIdle()
+        {
+            try
+            {
+                // 还有任何输入会话（触点、手势、鼠标拖动）时不恢复。
+                // 物理笔即使仍在书写也不必阻止恢复：笔已被 inkCanvas 捕获，
+                // 工具栏重新可命中不会抢走当前笔画，反而是异常结束后唯一的恢复机会。
+                if (isTouchDown || isMouseDown || _isBoothMouseDragging) return;
+                if (_rawContacts.Count > 0 || _rawGestureActive || _palmGroupErasing || isPalmEraserActive)
+                    return;
+                if (dec != null && dec.Count > 0) return;
+                if (_canvasGestureOwnsTouchInput) return;
+                // 墨迹回放期间由回放自己管理浮动栏显隐与命中。
+                if (InkCanvasForInkReplay != null
+                    && InkCanvasForInkReplay.Visibility == Visibility.Visible)
+                    return;
+
+                if (ViewboxFloatingBar != null && !ViewboxFloatingBar.IsHitTestVisible)
+                    ViewboxFloatingBar.IsHitTestVisible = true;
+                if (BlackboardUIGridForInkReplay != null && !BlackboardUIGridForInkReplay.IsHitTestVisible)
+                    BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+                if (FloatingbarUIForInkReplay != null && !FloatingbarUIForInkReplay.IsHitTestVisible)
+                    FloatingbarUIForInkReplay.IsHitTestVisible = true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+        }
+
         private void RestoreRawEditingModeIfIdle()
         {
             if (!_rawStackHasWriting) return;
@@ -1546,6 +1568,7 @@ namespace Ink_Canvas
             _rawSavedEditingModeValid = false;
             EndTouchInkInputIfIdle();
             SetCursorBasedOnEditingMode(inkCanvas);
+            EnsureFloatingBarInteractiveIfIdle();
         }
 
         private void AbortRawContacts()
@@ -1558,11 +1581,6 @@ namespace Ink_Canvas
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 _rawModelers.Remove(RawStrokeIdBase + pair.Key);
             }
-            foreach (var pair in _rawMouseRoutes)
-                InjectRawMouse(pair.Value.Hwnd, WM_LBUTTONUP, pair.Value.LastScreenX, pair.Value.LastScreenY);
-            _rawMouseRoutes.Clear();
-            _rawMouseRouteOwner = -1;
-
             _rawContacts.Clear();
             _rawPalmActive = false;
             _rawPalmStableId = -1;
@@ -1584,6 +1602,7 @@ namespace Ink_Canvas
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             }
             RestoreRawEditingModeIfIdle();
+            EnsureFloatingBarInteractiveIfIdle();
         }
 
         // ================= 手掌擦 =================
@@ -1617,65 +1636,6 @@ namespace Ink_Canvas
             return true;
         }
 
-        // ================= 触摸→鼠标合成 =================
-
-        /// <summary>
-        /// 把画布上的触摸转成 WM_LBUTTON* 投给主窗口，用于选择/橡皮/形状等非笔工具，
-        /// 复用既有 WPF 鼠标逻辑。工具栏与非画布区域不经过这里。
-        /// </summary>
-        private void StartRawWindowMouseRoute(ContactTracker.ContactEvent ev, IntPtr hwnd,
-            int screenX, int screenY)
-        {
-            if (hwnd == IntPtr.Zero) return;
-
-            // WPF 只有一套鼠标状态：已有触点占用时，本触点直接吞掉，不能落笔也不能再注入。
-            if (_rawMouseRouteOwner != -1) return;
-
-            _rawMouseRoutes[ev.StableId] = new RawMouseRoute
-            {
-                Hwnd = hwnd,
-                LastSeenTick = Environment.TickCount64,
-                LastScreenX = screenX,
-                LastScreenY = screenY
-            };
-            _rawMouseRouteOwner = ev.StableId;
-            if (_rawContacts.TryGetValue(ev.StableId, out var state))
-                state.MouseRoute = true;
-            InjectRawMouse(hwnd, WM_LBUTTONDOWN, screenX, screenY);
-        }
-
-        /// <summary>双指手势接管前结束所有鼠标注入，避免 WPF 鼠标状态悬空。</summary>
-        private void EndAllRawMouseRoutes()
-        {
-            foreach (var pair in _rawMouseRoutes)
-                InjectRawMouse(pair.Value.Hwnd, WM_LBUTTONUP,
-                    pair.Value.LastScreenX, pair.Value.LastScreenY);
-            _rawMouseRoutes.Clear();
-            _rawMouseRouteOwner = -1;
-            foreach (var state in _rawContacts.Values)
-                state.MouseRoute = false;
-        }
-
-        private bool ContinueRawMouseRoute(ContactTracker.ContactEvent ev, uint message)
-        {
-            if (!_rawMouseRoutes.TryGetValue(ev.StableId, out var route)) return false;
-
-            route.LastSeenTick = Environment.TickCount64;
-            if (TryGetRawScreenPixel(ev.X, ev.Y, out int screenX, out int screenY))
-            {
-                route.LastScreenX = screenX;
-                route.LastScreenY = screenY;
-                InjectRawMouse(route.Hwnd, message, screenX, screenY);
-            }
-
-            if (message == WM_LBUTTONUP)
-            {
-                _rawMouseRoutes.Remove(ev.StableId);
-                if (_rawMouseRouteOwner == ev.StableId) _rawMouseRouteOwner = -1;
-            }
-            return true;
-        }
-
         /// <summary>设备静默/掉线时强制结束残留触点，避免 raw 栈永久拿不到 Up。</summary>
         private void FlushStaleRawContacts()
         {
@@ -1694,29 +1654,6 @@ namespace Ink_Canvas
             {
                 HandleRawContactUp(new ContactTracker.ContactEvent(
                     stableId, ContactTracker.Kind.Up, 0, 0, 0, 0, 0.5f));
-            }
-        }
-
-        /// <summary>鼠标路由也会因丢包卡住，超时后补一个 Up 并释放鼠标占用。</summary>
-        private void FlushStaleRawMouseRoutes()
-        {
-            if (_rawMouseRoutes.Count == 0) return;
-
-            long now = Environment.TickCount64;
-            List<int> stale = null;
-            foreach (var pair in _rawMouseRoutes)
-            {
-                if (now - pair.Value.LastSeenTick <= RawContactTimeoutMs) continue;
-                (stale ??= new List<int>()).Add(pair.Key);
-            }
-
-            if (stale == null) return;
-            foreach (int stableId in stale)
-            {
-                if (_rawMouseRoutes.TryGetValue(stableId, out var route))
-                    InjectRawMouse(route.Hwnd, WM_LBUTTONUP, route.LastScreenX, route.LastScreenY);
-                _rawMouseRoutes.Remove(stableId);
-                if (_rawMouseRouteOwner == stableId) _rawMouseRouteOwner = -1;
             }
         }
 
@@ -1773,18 +1710,6 @@ namespace Ink_Canvas
                 System.Diagnostics.Debug.WriteLine(ex);
                 return false;
             }
-        }
-
-        private static void InjectRawMouse(IntPtr hwnd, uint message, int screenX, int screenY)
-        {
-            if (hwnd == IntPtr.Zero) return;
-
-            var client = new RawPOINT { X = screenX, Y = screenY };
-            if (!RawScreenToClient(hwnd, ref client)) return;
-
-            long packed = ((long)(client.Y & 0xFFFF) << 16) | (uint)(client.X & 0xFFFF);
-            IntPtr wParam = message == WM_LBUTTONUP ? IntPtr.Zero : new IntPtr(MK_LBUTTON);
-            RawPostMessage(hwnd, message, wParam, new IntPtr(packed));
         }
 
         // ================= 坐标换算 =================
@@ -1904,6 +1829,10 @@ namespace Ink_Canvas
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             // raw 判定失效期间不要再吞 WPF 触摸，交回 WPF 保证至少单指能写。
             if (_rawInputSuspectDead) return;
+            // 只有 raw 真正要接管的笔工具画布输入才短路 WPF；选择/橡皮/形状、黑板漫游、
+            // 冻结页等全部保留 WPF 原生触摸，否则翻页按钮点不动、展台手势失效。
+            // 视频展台的笔工具书写也由 raw 接管，保证和白板/桌面同一套墨迹管线。
+            if (!CanRawStackOwnTouchInput()) return;
             try
             {
                 // 菜单/下拉/Popup 里的触摸不归 raw 管，必须先按事件来源排除。
@@ -1958,6 +1887,8 @@ namespace Ink_Canvas
         {
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (_rawInputSuspectDead) return;
+            // 与 PreviewTouchDown 同一口径：raw 不接管时保留 WPF 原生 Stylus 路径。
+            if (!CanRawStackOwnTouchInput()) return;
             try
             {
                 if (!IsTouchStylusDevice(e.StylusDevice)) return;
@@ -2041,6 +1972,40 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 视频展台特殊模式下 raw 是否接管当前触摸：只接管笔/颜色工具的画布书写。
+        /// 选择/橡皮/形状仍交给 WPF 原生路径，避免破坏展台原有交互。
+        /// <para>书写会话进行中（<see cref="_rawContacts"/> 非空）要持续接管：raw 自己会把
+        /// EditingMode 临时压成 None，不能因此把后续触点又交回 WPF。</para>
+        /// </summary>
+        private bool CanRawStackOwnBoothInk()
+        {
+            if (!_isVideoPresenterSpecialMode) return false;
+            if (!IsRawInputStackEnabled || !_rawInputInitialized) return false;
+            if (inkCanvas == null || !inkCanvas.IsLoaded) return false;
+            if (!IsLoaded || !IsVisible) return false;
+            if (WindowState == WindowState.Minimized) return false;
+            if (IsCurrentPageFrozen) return false;
+            if (drawingShapeMode != 0 || isSingleFingerDragMode) return false;
+            if (_pluginCanvasGestureHandler != null) return false;
+            if (_rawContacts.Count > 0) return true;
+
+            var mode = inkCanvas.EditingMode;
+            if (mode == InkCanvasEditingMode.Select
+                || mode == InkCanvasEditingMode.EraseByPoint
+                || mode == InkCanvasEditingMode.EraseByStroke)
+                return false;
+            if (_currentToolMode != "pen" && _currentToolMode != "color"
+                && mode != InkCanvasEditingMode.Ink)
+                return false;
+
+            return true;
+        }
+
+        /// <summary>raw 触摸统一入口：普通画布书写，或视频展台的笔工具书写。</summary>
+        private bool CanRawStackOwnTouchInput()
+            => CanRawStackOwnInput() || CanRawStackOwnBoothInk();
+
+        /// <summary>
         /// PreviewTouchDown 入口：命中画布且属于 raw 接管范围时返回 true，
         /// 调用方应直接 return（不设 Handled，保留 Manipulation 提升）。
         /// </summary>
@@ -2065,7 +2030,7 @@ namespace Ink_Canvas
 
         private bool TrySuppressWpfTouchDownForRawInputStack(TouchEventArgs e)
         {
-            if (!CanRawStackOwnInput()) return false;
+            if (!CanRawStackOwnTouchInput()) return false;
 
             try
             {
@@ -2294,7 +2259,7 @@ namespace Ink_Canvas
             string inkThread = Helpers.InkLiveRender.Enabled
                 ? "墨迹线程 " + Helpers.InkLiveRender.DescribeState()
                 : "墨迹线程 关闭";
-            return $"输入 RawInput{continuous} | 触摸设备 {_rawTouchDeviceHandles.Count} | 触点 {_rawContacts.Count} | 笔 {activeStrokes} | 触摸鼠标路由 {_rawMouseRoutes.Count}\n"
+            return $"输入 RawInput{continuous} | 触摸设备 {_rawTouchDeviceHandles.Count} | 触点 {_rawContacts.Count} | 笔 {activeStrokes}\n"
                  + $"鼠标 {RawMouseInput.DeviceCount} 只（{mouseMode}）| 鼠标笔 {activeMouseStrokes} | 同时活动 {RawMouseInput.ConcurrentActiveCount(RawMouseConcurrentSeconds)}\n"
                  + promotedLine + "\n"
                  + $"帧 {_rawFrameCount} | 事件 {_rawEventCount} | WPF拦截 {_rawWpfSuppressedCount} | {_rawLastEvent} | {gesture} | {_rawLastDevice}\n"
@@ -2329,10 +2294,6 @@ namespace Ink_Canvas
         private static extern int RawGetSystemMetrics(int nIndex);
 
         private const uint GA_ROOT = 2;
-        private const uint WM_MOUSEMOVE = 0x0200;
-        private const uint WM_LBUTTONDOWN = 0x0201;
-        private const uint WM_LBUTTONUP = 0x0202;
-        private const int MK_LBUTTON = 0x0001;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct RawPOINT
@@ -2359,8 +2320,5 @@ namespace Ink_Canvas
 
         [DllImport("user32.dll", EntryPoint = "ClientToScreen")]
         private static extern bool RawClientToScreen(IntPtr hwnd, ref RawPOINT point);
-
-        [DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
-        private static extern bool RawPostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     }
 }

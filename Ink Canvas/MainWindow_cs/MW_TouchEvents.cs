@@ -1388,13 +1388,27 @@ namespace Ink_Canvas
         /// </remarks>
         private async void MainWindow_StylusUp(object sender, StylusEventArgs e)
         {
-            if (IsBoardRoamingMode) return;
-            if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
-            if (IsTouchStylusDevice(e.StylusDevice))
+            if (IsBoardRoamingMode)
+            {
+                EnsureFloatingBarInteractiveIfIdle();
                 return;
+            }
+            if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select)
+            {
+                // 提前 return 时也要恢复浮动栏命中，否则按下时设的 IsHitTestVisible=false
+                // 会永久生效，工具栏变成点击穿透。
+                EnsureFloatingBarInteractiveIfIdle();
+                return;
+            }
+            if (IsTouchStylusDevice(e.StylusDevice))
+            {
+                EnsureFloatingBarInteractiveIfIdle();
+                return;
+            }
             if (_canvasGestureOwnsTouchInput)
             {
                 e.Handled = true;
+                EnsureFloatingBarInteractiveIfIdle();
                 return;
             }
 

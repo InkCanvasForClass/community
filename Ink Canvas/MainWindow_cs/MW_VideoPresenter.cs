@@ -556,7 +556,11 @@ namespace Ink_Canvas
         private void EnterVideoPresenterSpecialMode()
         {
             if (_isVideoPresenterSpecialMode) return;
+            // 进入展台前保存桌面/白板自己的工具状态；展台使用独立槽。
+            CaptureToolState(CurrentToolStateSlot());
             _isVideoPresenterSpecialMode = true;
+            // 首次进入展台没有历史状态，保持现有默认（红色笔）；再次进入恢复展台上次的工具。
+            QueueToolStateRestore();
             _toolModeBeforeSpecialMode = string.IsNullOrWhiteSpace(_currentToolMode)
                 ? "cursor"
                 : _currentToolMode;
@@ -741,7 +745,10 @@ namespace Ink_Canvas
             if (!_isVideoPresenterSpecialMode) return;
             // 保存方法依赖展台模式标志，必须在退出模式前调用。
             SaveCurrentBoothState();
+            // 记录展台自己的工具状态，退出后恢复桌面/白板的独立槽。
+            CaptureToolState(CurrentToolStateSlot());
             _isVideoPresenterSpecialMode = false;
+            QueueToolStateRestore();
             // 退出展台后恢复双指旋转开关
             SetBoothGestureRotationUiEnabled(true);
             _boothMediaOpened = false;
@@ -2421,6 +2428,73 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"ScaleInkCanvasStrokes 异常: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 视频展台下的 raw 双指手势：作用于摄像头预览画面（平移/缩放），并同步变换画布墨迹。
+        /// <para>与 <see cref="VideoPresenterSpecialMode_ManipulationDelta"/> 保持同一套数学，
+        /// 只是数据源从 WPF Manipulation 换成 raw 触点；展台旋转按约定禁用。</para>
+        /// </summary>
+        /// <param name="originX">两指中点（inkCanvas 坐标）。</param>
+        /// <param name="originY">两指中点（inkCanvas 坐标）。</param>
+        /// <param name="deltaX">本帧中点位移。</param>
+        /// <param name="deltaY">本帧中点位移。</param>
+        /// <param name="scale">本帧两指距离比。</param>
+        private void UpdateRawBoothGesture(double originX, double originY,
+            double deltaX, double deltaY, double scale)
+        {
+            if (!_isVideoPresenterSpecialMode) return;
+
+            bool translateEnabled = BoothTwoFingerTranslateEnabled;
+            bool zoomEnabled = BoothTwoFingerZoomEnabled;
+            if (!translateEnabled && !zoomEnabled) return;
+
+            try
+            {
+                if (translateEnabled && (Math.Abs(deltaX) > 0.01 || Math.Abs(deltaY) > 0.01))
+                {
+                    _boothPreviewTranslateX += deltaX;
+                    _boothPreviewTranslateY += deltaY;
+                    ApplyBoothPreviewTransform();
+
+                    var translateMatrix = new System.Windows.Media.Matrix();
+                    translateMatrix.Translate(deltaX, deltaY);
+                    foreach (var stroke in inkCanvas.Strokes)
+                        stroke.Transform(translateMatrix, false);
+                    timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
+                    ResetRotationBaseline();
+                }
+
+                if (zoomEnabled && Math.Abs(scale - 1.0) > 0.0001)
+                {
+                    double newScale = Math.Max(0.1, Math.Min(10.0, _boothPreviewScale * scale));
+                    double ratio = _boothPreviewScale > 0 ? newScale / _boothPreviewScale : 1.0;
+                    if (Math.Abs(ratio - 1.0) >= 0.0001)
+                    {
+                        // 预览变换与墨迹缩放都用容器坐标；raw 给的是 inkCanvas 坐标，先换算一次。
+                        System.Windows.Point origin;
+                        try
+                        {
+                            origin = VideoPresenterSpecialModeContainer.PointFromScreen(
+                                inkCanvas.PointToScreen(new System.Windows.Point(originX, originY)));
+                        }
+                        catch
+                        {
+                            origin = new System.Windows.Point(originX, originY);
+                        }
+
+                        _boothPreviewTranslateX = origin.X - (origin.X - _boothPreviewTranslateX) * ratio;
+                        _boothPreviewTranslateY = origin.Y - (origin.Y - _boothPreviewTranslateY) * ratio;
+                        _boothPreviewScale = newScale;
+                        ApplyBoothPreviewTransform();
+                        ScaleInkCanvasStrokes(origin, ratio);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"UpdateRawBoothGesture 异常: {ex.Message}", LogHelper.LogType.Error);
             }
         }
 

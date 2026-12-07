@@ -4870,9 +4870,112 @@ namespace Ink_Canvas
         /// <remarks>
         /// 切换过程中会保存/清理/恢复画笔轨迹，显示或隐藏白板/黑板面板、手势面板与 PPT 控件，调整主题与悬浮工具栏可见性，处理全屏/工作区尺寸恢复或进入全屏，以及在进入白板时检查剪贴板并显示粘贴提示。该方法还会触发隐藏/显示墨迹画布的逻辑（通过调用 BtnHideInkCanvas_Click）。
         /// </remarks>
+        // ================= 按模式独立的工具状态 =================
+        // 0=桌面/屏幕，1=白板/黑板，2=视频展台。
+        // 工具、编辑模式、几何图形、笔类型、橡皮标记与笔色各自保存，切换模式时恢复目标槽。
+        private sealed class ModeToolState
+        {
+            public bool Valid;
+            public string ToolMode = "cursor";
+            public InkCanvasEditingMode EditingMode = InkCanvasEditingMode.None;
+            public int DrawingShapeMode;
+            public int PenType;
+            public int HighlighterColor;
+            public bool ForceEraser;
+            public bool SingleFingerDrag;
+            public int InkColor = -1;
+        }
+
+        private readonly ModeToolState[] _modeToolStates =
+        {
+            new ModeToolState(), new ModeToolState(), new ModeToolState()
+        };
+        private bool _toolStateRestoreQueued;
+
+        /// <summary>当前工具状态属于哪个模式槽：0 桌面、1 白板/黑板、2 视频展台。</summary>
+        private int CurrentToolStateSlot()
+            => _isVideoPresenterSpecialMode ? 2 : (currentMode == 0 ? 0 : 1);
+
+        /// <summary>把当前工具状态写入指定模式槽（模式切换前调用）。</summary>
+        private void CaptureToolState(int slot)
+        {
+            if (slot < 0 || slot >= _modeToolStates.Length) return;
+            var state = _modeToolStates[slot];
+            state.Valid = true;
+            state.ToolMode = string.IsNullOrWhiteSpace(_currentToolMode) ? "cursor" : _currentToolMode;
+            state.EditingMode = inkCanvas?.EditingMode ?? InkCanvasEditingMode.None;
+            state.DrawingShapeMode = drawingShapeMode;
+            state.PenType = penType;
+            state.HighlighterColor = highlighterColor;
+            state.ForceEraser = forceEraser;
+            state.SingleFingerDrag = isSingleFingerDragMode;
+            state.InkColor = currentMode == 0 ? lastDesktopInkColor : lastBoardInkColor;
+        }
+
+        /// <summary>应用指定模式槽的工具状态；没有历史记录时保持现有行为（首次进入的默认态）。</summary>
+        private void ApplyToolState(int slot)
+        {
+            if (slot < 0 || slot >= _modeToolStates.Length) return;
+            var state = _modeToolStates[slot];
+            if (!state.Valid || inkCanvas == null) return;
+
+            try
+            {
+                if (state.InkColor >= 0)
+                {
+                    if (currentMode == 0) lastDesktopInkColor = state.InkColor;
+                    else lastBoardInkColor = state.InkColor;
+                }
+                drawingShapeMode = state.DrawingShapeMode;
+                penType = state.PenType;
+                highlighterColor = state.HighlighterColor;
+                forceEraser = state.ForceEraser;
+                isSingleFingerDragMode = state.SingleFingerDrag;
+
+                SetCurrentToolMode(state.EditingMode);
+                UpdateCurrentToolMode(state.ToolMode);
+                CheckColorTheme();
+                CheckPenTypeUIState();
+                SetFloatingBarHighlightPosition(state.ToolMode);
+                SyncWinRTInkPipelineWithLogicalTool();
+                RefreshIdleMiniBarState();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"恢复模式工具状态失败: {ex}", LogHelper.LogType.Warning);
+            }
+        }
+
+        /// <summary>
+        /// 模式切换收尾后延迟应用目标模式的工具状态。
+        /// 必须晚于 SwitchToDefaultPen / ColorSwitchCheck / CheckColorTheme 等收敛逻辑，
+        /// 否则会被它们重新改成默认笔。
+        /// </summary>
+        private void QueueToolStateRestore()
+        {
+            if (_toolStateRestoreQueued) return;
+            _toolStateRestoreQueued = true;
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _toolStateRestoreQueued = false;
+                    ApplyToolState(CurrentToolStateSlot());
+                }), DispatcherPriority.Loaded);
+            }
+            catch (Exception ex)
+            {
+                // 窗口关闭/调度器已停止时忽略：此时也不需要再恢复界面状态。
+                _toolStateRestoreQueued = false;
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+        }
+
         private void SwitchBackground(object sender, RoutedEventArgs e)
         {
             TraceToolbarMode("SwitchBackground begin");
+            int toolSlotBefore = CurrentToolStateSlot();
+            CaptureToolState(toolSlotBefore);
             if (GridTransparencyFakeBackground.Background == Brushes.Transparent)
             {
                 if (currentMode == 0)
@@ -5051,6 +5154,10 @@ namespace Ink_Canvas
             }
 
             SyncPdfPageSidebarWithCanvas();
+
+            // 真正发生了模式切换才恢复目标槽；未切换时保持当前状态不动。
+            if (CurrentToolStateSlot() != toolSlotBefore)
+                QueueToolStateRestore();
         }
 
         public int BoundsWidth = 5;
