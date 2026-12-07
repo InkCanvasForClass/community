@@ -1321,14 +1321,12 @@ namespace Ink_Canvas.Helpers
                                 if (!endpointNearGap)
                                     continue;
 
-                                // A third endpoint inside the proposed merged span is
-                                // a real junction, not a reason to keep a pen-lift gap.
-                                // Merge the collinear fragments first; the junction pass
-                                // immediately afterwards splits the merged edge at this
-                                // endpoint, preserving the graph vertex and its degree.
-                                // Endpoints outside the span (or too far from its axis)
-                                // still block the merge, so nearby unrelated branches
-                                // cannot be absorbed.
+                                // Any third endpoint near the shared joint proves
+                                // that this is not an isolated degree-2 pen-lift seam.
+                                // Do not merge through it: the projected junction pass
+                                // cannot reliably restore a vertex after the joint has
+                                // been erased, especially when the branch is itself
+                                // almost collinear with one of the incident edges.
                                 double candidateDx = secondOuter.X - firstOuter.X;
                                 double candidateDy = secondOuter.Y - firstOuter.Y;
                                 double candidateLengthSquared =
@@ -1346,7 +1344,10 @@ namespace Ink_Canvas.Helpers
                                 bool isInteriorJunction =
                                     projection >= 0.04 && projection <= 0.96 &&
                                     distanceToCandidateLine <= junctionEndpointGap;
-                                hasThirdEndpoint = !isInteriorJunction;
+                                // Even an interior endpoint is a topological junction.
+                                // Preserve the two segments so graph construction sees
+                                // the original degree instead of collapsing the branch.
+                                hasThirdEndpoint = true;
                             }
                             if (hasThirdEndpoint)
                                 continue;
