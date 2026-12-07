@@ -171,6 +171,8 @@ namespace InkCanvas.Calibration.Tests
 
             var active = strokes[11];
             var result = InkGeometrySemanticRecognizer.Recognize(strokes, active);
+            if (!result.IsSuccess)
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, active));
             Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
                 "The cuboid subgraph should be found despite an attached construction loop");
             Require(result.Segments.Count == 12 && result.StrokesToRemove.Count == 12,
