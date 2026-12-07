@@ -3659,7 +3659,7 @@ namespace Ink_Canvas
                 }
 
                 // 执行模式切换
-                inkCanvas.EditingMode = newMode;
+                inkCanvas.EditingMode = IsExternalAnnotationActive ? InkCanvasEditingMode.None : newMode;
                 if (_isVideoPresenterSpecialMode)
                 {
                     // 用户主动切换工具，清除临时保存的触摸模式，防止后续抬手误覆盖用户的主动选择
@@ -3695,6 +3695,14 @@ namespace Ink_Canvas
 
                 // 执行额外的操作（如果有）
                 additionalActions?.Invoke();
+                if (IsExternalAnnotationActive)
+                {
+                    UpdateCurrentToolMode(newMode == InkCanvasEditingMode.Ink ? "pen" :
+                        newMode == InkCanvasEditingMode.Select ? "select" :
+                        newMode == InkCanvasEditingMode.EraseByPoint ? "eraser" :
+                        newMode == InkCanvasEditingMode.EraseByStroke ? "eraserByStrokes" : "cursor");
+                    SyncPresentationAnnotation();
+                }
                 return true;
 
             }
