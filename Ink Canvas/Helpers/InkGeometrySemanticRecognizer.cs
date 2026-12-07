@@ -68,7 +68,7 @@ namespace Ink_Canvas.Helpers
                 report.AppendLine($"  junction[{i}]={segment.Start.X:F1},{segment.Start.Y:F1}->{segment.End.X:F1},{segment.End.Y:F1}; sources=[{string.Join(",", segment.SourceStrokes.Select(source => strokes.IndexOf(source)))}]");
             }
 
-            var graph = BuildHandDrawnGeometryGraph(raw);
+            var graph = BuildHandDrawnGeometryGraph(junctionSegments);
             report.AppendLine($"stage3.graph: vertices={graph.Vertices.Count}; edges={graph.Edges.Count}; components={graph.Components.Count}");
             for (int i = 0; i < graph.Vertices.Count; i++)
                 report.AppendLine($"  vertex[{i}]={graph.Vertices[i].Position.X:F1},{graph.Vertices[i].Position.Y:F1}; semanticCorner={graph.Vertices[i].IsSemanticCorner}");
