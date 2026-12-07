@@ -757,6 +757,11 @@ namespace Ink_Canvas.Helpers
             // and manufacture extra branches/vertices, making diagnostics and
             // production disagree about the graph being matched.
             IList<RawSegment> junctionAwareSegments = rawSegments;
+            double medianEdgeLength = Median(junctionAwareSegments.Select(
+                segment => Distance(segment.Start, segment.End)));
+            double endpointSnapTolerance = Math.Max(
+                MinimumEndpointSnapTolerance,
+                Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.18));
 
             // Build endpoint clusters from the complete endpoint set instead of
             // assigning vertices incrementally. Incremental nearest-centroid snapping
