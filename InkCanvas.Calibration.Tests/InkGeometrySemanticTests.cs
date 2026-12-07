@@ -39,6 +39,7 @@ namespace InkCanvas.Calibration.Tests
                 RetriesPromisingPartialTopologyWithExpandedContext,
                 HonorsPerSolidTypeToggles,
                 PreservesSourceStylePerCorrectedEdge,
+                AssignsVisibilityAndRenderingStyleToEverySolidEdge,
                 RecognitionDoesNotMutateSourcePoints,
                 ContextWindowBenchmark
             };
@@ -364,6 +365,53 @@ namespace InkCanvas.Calibration.Tests
 
             Require(mappedSources.Count == strokes.Count,
                 "Each independently styled source edge must retain its own style association");
+        }
+
+        private static void AssignsVisibilityAndRenderingStyleToEverySolidEdge()
+        {
+            var cuboidStrokes = CreateCuboid();
+            var cuboid = InkGeometrySemanticRecognizer.Recognize(
+                cuboidStrokes, cuboidStrokes[cuboidStrokes.Count - 1]);
+            Require(cuboid.IsSuccess, "Visibility test cuboid was not recognized");
+            Require(cuboid.Segments.Any(segment => segment.Visibility == InkGeometryEdgeVisibility.Hidden),
+                "A projected cuboid edge passing behind a face should be inferred as hidden");
+
+            var solids = new[]
+            {
+                cuboid,
+                RecognizeSolid(CreateSquarePyramid()),
+                RecognizeSolid(CreateTriangularPrism()),
+                RecognizeSolid(CreateTetrahedron())
+            };
+
+            foreach (var solid in solids)
+            {
+                Require(solid.IsSuccess, "A visibility test solid was not recognized");
+                foreach (var segment in solid.Segments)
+                {
+                    Require(segment.Visibility != InkGeometryEdgeVisibility.Unknown,
+                        "Every recognized solid edge must have an explicit visibility classification");
+                    if (segment.Visibility == InkGeometryEdgeVisibility.Hidden)
+                    {
+                        Require(segment.LineStyle == InkGeometryLineStyle.Dashed,
+                            "Hidden edges must request dashed rendering");
+                        Require(!string.IsNullOrWhiteSpace(segment.OccludedByFaceId),
+                            "A hidden edge must identify its occluding face");
+                    }
+                    else
+                    {
+                        Require(segment.LineStyle == InkGeometryLineStyle.Solid,
+                            "Visible edges must request solid rendering");
+                        Require(segment.OccludedByFaceId == null,
+                            "Visible edges must not name an occluding face");
+                    }
+                }
+            }
+        }
+
+        private static InkGeometryRecognitionResult RecognizeSolid(StrokeCollection strokes)
+        {
+            return InkGeometrySemanticRecognizer.Recognize(strokes, strokes[strokes.Count - 1]);
         }
 
         private static void RecognitionDoesNotMutateSourcePoints()
