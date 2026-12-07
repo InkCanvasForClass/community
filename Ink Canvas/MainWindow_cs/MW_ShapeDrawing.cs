@@ -2349,30 +2349,27 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="sender">事件发送者</param>
         /// <param name="e">鼠标事件参数</param>
-        /// <remarks>
-        /// 当在主窗口上移动鼠标时：
-        /// 1. 如果启用了光标显示，则显示光标并根据编辑模式设置光标
-        /// 2. 如果禁用了光标显示：
-        ///    - 如果没有触笔设备，则显示光标
-        ///    - 如果有触笔设备，则隐藏光标
-        /// </remarks>
         private void MainWindow_OnMouseMove(object sender, MouseEventArgs e)
         {
             if (Settings.Canvas.IsShowCursor)
             {
-                System.Windows.Forms.Cursor.Show();
                 SetCursorBasedOnEditingMode(inkCanvas);
+                return;
             }
-            else
+
+            if (inkCanvas.ActiveEditingMode != InkCanvasEditingMode.Ink || IsBoardRoamingMode)
+                return;
+
+            // 只隐藏书写区内的笔光标，让工具栏和其他控件继续使用自己的光标。
+            if (inkCanvas.IsMouseOver && e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Stylus)
             {
-                if (e.StylusDevice == null)
-                {
-                    System.Windows.Forms.Cursor.Show();
-                }
-                else
-                {
-                    System.Windows.Forms.Cursor.Hide();
-                }
+                inkCanvas.Cursor = Cursors.None;
+                inkCanvas.UseCustomCursor = true;
+                inkCanvas.ForceCursor = true;
+            }
+            else if (inkCanvas.UseCustomCursor && inkCanvas.Cursor == Cursors.None)
+            {
+                SetCursorBasedOnEditingMode(inkCanvas);
             }
         }
     }
