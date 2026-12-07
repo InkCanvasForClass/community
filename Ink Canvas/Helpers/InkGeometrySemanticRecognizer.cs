@@ -308,6 +308,7 @@ namespace Ink_Canvas.Helpers
                 if (candidate.SourceStrokes.Any(discardedSources.Contains))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
 
+                var edgeVisibility = InferEdgeVisibility(candidate);
                 var segments = new List<InkGeometryLineSegment>(candidate.Edges.Count);
                 foreach (var edge in candidate.Edges)
                 {
@@ -317,10 +318,14 @@ namespace Ink_Canvas.Helpers
                     if (!HaveCompatibleDrawingAttributes(edge.SourceStrokes))
                         return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
 
+                    var visibility = edgeVisibility[edge];
                     segments.Add(new InkGeometryLineSegment(
                         graph.Vertices[edge.Start].Position,
                         graph.Vertices[edge.End].Position,
-                        edge.SourceStrokes.First()));
+                        edge.SourceStrokes.First(),
+                        visibility.Visibility,
+                        visibility.LineStyle,
+                        visibility.OccludedByFaceId));
                 }
 
                 var result = new InkGeometryRecognitionResult(
@@ -2015,6 +2020,184 @@ namespace Ink_Canvas.Helpers
             return false;
         }
 
+        /// <summary>
+        /// Infers projected face occlusion from the recognized polyhedron's actual
+        /// face cycles. An edge is hidden only when most of its interior samples lie
+        /// strictly inside a face that does not contain that edge as a boundary.
+        /// This is deliberately conservative: an edge with no unambiguous projected
+        /// occluder remains visible.
+        /// </summary>
+        private static Dictionary<GraphEdge, EdgeVisibilityInfo> InferEdgeVisibility(
+            GraphComponent component)
+        {
+            var faces = FindSolidFaceCycles(component);
+            var result = new Dictionary<GraphEdge, EdgeVisibilityInfo>();
+
+            foreach (var edge in component.Edges)
+            {
+                Point start = component.VerticesByIndex[edge.Start].Position;
+                Point end = component.VerticesByIndex[edge.End].Position;
+                EdgeVisibilityInfo occluder = null;
+                int bestInsideSamples = 0;
+
+                foreach (var face in faces)
+                {
+                    if (face.Vertices.Contains(edge.Start) && face.Vertices.Contains(edge.End))
+                        continue;
+
+                    var polygon = face.Vertices
+                        .Select(index => component.VerticesByIndex[index].Position)
+                        .ToArray();
+                    int insideSamples = 0;
+                    foreach (double t in new[] { 0.25, 0.5, 0.75 })
+                    {
+                        var sample = new Point(
+                            start.X + (end.X - start.X) * t,
+                            start.Y + (end.Y - start.Y) * t);
+                        if (IsStrictlyInsidePolygon(sample, polygon))
+                            insideSamples++;
+                    }
+
+                    if (insideSamples > bestInsideSamples)
+                    {
+                        bestInsideSamples = insideSamples;
+                        occluder = new EdgeVisibilityInfo(
+                            InkGeometryEdgeVisibility.Hidden,
+                            InkGeometryLineStyle.Dashed,
+                            face.Id);
+                    }
+                }
+
+                // Require at least two of three interior samples to be covered by
+                // the same non-boundary face; a single accidental crossing is not
+                // sufficient evidence that the edge is occluded.
+                result[edge] = bestInsideSamples >= 2 && occluder != null
+                    ? occluder
+                    : new EdgeVisibilityInfo(
+                        InkGeometryEdgeVisibility.Visible,
+                        InkGeometryLineStyle.Solid,
+                        null);
+            }
+
+            return result;
+        }
+
+        private static List<SolidFaceCycle> FindSolidFaceCycles(GraphComponent component)
+        {
+            var faces = new List<SolidFaceCycle>();
+            int vertexCount = component.Vertices.Count;
+            var adjacency = Enumerable.Range(0, vertexCount)
+                .Select(_ => new List<int>())
+                .ToArray();
+            foreach (var edge in component.Edges)
+            {
+                int a = component.LocalIndexOf(edge.Start);
+                int b = component.LocalIndexOf(edge.End);
+                if (a < 0 || b < 0)
+                    continue;
+                adjacency[a].Add(b);
+                adjacency[b].Add(a);
+            }
+
+            var unique = new HashSet<string>();
+            for (int start = 0; start < vertexCount; start++)
+            {
+                var path = new List<int> { start };
+                var visited = new HashSet<int> { start };
+                Search(start, start);
+
+                void Search(int current, int previous)
+                {
+                    foreach (int next in adjacency[current])
+                    {
+                        if (next == start && path.Count >= 3)
+                        {
+                            if (path[1] >= path[path.Count - 1])
+                                continue;
+                            string key = string.Join("-", path);
+                            if (unique.Add(key))
+                            {
+                                faces.Add(new SolidFaceCycle(
+                                    "F" + (faces.Count + 1),
+                                    path.Select(component.GlobalIndexAt).ToArray()));
+                            }
+                            continue;
+                        }
+
+                        // Keep the smallest local vertex as the cycle's first
+                        // vertex, preventing duplicate rotations during enumeration.
+                        if (next <= start || next == previous || visited.Contains(next) ||
+                            path.Count >= 4)
+                            continue;
+
+                        visited.Add(next);
+                        path.Add(next);
+                        Search(next, current);
+                        path.RemoveAt(path.Count - 1);
+                        visited.Remove(next);
+                    }
+                }
+            }
+
+            return faces;
+        }
+
+        private static bool IsStrictlyInsidePolygon(Point point, IList<Point> polygon)
+        {
+            if (polygon == null || polygon.Count < 3)
+                return false;
+
+            bool inside = false;
+            for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+            {
+                Point a = polygon[j];
+                Point b = polygon[i];
+                if (DistanceFromLine(a, b, point) < 2.0 &&
+                    point.X >= Math.Min(a.X, b.X) - 2.0 &&
+                    point.X <= Math.Max(a.X, b.X) + 2.0 &&
+                    point.Y >= Math.Min(a.Y, b.Y) - 2.0 &&
+                    point.Y <= Math.Max(a.Y, b.Y) + 2.0)
+                    return false;
+
+                bool crosses = (a.Y > point.Y) != (b.Y > point.Y) &&
+                    point.X < (b.X - a.X) * (point.Y - a.Y) /
+                    ((b.Y - a.Y) == 0 ? double.Epsilon : (b.Y - a.Y)) + a.X;
+                if (crosses)
+                    inside = !inside;
+            }
+
+            return inside;
+        }
+
+        private sealed class SolidFaceCycle
+        {
+            public SolidFaceCycle(string id, int[] vertices)
+            {
+                Id = id;
+                Vertices = vertices;
+            }
+
+            public string Id { get; }
+            public int[] Vertices { get; }
+        }
+
+        private sealed class EdgeVisibilityInfo
+        {
+            public EdgeVisibilityInfo(
+                InkGeometryEdgeVisibility visibility,
+                InkGeometryLineStyle lineStyle,
+                string occludedByFaceId)
+            {
+                Visibility = visibility;
+                LineStyle = lineStyle;
+                OccludedByFaceId = occludedByFaceId;
+            }
+
+            public InkGeometryEdgeVisibility Visibility { get; }
+            public InkGeometryLineStyle LineStyle { get; }
+            public string OccludedByFaceId { get; }
+        }
+
         private static double NormalizeUndirectedAngle(double angle)
         {
             while (angle < 0) angle += Math.PI;
@@ -2186,6 +2369,13 @@ namespace Ink_Canvas.Helpers
             public int[] GetDegrees() => Degrees;
 
             public int LocalIndexOf(int globalIndex) => _localIndices.TryGetValue(globalIndex, out var local) ? local : -1;
+
+            public int GlobalIndexAt(int localIndex)
+            {
+                if (localIndex < 0 || localIndex >= _localIndices.Count)
+                    return -1;
+                return _localIndices.First(pair => pair.Value == localIndex).Key;
+            }
 
             public bool ContainsStroke(Stroke stroke) => SourceStrokes.Contains(stroke);
 
