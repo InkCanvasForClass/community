@@ -2467,7 +2467,6 @@ namespace Ink_Canvas
                 canvas.UseCustomCursor = true;
                 canvas.ForceCursor = true;
                 canvas.Cursor = Cursors.Cross;
-                System.Windows.Forms.Cursor.Show();
                 return;
             }
 
@@ -2484,7 +2483,6 @@ namespace Ink_Canvas
                 canvas.UseCustomCursor = true;
                 canvas.ForceCursor = true;
                 canvas.Cursor = _isBoardRoamingPointerDown ? Cursors.Hand : Cursors.Arrow;
-                System.Windows.Forms.Cursor.Show();
                 return;
             }
 
@@ -2517,28 +2515,11 @@ namespace Ink_Canvas
 
                     canvas.Cursor = targetCursor ?? LoadBuiltInPenCursor();
                 }
-
-                // 确保光标可见，无论是鼠标、触控还是手写笔
-                System.Windows.Forms.Cursor.Show();
-
-                // 确保手写笔模式下也能显示光标
-                if (Tablet.TabletDevices.Count > 0)
-                {
-                    foreach (TabletDevice device in Tablet.TabletDevices)
-                    {
-                        if (device.Type == TabletDeviceType.Stylus)
-                        {
-                            System.Windows.Forms.Cursor.Show();
-                            break;
-                        }
-                    }
-                }
             }
             else
             {
                 canvas.UseCustomCursor = false;
                 canvas.ForceCursor = false;
-                System.Windows.Forms.Cursor.Show();
             }
         }
 
@@ -3669,23 +3650,20 @@ namespace Ink_Canvas
         {
             try
             {
-                // 检查启动参数中是否有.icstk文件
-                string icstkFile = FileAssociationManager.GetIcstkFileFromArgs(App.StartArgs);
+                // 检查启动参数中是否有墨迹文件
+                string strokeFile = FileAssociationManager.GetIcstkFileFromArgs(App.StartArgs);
 
-                if (!string.IsNullOrEmpty(icstkFile))
+                if (!string.IsNullOrEmpty(strokeFile))
                 {
-                    LogHelper.WriteLogToFile($"检测到命令行参数中的.icstk文件: {icstkFile}", LogHelper.LogType.Event);
+                    LogHelper.WriteLogToFile($"检测到命令行参数中的墨迹文件: {strokeFile}", LogHelper.LogType.Event);
 
                     // 延迟执行，确保UI已完全加载
-                    Dispatcher.BeginInvoke(new Action(async () =>
+                    Dispatcher.BeginInvoke(new Action(() =>
                     {
                         try
                         {
                             // 打开文件
-                            await OpenSingleStrokeFileAsync(icstkFile);
-                            // UInk 异步解码完成后会报告实际打开结果。
-                            if (!FileAssociationManager.IsUInkStrokeFile(icstkFile))
-                                ShowNotification(string.Format(Properties.MainWindowStrings.Main_StrokesFileLoaded, Path.GetFileName(icstkFile)));
+                            OpenStrokeFileFromShell(strokeFile);
                         }
                         catch (Exception ex)
                         {
@@ -3741,7 +3719,7 @@ namespace Ink_Canvas
                 // 执行模式切换
                 CommitPendingStrokeManipulationHistory();
                 CancelShapePreview();
-                inkCanvas.EditingMode = newMode;
+                inkCanvas.EditingMode = IsExternalAnnotationActive ? InkCanvasEditingMode.None : newMode;
                 if (_isVideoPresenterSpecialMode)
                 {
                     // 用户主动切换工具，清除临时保存的触摸模式，防止后续抬手误覆盖用户的主动选择
@@ -3777,6 +3755,14 @@ namespace Ink_Canvas
 
                 // 执行额外的操作（如果有）
                 additionalActions?.Invoke();
+                if (IsExternalAnnotationActive)
+                {
+                    UpdateCurrentToolMode(newMode == InkCanvasEditingMode.Ink ? "pen" :
+                        newMode == InkCanvasEditingMode.Select ? "select" :
+                        newMode == InkCanvasEditingMode.EraseByPoint ? "eraser" :
+                        newMode == InkCanvasEditingMode.EraseByStroke ? "eraserByStrokes" : "cursor");
+                    SyncPresentationAnnotation();
+                }
                 return true;
 
             }

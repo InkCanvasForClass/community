@@ -42,7 +42,8 @@ internal static class LiveWordTests
             app.Visible = true;
             app.ScreenRefresh();
             check(WordWindowSelector.IsWordWindow(hwnd) && !WordWindowSelector.IsWordWindow(IntPtr.Zero), "Word window validation accepted a stale handle or rejected the real document");
-            int cloak = 1; DwmSetWindowAttribute(hwnd, 13, ref cloak, 4);
+            // Tracking exercises Word's visible layout, including repaint after a scroll.
+            if (!trackingOnly) { int cloak = 1; DwmSetWindowAttribute(hwnd, 13, ref cloak, 4); }
             document.Repaginate();
             var traceWatch = Stopwatch.StartNew();
             using var observer = new WordObserver(Environment.GetEnvironmentVariable("ICC_WORD_TEST_TRACE") == "1"
@@ -233,19 +234,20 @@ internal static class LiveWordTests
             navigation = document.GoTo(1, 1, 1); navigation.Select();
             view = window.View; zoom = view.Zoom; zoom.Percentage = 60;
             document.Repaginate(); Program.Pump(150);
-            var baseline = observer.Read(new WordRequest { WindowHandle = hwnd.ToInt64(), Recalibrate = true, DeferContentCheck = true });
+            var baseline = WordTrackingLiveTests.ReadConfirmed(observer, new WordRequest { WindowHandle = hwnd.ToInt64(), Recalibrate = true, DeferContentCheck = true });
             check(baseline.Status == "Ready", "Could not seed cached page-space anchors before reflow");
             first = document.Range(0, 1); paragraph = first.ParagraphFormat;
             paragraph.SpaceBefore = 24;
             document.Repaginate(); Program.Pump(150);
-            var recalibrated = observer.Read(new WordRequest { WindowHandle = hwnd.ToInt64(),
+            var recalibrated = WordTrackingLiveTests.ReadConfirmed(observer, new WordRequest { WindowHandle = hwnd.ToInt64(),
                 ExpectedDocumentKey = baseline.DocumentKey, Recalibrate = true, DeferContentCheck = true });
             using var fresh = new WordObserver();
-            var oracle = fresh.Read(new WordRequest { WindowHandle = hwnd.ToInt64() });
+            var oracle = WordTrackingLiveTests.ReadConfirmed(fresh, new WordRequest { WindowHandle = hwnd.ToInt64(), Recalibrate = true });
             check(recalibrated.Status == "Ready" && oracle.Status == "Ready", "Reflow calibration did not produce a confirmed view");
             var common = recalibrated.Pages.Join(oracle.Pages, p => p.Number, p => p.Number, (a, b) => (a, b)).ToArray();
             check(common.Length > 0 && common.All(p => Math.Abs(p.a.Bounds.Y - p.b.Bounds.Y) <= 3
-                && Math.Abs(p.a.Bounds.X - p.b.Bounds.X) <= 3), "Recalibration retained stale page origins after paragraph reflow");
+                && Math.Abs(p.a.Bounds.X - p.b.Bounds.X) <= 3), $"Page origins differ after reflow: cached {string.Join("; ", recalibrated.Pages.Select(p => $"{p.Number}=({p.Bounds.X:F1},{p.Bounds.Y:F1})"))}, " +
+                    $"fresh {string.Join("; ", oracle.Pages.Select(p => $"{p.Number}=({p.Bounds.X:F1},{p.Bounds.Y:F1})"))}");
         }
         finally
         {

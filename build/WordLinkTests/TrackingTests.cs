@@ -10,12 +10,27 @@ using System.Windows.Interop;
 
 internal static partial class WordTrackingLiveTests
 {
+    internal static WordFrame ReadConfirmed(WordObserver observer, WordRequest request)
+    {
+        var deadline = Stopwatch.StartNew();
+        WordFrame frame;
+        do
+        {
+            frame = observer.Read(request);
+            if (frame.Status != "Locating" && !frame.NeedsRefinement) return frame;
+            Program.Pump(20);
+        } while (deadline.ElapsedMilliseconds < 500);
+        throw new TimeoutException($"Word layout did not settle in 500 ms: {frame.Status}, page {frame.CurrentPage}, " +
+            $"needs refinement={frame.NeedsRefinement}. {observer.LastDiagnostic}");
+    }
+
     internal static void Run(object application, object documentObject, object windowObject, WordObserver observer, WordFrame initial, Action<bool, string> check, bool stabilityOnly = false)
     {
         dynamic app = application, document = documentObject, window = windowObject;
         dynamic selection = window.Selection, caret = document.GoTo(1, 1, 2, Type.Missing);
         var canvas = new InkCanvas();
-        using var surface = new HwndSource(new HwndSourceParameters("Rapid Word scroll ink fixture") { Width = 1200, Height = 1000 });
+        using var surface = new HwndSource(new HwndSourceParameters("Rapid Word scroll ink fixture")
+        { Width = 1200, Height = 1000, WindowStyle = unchecked((int)0x80000000) });
         surface.RootVisual = canvas; canvas.Measure(new Size(1200, 1000)); canvas.Arrange(new Rect(0, 0, 1200, 1000));
         var ink = new WordInkDocument();
         for (int page = 1; page <= initial.PageCount; page++)
@@ -58,11 +73,12 @@ internal static partial class WordTrackingLiveTests
                     try { window.ScrollIntoView(range, true); } finally { Marshal.ReleaseComObject(range); }
                 }
                 app.ScreenRefresh(); Program.Pump(30);
-                var settled = observer.Read(new WordRequest { WindowHandle = (int)window.Hwnd,
+                var settled = ReadConfirmed(observer, new WordRequest { WindowHandle = (int)window.Hwnd,
                     ExpectedDocumentKey = initial.DocumentKey, Recalibrate = true, DeferContentCheck = true });
                 check(settled.Status == "Ready" && settled.CurrentPage == target
                     && !WordPageGeometry.HasOverlappingPages(settled.Pages),
-                    "Repeated reverse scrolling left stale or overlapping final page geometry");
+                    $"Rapid scrolling to page {target} returned {settled.Status}, page {settled.CurrentPage}, " +
+                    $"visible [{string.Join(", ", settled.Pages.Select(p => p.Number))}]. {observer.LastDiagnostic}");
                 projection.Show(settled, ink);
                 check(canvas.Strokes.Count == settled.Pages.Count * 2, "Rapid page changes left only part of the ink projection");
                 int index = 0;

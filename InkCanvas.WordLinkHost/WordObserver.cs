@@ -216,7 +216,7 @@ internal sealed class WordObserver : IDisposable
                 if (hit?.IsRange == true)
                 {
                     var range = scope.Keep(hit.Get<object>("Duplicate"));
-                    var visible = ReadAnchor(window.Value, range.Value);
+                    var visible = ReadAnchor(window.Value, range.Value, viewport);
                     if (visible.HasValue) { candidates.Add(visible.Value); freshCenterPage = visible.Value.Page; }
                 }
             }
@@ -226,7 +226,7 @@ internal sealed class WordObserver : IDisposable
         {
             try
             {
-                WordAnchor? navigated = ReadAnchor(window.Value, navigationRange);
+                WordAnchor? navigated = ReadAnchor(window.Value, navigationRange, viewport);
                 if (navigated.HasValue) candidates.Add(navigated.Value);
             }
             catch (COMException ex) when (!OfficeMessageFilter.IsBusy(ex.HResult)) { }
@@ -249,13 +249,13 @@ internal sealed class WordObserver : IDisposable
                     // A final Word reflow can move the same character within a
                     // page, or onto another page. Refresh BOTH coordinate spaces;
                     // updating screen coordinates alone preserves a stale origin.
-                    var fresh = ReadAnchor(window.Value, range.Value);
+                    var fresh = ReadAnchor(window.Value, range.Value, viewport);
                     if (fresh.HasValue) candidates.Add(fresh.Value);
                     continue;
                 }
                 int left = 0, top = 0, width = 0, height = 0;
                 window.GetPoint(out left, out top, out width, out height, range);
-                if (width < 0 || height <= 0) continue;
+                if (!IsVisibleCharacter(viewport, left, top, width, height)) continue;
                 candidates.Add(old with { ScreenX = left, ScreenY = top });
             }
             catch (COMException ex) when (!OfficeMessageFilter.IsBusy(ex.HResult)) { }
@@ -288,7 +288,7 @@ internal sealed class WordObserver : IDisposable
                 if (hit?.IsRange == true)
                 {
                     var range = scope.Keep(hit.Get<object>("Duplicate"));
-                    WordAnchor? center = ReadAnchor(window.Value, range.Value);
+                    WordAnchor? center = ReadAnchor(window.Value, range.Value, viewport);
                     if (center.HasValue) { centerPage = center.Value.Page; candidates.Insert(0, center.Value); }
                 }
             }
@@ -334,7 +334,7 @@ internal sealed class WordObserver : IDisposable
                     var range = scope.Keep(hit.Get<object>("Duplicate"));
                     int start = range.Get<int>("Start");
                     if (!seen.Add(start)) continue;
-                    WordAnchor? anchor = ReadAnchor(window.Value, range.Value);
+                    WordAnchor? anchor = ReadAnchor(window.Value, range.Value, viewport);
                     if (anchor.HasValue) candidates.Add(anchor.Value);
                 }
                 catch (Exception ex) when (IsUnavailablePoint(ex)) { }
@@ -550,7 +550,11 @@ internal sealed class WordObserver : IDisposable
         ? !OfficeMessageFilter.IsBusy(com.HResult)
         : error is MissingMemberException;
 
-    private WordAnchor? ReadAnchor(object windowObject, object rangeObject)
+    private static bool IsVisibleCharacter(Native.Rect viewport, int x, int y, int width, int height) =>
+        width >= 0 && height > 0 && x < viewport.Right && y < viewport.Bottom
+        && (long)x + Math.Max(1, width) > viewport.Left && (long)y + height > viewport.Top;
+
+    private WordAnchor? ReadAnchor(object windowObject, object rangeObject, Native.Rect viewport)
     {
         var window = new OfficeObject(windowObject, _namedDispatch);
         var range = new OfficeObject(rangeObject, _namedDispatch);
@@ -566,7 +570,7 @@ internal sealed class WordObserver : IDisposable
         int left = 0, top = 0, width = 0, height = 0;
         _trace?.Invoke("anchor-screen-point");
         window.GetPoint(out left, out top, out width, out height, range);
-        if (width < 0 || height <= 0) return null;
+        if (!IsVisibleCharacter(viewport, left, top, width, height)) return null;
         return new WordAnchor(page, start, px, py, left, top);
     }
 

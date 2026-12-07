@@ -295,6 +295,8 @@ namespace InkCanvas.Calibration.Tests.UInk
             var canvas = new HighlighterInkCanvas();
             var window = HeadlessWindow(canvas);
             var states = new List<string>();
+            typeof(MainWindow).GetField("_pluginWhiteboardStateStore", Fields).SetValue(window,
+                new Ink_Canvas.Plugins.PluginWhiteboardStateStore());
             typeof(MainWindow).GetField("_pluginUndoStateHandlers", Fields).SetValue(window,
                 new Dictionary<string, Action<string>> { [pluginId] = states.Add });
             var consumed = new Stroke(new StylusPointCollection { new StylusPoint(1, 2) });

@@ -603,8 +603,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 if (_draft.Environment.Source == "RawHID" && _rawDevice.Length > 0)
                     _options = _options with { HidDevice = _rawDevice };
                 int? nib = _nib.IsComplete ? (int)Math.Clamp(Math.Round(Math.Sqrt(_nib.MedianPeak()) * 1.5), 1, 50) : null;
-                if (!await SettingsManager.TrySaveCalibrationAsync(_draft, nib, _options))
-                { Status.Text = Text("CalibrationSaveFailed"); return; }
+                if (!SaveButton.IsEnabled) return;
+                SaveButton.IsEnabled = false;
+                try
+                {
+                    if (!await SettingsManager.TrySaveCalibrationAsync(_draft, nib, _options))
+                    { Status.Text = Text("CalibrationSaveFailed"); return; }
+                }
+                finally { SaveButton.IsEnabled = true; }
                 ReturnToSettings(sender, e);
                 return;
             }

@@ -42,17 +42,18 @@ namespace InkCanvas.Calibration.Tests
                 SpringSolverTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
                 PalmGroupInputTests.RunAll, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
                 TemporaryPalmModePreservesAnnotation, PendingPointGroupPreservesAnnotation, TemporaryPalmModeDoesNotNotifyPlugin,
-                EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller,
+                EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, ExternalPresentationOwnsHistory,
                 AutoStartMigrationPreservesOtherSettings, AutoStartMigrationKeepsExplicitValues,
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
                 AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
-                ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll, FloatingBarEdgeFlip };
+                ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll, FloatingBarEdgeFlip, StrokeFileOpenTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
+            if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
-            if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
+            if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, ExternalPresentationOwnsHistory };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
             if (Array.IndexOf(args, "--palm-input-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
@@ -246,12 +247,21 @@ namespace InkCanvas.Calibration.Tests
 
         private static void SaveAndWait(TouchCalibrationPage page)
         {
-            SaveButton(page).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Ink_Canvas.Helpers.AtomicFileWriter.Flush(TimeSpan.FromSeconds(3));
+            var button = SaveButton(page);
+            button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            if (button.IsEnabled) return;
             var frame = new System.Windows.Threading.DispatcherFrame();
-            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
-            timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
-            timer.Start(); System.Windows.Threading.Dispatcher.PushFrame(frame);
+            var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            void OnEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+            {
+                if (button.IsEnabled) frame.Continue = false;
+            }
+            button.IsEnabledChanged += OnEnabledChanged;
+            timeout.Tick += (_, _) => frame.Continue = false;
+            timeout.Start();
+            try { System.Windows.Threading.Dispatcher.PushFrame(frame); }
+            finally { timeout.Stop(); button.IsEnabledChanged -= OnEnabledChanged; }
+            Check(button.IsEnabled, "Timed out waiting for the calibration save to complete");
         }
         private static void WithAutoStartSettings(string json, Action<string> test)
         {
@@ -638,6 +648,27 @@ namespace InkCanvas.Calibration.Tests
                 $"Five eraser size choices produced only {eventWidths.Count} actual hit-test width(s): {string.Join(", ", eventWidths)}");
         }
 
+        private static void ExternalPresentationOwnsHistory()
+        {
+            var window = (MainWindow)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
+            var commands = new List<string>();
+            Set(window, "_annotationPresentation", new Ink_Canvas.Plugins.PresentationSourceDescriptor
+            {
+                SupportsExternalAnnotation = true,
+                AnnotationCommand = commands.Add
+            });
+            Call(window, "BtnUndo_Click", null, null);
+            Call(window, "BtnRedo_Click", null, null);
+            Check(commands.SequenceEqual(new[] { "undo", "redo" }), "Toolbar history did not reach the active presentation");
+
+            Set(window, "_annotationFrozen", true);
+            Call(window, "BtnUndo_Click", null, null);
+            Call(window, "BtnRedo_Click", null, null);
+            Check(commands.Count == 2, "A frozen presentation accepted a history command");
+            Set(window, "_currentMode", 1);
+            Check(!(bool)Call(window, "TryPresentationAnnotationCommand", "undo"), "Presentation captured whiteboard history");
+        }
+
         private static void PptEndRequestDoesNotBlockCaller()
         {
             using var manager = new BlockingPptLinkManager();
@@ -700,6 +731,7 @@ namespace InkCanvas.Calibration.Tests
             public string GetPresentationName() => "Regression.pptx";
             public string GetPresentationPath() => @"C:\Presentations\Regression.pptx";
             public bool TryShowSlideNavigation() => true;
+            public bool TryShowSlideNavigationState() => false;
             public object GetCurrentActivePresentation() => null;
             public List<PPTSlideThumbnail> ExportSlideThumbnails(
                 int width,

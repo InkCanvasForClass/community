@@ -31,6 +31,22 @@ jobs:
       - name: Run slideshow exit regressions
         run: dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --ppt-only
 
+  document-regression:
+    name: Word and presentation regression (offline)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Word page tracking, ink history and helper recovery
+        run: dotnet run --project build/WordLinkTests -c Release
+      - name: External presentation navigation
+        run: dotnet run --project tests/PresentationNavigation -c Release
+      - name: Presentation preview and toolbar opacity
+        run: dotnet run --project build/PresentationTests -c Release
+
   build-and-package:
     name: Build & Package
     runs-on: windows-latest

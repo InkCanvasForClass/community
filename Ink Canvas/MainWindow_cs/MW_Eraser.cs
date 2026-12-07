@@ -119,7 +119,7 @@ namespace Ink_Canvas
 
         private void EraserOverlay_PointerDown(object sender)
         {
-            _secAgentEraseInitialStates?.Clear();
+            _secAgentEraseInitialStates.Clear();
             if (currentSelectedElement != null)
             {
                 currentSelectedElement.ReleaseMouseCapture();
@@ -319,7 +319,6 @@ namespace Ink_Canvas
 
         private void CommitPendingSecAgentEraseHistory()
         {
-            if (_secAgentEraseInitialStates == null) return;
             foreach (var pair in _secAgentEraseInitialStates.ToArray())
             {
                 var after = ReadSecAgentState(pair.Key);
@@ -718,6 +717,7 @@ namespace Ink_Canvas
         /// </summary>
         public void EnableEraserOverlay()
         {
+            if (IsExternalAnnotationActive) { DisableEraserOverlay(); return; }
             // An inserted SVG is selected immediately after insertion. Its image-style
             // selection overlay is a sibling above EraserOverlayCanvas and would otherwise
             // consume the pointer before the area eraser can receive it.
@@ -742,9 +742,7 @@ namespace Ink_Canvas
         {
             if (eraserOverlayCanvas != null)
             {
-                eraserOverlayCanvas.ReleaseMouseCapture();
-                eraserOverlayCanvas.ReleaseStylusCapture();
-                eraserOverlayCanvas.ReleaseAllTouchCaptures();
+                InputCaptureHelper.ReleaseOwnedCaptures(eraserOverlayCanvas);
                 eraserOverlayCanvas.IsHitTestVisible = false;
                 eraserOverlayCanvas.Visibility = Visibility.Collapsed;
             }
@@ -769,7 +767,7 @@ namespace Ink_Canvas
             // A tool switch can disable the overlay before PointerUp is delivered. Commit
             // pending SVG scene snapshots here as well, otherwise the visual erase remains
             // but its initial state never enters the undo/redo history.
-            var pendingSceneHistoryCount = _secAgentEraseInitialStates?.Count ?? 0;
+            var pendingSceneHistoryCount = _secAgentEraseInitialStates.Count;
             if (pendingSceneHistoryCount > 0)
             {
                 CommitPendingSecAgentEraseHistory();

@@ -267,7 +267,7 @@ namespace Ink_Canvas
         {
             if (inkCanvas == null) return;
             // 课件套索沿用逻辑 select，不能被设置刷新重新打开内建墨迹采集。
-            if (_presentationElementSelection)
+            if (_presentationElementSelection || IsExternalAnnotationActive)
             {
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
                 return;
@@ -1119,6 +1119,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void MainWindow_TouchDown(object sender, TouchEventArgs e)
         {
+            if (IsExternalAnnotationActive) return;
             if (ShouldDeferLegacyCanvasInput) return;
             if (IsBoardRoamingMode) return;
             if (_canvasGestureOwnsTouchInput)
@@ -1184,6 +1185,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void MainWindow_StylusDown(object sender, StylusDownEventArgs e)
         {
+            if (IsExternalAnnotationActive) return;
             if (ShouldDeferLegacyCanvasInput && !e.StylusDevice.Inverted) return;
             if (IsBoardRoamingMode) return;
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
