@@ -1621,16 +1621,22 @@ namespace Ink_Canvas.Helpers
 
             intervals.Sort((first, second) => first.Item1.CompareTo(second.Item1));
             var gaps = new List<double>();
-            double coveredLength = 0;
+            double coveredLength = intervals[0].Item2 - intervals[0].Item1;
             double currentEnd = intervals[0].Item2;
             for (int i = 1; i < intervals.Count; i++)
             {
                 if (intervals[i].Item1 > currentEnd + 1.0)
+                {
                     gaps.Add(intervals[i].Item1 - currentEnd);
-                coveredLength += Math.Max(0, Math.Min(currentEnd, intervals[i].Item2) - intervals[i].Item1);
+                    coveredLength += intervals[i].Item2 - intervals[i].Item1;
+                }
+                else if (intervals[i].Item2 > currentEnd)
+                {
+                    coveredLength += intervals[i].Item2 - currentEnd;
+                }
+
                 currentEnd = Math.Max(currentEnd, intervals[i].Item2);
             }
-            coveredLength += intervals[0].Item2 - intervals[0].Item1;
 
             if (gaps.Count < 2)
                 return false;
