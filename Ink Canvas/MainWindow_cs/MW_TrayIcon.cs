@@ -418,6 +418,7 @@ namespace Ink_Canvas
             var mainWin = (MainWindow)Current.MainWindow;
             if (mainWin != null && mainWin.IsLoaded)
             {
+                if (!mainWin.SaveWordBeforeRestart()) return;
                 // 让后续 Shutdown 触发的主窗口 Closing 验证直接放行，避免二次弹确认框
                 mainWin._forceCloseFromExitOrRestartButton = true;
                 AppRestartHelper.RestartWithCurrentPrivileges();

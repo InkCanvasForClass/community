@@ -511,7 +511,7 @@ namespace Ink_Canvas
         /// 6. 保存元素信息
         /// </remarks>
         public void SaveInkCanvasStrokes(bool newNotice = true, bool saveByUser = false) =>
-            SaveInkCanvasStrokes(newNotice, saveByUser, timed: false);
+            _ = SaveInkCanvasStrokesAsync(newNotice, saveByUser, timed: false);
 
         private List<StrokeCollection> CollectLegacyPptStrokes()
         {
@@ -538,7 +538,7 @@ namespace Ink_Canvas
             return StrokeSaveFormat.Icstk;
         }
 
-        private void SaveInkCanvasStrokes(bool newNotice, bool saveByUser, bool timed)
+        internal async Task SaveInkCanvasStrokesAsync(bool newNotice, bool saveByUser, bool timed)
         {
             try
             {
@@ -569,256 +569,11 @@ namespace Ink_Canvas
 
                 if (format == StrokeSaveFormat.UInk)
                 {
-                    _ = SaveCurrentStateToUInk(Path.ChangeExtension(savePathWithName, ".uink"), newNotice, timed);
+                    await SaveCurrentStateToUInk(Path.ChangeExtension(savePathWithName, ".uink"), newNotice, timed);
                     return;
                 }
 
-                if (format == StrokeSaveFormat.Xml)
-                {
-                    // XML保存模式 - 检查是否存在多页面墨迹
-                    bool hasMultiplePages = false;
-                    List<StrokeCollection> allPageStrokes = new List<StrokeCollection>();
-
-                    // 检查PPT放映模式下的多页面墨迹
-                    if (IsInPPTPresentationMode && _pptManager?.IsConnected == true)
-                    {
-                        hasMultiplePages = true;
-                        allPageStrokes = CollectLegacyPptStrokes();
-                    }
-                    // 检查白板模式下的多页面墨迹
-                    else if (currentMode != 0 && WhiteboardTotalCount > 1)
-                    {
-                        hasMultiplePages = true;
-                        allPageStrokes = CollectLegacyWhiteboardStrokes();
-                    }
-
-                    if (hasMultiplePages && allPageStrokes.Count > 0)
-                    {
-                        // 检查是否是PPT模式
-                        bool isPPTMode = IsInPPTPresentationMode && _pptManager?.IsConnected == true;
-
-                        if (isPPTMode)
-                        {
-                            // PPT模式：保存为多个XML文件
-                            string basePath = Path.GetDirectoryName(savePathWithName);
-                            string baseFileName = Path.GetFileNameWithoutExtension(savePathWithName);
-
-                            int savedCount = 0;
-                            for (int i = 0; i < allPageStrokes.Count; i++)
-                            {
-                                var strokes = allPageStrokes[i];
-                                if (strokes.Count > 0)
-                                {
-                                    string pageFileName = Path.Combine(basePath, $"{baseFileName}_Page-{i + 1}.xml");
-                                    SaveStrokesAsXML(strokes, pageFileName, false);
-                                    savedCount++;
-
-                                    // 异步上传每个XML文件
-                                    _ = Task.Run(async () =>
-                                    {
-                                        try
-                                        {
-                                            await Helpers.UploadHelper.UploadFileAsync(pageFileName);
-                                        }
-                                        catch (Exception ex)
-                                        {
-                                            LogHelper.WriteLogToFile($"[Settings] 异步上传分页 XML 墨迹文件失败: {ex.Message}", LogHelper.LogType.Info);
-                                        }
-                                    });
-                                }
-                            }
-
-                            if (newNotice)
-                            {
-                                Task.Delay(100).ContinueWith(t =>
-                                {
-                                    Dispatcher.Invoke(() =>
-                                    {
-                                        ShowNotification(string.Format(MainWindowStrings.Main_Strokes_SaveMultiPageXmlSuccess, savedCount));
-                                    });
-                                });
-                            }
-                        }
-                        else
-                        {
-                            // 非PPT模式：保存为XML压缩包
-                            string zipFileName = Path.ChangeExtension(savePathWithName, "zip");
-                            SaveMultiPageStrokesAsXMLZip(allPageStrokes, zipFileName, newNotice);
-                        }
-                    }
-                    else
-                    {
-                        // 单页面XML保存
-                        string xmlPath = Path.ChangeExtension(savePathWithName, ".xml");
-                        SaveStrokesAsXML(inkCanvas.Strokes, xmlPath);
-                        SavePluginPageDocumentSidecar(xmlPath, CurrentWhiteboardIndex);
-                        if (newNotice)
-                        {
-                            Task.Delay(100).ContinueWith(t =>
-                            {
-                                Dispatcher.Invoke(() =>
-                                {
-                                    ShowNotification(string.Format(MainWindowStrings.Main_Strokes_SaveXmlSuccess, xmlPath));
-                                });
-                            });
-                        }
-                    }
-                }
-                else if (format == StrokeSaveFormat.FullPage)
-                {
-                    // 全页面保存模式 - 检查是否存在多页面墨迹
-                    bool hasMultiplePages = false;
-                    List<StrokeCollection> allPageStrokes = new List<StrokeCollection>();
-
-                    // 检查PPT放映模式下的多页面墨迹
-                    if (IsInPPTPresentationMode && _pptManager?.IsConnected == true)
-                    {
-                        hasMultiplePages = true;
-                        // 收集PPT放映模式下的所有页面墨迹
-                        allPageStrokes = CollectLegacyPptStrokes();
-                    }
-                    // 检查白板模式下的多页面墨迹
-                    else if (currentMode != 0 && WhiteboardTotalCount > 1)
-                    {
-                        hasMultiplePages = true;
-                        // 收集白板模式下的所有页面墨迹
-                        allPageStrokes = CollectLegacyWhiteboardStrokes();
-                    }
-
-                    if (hasMultiplePages && allPageStrokes.Count > 0)
-                    {
-                        // 多页面墨迹保存为压缩包
-                        string zipFileName = Path.ChangeExtension(savePathWithName, "zip");
-                        SaveMultiPageStrokesAsZip(allPageStrokes, zipFileName, newNotice);
-                    }
-                    else
-                    {
-                        // 单页面墨迹保存为图像
-                        SaveSinglePageStrokesAsImage(savePathWithName, newNotice);
-                    }
-                }
-                else
-                {
-                    // 常规保存模式 - 检查是否存在多页面墨迹
-                    bool hasMultiplePages = false;
-                    List<StrokeCollection> allPageStrokes = new List<StrokeCollection>();
-
-                    // 检查PPT放映模式下的多页面墨迹
-                    if (IsInPPTPresentationMode && _pptManager?.IsConnected == true)
-                    {
-                        hasMultiplePages = true;
-                        allPageStrokes = CollectLegacyPptStrokes();
-                    }
-                    // 检查白板模式下的多页面墨迹
-                    else if (currentMode != 0 && WhiteboardTotalCount > 1)
-                    {
-                        hasMultiplePages = true;
-                        allPageStrokes = CollectLegacyWhiteboardStrokes();
-                    }
-
-                    if (hasMultiplePages && allPageStrokes.Count > 0)
-                    {
-                        // 多页面保存为多个icstk文件
-                        string basePath = Path.GetDirectoryName(savePathWithName);
-                        string baseFileName = Path.GetFileNameWithoutExtension(savePathWithName);
-
-                        for (int i = 0; i < allPageStrokes.Count; i++)
-                        {
-                            var strokes = allPageStrokes[i];
-                            if (strokes.Count > 0 || HasPluginPageState(i + 1))
-                            {
-                                string pageFileName = Path.Combine(basePath, $"{baseFileName}_Page-{i + 1}.icstk");
-                                using (var fs = new FileStream(pageFileName, FileMode.Create))
-                                {
-                                    strokes.Save(fs);
-                                }
-                                SavePluginPageDocumentSidecar(pageFileName, i + 1);
-
-                                // 异步上传每个icstk文件
-                                _ = Task.Run(async () =>
-                                {
-                                    try
-                                    {
-                                        await Helpers.UploadHelper.UploadFileAsync(pageFileName);
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        LogHelper.WriteLogToFile($"[Settings] 异步上传分页 icstk 墨迹文件失败: {ex.Message}", LogHelper.LogType.Info);
-                                    }
-                                });
-                            }
-                        }
-
-                        if (newNotice)
-                        {
-                            Task.Delay(100).ContinueWith(t =>
-                            {
-                                Dispatcher.Invoke(() =>
-                                {
-                                    ShowNotification(string.Format(MainWindowStrings.Main_Strokes_SaveMultiPageIcstkSuccess, allPageStrokes.Count));
-                                });
-                            });
-                        }
-                    }
-                    else
-                    {
-                        // 单页面保存
-                        // 保存为二进制格式：先写临时文件后 Replace 原子替换，
-                        // 避免 FileMode.Create 直接截断 → 写入中途失败 → 文件停在 0 字节。
-                        // 同目录下移动替换是原子操作，Windows 同卷 NTFS 保证。
-                        var tmpPath = savePathWithName + ".tmp";
-                        try
-                        {
-                            using (var fs = new FileStream(tmpPath, FileMode.Create))
-                            {
-                                inkCanvas.Strokes.Save(fs);
-                            }
-                            if (File.Exists(savePathWithName))
-                                File.Replace(tmpPath, savePathWithName, null);
-                            else
-                                File.Move(tmpPath, savePathWithName);
-                        }
-                        catch
-                        {
-                            try { if (File.Exists(tmpPath)) File.Delete(tmpPath); }
-                            catch (Exception ex)
-                            {
-                                LogHelper.WriteLogToFile($"[Settings] 原子写入墨迹文件失败后删除临时文件 {Path.GetFileName(tmpPath)} 失败: {ex.Message}", LogHelper.LogType.Info);
-                            }
-                            throw;
-                        }
-                        SavePluginPageDocumentSidecar(savePathWithName, CurrentWhiteboardIndex);
-                        if (newNotice)
-                        {
-                            Task.Delay(100).ContinueWith(t =>
-                            {
-                                Dispatcher.Invoke(() =>
-                                {
-                                    ShowNotification(string.Format(MainWindowStrings.Main_Strokes_SaveSuccess, savePathWithName));
-                                });
-                            });
-                        }
-
-                        // 异步上传文件
-                        _ = Task.Run(async () =>
-                        {
-                            try
-                            {
-                                await Helpers.UploadHelper.UploadFileAsync(savePathWithName);
-                            }
-                            catch (Exception ex)
-                            {
-                                LogHelper.WriteLogToFile($"[Settings] 异步上传单页墨迹文件失败: {ex.Message}", LogHelper.LogType.Info);
-                            }
-                        });
-
-                        // 保存元素信息
-                        var elementInfos = new List<CanvasElementInfo>();
-                        CollectCanvasElementsMetadata(elementInfos);
-                        string elementsPath = Path.ChangeExtension(savePathWithName, ".elements.json");
-                        File.WriteAllText(elementsPath, JsonConvert.SerializeObject(elementInfos, Newtonsoft.Json.Formatting.Indented));
-                    }
-                }
+                await SaveLegacySnapshotAsync(savePathWithName, newNotice);
             }
             catch (Exception ex)
             {
@@ -1886,11 +1641,21 @@ namespace Ink_Canvas
         /// 4. 恢复元素信息
         /// 5. 如果文件流中没有墨迹，尝试从内存流中加载
         /// </remarks>
-        public void OpenSingleStrokeFile(string filePath)
+        public async void OpenSingleStrokeFile(string filePath)
+        {
+            try { await OpenSingleStrokeFileAsync(filePath); }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Open strokes] {ex}", LogHelper.LogType.Error);
+                ShowNotification(MainWindowStrings.Main_Strokes_OpenFailed);
+            }
+        }
+
+        public async Task OpenSingleStrokeFileAsync(string filePath)
         {
             if (FileAssociationManager.IsUInkStrokeFile(filePath))
             {
-                _ = OpenUInkFromEntryAsync(filePath);
+                await OpenUInkFromEntryAsync(filePath);
                 return;
             }
 

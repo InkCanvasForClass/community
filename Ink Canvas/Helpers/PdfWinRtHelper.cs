@@ -133,25 +133,24 @@ namespace Ink_Canvas.Helpers
 
         internal static async Task<uint> GetUInkPageCountAsync(string path)
         {
-            var doc = await OpenUInkPdfAsync(path).ConfigureAwait(false);
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var source = input.AsRandomAccessStream();
+            var doc = await LoadUInkPdfAsync(source).ConfigureAwait(false);
             return doc.IsPasswordProtected ? 0 : doc.PageCount;
         }
 
-        private static async Task<PdfDocument> OpenUInkPdfAsync(string path)
+        private static async Task<PdfDocument> LoadUInkPdfAsync(IRandomAccessStream stream)
         {
-            var getFile = StorageFile.GetFileFromPathAsync(path);
-            StorageFile file;
-            try { file = await getFile.AsTask().ConfigureAwait(false); }
-            finally { getFile.Close(); }
-
-            var load = PdfDocument.LoadFromFileAsync(file);
+            var load = PdfDocument.LoadFromStreamAsync(stream);
             try { return await load.AsTask().ConfigureAwait(false); }
             finally { load.Close(); }
         }
 
         private static async Task<BitmapSource> RenderUInkPageAsync(string path, uint index)
         {
-            var doc = await OpenUInkPdfAsync(path).ConfigureAwait(false);
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var source = input.AsRandomAccessStream();
+            var doc = await LoadUInkPdfAsync(source).ConfigureAwait(false);
             if (doc.IsPasswordProtected || index >= doc.PageCount)
                 throw new InvalidDataException("UInk PDF page is unavailable.");
 

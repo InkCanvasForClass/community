@@ -44,7 +44,7 @@ namespace Ink_Canvas
 
         private bool CanUseCanvasTwoFingerGesture()
         {
-            if (IsBoardRoamingMode || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
+            if (_wordOwnsCanvas || IsBoardRoamingMode || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
                 || IsCurrentPageFrozen || (ArePPTControlsVisible
                     && !Settings.PowerPointSettings.IsEnableTwoFingerGestureInPresentationMode)) return false;
 
@@ -85,15 +85,15 @@ namespace Ink_Canvas
         {
             if (_canvasGestureOwnsTouchInput) return true;
             if (_canvasGestureContacts.Count != 2 || !CanUseCanvasTwoFingerGesture()
-                || isPalmEraserActive || _palmGroupErasing
+                || isPalmEraserActive
                 || _canvasGestureContacts.Keys.Any(id => _palmSuppressedTouches.Contains(id))) return false;
 
             // Nearby point-only contacts may still be a calibrated palm. Allow the grouping window
             // to decide; separated fingers do not need to wait for that window.
-            if (_palmGroupSavedMode.HasValue)
+            if (_palmEngine.Count > 0 && Settings.Advanced.PalmEraser?.MultiTouch == true)
             {
-                EvaluatePalmGroup();
-                if (isPalmEraserActive || _palmGroupErasing) return false;
+                _palmEngine.Tick();
+                if (isPalmEraserActive || _palmEngine.PalmIds.Any()) return false;
                 var contacts = _canvasGestureContacts.Values.ToArray();
                 var first = contacts[0].GetTouchPoint(inkCanvas).Position;
                 var second = contacts[1].GetTouchPoint(inkCanvas).Position;
@@ -111,7 +111,7 @@ namespace Ink_Canvas
             _changingCanvasGestureMode = true;
             try
             {
-                CancelPalmGroup(false);
+                ResetPalmEraser();
                 foreach (int id in StrokeVisualList.Keys.Union(VisualCanvasList.Keys).ToArray())
                     CancelPalmTouchPreview(id);
                 AbortAllActiveTouchInputs();

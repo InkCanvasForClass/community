@@ -19,6 +19,7 @@ namespace Ink_Canvas
     public partial class MainWindow : IBoardToolbarHost
     {
         private Dictionary<string, FrameworkElement> _boardToolbarViews = new Dictionary<string, FrameworkElement>();
+        private bool _boardPenIconRefreshQueued;
 
         MainWindow IBoardToolbarHost.Window => this;
 
@@ -110,19 +111,33 @@ namespace Ink_Canvas
         {
             if (FindView("board.pen") is not BoardToolbarButton penButton) return;
 
-            var brush = Settings.Appearance.ShowPenColorOnBoardToolbarIcon
-                ? new SolidColorBrush(inkCanvas.DefaultDrawingAttributes.Color)
-                : Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush;
-            penButton.IconBrush = brush;
+            ApplyBoardPenIconPresentation(penButton);
 
             // 工具栏在模式切换时可能会异步重建，确保重建后的视图也应用颜色。
+            if (_boardPenIconRefreshQueued) return;
+            _boardPenIconRefreshQueued = true;
             Dispatcher.BeginInvoke(new Action(() =>
             {
+                _boardPenIconRefreshQueued = false;
                 if (FindView("board.pen") is BoardToolbarButton currentPenButton)
-                    currentPenButton.IconBrush = Settings.Appearance.ShowPenColorOnBoardToolbarIcon
-                        ? new SolidColorBrush(inkCanvas.DefaultDrawingAttributes.Color)
-                        : Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush;
+                    ApplyBoardPenIconPresentation(currentPenButton);
             }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        private void ApplyBoardPenIconPresentation(BoardToolbarButton button)
+        {
+            var color = inkCanvas.DefaultDrawingAttributes.Color;
+            var foreground = Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush ?? Brushes.Black;
+            bool showColor = Settings.Appearance.ShowPenColorOnBoardToolbarIcon;
+            bool outline = showColor && (color.A < 128 || GetColorContrastRatio(color, GetFloatingBarBackgroundColor()) < 2.5);
+            Brush fill = foreground;
+            if (showColor)
+            {
+                var inkBrush = new SolidColorBrush(color);
+                inkBrush.Freeze();
+                fill = inkBrush;
+            }
+            BoardPenIconPresentation.Apply(button, fill, foreground, outline);
         }
 
         public void SwitchToPreviousPage()
@@ -336,7 +351,7 @@ namespace Ink_Canvas
                 // 视频展台模式：让"仅展台显示"的组件（右侧展台分组）显示出来
                 BoardToolbarRegistry.RebuildToolbar(
                     host, BlackboardLeftSidePanel, BlackboardCenterSidePanel, BlackboardRightSidePanel,
-                    BoardToolbarRegistry.LoadActiveConfig(), _isVideoPresenterSpecialMode);
+                    BoardToolbarRegistry.LoadRenderLayout(), _isVideoPresenterSpecialMode);
 
                 BindPopupPlacementTargets();
                 BindPageInfoClickHandler();

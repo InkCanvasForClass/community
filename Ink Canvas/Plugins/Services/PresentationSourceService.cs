@@ -12,10 +12,17 @@ namespace Ink_Canvas.Plugins.Services
     /// </summary>
     internal class PresentationSourceService : IPresentationSourceService
     {
+        private const string PdfSourceId = "com.icc.pdf-reader";
         private readonly MainWindow _mainWindow;
         private readonly Dispatcher _dispatcher;
         private PresentationSourceDescriptor _activeSource;
         private readonly object _lock = new();
+        private PresentationPreviewCache _previewCache;
+        internal System.Collections.Generic.IList<Controls.PPTNavBar.PreviewItem> PreviewItems => _previewCache?.Items;
+        internal void RetainPreview(Controls.PPTNavBar.PreviewItem item)
+        { if (_previewCache?.Owns(item) == true) _previewCache.Retain(item.SlideNumber); }
+        internal void ReleasePreview(Controls.PPTNavBar.PreviewItem item)
+        { if (_previewCache?.Owns(item) == true) _previewCache.Release(item.SlideNumber); }
 
         public bool IsActive
         {
@@ -70,6 +77,9 @@ namespace Ink_Canvas.Plugins.Services
                     _activeSource = descriptor;
                     CurrentPage = Math.Max(1, Math.Min(descriptor.CurrentPage, descriptor.PageCount));
                 }
+                if (descriptor.AllowPageNumberClick && descriptor.RenderPreviewAsync != null && descriptor.SelectPageAsync != null)
+                    _previewCache = new PresentationPreviewCache(descriptor.PageCount, descriptor.RenderPreviewAsync,
+                        ex => LogHelper.WriteLogToFile($"外部演示源缩略图失败: {ex.Message}", LogHelper.LogType.Warning));
 
                 // 触发宿主放映模式：设置标志 + 显示翻页条 + 工具栏布局切换
                 _mainWindow.IsInPPTPresentationMode = true;
@@ -80,8 +90,11 @@ namespace Ink_Canvas.Plugins.Services
                 // 浮动栏像真实 PPT 放映一样重新定位（居中、缩进）。
                 _mainWindow.UpdateToolbarPosition();
 
-                // 外部放映期间开启主窗口置顶维护，确保工具栏和翻页条始终悬浮于课件视窗上方
-                WindowTopmostManager.StartTopmostMaintenance(_mainWindow);
+                // PDF 绘制在宿主窗口内，阅读时按普通窗口参与 Z 序。
+                if (descriptor.Id == PdfSourceId)
+                    WindowTopmostManager.SetTopmostSuppressed(_mainWindow, true);
+                else
+                    WindowTopmostManager.StartTopmostMaintenance(_mainWindow);
 
                 _mainWindow.PPTUIManager?.UpdateSlideShowStatus(
                     isInSlideShow: true,
@@ -137,6 +150,8 @@ namespace Ink_Canvas.Plugins.Services
                 CurrentPage = 0;
             }
 
+            _previewCache?.Dispose(); _previewCache = null;
+            _mainWindow.CloseExternalPresentationPreviews();
             _mainWindow.IsInPPTPresentationMode = false;
             _mainWindow.ArePPTControlsVisible = false;
             // 必须在清除放映标志后重走桌面鼠标命中策略，不能保留放映期间的画布快照。
@@ -152,7 +167,10 @@ namespace Ink_Canvas.Plugins.Services
             _mainWindow.UpdateToolbarPosition();
 
             // 退出外部放映，停止置顶维护
-            WindowTopmostManager.StopTopmostMaintenance();
+            if (activeId == PdfSourceId)
+                WindowTopmostManager.SetTopmostSuppressed(_mainWindow, false);
+            else
+                WindowTopmostManager.StopTopmostMaintenance();
 
             LogHelper.WriteLogToFile(
                 $"外部演示源 [{activeId}] 已结束。",
@@ -177,18 +195,19 @@ namespace Ink_Canvas.Plugins.Services
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                lock (_lock)
-                {
-                    if (_activeSource == null) return;
-
-                    if (pageCount > 0)
-                        _activeSource.PageCount = pageCount;
-
-                    CurrentPage = Math.Max(1, Math.Min(currentPage, _activeSource.PageCount));
-                }
-
-                _mainWindow.PPTUIManager?.UpdateCurrentSlideNumber(CurrentPage, PageCount);
+                UpdatePageCore(currentPage, pageCount);
             }).Task;
+        }
+
+        private void UpdatePageCore(int currentPage, int pageCount = 0, PresentationSourceDescriptor expectedSource = null)
+        {
+            lock (_lock)
+            {
+                if (_activeSource == null || (expectedSource != null && !ReferenceEquals(expectedSource, _activeSource))) return;
+                if (pageCount > 0) _activeSource.PageCount = pageCount;
+                CurrentPage = Math.Max(1, Math.Min(currentPage, _activeSource.PageCount));
+            }
+            _mainWindow.PPTUIManager?.UpdateCurrentSlideNumber(CurrentPage, PageCount);
         }
 
         /// <summary>
@@ -212,7 +231,11 @@ namespace Ink_Canvas.Plugins.Services
                     .ConfigureAwait(false);
                 if (newPage <= 0) return false;
 
-                await UpdatePageAsync(newPage, 0, cancellationToken).ConfigureAwait(false);
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    UpdatePageCore(newPage, expectedSource: descriptor);
+                });
                 return true;
             }
             catch (Exception ex)
@@ -250,6 +273,15 @@ namespace Ink_Canvas.Plugins.Services
             {
                 return _activeSource != null && !_activeSource.AllowPageNumberClick;
             }
+        }
+
+        internal async Task SelectPageAsync(int page)
+        {
+            var source = _activeSource;
+            if (source?.SelectPageAsync == null || page < 1 || page > source.PageCount) return;
+            int selected = await source.SelectPageAsync(page, CancellationToken.None);
+            if (selected > 0)
+                await _dispatcher.InvokeAsync(() => UpdatePageCore(selected, expectedSource: source));
         }
     }
 }

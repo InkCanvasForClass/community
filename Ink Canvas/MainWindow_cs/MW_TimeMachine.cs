@@ -476,6 +476,13 @@ namespace Ink_Canvas
         /// </remarks>
         private void StrokesOnStrokesChanged(object sender, StrokeCollectionChangedEventArgs e)
         {
+            // WPF adds the stroke before StrokeCollected. Mark its transient identity here
+            // so neither the addition nor the later fade removal enters undo history.
+            if (_currentCommitType != CommitReason.CodeInput && penType == 2 && Settings.Canvas.EnableInkFade)
+                foreach (Stroke stroke in e.Added)
+                    if (!stroke.ContainsPropertyData(Ink.WinRT.WinRTStrokeConverter.NativeWetInkCommittedGuid)
+                        && !InkFadeManager.IsLaserStroke(stroke))
+                        stroke.AddPropertyData(InkFadeManager.LaserRenderModeGuid, true);
             // 视频展台旋转时程序替换墨迹，不重置基准
             if (_isVideoPresenterSpecialMode && !_isApplyingRotationToStrokes)
             {
@@ -562,12 +569,18 @@ namespace Ink_Canvas
                 stroke.StylusPointsChanged += Stroke_StylusPointsChanged;
                 stroke.StylusPointsReplaced += Stroke_StylusPointsReplaced;
                 stroke.DrawingAttributesChanged += Stroke_DrawingAttributesChanged;
-                StrokeInitialHistory[stroke] = stroke.StylusPoints.Clone();
+                if (!_wordOwnsCanvas) StrokeInitialHistory[stroke] = stroke.StylusPoints.Clone();
             }
 
-            if (_currentCommitType == CommitReason.CodeInput || _currentCommitType == CommitReason.ShapeDrawing) return;
+            // Word owns document-coordinate history. Its projected strokes must
+            // not also enter desktop history or dirty the desktop page.
+            if (_wordOwnsCanvas || _currentCommitType == CommitReason.CodeInput || _currentCommitType == CommitReason.ShapeDrawing) return;
 
-            if (e.Added.Count != 0 || e.Removed.Count != 0)
+            var persistentAdded = Ink.PersistentStrokePolicy.Filter(e.Added);
+            var persistentRemoved = Ink.PersistentStrokePolicy.Filter(e.Removed);
+            if (persistentAdded.Count == 0 && persistentRemoved.Count == 0) return;
+
+            if (persistentAdded.Count != 0 || persistentRemoved.Count != 0)
                 MarkCurrentPageInkChanged();
 
             // 长按撤销清屏：清空前已显式提交可撤销历史，这里吞掉事件路径的自动重复提交
@@ -575,37 +588,39 @@ namespace Ink_Canvas
             if (_suppressClearHistoryCommit && _currentCommitType == CommitReason.ClearingCanvas)
                 return;
 
-            if ((e.Added.Count != 0 || e.Removed.Count != 0) && IsEraseByPoint)
+            if ((persistentAdded.Count != 0 || persistentRemoved.Count != 0) && IsEraseByPoint)
             {
                 if (AddedStroke == null) AddedStroke = new StrokeCollection();
                 if (ReplacedStroke == null) ReplacedStroke = new StrokeCollection();
-                AddedStroke.Add(e.Added);
-                ReplacedStroke.Add(e.Removed);
+                AddedStroke.Add(persistentAdded);
+                ReplacedStroke.Add(persistentRemoved);
                 return;
             }
 
-            if (e.Added.Count != 0)
+            if (persistentAdded.Count != 0)
             {
                 if (_currentCommitType == CommitReason.ShapeRecognition)
                 {
-                    timeMachine.CommitStrokeShapeHistory(ReplacedStroke, e.Added);
+                    // Atomic Replace supplies both sides in one event; legacy
+                    // remove/add callers still use the pending removed collection.
+                    timeMachine.CommitStrokeShapeHistory(persistentRemoved.Count > 0 ? persistentRemoved : ReplacedStroke, persistentAdded);
                     ReplacedStroke = null;
                     return;
                 }
 
-                timeMachine.CommitStrokeUserInputHistory(e.Added);
+                timeMachine.CommitStrokeUserInputHistory(persistentAdded);
                 return;
             }
 
-            if (e.Removed.Count != 0)
+            if (persistentRemoved.Count != 0)
             {
                 if (_currentCommitType == CommitReason.ShapeRecognition)
                 {
-                    ReplacedStroke = e.Removed;
+                    ReplacedStroke = persistentRemoved;
                 }
                 else if (!IsEraseByPoint || _currentCommitType == CommitReason.ClearingCanvas)
                 {
-                    timeMachine.CommitStrokeEraseHistory(e.Removed);
+                    timeMachine.CommitStrokeEraseHistory(persistentRemoved);
                 }
             }
         }
@@ -620,6 +635,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void Stroke_DrawingAttributesChanged(object sender, PropertyDataChangedEventArgs e)
         {
+            if (_wordOwnsCanvas) return;
             if (_isApplyingCanvasGesture) return;
             if (IsCurrentPageFrozen && _currentCommitType != CommitReason.CodeInput)
             {
@@ -687,6 +703,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void Stroke_StylusPointsReplaced(object sender, StylusPointsReplacedEventArgs e)
         {
+            if (_wordOwnsCanvas) return;
             StrokeInitialHistory[sender as Stroke] = e.NewStylusPoints.Clone();
         }
 
@@ -704,6 +721,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void Stroke_StylusPointsChanged(object sender, EventArgs e)
         {
+            if (_wordOwnsCanvas) return;
             // 漫游和原始双指手势在收尾时统一提交历史，不重复克隆点集。
             if (_isCommittingBoardRoaming || _isApplyingCanvasGesture) return;
 
@@ -740,9 +758,9 @@ namespace Ink_Canvas
 
             StrokeManipulationHistory[sender as Stroke] =
                 new Tuple<StylusPointCollection, StylusPointCollection>(StrokeInitialHistory[sender as Stroke],
-                    (sender as Stroke).StylusPoints.Clone());
+                    (sender as Stroke).StylusPoints);
             if ((StrokeManipulationHistory.Count == count || sender == null)
-                && dec.Count == 0)
+                && dec.Count == 0 && !isGridInkCanvasSelectionCoverMouseDown)
             {
                 CommitPendingStrokeManipulationHistory();
             }

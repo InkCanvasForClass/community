@@ -34,7 +34,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             suite.Test(nameof(AutomationExportsLiveVisitedAndUnvisitedPages), AutomationExportsLiveVisitedAndUnvisitedPages);
         }
 
-        private static MainWindow HeadlessWindow(InkCanvas canvas)
+        private static MainWindow HeadlessWindow(HighlighterInkCanvas canvas)
         {
             var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
             typeof(MainWindow).GetField("inkCanvas", Fields).SetValue(window, canvas);
@@ -47,7 +47,7 @@ namespace InkCanvas.Calibration.Tests.UInk
         {
             const int seed = 112711;
             var seeds = new Random(seed);
-            var actual = new InkCanvas();
+            var actual = new HighlighterInkCanvas();
             var expected = new InkCanvas();
             var window = HeadlessWindow(actual);
             for (int sample = 0; sample < 1024; sample++)
@@ -183,7 +183,7 @@ namespace InkCanvas.Calibration.Tests.UInk
         private static void ElementSequencesMatchOriginal(UInkChecks checks)
         {
             var expected = new InkCanvas();
-            var actual = new InkCanvas();
+            var actual = new HighlighterInkCanvas();
             var window = HeadlessWindow(actual);
             // 只覆盖旧元素语义与现实现重叠的部分，R3 的时间顺序另有重插测试。
             for (int removed = 0; removed < 2; removed++)
@@ -231,7 +231,7 @@ namespace InkCanvas.Calibration.Tests.UInk
 
         private static void NonMainElementLayoutIsRestored(UInkChecks checks)
         {
-            var main = new InkCanvas { Width = 200, Height = 100 };
+            var main = new HighlighterInkCanvas { Width = 200, Height = 100 };
             main.Measure(new Size(200, 100));
             main.Arrange(new Rect(0, 0, 200, 100));
             var target = new InkCanvas();
@@ -273,7 +273,7 @@ namespace InkCanvas.Calibration.Tests.UInk
 
         private static void UndoAndRedoResetCommitReason(UInkChecks checks)
         {
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var window = HeadlessWindow(canvas);
             var reason = typeof(MainWindow).GetField("_currentCommitType", Fields);
             var shapeDrawing = Enum.Parse(reason.FieldType, "ShapeDrawing");
@@ -292,7 +292,7 @@ namespace InkCanvas.Calibration.Tests.UInk
         private static void PluginConversionReplaysStrokesAndState(UInkChecks checks)
         {
             const string pluginId = "conversion-test";
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var window = HeadlessWindow(canvas);
             var states = new List<string>();
             typeof(MainWindow).GetField("_pluginWhiteboardStateStore", Fields).SetValue(window,
@@ -327,7 +327,7 @@ namespace InkCanvas.Calibration.Tests.UInk
 
         private static void EditableSceneReplayKeepsErasedGroupRemoved(UInkChecks checks)
         {
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var window = HeadlessWindow(canvas);
             var group = new Border();
             var history = new[]
@@ -356,7 +356,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             var projection = UInkIccMapper.BuildPageIndex(UInkReader.Read(bytes.ToArray(),
                 new UInkReadOptions { MaterializeContent = false }), 1, 1);
             var pending = projection.Pages[2];
-            var canvas = new InkCanvas();
+            var canvas = new HighlighterInkCanvas();
             var window = HeadlessWindow(canvas);
             var histories = new TimeMachineHistory[101][];
             var type = typeof(MainWindow);

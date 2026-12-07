@@ -30,6 +30,7 @@ AllocConsole
 FreeConsole
 GetConsoleWindow
 ShowWindow
+ShowWindowAsync
 GetSystemMenu
 DeleteMenu
 SetConsoleTitle
@@ -40,6 +41,7 @@ EnumWindows
 EnumChildWindows
 GetWindowThreadProcessId
 IsWindowVisible
+IsWindowEnabled
 IsWindow
 GetWindowText
 GetClassName

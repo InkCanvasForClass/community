@@ -28,6 +28,7 @@ namespace Ink_Canvas.SettingsHost
                 ["CanvasPage"] = () => CanvasStrings.Canvas_GroupTitle,
                 ["InkRecognitionPage"] = () => CanvasStrings.InkRecog_Title,
                 ["PowerPointPage"] = () => PPTStrings.GroupTitle,
+                ["WordPage"] = () => WordStrings.Title,
                 ["UpdatePage"] = () => NotificationStrings.Type_Update,
                 ["NotificationPage"] = () => NotificationStrings.SettingsTitle,
                 ["AnnouncementCenterPage"] = () => AnnouncementStrings.CenterTitle,

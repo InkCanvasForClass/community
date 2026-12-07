@@ -40,6 +40,7 @@ namespace Ink_Canvas.SettingsHost
             new SettingsPageDescriptor("CloudStoragePage", typeof(CloudStoragePage)),
             new SettingsPageDescriptor("AutomationWorkflowPage", typeof(AutomationWorkflowPage)),
             new SettingsPageDescriptor("PowerPointPage", typeof(PowerPointPage)),
+                new SettingsPageDescriptor("WordPage", typeof(WordPage)),
             new SettingsPageDescriptor("RandomDrawPage", typeof(RandomDrawPage)),
             new SettingsPageDescriptor("CanvasPage", typeof(CanvasPage)),
             new SettingsPageDescriptor("InkRecognitionPage", typeof(InkRecognitionPage)),

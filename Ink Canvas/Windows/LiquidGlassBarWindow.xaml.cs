@@ -263,16 +263,21 @@ namespace Ink_Canvas
         /// 全程不动窗口状态，因此不闪。失败（缺 DLL / 合成全黑 / 驱动不支持）时
         /// 回退到 Hide → BitBlt → Show 老路径。
         /// </summary>
+        private long _backdropNextCaptureAt;
+        private int _backdropCaptureFailures;
         private async Task CaptureBehindSelfAsync()
         {
             if (_isCapturing) return;
+            if (Environment.TickCount64 < _backdropNextCaptureAt) return;
             _isCapturing = true;
 
             try
             {
                 // —— 路径 1：Magnifier（首选，零闪烁）——
-                if (TryCaptureViaMagnifier())
+                if (await TryCaptureViaMagnifierAsync())
                 {
+                    _backdropCaptureFailures = 0;
+                    _backdropNextCaptureAt = 0;
                     UpdateEffectParameters();
                     return;
                 }
@@ -283,6 +288,8 @@ namespace Ink_Canvas
 
                 // —— 路径 2：WDA 已排除自身时直接整屏 BitBlt（分层窗口上通常走不到）——
                 // —— 路径 3：Hide/Show 回退（会闪，仅作兜底）——
+                _backdropCaptureFailures = Math.Min(3, _backdropCaptureFailures + 1);
+                _backdropNextCaptureAt = Environment.TickCount64 + (1000L << _backdropCaptureFailures);
                 await CaptureViaHideShowAsync();
                 CropBackdropToWindow();
                 UpdateEffectParameters();
@@ -302,7 +309,7 @@ namespace Ink_Canvas
         /// 成功时直接把小图挂到画刷上（Viewbox 置满），返回 true；失败返回 false。
         /// 必须在 UI 线程调用（Magnification API 非线程安全）。
         /// </summary>
-        private bool TryCaptureViaMagnifier()
+        private async Task<bool> TryCaptureViaMagnifierAsync()
         {
             if (_backdropBrush == null || GlassRoot == null) return false;
             if (WindowState == WindowState.Minimized) return false;
@@ -349,8 +356,8 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile($"液态玻璃放大镜坐标诊断异常: {ex.Message}", LogHelper.LogType.Warning);
             }
 
-            var bitmap = LiquidGlassMagnifier.CaptureRegion(hwnd, left, top, width, height);
-            if (bitmap == null) return false;
+            var bitmap = await LiquidGlassMagnifier.CaptureRegionAsync(hwnd, left, top, width, height);
+            if (bitmap == null || _isClosing || !IsVisible) return false;
 
             // 小图本身就是栏区域：Viewbox 置满整张图，不再依赖虚拟屏原点裁剪。
             // 不 Publish 到 LiquidGlassCapture.Snapshot——那是整屏帧的槽位；

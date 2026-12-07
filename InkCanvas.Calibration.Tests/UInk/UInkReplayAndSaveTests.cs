@@ -216,7 +216,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             var window = HeadlessWindow();
             const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
             var type = typeof(MainWindow);
-            var canvas = new WpfInkCanvas();
+            var canvas = new Ink_Canvas.Controls.HighlighterInkCanvas();
             var slots = new TimeMachineHistory[101][];
             type.GetField("inkCanvas", fields).SetValue(window, canvas);
             type.GetField("TimeMachineHistories", fields).SetValue(window, slots);
@@ -305,7 +305,7 @@ namespace InkCanvas.Calibration.Tests.UInk
         private static void PdfCompletionChecksOwnership(UInkChecks c)
         {
             var window = HeadlessWindow();
-            var canvas = new WpfInkCanvas();
+            var canvas = new Ink_Canvas.Controls.HighlighterInkCanvas();
             const BindingFlags fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             typeof(MainWindow).GetField("inkCanvas", fields).SetValue(window, canvas);
             typeof(MainWindow).GetField("frozenPages", fields).SetValue(window, new bool[101]);

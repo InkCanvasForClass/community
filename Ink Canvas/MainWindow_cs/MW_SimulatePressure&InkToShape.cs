@@ -1,4 +1,4 @@
-using Ink_Canvas.Helpers;
+﻿using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink.WinRT;
 using System;
 using System.Collections.Generic;
@@ -295,7 +295,7 @@ namespace Ink_Canvas
 
                     if (inkCanvas.Strokes.Contains(e.Stroke))
                     {
-                        if (Settings.Canvas.UseAsyncInkSmoothing && _inkSmoothingManager != null)
+                        if (_inkSmoothingManager != null)
                         {
                             Debug.WriteLine("使用异步墨迹平滑");
                             _ = ProcessStrokeAsync(e.Stroke);
@@ -308,7 +308,6 @@ namespace Ink_Canvas
                             {
                                 // 补回平滑器未复制的 property data（激光笔迹标记），否则激光笔迹失效。
                                 InkSmoothingManager.CopyPropertyData(e.Stroke, smoothedStroke);
-                                SetNewBackupOfStroke();
                                 // 平滑始终走 TryReplaceLastUserInputHistory（1步撤销），
                                 // 替换原笔画为平滑后笔画，撤销时直接撤销整笔（不区分平滑前/后）。
                                 _currentCommitType = CommitReason.CodeInput;
@@ -374,6 +373,14 @@ namespace Ink_Canvas
         /// </summary>
         private void ProcessCommittedStroke(Stroke stroke)
         {
+            using var wordCommit = _wordOwnsCanvas ? _wordLecture?.DeferInkCommit() : null;
+            ProcessCommittedStrokeCore(stroke);
+        }
+
+        private void ProcessCommittedStrokeCore(Stroke stroke)
+        {
+            DrawingActivity.Record();
+            using var uiWork = _uiResponsivenessMonitor?.EnterOperation("stroke-postprocess");
             if (stroke == null)
                 return;
 
@@ -388,12 +395,7 @@ namespace Ink_Canvas
             // HandleEdgeExpandHintAfterStroke 内部已做 eligible 检查与异常吞咽。
             try
             {
-                if (e.Stroke?.StylusPoints != null && e.Stroke.StylusPoints.Count > 0)
-                {
-                    var strokePoints = new System.Collections.Generic.List<Point>(e.Stroke.StylusPoints.Count);
-                    foreach (var sp in e.Stroke.StylusPoints) strokePoints.Add(sp.ToPoint());
-                    HandleEdgeExpandHintAfterStroke(strokePoints);
-                }
+                HandleEdgeExpandHintAfterStroke(e.Stroke.StylusPoints);
             }
             catch (Exception ex)
             {
@@ -410,48 +412,33 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile($"批注点提示判定失败: {ex.Message}", LogHelper.LogType.Warning);
             }
 
-            if (Settings.Canvas.EnableInkFade)
+            bool nativeStroke = stroke.ContainsPropertyData(WinRTStrokeConverter.NativeWetInkCommittedGuid);
+            if (!nativeStroke && penType == 2 && Settings.Canvas.EnableInkFade
+                && !stroke.ContainsPropertyData(InkFadeManager.LaserRenderModeGuid))
+                stroke.AddPropertyData(InkFadeManager.LaserRenderModeGuid, true);
+            if (InkFadeManager.IsLaserStroke(stroke) || (!nativeStroke && Settings.Canvas.EnableInkFade))
             {
                 // 获取墨迹的起点和终点
                 var startPoint = e.Stroke.StylusPoints.Count > 0 ? e.Stroke.StylusPoints[0].ToPoint() : new Point();
                 var endPoint = e.Stroke.StylusPoints.Count > 0 ? e.Stroke.StylusPoints[e.Stroke.StylusPoints.Count - 1].ToPoint() : new Point();
 
-                if (inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
-                {
-                    inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
-                }
-
                 // 添加到墨迹渐隐管理器
-                if (_inkFadeManager != null)
+                _inkFadeManager ??= new InkFadeManager(this);
+                long strokeDurationMs = 0;
+                if (nativeStroke && stroke.ContainsPropertyData(WinRTStrokeConverter.StrokeDurationGuid))
+                    strokeDurationMs = stroke.GetPropertyData(WinRTStrokeConverter.StrokeDurationGuid) is long measured ? measured : 0;
+                else if (!nativeStroke && _stylusDownTimestamp > 0)
                 {
-                    if (penType == 2
-                        && !e.Stroke.ContainsPropertyData(InkFadeManager.LaserRenderModeGuid))
-                    {
-                        e.Stroke.AddPropertyData(InkFadeManager.LaserRenderModeGuid, true);
-                    }
-
-                    long strokeDurationMs = 0;
-                    if (_stylusDownTimestamp > 0)
-                    {
-                        strokeDurationMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - _stylusDownTimestamp;
-                        _stylusDownTimestamp = 0;
-                    }
-                    _inkFadeManager.AddFadingStroke(e.Stroke, startPoint, endPoint, strokeDurationMs);
+                    strokeDurationMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - _stylusDownTimestamp;
+                    _stylusDownTimestamp = 0;
                 }
-                else
-                {
-                    LogHelper.WriteLogToFile("StrokeCollected: 墨迹渐隐管理器为空，无法添加墨迹", LogHelper.LogType.Error);
-                }
+                if (!_inkFadeManager.TryAddFadingStroke(e.Stroke, startPoint, endPoint, strokeDurationMs))
+                    LogHelper.WriteLogToFile("StrokeCollected: transient stroke could not be rendered; removing it.", LogHelper.LogType.Error);
 
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     try
                     {
-                        if (inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
-                        {
-                            inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
-                        }
-
                         if (inkCanvas.Strokes.Contains(e.Stroke))
                         {
                             inkCanvas.Strokes.Remove(e.Stroke);
@@ -479,13 +466,7 @@ namespace Ink_Canvas
 
                 if (Settings.Canvas.DisablePressure || isPauseStraightened)
                 {
-                    var uniformPoints = new StylusPointCollection();
-                    foreach (StylusPoint point in e.Stroke.StylusPoints)
-                    {
-                        StylusPoint newPoint = new StylusPoint(point.X, point.Y, 0.5f); // 统一压感值为0.5
-                        uniformPoints.Add(newPoint);
-                    }
-                    e.Stroke.StylusPoints = uniformPoints;
+                    Ink.StrokePressure.Normalize(e.Stroke);
                 }
                 else if (Settings.Canvas.EnablePressureTouchMode)
                 {
@@ -1014,28 +995,39 @@ namespace Ink_Canvas
                         // WinRT 路径若同步等待还可能与贴回 UI 的延续死锁（见类注释 InkToShapeSerial）。
                         var strokeHw = strokeForHandwritingBeautify;
                         var wsTail = wasStraightened;
+                        var wordCommit = _wordOwnsCanvas ? _wordLecture?.DeferInkCommit() : null;
                         // ApplicationIdle：在更高优先级（布局/输入/本帧渲染）之后执行，减轻抬笔瞬间主线程“顶死”感。
-                        Dispatcher.BeginInvoke(new Action(async () =>
+                        try
                         {
-                            try
+                            var operation = Dispatcher.BeginInvoke(new Action(async () =>
                             {
-                                await InkToShapeProcessCoreAsync();
-                                var strokeAfterTail = RunStrokeCollectedPostShapeRecognitionTail(e, wsTail);
-                                if (wsTail && strokeHw != null && inkCanvas.Strokes.Contains(strokeHw))
-                                    PublishPluginCanvasLineCandidate(
-                                        strokeHw,
-                                        Plugins.CanvasLineSource.AutoStraightenedInk);
-                                if (Settings.InkToShape.EnableWinRtHandwritingStrokeBeautify)
+                                try
                                 {
-                                    var canvasStrokeForHw = wsTail ? strokeHw : strokeAfterTail;
-                                    ScheduleHandwritingGlyphReplaceAfterStrokeCollected(canvasStrokeForHw);
+                                    await InkToShapeProcessCoreAsync();
+                                    var strokeAfterTail = RunStrokeCollectedPostShapeRecognitionTail(e, wsTail);
+                                    if (wsTail && strokeHw != null && inkCanvas.Strokes.Contains(strokeHw))
+                                        PublishPluginCanvasLineCandidate(
+                                            strokeHw,
+                                            Plugins.CanvasLineSource.AutoStraightenedInk);
+                                    if (Settings.InkToShape.EnableWinRtHandwritingStrokeBeautify)
+                                    {
+                                        var canvasStrokeForHw = wsTail ? strokeHw : strokeAfterTail;
+                                        ScheduleHandwritingGlyphReplaceAfterStrokeCollected(canvasStrokeForHw);
+                                    }
                                 }
-                            }
-                            catch (Exception ex)
-                            {
-                                System.Diagnostics.Debug.WriteLine(ex);
-                            }
-                        }), DispatcherPriority.ApplicationIdle);
+                                catch (Exception ex)
+                                {
+                                    System.Diagnostics.Debug.WriteLine(ex);
+                                }
+                                finally { wordCommit?.Dispose(); }
+                            }), DispatcherPriority.ApplicationIdle);
+                            operation.Aborted += (_, _) => wordCommit?.Dispose();
+                        }
+                        catch
+                        {
+                            wordCommit?.Dispose();
+                            throw;
+                        }
                         return true;
                     }
 
@@ -1075,6 +1067,7 @@ namespace Ink_Canvas
         /// </remarks>
         private async Task ProcessStrokeAsync(Stroke originalStroke)
         {
+            using var guard = new Ink.StrokeProcessingGuard(originalStroke);
             try
             {
                 Debug.WriteLine($"异步平滑开始: 原始点数={originalStroke.StylusPoints.Count}");
@@ -1085,35 +1078,29 @@ namespace Ink_Canvas
                     Debug.WriteLine($"画布包含原始墨迹: {inkCanvas.Strokes.Contains(original)}");
 
                     // 在UI线程上执行笔画替换
-                    if (inkCanvas.Strokes.Contains(original) && smoothed != original)
+                    if (!guard.HasChanged && inkCanvas.Strokes.Contains(original) && smoothed != original)
                     {
                         Debug.WriteLine("异步替换原始笔画为平滑后的笔画");
                         // 平滑器创建的新 Stroke 只克隆 DrawingAttributes，需补回 property data
                         //（LaserRenderModeGuid 等，否则激光笔迹失效）。
                         InkSmoothingManager.CopyPropertyData(original, smoothed);
-                        SetNewBackupOfStroke();
-                        if (Settings.Canvas.MergeInkSmoothingWithUndo)
+                        var previousCommitType = _currentCommitType;
+                        try
                         {
-                            _currentCommitType = CommitReason.CodeInput;
-                            inkCanvas.Strokes.Remove(original);
-                            inkCanvas.Strokes.Add(smoothed);
-                            timeMachine.TryReplaceLastUserInputHistory(new StrokeCollection { smoothed });
-                            _currentCommitType = CommitReason.UserInput;
+                            bool mergeHistory = Settings.Canvas.MergeInkSmoothingWithUndo
+                                && (_wordOwnsCanvas || timeMachine.TryReplaceUserInputStroke(original, smoothed));
+                            _currentCommitType = mergeHistory ? CommitReason.CodeInput : CommitReason.ShapeRecognition;
+                            // One change notification, retaining the source's paint order.
+                            inkCanvas.Strokes.Replace(original, new StrokeCollection { smoothed });
                         }
-                        else
-                        {
-                            _currentCommitType = CommitReason.ShapeRecognition;
-                            inkCanvas.Strokes.Remove(original);
-                            inkCanvas.Strokes.Add(smoothed);
-                            _currentCommitType = CommitReason.UserInput;
-                        }
+                        finally { _currentCommitType = previousCommitType; }
                         // 平滑后的识别快照由回调在画布替换完成后生成，避免防抖线程读取平滑前的旧点。
                         MigrateHandwritingBeautifyCanvasStrokeReference(original, smoothed);
                         UpdateHandwritingBeautifyRecognitionSnapshot(smoothed);
                     }
                     else
                     {
-                        Debug.WriteLine($"异步平滑后的笔画与原始笔画相同，未进行替换 (contains={inkCanvas.Strokes.Contains(original)}, different={smoothed != original})");
+                        Debug.WriteLine($"未应用平滑结果 (sourceChanged={guard.HasChanged}, contains={inkCanvas.Strokes.Contains(original)}, different={smoothed != original})");
                     }
                 });
             }
@@ -2186,21 +2173,6 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 设置新的笔画备份
-        /// </summary>
-        /// <remarks>
-        /// 设置新的笔画备份的流程：
-        /// 1. 克隆当前墨水画布的笔画集合
-        /// 2. 获取当前白板索引
-        /// 3. 如果当前模式为0，则将白板索引设置为0
-        /// 4. 将克隆的笔画集合存储到strokeCollections中对应索引的位置
-        /// </remarks>
-        private void SetNewBackupOfStroke()
-        {
-            lastTouchDownStrokeCollection = inkCanvas.Strokes.Clone();
-        }
-
-        /// <summary>
         /// 计算两点之间的距离
         /// </summary>
         /// <param name="point1">第一个点</param>
@@ -2291,7 +2263,6 @@ namespace Ink_Canvas
             if (replacementStroke == null) return;
             try
             {
-                SetNewBackupOfStroke();
                 _currentCommitType = CommitReason.ShapeRecognition;
 
                 if (strokesToRemove != null && strokesToRemove.Count > 0)
@@ -2314,7 +2285,6 @@ namespace Ink_Canvas
             if (replacementStrokes == null || replacementStrokes.Count == 0) return;
             try
             {
-                SetNewBackupOfStroke();
                 _currentCommitType = CommitReason.ShapeRecognition;
 
                 if (strokesToRemove != null && strokesToRemove.Count > 0)
@@ -3226,7 +3196,6 @@ namespace Ink_Canvas
                 UInk.IccShapeDescriptor.Recognize(rectangleStroke, UInk.IccShapeDescriptor.Tool.Polygon);
 
                 // 移除原有的四条直线
-                SetNewBackupOfStroke();
                 _currentCommitType = CommitReason.ShapeRecognition;
 
                 foreach (var line in lines)
@@ -3513,8 +3482,6 @@ namespace Ink_Canvas
 
                 if (!anyInputStillPresent)
                     return;
-
-                SetNewBackupOfStroke();
                 _currentCommitType = CommitReason.ShapeRecognition;
                 foreach (Stroke s in canvasStrokes)
                 {

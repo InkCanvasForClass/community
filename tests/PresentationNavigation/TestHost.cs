@@ -22,6 +22,7 @@ namespace Ink_Canvas
         public TestBar RightSidePanelForPPTNavigation { get; } = new();
         public FrameworkElement BtnExitPPTFromSidebarLeft { get; } = new Border();
         public FrameworkElement BtnExitPPTFromSidebarRight { get; } = new Border();
+        public FrameworkElement FloatingbarUIForInkReplay { get; } = new Border();
         public FrameworkElement ViewboxFloatingBar { get; } = new Border();
         public TextBlock PPTBtnPageNow { get; } = new();
         public TextBlock PPTBtnPageTotal { get; } = new();

@@ -20,7 +20,7 @@ namespace Ink_Canvas.Helpers
         // SaveSettingsToFile 的 WithWriteAccess 内可能再次进入 WithWriteAccess；
         // 若内层再等待同一个门闩会超时并走降级路径，其恢复文件锁的动作会让外层
         // 的临时文件替换失败。内层直接复用门闩，仅最外层负责释放。
-        [ThreadStatic] private static int _writeDepth;
+
         private static readonly string[] _excludedSubDirectories = new[]
         {
             "Configs",
@@ -338,6 +338,8 @@ namespace Ink_Canvas.Helpers
             _writeDepth = 1;
             return true;
         }
+
+        [ThreadStatic] private static int _writeDepth;
 
         /// <summary>
         /// 启用进程保护并对应用根路径进行完整重扫描以锁定需要保护的目录和文件。

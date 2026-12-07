@@ -1,5 +1,5 @@
-using System;
-using System.Collections.Generic;
+global using System;
+global using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -31,6 +31,7 @@ namespace InkCanvas.Calibration.Tests
         private static int Main(string[] args)
         {
             var app = new Application();
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
             app.Resources[typeof(TextBlock)] = new Style(typeof(TextBlock));
             string testRoot = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
             App.RootPath = testRoot;
@@ -41,7 +42,7 @@ namespace InkCanvas.Calibration.Tests
                 SpringSolverTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
                 PalmGroupInputTests.RunAll, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
                 TemporaryPalmModePreservesAnnotation, PendingPointGroupPreservesAnnotation, TemporaryPalmModeDoesNotNotifyPlugin,
-                EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller,
+                EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, ExternalPresentationOwnsHistory,
                 AutoStartMigrationPreservesOtherSettings, AutoStartMigrationKeepsExplicitValues,
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
@@ -52,9 +53,10 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
-            if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
+            if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, ExternalPresentationOwnsHistory };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
+            if (Array.IndexOf(args, "--palm-input-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--winrt-ink-only") >= 0) tests = new Action[] { WinRTInkHostTests.StartSystemPresenter };
@@ -160,7 +162,7 @@ namespace InkCanvas.Calibration.Tests
                     }
 
                     var button = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left);
-                    Call(window, "SymbolIconEmoji_MouseDown", null, button);
+                    Call(window, "BeginFloatingBarDrag", new Point());
                     Set(window, "downPos", new Point(-10000, -10000)); // drag, not a click
                     Call(window, "SymbolIconEmoji_MouseMove", null, new MouseEventArgs(Mouse.PrimaryDevice, 0));
                     CheckEdge("move", edge);
@@ -243,6 +245,24 @@ namespace InkCanvas.Calibration.Tests
         private static Button SaveButton(TouchCalibrationPage page) =>
             (page.FindName("SaveButton") ?? page.FindName("NextButton")) as Button;
 
+        private static void SaveAndWait(TouchCalibrationPage page)
+        {
+            var button = SaveButton(page);
+            button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            if (button.IsEnabled) return;
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            void OnEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+            {
+                if (button.IsEnabled) frame.Continue = false;
+            }
+            button.IsEnabledChanged += OnEnabledChanged;
+            timeout.Tick += (_, _) => frame.Continue = false;
+            timeout.Start();
+            try { System.Windows.Threading.Dispatcher.PushFrame(frame); }
+            finally { timeout.Stop(); button.IsEnabledChanged -= OnEnabledChanged; }
+            Check(button.IsEnabled, "Timed out waiting for the calibration save to complete");
+        }
         private static void WithAutoStartSettings(string json, Action<string> test)
         {
             string previousRoot = App.RootPath;
@@ -433,31 +453,21 @@ namespace InkCanvas.Calibration.Tests
             {
                 var page = PointPreviewPage();
                 var surface = Field<System.Windows.Controls.InkCanvas>(page, "Surface");
-                var tracker = Field<object>(page, "_groupTracker");
+                long now = Environment.TickCount64;
+                var engine = page.GetType().GetField("_previewEngine", Members);
+                var tracker = Activator.CreateInstance(engine.FieldType, new object[] { (Func<long>)(() => now) });
+                engine.SetValue(page, tracker);
                 var existing = new Stroke(new StylusPointCollection { new StylusPoint(450, 450), new StylusPoint(480, 450) });
                 surface.Strokes.Add(existing);
                 try
                 {
+                    if (pending) { PreviewDown(page, 4, 200, 200); now += 210; }
+                    for (long id = 1; id <= 3; id++) PreviewDown(page, id, id * 10, 20);
+                    now += 201;
                     for (long id = 1; id <= 3; id++)
-                    {
-                        PreviewDown(page, id, id * 10, 20);
-                        Call(tracker, "Up", id);
-                        Call(tracker, "Down", id, id * 10d, 20d, long.MaxValue);
-                    }
-                    if (pending)
-                    {
-                        PreviewDown(page, 4, 200, 200);
-                        Call(tracker, "Up", 4L);
-                        Call(tracker, "Down", 4L, 200d, 200d, long.MaxValue);
-                    }
-                    long downTime = Environment.TickCount64 - 201;
-                    for (long id = 1; id <= 3; id++)
-                    {
-                        Call(tracker, "Up", id);
-                        Call(tracker, "Down", id, id * 10d, 20d, downTime);
-                    }
-                    Call(page, "EvaluatePointGroup");
-                    Check((bool)Call(tracker, "IsPalm", 1L), "Calibration preview did not recognize the palm");
+                        Call(page, "Move", id, "WPF", new Point(id * 10, 20), 1d, 1d);
+                    Check(Field<FrameworkElement>(page, "ContactBox").Visibility == Visibility.Visible,
+                        "Calibration preview did not recognize the palm");
                     if (!pending) PreviewDown(page, 4, 200, 200);
                     Call(page, "Move", 4L, "WPF", new Point(220, 220), 1d, 1d);
                     Check(surface.Strokes.Count == 1 && surface.Strokes[0].StylusPoints.SequenceEqual(existing.StylusPoints),
@@ -510,7 +520,7 @@ namespace InkCanvas.Calibration.Tests
             Field<Slider>(page, "GroupWindow").Value = 300;
             Field<Slider>(page, "GroupTolerance").Value = 1.5;
             Field<Slider>(page, "SizeAdjustment").Value = 1.5;
-            save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            SaveAndWait(page);
             var record = SettingsManager.Settings.Advanced.TouchCalibration;
             Check(record?.IsValid() == true, "Position-only calibration was not saved");
             var restored = ReadSaved();
@@ -526,10 +536,7 @@ namespace InkCanvas.Calibration.Tests
             var page = new TouchCalibrationPage();
             Field<TextBox>(page, "OutlineWidth").Text = "60";
             Field<TextBox>(page, "OutlineHeight").Text = "60";
-            Set(page, "_environment", new TouchCalibrationEnvironment
-            {
-                Source = "WPF", Display = "DISPLAY1", PixelWidth = 1920, PixelHeight = 1080, DpiX = 1, DpiY = 1
-            });
+            Set(page, "_host", new Window()); Set(page, "_environment", TouchCalibrationDisplay.Capture(Field<Window>(page, "_host"), "WPF"));
             Field<Button>(page, "NextButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             AddPresses(Field<TouchCalibrationSampler>(page, "_palm"), 30);
             Field<Button>(page, "NextButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -538,7 +545,7 @@ namespace InkCanvas.Calibration.Tests
             Field<Button>(page, "SkipButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             var save = SaveButton(page);
             Check(save.Visibility == Visibility.Visible && save.IsEnabled, "Area calibration has no usable save button");
-            save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            SaveAndWait(page);
             Check(ReadSaved()?.PalmArea == 900, "Area calibration was not persisted");
         }
 
@@ -561,7 +568,7 @@ namespace InkCanvas.Calibration.Tests
             App.RootPath = blocked;
             try
             {
-                SaveButton(page).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                SaveAndWait(page);
                 Check(ReferenceEquals(SettingsManager.Settings.Advanced.TouchCalibration, previous), "Failed save changed the live calibration");
                 Check(ReferenceEquals(Field<TouchCalibrationRecord>(page, "_draft"), draft), "Failed save discarded the draft");
                 Check(SaveButton(page).Visibility == Visibility.Visible, "Failed save removed the retry button");
@@ -586,8 +593,8 @@ namespace InkCanvas.Calibration.Tests
         // These methods only read the fields below and publish the pen-mode event.
         private static MainWindow PalmWindow()
         {
-            var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
-            Set(window, "inkCanvas", new System.Windows.Controls.InkCanvas { EditingMode = InkCanvasEditingMode.None });
+            var window = (MainWindow)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
+            Set(window, "inkCanvas", new Ink_Canvas.Controls.HighlighterInkCanvas { EditingMode = InkCanvasEditingMode.None });
             Set(window, "isPalmEraserActive", true);
             Set(window, "palmEraserPreviousEditingMode", InkCanvasEditingMode.Ink);
             Set(window, "_changingPalmMode", true);
@@ -608,9 +615,9 @@ namespace InkCanvas.Calibration.Tests
             var window = PalmWindow();
             Set(window, "isPalmEraserActive", false);
             Set(window, "_changingPalmMode", false);
-            Set(window, "_palmGroupSavedMode", (InkCanvasEditingMode?)InkCanvasEditingMode.Ink);
+            Set(window, "_currentToolMode", "pen");
             Check((bool)Call(window, "IsAnnotationModeActive"), "Waiting for the grouping window falsely reports annotation exit");
-            Set(window, "_palmGroupSavedMode", null);
+            Set(window, "_currentToolMode", "cursor");
             Check(!(bool)Call(window, "IsAnnotationModeActive"), "Ending the group must not hide a real annotation exit");
         }
 
@@ -619,7 +626,7 @@ namespace InkCanvas.Calibration.Tests
             SettingsManager.Settings = new Settings();
             SettingsManager.Settings.Canvas.EraserShapeType = 1;
             var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
-            Set(window, "inkCanvas", new System.Windows.Controls.InkCanvas());
+            Set(window, "inkCanvas", new Ink_Canvas.Controls.HighlighterInkCanvas());
             Set(window, "isLoaded", true);
             window.eraserWidth = 64;
 
@@ -639,6 +646,27 @@ namespace InkCanvas.Calibration.Tests
             Check(savedIndices.Count == 5, $"Five eraser size choices saved only {savedIndices.Count} distinct index value(s)");
             Check(eventWidths.Count == 5,
                 $"Five eraser size choices produced only {eventWidths.Count} actual hit-test width(s): {string.Join(", ", eventWidths)}");
+        }
+
+        private static void ExternalPresentationOwnsHistory()
+        {
+            var window = (MainWindow)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
+            var commands = new List<string>();
+            Set(window, "_annotationPresentation", new Ink_Canvas.Plugins.PresentationSourceDescriptor
+            {
+                SupportsExternalAnnotation = true,
+                AnnotationCommand = commands.Add
+            });
+            Call(window, "BtnUndo_Click", null, null);
+            Call(window, "BtnRedo_Click", null, null);
+            Check(commands.SequenceEqual(new[] { "undo", "redo" }), "Toolbar history did not reach the active presentation");
+
+            Set(window, "_annotationFrozen", true);
+            Call(window, "BtnUndo_Click", null, null);
+            Call(window, "BtnRedo_Click", null, null);
+            Check(commands.Count == 2, "A frozen presentation accepted a history command");
+            Set(window, "_currentMode", 1);
+            Check(!(bool)Call(window, "TryPresentationAnnotationCommand", "undo"), "Presentation captured whiteboard history");
         }
 
         private static void PptEndRequestDoesNotBlockCaller()
