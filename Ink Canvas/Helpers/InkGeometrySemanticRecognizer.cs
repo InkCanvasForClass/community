@@ -1306,30 +1306,32 @@ namespace Ink_Canvas.Helpers
                                 if (!endpointNearGap)
                                     continue;
 
-                                // Ignore a third endpoint only when its own segment
-                                // demonstrably passes through the candidate gap. A
-                                // merely non-collinear T-junction must still block the
-                                // merge; this keeps construction branches and real
-                                // vertices intact.
-                                double otherDx = other.End.X - other.Start.X;
-                                double otherDy = other.End.Y - other.Start.Y;
-                                double otherLengthSquared = otherDx * otherDx + otherDy * otherDy;
-                                double projection = otherLengthSquared < 0.001
+                                // A third endpoint inside the proposed merged span is
+                                // a real junction, not a reason to keep a pen-lift gap.
+                                // Merge the collinear fragments first; the junction pass
+                                // immediately afterwards splits the merged edge at this
+                                // endpoint, preserving the graph vertex and its degree.
+                                // Endpoints outside the span (or too far from its axis)
+                                // still block the merge, so nearby unrelated branches
+                                // cannot be absorbed.
+                                double candidateDx = secondOuter.X - firstOuter.X;
+                                double candidateDy = secondOuter.Y - firstOuter.Y;
+                                double candidateLengthSquared =
+                                    candidateDx * candidateDx + candidateDy * candidateDy;
+                                double projection = candidateLengthSquared < 0.001
                                     ? -1
-                                    : ((joint.X - other.Start.X) * otherDx +
-                                       (joint.Y - other.Start.Y) * otherDy) / otherLengthSquared;
-                                double projectedX = other.Start.X + projection * otherDx;
-                                double projectedY = other.Start.Y + projection * otherDy;
-                                double distanceToOtherLine = projection < 0 || projection > 1
+                                    : ((nearbyEndpoint.X - firstOuter.X) * candidateDx +
+                                       (nearbyEndpoint.Y - firstOuter.Y) * candidateDy) /
+                                      candidateLengthSquared;
+                                double projectedX = firstOuter.X + projection * candidateDx;
+                                double projectedY = firstOuter.Y + projection * candidateDy;
+                                double distanceToCandidateLine = projection < 0 || projection > 1
                                     ? double.MaxValue
-                                    : Distance(joint, new Point(projectedX, projectedY));
-                                double otherAngle = NormalizeUndirectedAngle(
-                                    Math.Atan2(otherDy, otherDx));
-                                bool isProjectedCrossing =
-                                    AngleDistance(candidateAngle, otherAngle) > 0.45 &&
-                                    projection >= 0.08 && projection <= 0.92 &&
-                                    distanceToOtherLine <= junctionEndpointGap;
-                                hasThirdEndpoint = !isProjectedCrossing;
+                                    : Distance(nearbyEndpoint, new Point(projectedX, projectedY));
+                                bool isInteriorJunction =
+                                    projection >= 0.04 && projection <= 0.96 &&
+                                    distanceToCandidateLine <= junctionEndpointGap;
+                                hasThirdEndpoint = !isInteriorJunction;
                             }
                             if (hasThirdEndpoint)
                                 continue;
