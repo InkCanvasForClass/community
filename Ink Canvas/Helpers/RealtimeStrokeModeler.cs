@@ -47,11 +47,11 @@ namespace Ink_Canvas.Helpers
         // ---- 曲率感知预测（对齐 TouchSuite.Ink.Core StrokeModeler.BuildPrediction） ----
         private const double MotionWindowSeconds = 0.09;
         private const int MotionWindowMax = 40;
-        private const double PredictMinSpeed = 25.0;
+        private const double PredictMinSpeed = 55.0;
         private const double PredictMaxSpeed = 125.0;
-        private const double PredictMaxArc = 42.0;
-        private const double PredictMinLead = 0.012;
-        private const double PredictMaxLead = 0.032;
+        private const double PredictMaxArc = 10.0;
+        private const double PredictMinLead = 0.006;
+        private const double PredictMaxLead = 0.014;
         private const double PredictStepDt = 1.0 / 600.0;
         private const double EmitSpacing = 2.5;
         private const double MaxTurnRate = 18.0;
@@ -249,7 +249,8 @@ namespace Ink_Canvas.Helpers
             conf = _pConf;
 
             double stale = Math.Max(0.0, ageSeconds - _inputInterval * 1.2);
-            double nominalLead = Math.Clamp(_inputInterval * 2.2, PredictMinLead, PredictMaxLead);
+            // 预测只补偿「平滑 + 合成」的固定延迟，不再按输入间隔放大。
+            double nominalLead = Math.Clamp(_inputInterval * 1.2, PredictMinLead, PredictMaxLead);
             double remain = nominalLead - stale;
             if (remain <= 0.002) return 0;
             double freshness = remain / nominalLead;
@@ -259,7 +260,8 @@ namespace Ink_Canvas.Helpers
             double lagNow = Math.Sqrt(lagX * lagX + lagY * lagY);
             _pLag = _pLagInit ? _pLag + (lagNow - _pLag) * 0.25 : lagNow;
             _pLagInit = true;
-            double lagBudget = Math.Min(_pLag, PredictMaxArc * 0.6) * freshness;
+            // 平滑器滞后不再全额补进去（那是甩尾的主要来源），只留很小一部分接住笔尾。
+            double lagBudget = Math.Min(_pLag, 3.0) * 0.5 * freshness;
             double target = speed * lead + lagBudget;
             if (target < 1.0) return 0;
             target = Math.Min(target, PredictMaxArc);

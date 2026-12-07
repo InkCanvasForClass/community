@@ -242,41 +242,32 @@ namespace Ink_Canvas.Helpers
 
             var drawingAttributes = Stroke.DrawingAttributes;
             var ignorePressure = drawingAttributes.IgnorePressure;
-            var segmentCount = endIndex - startIndex;
-            InkLiveSegment[] segments;
-            if (segmentCount >= 2)
+            var livePoints = new InkLivePoint[endIndex - startIndex];
+            for (var i = startIndex; i < endIndex; i++)
             {
-                segments = new InkLiveSegment[segmentCount - 1];
-                var previousScale = PressureToVisualScale(points[startIndex].PressureFactor, ignorePressure);
-                for (var i = startIndex; i < endIndex - 1; i++)
+                // Thickness 只在内部几何算法不可用时用于回退绘制，口径与主线程自绘保持一致。
+                var scale = PressureToVisualScale(points[i].PressureFactor, ignorePressure);
+                livePoints[i - startIndex] = new InkLivePoint
                 {
-                    var nextScale = PressureToVisualScale(points[i + 1].PressureFactor, ignorePressure);
-                    segments[i - startIndex] = new InkLiveSegment
-                    {
-                        X1 = (float)points[i].X,
-                        Y1 = (float)points[i].Y,
-                        X2 = (float)points[i + 1].X,
-                        Y2 = (float)points[i + 1].Y,
-                        Thickness = Math.Max(0.35, drawingAttributes.Width * (previousScale + nextScale) / 2.0),
-                        IsDot = false
-                    };
-                    previousScale = nextScale;
-                }
-            }
-            else
-            {
-                segments = new InkLiveSegment[1];
-                var scale = PressureToVisualScale(points[startIndex].PressureFactor, ignorePressure);
-                segments[0] = new InkLiveSegment
-                {
-                    X1 = (float)points[startIndex].X,
-                    Y1 = (float)points[startIndex].Y,
-                    Thickness = Math.Max(0.35, drawingAttributes.Width * scale),
-                    IsDot = true
+                    X = (float)points[i].X,
+                    Y = (float)points[i].Y,
+                    Pressure = points[i].PressureFactor,
+                    Thickness = Math.Max(0.35, drawingAttributes.Width * scale)
                 };
             }
 
-            return InkLiveRender.Submit(this, segments, drawingAttributes.Color, replace);
+            var style = new InkLiveStrokeStyle
+            {
+                Color = drawingAttributes.Color,
+                Width = drawingAttributes.Width,
+                Height = drawingAttributes.Height,
+                FitToCurve = drawingAttributes.FitToCurve,
+                IgnorePressure = ignorePressure,
+                IsHighlighter = drawingAttributes.IsHighlighter,
+                StylusTipRectangle = drawingAttributes.StylusTip == StylusTip.Rectangle
+            };
+
+            return InkLiveRender.Submit(this, livePoints, style, replace);
         }
 
         private void DrawSegment(DrawingVisual visual, int startIndex, int endIndex)

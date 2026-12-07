@@ -107,6 +107,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             // 下拉框磨砂玻璃：打开时模糊页面，下拉层用半透明画刷透出模糊内容。
             SettingsComboBoxDropDown.Attach(this);
 
+            // 设置页里的 ComboBox / 开关同样补上首下触摸支持，避免要点两下。
+            if (IsLoaded)
+                Ink_Canvas.Helpers.TouchSelectionHelper.AddTouchSupportToAll(this);
+            else
+                Loaded += (_, _) => Ink_Canvas.Helpers.TouchSelectionHelper.AddTouchSupportToAll(this);
+
             foreach (var pair in ThemedControlStyles)
             {
                 if (!Resources.Contains(pair.Key))

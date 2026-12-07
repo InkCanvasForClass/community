@@ -382,7 +382,10 @@ namespace Ink_Canvas
                 _popupManager.RegisterPopup(BackgroundPalette);
                 Controls.TapClickHelper.ConfigurePopupForTouch(BoothPopup);
                 if (BoothPopup?.Child != null)
+                {
                     SliderTouchHelper.AddTouchSupportToAllSliders(BoothPopup.Child);
+                    TouchSelectionHelper.AddTouchSupportToAll(BoothPopup.Child);
+                }
                 Controls.TapClickHelper.ConfigurePopupForTouch(WhiteboardModeSelectionPopup);
                 Controls.TapClickHelper.ConfigurePopupForTouch(InsertToWhiteboardPopup);
 

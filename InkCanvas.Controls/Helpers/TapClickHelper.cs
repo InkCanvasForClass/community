@@ -37,6 +37,10 @@ namespace Ink_Canvas.Controls
             public long SuppressPromotedMouseUntilTick;
             public bool CancelOnMouseLeave;
             public double TapToleranceDip;
+            /// <summary>本次触摸被提升出的 TouchDown 已被 Stylus 会话吞掉（同一根手指）。</summary>
+            public bool TouchDownSeen;
+            /// <summary>本次触摸被提升出的 StylusDown 已被 Touch 会话吞掉（同一根手指）。</summary>
+            public bool StylusDownSeen;
             public Action<MouseButtonEventArgs> OnTap;
             public Action<MouseButtonEventArgs> OnPress;
             public Action OnCancel;
@@ -153,6 +157,9 @@ namespace Ink_Canvas.Controls
             {
                 if (HasActiveCapture(element))
                 {
+                    // 同一根手指先以 Touch 建立会话，随后提升出的 StylusDown 被吞掉：
+                    // 记住这一配对，后面只送达 StylusUp（没有 TouchUp）时仍能完成轻点。
+                    if (session.ActivePointer == PointerKind.Touch) session.StylusDownSeen = true;
                     e.Handled = true;
                     return;
                 }
@@ -171,18 +178,15 @@ namespace Ink_Canvas.Controls
 
         private static void HandleStylusUp(UIElement element, TapSession session, StylusEventArgs e)
         {
-            if (session.ActivePointer != PointerKind.Stylus || (e.StylusDevice?.Id ?? -1) != session.ActiveStylusId)
-                return;
+            // 同一根手指会同时提升出 Stylus 与 Touch 两套事件，但真机上经常只送达其中一套的 Up。
+            // 会话由 Touch 建立、且确实吞过这根手指提升出的 StylusDown 时，允许 StylusUp 完成轻点，
+            // 否则会出现“按下有反馈、抬起不生效，需要点两下”。
+            bool stylusSession = session.ActivePointer == PointerKind.Stylus
+                && (e.StylusDevice?.Id ?? -1) == session.ActiveStylusId;
+            bool promotedTouchSession = session.ActivePointer == PointerKind.Touch && session.StylusDownSeen;
+            if (!stylusSession && !promotedTouchSession) return;
 
-            var upPoint = e.GetPosition(element);
-            ResetPointerState(element, session);
-            MarkPromotedMouseSuppressed(session);
-
-            if (IsWithinTapBounds(element, session.DownPoint, upPoint, session.TapToleranceDip))
-                session.OnTap?.Invoke(CreateSyntheticMouseArgs(element, Mouse.MouseUpEvent, MouseButtonState.Released));
-            else
-                session.OnCancel?.Invoke();
-
+            CompleteTap(element, session, e.GetPosition(element));
             e.Handled = true;
         }
 
@@ -194,6 +198,7 @@ namespace Ink_Canvas.Controls
             if (session.ActivePointer == PointerKind.Stylus
                 && (element.IsStylusCaptured || IsPromotedMouseSuppressed(session)))
             {
+                session.TouchDownSeen = true;
                 MarkPromotedMouseSuppressed(session);
                 e.Handled = true;
                 return;
@@ -228,7 +233,16 @@ namespace Ink_Canvas.Controls
         {
             if (session.ActivePointer == PointerKind.Stylus)
             {
-                MarkPromotedMouseSuppressed(session);
+                // 会话由 Stylus 建立、且确实吞过这根手指提升出的 TouchDown 时，
+                // 即使只送达 TouchUp 也要完成轻点（见 HandleStylusUp 的说明）。
+                if (session.TouchDownSeen)
+                {
+                    CompleteTap(element, session, e.GetTouchPoint(element).Position);
+                }
+                else
+                {
+                    MarkPromotedMouseSuppressed(session);
+                }
                 e.Handled = true;
                 return;
             }
@@ -236,16 +250,21 @@ namespace Ink_Canvas.Controls
             if (session.ActivePointer != PointerKind.Touch || (e.TouchDevice?.Id ?? -1) != session.ActiveTouchId)
                 return;
 
-            var upPoint = e.GetTouchPoint(element).Position;
+            CompleteTap(element, session, e.GetTouchPoint(element).Position);
+            e.Handled = true;
+        }
+
+        /// <summary>按抬起点是否仍在容差内决定完成一次轻点或取消，并复位本次会话。</summary>
+        private static void CompleteTap(UIElement element, TapSession session, Point upPoint)
+        {
+            var downPoint = session.DownPoint;
             ResetPointerState(element, session);
             MarkPromotedMouseSuppressed(session);
 
-            if (IsWithinTapBounds(element, session.DownPoint, upPoint, session.TapToleranceDip))
+            if (IsWithinTapBounds(element, downPoint, upPoint, session.TapToleranceDip))
                 session.OnTap?.Invoke(CreateSyntheticMouseArgs(element, Mouse.MouseUpEvent, MouseButtonState.Released));
             else
                 session.OnCancel?.Invoke();
-
-            e.Handled = true;
         }
 
         private static void HandleMouseDown(UIElement element, TapSession session, MouseButtonEventArgs e)
@@ -335,6 +354,8 @@ namespace Ink_Canvas.Controls
             session.ActivePointer = PointerKind.None;
             session.ActiveStylusId = -1;
             session.ActiveTouchId = -1;
+            session.TouchDownSeen = false;
+            session.StylusDownSeen = false;
             if (expectedKind == PointerKind.Mouse)
                 ClearActiveMousePress(element);
 
@@ -351,6 +372,8 @@ namespace Ink_Canvas.Controls
             session.ActivePointer = PointerKind.None;
             session.ActiveStylusId = -1;
             session.ActiveTouchId = -1;
+            session.TouchDownSeen = false;
+            session.StylusDownSeen = false;
 
             if (element.IsStylusCaptured)
                 element.ReleaseStylusCapture();

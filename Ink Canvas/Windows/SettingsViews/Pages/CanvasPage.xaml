@@ -349,6 +349,15 @@
                         <handy:Switch helpers:SettingsBinder.PropertyPath="Input.RawInputRealtimeSmoothing" />
                     </handy:SettingsCard>
 
+                    <!-- 曲率感知前向预测：只画在独立预测层，不写入提交点 -->
+                    <handy:SettingsCard Header="启用笔迹预测"
+                            Description="在实时平滑的基础上按运动趋势向前补一小段预测笔迹，进一步降低跟手延迟；预测只画在独立预测层，不写入提交点，关闭后只显示设备已上报的采样点。">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="Input.RawInputRealtimePrediction" />
+                    </handy:SettingsCard>
+
                     <!-- Expander + ToggleSwitch：ToggleSwitch 用声明式，Expander.IsExpanded 由 XAML Binding 驱动 -->
                     <handy:SettingsExpander x:Name="ExpanderBrushAutoRestore"
                             Header="{x:Static props:CanvasStrings.Canvas_BrushAutoRestore}"

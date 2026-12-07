@@ -1547,6 +1547,17 @@ namespace Ink_Canvas
             // 加载设置
             LoadSettings(true);
             LogHelper.WriteLogToFile("[Startup] 设置加载完成", LogHelper.LogType.Info);
+            // 设置是在子元素 Loaded 之后才载入的，InkHostElement 首次 Loaded 时读不到真实开关；
+            // 这里补一次启动，避免“设置本来是开的，但墨水线程从未启动”。
+            try
+            {
+                if (Settings?.Advanced?.IsMultithreadedInkEnabled == true)
+                    MultithreadedInkLayer?.StartRenderThread();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Startup] 启动墨水线程失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
             // 启动性能监测（如果已启用）。最快模式下延迟到首帧之后。
             // 实时笔迹详细调试日志独立于性能监测，由 Debug 页开关控制，默认关闭。
             if (!App.IsFastestStartupMode)
@@ -3067,10 +3078,16 @@ namespace Ink_Canvas
             // 窗口失活时，触点若走 TouchLeave 而非 TouchUp，触摸活动集合会残留，
             // 导致 EndTouchInkInputIfIdle 永远不退出、IsManipulationEnabled 永远不恢复。
             // 调用 AbortAllActiveTouchInputs 兜底。
+            //
+            // 但 RawInput 栈自己接管画布输入时不能这样清：它的抬起报文由 RawInput 独立送达，
+            // 不依赖 WPF 捕获；此时清空 _activeTouchStrokeIds 会让 RawInput 的提交路径
+            // 误判为「这一笔不在采集中」而直接丢弃，表现为被其他窗口抢置顶（窗口失活）后，
+            // 写完抬笔的墨迹不再提交、凭空消失（要重启才恢复）。
             try
             {
                 ResetCanvasGestureInput();
-                AbortAllActiveTouchInputs();
+                if (!HasActiveRawInput && !HasActiveCanvasRawMouse())
+                    AbortAllActiveTouchInputs();
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }

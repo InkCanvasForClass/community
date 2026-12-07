@@ -44,9 +44,9 @@ namespace Ink_Canvas.Helpers
             _inputDebugProvider = inputDebugProvider;
 
             bool hasInputDebug = inputDebugProvider != null;
-            MinWidth = hasInputDebug ? 280 : 188;
-            Width = hasInputDebug ? 380 : 260;
-            Height = hasInputDebug ? 118 : 84;
+            MinWidth = hasInputDebug ? 300 : 188;
+            Width = hasInputDebug ? 400 : 260;
+            Height = hasInputDebug ? 136 : 84;
             ShowInTaskbar = false;
             Topmost = true;
             Focusable = false;
@@ -352,9 +352,13 @@ namespace Ink_Canvas.Helpers
                 var hwnd = new WindowInteropHelper(this).Handle;
                 if (hwnd == IntPtr.Zero) return;
 
-                // 禁用激活 + 任务栏隐藏：HUD 不能抢主窗口焦点，也不能出现在 Alt+Tab 里
+                // 禁用激活 + 任务栏隐藏：HUD 不能抢主窗口焦点，也不能出现在 Alt+Tab 里。
+                // WS_EX_TRANSPARENT：HUD 永远不需要鼠标输入，必须整窗退出命中测试；
+                // 仅靠 WM_NCHITTEST 返回 HTTRANSPARENT 只能穿透到同一线程的窗口，
+                // 加透明样式后点击才能真正落到其它进程的窗口上。
                 var exStyle = PInvoke.GetWindowLong(new HWND(hwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
-                exStyle |= (int)(WINDOW_EX_STYLE.WS_EX_NOACTIVATE | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW | WINDOW_EX_STYLE.WS_EX_LAYERED);
+                exStyle |= (int)(WINDOW_EX_STYLE.WS_EX_NOACTIVATE | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                    | WINDOW_EX_STYLE.WS_EX_LAYERED | WINDOW_EX_STYLE.WS_EX_TRANSPARENT);
                 PInvoke.SetWindowLong(new HWND(hwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle);
 
                 if (HwndSource.FromHwnd(hwnd) is HwndSource source)

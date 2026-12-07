@@ -21,7 +21,8 @@ namespace Ink_Canvas
     ///
     /// <para>多鼠标：至少两只鼠标在
     /// <see cref="RawMouseConcurrentSeconds"/> 内都活动过才进入。进入后隐藏并钉住系统指针，
-    /// 每只鼠标按自己的 PointerId 独立落笔。退出书写状态或设置关闭后自动恢复系统指针。</para>
+    /// 每只鼠标按自己的 PointerId 独立落笔。鼠标移到工具栏/弹层上时把系统指针临时交还 WPF
+    /// （对齐 TouchSuite.Ink 的 EnterSystemCursor / ExitSystemCursor）。</para>
     /// </summary>
     public partial class MainWindow
     {
@@ -33,33 +34,38 @@ namespace Ink_Canvas
 
         private readonly Dictionary<int, RawMouseState> _rawMice = new Dictionary<int, RawMouseState>();
 
+        /// <summary>软件光标模式（= TouchSuite.Ink 的 _softwareCursors）。</summary>
         private bool _rawMultiMouseActive;
         private bool _rawMultiMouseLatched;
         private long _rawLastMouseModeTick;
         /// <summary>鼠标事件 Trace 节流计数：down/up 全记，move 每 20 条记一条。</summary>
         private long _rawMouseTraceCount;
+        /// <summary>触摸屏提升鼠标副本的丢弃日志计数（只记前若干条）。</summary>
+        private int _promotedMouseDropLogCount;
         /// <summary>本次鼠标按下是否落在画布上：只有这种按下才拦抬起，避免误伤按钮的 Click。</summary>
         private bool _rawWpfMouseDownOnCanvas;
         private bool _rawCursorPinned;
         private bool _rawCursorHidden;
-        private Cursor _rawSavedWindowCursor;
-        private bool _rawSavedWindowCursorValid;
 
         // ---- 多鼠标软件光标（照 TouchSuite.Ink：系统指针钉死 + 应用层每只鼠标一个箭头） ----
         private readonly Dictionary<int, FrameworkElement> _rawMouseCursors =
             new Dictionary<int, FrameworkElement>();
         private BitmapSource _rawMouseCursorBitmap;
-        /// <summary>系统指针已临时交还给 WPF（鼠标移出画布到工具栏/菜单时），对应哪个物理鼠标。</summary>
+        /// <summary>系统指针已临时交还给 WPF（= TouchSuite.Ink 的 _systemCursor）。</summary>
         private bool _rawSystemCursorHandedBack;
-        private int? _rawHandBackPointerId;
-        private readonly Dictionary<int, (int OffsetX, int OffsetY, int LastRawX, int LastRawY)> _rawMouseOffsets =
-            new Dictionary<int, (int OffsetX, int OffsetY, int LastRawX, int LastRawY)>();
+
+        // 工具栏屏幕矩形与弹层开关都只在需要时重算：每条鼠标报文都做全窗口命中测试
+        // 会把 UI 线程占满，软件光标就会明显滞后（用户看到的“不跟手”）。
+        private Rect _rawToolbarScreenRect;
+        private long _rawToolbarRectTick;
+        private bool _rawPopupOpenCache;
+        private long _rawPopupCacheTick;
+        private const int RawToolbarRectRefreshMs = 100;
+        private const int RawPopupRefreshMs = 40;
 
         private sealed class RawMouseState
         {
             public bool StrokeActive;
-            /// <summary>按下时落在工具栏/弹层/遮挡窗内，整笔抑制到抬笔，防止滑入画布时补落墨。</summary>
-            public bool SuppressedByUi;
             public long LastSeenTick;
             public int LastScreenX;
             public int LastScreenY;
@@ -72,6 +78,30 @@ namespace Ink_Canvas
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (Settings?.Input?.UseRawInputMouse != true) return;
             if (ev.Injected || ev.Promoted) return;
+
+            // 触摸屏会把接触提升成一份「鼠标」并混进真实鼠标通路。它的特征是绝对坐标
+            // （usFlags & MOUSE_MOVE_ABSOLUTE），而真鼠标只报相对坐标（flags=0）。
+            // 它和真鼠标共用 pointer id 0，会造成：抬笔后 InkPresenter 被隐藏、多指只剩一根、
+            // 真鼠标落不了笔。只在触摸期间（或刚结束 250ms 内）丢弃，UU 远程等不伴随本地
+            // 触摸的合法绝对坐标鼠标不受影响。
+            if ((ev.Flags & 0x01) != 0)
+            {
+                long nowTick = Environment.TickCount64;
+                if (CountActiveCanvasRawContacts() > 0 || nowTick - _rawLastTouchTick < 250)
+                {
+                    DiscardRawMouseStroke(ev.PointerId);
+                    if (++_promotedMouseDropLogCount <= 30)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"[Raw输入] 丢弃触摸提升鼠标副本 id={ev.PointerId} flags=0x{ev.Flags:X} ({ev.X},{ev.Y})",
+                            LogHelper.LogType.Trace);
+                    }
+                    return;
+                }
+            }
+
+            _rawLastInputTick = Environment.TickCount64;
+            _rawInputSuspectDead = false;
 
             _rawMouseTraceCount++;
             if (ev.Down || ev.Up || _rawMouseTraceCount % 20 == 0)
@@ -87,28 +117,18 @@ namespace Ink_Canvas
                 UpdateRawMouseMode();
             }
 
-            RawMouseState state = _rawMice.TryGetValue(ev.PointerId, out var existing)
-                ? existing
-                : null;
-
-            var (effX, effY) = ResolveEffectiveRawMousePos(ev.PointerId, ev.X, ev.Y);
+            _rawMice.TryGetValue(ev.PointerId, out var state);
             if (state != null)
             {
                 state.LastSeenTick = now;
-                state.LastScreenX = effX;
-                state.LastScreenY = effY;
+                state.LastScreenX = ev.X;
+                state.LastScreenY = ev.Y;
             }
 
-            // 非笔工具（选择/橡皮/形状等）：多鼠标模式已经在上面的 UpdateRawMouseMode 里退出，
-            // 系统指针恢复可见，后续全部交给 WPF 原生鼠标逻辑。
-            if (!canOwnInput) return;
-
-            // 1. 已经在画布落笔：无论移到工具栏上方、弹层上方还是窗外，全程只做纯坐标转换并持续书写，
-            // 绝不再拿工具栏/遮挡检查打断 Move/Up。
+            // 1. 已经在画布落笔：只做软件光标跟随 + 续笔/收笔，绝不让工具栏/弹层检查打断这一笔。
             if (state?.StrokeActive == true)
             {
-                if (_rawMultiMouseActive && (!_rawSystemCursorHandedBack || ev.PointerId != _rawHandBackPointerId))
-                    UpdateRawMouseCursor(ev.PointerId, effX, effY);
+                UpdateRawMouseCursor(ev.PointerId, ev.X, ev.Y);
 
                 if (ev.Up || (!ev.LeftDown && !ev.Down))
                 {
@@ -122,7 +142,7 @@ namespace Ink_Canvas
                     return;
                 }
 
-                if (ev.Move && TryScreenPixelToCanvas(effX, effY, out Point activePoint))
+                if (ev.Move && TryScreenPixelToCanvas(ev.X, ev.Y, out Point activePoint))
                 {
                     int strokeId = RawMouseStrokeIdBase + ev.PointerId;
                     if (!StrokeVisualList.TryGetValue(strokeId, out var strokeVisual)) return;
@@ -139,98 +159,77 @@ namespace Ink_Canvas
                 return;
             }
 
-            // 2. 在工具栏/UI 上按下的笔次：整笔抑制到抬笔。
-            if (state?.SuppressedByUi == true)
-            {
-                if (_rawMultiMouseActive && _rawSystemCursorHandedBack && ev.PointerId == _rawHandBackPointerId)
-                    SyncHandBackMouseOffsetFromSystemCursor(ev.PointerId, ev.X, ev.Y);
+            // 2. 与 TouchSuite.UpdateHoverCursor 对齐：每条鼠标报文都判一次是否该把系统指针
+            // 交还 WPF（只查缓存的工具栏矩形和弹层缓存，不做命中和窗口遍历）。
+            bool pointerDown = ev.Down || (ev.LeftDown && !ev.Up);
+            UpdateRawHoverCursor(ev.X, ev.Y, pointerDown);
 
-                if (ev.Up || (!ev.LeftDown && !ev.Down))
-                {
-                    state.SuppressedByUi = false;
-                    _rawMice.Remove(ev.PointerId);
-                    TryReclaimHandBackCursorIfIdle(ev.PointerId);
-                }
-                return;
-            }
+            // 3. 与 TouchSuite 的 SystemCursorActive 分支一致：交还期间 raw 不落笔/不移动，
+            // 物理事件全部由 WPF 原生处理（工具栏、滑块、下拉都属于这种情况）。
+            if (_rawSystemCursorHandedBack) return;
 
-            // 3. 多鼠标：工具栏/弹层/非画布 UI 交互时交还系统指针（照 TouchSuite.Ink），
-            // 由拥有交还权的指针在彻底回到画布且无弹层、无按键时才收回，绝不被画布上另一只鼠标抢走。
-            if (_rawMultiMouseActive)
-            {
-                bool overChrome = IsRawScreenOverInteractiveChrome(effX, effY);
-                bool hasOpenPopup = HasOpenRawChromePopup();
-                if (overChrome || hasOpenPopup)
-                {
-                    bool pointerDown = ev.Down || (ev.LeftDown && !ev.Up);
-                    if (pointerDown)
-                    {
-                        if (state == null)
-                        {
-                            state = new RawMouseState();
-                            _rawMice[ev.PointerId] = state;
-                        }
-                        state.LastSeenTick = now;
-                        state.LastScreenX = effX;
-                        state.LastScreenY = effY;
-                        state.SuppressedByUi = true;
-                        HandBackRawMouseCursor(effX, effY, ev.PointerId, injectLeftDown: true);
-                        return;
-                    }
+            // 4. 非笔工具（选择/橡皮/形状等）：多鼠标模式已经退出，后续交给 WPF 原生鼠标逻辑。
+            if (!canOwnInput) return;
 
-                    if (!_rawSystemCursorHandedBack)
-                    {
-                        HandBackRawMouseCursor(effX, effY, ev.PointerId, injectLeftDown: false);
-                    }
-                    else if (ev.PointerId == _rawHandBackPointerId)
-                    {
-                        SyncHandBackMouseOffsetFromSystemCursor(ev.PointerId, ev.X, ev.Y);
-                    }
-                    return;
-                }
-
-                if (_rawSystemCursorHandedBack)
-                {
-                    if (ev.PointerId == _rawHandBackPointerId)
-                    {
-                        if (!TryReclaimHandBackCursorIfIdle(ev.PointerId))
-                            return;
-                        (effX, effY) = ResolveEffectiveRawMousePos(ev.PointerId, ev.X, ev.Y);
-                    }
-                }
-
-                UpdateRawMouseCursor(ev.PointerId, effX, effY);
-            }
-
-            if (!TryScreenPixelToCanvas(effX, effY, out Point point))
-                return;
+            // 5. 软件光标跟随（对齐 TouchSuite.MouseCursor：先更新光标，再路由按键）。
+            UpdateRawMouseCursor(ev.PointerId, ev.X, ev.Y);
 
             if (ev.Down)
             {
+                if (!TryScreenPixelToCanvas(ev.X, ev.Y, out Point point))
+                    return;
+
+                if (Settings?.Input?.ContinuousCanvasInput != true
+                    && !CanBeginRawInputAtScreenPoint(ev.X, ev.Y, point, out _))
+                {
+                    return;
+                }
+
                 if (state == null)
                 {
                     state = new RawMouseState();
                     _rawMice[ev.PointerId] = state;
                 }
                 state.LastSeenTick = now;
-                state.LastScreenX = effX;
-                state.LastScreenY = effY;
-
-                if (Settings?.Input?.ContinuousCanvasInput != true
-                    && !CanBeginRawInputAtScreenPoint(effX, effY, point, out _))
-                {
-                    state.SuppressedByUi = true;
-                    if (_rawMultiMouseActive)
-                        HandBackRawMouseCursor(effX, effY, ev.PointerId, injectLeftDown: true);
-                    return;
-                }
-
+                state.LastScreenX = ev.X;
+                state.LastScreenY = ev.Y;
                 BeginRawMouseStroke(ev.PointerId, state, point, ticks);
             }
             else if (ev.Up)
             {
                 _rawMice.Remove(ev.PointerId);
             }
+        }
+
+        /// <summary>
+        /// 丢弃一条被判定为触摸提升副本的鼠标会话。不能走提交路径，否则会多出一笔幽灵墨迹；
+        /// 同时把视觉、模型器、活动集合和渲染归属全部复位，避免 InkPresenter 一直被隐藏。
+        /// </summary>
+        private void DiscardRawMouseStroke(int pointerId)
+        {
+            if (!_rawMice.TryGetValue(pointerId, out var state)) return;
+            state.StrokeActive = false;
+            _rawMice.Remove(pointerId);
+
+            int strokeId = RawMouseStrokeIdBase + pointerId;
+            StrokeVisualList.TryGetValue(strokeId, out var visual);
+            try { RealtimeInkFrameScheduler.Cancel(visual); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            try { RemoveVisualCanvas(strokeId); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+
+            StrokeVisualList.Remove(strokeId);
+            VisualCanvasList.Remove(strokeId);
+            TouchDownPointsList.Remove(strokeId);
+            CleanupRealtimeBrushTipState(strokeId);
+            _rawModelers.Remove(strokeId);
+            CancelPauseStraightenTimer(strokeId);
+            _activeTouchStrokeIds.Remove(strokeId);
+            _activeRealtimeTouchStrokeIds.Remove(strokeId);
+            RealtimeInkPerformanceMonitor.EndStroke(visual);
+            EndTouchInkInputIfIdle();
+            RestoreRawEditingModeIfIdle();
+            UpdateCommittedInkRendering();
         }
 
         // ================= 模式切换 =================
@@ -272,20 +271,19 @@ namespace Ink_Canvas
                 RawMouseInput.UseSystemPointerPosition = false;
                 RawMouseInput.ReseedPositionsFromSystem();
                 _rawSystemCursorHandedBack = false;
-                _rawHandBackPointerId = null;
-                _rawMouseOffsets.Clear();
-                PinRawMouseCursor();
                 EnsureRawMouseCursorBitmap();
-                ShowRawMouseCursorLayer(true);
-                foreach (var (id, px, py) in RawMouseInput.SnapshotPositions())
-                    UpdateRawMouseCursor(id, px, py);
+                PinRawMouseCursor();
+                if (!_rawSystemCursorHandedBack)
+                {
+                    ShowRawMouseCursorLayer(true);
+                    foreach (var (id, px, py) in RawMouseInput.SnapshotPositions())
+                        UpdateRawMouseCursor(id, px, py);
+                }
             }
             else
             {
                 RawMouseInput.UseSystemPointerPosition = true;
                 _rawSystemCursorHandedBack = false;
-                _rawHandBackPointerId = null;
-                _rawMouseOffsets.Clear();
                 ClearRawMouseCursors();
                 UnpinRawMouseCursor();
             }
@@ -299,6 +297,16 @@ namespace Ink_Canvas
 
         private void BeginRawMouseStroke(int pointerId, RawMouseState state, Point point, long ticks)
         {
+            // 触摸期间冒出鼠标落笔：多半是触摸屏提升的鼠标副本（或第二个鼠标设备）混进了真实鼠标通路。
+            // 这是「写完抬笔墨迹消失 / 多指只有一根」的重点怀疑对象，留下证据。
+            if (CountActiveCanvasRawContacts() > 0)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[Raw输入] 触摸期间出现鼠标落笔（疑似提升副本/双鼠标干扰） pointer={pointerId} "
+                    + $"触点={CountActiveCanvasRawContacts()} 位置=({point.X:F1},{point.Y:F1})",
+                    LogHelper.LogType.Warning);
+            }
+
             int strokeId = RawMouseStrokeIdBase + pointerId;
             try
             {
@@ -417,8 +425,14 @@ namespace Ink_Canvas
         /// </summary>
         private void MainWindow_RawInputMouseRouterDown(object sender, MouseButtonEventArgs e)
         {
+            _wpfLastInputTick = Environment.TickCount64;
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (Settings?.Input?.UseRawInputMouse != true) return;
+            // raw 判定失效期间不要再吞 WPF 输入，至少保证还能画。
+            if (_rawInputSuspectDead) return;
+            // 系统指针已交还给 WPF：这一下是真点击（工具栏/菜单），必须放行。
+            if (_rawSystemCursorHandedBack) return;
+            if (RawChromePopupOpen()) return;
             if (e.ChangedButton != MouseButton.Left) return;
             if (!CanRawStackOwnInput()) return;
             // 菜单/Popup 内容会沿逻辑树冒泡到主窗口，必须按来源排除，否则菜单点不动。
@@ -438,6 +452,7 @@ namespace Ink_Canvas
 
         private void MainWindow_RawInputMouseRouterMove(object sender, MouseEventArgs e)
         {
+            _wpfLastInputTick = Environment.TickCount64;
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (Settings?.Input?.UseRawInputMouse != true) return;
             NotifyRawChromeMouseIdleOrMoved();
@@ -483,7 +498,7 @@ namespace Ink_Canvas
             CursorImage icon = CursorImage.Arrow;
             if (_rawMouseCursorBitmap != null)
             {
-                return new Image
+                var image = new Image
                 {
                     Source = _rawMouseCursorBitmap,
                     Width = icon.PixelWidth / scale,
@@ -491,6 +506,9 @@ namespace Ink_Canvas
                     Stretch = Stretch.Fill,
                     IsHitTestVisible = false,
                 };
+                // 尺寸已经按 DPI 换算成物理像素，缩放是 1:1，用低质量模式省掉合成开销。
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.LowQuality);
+                return image;
             }
 
             // 取不到位图时的兜底箭头
@@ -504,11 +522,16 @@ namespace Ink_Canvas
             };
         }
 
-        /// <summary>软件光标：每只物理鼠标一个系统箭头，位置按热点和 DPI 对齐。</summary>
+        /// <summary>
+        /// 软件光标：每只物理鼠标一个系统箭头，位置按热点和 DPI 对齐。
+        /// <para>用 RenderTransform 平移而不是 Canvas.Left/Top：后者每次移动都会让整层重新布局，
+        /// 4K@250% 下会把 UI 线程拖慢到光标明显滞后。RenderTransform 只走合成。</para>
+        /// </summary>
         private void UpdateRawMouseCursor(int pointerId, int screenX, int screenY)
         {
             if (RawCursorLayer == null) return;
-            if (_rawSystemCursorHandedBack && pointerId == _rawHandBackPointerId) return;
+            // 交还系统指针期间整层软件光标都不显示（对齐 TouchSuite：CursorLayer.Collapsed）。
+            if (_rawSystemCursorHandedBack) return;
 
             if (!_rawMouseCursors.TryGetValue(pointerId, out var cursor))
             {
@@ -516,13 +539,18 @@ namespace Ink_Canvas
                 _rawMouseCursors[pointerId] = cursor;
                 RawCursorLayer.Children.Add(cursor);
             }
-            if (cursor.Visibility != Visibility.Visible) cursor.Visibility = Visibility.Visible;
+
+            if (cursor.RenderTransform is not TranslateTransform transform)
+            {
+                transform = new TranslateTransform();
+                cursor.RenderTransform = transform;
+            }
 
             double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
             CursorImage icon = CursorImage.Arrow;
-            Point local = PointFromScreen(new Point(screenX, screenY));
-            System.Windows.Controls.Canvas.SetLeft(cursor, local.X - icon.HotspotX / scale);
-            System.Windows.Controls.Canvas.SetTop(cursor, local.Y - icon.HotspotY / scale);
+            Point local = RawCursorLayer.PointFromScreen(new Point(screenX, screenY));
+            transform.X = local.X - icon.HotspotX / scale;
+            transform.Y = local.Y - icon.HotspotY / scale;
         }
 
         private void ShowRawMouseCursorLayer(bool visible)
@@ -543,64 +571,62 @@ namespace Ink_Canvas
             ShowRawMouseCursorLayer(false);
         }
 
-        private (int X, int Y) ResolveEffectiveRawMousePos(int pointerId, int rawX, int rawY)
-        {
-            if (!_rawMultiMouseActive)
-                return (rawX, rawY);
-
-            int offsetX = 0;
-            int offsetY = 0;
-            if (_rawMouseOffsets.TryGetValue(pointerId, out var entry))
-            {
-                offsetX = entry.OffsetX;
-                offsetY = entry.OffsetY;
-            }
-            _rawMouseOffsets[pointerId] = (offsetX, offsetY, rawX, rawY);
-
-            int vx = RawGetSystemMetrics(SM_XVIRTUALSCREEN);
-            int vy = RawGetSystemMetrics(SM_YVIRTUALSCREEN);
-            int vw = RawGetSystemMetrics(SM_CXVIRTUALSCREEN);
-            int vh = RawGetSystemMetrics(SM_CYVIRTUALSCREEN);
-            int x = rawX + offsetX;
-            int y = rawY + offsetY;
-            if (vw > 0 && vh > 0)
-            {
-                x = Math.Clamp(x, vx, vx + vw - 1);
-                y = Math.Clamp(y, vy, vy + vh - 1);
-            }
-            return (x, y);
-        }
-
-        private void SyncHandBackMouseOffsetFromSystemCursor(int pointerId, int rawX, int rawY)
-        {
-            if (!RawGetCursorPos(out var sysPt)) return;
-            _rawMouseOffsets[pointerId] = (sysPt.X - rawX, sysPt.Y - rawY, rawX, rawY);
-        }
-
+        /// <summary>
+        /// 这条鼠标位置是否需要系统指针（对齐 TouchSuite.OverChrome）：
+        /// 弹层/菜单打开，或落在工具栏矩形内。两者都用短时缓存，避免每条报文都做命中测试。
+        /// </summary>
         private bool IsRawScreenOverInteractiveChrome(int screenX, int screenY)
         {
-            if (_floatingToolbarWindow != null && _floatingToolbarWindow.HitTestScreenPoint(screenX, screenY))
-                return true;
+            if (RawChromePopupOpen()) return true;
+            Rect rect = RawToolbarScreenRect();
+            return rect.Width > 0 && rect.Contains(screenX, screenY);
+        }
 
-            IntPtr top = RawGetAncestor(RawWindowFromPoint(new RawPOINT { X = screenX, Y = screenY }), GA_ROOT);
-            if (_rawMainWindowHandle == IntPtr.Zero) return true;
-            if (top != IntPtr.Zero && top != _rawMainWindowHandle && !IsRawClickThroughWindow(top))
-                return true;
+        /// <summary>工具栏内容在主窗口客户区里的 DIP 包围盒 → 屏幕物理像素矩形（100ms 缓存）。</summary>
+        private Rect RawToolbarScreenRect()
+        {
+            long now = Environment.TickCount64;
+            if (now - _rawToolbarRectTick < RawToolbarRectRefreshMs)
+                return _rawToolbarScreenRect;
 
+            _rawToolbarRectTick = now;
+            _rawToolbarScreenRect = ComputeRawToolbarScreenRect();
+            return _rawToolbarScreenRect;
+        }
+
+        private Rect ComputeRawToolbarScreenRect()
+        {
             try
             {
-                var windowPoint = PointFromScreen(new Point(screenX, screenY));
-                if (IsRawFloatingToolbarHitAtScreen(screenX, screenY, windowPoint)) return true;
-                return !IsRawCanvasHitPoint(windowPoint);
+                var bar = ViewboxFloatingBar;
+                if (bar == null || !bar.IsVisible) return Rect.Empty;
+
+                Rect bounds = GetFloatingBarBoundsInMainWindow();
+                if (bounds.Width <= 0 || bounds.Height <= 0) return Rect.Empty;
+
+                Point topLeft = PointToScreen(new Point(bounds.Left, bounds.Top));
+                Point bottomRight = PointToScreen(new Point(bounds.Right, bounds.Bottom));
+                return new Rect(topLeft, bottomRight);
             }
-            catch
+            catch (InvalidOperationException)
             {
-                return true;
+                return Rect.Empty;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+                return Rect.Empty;
             }
         }
 
-        private bool HasOpenRawChromePopup()
+        private bool RawChromePopupOpen()
         {
+            long now = Environment.TickCount64;
+            if (now - _rawPopupCacheTick < RawPopupRefreshMs)
+                return _rawPopupOpenCache;
+
+            _rawPopupCacheTick = now;
+            bool open = false;
             try
             {
                 foreach (PresentationSource source in PresentationSource.CurrentSources)
@@ -609,7 +635,8 @@ namespace Ink_Canvas
                         && root.IsVisible
                         && root.GetType().Name.Contains("PopupRoot", StringComparison.Ordinal))
                     {
-                        return true;
+                        open = true;
+                        break;
                     }
                 }
             }
@@ -617,99 +644,119 @@ namespace Ink_Canvas
             {
                 System.Diagnostics.Debug.WriteLine(ex);
             }
-            return false;
+
+            _rawPopupOpenCache = open;
+            return open;
         }
 
-        /// <summary>鼠标离开画布（工具栏/菜单）：临时把系统指针交还；必要时在按下点补发一次真左键按下。</summary>
-        private void HandBackRawMouseCursor(int screenX, int screenY, int? pointerId = null, bool injectLeftDown = false)
+        /// <summary>
+        /// 多鼠标软件光标模式下，按当前指针位置决定系统指针的归属（对齐 TouchSuite.UpdateHoverCursor）：
+        /// 进入工具栏/菜单/弹层 → 交还系统指针；离开 → 收回并恢复软件光标。
+        /// </summary>
+        private void UpdateRawHoverCursor(int screenX, int screenY, bool pointerDown)
         {
-            bool wasHandedBack = _rawSystemCursorHandedBack;
-            int? prevPointerId = _rawHandBackPointerId;
+            if (!_rawMultiMouseActive) return;
+
+            if (IsRawScreenOverInteractiveChrome(screenX, screenY))
+            {
+                if (!_rawSystemCursorHandedBack)
+                    EnterRawSystemCursor(screenX, screenY, injectLeftDown: pointerDown);
+                return;
+            }
+
+            if (_rawSystemCursorHandedBack)
+                ExitRawSystemCursorIfIdle();
+        }
+
+        /// <summary>
+        /// 把系统光标临时还给 WPF（对齐 TouchSuite.EnterSystemCursor）：松开裁剪、移到事件位置、
+        /// 显示系统指针、收起软件光标层。物理按下已被 raw 消费时补一次真实左键按下。
+        /// </summary>
+        private void EnterRawSystemCursor(int x, int y, bool injectLeftDown)
+        {
+            // 已经是"交还"状态就只把指针重新露出来（防止上一次异常收尾后卡在隐藏状态）。
+            if (_rawSystemCursorHandedBack)
+            {
+                ShowRawMouseCursor();
+                return;
+            }
+
             _rawSystemCursorHandedBack = true;
-            if (pointerId.HasValue) _rawHandBackPointerId = pointerId.Value;
+            _rawWpfMouseDownOnCanvas = false;
+            ReleaseRawClip();
+            ShowRawMouseCursor();
+            RawSetCursorPos(x, y);
+            try { Cursor = Cursors.Arrow; }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            ShowRawMouseCursorLayer(false);
 
-            bool sameActivePointer = wasHandedBack && pointerId.HasValue && prevPointerId == pointerId;
-            UnpinRawMouseCursor();          // 解除裁剪 + 显示系统指针 + 恢复窗口光标
-            if (!sameActivePointer)
-                RawSetCursorPos(screenX, screenY);
+            LogHelper.WriteLogToFile(
+                $"[Raw输入] 交还系统光标 ({x},{y}) inject={injectLeftDown}",
+                LogHelper.LogType.Trace);
 
-            // 若交还权从另一只鼠标切换过来，先把前一只鼠标的软件箭头恢复可见。
-            if (wasHandedBack && prevPointerId.HasValue && prevPointerId != pointerId
-                && _rawMouseCursors.TryGetValue(prevPointerId.Value, out var prevCursor))
-            {
-                prevCursor.Visibility = Visibility.Visible;
-            }
-
-            // 只隐藏接管系统指针那只鼠标的软件箭头，其它鼠标在画布上仍保留软件光标。
-            if (pointerId.HasValue && _rawMouseCursors.TryGetValue(pointerId.Value, out var handedCursor))
-                handedCursor.Visibility = Visibility.Collapsed;
-            else if (!pointerId.HasValue)
-                ShowRawMouseCursorLayer(false);
-
-            if (injectLeftDown && !sameActivePointer)
-            {
+            if (injectLeftDown)
                 RawMouseEvent(RawMouseEventLeftDown, 0, 0, 0, new UIntPtr(RawMouseInput.InjectedMarker));
-            }
         }
 
-        private bool TryReclaimHandBackCursorIfIdle(int? requesterPointerId = null)
+        /// <summary>收回系统光标：重新钉住并隐藏，恢复软件光标（对齐 TouchSuite.ExitSystemCursor）。</summary>
+        private void ExitRawSystemCursor()
         {
-            if (!_rawMultiMouseActive || !_rawSystemCursorHandedBack) return false;
-            if (requesterPointerId.HasValue && _rawHandBackPointerId.HasValue
-                && requesterPointerId.Value != _rawHandBackPointerId.Value)
-                return false;
+            if (!_rawSystemCursorHandedBack) return;
+            _rawSystemCursorHandedBack = false;
 
-            if (HasOpenRawChromePopup()) return false;
-            if (RawMouseInput.IsLeftButtonDown) return false;
+            LogHelper.WriteLogToFile("[Raw输入] 收回系统光标", LogHelper.LogType.Trace);
 
-            if (RawGetCursorPos(out var sysPt))
-            {
-                if (IsRawScreenOverInteractiveChrome(sysPt.X, sysPt.Y)) return false;
+            if (_rawMultiMouseActive)
+                PinRawMouseCursor();
+            else
+                UnpinRawMouseCursor();
 
-                if (_rawHandBackPointerId.HasValue)
-                {
-                    int pid = _rawHandBackPointerId.Value;
-                    if (_rawMouseOffsets.TryGetValue(pid, out var cur))
-                        _rawMouseOffsets[pid] = (sysPt.X - cur.LastRawX, sysPt.Y - cur.LastRawY, cur.LastRawX, cur.LastRawY);
-                    else if (RawMouseInput.TryGetPosition(pid, out int rx, out int ry))
-                        _rawMouseOffsets[pid] = (sysPt.X - rx, sysPt.Y - ry, rx, ry);
-                }
-            }
+            EnsureRawMouseCursorBitmap();
+            ShowRawMouseCursorLayer(true);
 
-            ReclaimRawMouseCursor();
-            return true;
+            // 软件光标之前停在交还前的位置；用设备当前真实位置立刻摆回去，下一次移动才不会闪一下。
+            foreach (var (id, px, py) in RawMouseInput.SnapshotPositions())
+                UpdateRawMouseCursor(id, px, py);
+        }
+
+        /// <summary>
+        /// 抬手后/指针回到画布时判断这一轮交互是不是结束了：指针已离开工具栏、没有弹层挂着、
+        /// 物理键也松开了，才收回系统光标。位置按真实系统指针判断，避免还在工具栏上时反复切换。
+        /// </summary>
+        private void ExitRawSystemCursorIfIdle()
+        {
+            if (!_rawSystemCursorHandedBack) return;
+            if (RawChromePopupOpen()) return;
+            if (RawMouseInput.IsLeftButtonDown) return;
+
+            if (RawGetCursorPos(out var sysPt)
+                && IsRawScreenOverInteractiveChrome(sysPt.X, sysPt.Y))
+                return;
+
+            ExitRawSystemCursor();
         }
 
         internal void NotifyRawChromeMouseIdleOrMoved()
         {
             if (!_rawMultiMouseActive || !_rawSystemCursorHandedBack) return;
-            TryReclaimHandBackCursorIfIdle(_rawHandBackPointerId);
-        }
-
-        /// <summary>鼠标回到画布：重新钉住系统指针，恢复软件光标。</summary>
-        private void ReclaimRawMouseCursor()
-        {
-            _rawSystemCursorHandedBack = false;
-            int? prevId = _rawHandBackPointerId;
-            _rawHandBackPointerId = null;
-
-            PinRawMouseCursor();
-            EnsureRawMouseCursorBitmap();
-            ShowRawMouseCursorLayer(true);
-            if (prevId.HasValue && _rawMouseCursors.TryGetValue(prevId.Value, out var prevCursor))
-                prevCursor.Visibility = Visibility.Visible;
-
-            foreach (var (id, px, py) in RawMouseInput.SnapshotPositions())
-            {
-                var (effX, effY) = ResolveEffectiveRawMousePos(id, px, py);
-                UpdateRawMouseCursor(id, effX, effY);
-            }
+            ExitRawSystemCursorIfIdle();
         }
 
         // ================= 系统指针钉住 =================
 
         private void PinRawMouseCursor()
         {
+            // 交还系统指针期间不能再把指针藏起来（对齐 TouchSuite.PinSystemCursor）。
+            if (_rawSystemCursorHandedBack) return;
+            if (!_rawMultiMouseActive)
+            {
+                // 单鼠标/关闭多鼠标支持：系统指针就是唯一指针，始终可见，不裁剪也不画软件光标。
+                UnpinRawMouseCursor();
+                return;
+            }
+
+            // 每次钉住都顺手确认一次全局隐藏，防止别的地方把指针又露出来。
+            HideRawMouseCursor();
             if (_rawCursorPinned) return;
 
             int cx = RawGetSystemMetrics(0) / 2;
@@ -718,16 +765,7 @@ namespace Ink_Canvas
             var rect = new RawRECT { Left = cx, Top = cy, Right = cx + 1, Bottom = cy + 1 };
             _rawCursorPinned = RawClipCursor(ref rect);
 
-            HideRawMouseCursor();
-            try
-            {
-                if (!_rawSavedWindowCursorValid)
-                {
-                    _rawSavedWindowCursor = Cursor;
-                    _rawSavedWindowCursorValid = true;
-                }
-                Cursor = Cursors.None;
-            }
+            try { Cursor = Cursors.None; }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
@@ -735,21 +773,15 @@ namespace Ink_Canvas
         {
             if (_rawCursorPinned)
             {
-                var none = default(RawRECT);
-                RawClipCursor(ref none);
+                // 解除裁剪必须传 NULL。传一个 {0,0,0,0} 的 RECT 等于把光标锁死在左上角。
+                RawClipCursorRelease(IntPtr.Zero);
                 _rawCursorPinned = false;
             }
 
             ShowRawMouseCursor();
-            try
-            {
-                if (_rawSavedWindowCursorValid)
-                {
-                    Cursor = _rawSavedWindowCursor;
-                    _rawSavedWindowCursorValid = false;
-                }
-            }
+            try { Cursor = Cursors.Arrow; }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            ShowRawMouseCursorLayer(false);
         }
 
         private void HideRawMouseCursor()
@@ -766,9 +798,17 @@ namespace Ink_Canvas
         {
             if (!_rawCursorHidden) return;
             _rawCursorHidden = false;
+            // 反过来一直加回 >= 0；否则交还系统光标时指针仍是隐形的。
             for (int i = 0; i < 10 && RawShowCursor(true) < 0; i++)
             {
             }
+        }
+
+        private void ReleaseRawClip()
+        {
+            if (!_rawCursorPinned) return;
+            RawClipCursorRelease(IntPtr.Zero);
+            _rawCursorPinned = false;
         }
 
         private void ShutdownRawMouse()
@@ -778,8 +818,9 @@ namespace Ink_Canvas
             _rawMice.Clear();
             _rawMultiMouseLatched = false;
             _rawWpfMouseDownOnCanvas = false;
-            _rawHandBackPointerId = null;
-            _rawMouseOffsets.Clear();
+            _rawSystemCursorHandedBack = false;
+            _rawToolbarRectTick = 0;
+            _rawPopupCacheTick = 0;
             SetRawMultiMouseActive(false);
             // 兜底：即使状态标志已经归零，也确保系统指针恢复可见、裁剪解除。
             UnpinRawMouseCursor();
@@ -800,6 +841,10 @@ namespace Ink_Canvas
 
         [DllImport("user32.dll", EntryPoint = "ClipCursor")]
         private static extern bool RawClipCursor(ref RawRECT rect);
+
+        /// <summary>ClipCursor(NULL) = 解除裁剪；不能用零矩形，那会把光标锁到左上角。</summary>
+        [DllImport("user32.dll", EntryPoint = "ClipCursor")]
+        private static extern bool RawClipCursorRelease(IntPtr rect);
 
         [DllImport("user32.dll", EntryPoint = "SetCursorPos")]
         private static extern bool RawSetCursorPos(int x, int y);

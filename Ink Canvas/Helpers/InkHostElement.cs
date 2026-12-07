@@ -11,10 +11,13 @@ namespace Ink_Canvas.Helpers
     public class InkHostElement : FrameworkElement
     {
         private readonly HostVisual _hostVisual = new HostVisual();
-        private bool _startRequested;
 
         public InkHostElement()
         {
+            // HostVisual 是 Visual 而不是 UIElement，必须用 AddVisualChild 登记到渲染子列表；
+            // 只重写 GetVisualChild/VisualChildrenCount 只够布局枚举，渲染树里没有它，
+            // 墨水线程画出来的内容就永远不会合成（表现为实时墨迹要抬笔后才出现）。
+            AddVisualChild(_hostVisual);
             IsHitTestVisible = false;
             CacheMode = null;
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.LowQuality);
@@ -38,13 +41,15 @@ namespace Ink_Canvas.Helpers
             EnsureRenderThread();
         }
 
-        /// <summary>设置里打开「多线程墨迹渲染」后立即启动墨水线程，不需要重启。</summary>
+        /// <summary>
+        /// 设置里打开「多线程墨迹渲染」后立即启动墨水线程，不需要重启。
+        /// 不做一次性锁存：若上一次启动失败/超时，用户再次打开开关时允许重试。
+        /// </summary>
         public void StartRenderThread()
         {
-            if (_startRequested) return;
+            if (InkLiveRender.IsReady) return;
             if (!InkLiveRender.Enabled) return;
-            _startRequested = true;
-            InkLiveRender.EnsureStarted(_hostVisual);
+            InkLiveRender.EnsureStarted(_hostVisual, forceRetry: true);
         }
 
         private void EnsureRenderThread()

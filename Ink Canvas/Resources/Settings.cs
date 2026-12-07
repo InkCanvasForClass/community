@@ -431,6 +431,14 @@ namespace Ink_Canvas
         public bool RawInputRealtimeSmoothing { get; set; } = true;
 
         /// <summary>
+        /// raw 实时墨迹的曲率感知前向预测：按运动趋势向前补一小段预测笔迹，进一步降低跟手延迟。
+        /// 预测只画在独立的预测层，不写入提交点；关闭后只显示设备已上报的采样点。
+        /// 默认关闭：预测只用于补偿平滑/合成延迟，开启前需先确认甩尾可接受。
+        /// </summary>
+        [JsonProperty("rawInputRealtimePrediction")]
+        public bool RawInputRealtimePrediction { get; set; } = false;
+
+        /// <summary>
         /// 忽略上层应用，画布持续输入：raw 触摸/鼠标不再判断输入点是否落在画布上
         /// （含被其他应用窗口盖住的区域），一律按画布书写落笔。
         /// 默认关闭：保留命中判定，侧边栏、工具栏、其他窗口保持各自的输入行为。
@@ -1959,10 +1967,10 @@ namespace Ink_Canvas
 
         /// <summary>
         /// 实时墨迹改由独立墨水线程渲染（HostVisual + VisualTarget，与希沃 DynamicRenderer 同构）。
-        /// 打开后主 UI 线程不再参与实时笔迹的绘制与合成；关闭则回退主线程自绘。默认关闭。
+        /// 打开后主 UI 线程不再参与实时笔迹的绘制与合成；关闭则回退主线程自绘。默认开启。
         /// </summary>
         [JsonProperty("isMultithreadedInkEnabled")]
-        public bool IsMultithreadedInkEnabled { get; set; } = false;
+        public bool IsMultithreadedInkEnabled { get; set; } = true;
 
         /// <summary>
         /// 工具栏窗口调试描边：窗口四周画一条细线、中心画一个圆点，

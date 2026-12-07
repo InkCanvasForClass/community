@@ -220,6 +220,7 @@ namespace Ink_Canvas
         /// </summary>
         internal void AbortAllActiveTouchInputs()
         {
+            LogAbortDump("AbortAllActiveTouchInputs");
             ResetPalmEraser();
             if (_activeRealtimeTouchStrokeIds.Count > 0)
             {
@@ -2589,7 +2590,11 @@ namespace Ink_Canvas
         private void CommitManualTouchStroke(int touchId)
         {
             bool isRealtime = _activeRealtimeTouchStrokeIds.Contains(touchId);
-            if (!isRealtime && !_activeTouchStrokeIds.Contains(touchId)) return;
+            // 兜底：窗口失活、外部清理等异常路径可能已经把活动集合清空，但这根触点的
+            // 实时视觉仍在累积点（例如 RawInput 的触点由它自己送达抬起报文）。
+            // 只要采集视觉仍存在就按正常路径提交，避免整笔在抬笔时被静默丢弃。
+            if (!isRealtime && !_activeTouchStrokeIds.Contains(touchId)
+                && !StrokeVisualList.ContainsKey(touchId)) return;
 
             StrokeVisual sv = null;
             try
