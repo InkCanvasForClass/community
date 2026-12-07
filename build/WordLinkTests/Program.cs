@@ -79,6 +79,13 @@ internal static partial class Program
     private static void GeometryTests()
     {
         AdjacentPageTests();
+        Check(InkCanvasWordLinkHost.WordPaperEdges.ResolveAxis(20, 220, 0, 300, 200) == 20, "Visible paper edge");
+        Check(InkCanvasWordLinkHost.WordPaperEdges.ResolveAxis(0, 160, 0, 300, 200) == -40, "Clipped leading edge");
+        Check(InkCanvasWordLinkHost.WordPaperEdges.ResolveAxis(110, 300, 0, 300, 200) == 110, "Clipped trailing edge");
+        Check(InkCanvasWordLinkHost.WordPaperEdges.ResolveAxis(0, 300, 0, 300, 600) == null, "Both edges are clipped");
+        Check(InkCanvasWordLinkHost.WordPaperEdges.ResolveAxis(20, 220, 0, 300, 180) == null, "Inconsistent paper dimensions");
+        Check(InkCanvasWordLinkHost.WordPaperEdges.IsPageName("第 6 页", 6)
+            && !InkCanvasWordLinkHost.WordPaperEdges.IsPageName("Page 2", 6), "Accessible page identity");
         foreach (double scale in new[] { .5, .8, 1.0, 1.25, 1.5, 2.0, 3.0 })
         foreach (double left in new[] { -1800.0, 0.0, 550.0 })
         {

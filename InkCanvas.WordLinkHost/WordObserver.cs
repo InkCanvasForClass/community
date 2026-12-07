@@ -387,6 +387,8 @@ internal sealed class WordObserver : IDisposable
             catch (COMException ex) when (!OfficeMessageFilter.IsBusy(ex.HResult)) { }
         }
         frame.Pages.RemoveAll(page => !IntersectsViewport(page.Bounds, frame.Viewport));
+        if (!_namedDispatch && (request.Recalibrate || _lastReadyFrame == null))
+            WordPaperEdges.Refine(documentHwnd, frame, scale);
         WordPageGeometry.RetainVisibleNeighbours(_lastReadyFrame, frame);
         if (WordPageGeometry.HasOverlappingPages(frame.Pages)) { frame.Status = "Locating"; return frame; }
         var previousAnchors = _anchors.ToArray();
@@ -394,7 +396,9 @@ internal sealed class WordObserver : IDisposable
         var reliable = candidates.Where(a => frame.Pages.Count == 0 || frame.Pages.Any(p => p.Number == a.Page
             && Math.Abs(a.ScreenX - p.Bounds.X - a.PageX * p.Bounds.Width / p.WidthPoints) <= 4
             && Math.Abs(a.ScreenY - p.Bounds.Y - a.PageY * p.Bounds.Height / p.HeightPoints) <= 4));
-        _anchors.AddRange(reliable.Concat(previousAnchors.Where(a => frame.Pages.Any(p => p.Number == a.Page)))
+        var refreshedPages = request.Recalibrate ? candidates.Select(a => a.Page).ToHashSet() : null;
+        _anchors.AddRange(reliable.Concat(previousAnchors.Where(a => refreshedPages?.Contains(a.Page) != true
+                && frame.Pages.Any(p => p.Number == a.Page)))
             .GroupBy(a => a.Page).SelectMany(group =>
             {
                 var points = group.DistinctBy(a => a.Start).OrderBy(a => a.Start).ToArray();

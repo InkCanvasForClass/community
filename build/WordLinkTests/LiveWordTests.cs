@@ -238,16 +238,32 @@ internal static class LiveWordTests
             check(baseline.Status == "Ready", "Could not seed cached page-space anchors before reflow");
             first = document.Range(0, 1); paragraph = first.ParagraphFormat;
             paragraph.SpaceBefore = 24;
-            document.Repaginate(); Program.Pump(150);
+            document.Repaginate();
+            window.VerticalPercentScrolled = 0;
+            Program.Pump(150);
             var recalibrated = WordTrackingLiveTests.ReadConfirmed(observer, new WordRequest { WindowHandle = hwnd.ToInt64(),
                 ExpectedDocumentKey = baseline.DocumentKey, Recalibrate = true, DeferContentCheck = true });
             using var fresh = new WordObserver();
-            var oracle = WordTrackingLiveTests.ReadConfirmed(fresh, new WordRequest { WindowHandle = hwnd.ToInt64(), Recalibrate = true });
+            var referenceRequest = new WordRequest { WindowHandle = hwnd.ToInt64(), Recalibrate = true };
+            // Cold COM attachment and initial pagination precede the stationary-layout deadline.
+            var oracle = fresh.Read(referenceRequest);
+            if (oracle.NeedsRefinement || oracle.Status == "Locating")
+                oracle = WordTrackingLiveTests.ReadConfirmed(fresh, referenceRequest);
             check(recalibrated.Status == "Ready" && oracle.Status == "Ready", "Reflow calibration did not produce a confirmed view");
+            var surface = System.Windows.Automation.AutomationElement.FromHandle(Native.FindDocument(hwnd));
+            var nodes = surface.FindAll(System.Windows.Automation.TreeScope.Children, System.Windows.Automation.Condition.TrueCondition);
+            var viewBounds = surface.Current.BoundingRectangle;
+            var paper = nodes[0].Current.BoundingRectangle;
+            check(!paper.IsEmpty && paper.Left > viewBounds.Left + 3 && paper.Right < viewBounds.Right - 3,
+                "The reflow fixture did not expose physical paper edges");
+            var firstPage = recalibrated.Pages.Single(p => p.Number == 1);
+            check(Math.Abs(firstPage.Bounds.X - paper.Left) <= 3,
+                $"Recalibrated ink starts at {firstPage.Bounds.X:F1}, but the visible paper starts at {paper.Left:F1}");
             var common = recalibrated.Pages.Join(oracle.Pages, p => p.Number, p => p.Number, (a, b) => (a, b)).ToArray();
             check(common.Length > 0 && common.All(p => Math.Abs(p.a.Bounds.Y - p.b.Bounds.Y) <= 3
                 && Math.Abs(p.a.Bounds.X - p.b.Bounds.X) <= 3), $"Page origins differ after reflow: cached {string.Join("; ", recalibrated.Pages.Select(p => $"{p.Number}=({p.Bounds.X:F1},{p.Bounds.Y:F1})"))}, " +
-                    $"fresh {string.Join("; ", oracle.Pages.Select(p => $"{p.Number}=({p.Bounds.X:F1},{p.Bounds.Y:F1})"))}");
+                    $"fresh {string.Join("; ", oracle.Pages.Select(p => $"{p.Number}=({p.Bounds.X:F1},{p.Bounds.Y:F1})"))}, " +
+                    $"visible paper={paper}, viewport={viewBounds}");
         }
         finally
         {
