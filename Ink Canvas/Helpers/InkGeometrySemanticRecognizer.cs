@@ -751,19 +751,12 @@ namespace Ink_Canvas.Helpers
         {
             var vertices = new List<Vertex>();
             var edgesByKey = new Dictionary<long, GraphEdge>();
-            double medianEdgeLength = Median(rawSegments.Select(segment => Distance(segment.Start, segment.End)));
-            // Scale snapping to the drawing size, while keeping a hard cap so nearby
-            // but distinct vertices in compact diagrams are not merged indiscriminately.
-            double endpointSnapTolerance = Math.Max(
-                MinimumEndpointSnapTolerance,
-                Math.Min(MaximumEndpointSnapTolerance, medianEdgeLength * 0.18));
-
-            // Join isolated pen-lift fragments before endpoint-to-segment projection.
-            // Otherwise a nearby endpoint can split a fragment first and make the
-            // degree-2 join ambiguous. Junction projection then operates on the
-            // consolidated semantic edge and still preserves branch endpoints.
-            var mergedPenLiftFragments = MergeCollinearPenLiftFragments(rawSegments, endpointSnapTolerance);
-            var junctionAwareSegments = SplitAtNearbyHandDrawnJunctions(mergedPenLiftFragments, endpointSnapTolerance);
+            // Topology normalization is a single, ordered stage owned by
+            // AnalyzeSnapshot: merge pen-lift fragments, then restore real junctions.
+            // Re-running either operation here used to re-merge projected fragments
+            // and manufacture extra branches/vertices, making diagnostics and
+            // production disagree about the graph being matched.
+            IList<RawSegment> junctionAwareSegments = rawSegments;
 
             // Build endpoint clusters from the complete endpoint set instead of
             // assigning vertices incrementally. Incremental nearest-centroid snapping
