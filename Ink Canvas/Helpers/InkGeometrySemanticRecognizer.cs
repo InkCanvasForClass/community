@@ -1368,9 +1368,14 @@ namespace Ink_Canvas.Helpers
                                 continue;
 
                             double cosine = (ax * bx + ay * by) / lengths;
+                            // Two short fragments may drift more at a pen-lift
+                            // seam than a full-length edge. Permit a wider but still
+                            // bounded turn only inside the adaptive short-fragment gap;
+                            // the third-endpoint guard above continues to protect real
+                            // vertices and branches from being collapsed.
                             double allowedDeviation = endpointGap <= endpointTolerance
                                 ? maximumDeviationRadians
-                                : 0.22;
+                                : bothAreShortFragments ? 0.40 : 0.22;
                             if (cosine > -Math.Cos(allowedDeviation))
                                 continue;
 
