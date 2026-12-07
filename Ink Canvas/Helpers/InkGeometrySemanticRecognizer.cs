@@ -247,6 +247,15 @@ namespace Ink_Canvas.Helpers
                 // that contributes both to the solid and to discarded geometry makes
                 // whole-Stroke replacement unsafe and is rejected below.
                 var candidate = CreateTopologyCore(graph, component);
+                if (candidate != null &&
+                    TryCollapseSingleDegreeTwoVertexToSolidTopology(
+                        graph, candidate,
+                        enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
+                        out var collapsedCandidate))
+                {
+                    candidate = collapsedCandidate;
+                }
+
                 if (candidate == null)
                 {
                     // A partial solid may have leaves until its missing edges are
@@ -1718,6 +1727,78 @@ namespace Ink_Canvas.Helpers
             return ordered.Length % 2 == 0
                 ? (ordered[middle - 1] + ordered[middle]) / 2.0
                 : ordered[middle];
+        }
+
+        /// <summary>
+        /// A hand-drawn edge can be split into two strokes at a sharp but non-semantic
+        /// point. If the component has exactly one degree-two vertex and contracting
+        /// that vertex produces one of the exact supported solid graphs, preserve both
+        /// source strokes on the resulting semantic edge. This is not general 2-core
+        /// pruning: the full component must become an exact template after one
+        /// unambiguous contraction.
+        /// </summary>
+        private static bool TryCollapseSingleDegreeTwoVertexToSolidTopology(
+            Graph graph,
+            GraphComponent component,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron,
+            out GraphComponent collapsedComponent)
+        {
+            collapsedComponent = null;
+            if (graph == null || component == null ||
+                component.GetDegrees().Count(degree => degree == 2) != 1 ||
+                component.GetDegrees().Any(degree => degree != 2 && degree != 3 && degree != 4))
+                return false;
+
+            var matches = new List<GraphComponent>();
+            foreach (int globalVertex in component.VerticesByIndex.Keys)
+            {
+                var incident = component.Edges
+                    .Where(edge => edge.Start == globalVertex || edge.End == globalVertex)
+                    .ToArray();
+                if (incident.Length != 2)
+                    continue;
+
+                int firstNeighbor = incident[0].Start == globalVertex
+                    ? incident[0].End
+                    : incident[0].Start;
+                int secondNeighbor = incident[1].Start == globalVertex
+                    ? incident[1].End
+                    : incident[1].Start;
+                if (firstNeighbor == secondNeighbor)
+                    continue;
+
+                int start = Math.Min(firstNeighbor, secondNeighbor);
+                int end = Math.Max(firstNeighbor, secondNeighbor);
+                var remainingEdges = component.Edges
+                    .Where(edge => !ReferenceEquals(edge, incident[0]) &&
+                                   !ReferenceEquals(edge, incident[1]))
+                    .ToList();
+                var existing = remainingEdges.FirstOrDefault(edge =>
+                    edge.Start == start && edge.End == end);
+                if (existing != null)
+                    continue;
+
+                var replacement = new GraphEdge(start, end);
+                replacement.SourceStrokes.UnionWith(incident[0].SourceStrokes);
+                replacement.SourceStrokes.UnionWith(incident[1].SourceStrokes);
+                remainingEdges.Add(replacement);
+
+                var candidate = new GraphComponent(graph.Vertices, remainingEdges);
+                if (TryMatchSolidTopology(
+                    candidate,
+                    enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
+                    out _, out _))
+                    matches.Add(candidate);
+            }
+
+            if (matches.Count != 1)
+                return false;
+
+            collapsedComponent = matches[0];
+            return true;
         }
 
         private static bool TryMatchSolidSubgraph(
