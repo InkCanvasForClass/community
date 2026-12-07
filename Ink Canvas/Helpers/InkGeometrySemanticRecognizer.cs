@@ -318,6 +318,14 @@ namespace Ink_Canvas.Helpers
                     if (!HaveCompatibleDrawingAttributes(edge.SourceStrokes))
                         return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
 
+                    // A sequence of separated, collinear source strokes can be an
+                    // intentional hidden-edge dash pattern. Replacing the entire
+                    // source set with one semantic edge would erase those gaps (and
+                    // could turn a hidden edge into a solid one). WPF Stroke is
+                    // indivisible, so conservatively keep the original component.
+                    if (HasSeparatedDashFragments(edge.SourceStrokes))
+                        return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
+
                     var visibility = edgeVisibility[edge];
                     segments.Add(new InkGeometryLineSegment(
                         graph.Vertices[edge.Start].Position,
@@ -1561,6 +1569,80 @@ namespace Ink_Canvas.Helpers
                     break; // rebuild adjacency after each contraction
                 }
             } while (changed);
+        }
+
+        private static bool HasSeparatedDashFragments(IEnumerable<Stroke> strokes)
+        {
+            var fragments = (strokes ?? Enumerable.Empty<Stroke>())
+                .Where(stroke => stroke?.StylusPoints != null && stroke.StylusPoints.Count >= 2)
+                .Select(stroke =>
+                {
+                    Point first = stroke.StylusPoints[0].ToPoint();
+                    Point last = stroke.StylusPoints[stroke.StylusPoints.Count - 1].ToPoint();
+                    return new { Start = first, End = last, Length = Distance(first, last) };
+                })
+                .Where(fragment => fragment.Length > 0.5)
+                .ToArray();
+
+            if (fragments.Length < 3)
+                return false;
+
+            var reference = fragments.OrderByDescending(fragment => fragment.Length).First();
+            double dx = (reference.End.X - reference.Start.X) / reference.Length;
+            double dy = (reference.End.Y - reference.Start.Y) / reference.Length;
+            const double maximumAngularDeviation = 0.13962634015954636; // 8 degrees
+            var intervals = new List<Tuple<double, double>>();
+
+            foreach (var fragment in fragments)
+            {
+                double startProjection = (fragment.Start.X - reference.Start.X) * dx +
+                                         (fragment.Start.Y - reference.Start.Y) * dy;
+                double endProjection = (fragment.End.X - reference.Start.X) * dx +
+                                       (fragment.End.Y - reference.Start.Y) * dy;
+                double perpendicularStart = Math.Abs(
+                    (fragment.Start.X - reference.Start.X) * dy -
+                    (fragment.Start.Y - reference.Start.Y) * dx);
+                double perpendicularEnd = Math.Abs(
+                    (fragment.End.X - reference.Start.X) * dy -
+                    (fragment.End.Y - reference.Start.Y) * dx);
+                double angle = Math.Acos(Math.Max(-1, Math.Min(1,
+                    Math.Abs((fragment.End.X - fragment.Start.X) * dx +
+                             (fragment.End.Y - fragment.Start.Y) * dy) / fragment.Length)));
+
+                if (angle > maximumAngularDeviation ||
+                    perpendicularStart > Math.Max(3.0, reference.Length * 0.05) ||
+                    perpendicularEnd > Math.Max(3.0, reference.Length * 0.05))
+                    return false;
+
+                intervals.Add(Tuple.Create(
+                    Math.Min(startProjection, endProjection),
+                    Math.Max(startProjection, endProjection)));
+            }
+
+            intervals.Sort((first, second) => first.Item1.CompareTo(second.Item1));
+            var gaps = new List<double>();
+            double coveredLength = 0;
+            double currentEnd = intervals[0].Item2;
+            for (int i = 1; i < intervals.Count; i++)
+            {
+                if (intervals[i].Item1 > currentEnd + 1.0)
+                    gaps.Add(intervals[i].Item1 - currentEnd);
+                coveredLength += Math.Max(0, Math.Min(currentEnd, intervals[i].Item2) - intervals[i].Item1);
+                currentEnd = Math.Max(currentEnd, intervals[i].Item2);
+            }
+            coveredLength += intervals[0].Item2 - intervals[0].Item1;
+
+            if (gaps.Count < 2)
+                return false;
+
+            double medianGap = Median(gaps);
+            if (medianGap < 2.0 ||
+                gaps.Any(gap => Math.Abs(gap - medianGap) > Math.Max(2.0, medianGap * 0.45)))
+                return false;
+
+            double span = intervals[intervals.Count - 1].Item2 - intervals[0].Item1;
+            double coverage = span <= 0 ? 1 : coveredLength / span;
+            return coverage >= 0.20 && coverage <= 0.85;
         }
 
         private static bool HaveCompatibleDrawingAttributes(IEnumerable<Stroke> strokes)
