@@ -39,6 +39,7 @@ namespace InkCanvas.Calibration.Tests
                 RetriesPromisingPartialTopologyWithExpandedContext,
                 HonorsPerSolidTypeToggles,
                 PreservesSourceStylePerCorrectedEdge,
+                RejectsReplacementOfDashedHiddenEdgeFragments,
                 AssignsVisibilityAndRenderingStyleToEverySolidEdge,
                 RecognitionDoesNotMutateSourcePoints,
                 ContextWindowBenchmark
@@ -367,6 +368,43 @@ namespace InkCanvas.Calibration.Tests
 
             Require(mappedSources.Count == strokes.Count,
                 "Each independently styled source edge must retain its own style association");
+        }
+
+        private static void RejectsReplacementOfDashedHiddenEdgeFragments()
+        {
+            var strokes = CreateCuboid();
+            var initial = InkGeometrySemanticRecognizer.Recognize(
+                strokes, strokes[strokes.Count - 1]);
+            Require(initial.IsSuccess, "Dashed-edge fixture cuboid was not recognized");
+
+            var hiddenEdge = initial.Segments.First(segment =>
+                segment.Visibility == InkGeometryEdgeVisibility.Hidden);
+            Stroke original = hiddenEdge.SourceStroke;
+            Point start = original.StylusPoints[0].ToPoint();
+            Point end = original.StylusPoints[original.StylusPoints.Count - 1].ToPoint();
+            int sourceIndex = strokes.IndexOf(original);
+            strokes.Remove(original);
+
+            // Three regularly spaced dashes retain the edge endpoints so the
+            // topology can still be assembled, while the intentional gaps remain.
+            foreach (var interval in new[] { Tuple.Create(0.0, 0.28), Tuple.Create(0.38, 0.66), Tuple.Create(0.76, 1.0) })
+            {
+                Point dashStart = new Point(
+                    start.X + (end.X - start.X) * interval.Item1,
+                    start.Y + (end.Y - start.Y) * interval.Item1);
+                Point dashEnd = new Point(
+                    start.X + (end.X - start.X) * interval.Item2,
+                    start.Y + (end.Y - start.Y) * interval.Item2);
+                strokes.Insert(sourceIndex++, Line(dashStart, dashEnd));
+            }
+
+            var result = InkGeometrySemanticRecognizer.Recognize(
+                strokes, strokes[strokes.Count - 1]);
+            Require(!result.IsSuccess,
+                "Recognition must leave a dashed source edge unchanged instead of replacing it with a continuous edge");
+            foreach (Stroke stroke in strokes)
+                Require(stroke.StylusPoints.Count == 2,
+                    "Rejecting dashed-edge replacement must preserve all original dash strokes");
         }
 
         private static void AssignsVisibilityAndRenderingStyleToEverySolidEdge()
