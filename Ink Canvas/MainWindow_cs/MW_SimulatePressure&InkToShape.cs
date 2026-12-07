@@ -849,25 +849,74 @@ namespace Ink_Canvas
                                 var geometryReplacements = new StrokeCollection();
                                 foreach (var segment in geometryResult.Segments)
                                 {
-                                    // 每条规则边只创建两个端点，不向原始轨迹写入采样点或插值点。
-                                    var linePoints = new StylusPointCollection
+                                    var attributes = segment.SourceStroke?.DrawingAttributes?.Clone()
+                                                     ?? inkCanvas.DefaultDrawingAttributes.Clone();
+                                    attributes.FitToCurve = false;
+
+                                    double dx = segment.End.X - segment.Start.X;
+                                    double dy = segment.End.Y - segment.Start.Y;
+                                    double length = Math.Sqrt(dx * dx + dy * dy);
+                                    if (length < 0.5)
+                                        continue;
+
+                                    bool dashed = segment.Visibility == InkGeometryEdgeVisibility.Hidden ||
+                                                  segment.LineStyle == InkGeometryLineStyle.Dashed;
+                                    double dashLength = Math.Max(8.0, attributes.Width * 4.0);
+                                    double gapLength = Math.Max(5.0, attributes.Width * 2.0);
+                                    double period = dashLength + gapLength;
+
+                                    // WPF DrawingAttributes has no per-Stroke dash style.
+                                    // Materialize a hidden semantic edge as independent
+                                    // short strokes so the dash gaps are real and survive
+                                    // normal ink rendering, hit testing, save and undo.
+                                    if (dashed)
                                     {
-                                        new StylusPoint(segment.Start.X, segment.Start.Y, 0.5f),
-                                        new StylusPoint(segment.End.X, segment.End.Y, 0.5f)
-                                    };
-                                    var correctedEdge = new Stroke(linePoints)
+                                        for (double offset = 0; offset < length; offset += period)
+                                        {
+                                            double endOffset = Math.Min(length, offset + dashLength);
+                                            var dashPoints = new StylusPointCollection
+                                            {
+                                                new StylusPoint(
+                                                    segment.Start.X + dx * (offset / length),
+                                                    segment.Start.Y + dy * (offset / length),
+                                                    0.5f),
+                                                new StylusPoint(
+                                                    segment.Start.X + dx * (endOffset / length),
+                                                    segment.Start.Y + dy * (endOffset / length),
+                                                    0.5f)
+                                            };
+                                            var dashStroke = new Stroke(dashPoints)
+                                            {
+                                                DrawingAttributes = attributes.Clone()
+                                            };
+                                            dashStroke.AddPropertyData(
+                                                Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                            UInk.IccShapeDescriptor.Recognize(
+                                                dashStroke, UInk.IccShapeDescriptor.Tool.Line);
+                                            geometryReplacements.Add(dashStroke);
+                                        }
+                                    }
+                                    else
                                     {
-                                        DrawingAttributes = segment.SourceStroke?.DrawingAttributes?.Clone()
-                                                            ?? inkCanvas.DefaultDrawingAttributes.Clone()
-                                    };
-                                    correctedEdge.DrawingAttributes.FitToCurve = false;
-                                    correctedEdge.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
-                                    UInk.IccShapeDescriptor.Recognize(correctedEdge, UInk.IccShapeDescriptor.Tool.Line);
-                                    geometryReplacements.Add(correctedEdge);
+                                        // Visible semantic edges remain continuous solid strokes.
+                                        var linePoints = new StylusPointCollection
+                                        {
+                                            new StylusPoint(segment.Start.X, segment.Start.Y, 0.5f),
+                                            new StylusPoint(segment.End.X, segment.End.Y, 0.5f)
+                                        };
+                                        var correctedEdge = new Stroke(linePoints)
+                                        {
+                                            DrawingAttributes = attributes.Clone()
+                                        };
+                                        correctedEdge.AddPropertyData(
+                                            Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                        UInk.IccShapeDescriptor.Recognize(
+                                            correctedEdge, UInk.IccShapeDescriptor.Tool.Line);
+                                        geometryReplacements.Add(correctedEdge);
+                                    }
                                 }
 
-                                if (geometryReplacements.Count == geometryResult.Segments.Count &&
-                                    geometryReplacements.Count > 0)
+                                if (geometryReplacements.Count > 0)
                                 {
                                     ReplaceStrokesSafely(
                                         geometryResult.StrokesToRemove,
