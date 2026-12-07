@@ -220,7 +220,19 @@ namespace Ink_Canvas.Helpers
             if (rawSegments.Count < 3)
                 return RecognitionAttempt.Empty;
 
-            var graph = BuildHandDrawnGeometryGraph(rawSegments);
+            // Keep the production topology path aligned with the diagnostic
+            // pipeline: join collinear pen-lift fragments, then restore genuine
+            // junction vertices before graph construction. The original Stroke
+            // instances remain the provenance owners; no StylusPoints are changed.
+            double medianSegmentLength = Median(rawSegments.Select(segment =>
+                Distance(segment.Start, segment.End)));
+            double endpointSnapTolerance = Math.Max(MinimumEndpointSnapTolerance,
+                Math.Min(MaximumEndpointSnapTolerance, medianSegmentLength * 0.18));
+            var mergedSegments = MergeCollinearPenLiftFragments(rawSegments, endpointSnapTolerance);
+            var topologySegments = SplitAtNearbyHandDrawnJunctions(
+                mergedSegments, endpointSnapTolerance);
+
+            var graph = BuildHandDrawnGeometryGraph(topologySegments);
             if (graph.Components.Count == 0)
                 return RecognitionAttempt.Empty;
 
