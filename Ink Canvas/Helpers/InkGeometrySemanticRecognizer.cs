@@ -123,7 +123,7 @@ namespace Ink_Canvas.Helpers
                     report.AppendLine($"  branchAware.edge {edge.Start}-{edge.End}: sources=[{string.Join(",", edge.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]");
             }
             var branchAwareResult = AnalyzeGraph(
-                branchAwareGraph, activeStroke, snapshot.Count,
+                branchAwareGraph, activeStroke, strokes.Count,
                 true, true, true, true, requireWholeComponentMatch: true);
             report.AppendLine($"branchAware.final: success={branchAwareResult.Result.IsSuccess}; type={branchAwareResult.Result.SolidType}; score={branchAwareResult.Result.TopologyScore:F3}; semanticEdges={branchAwareResult.Result.Segments.Count}; sourceStrokes={branchAwareResult.Result.StrokesToRemove?.Count ?? 0}");
 
@@ -2272,55 +2272,142 @@ namespace Ink_Canvas.Helpers
             GraphComponent component)
         {
             var faces = FindSolidFaceCycles(component);
-            var result = new Dictionary<GraphEdge, EdgeVisibilityInfo>();
+            var result = component.Edges.ToDictionary(
+                edge => edge,
+                _ => new EdgeVisibilityInfo(
+                    InkGeometryEdgeVisibility.Visible,
+                    InkGeometryLineStyle.Solid,
+                    null));
 
-            foreach (var edge in component.Edges)
+            // A line segment being inside a projected polygon does not prove that
+            // the polygon is in front of it. Infer a hidden corner only when one
+            // non-incident face consistently covers EVERY edge radiating from the
+            // same vertex. This avoids classifying isolated visible face edges as
+            // hidden merely because they pass through another face's 2D projection.
+            var candidates = new List<Tuple<int, SolidFaceCycle, double>>();
+            foreach (int globalVertex in component.VerticesByIndex.Keys)
             {
-                Point start = component.VerticesByIndex[edge.Start].Position;
-                Point end = component.VerticesByIndex[edge.End].Position;
-                EdgeVisibilityInfo occluder = null;
-                int bestInsideSamples = 0;
+                var incidentEdges = component.Edges
+                    .Where(edge => edge.Start == globalVertex || edge.End == globalVertex)
+                    .ToArray();
+                if (incidentEdges.Length < 3)
+                    continue;
 
+                Point vertexPosition = component.VerticesByIndex[globalVertex].Position;
                 foreach (var face in faces)
                 {
-                    if (face.Vertices.Contains(edge.Start) && face.Vertices.Contains(edge.End))
+                    if (face.Vertices.Contains(globalVertex))
                         continue;
 
                     var polygon = face.Vertices
                         .Select(index => component.VerticesByIndex[index].Position)
                         .ToArray();
-                    int insideSamples = 0;
-                    foreach (double t in new[] { 0.25, 0.5, 0.75 })
+                    if (!IsStrictlyInsidePolygon(vertexPosition, polygon))
+                        continue;
+
+                    double minimumCoverage = 1.0;
+                    bool coversEveryIncidentEdge = true;
+                    foreach (var edge in incidentEdges)
                     {
-                        var sample = new Point(
-                            start.X + (end.X - start.X) * t,
-                            start.Y + (end.Y - start.Y) * t);
-                        if (IsStrictlyInsidePolygon(sample, polygon))
-                            insideSamples++;
+                        int otherVertex = edge.Start == globalVertex ? edge.End : edge.Start;
+                        Point otherPosition = component.VerticesByIndex[otherVertex].Position;
+                        double coverage = GetEdgeCoverageByPolygon(
+                            vertexPosition, otherPosition, polygon);
+                        minimumCoverage = Math.Min(minimumCoverage, coverage);
+                        if (coverage < 0.8)
+                        {
+                            coversEveryIncidentEdge = false;
+                            break;
+                        }
                     }
 
-                    if (insideSamples > bestInsideSamples)
-                    {
-                        bestInsideSamples = insideSamples;
-                        occluder = new EdgeVisibilityInfo(
-                            InkGeometryEdgeVisibility.Hidden,
-                            InkGeometryLineStyle.Dashed,
-                            face.Id);
-                    }
+                    if (coversEveryIncidentEdge)
+                        candidates.Add(Tuple.Create(globalVertex, face, minimumCoverage));
                 }
+            }
 
-                // Require at least two of three interior samples to be covered by
-                // the same non-boundary face; a single accidental crossing is not
-                // sufficient evidence that the edge is occluded.
-                result[edge] = bestInsideSamples >= 2 && occluder != null
-                    ? occluder
-                    : new EdgeVisibilityInfo(
-                        InkGeometryEdgeVisibility.Visible,
-                        InkGeometryLineStyle.Solid,
-                        null);
+            // If the projection admits more than one possible occluded corner,
+            // depth order is ambiguous. Leave all such edges solid rather than
+            // guessing and hiding visible geometry.
+            var vertexCandidates = candidates
+                .GroupBy(candidate => candidate.Item1)
+                .Select(group => group
+                    .OrderByDescending(candidate => candidate.Item3)
+                    .First())
+                .ToArray();
+            if (vertexCandidates.Length != 1)
+                return result;
+
+            int hiddenVertex = vertexCandidates[0].Item1;
+            string occludingFaceId = vertexCandidates[0].Item2.Id;
+            var hiddenEdges = component.Edges
+                .Where(edge => edge.Start == hiddenVertex || edge.End == hiddenVertex)
+                .ToHashSet();
+
+            foreach (var edge in hiddenEdges)
+            {
+                // A coincident visible edge takes precedence over a hidden edge in
+                // engineering drawings. Since this result stores one style per
+                // semantic edge, conservatively keep the overlapping edge solid.
+                bool overlapsVisibleEdge = component.Edges.Any(other =>
+                    !hiddenEdges.Contains(other) &&
+                    AreCollinearSegmentsOverlapping(component, edge, other));
+                if (overlapsVisibleEdge)
+                    continue;
+
+                result[edge] = new EdgeVisibilityInfo(
+                    InkGeometryEdgeVisibility.Hidden,
+                    InkGeometryLineStyle.Dashed,
+                    occludingFaceId);
             }
 
             return result;
+        }
+
+        private static double GetEdgeCoverageByPolygon(
+            Point start,
+            Point end,
+            IList<Point> polygon)
+        {
+            double[] samples = { 0.15, 0.325, 0.5, 0.675, 0.85 };
+            int covered = 0;
+            foreach (double amount in samples)
+            {
+                var sample = Interpolate(start, end, amount);
+                if (IsStrictlyInsidePolygon(sample, polygon))
+                    covered++;
+            }
+
+            return covered / (double)samples.Length;
+        }
+
+        private static bool AreCollinearSegmentsOverlapping(
+            GraphComponent component,
+            GraphEdge first,
+            GraphEdge second)
+        {
+            Point a = component.VerticesByIndex[first.Start].Position;
+            Point b = component.VerticesByIndex[first.End].Position;
+            Point c = component.VerticesByIndex[second.Start].Position;
+            Point d = component.VerticesByIndex[second.End].Position;
+
+            double dx = b.X - a.X;
+            double dy = b.Y - a.Y;
+            double length = Math.Sqrt(dx * dx + dy * dy);
+            if (length < 0.001)
+                return false;
+
+            double crossC = Math.Abs(dx * (c.Y - a.Y) - dy * (c.X - a.X)) / length;
+            double crossD = Math.Abs(dx * (d.Y - a.Y) - dy * (d.X - a.X)) / length;
+            if (crossC > 2.0 || crossD > 2.0)
+                return false;
+
+            double firstLengthSquared = dx * dx + dy * dy;
+            double cProjection = ((c.X - a.X) * dx + (c.Y - a.Y) * dy) / firstLengthSquared;
+            double dProjection = ((d.X - a.X) * dx + (d.Y - a.Y) * dy) / firstLengthSquared;
+            double overlapStart = Math.Max(0.0, Math.Min(cProjection, dProjection));
+            double overlapEnd = Math.Min(1.0, Math.Max(cProjection, dProjection));
+            return (overlapEnd - overlapStart) * length >= 3.0;
         }
 
         private static List<SolidFaceCycle> FindSolidFaceCycles(GraphComponent component)
