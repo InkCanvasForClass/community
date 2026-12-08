@@ -1207,7 +1207,6 @@ namespace Ink_Canvas
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
 
                 isTouchDown = true;
-                ViewboxFloatingBar.IsHitTestVisible = false;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
                 // 设置起始点
@@ -1257,17 +1256,8 @@ namespace Ink_Canvas
                 return;
             }
 
-            // 检查手写笔点击是否发生在浮动栏区域，如果是则允许事件传播到浮动栏按钮
-            var stylusPoint = e.GetPosition(this);
-            var floatingBarBounds = GetFloatingBarBoundsInMainWindow();
-
-            // 如果手写笔点击发生在浮动栏区域，不阻止事件传播，让浮动栏按钮能够接收手写笔事件
-            if (floatingBarBounds.Contains(stylusPoint))
-            {
-                // 不设置 ViewboxFloatingBar.IsHitTestVisible = false，让浮动栏按钮能够接收手写笔事件
-                return;
-            }
-
+            // 浮动工具栏已经是独立窗口：能到达主窗口的笔事件一定不在工具栏可视像素上
+            // （alpha=0 才穿透到这里），直接按画布书写处理，不再用矩形包围盒二次拦截。
             if (IsCurrentPageFrozen)
             {
                 TryBlockFrozenPageMutation("书写或擦除");
@@ -1288,7 +1278,6 @@ namespace Ink_Canvas
                     inkCanvas.EditingMode = InkCanvasEditingMode.None;
 
                     isTouchDown = true;
-                    ViewboxFloatingBar.IsHitTestVisible = false;
                     BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
                     // 设置起始点
@@ -1310,7 +1299,6 @@ namespace Ink_Canvas
                 }
             }
             inkCanvas.CaptureStylus();
-            ViewboxFloatingBar.IsHitTestVisible = false;
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
             SetCursorBasedOnEditingMode(inkCanvas);
@@ -1335,7 +1323,6 @@ namespace Ink_Canvas
 
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
                 inkCanvas.CaptureStylus();
-                ViewboxFloatingBar.IsHitTestVisible = false;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = false;
                 SetCursorBasedOnEditingMode(inkCanvas);
 
@@ -1390,25 +1377,19 @@ namespace Ink_Canvas
         {
             if (IsBoardRoamingMode)
             {
-                EnsureFloatingBarInteractiveIfIdle();
                 return;
             }
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select)
             {
-                // 提前 return 时也要恢复浮动栏命中，否则按下时设的 IsHitTestVisible=false
-                // 会永久生效，工具栏变成点击穿透。
-                EnsureFloatingBarInteractiveIfIdle();
                 return;
             }
             if (IsTouchStylusDevice(e.StylusDevice))
             {
-                EnsureFloatingBarInteractiveIfIdle();
                 return;
             }
             if (_canvasGestureOwnsTouchInput)
             {
                 e.Handled = true;
-                EnsureFloatingBarInteractiveIfIdle();
                 return;
             }
 
@@ -1934,17 +1915,9 @@ namespace Ink_Canvas
                 return;
             }
 
-            // 检查触摸是否发生在浮动栏区域，如果是则允许事件传播到浮动栏按钮
-            var touchPoint = e.GetTouchPoint(this);
-            var floatingBarBounds = GetFloatingBarBoundsInMainWindow();
-
-            // 如果触摸发生在浮动栏区域，不阻止事件传播，让浮动栏按钮能够接收触摸事件
+            // 触摸能到达主窗口，说明没有落在工具栏可视像素上（分层窗口 alpha=0 才穿透），
+            // 直接交给画布；不再用工具栏矩形包围盒拦截，避免空白区不落墨。
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
-            if (floatingBarBounds.Contains(touchPoint.Position))
-            {
-                // 不设置 ViewboxFloatingBar.IsHitTestVisible = false，让浮动栏按钮能够接收触摸事件
-                return;
-            }
 
             if (IsCurrentPageFrozen)
             {
@@ -1966,7 +1939,6 @@ namespace Ink_Canvas
 
                 // 设置触摸状态，类似鼠标事件处理
                 isTouchDown = true;
-                ViewboxFloatingBar.IsHitTestVisible = false;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
                 // 设置起始点
@@ -2047,16 +2019,11 @@ namespace Ink_Canvas
                 e.Handled = true;
                 BeginBoardRoamingContact(e.TouchDevice.Id, e.GetTouchPoint(inkCanvas).Position);
                 inkCanvas.CaptureTouch(e.TouchDevice);
-                ViewboxFloatingBar.IsHitTestVisible = false;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = false;
                 return;
             }
 
-            var touchPointForBar = e.GetTouchPoint(this);
-            var floatingBarBounds = GetFloatingBarBoundsInMainWindow();
-            if (floatingBarBounds.Contains(touchPointForBar.Position))
-                return;
-
+            // 浮动工具栏是独立窗口，触摸能落到 InkCanvas 就说明不在工具栏可视像素上。
             // 视频展台特殊模式：
             //   - 几何图形绘制：走图形起点初始化，图形不受展台预览手势影响
             //   - 多指书写开启且可书写：落到通用手写采集路径，每个触点独立成笔（双指同时写字）
@@ -2076,7 +2043,6 @@ namespace Ink_Canvas
                     inkCanvas.EditingMode = InkCanvasEditingMode.None;
                     SetCursorBasedOnEditingMode(inkCanvas);
                     inkCanvas.CaptureTouch(e.TouchDevice);
-                    ViewboxFloatingBar.IsHitTestVisible = false;
                     BlackboardUIGridForInkReplay.IsHitTestVisible = false;
                     isTouchDown = true;
 
@@ -2196,7 +2162,6 @@ namespace Ink_Canvas
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
                 SetCursorBasedOnEditingMode(inkCanvas);
                 inkCanvas.CaptureTouch(e.TouchDevice);
-                ViewboxFloatingBar.IsHitTestVisible = false;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
                 isTouchDown = true;
@@ -2221,7 +2186,6 @@ namespace Ink_Canvas
 
             SetCursorBasedOnEditingMode(inkCanvas);
             inkCanvas.CaptureTouch(e.TouchDevice);
-            ViewboxFloatingBar.IsHitTestVisible = false;
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
             lastTouchDownTime = DateTime.Now;
             dec.Add(e.TouchDevice.Id);

@@ -54,13 +54,10 @@ namespace Ink_Canvas
         /// <summary>系统指针已临时交还给 WPF（= TouchSuite.Ink 的 _systemCursor）。</summary>
         private bool _rawSystemCursorHandedBack;
 
-        // 工具栏屏幕矩形与弹层开关都只在需要时重算：每条鼠标报文都做全窗口命中测试
-        // 会把 UI 线程占满，软件光标就会明显滞后（用户看到的“不跟手”）。
-        private Rect _rawToolbarScreenRect;
-        private long _rawToolbarRectTick;
+        // 弹层开关做短时缓存：多鼠标软件光标模式对每条鼠标报文都要判定一次，
+        // 连续扫描 PresentationSource 会拖慢光标跟随。
         private bool _rawPopupOpenCache;
         private long _rawPopupCacheTick;
-        private const int RawToolbarRectRefreshMs = 100;
         private const int RawPopupRefreshMs = 40;
 
         private sealed class RawMouseState
@@ -573,50 +570,31 @@ namespace Ink_Canvas
 
         /// <summary>
         /// 这条鼠标位置是否需要系统指针（对齐 TouchSuite.OverChrome）：
-        /// 弹层/菜单打开，或落在工具栏矩形内。两者都用短时缓存，避免每条报文都做命中测试。
+        /// 弹层/菜单打开，或系统实际命中的顶层窗口就是浮动工具栏。
         /// </summary>
         private bool IsRawScreenOverInteractiveChrome(int screenX, int screenY)
         {
             if (RawChromePopupOpen()) return true;
-            Rect rect = RawToolbarScreenRect();
-            return rect.Width > 0 && rect.Contains(screenX, screenY);
+            return IsRawScreenOverFloatingToolbarWindow(screenX, screenY);
         }
 
-        /// <summary>工具栏内容在主窗口客户区里的 DIP 包围盒 → 屏幕物理像素矩形（100ms 缓存）。</summary>
-        private Rect RawToolbarScreenRect()
+        /// <summary>
+        /// 按系统实际命中的顶层窗口判断是否落在工具栏已上屏的像素上。
+        /// <para>不能用工具栏矩形缓存：移动/折叠/动画期间缓存会过期，出现“看得见却按画布处理、
+        /// 已经移走却还按工具栏处理”的脏区错位。分层窗口 alpha=0 处 WindowFromPoint 不返回
+        /// 工具栏窗口，和系统真实的点击路由是同一份真值（与 Inkeys 的判定方式一致）。</para>
+        /// </summary>
+        private bool IsRawScreenOverFloatingToolbarWindow(int screenX, int screenY)
         {
-            long now = Environment.TickCount64;
-            if (now - _rawToolbarRectTick < RawToolbarRectRefreshMs)
-                return _rawToolbarScreenRect;
+            var window = _floatingToolbarWindow;
+            if (window == null || !window.IsVisible) return false;
 
-            _rawToolbarRectTick = now;
-            _rawToolbarScreenRect = ComputeRawToolbarScreenRect();
-            return _rawToolbarScreenRect;
-        }
+            IntPtr toolbarHandle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            if (toolbarHandle == IntPtr.Zero) return false;
 
-        private Rect ComputeRawToolbarScreenRect()
-        {
-            try
-            {
-                var bar = ViewboxFloatingBar;
-                if (bar == null || !bar.IsVisible) return Rect.Empty;
-
-                Rect bounds = GetFloatingBarBoundsInMainWindow();
-                if (bounds.Width <= 0 || bounds.Height <= 0) return Rect.Empty;
-
-                Point topLeft = PointToScreen(new Point(bounds.Left, bounds.Top));
-                Point bottomRight = PointToScreen(new Point(bounds.Right, bounds.Bottom));
-                return new Rect(topLeft, bottomRight);
-            }
-            catch (InvalidOperationException)
-            {
-                return Rect.Empty;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(ex);
-                return Rect.Empty;
-            }
+            IntPtr top = RawGetAncestor(
+                RawWindowFromPoint(new RawPOINT { X = screenX, Y = screenY }), GA_ROOT);
+            return top == toolbarHandle;
         }
 
         private bool RawChromePopupOpen()
@@ -819,7 +797,6 @@ namespace Ink_Canvas
             _rawMultiMouseLatched = false;
             _rawWpfMouseDownOnCanvas = false;
             _rawSystemCursorHandedBack = false;
-            _rawToolbarRectTick = 0;
             _rawPopupCacheTick = 0;
             SetRawMultiMouseActive(false);
             // 兜底：即使状态标志已经归零，也确保系统指针恢复可见、裁剪解除。

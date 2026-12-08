@@ -1440,57 +1440,10 @@
                 </ikw:SimpleStackPanel>
             </Border>
         </Grid>
-        <!--侧边栏//左-->
-        <localControls:SidePanelToggle x:Name="LeftSidePanel" Click="LeftUnFoldButtonDisplayQuickPanel_MouseUp"
-                                       Visibility="Visible" Margin="-60,0,0,-150"
-                                       HorizontalAlignment="Left" VerticalAlignment="Center" />
-        <!--收纳下的快捷面板//左-->
-        <Viewbox Width="50" Visibility="Collapsed"  d:Visibility="Visible" Name="LeftUnFoldButtonQuickPanel" Margin="-60,0,0,-150" d:Margin="-60,0,0,500"
-                 HorizontalAlignment="Left" VerticalAlignment="Center">
-            <Border x:Name="LeftQuickPanelBorder" ClipToBounds="False" Visibility="Visible" CornerRadius="6" Background="{DynamicResource FloatingBarBackgroundBrush}" Opacity="1"
-                    BorderThickness="1" BorderBrush="{DynamicResource FloatingBarBorderBrush}" d:BorderBrush="Red" d:Background="Green" Width="32">
-                <Border.Effect>
-                    <DropShadowEffect x:Name="LeftQuickPanelShadow" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.3" Color="#000000" />
-                </Border.Effect>
-                <ikw:SimpleStackPanel Orientation="Vertical" Margin="0,5">
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPersonMoneyIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_SingleDraw}" ButtonMouseUp="SymbolIconRandOne_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPeopleMoneyIcon}" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" ButtonMouseUp="SymbolIconRand_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelTimerIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" ButtonMouseUp="ImageCountdownTimer_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelBlackboardIcon}" Label="{x:Static props:FloatingBarStrings.FloatingBar_Whiteboard}" ButtonMouseUp="ImageBlackboard_MouseUp" />
-                    <controls:QuickPanelButton x:Name="BtnExitPPTFromSidebarLeft" IconSource="{DynamicResource QuickPanelEndSlideshowIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_ExitShow}" LabelFontSize="7" Visibility="Collapsed"  d:Visibility="Visible" ButtonMouseUp="ExitPPTSlideShow_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelEyeIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Show}" ButtonMouseUp="UnFoldFloatingBar_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelChevronLeftIcon}" ButtonMouseUp="HideQuickPanel_MouseUp" />
-                </ikw:SimpleStackPanel>
-            </Border>
-        </Viewbox>
-        <!--侧边栏//右-->
-        <localControls:SidePanelToggle x:Name="RightSidePanel" Click="RightUnFoldButtonDisplayQuickPanel_MouseUp"
-                                       Visibility="{Binding ElementName=LeftSidePanel, Path=Visibility}"
-                                       Margin="0,0,-60,-150" IsRightSide="True"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
-        <!--收纳下的快捷面板//右-->
-        <Viewbox Width="50" Visibility="Collapsed"  d:Visibility="Visible" Name="RightUnFoldButtonQuickPanel" Margin="0,0,-60,-150" d:Margin="0,0,-60,500"
-                 HorizontalAlignment="Right" VerticalAlignment="Center">
-            <Border x:Name="RightQuickPanelBorder" ClipToBounds="False" Visibility="Visible" CornerRadius="6" Background="{DynamicResource FloatingBarBackgroundBrush}" Opacity="1"
-                    BorderThickness="1" BorderBrush="{DynamicResource FloatingBarBorderBrush}" d:BorderBrush="Red" d:Background="Green" Width="32">
-                <Border.Effect>
-                    <DropShadowEffect x:Name="RightQuickPanelShadow" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.3" Color="#000000" />
-                </Border.Effect>
-                <ikw:SimpleStackPanel Orientation="Vertical" Margin="0,5">
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPersonMoneyIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_SingleDraw}" ButtonMouseUp="SymbolIconRandOne_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPeopleMoneyIcon}" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" ButtonMouseUp="SymbolIconRand_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelTimerIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" ButtonMouseUp="ImageCountdownTimer_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelBlackboardIcon}" Label="{x:Static props:FloatingBarStrings.FloatingBar_Whiteboard}" ButtonMouseUp="ImageBlackboard_MouseUp" />
-                    <controls:QuickPanelButton x:Name="BtnExitPPTFromSidebarRight" IconSource="{DynamicResource QuickPanelEndSlideshowIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_ExitShow}" LabelFontSize="7" Visibility="Collapsed"  d:Visibility="Visible" ButtonMouseUp="ExitPPTSlideShow_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelEyeIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Show}" ButtonMouseUp="UnFoldFloatingBar_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelChevronLeftIcon}" ButtonMouseUp="HideQuickPanel_MouseUp" RenderTransformOrigin="0.5,0.5">
-                        <controls:QuickPanelButton.RenderTransform>
-                            <RotateTransform Angle="180" />
-                        </controls:QuickPanelButton.RenderTransform>
-                    </controls:QuickPanelButton>
-                </ikw:SimpleStackPanel>
-            </Border>
-        </Viewbox>
+        <!-- 侧边栏把手与快捷面板已迁到独立的 ScreenChromeWindow：
+             主窗口在光标模式下整窗穿透，触摸第一下会被系统路由走，只有独立分层窗才能第一下命中。
+             代码通过 MainWindow 的 LeftSidePanel / RightSidePanel / LeftUnFoldButtonQuickPanel
+             / RightUnFoldButtonQuickPanel 同名属性访问那些元素。 -->
         <!-- 视频展台侧栏（VideoPresenterSidebar）已移除：设备选择/按钮迁移到 BoothPopupContent 弹窗菜单，
              照片预览迁移到白板右下角页码列表（RefreshBoothPageListView）。 -->
         <!-- 包装层：PPT 时间胶囊容器，承载 ScaleTransform 与屏幕四角定位，非死代码 -->

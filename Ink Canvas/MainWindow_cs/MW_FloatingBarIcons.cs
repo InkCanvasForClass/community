@@ -384,7 +384,6 @@ namespace Ink_Canvas
                 if (BoothPopup?.Child != null)
                 {
                     SliderTouchHelper.AddTouchSupportToAllSliders(BoothPopup.Child);
-                    TouchSelectionHelper.AddTouchSupportToAll(BoothPopup.Child);
                 }
                 Controls.TapClickHelper.ConfigurePopupForTouch(WhiteboardModeSelectionPopup);
                 Controls.TapClickHelper.ConfigurePopupForTouch(InsertToWhiteboardPopup);
@@ -1075,6 +1074,12 @@ namespace Ink_Canvas
             isDisplayingOrHidingBlackboard = true;
             TraceToolbarMode("ImageBlackboard begin");
 
+            // 退出白板时整段切换都关闭工具栏显隐动画：工具会从白板笔切回桌面工具，
+            // 不关闭的话用户会看到“批注布局→鼠标布局”的组件收起动画。
+            bool exitingBoard = currentMode != 0;
+            if (exitingBoard)
+                BeginToolbarVisibilityAnimationSuppress();
+
             // 本方法开头会先展开工具栏，因此必须在展开之前记录进入前的形态，
             // 退出白板时才能原样恢复（收纳的还收纳、展开的还展开）。
             if (currentMode == 0)
@@ -1317,6 +1322,21 @@ namespace Ink_Canvas
             {
                 ViewboxFloatingBar.UpdateLayout();
                 RestoreFoldedAppearance();
+            }
+
+            // 退出白板：在同一个 UI 操作内直接落定桌面模式的工具状态，
+            // 让浮动栏一次性呈现桌面/鼠标布局，不再出现批注→鼠标的过渡。
+            if (exitingBoard)
+            {
+                try
+                {
+                    ApplyToolState(0);
+                    ApplyModeEntryToolDefault();
+                }
+                finally
+                {
+                    EndToolbarVisibilityAnimationSuppress();
+                }
             }
 
             TraceToolbarMode("ImageBlackboard end");
@@ -1801,6 +1821,10 @@ namespace Ink_Canvas
             BlackboardUIGridForInkReplay.Visibility = Visibility.Hidden;
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
+            // 回放会接管整窗（整窗透明 InkCanvas + 底部工具条）。若当前是光标穿透态，
+            // 触摸/点击第一下会被系统按穿透路由给桌面；回放期间强制可交互，结束时再按模式恢复。
+            SetTransparentNotHitThrough();
+
             AnimationsHelper.ShowWithFadeIn(BorderInkReplayToolBox);
             InkReplayPanelStatusText.Text = Properties.MainWindowStrings.Main_InkReplayPlaying;
             InkReplayPlayPauseBorder.Background = new SolidColorBrush(Colors.Transparent);
@@ -1928,6 +1952,7 @@ namespace Ink_Canvas
                     }
 
                     ResetTouchStates();
+                    ApplyTransparentHitTestForCurrentMode("ink-replay-end");
                 });
             }).Start();
         }
@@ -1976,6 +2001,7 @@ namespace Ink_Canvas
                 }
 
                 ResetTouchStates();
+                ApplyTransparentHitTestForCurrentMode("ink-replay-end");
             }
         }
 
@@ -4932,7 +4958,14 @@ namespace Ink_Canvas
                 forceEraser = state.ForceEraser;
                 isSingleFingerDragMode = state.SingleFingerDrag;
 
-                SetCurrentToolMode(state.EditingMode);
+                // 展台笔工具由 raw 接管时不能让 InkCanvas 回到 Ink：
+                // 否则 WPF DynamicRenderer 会和 raw 自绘争用 InkPresenter，触发跨线程崩溃。
+                bool boothRawPen = _isVideoPresenterSpecialMode
+                    && _rawInputInitialized
+                    && IsRawInputStackEnabled
+                    && Settings?.Input?.UseRawInputStack == true
+                    && (state.ToolMode == "pen" || state.ToolMode == "color");
+                SetCurrentToolMode(boothRawPen ? InkCanvasEditingMode.None : state.EditingMode);
                 UpdateCurrentToolMode(state.ToolMode);
                 CheckColorTheme();
                 CheckPenTypeUIState();
@@ -4943,6 +4976,44 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"恢复模式工具状态失败: {ex}", LogHelper.LogType.Warning);
+            }
+        }
+
+        /// <summary>
+        /// 进入模式时的默认工具：
+        /// 白板/黑板默认笔，视频展台默认选择/鼠标（方便先拖动、缩放预览画面）。
+        /// </summary>
+        private void ApplyModeEntryToolDefault()
+        {
+            if (inkCanvas == null) return;
+            try
+            {
+                if (_isVideoPresenterSpecialMode)
+                {
+                    drawingShapeMode = 0;
+                    forceEraser = false;
+                    if (_currentToolMode != "select")
+                        SetCurrentToolMode(InkCanvasEditingMode.Select);
+                    UpdateCurrentToolMode("select");
+                    // 无条件重设一次高光：进入展台的旧流程可能排了“同步成进入前工具”的延迟高亮，
+                    // 这里后置覆盖，保证蓝色高光落在选择按钮上。
+                    SetFloatingBarHighlightPosition("select");
+                    return;
+                }
+
+                if (currentMode == 1)
+                {
+                    drawingShapeMode = 0;
+                    forceEraser = false;
+                    if (_currentToolMode != "pen")
+                        SetCurrentToolMode(InkCanvasEditingMode.Ink);
+                    UpdateCurrentToolMode("pen");
+                    SetFloatingBarHighlightPosition("pen");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"应用模式默认工具失败: {ex}", LogHelper.LogType.Warning);
             }
         }
 
@@ -4959,8 +5030,38 @@ namespace Ink_Canvas
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    // 仍在书写/手势中时不要切模式：WPF DynamicRenderer 可能正在触摸线程出墨，
+                    // 此时改 EditingMode 会触发跨线程异常（后台线程未处理异常会直接退出进程）。
+                    if (CountActiveCanvasRawContacts() > 0 || _rawGestureActive
+                        || (inkCanvas != null && inkCanvas.IsStylusCaptured))
+                    {
+                        _toolStateRestoreQueued = false;
+                        var retry = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+                        {
+                            Interval = TimeSpan.FromMilliseconds(120)
+                        };
+                        retry.Tick += (s, e) =>
+                        {
+                            retry.Stop();
+                            QueueToolStateRestore();
+                        };
+                        retry.Start();
+                        return;
+                    }
+
                     _toolStateRestoreQueued = false;
-                    ApplyToolState(CurrentToolStateSlot());
+                    BeginToolbarVisibilityAnimationSuppress();
+                    try
+                    {
+                        ApplyToolState(CurrentToolStateSlot());
+                        // 恢复完该模式自己的状态后，再落进入模式的默认工具：
+                        // 白板→笔，视频展台→选择/鼠标。
+                        ApplyModeEntryToolDefault();
+                    }
+                    finally
+                    {
+                        EndToolbarVisibilityAnimationSuppress();
+                    }
                 }), DispatcherPriority.Loaded);
             }
             catch (Exception ex)
@@ -6331,6 +6432,9 @@ namespace Ink_Canvas
                 ResetBoardRoamingContactState();
             }
             _currentToolMode = NormalizeToolModeForFreeze(mode);
+            // 单一事实来源：所有延迟的工具栏高光刷新都必须以当前工具为准，
+            // 否则之前排队的“笔/选择”旧值会在切换完成后把高光又拉回去。
+            _pendingHighlightMode = _currentToolMode;
             TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") assigned=" + _currentToolMode);
 
             // 工具切换为非笔模式（橡皮/框选/图形/漫游/鼠标）时，扩展画布提示立即消失
@@ -6361,6 +6465,9 @@ namespace Ink_Canvas
             ApplyTransparentHitTestForCurrentMode("tool-mode");
 
             SyncWinRTInkPipelineWithLogicalTool();
+
+            // 工具栏可能刚经历过重建/显隐/延迟刷新：最后统一以当前工具再落一次图标高光与指示条。
+            SetFloatingBarHighlightPosition(_currentToolMode);
         }
 
         /// <summary>

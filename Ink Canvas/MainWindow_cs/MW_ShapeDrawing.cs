@@ -1266,8 +1266,7 @@ namespace Ink_Canvas
         {
             _lastRawShapeEndP = endP;
             endP = SnapLineEndPointIfShiftPressed(iniP, endP, drawingShapeMode);
-            // 在绘制过程中禁用浮动栏交互，避免干扰绘制
-            ViewboxFloatingBar.IsHitTestVisible = false;
+            // 绘制期间只禁用黑板回放层；浮动栏已迁到独立窗口，命中由浮窗自身处理
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
             Stroke stroke;
             var strokes = new StrokeCollection();
@@ -1886,7 +1885,6 @@ namespace Ink_Canvas
                     && !_isBoardRoamingMultiTouchSuppressed)
                 {
                     inkCanvas.CaptureMouse();
-                    ViewboxFloatingBar.IsHitTestVisible = false;
                     BlackboardUIGridForInkReplay.IsHitTestVisible = false;
                     BeginBoardRoaming(e.GetPosition(inkCanvas));
                 }
@@ -1909,7 +1907,6 @@ namespace Ink_Canvas
             }
 
             inkCanvas.CaptureMouse();
-            ViewboxFloatingBar.IsHitTestVisible = false;
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
             isMouseDown = true;

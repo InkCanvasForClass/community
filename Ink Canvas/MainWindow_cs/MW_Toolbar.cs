@@ -748,14 +748,38 @@ namespace Ink_Canvas
 
         internal bool IsAnnotating => _currentToolMode != "cursor";
 
+        /// <summary>
+        /// 模式切换（进出白板/展台）期间临时关闭工具栏组件的显隐动画。
+        /// <para>切换时工具会从批注态切到鼠标态，若逐帧播放“组件由显示变隐藏”，
+        /// 用户看到的就是一次多余的批注→鼠标过渡动画。模式切换应当直接落到最终布局。</para>
+        /// </summary>
+        private int _toolbarVisibilityAnimationSuppressDepth;
+
+        internal void BeginToolbarVisibilityAnimationSuppress()
+            => _toolbarVisibilityAnimationSuppressDepth++;
+
+        internal void EndToolbarVisibilityAnimationSuppress()
+        {
+            if (_toolbarVisibilityAnimationSuppressDepth > 0)
+                _toolbarVisibilityAnimationSuppressDepth--;
+            if (_toolbarVisibilityAnimationSuppressDepth == 0)
+            {
+                // 恢复用户设置，避免切换结束后一直停在不带动画的状态。
+                Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
+                    !Settings.Appearance.DisableToolbarAnimation);
+            }
+        }
+
         internal void UpdateToolbarComponentVisibility()
         {
             var isPPT = IsInPPTPresentationMode;
 
             // 「禁止工具栏动画」在这里一并生效：它是本方法唯一的下游入口，
             // 放在这里就不必在每个调用点各同步一次。
+            // 模式切换期间强制关闭，切换完成后直接呈现最终显隐，不播放组件收起动画。
             Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
-                !Settings.Appearance.DisableToolbarAnimation);
+                _toolbarVisibilityAnimationSuppressDepth == 0
+                && !Settings.Appearance.DisableToolbarAnimation);
 
             TraceToolbarMode("UpdateToolbarComponentVisibility");
             // 换边态下抓手是锚点，不参与 FLIP 让位（同 ApplyFloatingBarContentCollapsed）。

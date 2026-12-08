@@ -170,9 +170,15 @@ namespace Ink_Canvas
             }
 
             // FloatingbarUIForInkReplay 仍留在主窗口（闲置迷你栏在它下面），
-            // 它的显隐/命中开关要继续控制整个浮动栏体系。
+            // 它只负责描述整个浮动栏体系是否应该显示；命中能力由分层窗口的
+            // 逐像素 alpha 决定，不再跟 IsHitTestVisible 联动（否则书写/手势期间
+            // 任何一次误设都会让工具栏整块变成点击穿透）。
             FloatingbarUIForInkReplay.IsVisibleChanged += (s, e) => SyncFloatingBarHostState();
-            FloatingbarUIForInkReplay.IsHitTestVisibleChanged += (s, e) => SyncFloatingBarHostState();
+
+            // 鼠标移到工具栏上方、但 WPF 仍被主窗口某次失败交互的捕获占着时，先释放捕获。
+            // 否则 Win32 捕获会把后续按下强行送回主窗口，工具栏看起来就是“一直点不动”。
+            PreviewMouseMove += (s, e) => ReleaseStaleMouseCaptureOverFloatingBar();
+            PreviewMouseDown += (s, e) => ReleaseStaleMouseCaptureOverFloatingBar();
 
             IsVisibleChanged += (s, e) =>
             {
@@ -197,17 +203,50 @@ namespace Ink_Canvas
         {
             if (_floatingToolbarWindow == null) return;
 
+            // 只同步显隐。隐藏后窗口内容 alpha=0，系统自然把点击/触摸让给画布；
+            // 不能再额外整窗改成穿透，否则一旦某条恢复路径漏掉，工具栏会永久点不到。
             _floatingToolbarWindow.ContentHost.Visibility =
                 FloatingbarUIForInkReplay.IsVisible ? Visibility.Visible : Visibility.Collapsed;
-
-            _floatingToolbarWindow.SetHitTestTransparent(!FloatingbarUIForInkReplay.IsHitTestVisible);
         }
+
+        /// <summary>
+        /// 指针在工具栏上方、但没有真实按键按下时，释放 WPF 残留的鼠标捕获。
+        /// <para>WPF 的 <see cref="Mouse"/> 捕获是进程级的：主窗口某次画布交互如果丢了 Up，
+        /// 捕获会一直留在主窗口，之后所有按下（含工具栏上的）都被送回主窗口。
+        /// 物理左键已松开就说明当前没有真实拖动，保留捕获只会让工具栏永久失灵。</para>
+        /// </summary>
+        private void ReleaseStaleMouseCaptureOverFloatingBar()
+        {
+            if (Mouse.Captured == null) return;
+
+            const int VK_LBUTTON = 0x01;
+            if ((RawGetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) return;
+            if (!RawGetCursorPos(out var cursor)) return;
+            if (!IsRawScreenOverFloatingToolbarWindow(cursor.X, cursor.Y)) return;
+
+            var captured = Mouse.Captured;
+            LogHelper.WriteLogToFile(
+                $"[工具栏] 悬停释放遗留捕获 captured={captured?.GetType().Name}",
+                LogHelper.LogType.Trace);
+            Mouse.Capture(null);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
+        private static extern short RawGetAsyncKeyState(int vKey);
 
         private void SyncFloatingBarTopmost()
         {
-            if (_floatingToolbarWindow == null) return;
-            _floatingToolbarWindow.Topmost = Topmost;
-            _floatingToolbarWindow.EnsureAboveOwner();
+            if (_floatingToolbarWindow != null)
+            {
+                _floatingToolbarWindow.Topmost = Topmost;
+                _floatingToolbarWindow.EnsureAboveOwner();
+            }
+
+            if (_screenChromeWindow != null)
+            {
+                _screenChromeWindow.Topmost = Topmost;
+                _screenChromeWindow.EnsureAboveOwner();
+            }
         }
 
         /// <summary>监听主窗口的窗口消息，捕获激活 / 原生置顶导致的 Z 序变化。</summary>
@@ -244,6 +283,7 @@ namespace Ink_Canvas
             {
                 _floatingBarZOrderAssertPending = false;
                 _floatingToolbarWindow?.EnsureAboveOwner();
+                _screenChromeWindow?.EnsureAboveOwner();
             }), DispatcherPriority.Input);
         }
 

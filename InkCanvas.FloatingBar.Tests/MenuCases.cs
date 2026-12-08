@@ -275,7 +275,7 @@ namespace InkCanvas.FloatingBar.Tests
                     Check(tab.IsHitTestVisible, "popup tab is not hit testable");
                 }
 
-                // 独立 PopupTabTitleBar 轻点切换：验证首下触摸/鼠标（含 MouseLeave 抖动）立即切到目标页签。
+                // 独立 PopupTabTitleBar 轻点切换：验证首下鼠标（含 MouseLeave 抖动）立即切到目标页签。
                 var standaloneTabBar = new Ink_Canvas.Controls.PopupTabTitleBar();
                 standaloneTabBar.Tabs.Add(new Ink_Canvas.Controls.PopupTabItem { Header = "Tab A" });
                 standaloneTabBar.Tabs.Add(new Ink_Canvas.Controls.PopupTabItem { Header = "Tab B" });
@@ -294,7 +294,8 @@ namespace InkCanvas.FloatingBar.Tests
                 Check(standaloneTabBar.SelectedIndex == 1,
                     $"standalone PopupTabTitleBar expected SelectedIndex=1 on first tap, got {standaloneTabBar.SelectedIndex}");
 
-                // 2. 验证 ToolMenuButton / GeometryButton / PenColorButton / 真实 TouchDevice 在 MouseLeave 抖动后仍首下触发且不重入。
+                // 2. 验证 ToolMenuButton / GeometryButton / PenColorButton 在 MouseLeave 抖动后仍首下触发且不重入。
+                // 触摸/手写笔由 WPF 原生提升为鼠标事件，因此这里统一用鼠标事件验证。
                 var toolBtn = _window.SettingsToolBtn;
                 if (toolBtn != null)
                 {
@@ -348,65 +349,17 @@ namespace InkCanvas.FloatingBar.Tests
                     colorBtn.ButtonMouseUp += handler;
                     try
                     {
-                        var source = PresentationSource.FromVisual(colorBtn);
-                        var touch = new SyntheticMenuTouchDevice(91001, source, colorBtn);
-                        touch.SetPosition(new Point(8, 8));
-                        colorBtn.RaiseEvent(new System.Windows.Input.TouchEventArgs(touch, Environment.TickCount)
-                        { RoutedEvent = UIElement.TouchDownEvent });
-                        // 指尖抬起时轻微偏移（仍处于 12 DIP 容差内）
-                        touch.SetPosition(new Point(-6, 12));
-                        colorBtn.RaiseEvent(new System.Windows.Input.TouchEventArgs(touch, Environment.TickCount)
-                        { RoutedEvent = UIElement.TouchUpEvent });
-                        Check(colorTaps == 1, $"PenColorButton first touch tap expected 1, got {colorTaps}");
-
-                        // 模拟随后若再滑动超出容差则取消
-                        touch.SetPosition(new Point(8, 8));
-                        colorBtn.RaiseEvent(new System.Windows.Input.TouchEventArgs(touch, Environment.TickCount)
-                        { RoutedEvent = UIElement.TouchDownEvent });
-                        touch.SetPosition(new Point(200, 200));
-                        colorBtn.RaiseEvent(new System.Windows.Input.TouchEventArgs(touch, Environment.TickCount)
-                        { RoutedEvent = UIElement.TouchUpEvent });
-                        Check(colorTaps == 1, $"PenColorButton far drag release should cancel, got {colorTaps}");
-
-                        // 模拟弹窗在按下中途被隐藏后重新显示：不能锁死后续首下轻点。
-                        touch.SetPosition(new Point(8, 8));
-                        colorBtn.RaiseEvent(new System.Windows.Input.TouchEventArgs(touch, Environment.TickCount)
-                        { RoutedEvent = UIElement.TouchDownEvent });
-                        colorBtn.Visibility = Visibility.Collapsed;
-                        colorBtn.Visibility = Visibility.Visible;
-                        touch.SetPosition(new Point(10, 10));
-                        colorBtn.RaiseEvent(new System.Windows.Input.TouchEventArgs(touch, Environment.TickCount)
-                        { RoutedEvent = UIElement.TouchDownEvent });
-                        touch.SetPosition(new Point(12, 12));
-                        colorBtn.RaiseEvent(new System.Windows.Input.TouchEventArgs(touch, Environment.TickCount)
-                        { RoutedEvent = UIElement.TouchUpEvent });
-                        Check(colorTaps == 2, $"PenColorButton tap after hide/show recovery expected 2, got {colorTaps}");
+                        colorBtn.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                            System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left)
+                        { RoutedEvent = System.Windows.Input.Mouse.MouseDownEvent });
+                        MouseUp(colorBtn);
+                        Check(colorTaps == 1, $"PenColorButton first mouse tap expected 1, got {colorTaps}");
                     }
                     finally { colorBtn.ButtonMouseUp -= handler; }
                 }
             }
             finally { await CloseMenu(penPopup); }
             await Task.CompletedTask;
-        }
-
-        private sealed class SyntheticMenuTouchDevice : System.Windows.Input.TouchDevice
-        {
-            private readonly IInputElement _target;
-            private Point _pos;
-
-            public SyntheticMenuTouchDevice(int id, PresentationSource source, IInputElement target) : base(id)
-            {
-                _target = target;
-                if (source != null) SetActiveSource(source);
-            }
-
-            public void SetPosition(Point pos) => _pos = pos;
-
-            public override System.Windows.Input.TouchPoint GetTouchPoint(IInputElement relativeTo)
-                => new(this, _pos, new Rect(_pos, new Size(2, 2)), System.Windows.Input.TouchAction.Move);
-
-            public override System.Windows.Input.TouchPointCollection GetIntermediateTouchPoints(IInputElement relativeTo)
-                => new() { GetTouchPoint(relativeTo) };
         }
     }
 }

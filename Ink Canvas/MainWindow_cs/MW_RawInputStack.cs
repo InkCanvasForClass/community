@@ -972,9 +972,6 @@ namespace Ink_Canvas
                 // 输入线程异常 / 设备被拔掉时，触点表可能永远不空；这里只做“已经空了但状态没恢复”的兜底。
                 if (CountActiveCanvasRawContacts() == 0 && !HasActiveCanvasRawMouse() && _rawStackHasWriting)
                     RestoreRawEditingModeIfIdle();
-
-                // 兜底：书写/手势异常结束时浮动工具栏可能仍处于不可命中状态，空闲时恢复。
-                EnsureFloatingBarInteractiveIfIdle();
             }
             catch (Exception ex)
             {
@@ -1102,6 +1099,7 @@ namespace Ink_Canvas
                 RawDiag($"按下抑制：id={ev.StableId} screen=({screenX},{screenY}) reason={blockReason}");
                 return;
             }
+
             state.SuppressedByUi = false;
 
             RawDiag($"按下进入画布 id={ev.StableId} canvas=({point.X:F1},{point.Y:F1}) " +
@@ -1510,43 +1508,6 @@ namespace Ink_Canvas
             _rawGestureLastAngle = angle;
         }
 
-        /// <summary>
-        /// 空闲时兜底恢复浮动工具栏的命中能力。
-        /// <para>书写/手势期间会临时把 ViewboxFloatingBar.IsHitTestVisible 设为 false，
-        /// 让笔/touch 不被工具栏抢走；如果手势或触摸在异常路径结束（提前 return、丢 Up、
-        /// 切到选择模式等）没有恢复，浮窗的 WM_NCHITTEST 会整块返回 HTTRANSPARENT，
-        /// 表现就是“工具栏穿透输入”，点击直接画到画布上。</para>
-        /// </summary>
-        internal void EnsureFloatingBarInteractiveIfIdle()
-        {
-            try
-            {
-                // 还有任何输入会话（触点、手势、鼠标拖动）时不恢复。
-                // 物理笔即使仍在书写也不必阻止恢复：笔已被 inkCanvas 捕获，
-                // 工具栏重新可命中不会抢走当前笔画，反而是异常结束后唯一的恢复机会。
-                if (isTouchDown || isMouseDown || _isBoothMouseDragging) return;
-                if (_rawContacts.Count > 0 || _rawGestureActive || _palmGroupErasing || isPalmEraserActive)
-                    return;
-                if (dec != null && dec.Count > 0) return;
-                if (_canvasGestureOwnsTouchInput) return;
-                // 墨迹回放期间由回放自己管理浮动栏显隐与命中。
-                if (InkCanvasForInkReplay != null
-                    && InkCanvasForInkReplay.Visibility == Visibility.Visible)
-                    return;
-
-                if (ViewboxFloatingBar != null && !ViewboxFloatingBar.IsHitTestVisible)
-                    ViewboxFloatingBar.IsHitTestVisible = true;
-                if (BlackboardUIGridForInkReplay != null && !BlackboardUIGridForInkReplay.IsHitTestVisible)
-                    BlackboardUIGridForInkReplay.IsHitTestVisible = true;
-                if (FloatingbarUIForInkReplay != null && !FloatingbarUIForInkReplay.IsHitTestVisible)
-                    FloatingbarUIForInkReplay.IsHitTestVisible = true;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(ex);
-            }
-        }
-
         private void RestoreRawEditingModeIfIdle()
         {
             if (!_rawStackHasWriting) return;
@@ -1559,7 +1520,9 @@ namespace Ink_Canvas
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             }
 
-            if (_rawSavedEditingModeValid && inkCanvas != null
+            // 展台笔工具由 raw 接管时必须继续停在 None：恢复 Ink 会让 WPF DynamicRenderer
+            // 在下一根手指按下时抢先在触摸线程起湿墨，和 raw 自绘争用 InkPresenter 导致崩溃。
+            if (!RawBoothInkKeepsWpfEditingNone && _rawSavedEditingModeValid && inkCanvas != null
                 && inkCanvas.EditingMode == InkCanvasEditingMode.None
                 && !IsCurrentPageFrozen)
             {
@@ -1568,7 +1531,6 @@ namespace Ink_Canvas
             _rawSavedEditingModeValid = false;
             EndTouchInkInputIfIdle();
             SetCursorBasedOnEditingMode(inkCanvas);
-            EnsureFloatingBarInteractiveIfIdle();
         }
 
         private void AbortRawContacts()
@@ -1602,7 +1564,6 @@ namespace Ink_Canvas
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             }
             RestoreRawEditingModeIfIdle();
-            EnsureFloatingBarInteractiveIfIdle();
         }
 
         // ================= 手掌擦 =================
@@ -1826,6 +1787,10 @@ namespace Ink_Canvas
         private void MainWindow_RawInputTouchRouterDown(object sender, TouchEventArgs e)
         {
             _wpfLastInputTick = Environment.TickCount64;
+            // 新的一指按下：先清掉上一次可能残留的同 ID 抑制标记。
+            // 上次触摸若丢 Up，残留标记会让本次触摸的 Move/Up 被误吞，
+            // 落在翻页按钮、侧边栏、工具栏等非画布控件上时表现为“点不动/需要点两下”。
+            _rawSuppressedWpfTouches.Remove(e.TouchDevice.Id);
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             // raw 判定失效期间不要再吞 WPF 触摸，交回 WPF 保证至少单指能写。
             if (_rawInputSuspectDead) return;
@@ -1885,6 +1850,16 @@ namespace Ink_Canvas
         /// </summary>
         private void MainWindow_RawInputStylusRouter(object sender, StylusEventArgs e)
         {
+            // 先按触点身份清理残留抑制：上一次触摸如果丢了 Up，ID 会留在集合里，
+            // 之后同一 ID 的新触摸（可能落在翻页按钮/侧边栏上）Move/Up 就会被误吞，
+            // 表现为非画布控件首击失效、需要点两下。
+            if (IsTouchStylusDevice(e.StylusDevice))
+            {
+                int stylusIdForReset = e.StylusDevice.Id;
+                if (e.RoutedEvent == Stylus.PreviewStylusDownEvent)
+                    _rawSuppressedWpfStyli.Remove(stylusIdForReset);
+            }
+
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (_rawInputSuspectDead) return;
             // 与 PreviewTouchDown 同一口径：raw 不接管时保留 WPF 原生 Stylus 路径。
@@ -1908,7 +1883,15 @@ namespace Ink_Canvas
                 if (_rawSuppressedWpfStyli.Contains(stylusId))
                 {
                     if (e.RoutedEvent == Stylus.PreviewStylusUpEvent)
+                    {
+                        // 不再阻断 StylusUp：WPF 的触摸栈要靠这次抬起完成状态复位
+                        // （StylusLogic.PostProcessInput → ResetStateForStylusUp / OnDeactivate），
+                        // 在隧道阶段 e.Handled=true 会让下一次触摸沿用本次抬起点的坐标，
+                        // 表现为“抬起后的第一下点不中/点错，第二下才正常”。
+                        // 画布自身的抬起逻辑在 MainWindow_StylusUp 里按触摸设备直接跳过。
                         _rawSuppressedWpfStyli.Remove(stylusId);
+                        return;
+                    }
                     e.Handled = true;
                 }
             }
@@ -1938,8 +1921,11 @@ namespace Ink_Canvas
                 _rawSuppressedWpfTouches.Remove(e.TouchDevice.Id);
                 return;
             }
-            if (_rawSuppressedWpfTouches.Remove(e.TouchDevice.Id))
-                e.Handled = true;
+
+            // 不再阻断 TouchUp，也不在这里摘除抑制标记：
+            // WPF 的触摸栈需要完整跑完这次抬起才能复位坐标与“触控转鼠标”状态；
+            // 在隧道阶段 e.Handled=true 会让下一次触摸沿用本次抬起点的坐标，首击点不中。
+            // 画布侧抬起逻辑由 InkCanvas_PreviewTouchUp 开头的抑制判断跳过并负责移除标记。
         }
 
         /// <summary>
@@ -1994,8 +1980,9 @@ namespace Ink_Canvas
                 || mode == InkCanvasEditingMode.EraseByPoint
                 || mode == InkCanvasEditingMode.EraseByStroke)
                 return false;
-            if (_currentToolMode != "pen" && _currentToolMode != "color"
-                && mode != InkCanvasEditingMode.Ink)
+            // 展台只接管明确的笔/颜色工具；光标+Ink 仍交给 WPF 原生墨迹，
+            // 避免 raw 在 WPF DynamicRenderer 已经起笔后再切 None 造成跨线程崩溃。
+            if (_currentToolMode != "pen" && _currentToolMode != "color")
                 return false;
 
             return true;
@@ -2004,6 +1991,23 @@ namespace Ink_Canvas
         /// <summary>raw 触摸统一入口：普通画布书写，或视频展台的笔工具书写。</summary>
         private bool CanRawStackOwnTouchInput()
             => CanRawStackOwnInput() || CanRawStackOwnBoothInk();
+
+        /// <summary>
+        /// 展台笔工具由 raw 接管书写时，WPF InkCanvas 必须保持 EditingMode=None。
+        /// <para>一旦恢复成 Ink，WPF 的 DynamicRenderer 会在触摸线程先起湿墨；raw 随后切 None、
+        /// 隐藏 InkPresenter 时会触发跨线程 InvalidOperationException（后台线程未处理异常，
+        /// 直接导致整个进程退出）。</para>
+        /// </summary>
+        private bool RawBoothInkKeepsWpfEditingNone =>
+            RawBoothWpfInkMustStayNone
+            && (_currentToolMode == "pen" || _currentToolMode == "color");
+
+        /// <summary>展台 + raw 触摸栈启用时，WPF InkCanvas 不允许进入 Ink（会启动 DynamicRenderer）。</summary>
+        private bool RawBoothWpfInkMustStayNone =>
+            _isVideoPresenterSpecialMode
+            && _rawInputInitialized
+            && IsRawInputStackEnabled
+            && Settings?.Input?.UseRawInputStack == true;
 
         /// <summary>
         /// PreviewTouchDown 入口：命中画布且属于 raw 接管范围时返回 true，
@@ -2035,10 +2039,8 @@ namespace Ink_Canvas
             try
             {
                 var windowPoint = e.GetTouchPoint(this).Position;
-                var screen = PointToScreen(windowPoint);
-                int screenX = (int)Math.Round(screen.X);
-                int screenY = (int)Math.Round(screen.Y);
-                if (IsRawFloatingToolbarHitAtScreen(screenX, screenY, windowPoint)) return false;
+                // 工具栏是独立窗口，落在它可视像素上的触摸不会进主窗口；
+                // 能到这里的就是画布输入，直接按画布判断即可。
                 if (!IsRawCanvasHitPoint(windowPoint)) return false;
 
                 _rawSuppressedWpfTouches.Add(e.TouchDevice.Id);
@@ -2125,19 +2127,31 @@ namespace Ink_Canvas
             return false;
         }
 
-        private bool IsRawFloatingToolbarHitAtScreen(int screenX, int screenY, Point windowPoint)
+        /// <summary>
+        /// 命中的窗口是不是 WPF 的 Popup（下拉框 / 菜单弹层）。
+        /// Popup 是 owner 窗口的附属顶层窗，<c>GA_ROOT</c> 会沿 owner 链解析成主窗口，
+        /// 只按顶层窗口判断会把落在弹层可见像素上的触摸误判成画布输入。
+        /// </summary>
+        private static bool IsRawPopupWindow(IntPtr hwnd)
         {
-            if (_floatingToolbarWindow != null)
-                return _floatingToolbarWindow.HitTestScreenPoint(screenX, screenY);
-
-            return ViewboxFloatingBar != null
-                && ViewboxFloatingBar.IsVisible
-                && GetFloatingBarBoundsInMainWindow().Contains(windowPoint);
+            if (hwnd == IntPtr.Zero) return false;
+            try
+            {
+                return HwndSource.FromHwnd(hwnd)?.RootVisual?.GetType().Name == "PopupRoot";
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+                return false;
+            }
         }
 
         /// <summary>
         /// 仅在 Down 时判定落笔是否被工具栏/弹层/其它非穿透窗口拦住（对齐 TouchSuite.Ink Blocked）。
         /// 一旦在画布落笔，后续 Move/Up 不再调用此方法，保证穿行工具栏时墨迹连续不断。
+        /// <para>归属完全按系统实际命中的顶层窗口判定：分层工具栏窗口 alpha=0 处的点击/触摸
+        /// 由系统直接让给下层，WindowFromPoint 也就返回主窗口；可见像素处返回工具栏窗口。
+        /// 不再用 WPF 逻辑视树或工具栏矩形做第二次判断，避免和已上屏像素产生脏区错位。</para>
         /// </summary>
         private bool CanBeginRawInputAtScreenPoint(int screenX, int screenY, Point canvasPoint, out string reason)
         {
@@ -2156,15 +2170,26 @@ namespace Ink_Canvas
                 return false;
             }
 
-            IntPtr top = RawGetAncestor(RawWindowFromPoint(new RawPOINT
+            IntPtr hit = RawWindowFromPoint(new RawPOINT
             {
                 X = screenX,
                 Y = screenY
-            }), GA_ROOT);
+            });
+            IntPtr top = RawGetAncestor(hit, GA_ROOT);
 
             if (_rawMainWindowHandle == IntPtr.Zero)
             {
                 reason = "no-main-hwnd";
+                return false;
+            }
+
+            // 命中的是 WPF Popup（下拉框、菜单弹层）时一律不落笔。
+            // Popup 是 owner 窗口的附属顶层窗，GA_ROOT 会被解析成 owner（常见就是主窗口），
+            // 只按顶层窗口判定会把落在弹层上的触摸误当成画布输入，墨迹画到弹层下面。
+            if (hit != IntPtr.Zero && top == _rawMainWindowHandle
+                && hit != _rawMainWindowHandle && IsRawPopupWindow(hit))
+            {
+                reason = $"popup=0x{hit.ToInt64():X}";
                 return false;
             }
 
@@ -2183,12 +2208,6 @@ namespace Ink_Canvas
             {
                 System.Diagnostics.Debug.WriteLine(ex);
                 reason = "transform-fail";
-                return false;
-            }
-
-            if (IsRawFloatingToolbarHitAtScreen(screenX, screenY, winPoint))
-            {
-                reason = "floating-toolbar";
                 return false;
             }
 

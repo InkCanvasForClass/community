@@ -634,6 +634,13 @@ namespace Ink_Canvas
                     inkCanvas.IsManipulationEnabled = true;
                 }
 
+                // 展台笔工具书写已经交给 raw：立即关掉 WPF 内建墨迹采集，
+                // 避免 DynamicRenderer 在触摸线程起湿墨后与 raw 自绘争用 InkPresenter（会崩进程）。
+                if (RawBoothInkKeepsWpfEditingNone && inkCanvas != null)
+                {
+                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                }
+
                 // 展台批注默认使用红色笔：只改笔色与颜色指示器，不强制切到笔模式，
                 // 避免破坏进入展台前选择的工具状态。
                 try
@@ -721,16 +728,17 @@ namespace Ink_Canvas
 
                 // 同步逻辑工具与工具栏高亮。必须放在 RebuildBoardToolbar() 之后：
                 // 重建会生成全新的按钮实例，之前套用的选中背景会丢失。
-                // 另外进入展台时物理 EditingMode 可能已是 Ink，但 _currentToolMode 仍是初始值
-                // "cursor"，会导致笔按钮没有蓝色背景（点一次"选择"再点回"笔"才恢复）。
+                // 进入展台默认使用选择/鼠标工具：先同步落定，避免先用白板笔高亮、
+                // 再被模式默认切换，出现“工具已是选择但蓝色高光仍在笔上”。
                 if (inkCanvas != null)
                 {
-                    // 进入展台前是什么工具，进入后就是什么工具；不要根据物理 EditingMode
-                    // 反推 pen。白板入口会把 EditingMode 设为 Ink（ColorSwitchCheck），
-                    // 反推会把鼠标/框选等工具强行变成笔，浮动工具栏随之进入批注形态。
-                    UpdateCurrentToolMode(_toolModeBeforeSpecialMode);
-                    // HideSubPanels 同时负责浮动栏和板工具栏按钮的高亮（含 pen 的蓝色背景）
-                    HideSubPanels(_toolModeBeforeSpecialMode, true);
+                    drawingShapeMode = 0;
+                    forceEraser = false;
+                    SetCurrentToolMode(InkCanvasEditingMode.Select);
+                    UpdateCurrentToolMode("select");
+                    SetFloatingBarHighlightPosition("select");
+                    // HideSubPanels 同时负责浮动栏和板工具栏按钮的高亮
+                    HideSubPanels("select", true);
                 }
             }
             catch (Exception ex)
@@ -2332,6 +2340,9 @@ namespace Ink_Canvas
         private void RestoreBoothInkEditingMode(string source)
         {
             if (inkCanvas == null) return;
+            // 展台笔工具已经交给 raw 书写：任何“兜底恢复 Ink”都会重新启动 WPF DynamicRenderer，
+            // 与 raw 自绘争用 InkPresenter 导致进程崩溃。保持 None。
+            if (RawBoothInkKeepsWpfEditingNone) return;
 
             InkCanvasEditingMode targetMode;
             if (_boothTouchSavedInkEditingMode.HasValue)

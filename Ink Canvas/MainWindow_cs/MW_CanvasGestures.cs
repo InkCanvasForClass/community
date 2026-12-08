@@ -141,7 +141,6 @@ namespace Ink_Canvas
                     if (!dec.Contains(contact.Id)) dec.Add(contact.Id);
                     inkCanvas.CaptureTouch(contact);
                 }
-                ViewboxFloatingBar.IsHitTestVisible = false;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = false;
             }
             finally

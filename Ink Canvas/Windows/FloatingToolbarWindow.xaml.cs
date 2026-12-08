@@ -23,7 +23,11 @@ namespace Ink_Canvas.Windows
     ///    以拖动把手为中心跟随目标位置移动；
     /// 3. 窗口内 Viewbox 的 Margin 是固定锚点，真正的位置真值在主窗口的
     ///    <c>FloatingBarTargetMargin</c>（主窗口客户区 DIP），由它换算窗口屏幕矩形；
-    /// 4. 空白像素返回 HTTRANSPARENT，让点击穿透到画布。
+    /// 4. 空白像素的穿透完全交给分层窗口的逐像素 alpha：本窗口是 AllowsTransparency
+    ///    分层窗，alpha=0 的像素由系统直接判给下层窗口，和 Inkeys 的做法一致。
+    ///    这里**不能**再自绘 WM_NCHITTEST 返回 HTTRANSPARENT —— 那是按逻辑视树判定，
+    ///    和真正上屏的像素不是同一份真值，动画/脏区期间会出现"看得见却点不到、
+    ///    看不见却挡住书写"的错位。
     ///
     /// 长边取历史最大值：展开动作先有足够的窗口空间再播动画，避免动画过程中被窗口边界裁掉。
     /// 弹菜单走独立的 Popup 窗口，不受本窗口高度限制。
@@ -34,9 +38,6 @@ namespace Ink_Canvas.Windows
 
         /// <summary>头部已按下、正在等 MouseUp 的拖动会话。</summary>
         private bool _dragSession;
-
-        /// <summary>当前是否要求整个窗口点击穿透（拖动时用）。</summary>
-        private bool _forceHitTestTransparent;
 
         /// <summary>Z 序丢失日志的节流，避免巡检每 400ms 刷一条。</summary>
         private const long ZOrderWarningIntervalMs = 5000;
@@ -61,6 +62,13 @@ namespace Ink_Canvas.Windows
             PreviewMouseMove += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
             PreviewMouseUp += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
             RootGrid.LostMouseCapture += RootGrid_LostMouseCapture;
+
+            // 新的接触落在工具栏上时，先清掉别的窗口遗留的鼠标捕获。
+            // 否则 WPF 的全局 MouseDevice 仍被旧捕获占着，触摸提升出来的鼠标事件
+            // 会被路由到那个元素，表现就是“点几次之后工具栏彻底没反应”。
+            PreviewTouchDown += (s, e) => ReleaseForeignMouseCapture();
+            PreviewStylusDown += (s, e) => ReleaseForeignMouseCapture();
+            PreviewMouseDown += (s, e) => ReleaseForeignMouseCapture();
 
             SourceInitialized += OnSourceInitialized;
         }
@@ -90,6 +98,12 @@ namespace Ink_Canvas.Windows
             public int Y;
         }
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetCapture();
+
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
         [StructLayout(LayoutKind.Sequential)]
         private struct MinMaxInfo
         {
@@ -102,10 +116,23 @@ namespace Ink_Canvas.Windows
 
         private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            const int WM_NCHITTEST = 0x0084;
             const int WM_GETMINMAXINFO = 0x0024;
-            const int HTTRANSPARENT = -1;
-            const int HTCLIENT = 1;
+            const int WM_LBUTTONDOWN = 0x0201;
+            const int WM_TOUCH = 0x0240;
+            const int WM_POINTERDOWN = 0x0246;
+
+            // 其它窗口（通常是主窗口的画布）遗留了 Win32 鼠标捕获时，触摸/笔虽然
+            // 仍会按像素命中送到本窗口，但 WPF 提升出来的鼠标会被旧捕获劫走。
+            // 新接触到达本窗口即说明旧交互已经结束，直接释放，和 Inkeys 的
+            // “新主接触取消旧路由”一致。只释放不属于本窗口的捕获。
+            if (msg == WM_LBUTTONDOWN || msg == WM_TOUCH || msg == WM_POINTERDOWN)
+            {
+                var capture = GetCapture();
+                if (capture != IntPtr.Zero && capture != hwnd)
+                {
+                    ReleaseCapture();
+                }
+            }
 
             // 解除 Win32 对窗口尺寸的单屏限制（物理像素），否则 SetWindowPos 会被系统夹回一屏。
             // 注意这不会解除 WPF 自身的布局宽度上限：窗口比「最大化屏幕宽度 + 边框」更宽时，
@@ -122,42 +149,10 @@ namespace Ink_Canvas.Windows
                 return IntPtr.Zero;
             }
 
-            if (msg != WM_NCHITTEST) return IntPtr.Zero;
-
-            // lParam 是屏幕物理像素坐标，先转成窗口内的 DIP 再做命中测试。
-            long packed = lParam.ToInt64();
-            int screenX = unchecked((short)(packed & 0xFFFF));
-            int screenY = unchecked((short)((packed >> 16) & 0xFFFF));
-
-            bool overContent = HitTestScreenPoint(screenX, screenY);
-            handled = true;
-            return new IntPtr(overContent ? HTCLIENT : HTTRANSPARENT);
-        }
-
-        /// <summary>
-        /// 屏幕物理像素坐标是否命中工具栏上的非透明交互内容。
-        /// 供 RawInput 落笔判定与多鼠标悬停切换共用，确保只有实际点到工具栏控件时才拦截画布书写。
-        /// </summary>
-        internal bool HitTestScreenPoint(int screenX, int screenY)
-        {
-            if (_forceHitTestTransparent || !IsLoaded || !IsVisible || ContentHost.Visibility != Visibility.Visible)
-            {
-                return false;
-            }
-
-            Point local;
-            try
-            {
-                // 必须在 RootGrid 上做命中测试：Window 自身的 Background 会让
-                // Window.InputHitTest 对任何一点都返回非空，穿透就失效了。
-                local = RootGrid.PointFromScreen(new Point(screenX, screenY));
-            }
-            catch
-            {
-                return false;
-            }
-
-            return RootGrid.InputHitTest(local) != null;
+            // 命中/穿透不在这里处理：分层窗口由系统按上屏像素的 alpha 逐像素判定，
+            // alpha=0 处自动穿透给下层窗口（含其它进程）。自绘 WM_NCHITTEST 会引入
+            // "逻辑视树"和"已上屏像素"两份真值的偏差，正是脏区触摸错位的来源。
+            return IntPtr.Zero;
         }
 
 
@@ -558,11 +553,34 @@ namespace Ink_Canvas.Windows
             _owner.CancelFloatingBarHeadDrag();
         }
 
-        /// <summary>拖动期间让整个窗口点击穿透，把事件让给 MainWindow 的拖动覆盖层。</summary>
-        internal void SetHitTestTransparent(bool transparent)
+        /// <summary>
+        /// 释放不属于本窗口的 WPF 鼠标捕获。
+        /// <para>WPF 的 <see cref="MouseDevice"/> 是进程级单例：主窗口某次交互如果
+        /// 丢了 Up 而残留捕获，全局鼠标（含触摸提升出来的鼠标）都会被送回那个元素，
+        /// 工具栏就会出现“点几下后一直没反应”。新的接触落在工具栏上时清掉它即可恢复；
+        /// 本窗口内的拖动/按钮捕获保持不变。</para>
+        /// </summary>
+        private void ReleaseForeignMouseCapture()
         {
-            if (_forceHitTestTransparent == transparent) return;
-            _forceHitTestTransparent = transparent;
+            var captured = Mouse.Captured;
+            if (captured == null) return;
+            if (captured is DependencyObject element && IsInsideThisWindow(element)) return;
+
+            Helpers.LogHelper.WriteLogToFile(
+                $"[工具栏] 新接触释放遗留捕获 captured={captured.GetType().Name}",
+                Helpers.LogHelper.LogType.Trace);
+            Mouse.Capture(null);
+        }
+
+        private bool IsInsideThisWindow(DependencyObject element)
+        {
+            int guard = 0;
+            while (element != null && guard++ < 256)
+            {
+                if (ReferenceEquals(element, this)) return true;
+                element = VisualTreeHelper.GetParent(element);
+            }
+            return false;
         }
     }
 }

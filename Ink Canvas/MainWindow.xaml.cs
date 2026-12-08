@@ -566,6 +566,8 @@ namespace Ink_Canvas
             // 工具栏视树在独立窗口里，必须在构造阶段就建好：
             // 后续初始化（插件按钮注入、定位、折叠）都会直接访问这些元素。
             EnsureFloatingToolbarWindow();
+            // 侧边栏把手/快捷面板同样在独立分层窗里，构造阶段就要建好（后续初始化会直接访问）。
+            EnsureScreenChromeWindow();
 
             if (BorderTools.Child is FrameworkElement btChild) btChild.Visibility = Visibility.Collapsed;
             if (BorderDrawShape.Child is FrameworkElement bdsChild) bdsChild.Visibility = Visibility.Collapsed;
@@ -1536,6 +1538,10 @@ namespace Ink_Canvas
             // 先把工具栏窗口显示出来（不激活），再注入按钮：元素的 IsLoaded / 模板应用
             // 都要依赖窗口已呈现，否则首帧拿不到真实宽高。
             ShowFloatingToolbarWindow();
+            ShowScreenChromeWindow();
+            // 主窗口保留画布；在穿透态下仍可能可见的独立 chrome 控件搬到透明小窗，
+            // 触摸/笔第一下就能命中（与 EasiNote5 的 DesktopBoardToolbarWindow 同构）。
+            AdoptPassThroughChromeElements();
             // 工具栏插件化按钮先注入到容器，确保 LoadSettings 内部对 Cursor_Icon / Pen_Icon 等的访问非空。
             // Settings.Toolbar 此时尚为默认值（全部可见），与旧 XAML 行为一致。
             InitializeToolbarPlugins();
@@ -2635,7 +2641,6 @@ namespace Ink_Canvas
                 // 触摸提升的 Stylus 事件留给 PreviewTouch，不能阻断触摸事件或重复平移。
                 if (IsTouchStylusDevice(e.StylusDevice)) return;
                 inkCanvas.CaptureStylus();
-                ViewboxFloatingBar.IsHitTestVisible = false;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = false;
                 BeginBoardRoamingContact(e.StylusDevice.Id, e.GetPosition(inkCanvas));
                 e.Handled = true;
@@ -2788,7 +2793,7 @@ namespace Ink_Canvas
             LogHelper.WriteLogToFile($"[Whiteboard] 已删除页面，当前共 {whiteboardPages.Count} 页", LogHelper.LogType.Info);
         }
         // 快速面板退出PPT放映按钮事件
-        private async void ExitPPTSlideShow_MouseUp(object sender, MouseButtonEventArgs e)
+        internal async void ExitPPTSlideShow_MouseUp(object sender, MouseButtonEventArgs e)
         {
             await ExitPPTPresentation();
         }
@@ -3656,6 +3661,12 @@ namespace Ink_Canvas
 
                 // 执行模式切换
                 inkCanvas.EditingMode = newMode;
+                if (newMode == InkCanvasEditingMode.Ink && RawBoothWpfInkMustStayNone)
+                {
+                    // 展台笔工具由 raw 接管：WPF 侧保持 None，避免 DynamicRenderer
+                    // 在触摸线程先起湿墨后与 raw 自绘争用 InkPresenter（跨线程异常会退出进程）。
+                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                }
                 if (_isVideoPresenterSpecialMode)
                 {
                     // 用户主动切换工具，清除临时保存的触摸模式，防止后续抬手误覆盖用户的主动选择

@@ -74,7 +74,6 @@ namespace Ink_Canvas.Helpers
             if (popup.Child != null)
             {
                 SliderTouchHelper.AddTouchSupportToAllSliders(popup.Child);
-                TouchSelectionHelper.AddTouchSupportToAll(popup.Child);
             }
             popup.Opened += OnPopupOpened;
             popup.Closed += OnPopupClosed;
@@ -108,7 +107,6 @@ namespace Ink_Canvas.Helpers
             {
                 child.Visibility = Visibility.Visible;
                 SliderTouchHelper.AddTouchSupportToAllSliders(child);
-                TouchSelectionHelper.AddTouchSupportToAll(child);
             }
 
             _openPopups.Add(popup);

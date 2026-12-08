@@ -314,7 +314,7 @@ namespace Ink_Canvas
         /// 2. 如果显示快捷面板，则隐藏右侧快捷面板，显示左侧快捷面板并执行动画
         /// 3. 否则，调用展开浮动栏的方法
         /// </remarks>
-        private async void LeftUnFoldButtonDisplayQuickPanel_MouseUp(object sender, RoutedEventArgs e)
+        internal async void LeftUnFoldButtonDisplayQuickPanel_MouseUp(object sender, RoutedEventArgs e)
         {
             if (Settings.Appearance.IsShowQuickPanel)
             {
@@ -339,7 +339,7 @@ namespace Ink_Canvas
         /// 2. 如果显示快捷面板，则隐藏左侧快捷面板，显示右侧快捷面板并执行动画
         /// 3. 否则，调用展开浮动栏的方法
         /// </remarks>
-        private async void RightUnFoldButtonDisplayQuickPanel_MouseUp(object sender, RoutedEventArgs e)
+        internal async void RightUnFoldButtonDisplayQuickPanel_MouseUp(object sender, RoutedEventArgs e)
         {
             if (Settings.Appearance.IsShowQuickPanel)
             {
@@ -389,7 +389,7 @@ namespace Ink_Canvas
         /// 1. 隐藏左侧快捷面板
         /// 2. 隐藏右侧快捷面板
         /// </remarks>
-        private void HideQuickPanel_MouseUp(object sender, MouseButtonEventArgs e)
+        internal void HideQuickPanel_MouseUp(object sender, MouseButtonEventArgs e)
         {
             StopAutoCollapseQuickPanelTimer();
             HideLeftQuickPanel();

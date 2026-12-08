@@ -296,16 +296,10 @@ namespace Ink_Canvas
             if (iNKORE.UI.WPF.Modern.Controls.ContentDialog.GetOpenDialog(this) != null)
                 return true;
 
-            return ContainsPoint(ViewboxFloatingBar, windowPoint)
-                   || ContainsPoint(LeftSidePanel, windowPoint)
-                   || ContainsPoint(RightSidePanel, windowPoint)
-                   || ContainsPoint(LeftUnFoldButtonQuickPanel, windowPoint)
-                   || ContainsPoint(RightUnFoldButtonQuickPanel, windowPoint)
-                   || ContainsPoint(LeftBottomPanelForPPTNavigation, windowPoint)
-                   || ContainsPoint(RightBottomPanelForPPTNavigation, windowPoint)
-                   || ContainsPoint(LeftSidePanelForPPTNavigation, windowPoint)
-                   || ContainsPoint(RightSidePanelForPPTNavigation, windowPoint)
-                   || ContainsPoint(ViewboxBlackboardLeftSide, windowPoint)
+            // 浮动工具栏、侧边栏把手/快捷面板、PPT 翻页条/胶囊/快捷面板、通知、
+            // 快抽悬浮按钮都已迁到独立窗口（FloatingToolbarWindow / ScreenChromeWindow），
+            // 不再参与主窗口命中；这里只剩与画布坐标强耦合的批注/白板/选择 UI。
+            return ContainsPoint(ViewboxBlackboardLeftSide, windowPoint)
                    || ContainsPoint(BlackboardCenterSide, windowPoint)
                    || ContainsPoint(ViewboxBlackboardRightSide, windowPoint)
                    || ContainsPoint(BorderStrokeSelectionControl, windowPoint)
@@ -313,10 +307,7 @@ namespace Ink_Canvas
                    || ContainsPoint(BorderImageSelectionControl, windowPoint)
                    || ContainsPoint(BorderPdfPageSidebar, windowPoint)
                    || ContainsPoint(ImageSelectionOverlay, windowPoint)
-                   || ContainsPoint(QuickDrawFloatingButton, windowPoint)
-                   || ContainsPoint(BorderInkReplayToolBox, windowPoint)
-                   || ContainsPoint(PPTTimeCapsuleContainer, windowPoint)
-                   || ContainsPoint(PPTQuickPanelContainer, windowPoint);
+                   || ContainsPoint(BorderInkReplayToolBox, windowPoint);
         }
 
         private bool ContainsPoint(FrameworkElement element, Point windowPoint)
