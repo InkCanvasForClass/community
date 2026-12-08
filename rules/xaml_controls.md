@@ -4,6 +4,33 @@
 
 所有 `<ComboBox>` 控件不得设置 `Width`、`MinWidth` 或 `MaxWidth` 属性，应让 ComboBox 根据内容自适应宽度。如果发现 ComboBox 上有这些宽度属性，应当删除。
 
+## ComboBox / 弹出控件的触摸点击（踩坑记录）
+
+**症状**：触摸屏上点 ComboBox 第一下没反应、要点两下；或者下拉刚展开就收起；拖完 Slider 后点其他控件第一下也没反应。
+
+**已确认的根因和修法：**
+
+1. **不要在 TouchUp / StylusUp 上设 `e.Handled = true`**
+   - WPF 触摸栈要靠这次抬起完成触摸设备与“触控转鼠标”状态复位；隧道阶段吞掉抬起，下一次触摸会沿用本次抬起点，表现为首击不中。
+   - 相关：`Ink Canvas/Helpers/SliderTouchHelper.cs`（Slider 抬起不再标记 Handled）。
+
+2. **拖动结束要释放 Thumb / 子树残留捕获**
+   - 触摸拖 Slider 时捕获通常落在 `Thumb` 上，只释放 Slider 自身不够；残留捕获会抢走下一次点击。
+   - 相关：`SliderTouchHelper.ReleaseResidualPointerCaptures`、`GlobalTouchInput` 的新接触清理。
+
+3. **弹层内要禁用 WPF PressAndHold / Flicks 等触摸反馈**
+   - 否则弹层内首下点击会被系统手势拖延或吞掉。
+   - 相关：`InkCanvas.Controls/Helpers/TapClickHelper.cs` 的 `DisableStylusGestures` / `TapClickHelper`。
+
+4. **菜单/弹层在外部按下时就收起，不要等抬起**
+   - 相关：`MainWindow.DismissSubPanelsOnOutsidePress`，主窗口、浮动工具栏、chrome 窗的 `PreviewMouseDown / PreviewTouchDown / PreviewStylusDown` 都要挂。
+
+5. **独立调试窗里的二选一优先用 RadioButton**
+   - 这类窗口不受设置页“互斥项必须用 ComboBox”的约束；两个 `RadioButton` 不进 Popup，能直接绕开 ComboBox 的弹出层触摸问题。
+   - 相关：`Ink Canvas/Windows/RawSizeOverrideWindow.xaml`（DIP / raw 切换）。
+
+**注意**：设置页内的互斥选项仍按下面的规范使用 `ComboBox`；改 ComboBox 本身不是解法，必须保证上述触摸修复仍然生效。
+
 ## controls:LabeledSettingsCard — 带开关的设置卡片
 
 所有需要展示 ToggleSwitch 开关的设置项，**必须**使用 `controls:LabeledSettingsCard` 控件，而不要手动用 `ui:SettingsCard` 内嵌 `ui:ToggleSwitch`。
