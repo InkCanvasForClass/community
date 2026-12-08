@@ -1,4 +1,5 @@
 using Microsoft.Office.Interop.PowerPoint;
+using InkCanvasPPTAgent.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -434,7 +435,7 @@ namespace Ink_Canvas.Helpers
                                         {
                                             try
                                             {
-                                                SlideShowNextSlide?.Invoke(_pptSlideShowWindow);
+                                                SlideShowNextSlide?.Invoke(CreateSlideShowState(_pptSlideShowWindow));
                                             }
                                             catch (Exception ex)
                                             {
@@ -491,7 +492,6 @@ namespace Ink_Canvas.Helpers
                                 _pptSlideShowWindow = null;
                                 _lastPolledSlideNumber = -1;
                                 _polling = 1;
-                                SlidesCount = 0;
 
                                 _lastSlideShowState = false;
                                 _cachedIsInSlideShow = false;
@@ -511,8 +511,8 @@ namespace Ink_Canvas.Helpers
                             }
                             else
                             {
+                                // 未在放映不代表文稿已关闭；保留仍打开的演示文稿的页数。
                                 _lastPolledSlideNumber = -1;
-                                SlidesCount = 0;
                             }
                         }
                     }
@@ -1292,6 +1292,39 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        // ROT 的 COM 对象只能在拥有它们的监控 STA 线程中读取。
+        // 事件发往 UI Dispatcher 前，将需要的状态复制为纯托管 DTO。
+        private static PPTState CreateSlideShowState(object payload)
+        {
+            var state = new PPTState();
+            if (payload == null) return state;
+            try
+            {
+                dynamic window = payload;
+                dynamic view = window.View;
+                dynamic presentation = window.Presentation;
+                state.SlideIndex = (int)view.CurrentShowPosition;
+                state.SlideId = (int)view.Slide.SlideID;
+                state.PresentationName = (string)presentation.Name;
+                state.PresentationFullName = (string)presentation.FullName;
+                dynamic slides = presentation.Slides;
+                state.TotalSlides = (int)slides.Count;
+                state.IsRunning = true;
+                var ids = new int[state.TotalSlides];
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    try { ids[i] = (int)slides[i + 1].SlideID; }
+                    catch (COMException) { /* 缺失的单页 ID 由 UI 侧按位置处理。 */ }
+                }
+                state.SlideIds = ids;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"在 ROT STA 线程快照放映状态失败: {ex}", LogHelper.LogType.Warning);
+            }
+            return state;
+        }
+
         private void OnSlideShowBegin(object wn)
         {
             try
@@ -1365,7 +1398,7 @@ namespace Ink_Canvas.Helpers
                     SlideShowStateChanged?.Invoke(true);
                 }
 
-                SlideShowBegin?.Invoke(wn);
+                SlideShowBegin?.Invoke(CreateSlideShowState(wn));
             }
             catch (Exception ex)
             {
@@ -1398,7 +1431,7 @@ namespace Ink_Canvas.Helpers
                 }
 
                 UpdateCurrentPresentationInfo();
-                SlideShowNextSlide?.Invoke(wn);
+                SlideShowNextSlide?.Invoke(CreateSlideShowState(wn));
             }
             catch (Exception ex)
             {
@@ -1411,9 +1444,12 @@ namespace Ink_Canvas.Helpers
             try
             {
                 _updateTime = DateTime.Now;
-                SlidesCount = 0;
                 _lastPolledSlideNumber = -1;
                 _polling = 1;
+
+                // 在释放 ROT RCW 前创建纯托管快照，供 UI 线程完成放映收尾与墨迹归档。
+                var slideShowState = CreateSlideShowState(_pptSlideShowWindow);
+                slideShowState.IsRunning = false;
 
                 PPTROTConnectionHelper.SafeReleaseComObject(_pptSlideShowWindow);
                 _pptSlideShowWindow = null;
@@ -1430,7 +1466,7 @@ namespace Ink_Canvas.Helpers
                     SlideShowStateChanged?.Invoke(false);
                 }
 
-                SlideShowEnd?.Invoke(null);
+                SlideShowEnd?.Invoke(slideShowState);
             }
             catch (Exception ex)
             {
@@ -2266,6 +2302,54 @@ namespace Ink_Canvas.Helpers
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"显示幻灯片导航失败: {ex}", LogHelper.LogType.Error);
+                return false;
+            }
+            finally
+            {
+                SafeReleaseComObject(slideNavigation);
+                SafeReleaseComObject(slideShowWindow);
+                SafeReleaseComObject(slideShowWindows);
+            }
+        }
+
+        public bool TryShowSlideNavigationState()
+        {
+            object slideShowWindows = null;
+            object slideShowWindow = null;
+            object slideNavigation = null;
+            try
+            {
+                if (!IsConnected || !IsInSlideShow || PPTApplication == null) return false;
+                if (!Marshal.IsComObject(PPTApplication)) return false;
+
+                slideShowWindows = PPTApplication.SlideShowWindows;
+                if (slideShowWindows == null) return false;
+
+                slideShowWindow = ((dynamic)slideShowWindows)[1];
+                if (slideShowWindow == null) return false;
+
+                slideNavigation = ((dynamic)slideShowWindow).SlideNavigation;
+                if (slideNavigation == null) return false;
+
+                return Convert.ToBoolean(((dynamic)slideNavigation).Visible);
+            }
+            catch (COMException comEx)
+            {
+                var hr = (uint)comEx.HResult;
+                if (hr == 0x80020006)
+                {
+                    LogHelper.WriteLogToFile("WPS不支持SlideNavigation功能", LogHelper.LogType.Warning);
+                    return false;
+                }
+                if (hr == 0x8001010E || hr == 0x80004005)
+                {
+                    DisconnectFromPPT();
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"读取幻灯片导航状态失败: {ex}", LogHelper.LogType.Warning);
                 return false;
             }
             finally

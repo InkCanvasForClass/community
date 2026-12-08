@@ -1,8 +1,6 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
-using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,11 +9,14 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
+using MessageBox = System.Windows.MessageBox;
+using ContentDialog = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog;
+using ContentDialogResult = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogResult;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class UpdatePage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class UpdatePage : SettingsPageBase
     {
         private enum UpdateUiState
         {
@@ -504,14 +505,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             switch (state)
             {
                 case UpdateUiState.Idle:
-                    StatusIcon.Icon = SegoeFluentIcons.Completed;
+                    StatusIcon.Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Completed;
                     StatusTitle.Text = UpdateStrings.Status_UpToDate;
                     StatusSubtitle.Text = customSubtitle ?? BuildLastCheckSubtitle();
                     CheckUpdateButton.Visibility = Visibility.Visible;
                     break;
 
                 case UpdateUiState.Checking:
-                    StatusIcon.Icon = SegoeFluentIcons.Sync;
+                    StatusIcon.Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Sync;
                     StatusTitle.Text = UpdateStrings.Status_Checking;
                     StatusSubtitle.Text = "";
                     CheckUpdateButton.Visibility = Visibility.Visible;
@@ -522,7 +523,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     break;
 
                 case UpdateUiState.UpdateAvailable:
-                    StatusIcon.Icon = SegoeFluentIcons.Upload;
+                    StatusIcon.Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Upload;
                     StatusTitle.Text = string.Format(UpdateStrings.Status_NewVersionAvailable, _remoteVersion);
                     StatusSubtitle.Text = customSubtitle ?? string.Format(UpdateStrings.Status_VersionTransition, GetCurrentVersion(), _remoteVersion);
                     UpdateNowButton.Visibility = Visibility.Visible;
@@ -531,7 +532,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     break;
 
                 case UpdateUiState.Downloading:
-                    StatusIcon.Icon = SegoeFluentIcons.Download;
+                    StatusIcon.Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Download;
                     StatusTitle.Text = UpdateStrings.Status_Downloading;
                     StatusSubtitle.Text = customSubtitle ?? string.Format(UpdateStrings.Status_TargetVersion, _remoteVersion);
                     ProgressPanel.Visibility = Visibility.Visible;
@@ -539,14 +540,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     break;
 
                 case UpdateUiState.Downloaded:
-                    StatusIcon.Icon = SegoeFluentIcons.Download;
+                    StatusIcon.Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Download;
                     StatusTitle.Text = UpdateStrings.Status_Downloaded;
                     StatusSubtitle.Text = customSubtitle ?? string.Format(UpdateStrings.Status_WillInstallOnExit, _remoteVersion);
                     CheckUpdateButton.Visibility = Visibility.Visible;
                     break;
 
                 case UpdateUiState.NetworkError:
-                    StatusIcon.Icon = SegoeFluentIcons.Error;
+                    StatusIcon.Glyph = Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Error;
                     StatusTitle.Text = UpdateStrings.Status_NetworkError;
                     StatusSubtitle.Text = customSubtitle ?? UpdateStrings.Status_NetworkErrorHint;
                     CheckUpdateButton.Visibility = Visibility.Visible;
@@ -999,7 +1000,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 SecondaryButtonText = CommonStrings.Common_Cancel
             };
 
-            var panel = new iNKORE.UI.WPF.Controls.SimpleStackPanel
+            var panel = new Ink_Canvas.Windows.SettingsViews.Handy.SimpleStackPanel
             {
                 Spacing = 16,
                 Margin = new Thickness(0, 10, 0, 0)

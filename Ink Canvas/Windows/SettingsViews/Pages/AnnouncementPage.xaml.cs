@@ -3,11 +3,11 @@ using Ink_Canvas.Models;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System.Windows;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class AnnouncementPage : Page
+    public partial class AnnouncementPage : SettingsPageBase
     {
         private bool _isLoaded;
 

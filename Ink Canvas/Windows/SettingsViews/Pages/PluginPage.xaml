@@ -1,31 +1,25 @@
-<ui:Page xmlns:props="clr-namespace:Ink_Canvas.Properties"
+<handy:SettingsPage xmlns:props="clr-namespace:Ink_Canvas.Properties"
     x:Class="Ink_Canvas.Windows.SettingsViews.Pages.PluginPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
     Title="{x:Static props:NavStrings.Nav_Plugins}"
     mc:Ignorable="d">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalFirst">
-        <Grid Margin="59,0,59,0">
             <StackPanel Margin="24">
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                    <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Puzzle}" FontSize="20" Margin="0,0,8,0"
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Puzzle}" FontSize="20" Margin="0,0,8,0"
                         VerticalAlignment="Center"/>
                     <TextBlock Text="{x:Static props:PluginStrings.Plugin_Title}" Style="{DynamicResource TitleTextBlockStyle}"
                         VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <Border x:Name="StatusBorder" Background="{DynamicResource InfoAcrylicFillColorDefaultBrush}" Padding="12" CornerRadius="8" Margin="0,0,0,20">
-                    <TextBlock x:Name="PluginCountText" Text="{x:Static props:PluginStrings.Plugin_Loading}" Foreground="{DynamicResource InfoTextFillColorPrimaryBrush}" />
+                <Border x:Name="StatusBorder" Background="{DynamicResource SecondaryRegionBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" CornerRadius="8" Margin="0,0,0,20">
+                    <TextBlock x:Name="PluginCountText" Text="{x:Static props:PluginStrings.Plugin_Loading}" Foreground="{DynamicResource PrimaryTextBrush}" />
                 </Border>
 
                 <StackPanel x:Name="PluginContainer" />
-                <Rectangle Height="48" />
             </StackPanel>
-        </Grid>
-    </ScrollViewer>
-</ui:Page>
+</handy:SettingsPage>

@@ -25,6 +25,25 @@ namespace Ink_Canvas.Helpers
         private bool isRealtimePushUnavailable;
         private static readonly object HistorySyncRoot = new object();
         private static readonly List<AnnouncementCenterItem> AnnouncementHistory = new List<AnnouncementCenterItem>();
+        private static readonly object NetworkLogSyncRoot = new object();
+        private static readonly Dictionary<string, DateTime> NetworkLogTimestamps = new Dictionary<string, DateTime>();
+        private static readonly TimeSpan NetworkLogThrottleInterval = TimeSpan.FromMinutes(5);
+
+        private static void WriteThrottledNetworkLog(string key, string message)
+        {
+            var now = DateTime.UtcNow;
+            lock (NetworkLogSyncRoot)
+            {
+                if (NetworkLogTimestamps.TryGetValue(key, out var lastLoggedAt) && now - lastLoggedAt < NetworkLogThrottleInterval) return;
+                NetworkLogTimestamps[key] = now;
+            }
+            LogHelper.WriteLogToFile(message, LogHelper.LogType.Info);
+        }
+
+        private static void ResetNetworkLogThrottle(string key)
+        {
+            lock (NetworkLogSyncRoot) NetworkLogTimestamps.Remove(key);
+        }
 
         public static event Action UnreadCountChanged;
 
@@ -199,10 +218,11 @@ namespace Ink_Canvas.Helpers
                     {
                         if (!response.IsSuccessStatusCode)
                         {
-                            LogHelper.WriteLogToFile($"AnnouncementService 拉取公告失败: HTTP {(int)response.StatusCode} {response.ReasonPhrase}", LogHelper.LogType.Warning);
+                            WriteThrottledNetworkLog("announcement-http", $"AnnouncementService 拉取公告失败: HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
                             return;
                         }
 
+                        ResetNetworkLogThrottle("announcement-http");
                         var json = await response.Content.ReadAsStringAsync();
                         var items = ParseAnnouncementItems(json);
                         foreach (var item in items)
@@ -214,7 +234,10 @@ namespace Ink_Canvas.Helpers
             }
             catch (Exception ex)
             {
-                LogHelper.WriteLogToFile($"AnnouncementService 拉取公告失败: {ex.Message}", LogHelper.LogType.Warning);
+                if (ex is HttpRequestException || ex is TaskCanceledException || ex is SocketException)
+                    WriteThrottledNetworkLog("announcement-http", $"AnnouncementService 拉取公告失败: {ex.Message}");
+                else
+                    LogHelper.WriteLogToFile($"AnnouncementService 拉取公告失败: {ex.Message}", LogHelper.LogType.Warning);
             }
         }
 
@@ -247,20 +270,23 @@ namespace Ink_Canvas.Helpers
                     }
                     catch (WebSocketException ex) when (IsWebSocketServerError(ex))
                     {
-                        if (!isRealtimePushUnavailable)
-                        {
-                            LogHelper.WriteLogToFile($"AnnouncementService WebSocket 服务端暂不可用，将继续重连并保留 HTTP 公告拉取通道: {ex.Message}", LogHelper.LogType.Trace);
-                            isRealtimePushUnavailable = true;
-                        }
+                        WriteThrottledNetworkLog("announcement-websocket", $"AnnouncementService WebSocket 服务端暂不可用，将继续重连并保留 HTTP 公告拉取通道: {ex.Message}");
+                        isRealtimePushUnavailable = true;
                         NotificationProviderRegistry.SetRunning(ProviderId, true, NotificationStrings.Provider_HttpOnly);
                     }
                     catch (Exception ex)
                     {
-                        if (!isRealtimePushUnavailable)
+                        if (ex is WebSocketException || ex is HttpRequestException || ex is SocketException || ex is TaskCanceledException)
+                        {
+                            WriteThrottledNetworkLog("announcement-websocket", $"AnnouncementService WebSocket 连接失败: {ex.Message}");
+                            isRealtimePushUnavailable = true;
+                            NotificationProviderRegistry.SetRunning(ProviderId, true, NotificationStrings.Provider_HttpOnly);
+                        }
+                        else
                         {
                             LogHelper.WriteLogToFile($"AnnouncementService WebSocket 连接失败: {ex.Message}", LogHelper.LogType.Trace);
+                            NotificationProviderRegistry.SetRunning(ProviderId, false, NotificationStrings.Provider_Reconnecting);
                         }
-                        NotificationProviderRegistry.SetRunning(ProviderId, false, NotificationStrings.Provider_Reconnecting);
                     }
                 }
 
@@ -308,6 +334,8 @@ namespace Ink_Canvas.Helpers
                 } while (!result.EndOfMessage);
 
                 HandleWebSocketMessage(builder.ToString());
+                // A completed message proves the connection is usable; a successful handshake alone does not.
+                ResetNetworkLogThrottle("announcement-websocket");
             }
         }
 

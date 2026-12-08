@@ -1,0 +1,25 @@
+<Window x:Class="InkCanvas.WinRTInk.Tests.FloatingBarWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:InkCanvas.WinRTInk.Tests"
+        Title="{x:Static local:Strings.FloatingBarTitle}"
+        Width="272" Height="68"
+        WindowStyle="None" ResizeMode="NoResize"
+        ShowActivated="False" ShowInTaskbar="False"
+        Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}"
+        AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="Manual" UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <!-- 独立 HWND 位于墨迹覆盖层上方；透明边缘仍可书写。 -->
+    <Border x:Name="BarBody" Margin="8" Padding="10,8"
+            Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            BorderThickness="1">
+        <DockPanel>
+            <Button x:Name="FloatingBarProbeButton" DockPanel.Dock="Right"
+                    Content="{x:Static local:Strings.FloatingBarProbe}"
+                    Margin="10,0,0,0" VerticalAlignment="Center" Click="FloatingBarProbe_Click" />
+            <TextBlock Text="{x:Static local:Strings.FloatingBarTitle}" VerticalAlignment="Center" />
+        </DockPanel>
+    </Border>
+</Window>

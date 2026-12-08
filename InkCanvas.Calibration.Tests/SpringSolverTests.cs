@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using Ink_Canvas.Helpers.Motion;
 
-namespace InkCanvas.NativeInk.Tests
+namespace InkCanvas.Calibration.Tests
 {
     /// <summary>
     /// 弹簧求解器行为测试。

@@ -145,7 +145,7 @@ namespace Ink_Canvas.Plugins
                         quoteLines.Add(lines[i].Substring(2));
                         i++;
                     }
-                    AppendParagraph(doc, string.Join(Environment.NewLine, quoteLines), italic: true, foreground: GetBrush("TextFillColorSecondaryBrush"));
+                    AppendParagraph(doc, string.Join(Environment.NewLine, quoteLines), italic: true, foreground: GetBrush("SecondaryTextBrush"));
                     continue;
                 }
 
@@ -202,7 +202,7 @@ namespace Ink_Canvas.Plugins
         {
             var border = new System.Windows.Controls.Border
             {
-                Background = GetBrush("ControlFillColorDefaultBrush"),
+                Background = GetBrush("SecondaryRegionBrush"),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 8, 10, 8),
                 Margin = new Thickness(0, 4, 0, 8)
@@ -212,7 +212,7 @@ namespace Ink_Canvas.Plugins
             {
                 FontFamily = GlobalFontHelper.MonoFontFamilyChain,
                 FontSize = 12,
-                Foreground = GetBrush("TextFillColorPrimaryBrush"),
+                Foreground = GetBrush("PrimaryTextBrush"),
                 Text = string.Join(Environment.NewLine, codeLines),
                 TextWrapping = TextWrapping.NoWrap
             };
@@ -246,7 +246,7 @@ namespace Ink_Canvas.Plugins
             var table = new System.Windows.Documents.Table { CellSpacing = 0, Margin = new Thickness(0, 6, 0, 6) };
 
             var headerRowGroup = new System.Windows.Documents.TableRowGroup();
-            var headerRow = new System.Windows.Documents.TableRow { Background = GetBrush("SubtleFillColorSecondaryBrush") };
+            var headerRow = new System.Windows.Documents.TableRow { Background = GetBrush("SecondaryRegionBrush") };
             foreach (var h in headerCells)
             {
                 var cellP = new Paragraph(new Run(h.Trim())) { FontWeight = FontWeights.SemiBold };
@@ -353,8 +353,8 @@ namespace Ink_Canvas.Plugins
                         var run = new Run(inner)
                         {
                             FontFamily = GlobalFontHelper.MonoFontFamilyChain,
-                            Background = GetBrush("ControlFillColorDefaultBrush"),
-                            Foreground = GetBrush("TextFillColorPrimaryBrush")
+                            Background = GetBrush("SecondaryRegionBrush"),
+                            Foreground = GetBrush("PrimaryTextBrush")
                         };
                         paragraph.Inlines.Add(run);
                         pos = end + 1;

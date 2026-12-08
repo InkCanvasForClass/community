@@ -1,13 +1,14 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class PowerPointPage : Page
+    public partial class PowerPointPage : SettingsPageBase
     {
         private bool _isLoaded = false;
         private DelayAction _sliderDelayAction = new DelayAction();
@@ -190,9 +191,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void OnCardClicked(object sender, RoutedEventArgs e)
         {
-            if (Window.GetWindow(this) is SettingsWindow settingsWindow)
+            if (Window.GetWindow(this) is ISettingsPageHost host)
             {
-                settingsWindow.NavigateToPage("PPTPageFlipPreviewPage");
+                host.NavigateToPage("PPTPageFlipPreviewPage");
             }
         }
 

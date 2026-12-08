@@ -4,10 +4,11 @@ using OSVersionExtension;
 using System;
 using System.Diagnostics;
 using System.Windows;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class ExperimentalPage : iNKORE.UI.WPF.Modern.Controls.Page
+    public partial class ExperimentalPage : SettingsPageBase
     {
         private bool _isLoaded = false;
 

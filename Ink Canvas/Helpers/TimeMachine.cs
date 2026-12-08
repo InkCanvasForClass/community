@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Ink;
+using Ink_Canvas.UInk;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -42,7 +44,7 @@ namespace Ink_Canvas.Helpers
             }
 
             var item = _currentStrokeHistory[_currentIndex];
-            if (item.CommitType != TimeMachineHistoryType.UserInput || item.StrokeHasBeenCleared)
+            if (item is UInkGroupHistory || item.CommitType != TimeMachineHistoryType.UserInput || item.StrokeHasBeenCleared)
             {
                 return false;
             }
@@ -130,11 +132,17 @@ namespace Ink_Canvas.Helpers
             }
 
             var item = _currentStrokeHistory[_currentIndex];
-            item.StrokeHasBeenCleared = !item.StrokeHasBeenCleared;
-            _currentIndex--;
+            var items = new List<TimeMachineHistory>();
+            do
+            {
+                var entry = _currentStrokeHistory[_currentIndex--];
+                entry.StrokeHasBeenCleared = !entry.StrokeHasBeenCleared;
+                items.Add(entry);
+            } while (item.UndoGroupId != Guid.Empty && _currentIndex >= 0 &&
+                     _currentStrokeHistory[_currentIndex].UndoGroupId == item.UndoGroupId);
             OnUndoStateChanged?.Invoke(CanUndo);
             OnRedoStateChanged?.Invoke(CanRedo);
-            return item;
+            return GroupUndoResult(items);
         }
 
         public TimeMachineHistory Redo()
@@ -144,10 +152,43 @@ namespace Ink_Canvas.Helpers
                 return null;
             }
 
-            var item = _currentStrokeHistory[++_currentIndex];
-            item.StrokeHasBeenCleared = !item.StrokeHasBeenCleared;
+            var item = _currentStrokeHistory[_currentIndex + 1];
+            var items = new List<TimeMachineHistory>();
+            do
+            {
+                var entry = _currentStrokeHistory[++_currentIndex];
+                entry.StrokeHasBeenCleared = !entry.StrokeHasBeenCleared;
+                items.Add(entry);
+            } while (item.UndoGroupId != Guid.Empty && _currentIndex + 1 < _currentStrokeHistory.Count &&
+                     _currentStrokeHistory[_currentIndex + 1].UndoGroupId == item.UndoGroupId);
             NotifyUndoRedoState();
-            return item;
+            return GroupUndoResult(items);
+        }
+
+        private static TimeMachineHistory GroupUndoResult(List<TimeMachineHistory> items) => items.Count == 1
+            ? items[0]
+            : new TimeMachineHistory(new StrokeCollection(), TimeMachineHistoryType.UserInput, false)
+                { GroupedHistories = items.ToArray() };
+
+        // 存储仍是原有的扁平历史，切页、保存和预览无需理解新的历史类型。
+        internal void CommitHistoryGroup(List<TimeMachineHistory> items)
+        {
+            if (items.Count == 0) return;
+            if (_currentIndex + 1 < _currentStrokeHistory.Count)
+                _currentStrokeHistory.RemoveRange(_currentIndex + 1, _currentStrokeHistory.Count - _currentIndex - 1);
+            var groupId = items.Count > 1 ? Guid.NewGuid() : Guid.Empty;
+            foreach (var item in items) item.UndoGroupId = groupId;
+            _currentStrokeHistory.AddRange(items);
+            _currentIndex = _currentStrokeHistory.Count - 1;
+            NotifyUndoRedoState();
+        }
+
+        // 保存只读游标前的条目；保留 redo 分支，引用仅由 UI 线程短暂读取。
+        public TimeMachineHistory[] GetAppliedHistorySnapshot()
+        {
+            var applied = new TimeMachineHistory[_currentIndex + 1];
+            _currentStrokeHistory.CopyTo(0, applied, 0, applied.Length);
+            return applied;
         }
 
         public TimeMachineHistory[] ExportTimeMachineHistory()
@@ -214,6 +255,8 @@ namespace Ink_Canvas.Helpers
 
     public class TimeMachineHistory
     {
+        internal Guid UndoGroupId;
+        internal TimeMachineHistory[] GroupedHistories;
         public TimeMachineHistoryType CommitType;
         public bool StrokeHasBeenCleared;
         public StrokeCollection CurrentStroke;
@@ -287,6 +330,22 @@ namespace Ink_Canvas.Helpers
             CurrentStroke = consumedStrokes;
             StrokeHasBeenCleared = true;
         }
+    }
+
+    // 保留 UserInput 分类，既有翻页快照会据此识别已经入栈的笔迹。
+    public sealed class UInkGroupHistory : TimeMachineHistory
+    {
+        // 与本组 Media 的流序一一对应；资源缺失或尚未安装时槽位为空。
+        public readonly UIElement[] Elements;
+
+        public UInkGroupHistory(StrokeCollection strokes, int mediaCount)
+            : base(strokes, TimeMachineHistoryType.UserInput, false)
+        {
+            Elements = mediaCount == 0 ? Array.Empty<UIElement>() : new UIElement[mediaCount];
+        }
+
+        internal void ApplyTo(InkCanvas canvas, bool includeElements) =>
+            new UInkCanvasReplay(canvas, includeElements).Apply(this);
     }
 
     public enum TimeMachineHistoryType

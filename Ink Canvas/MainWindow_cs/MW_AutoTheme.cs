@@ -64,6 +64,9 @@ namespace Ink_Canvas
             });
 
             ThemeManager.SetRequestedTheme(this, elementTheme);
+            // 浮动栏主题字典缓存了旧主题解析出的 Brush，主题切换后必须重建，
+            // 否则背景/边框要重启才更新（仅图标与文字是代码主动换色的）。
+            FloatingBarThemeService?.RefreshThemeResources();
 
             InitializeFloatBarForegroundColor();
             RefreshQuickPanelIcons();
@@ -385,7 +388,7 @@ namespace Ink_Canvas
             {
                 foreach (Window window in Application.Current.Windows)
                 {
-                    if (window is Ink_Canvas.Windows.SettingsViews.SettingsWindow)
+                    if (window is Ink_Canvas.SettingsHost.ISettingsPageHost)
                     {
                         var comboBox = FindChildByName<System.Windows.Controls.ComboBox>(window, "ComboBoxFloatingBarImg");
                         if (comboBox != null)

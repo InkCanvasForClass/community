@@ -281,6 +281,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             return true;
         }
 
+        public static bool MigrateUInkDefaultSaveFormat()
+        {
+            if (Settings == null || Settings.UInkDefaultMigrated) return false;
+
+            var automation = Settings.Automation ??= new Automation();
+            // 旧配置的 false 也是默认值；显式 XML／整页用户继续使用原来的优先级。
+            if (!automation.IsSaveStrokesAsXML && !automation.IsSaveFullPageStrokes)
+                automation.IsSaveStrokesAsUInK = true;
+
+            Settings.UInkDefaultMigrated = true;
+            return true;
+        }
+
         public static bool MigrateChickenSoupSettings()
         {
             if (Settings?.Appearance == null) return false;

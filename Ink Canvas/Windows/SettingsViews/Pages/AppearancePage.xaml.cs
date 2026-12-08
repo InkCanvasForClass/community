@@ -1,5 +1,6 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Collections.Generic;
@@ -7,11 +8,11 @@ using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
+using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
 namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
-    public partial class AppearancePage : Page
+    public partial class AppearancePage : SettingsPageBase
     {
         private bool _isLoaded = false;
         private bool _isApplyingLanguageFromSettings = false;
@@ -138,9 +139,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 SettingsManager.Settings.Appearance.WindowBackdrop = backdrop;
                 SettingsManager.SaveSettingsToFile();
 
-                if (Window.GetWindow(this) is SettingsWindow settingsWindow)
+                if (Window.GetWindow(this) is ISettingsPageHost host)
                 {
-                    settingsWindow.ApplyWindowBackdrop(backdrop);
+                    host.ApplyWindowBackdrop(backdrop);
                 }
             }
             catch (Exception ex) { Debug.WriteLine($"切换窗口背景样式时出错: {ex.Message}"); }

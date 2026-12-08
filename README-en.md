@@ -211,6 +211,12 @@ The program extracts `IACore.dll`, `IALoader.dll` and `IAWinFX.dll` (Microsoft T
 
 This project uses portions of the code from [Inkeys](https://github.com/Alan-CRL/Inkeys). That code is released under GPL-3.0; the copyright belongs to AlanCRL Studio (© 2023–2026). This project retains the copyright notices and publishes the complete corresponding source code under the same license (GPL-3.0).
 
+### DesktopDrawpadBlocker (Floating Window Interception)
+
+This project's floating-window interception module uses and adapts portions of [DesktopDrawpadBlocker](https://github.com/Alan-CRL/DesktopDrawpadBlocker), notably its window-identification data (combinations of window titles, class names, and related attributes) and parts of the matching implementation. The original project was developed by [Alan-CRL (AlanCRL Studio)](https://github.com/Alan-CRL) and is released under the **GNU General Public License v3.0 (GPL-3.0)**. The implementation in this repository has been extended and modified; the relevant code is in `Ink Canvas/Helpers/FloatingWindowInterceptor.cs`. We explicitly acknowledge the code-derivation relationship with DesktopDrawpadBlocker and retain this source and copyright attribution while publishing the corresponding modified source under GPL-3.0.
+
+For comparison, see the upstream [DesktopDrawpadBlocker/DdbMain.cpp (2025-04-04 revision)](https://github.com/Alan-CRL/DesktopDrawpadBlocker/blob/43a490b0c02820cd1ef2f7c0b5fd1345bcdf9dab/DesktopDrawpadBlocker/DdbMain.cpp).
+
 ### ClassIsland
 
 The "component ordering" and "automation" features of this project reference and reuse the implementation of [ClassIsland](https://github.com/ClassIsland/ClassIsland). ClassIsland is released under GPL-3.0; the copyright belongs to the ClassIsland project and its contributors, including [HelloWRC](https://github.com/HelloWRC). This project retains the copyright notices and publishes the complete corresponding source code under the same license (GPL-3.0). In addition, the roll-call feature can invoke ClassIsland for external roll-call through the `classisland://` protocol.
@@ -219,7 +225,7 @@ The "component ordering" and "automation" features of this project reference and
 
 ### Friendly Links
 
-The following are independent projects with no code derivation or affiliation relationship to this project. They are listed only to help users discover similar software and do not constitute an endorsement or recommendation:
+The following projects have no code-derivation or affiliation relationship with this project. They are listed only to help users discover similar software and do not constitute an endorsement or recommendation. The code reuse relationship with DesktopDrawpadBlocker is documented above under “Third-Party Components”:
 
 - [Ink Canvas Plus](https://khyan.top/ic+)
 - [Ink Canvas Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry)

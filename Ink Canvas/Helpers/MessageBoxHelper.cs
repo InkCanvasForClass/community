@@ -50,7 +50,7 @@ namespace Ink_Canvas.Helpers
                 if (activeWindow != null) return activeWindow;
 
                 // 2. 其次获取当前可见的 SettingsWindow（设置窗口）
-                var settingsWindow = app.Windows.OfType<Window>().FirstOrDefault(w => w.GetType().Name == "SettingsWindow" && w.IsVisible);
+                var settingsWindow = app.Windows.OfType<Window>().FirstOrDefault(w => w is Ink_Canvas.SettingsHost.ISettingsPageHost && w.IsVisible);
                 if (settingsWindow != null) return settingsWindow;
 
                 // 3. 再次获取主窗口（若可见）

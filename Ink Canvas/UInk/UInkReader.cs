@@ -1,217 +1,254 @@
-using Ink_Canvas.Helpers;
 using System;
-using System.Buffers;
+using System.Collections.Generic;
 using System.IO;
-using System.Threading;
+using System.Linq;
 using MessagePack;
 
 namespace Ink_Canvas.UInk
 {
-    /// <summary>
-    /// UInk 主文件读取器。读取连续 MessagePack 对象流，重建 <see cref="UInkDocument"/>。
-    /// 容错规则（对应规范 uink_conf / uink_inc）：
-    ///  - 首块必须是 array(7) Header（type=0, version=10），否则视为非 UInk 文件（返回 null）；
-    ///  - 未知 Type ID 跳过（作为完整对象已消费）；
-    ///  - EOF 处不完整尾块丢弃（保留此前完整对象）；
-    ///  - 解码失败停止读取，不重新同步。
-    /// </summary>
     public static class UInkReader
     {
-        public static UInkDocument Load(string path)
+        public const int MaxFileBytes = UInkBlockScanner.MaxFile;
+        internal const int MaxTopLevelObjects = 250_000, MaxCanvasRecords = 16_384, MaxContentFrames = 200_000;
+
+        public static UInkDocument Load(string path) => Read(path).Document;
+
+        public static UInkReadResult Read(string path, UInkReadOptions options = null)
         {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return Load(fs);
+            try
+            {
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                return Read(file, options);
+            }
+            catch (IOException) { return Reject("IO"); }
+            catch (UnauthorizedAccessException) { return Reject("IO"); }
         }
 
-        public static UInkDocument Load(Stream stream)
+        internal static UInkReadResult Read(Stream file, UInkReadOptions options)
         {
-            var doc = new UInkDocument();
-            bool headerSeen = false;
-            UInkCanvasRecord current = null;
-
-            using (var sr = new MessagePackStreamReader(stream))
+            if (file.Length > UInkBlockScanner.MaxFile) return Reject("file-limit", true);
+            var bytes = new byte[(int)file.Length];
+            int offset = 0;
+            while (offset < bytes.Length)
             {
-                while (true)
+                int n = file.Read(bytes, offset, bytes.Length - offset);
+                if (n == 0) return Reject("IO");
+                offset += n;
+            }
+            return Read(bytes, options);
+        }
+
+        private static UInkReadResult Reject(string rule, bool limit = false)
+        {
+            var r = new UInkReadResult { Status = UInkReadStatus.Rejected, LimitExceeded = limit, FailureOffset = 0 };
+            r.Note(rule);
+            return r;
+        }
+
+        public static UInkReadResult Read(ReadOnlyMemory<byte> bytes, UInkReadOptions options = null)
+        {
+            if (bytes.Length > UInkBlockScanner.MaxFile) return Reject("file-limit", true);
+            var result = new UInkReadResult { Bytes = bytes };
+            var codec = new UInkDecoder(result);
+            var reader = new MessagePackReader(bytes);
+            var winners = new Dictionary<(string, string, string, uint), UInkCanvasRecord>();
+            UInkCanvasRecord current = null;
+            int ordinal = 0, canvasCount = 0, contentFrames = 0;
+            while (!reader.End)
+            {
+                int offset = (int)reader.Consumed;
+                result.Offset = offset;
+                // D1.9：即使对象很小或没有有效内容，也限制全文件的工作量。
+                if (ordinal == MaxTopLevelObjects)
                 {
-                    ReadOnlySequence<byte> blockBytes;
-                    try
+                    result.StopAtLimit("object-count-limit");
+                    break;
+                }
+                var frame = UInkBlockScanner.Scan(bytes.Span.Slice(offset), out int length);
+                if (frame != UInkFrame.Complete)
+                {
+                    result.TruncatedTail = frame == UInkFrame.Truncated;
+                    result.StoppedOnCorruption = frame == UInkFrame.Malformed;
+                    result.LimitExceeded = frame == UInkFrame.LimitExceeded;
+                    result.FailureOffset = offset;
+                    result.Status = UInkReadStatus.Recovered;
+                    result.Note(result.TruncatedTail ? "FILE-16" : result.LimitExceeded ? "frame-limit" : "FILE-17");
+                    break;
+                }
+                var raw = new UInkValue(reader.ReadRaw(length).First);
+                try
+                {
+                    if (ordinal == 0)
                     {
-                        var read = sr.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
-                        if (read == null)
-                        {
-                            // EOF。RemainingBytes 非空 = 截断尾块，丢弃。
-                            break;
-                        }
-                        blockBytes = read.Value;
+                        var header = codec.Header(raw);
+                        result.Document = new UInkDocument { Header = header };
+                        if (header.Version != 11) result.Note(header.Version == 10 ? "VER-5" : "VER-4", header.Version > 11);
                     }
-                    catch (Exception)
+                    else
                     {
-                        // 流读取异常视为损坏：停止读取，保留此前完整对象。
-                        break;
-                    }
-
-                    if (!headerSeen)
-                    {
-                        // 首块校验：array(7) Header
-                        UInkHeader header;
-                        try
-                        {
-                            var first = new MessagePackReader(blockBytes);
-                            if (!IsArrayHeader(ref first, out int len) || len != 7)
-                                return null;
-                            // 第一元素必须为整数 0（type）
-                            if (!UInkFmt.IsInteger(ref first)) return null;
-                            if (first.ReadInt32() != (int)UInkBlockType.Header) return null;
-                            var hr = new MessagePackReader(blockBytes);
-                            header = UInkHeaderFormatter.Instance.Deserialize(ref hr, UInkSerializer.Options);
-                            if (header.Version != 10 || header.Type != 0) return null;
-                        }
-                        catch (Exception)
-                        {
-                            return null;
-                        }
-                        doc.Header = header;
-                        headerSeen = true;
-                        continue;
-                    }
-
-                    // 后续块：按 Type ID 分发
-                    UInkBlockType type;
-                    try
-                    {
-                        type = PeekType(blockBytes);
-                    }
-                    catch (Exception)
-                    {
-                        break; // 无法判定类型 → 停止读取
-                    }
-
-                    try
-                    {
+                        int type;
+                        try { type = UInkDecoder.Type(raw); }
+                        catch (UInkFieldException) when (current != null) { type = -1; }
                         switch (type)
                         {
-                            case UInkBlockType.Header:
-                                // 重复 Header → 结构非法，停止读取
-                                return null;
-                            case UInkBlockType.HeaderExtension:
-                                if (doc.HeaderExtension != null) return null; // 最多 1 个
+
+                            case 0: result.Skip("FILE-1"); break;
+                            case 1:
+                                if (ordinal == 1) result.Document.HeaderExtension = codec.Extension(raw);
+                                else result.Skip("HEXT-1");
+                                break;
+                            case 2:
+                                if (canvasCount == MaxCanvasRecords)
                                 {
-                                    var er = new MessagePackReader(blockBytes);
-                                    doc.HeaderExtension = UInkHeaderExtensionFormatter.Instance.Deserialize(ref er, UInkSerializer.Options);
+                                    result.StopAtLimit("canvas-count-limit");
+                                    break;
                                 }
+                                canvasCount++;
+                                // FILE-3：即使新 Canvas 无效，也要先关闭前一个作用域。
+                                if (current != null) current.ContentEnd = offset;
                                 current = null;
+                                var canvas = codec.Canvas(raw);
+                                current = new UInkCanvasRecord { Canvas = canvas, StreamOrdinal = ordinal,
+                                    ContentStart = offset + length, Source = result };
+                                // FILE-8/23：即使 Canvas 随后被替代，也保留原流中的首次 GUID 引用。
+                                if (canvas.WorkspaceGuid.Length > 0)
+                                    result.FirstWorkspaceReference.TryAdd(canvas.WorkspaceGuid, ordinal);
+                                if (canvas.DeviceGuid.Length > 0)
+                                    result.FirstDeviceReference.TryAdd(canvas.DeviceGuid, ordinal);
+                                var ext = result.Document.HeaderExtension;
+                                var key = (RegistryKey(canvas.WorkspaceGuid, ext?.WorkspacesDeclared == true, ordinal, result),
+                                    RegistryKey(canvas.DeviceGuid, ext?.DevicesDeclared == true, ordinal, result), canvas.PageGuid, canvas.LayerIndex);
+                                if (winners.ContainsKey(key)) result.Note("FILE-8", false);
+                                winners[key] = current;
                                 break;
-                            case UInkBlockType.Canvas:
+                            case -1:
+                                result.Skip("FILE-19");
+                                // 已分帧但类型损坏的 Map 也保留原位置，避免合并两侧的撤回组。
+                                if (current == null || raw.Reader().NextMessagePackType != MessagePackType.Map) break;
+                                goto case 3;
+                            case 3: case 4: case 5: case 6:
+                                if (current == null) result.Skip("FILE-4");
+                                else if (contentFrames == MaxContentFrames) result.StopAtLimit("content-index-limit");
+                                else
                                 {
-                                    var cr = new MessagePackReader(blockBytes);
-                                    var canvas = UInkCanvasFormatter.Instance.Deserialize(ref cr, UInkSerializer.Options);
-                                    current = new UInkCanvasRecord { Canvas = canvas };
-                                    doc.Canvases.Add(current);
+                                    contentFrames++;
+                                    (current.Frames ??= new()).Add((offset, length, type, ordinal));
                                 }
                                 break;
-                            case UInkBlockType.Ink:
-                                {
-                                    if (current == null) return null; // 首个 Canvas 前不得出现内容块
-                                    var ir = new MessagePackReader(blockBytes);
-                                    current.Blocks.Add(UInkInkFormatter.Instance.Deserialize(ref ir, UInkSerializer.Options));
-                                }
-                                break;
-                            case UInkBlockType.Shape:
-                                {
-                                    if (current == null) return null;
-                                    var sr2 = new MessagePackReader(blockBytes);
-                                    current.Blocks.Add(UInkShapeFormatter.Instance.Deserialize(ref sr2, UInkSerializer.Options));
-                                }
-                                break;
-                            case UInkBlockType.Media:
-                                {
-                                    if (current == null) return null;
-                                    var mr = new MessagePackReader(blockBytes);
-                                    current.Blocks.Add(UInkMediaFormatter.Instance.Deserialize(ref mr, UInkSerializer.Options));
-                                }
-                                break;
-                            default:
-                                // 未知 Type ID：作为完整对象已消费，跳过继续。
-                                break;
+                            default: result.UnknownBlocks++; result.Skip("TYPE-9"); break;
                         }
                     }
-                    catch (Exception)
+                }
+                catch (UInkBudgetException)
+                {
+                    result.StopAtLimit("registry-limit");
+                    break;
+                }
+                catch (UInkFieldException ex)
+                {
+                    if (ordinal == 0) break;
+                    result.Skip(ex is UInkDuplicateKey ? "TYPE-7" : "FILE-19");
+                }
+                if (result.Status == UInkReadStatus.Recovered) break;
+                if (current != null) current.ContentEnd = offset + length;
+                ordinal++;
+            }
+
+            if (result.Document == null)
+            {
+                result.Status = UInkReadStatus.Rejected;
+                result.FailureOffset = 0;
+                result.Note("HDR-2");
+                result.Bytes = default;
+                return result;
+            }
+            result.Document.Canvases = winners.Values.OrderBy(c => c.StreamOrdinal).ToList();
+            result.Pending = winners.Count;
+            if (options?.MaterializeContent != false)
+                foreach (var rec in result.Document.Canvases) MaterializeContent(rec);
+            if (result.Pending == 0) result.Bytes = default;
+            return result;
+        }
+
+        private static string RegistryKey(string id, bool explicitRegistry, int ordinal, UInkReadResult result)
+        {
+            if (!explicitRegistry)
+            {
+                if (id.Length > 0) result.Note("HEXT-4");
+                return "";
+            }
+            if (id.Length > 0) return id;
+            // CANVAS-24：缺失引用没有可复用的身份；索引专用临时键避免误替代，DTO 保留原始缺失状态。
+            result.Note("CANVAS-24");
+            return "#" + ordinal;
+        }
+
+        public static void MaterializeContent(UInkCanvasRecord record)
+        {
+            var result = record.Source;
+            if (result == null) return;
+            // 同一文档的预算与诊断共享，允许多次请求同一页而不重复追加。
+            lock (result)
+            {
+                if (record.Source == null) return;
+                var codec = new UInkDecoder(result);
+                // INK-3：按物理帧递增组序号。坏块的可读 undoId 仍参与分组；读不到时断开连续组。
+                var frames = record.Frames;
+                uint? previousUndo = null;
+                int groupOrdinal = -1;
+                for (int index = 0; index < (frames?.Count ?? 0); index++)
+                {
+                    var (offsetInFile, length, type, ordinal) = frames[index];
+                    result.Offset = offsetInFile;
+                    var raw = new UInkValue(result.Bytes.Slice(offsetInFile, length));
+                    UInkContentBlock block = null;
+                    try
                     {
-                        // 块解码失败 → 停止读取，保留此前完整对象。
+                        if (type != -1) block = codec.Content(type, raw);
+                    }
+                    catch (UInkFieldException ex)
+                    {
+                        result.Skip(ex is UInkDuplicateKey ? "TYPE-7" : type == 6 ? "CLEAR-12" : "FILE-19");
+                    }
+                    catch (UInkBudgetException)
+                    {
+                        result.LimitExceeded = true;
+                        result.Status = UInkReadStatus.Recovered;
+                        result.Skip("point-limit");
                         break;
                     }
+
+                    uint? before = previousUndo;
+                    uint? undo = block?.UndoId ?? UInkDecoder.ReadUndoId(raw);
+                    if (!undo.HasValue || undo != before) groupOrdinal++;
+                    previousUndo = undo;
+                    if (block == null) continue;
+                    if (block is UInkClear)
+                    {
+                        // CLEAR-4/12：即使相邻块体无效，仍使用其可读的物理撤回编号。
+                        uint? after = AdjacentUndoId(result.Bytes, frames, index + 1);
+                        if ((index == 0 && block.UndoId != 0) || before >= block.UndoId || after <= block.UndoId)
+                        {
+                            result.Skip("CLEAR-12");
+                            continue;
+                        }
+                    }
+                    block.PhysicalFrameOrdinal = ordinal;
+                    block.PhysicalUndoGroupOrdinal = groupOrdinal;
+                    block.StreamOffset = offsetInFile;
+                    record.Blocks.Add(block);
                 }
+                record.Frames = null;
+                record.Source = null;
+                if (--result.Pending == 0) result.Bytes = default;
             }
-
-            if (!headerSeen)
-            {
-                LogHelper.WriteLogToFile("[UInk] 读取中止：未找到合法 Header 块，按非 UInk 文件处理", LogHelper.LogType.Warning);
-                return null;
-            }
-
-            int blockCount = 0;
-            foreach (var rec in doc.Canvases)
-                blockCount += rec.Blocks.Count;
-            LogHelper.WriteLogToFile(
-                $"[UInk] 读取完成: 画布 {doc.Canvases.Count} 个, 内容块 {blockCount} 个, 资源扩展={(doc.HeaderExtension != null)}",
-                LogHelper.LogType.Info);
-            return doc;
         }
 
-        /// <summary>读取块类型：Header 是 array，其余是带 "type" 键的 Map。</summary>
-        private static UInkBlockType PeekType(ReadOnlySequence<byte> bytes)
+        private static uint? AdjacentUndoId(ReadOnlyMemory<byte> bytes, List<(int Offset, int Length, int Type, int Ordinal)> frames, int index)
         {
-            var r = new MessagePackReader(bytes);
-            if (IsArrayHeader(ref r, out _))
-                return UInkBlockType.Header;
-
-            if (!IsMapHeader(ref r, out int count))
-                throw new MessagePackSerializationException("UInk 块既不是 array 也不是 map");
-
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                if (key == "type")
-                {
-                    return (UInkBlockType)UInkFmt.ReadInt32Tolerant(ref r);
-                }
-                r.Skip();
-            }
-            throw new MessagePackSerializationException("UInk Map 块缺少 type 键");
-        }
-
-        private static bool IsArrayHeader(ref MessagePackReader r, out int count)
-        {
-            var code = r.NextCode;
-            if (code == MessagePackCode.Array16 || code == MessagePackCode.Array32)
-            {
-                count = r.ReadArrayHeader();
-                return true;
-            }
-            if (code >= 0x90 && code <= 0x9F)
-            {
-                count = r.ReadArrayHeader();
-                return true;
-            }
-            count = 0;
-            return false;
-        }
-
-        private static bool IsMapHeader(ref MessagePackReader r, out int count)
-        {
-            var code = r.NextCode;
-            if (code == MessagePackCode.Map16 || code == MessagePackCode.Map32)
-            {
-                count = r.ReadMapHeader();
-                return true;
-            }
-            if (code >= 0x80 && code <= 0x8F)
-            {
-                count = r.ReadMapHeader();
-                return true;
-            }
-            count = 0;
-            return false;
+            if (index < 0 || index >= frames.Count) return null;
+            var (offset, length, _, _) = frames[index];
+            return UInkDecoder.ReadUndoId(new UInkValue(bytes.Slice(offset, length)));
         }
     }
 }

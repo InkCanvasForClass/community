@@ -123,7 +123,7 @@ namespace Ink_Canvas
         {
             // 逐帧只写 RenderTransform。这里绝不能写 Margin ——
             // 那正是 2f71a285 回退掉的"三方同时改位置"。
-            UpdateFloatingBarCenterFollow(commit: false);
+            UpdateFloatingBarCenterFollow(commit: false, followSavedHead: true);
         }
 
         private void OnFloatingBarExtentSettled()
@@ -140,7 +140,7 @@ namespace Ink_Canvas
                 }
                 return;
             }
-            UpdateFloatingBarCenterFollow(commit: true);
+            UpdateFloatingBarCenterFollow(commit: true, followSavedHead: true);
 
             if (_floatingBarCenterFollowLayoutWorstMs > 0)
             {
@@ -150,24 +150,18 @@ namespace Ink_Canvas
             }
         }
 
-        /// <summary>
-        /// 不强制整窗布局，只量工具栏容器子树，得到整条栏当前的跨度。
-        /// </summary>
-        /// <remarks>
-        /// 分段跨度是逐帧写的布局属性；每帧 Viewbox.UpdateLayout() 等于每帧让整窗
-        /// （含墨迹画布）重排一次，展开/收起那半秒的掉帧主要花在这里。
-        /// Viewbox 是 Stretch=None，容器排多大它就多大，所以容器 DesiredSize 就是栏跨度。
-        /// </remarks>
+        /// <summary>直接量工具栏分段的排布面板，取得本帧的跨度，不强制整窗布局。</summary>
         private double MeasureFloatingBarExtent(bool vertical)
         {
-            if (GridFloatingBarContainer == null) return 0;
+            var panel = StackPanelFloatingBarRoot;
+            if (panel == null) return 0;
             try
             {
-                GridFloatingBarContainer.Measure(
-                    new Size(double.PositiveInfinity, double.PositiveInfinity));
-                return vertical
-                    ? GridFloatingBarContainer.DesiredSize.Height
-                    : GridFloatingBarContainer.DesiredSize.Width;
+                // 分段在 Rendering 回调里写入 Width/Height，此时 Measure 失效可能尚未传到
+                // 外层 Grid。量 Grid 会读到上一帧跨度，造成补偿落后一帧，收缩最后几帧尤其明显。
+                panel.InvalidateMeasure();
+                panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                return vertical ? panel.DesiredSize.Height : panel.DesiredSize.Width;
             }
             catch
             {
@@ -230,7 +224,7 @@ namespace Ink_Canvas
         }
 
         /// <summary>居中跟随的主体：按当前跨度算偏心量并补偿（或收尾时提交）。</summary>
-        private void UpdateFloatingBarCenterFollow(bool commit)
+        private void UpdateFloatingBarCenterFollow(bool commit, bool followSavedHead = false)
         {
             if (_floatingBarCenterFollowUpdating) return;
             _floatingBarCenterFollowUpdating = true;
@@ -267,28 +261,35 @@ namespace Ink_Canvas
                     _floatingBarCenterFollowAlignedMargin = marginNow;
                 }
 
-                // 只有"居中模式"才介入；几何判定看的是这一轮跨度变化**之前**的基准位置，
-                // 这样点击把手收拢后（位置被 PlaceFloatingBarAfterHeadToggle 改到头那一侧）不会
-                // 被强行拉回屏幕中心，而是照旧围绕把手原地收放。
-                if (!_floatingBarCenteredMode ||
-                    !IsFloatingBarCenteredOnFollowAxis(
-                        vertical, scale, _floatingBarCenterFollowAlignedMargin,
-                        _floatingBarCenterFollowAlignedExtent))
+                double shift;
+                var savedHead = IsPptPlacementScene ? pointPPT : pointDesktop;
+                if (!_floatingBarCenteredMode && Settings.Appearance.AutoFlipWhenSpaceInsufficient &&
+                    !isDragDropInEffect && savedHead != NoFloatingBarHeadPosition)
                 {
-                    // 不在居中位置（用户拖走了、或正贴边）：不介入，基准跟着当前跨度走
-                    if (_floatingBarCenterFollowResetLogs < 24)
+                    // 贴边时跟随把手而不是栏中心。向左展开时，栏原点要补偿整个宽度增量。
+                    // 外部落位前的 Flush 只提交已有补偿，不拿下一个场景的把手提前换边。
+                    shift = _floatingBarCenterFollowAppliedShift;
+                    if (followSavedHead)
                     {
-                        _floatingBarCenterFollowResetLogs++;
-                        ToolbarRegistry.MotionTrace(
-                            $"居中跟随 不介入 居中模式={_floatingBarCenteredMode} margin={marginNow:F1} 基准跨度={_floatingBarCenterFollowAlignedExtent:F1} 当前跨度={extent:F1} 补偿归零（原={_floatingBarCenterFollowAppliedShift:F1}）");
+                        RefreshFloatingBarSizeCache();
+                        double origin = vertical
+                            ? PlaceFloatingBarFromHead(savedHead.Y, extent * scale, _cachedFloatingBarHeadHeight, _cachedScreenHeight)
+                            : PlaceFloatingBarFromHead(savedHead.X, extent * scale, _cachedFloatingBarHeadWidth, _cachedScreenWidth);
+                        shift = (origin - marginNow) / scale;
                     }
+                }
+                else if (_floatingBarCenteredMode && IsFloatingBarCenteredOnFollowAxis(
+                    vertical, scale, _floatingBarCenterFollowAlignedMargin, _floatingBarCenterFollowAlignedExtent))
+                {
+                    shift = -(extent - _floatingBarCenterFollowAlignedExtent) / 2.0;
+                }
+                else
+                {
                     SetFloatingBarCenterFollowShift(0);
                     _floatingBarCenterFollowAlignedExtent = extent;
+                    _floatingBarCenterFollowAlignedMargin = marginNow;
                     return;
                 }
-
-                // 跨度相对"当前 Margin 对应的跨度"增长了多少，中心就偏了多少的一半
-                double shift = -(extent - _floatingBarCenterFollowAlignedExtent) / 2.0;
 
                 if (!commit)
                 {
@@ -335,9 +336,7 @@ namespace Ink_Canvas
                         : GetFloatingBarScreenWidth(Settings.Advanced.IsEnableAvoidFullScreenHelper);
                     if (screenExtent > 0 && !double.IsNaN(screenExtent) && !double.IsInfinity(screenExtent))
                     {
-                        newMargin = vertical
-                            ? NormalizeFloatingBarTopForScreen(newMargin, extentOnScreen, screenExtent)
-                            : NormalizeFloatingBarLeftForScreen(newMargin, extentOnScreen, screenExtent);
+                        newMargin = Math.Clamp(newMargin, 0, Math.Max(0, screenExtent - extentOnScreen));
                     }
                 }
                 else
@@ -424,8 +423,12 @@ namespace Ink_Canvas
                 // 反过来展开时排布先回来、背景还没淡入。只量布局会让跨度台阶式跳变，
                 // 补偿跟着跳半个方形（(58+3)/2=30.5px）。这里把"还画着/还没显形"的部分折算回来。
                 double laidOutExtent = extent;
-                extent += ToolbarRegistry.GetExitingVisualExtent(vertical);
-                extent -= ToolbarRegistry.GetEnteringVisualExtent(vertical);
+                // 把手是实际布局元素；跟随它时不能把独立组件淡入淡出的视觉跨度算进位置。
+                if (_floatingBarCenteredMode)
+                {
+                    extent += ToolbarRegistry.GetExitingVisualExtent(vertical);
+                    extent -= ToolbarRegistry.GetEnteringVisualExtent(vertical);
+                }
 
                 // 量出来和实排不一致时记一行：这条日志就是"能不能信任子树量"的凭据
                 double actualExtent = vertical ? ViewboxFloatingBar.ActualHeight : ViewboxFloatingBar.ActualWidth;
@@ -547,6 +550,8 @@ namespace Ink_Canvas
                 if (double.IsNaN(_floatingBarCenterLineTarget) ||
                     double.IsNaN(_floatingBarCenterTopTarget)) return;
                 if (_floatingBarCenterTargetIsVertical) return;
+                // 宽栏的中心可能恰好落在吸附范围里，但把手仍贴着边。以松手刚确认的换边为准。
+                if (Settings.Appearance.AutoFlipWhenSpaceInsufficient && FloatingBarHeadAtEnd != PreferredFloatingBarHeadAtEnd) return;
 
                 var margin = ViewboxFloatingBar.Margin;
                 // 负值是折叠/贴边态，不参与吸附
@@ -559,7 +564,8 @@ namespace Ink_Canvas
                 double screenWidth = GetFloatingBarScreenWidth(Settings.Advanced.IsEnableAvoidFullScreenHelper);
                 if (screenWidth > 0 && !double.IsNaN(screenWidth) && !double.IsInfinity(screenWidth))
                 {
-                    targetLeft = NormalizeFloatingBarLeftForScreen(targetLeft, width, screenWidth);
+                    // 这里只试算吸附目标。未命中时绝不能按屏幕中心把刚贴边的把手翻回去。
+                    targetLeft = ClampFloatingBarLeft(targetLeft, width, screenWidth);
                 }
 
                 double targetTop = _floatingBarCenterTopTarget;
@@ -567,12 +573,9 @@ namespace Ink_Canvas
                 if (Math.Abs(margin.Left - targetLeft) > FloatingBarCenterSnapHorizontalTolerance) return;
                 if (Math.Abs(margin.Top - targetTop) > FloatingBarCenterSnapVerticalTolerance) return;
 
-                // 吸附即回到居中模式；先把保存的位置点复位成"自动居中"
+                // 真正吸附时才退出把手锚定，恢复后续的居中跟随。
                 _floatingBarCenteredMode = true;
-                if (IsInPPTPresentationMode)
-                    pointPPT = new Point(-1, -1);
-                else
-                    pointDesktop = new Point(-1, -1);
+                SaveFloatingBarHeadPosition(NoFloatingBarHeadPosition);
 
                 ToolbarRegistry.MotionTrace(
                     $"居中吸附 命中 margin=({margin.Left:F1},{margin.Top:F1})→目标=({targetLeft:F1},{targetTop:F1})");

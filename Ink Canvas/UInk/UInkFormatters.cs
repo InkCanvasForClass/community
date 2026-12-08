@@ -2,98 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using MessagePack;
-using MessagePack.Formatters;
-using MessagePack.Resolvers;
 
 namespace Ink_Canvas.UInk
 {
-    // ============================================================
-    // 写入端强制字段表精确位宽；读取端容错接受可无损转换的其他数值编码。
-    // 整数一律 WriteUInt16/WriteUInt32/WriteInt32/WriteUInt64，浮点 Write(Single)。
-    // ============================================================
-    internal static class UInkFmt
+    // TYPE-1：数值字段使用固定编码宽度。
+    internal static class UInkSerializer
     {
-        // ---------- MessagePack 类型探测（3.x 无 NextMessageType，用 NextCode 解码） ----------
-        public static bool IsNil(ref MessagePackReader r) => r.NextCode == MessagePackCode.Nil;
-
-        public static bool IsInteger(ref MessagePackReader r) => IsIntegerCode(r.NextCode);
-
-        private static bool IsIntegerCode(byte code) =>
-            code <= 0x7F || code >= 0xE0 || (code >= 0xCC && code <= 0xCF) || (code >= 0xD0 && code <= 0xD3);
-
-        private static bool IsStringCode(byte code) =>
-            (code >= 0xA0 && code <= 0xBF) || code == MessagePackCode.Str8 || code == MessagePackCode.Str16 || code == MessagePackCode.Str32;
-
-        // ---------- 容错读取（数值字段） ----------
-        public static ushort ReadUInt16Tolerant(ref MessagePackReader r)
+        private static void WriteStringMap(ref MessagePackWriter w, Dictionary<string, string> map)
         {
-            var code = r.NextCode;
-            if (code == MessagePackCode.Float32) return (ushort)r.ReadSingle();
-            if (code == MessagePackCode.Float64) return (ushort)r.ReadDouble();
-            return r.ReadUInt16();
-        }
-
-        public static uint ReadUInt32Tolerant(ref MessagePackReader r)
-        {
-            var code = r.NextCode;
-            if (code == MessagePackCode.Float32) return (uint)r.ReadSingle();
-            if (code == MessagePackCode.Float64) return (uint)r.ReadDouble();
-            return r.ReadUInt32();
-        }
-
-        public static ulong ReadUInt64Tolerant(ref MessagePackReader r)
-        {
-            var code = r.NextCode;
-            if (code == MessagePackCode.Float32) return (ulong)r.ReadSingle();
-            if (code == MessagePackCode.Float64) return (ulong)r.ReadDouble();
-            return r.ReadUInt64();
-        }
-
-        public static int ReadInt32Tolerant(ref MessagePackReader r)
-        {
-            var code = r.NextCode;
-            if (code == MessagePackCode.Float32) return (int)r.ReadSingle();
-            if (code == MessagePackCode.Float64) return (int)r.ReadDouble();
-            return r.ReadInt32();
-        }
-
-        public static bool ReadBoolTolerant(ref MessagePackReader r)
-        {
-            var code = r.NextCode;
-            if (code == MessagePackCode.False) { r.ReadBoolean(); return false; }
-            if (code == MessagePackCode.True) { r.ReadBoolean(); return true; }
-            if (IsIntegerCode(code)) return r.ReadInt32() != 0;
-            throw new MessagePackSerializationException("不是布尔/整数");
-        }
-
-        public static float ReadSingleTolerant(ref MessagePackReader r)
-        {
-            var code = r.NextCode;
-            if (code == MessagePackCode.Float32) return r.ReadSingle();
-            if (code == MessagePackCode.Float64) return (float)r.ReadDouble();
-            if (IsIntegerCode(code)) return r.ReadInt64();
-            throw new MessagePackSerializationException("不是数值");
-        }
-
-        public static double ReadDoubleTolerant(ref MessagePackReader r)
-        {
-            var code = r.NextCode;
-            if (code == MessagePackCode.Float32) return r.ReadSingle();
-            if (code == MessagePackCode.Float64) return r.ReadDouble();
-            if (IsIntegerCode(code)) return r.ReadInt64();
-            throw new MessagePackSerializationException("不是数值");
-        }
-
-        public static string ReadOptionalString(ref MessagePackReader r)
-        {
-            if (IsNil(ref r)) { r.ReadNil(); return null; }
-            return r.ReadString();
-        }
-
-        // ---------- string→string Map（extra 用） ----------
-        public static void WriteStringMap(ref MessagePackWriter w, Dictionary<string, string> map)
-        {
-            if (map == null || map.Count == 0) { w.WriteNil(); return; }
             w.WriteMapHeader(map.Count);
             foreach (var kv in map)
             {
@@ -102,29 +18,13 @@ namespace Ink_Canvas.UInk
             }
         }
 
-        public static Dictionary<string, string> ReadStringMap(ref MessagePackReader r)
+        private static void WriteColor(ref MessagePackWriter w, UInkColor c)
         {
-            if (IsNil(ref r)) { r.ReadNil(); return null; }
-            int count = r.ReadMapHeader();
-            var map = new Dictionary<string, string>(count);
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                if (IsStringCode(r.NextCode))
-                    map[key] = r.ReadString();
-                else
-                    r.Skip(); // 非字符串值按未知键忽略
-            }
-            return map;
-        }
-
-        // ---------- Color Map ----------
-        public static void WriteColor(ref MessagePackWriter w, UInkColor c)
-        {
-            bool hasHdr = !string.IsNullOrEmpty(c?.Space) && c.Components != null && c.Components.Length == 3;
+            if (c == null || c.Fallback > 0xffffff) throw new InvalidDataException("COLOR-1：无效的 SDR 颜色");
+            bool hasHdr = !string.IsNullOrEmpty(c.Space) && c.Components != null && c.Components.Length == 3;
             w.WriteMapHeader(hasHdr ? 3 : 1);
             w.Write("fallback");
-            w.WriteUInt32(c?.Fallback ?? 0u);
+            w.WriteUInt32(c.Fallback);
             if (hasHdr)
             {
                 w.Write("space");
@@ -135,44 +35,7 @@ namespace Ink_Canvas.UInk
             }
         }
 
-        public static UInkColor ReadColor(ref MessagePackReader r)
-        {
-            if (IsNil(ref r)) { r.ReadNil(); return null; }
-            var c = new UInkColor();
-            int count = r.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                switch (key)
-                {
-                    case "fallback":
-                        c.Fallback = ReadUInt32Tolerant(ref r);
-                        break;
-                    case "space":
-                        c.Space = r.ReadString();
-                        break;
-                    case "components":
-                        int len = r.ReadArrayHeader();
-                        if (len == 3)
-                        {
-                            c.Components = new float[3];
-                            for (int j = 0; j < 3; j++) c.Components[j] = ReadSingleTolerant(ref r);
-                        }
-                        else
-                        {
-                            for (int j = 0; j < len; j++) r.Skip();
-                        }
-                        break;
-                    default:
-                        r.Skip();
-                        break;
-                }
-            }
-            return c;
-        }
-
-        // ---------- Viewport Map ----------
-        public static void WriteViewport(ref MessagePackWriter w, UInkViewport v)
+        private static void WriteViewport(ref MessagePackWriter w, UInkViewport v)
         {
             w.WriteMapHeader(3);
             w.Write("x"); w.Write(v.X);
@@ -180,71 +43,29 @@ namespace Ink_Canvas.UInk
             w.Write("scale"); w.Write(v.Scale);
         }
 
-        public static UInkViewport ReadViewport(ref MessagePackReader r)
+        private static void WriteHardware(ref MessagePackWriter w, UInkHardware h)
         {
-            var v = new UInkViewport();
-            int count = r.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                switch (key)
-                {
-                    case "x": v.X = ReadSingleTolerant(ref r); break;
-                    case "y": v.Y = ReadSingleTolerant(ref r); break;
-                    case "scale": v.Scale = ReadSingleTolerant(ref r); break;
-                    default: r.Skip(); break;
-                }
-            }
-            return v;
+            int n = 0;
+            if (h.Name != null) n++;
+            if (h.Id != null) n++;
+            if (h.Identifiers?.Count > 0) n++;
+            if (h.PhysicalWidth.HasValue) n++;
+            if (h.PhysicalHeight.HasValue) n++;
+            if (h.ScaleFactor.HasValue) n++;
+            w.WriteMapHeader(n);
+            if (h.Name != null) { w.Write("name"); w.Write(h.Name); }
+            if (h.Id != null) { w.Write("id"); w.Write(h.Id); }
+            if (h.Identifiers?.Count > 0) { w.Write("identifiers"); WriteStringMap(ref w, h.Identifiers); }
+            if (h.PhysicalWidth.HasValue) { w.Write("physicalWidth"); w.WriteUInt32(h.PhysicalWidth.Value); }
+            if (h.PhysicalHeight.HasValue) { w.Write("physicalHeight"); w.WriteUInt32(h.PhysicalHeight.Value); }
+            if (h.ScaleFactor.HasValue) { w.Write("scaleFactor"); w.Write(h.ScaleFactor.Value); }
         }
 
-        // ---------- Hardware Map（Device 内） ----------
-        public static void WriteHardware(ref MessagePackWriter w, UInkHardware h)
+        private static void WriteDevice(ref MessagePackWriter w, UInkDevice d)
         {
-            w.WriteMapHeader(6);
-            w.Write("name"); w.Write(h.Name ?? "");
-            w.Write("id"); w.Write(h.Id ?? "");
-            w.Write("identifiers");
-            WriteStringMap(ref w, h.Identifiers);
-            w.Write("physicalWidth");
-            if (h.PhysicalWidth.HasValue) w.WriteUInt32(h.PhysicalWidth.Value); else w.WriteNil();
-            w.Write("physicalHeight");
-            if (h.PhysicalHeight.HasValue) w.WriteUInt32(h.PhysicalHeight.Value); else w.WriteNil();
-            w.Write("scaleFactor");
-            if (h.ScaleFactor.HasValue) w.Write(h.ScaleFactor.Value); else w.WriteNil();
-        }
-
-        public static UInkHardware ReadHardware(ref MessagePackReader r)
-        {
-            var h = new UInkHardware();
-            int count = r.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                switch (key)
-                {
-                    case "name": h.Name = r.ReadString(); break;
-                    case "id": h.Id = r.ReadString(); break;
-                    case "identifiers": h.Identifiers = ReadStringMap(ref r); break;
-                    case "physicalWidth":
-                        if (!IsNil(ref r)) h.PhysicalWidth = ReadUInt32Tolerant(ref r); else r.ReadNil();
-                        break;
-                    case "physicalHeight":
-                        if (!IsNil(ref r)) h.PhysicalHeight = ReadUInt32Tolerant(ref r); else r.ReadNil();
-                        break;
-                    case "scaleFactor":
-                        if (!IsNil(ref r)) h.ScaleFactor = ReadSingleTolerant(ref r); else r.ReadNil();
-                        break;
-                    default: r.Skip(); break;
-                }
-            }
-            return h;
-        }
-
-        // ---------- Device Map（Header Extension devices 数组项） ----------
-        public static void WriteDevice(ref MessagePackWriter w, UInkDevice d)
-        {
-            int n = 4; // guid, deviceType, name, extra
+            int n = 2;
+            if (d.Name != null) n++;
+            if (d.Extra?.Count > 0) n++;
             bool isDisplay = d.DeviceType == (int)UInkDeviceType.Display;
             if (d.Hardware != null) n++;
             if (isDisplay) n += 4;
@@ -252,7 +73,7 @@ namespace Ink_Canvas.UInk
             w.WriteMapHeader(n);
             w.Write("guid"); w.Write(d.Guid ?? "");
             w.Write("deviceType"); w.WriteInt32(d.DeviceType);
-            w.Write("name"); w.Write(d.Name ?? "");
+            if (d.Name != null) { w.Write("name"); w.Write(d.Name); }
             if (d.Hardware != null) { w.Write("hardware"); WriteHardware(ref w, d.Hardware); }
             if (isDisplay)
             {
@@ -270,66 +91,10 @@ namespace Ink_Canvas.UInk
                 w.Write("height"); w.Write(d.WindowHeight ?? 0f);
                 w.Write("zIndex"); w.WriteUInt32(d.ZIndex ?? 0);
             }
-            w.Write("extra");
-            WriteStringMap(ref w, d.Extra);
+            if (d.Extra?.Count > 0) { w.Write("extra"); WriteStringMap(ref w, d.Extra); }
         }
 
-        public static UInkDevice ReadDevice(ref MessagePackReader r)
-        {
-            var d = new UInkDevice();
-            int count = r.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                switch (key)
-                {
-                    case "guid": d.Guid = r.ReadString(); break;
-                    case "deviceType": d.DeviceType = ReadInt32Tolerant(ref r); break;
-                    case "name": d.Name = r.ReadString(); break;
-                    case "hardware": d.Hardware = ReadHardware(ref r); break;
-                    case "parentDeviceGuid": d.ParentDeviceGuid = r.ReadString(); break;
-                    case "x":
-                        if (d.DeviceType == (int)UInkDeviceType.Window)
-                        {
-                            if (IsIntegerCode(r.NextCode)) d.WindowX = r.ReadInt32();
-                            else d.WindowX = ReadSingleTolerant(ref r);
-                        }
-                        else d.DisplayX = ReadInt32Tolerant(ref r);
-                        break;
-                    case "y":
-                        if (d.DeviceType == (int)UInkDeviceType.Window)
-                        {
-                            if (IsIntegerCode(r.NextCode)) d.WindowY = r.ReadInt32();
-                            else d.WindowY = ReadSingleTolerant(ref r);
-                        }
-                        else d.DisplayY = ReadInt32Tolerant(ref r);
-                        break;
-                    case "width":
-                        if (d.DeviceType == (int)UInkDeviceType.Window)
-                        {
-                            if (IsIntegerCode(r.NextCode)) d.WindowWidth = r.ReadInt32();
-                            else d.WindowWidth = ReadSingleTolerant(ref r);
-                        }
-                        else d.DisplayWidth = ReadUInt32Tolerant(ref r);
-                        break;
-                    case "height":
-                        if (d.DeviceType == (int)UInkDeviceType.Window)
-                        {
-                            if (IsIntegerCode(r.NextCode)) d.WindowHeight = r.ReadInt32();
-                            else d.WindowHeight = ReadSingleTolerant(ref r);
-                        }
-                        else d.DisplayHeight = ReadUInt32Tolerant(ref r);
-                        break;
-                    case "zIndex": d.ZIndex = ReadUInt32Tolerant(ref r); break;
-                    case "extra": d.Extra = ReadStringMap(ref r); break;
-                    default: r.Skip(); break;
-                }
-            }
-            return d;
-        }
-
-        // ---------- Workspace Map（Header Extension workspaces 数组项） ----------
-        public static void WriteWorkspace(ref MessagePackWriter w, UInkWorkspace ws)
+        private static void WriteWorkspace(ref MessagePackWriter w, UInkWorkspace ws)
         {
             int n = 2; // guid, workspaceType
             if (!string.IsNullOrEmpty(ws.Name)) n++;
@@ -347,54 +112,14 @@ namespace Ink_Canvas.UInk
             if (ws.Extra != null && ws.Extra.Count > 0) { w.Write("extra"); WriteStringMap(ref w, ws.Extra); }
         }
 
-        public static UInkWorkspace ReadWorkspace(ref MessagePackReader r)
-        {
-            var ws = new UInkWorkspace();
-            int count = r.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                switch (key)
-                {
-                    case "guid": ws.Guid = r.ReadString(); break;
-                    case "workspaceType": ws.WorkspaceType = ReadInt32Tolerant(ref r); break;
-                    case "name": ws.Name = r.ReadString(); break;
-                    case "parentWorkspaceGuid": ws.ParentWorkspaceGuid = r.ReadString(); break;
-                    case "hostId": ws.HostId = r.ReadString(); break;
-                    case "currentPageIndex": ws.CurrentPageIndex = ReadUInt32Tolerant(ref r); break;
-                    case "extra": ws.Extra = ReadStringMap(ref r); break;
-                    default: r.Skip(); break;
-                }
-            }
-            return ws;
-        }
-
-        // ---------- Shape Geometry / Stroke / Fill ----------
-        public static void WriteShapePoint(ref MessagePackWriter w, UInkShapePoint p)
+        private static void WriteShapePoint(ref MessagePackWriter w, UInkShapePoint p)
         {
             w.WriteMapHeader(2);
             w.Write("x"); w.Write(p.X);
             w.Write("y"); w.Write(p.Y);
         }
 
-        public static UInkShapePoint ReadShapePoint(ref MessagePackReader r)
-        {
-            var p = new UInkShapePoint();
-            int count = r.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                switch (key)
-                {
-                    case "x": p.X = ReadSingleTolerant(ref r); break;
-                    case "y": p.Y = ReadSingleTolerant(ref r); break;
-                    default: r.Skip(); break;
-                }
-            }
-            return p;
-        }
-
-        public static void WriteGeometry(ref MessagePackWriter w, int shapeType, UInkShapeGeometry g)
+        private static void WriteGeometry(ref MessagePackWriter w, int shapeType, UInkShapeGeometry g)
         {
             switch (shapeType)
             {
@@ -405,8 +130,14 @@ namespace Ink_Canvas.UInk
                     var line = (UInkLineGeometry)g;
                     w.WriteMapHeader(1);
                     w.Write("points");
-                    w.WriteArrayHeader(line.Points.Count);
-                    foreach (var p in line.Points) WriteShapePoint(ref w, p);
+                    int count = line.Points.Count;
+                    // SHAPE-2：Polygon 隐式闭合，不重复写首点。
+                    if (shapeType == (int)UInkShapeType.Polygon && count > 1 &&
+                        line.Points[0].X == line.Points[^1].X && line.Points[0].Y == line.Points[^1].Y) count--;
+                    if (count < 2 || (shapeType == (int)UInkShapeType.Line && count != 2) ||
+                        (shapeType == (int)UInkShapeType.Polygon && count < 3)) throw new InvalidDataException("SHAPE-1：几何点数无效");
+                    w.WriteArrayHeader(count);
+                    for (int i = 0; i < count; i++) WriteShapePoint(ref w, line.Points[i]);
                     break;
                 }
                 case (int)UInkShapeType.Rectangle:
@@ -414,11 +145,15 @@ namespace Ink_Canvas.UInk
                 {
                     var rect = (UInkRectGeometry)g;
                     int n = rect.Rotation.HasValue ? 5 : 4;
+                    if (rect.CornerRadiusX.HasValue) n++;
+                    if (rect.CornerRadiusY.HasValue) n++;
                     w.WriteMapHeader(n);
                     w.Write("centerX"); w.Write(rect.CenterX);
                     w.Write("centerY"); w.Write(rect.CenterY);
                     w.Write("width"); w.Write(rect.Width);
                     w.Write("height"); w.Write(rect.Height);
+                    if (rect.CornerRadiusX.HasValue) { w.Write("cornerRadiusX"); w.Write(rect.CornerRadiusX.Value); }
+                    if (rect.CornerRadiusY.HasValue) { w.Write("cornerRadiusY"); w.Write(rect.CornerRadiusY.Value); }
                     if (rect.Rotation.HasValue) { w.Write("rotation"); w.Write(rect.Rotation.Value); }
                     break;
                 }
@@ -448,94 +183,18 @@ namespace Ink_Canvas.UInk
             }
         }
 
-        public static UInkShapeGeometry ReadGeometry(ref MessagePackReader r, int shapeType)
-        {
-            int count = r.ReadMapHeader();
-            switch (shapeType)
-            {
-                case (int)UInkShapeType.Line:
-                case (int)UInkShapeType.Polyline:
-                case (int)UInkShapeType.Polygon:
-                {
-                    var line = new UInkLineGeometry();
-                    for (int i = 0; i < count; i++)
-                    {
-                        var key = r.ReadString();
-                        if (key == "points")
-                        {
-                            int len = r.ReadArrayHeader();
-                            for (int j = 0; j < len; j++) line.Points.Add(ReadShapePoint(ref r));
-                        }
-                        else r.Skip();
-                    }
-                    return line;
-                }
-                case (int)UInkShapeType.Rectangle:
-                case (int)UInkShapeType.Ellipse:
-                {
-                    var rect = new UInkRectGeometry();
-                    for (int i = 0; i < count; i++)
-                    {
-                        var key = r.ReadString();
-                        switch (key)
-                        {
-                            case "centerX": rect.CenterX = ReadSingleTolerant(ref r); break;
-                            case "centerY": rect.CenterY = ReadSingleTolerant(ref r); break;
-                            case "width": rect.Width = ReadSingleTolerant(ref r); break;
-                            case "height": rect.Height = ReadSingleTolerant(ref r); break;
-                            case "rotation": rect.Rotation = ReadSingleTolerant(ref r); break;
-                            default: r.Skip(); break;
-                        }
-                    }
-                    return rect;
-                }
-                case (int)UInkShapeType.Square:
-                {
-                    var sq = new UInkSquareGeometry();
-                    for (int i = 0; i < count; i++)
-                    {
-                        var key = r.ReadString();
-                        switch (key)
-                        {
-                            case "centerX": sq.CenterX = ReadSingleTolerant(ref r); break;
-                            case "centerY": sq.CenterY = ReadSingleTolerant(ref r); break;
-                            case "size": sq.Size = ReadSingleTolerant(ref r); break;
-                            case "rotation": sq.Rotation = ReadSingleTolerant(ref r); break;
-                            default: r.Skip(); break;
-                        }
-                    }
-                    return sq;
-                }
-                case (int)UInkShapeType.Circle:
-                {
-                    var ci = new UInkCircleGeometry();
-                    for (int i = 0; i < count; i++)
-                    {
-                        var key = r.ReadString();
-                        switch (key)
-                        {
-                            case "centerX": ci.CenterX = ReadSingleTolerant(ref r); break;
-                            case "centerY": ci.CenterY = ReadSingleTolerant(ref r); break;
-                            case "radius": ci.Radius = ReadSingleTolerant(ref r); break;
-                            default: r.Skip(); break;
-                        }
-                    }
-                    return ci;
-                }
-                default:
-                    for (int i = 0; i < count; i++) { r.ReadString(); r.Skip(); }
-                    return null;
-            }
-        }
-
-        public static void WriteStroke(ref MessagePackWriter w, UInkStroke s)
+        private static void WriteStroke(ref MessagePackWriter w, UInkStroke s)
         {
             int n = 3; // color, opacity, width
             if (s.DashArray != null && s.DashArray.Count > 0) n++;
             if (s.DashOffset.HasValue) n++;
             if (s.StartMarker.HasValue) n++;
             if (s.EndMarker.HasValue) n++;
+            if (s.LineCap.HasValue) n++;
+            if (s.LineJoin.HasValue) n++;
             w.WriteMapHeader(n);
+            if (s.LineCap.HasValue) { w.Write("lineCap"); w.WriteInt32(s.LineCap.Value); }
+            if (s.LineJoin.HasValue) { w.Write("lineJoin"); w.WriteInt32(s.LineJoin.Value); }
             w.Write("color"); WriteColor(ref w, s.Color);
             w.Write("opacity"); w.Write(s.Opacity);
             w.Write("width"); w.Write(s.Width);
@@ -550,35 +209,7 @@ namespace Ink_Canvas.UInk
             if (s.EndMarker.HasValue) { w.Write("endMarker"); w.WriteInt32(s.EndMarker.Value); }
         }
 
-        public static UInkStroke ReadStroke(ref MessagePackReader r)
-        {
-            var s = new UInkStroke();
-            int count = r.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                switch (key)
-                {
-                    case "color": s.Color = ReadColor(ref r); break;
-                    case "opacity": s.Opacity = ReadSingleTolerant(ref r); break;
-                    case "width": s.Width = ReadSingleTolerant(ref r); break;
-                    case "dashArray":
-                    {
-                        int len = r.ReadArrayHeader();
-                        s.DashArray = new List<float>(len);
-                        for (int j = 0; j < len; j++) s.DashArray.Add(ReadSingleTolerant(ref r));
-                        break;
-                    }
-                    case "dashOffset": s.DashOffset = ReadSingleTolerant(ref r); break;
-                    case "startMarker": s.StartMarker = ReadInt32Tolerant(ref r); break;
-                    case "endMarker": s.EndMarker = ReadInt32Tolerant(ref r); break;
-                    default: r.Skip(); break;
-                }
-            }
-            return s;
-        }
-
-        public static void WriteFill(ref MessagePackWriter w, UInkFill f)
+        private static void WriteFill(ref MessagePackWriter w, UInkFill f)
         {
             w.WriteMapHeader(3);
             w.Write("fillType"); w.WriteInt32(f.FillType);
@@ -586,37 +217,11 @@ namespace Ink_Canvas.UInk
             w.Write("opacity"); w.Write(f.Opacity);
         }
 
-        public static UInkFill ReadFill(ref MessagePackReader r)
-        {
-            var f = new UInkFill();
-            int count = r.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = r.ReadString();
-                switch (key)
-                {
-                    case "fillType": f.FillType = ReadInt32Tolerant(ref r); break;
-                    case "color": f.Color = ReadColor(ref r); break;
-                    case "opacity": f.Opacity = ReadSingleTolerant(ref r); break;
-                    default: r.Skip(); break;
-                }
-            }
-            return f;
-        }
-    }
-
-    // ============================================================
-    // Header：强制 array(7)，字段顺序/位宽/guid 编码不得更改
-    // ============================================================
-    public sealed class UInkHeaderFormatter : IMessagePackFormatter<UInkHeader>
-    {
-        public static readonly UInkHeaderFormatter Instance = new UInkHeaderFormatter();
-
-        public void Serialize(ref MessagePackWriter writer, UInkHeader value, MessagePackSerializerOptions options)
+        private static void Write(ref MessagePackWriter writer, UInkHeader value)
         {
             writer.WriteArrayHeader(7);
-            writer.WriteUInt16(value.Type);        // 0
-            writer.WriteUInt16(value.Version);     // 10
+            writer.WriteUInt16(0);
+            writer.WriteUInt16(11);
             writer.Write(value.Guid ?? "");
             writer.WriteUInt32(value.DeviceNum);
             writer.WriteUInt32(value.WorkspaceNum);
@@ -624,31 +229,7 @@ namespace Ink_Canvas.UInk
             writer.WriteUInt64(value.Time);
         }
 
-        public UInkHeader Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
-        {
-            int len = reader.ReadArrayHeader();
-            if (len != 7)
-                throw new MessagePackSerializationException($"UInk Header 必须为 array(7)，实际长度 {len}");
-            var h = new UInkHeader();
-            h.Type = UInkFmt.ReadUInt16Tolerant(ref reader);
-            h.Version = UInkFmt.ReadUInt16Tolerant(ref reader);
-            h.Guid = reader.ReadString();
-            h.DeviceNum = UInkFmt.ReadUInt32Tolerant(ref reader);
-            h.WorkspaceNum = UInkFmt.ReadUInt32Tolerant(ref reader);
-            h.PageNum = UInkFmt.ReadUInt32Tolerant(ref reader);
-            h.Time = UInkFmt.ReadUInt64Tolerant(ref reader);
-            return h;
-        }
-    }
-
-    // ============================================================
-    // Header Extension（Type ID = 1）
-    // ============================================================
-    public sealed class UInkHeaderExtensionFormatter : IMessagePackFormatter<UInkHeaderExtension>
-    {
-        public static readonly UInkHeaderExtensionFormatter Instance = new UInkHeaderExtensionFormatter();
-
-        public void Serialize(ref MessagePackWriter writer, UInkHeaderExtension value, MessagePackSerializerOptions options)
+        private static void Write(ref MessagePackWriter writer, UInkHeaderExtension value)
         {
             int n = 1; // type
             if (!string.IsNullOrEmpty(value.Name)) n++;
@@ -665,58 +246,18 @@ namespace Ink_Canvas.UInk
             {
                 writer.Write("devices");
                 writer.WriteArrayHeader(value.Devices.Count);
-                foreach (var d in value.Devices) UInkFmt.WriteDevice(ref writer, d);
+                foreach (var d in value.Devices) WriteDevice(ref writer, d);
             }
             if (value.Workspaces != null && value.Workspaces.Count > 0)
             {
                 writer.Write("workspaces");
                 writer.WriteArrayHeader(value.Workspaces.Count);
-                foreach (var ws in value.Workspaces) UInkFmt.WriteWorkspace(ref writer, ws);
+                foreach (var ws in value.Workspaces) WriteWorkspace(ref writer, ws);
             }
-            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); UInkFmt.WriteStringMap(ref writer, value.Extra); }
+            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); WriteStringMap(ref writer, value.Extra); }
         }
 
-        public UInkHeaderExtension Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
-        {
-            var ext = new UInkHeaderExtension();
-            int count = reader.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = reader.ReadString();
-                switch (key)
-                {
-                    case "name": ext.Name = reader.ReadString(); break;
-                    case "explanation": ext.Explanation = reader.ReadString(); break;
-                    case "devices":
-                    {
-                        int len = reader.ReadArrayHeader();
-                        ext.Devices = new List<UInkDevice>(len);
-                        for (int j = 0; j < len; j++) ext.Devices.Add(UInkFmt.ReadDevice(ref reader));
-                        break;
-                    }
-                    case "workspaces":
-                    {
-                        int len = reader.ReadArrayHeader();
-                        ext.Workspaces = new List<UInkWorkspace>(len);
-                        for (int j = 0; j < len; j++) ext.Workspaces.Add(UInkFmt.ReadWorkspace(ref reader));
-                        break;
-                    }
-                    case "extra": ext.Extra = UInkFmt.ReadStringMap(ref reader); break;
-                    default: reader.Skip(); break;
-                }
-            }
-            return ext;
-        }
-    }
-
-    // ============================================================
-    // Canvas（Type ID = 2）
-    // ============================================================
-    public sealed class UInkCanvasFormatter : IMessagePackFormatter<UInkCanvas>
-    {
-        public static readonly UInkCanvasFormatter Instance = new UInkCanvasFormatter();
-
-        public void Serialize(ref MessagePackWriter writer, UInkCanvas value, MessagePackSerializerOptions options)
+        private static void Write(ref MessagePackWriter writer, UInkCanvas value)
         {
             int n = 6; // type, pageGuid, pageIndex, pageNumber, layerIndex, layerNumber
             if (!string.IsNullOrEmpty(value.WorkspaceGuid)) n++;
@@ -724,75 +265,53 @@ namespace Ink_Canvas.UInk
             if (value.SlideId.HasValue) n++;
             if (value.Viewport != null) n++;
             if (value.Extra != null && value.Extra.Count > 0) n++;
+            if (value.PageKind.HasValue) n++;
+            if (value.PageState.HasValue) n++;
+            if (value.Binding.HasValue) n++;
+            if (value.Background != null) n++;
             writer.WriteMapHeader(n);
             writer.Write("type");
             writer.WriteUInt16((ushort)UInkBlockType.Canvas);
             if (!string.IsNullOrEmpty(value.WorkspaceGuid)) { writer.Write("workspaceGuid"); writer.Write(value.WorkspaceGuid); }
             if (!string.IsNullOrEmpty(value.DeviceGuid)) { writer.Write("deviceGuid"); writer.Write(value.DeviceGuid); }
             writer.Write("pageGuid"); writer.Write(value.PageGuid ?? "");
+            if (value.PageKind.HasValue) { writer.Write("pageKind"); writer.WriteInt32(value.PageKind.Value); }
+            if (value.PageState.HasValue) { writer.Write("pageState"); writer.WriteInt32(value.PageState.Value); }
+            if (value.Binding.HasValue) { writer.Write("binding"); writer.WriteInt32(value.Binding.Value); }
+            if (value.Background != null) { writer.Write("background"); WriteBackground(ref writer, value.Background); }
             writer.Write("pageIndex"); writer.WriteUInt32(value.PageIndex);
             writer.Write("pageNumber"); writer.WriteUInt32(value.PageNumber);
             writer.Write("layerIndex"); writer.WriteUInt32(value.LayerIndex);
             writer.Write("layerNumber"); writer.WriteUInt32(value.LayerNumber);
             if (value.SlideId.HasValue) { writer.Write("slideId"); writer.WriteInt32(value.SlideId.Value); }
-            if (value.Viewport != null) { writer.Write("viewport"); UInkFmt.WriteViewport(ref writer, value.Viewport); }
-            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); UInkFmt.WriteStringMap(ref writer, value.Extra); }
+            if (value.Viewport != null) { writer.Write("viewport"); WriteViewport(ref writer, value.Viewport); }
+            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); WriteStringMap(ref writer, value.Extra); }
         }
 
-        public UInkCanvas Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
-        {
-            var c = new UInkCanvas();
-            int count = reader.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = reader.ReadString();
-                switch (key)
-                {
-                    case "workspaceGuid": c.WorkspaceGuid = reader.ReadString(); break;
-                    case "deviceGuid": c.DeviceGuid = reader.ReadString(); break;
-                    case "pageGuid": c.PageGuid = reader.ReadString(); break;
-                    case "pageIndex": c.PageIndex = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "pageNumber": c.PageNumber = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "layerIndex": c.LayerIndex = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "layerNumber": c.LayerNumber = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "slideId":
-                        if (UInkFmt.IsNil(ref reader)) reader.ReadNil();
-                        else c.SlideId = UInkFmt.ReadInt32Tolerant(ref reader);
-                        break;
-                    case "viewport": c.Viewport = UInkFmt.ReadViewport(ref reader); break;
-                    case "extra": c.Extra = UInkFmt.ReadStringMap(ref reader); break;
-                    default: reader.Skip(); break;
-                }
-            }
-            return c;
-        }
-    }
-
-    // ============================================================
-    // Ink（Type ID = 3）
-    // ============================================================
-    public sealed class UInkInkFormatter : IMessagePackFormatter<UInkInk>
-    {
-        public static readonly UInkInkFormatter Instance = new UInkInkFormatter();
-
-        public void Serialize(ref MessagePackWriter writer, UInkInk value, MessagePackSerializerOptions options)
+        private static void Write(ref MessagePackWriter writer, UInkInk value)
         {
             int n = 8; // type, contentId, undoId, inkType, color, opacity, texture, points
             if (value.RenderOnlyWhenLatest) n++;
             if (value.Extra != null && value.Extra.Count > 0) n++;
+            if (value.Nib != null) n++;
+            if (value.Cap.HasValue) n++;
             writer.WriteMapHeader(n);
             writer.Write("type"); writer.WriteUInt16((ushort)UInkBlockType.Ink);
             writer.Write("contentId"); writer.WriteUInt32(value.ContentId);
             writer.Write("undoId"); writer.WriteUInt32(value.UndoId);
             writer.Write("inkType"); writer.WriteInt32(value.InkType);
-            writer.Write("color"); UInkFmt.WriteColor(ref writer, value.Color);
+            writer.Write("color"); WriteColor(ref writer, value.Color);
             writer.Write("opacity"); writer.Write(value.Opacity);
             writer.Write("texture"); writer.WriteInt32(value.Texture);
+            if (value.Nib != null) { writer.Write("nib"); WriteNib(ref writer, value.Nib); }
+            if (value.Cap.HasValue) { writer.Write("cap"); writer.WriteInt32(value.Cap.Value); }
             writer.Write("points");
-            writer.WriteArrayHeader(value.Points.Count);
-            foreach (var p in value.Points)
+            writer.WriteArrayHeader(value.Points.Length);
+            int anchor = 0;
+            for (int i = 0; i < value.Points.Length; i++)
             {
-                bool hasPointColor = p.Color != null && !string.IsNullOrEmpty(p.Color.Space) && p.Color.Components != null;
+                var p = value.Points[i];
+                bool hasPointColor = anchor < (value.StyleAnchors?.Count ?? 0) && value.StyleAnchors[anchor].Index == i;
                 int pn = hasPointColor ? 5 : 3;
                 writer.WriteMapHeader(pn);
                 writer.Write("x"); writer.Write(p.X);
@@ -800,259 +319,154 @@ namespace Ink_Canvas.UInk
                 writer.Write("width"); writer.Write(p.Width);
                 if (hasPointColor)
                 {
-                    writer.Write("color"); UInkFmt.WriteColor(ref writer, p.Color);
-                    writer.Write("opacity"); writer.Write(p.Opacity ?? 1f);
+                    var style = value.StyleAnchors[anchor++];
+                    writer.Write("color"); WriteColor(ref writer, style.Color);
+                    writer.Write("opacity"); writer.Write(style.Opacity);
                 }
             }
+            if (anchor != (value.StyleAnchors?.Count ?? 0)) throw new InvalidDataException("无效的点样式锚点顺序");
             if (value.RenderOnlyWhenLatest) { writer.Write("renderOnlyWhenLatest"); writer.Write(true); }
-            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); UInkFmt.WriteStringMap(ref writer, value.Extra); }
+            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); WriteStringMap(ref writer, value.Extra); }
         }
 
-        public UInkInk Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
-        {
-            var ink = new UInkInk();
-            int count = reader.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = reader.ReadString();
-                switch (key)
-                {
-                    case "contentId": ink.ContentId = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "undoId": ink.UndoId = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "inkType": ink.InkType = UInkFmt.ReadInt32Tolerant(ref reader); break;
-                    case "color": ink.Color = UInkFmt.ReadColor(ref reader) ?? new UInkColor(); break;
-                    case "opacity": ink.Opacity = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "texture": ink.Texture = UInkFmt.ReadInt32Tolerant(ref reader); break;
-                    case "points":
-                    {
-                        int len = reader.ReadArrayHeader();
-                        ink.Points = new List<UInkInkPoint>(len);
-                        for (int j = 0; j < len; j++) ink.Points.Add(ReadInkPoint(ref reader));
-                        break;
-                    }
-                    case "renderOnlyWhenLatest": ink.RenderOnlyWhenLatest = UInkFmt.ReadBoolTolerant(ref reader); break;
-                    case "extra": ink.Extra = UInkFmt.ReadStringMap(ref reader); break;
-                    default: reader.Skip(); break;
-                }
-            }
-            return ink;
-        }
-
-        private static UInkInkPoint ReadInkPoint(ref MessagePackReader reader)
-        {
-            var p = new UInkInkPoint { Width = 1f };
-            int count = reader.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = reader.ReadString();
-                switch (key)
-                {
-                    case "x": p.X = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "y": p.Y = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "width": p.Width = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "color": p.Color = UInkFmt.ReadColor(ref reader); break;
-                    case "opacity":
-                        if (UInkFmt.IsNil(ref reader)) reader.ReadNil();
-                        else p.Opacity = UInkFmt.ReadSingleTolerant(ref reader);
-                        break;
-                    default: reader.Skip(); break;
-                }
-            }
-            return p;
-        }
-    }
-
-    // ============================================================
-    // Shape（Type ID = 5）
-    // ============================================================
-    public sealed class UInkShapeFormatter : IMessagePackFormatter<UInkShape>
-    {
-        public static readonly UInkShapeFormatter Instance = new UInkShapeFormatter();
-
-        public void Serialize(ref MessagePackWriter writer, UInkShape value, MessagePackSerializerOptions options)
+        private static void Write(ref MessagePackWriter writer, UInkShape value)
         {
             int n = 5; // type, contentId, undoId, shapeType, geometry
             if (value.Stroke != null) n++;
             if (value.Fill != null) n++;
             if (value.RenderOnlyWhenLatest) n++;
             if (value.Extra != null && value.Extra.Count > 0) n++;
+            if (value.Object != null) n++;
             writer.WriteMapHeader(n);
             writer.Write("type"); writer.WriteUInt16((ushort)UInkBlockType.Shape);
             writer.Write("contentId"); writer.WriteUInt32(value.ContentId);
             writer.Write("undoId"); writer.WriteUInt32(value.UndoId);
             writer.Write("shapeType"); writer.WriteInt32(value.ShapeType);
-            writer.Write("geometry"); UInkFmt.WriteGeometry(ref writer, value.ShapeType, value.Geometry);
-            if (value.Stroke != null) { writer.Write("stroke"); UInkFmt.WriteStroke(ref writer, value.Stroke); }
-            if (value.Fill != null) { writer.Write("fill"); UInkFmt.WriteFill(ref writer, value.Fill); }
+            if (value.Object != null) { writer.Write("object"); WriteObject(ref writer, value.Object); }
+            writer.Write("geometry"); WriteGeometry(ref writer, value.ShapeType, value.Geometry);
+            if (value.Stroke != null) { writer.Write("stroke"); WriteStroke(ref writer, value.Stroke); }
+            if (value.Fill != null) { writer.Write("fill"); WriteFill(ref writer, value.Fill); }
             if (value.RenderOnlyWhenLatest) { writer.Write("renderOnlyWhenLatest"); writer.Write(true); }
-            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); UInkFmt.WriteStringMap(ref writer, value.Extra); }
+            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); WriteStringMap(ref writer, value.Extra); }
         }
 
-        public UInkShape Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+        private static void Write(ref MessagePackWriter writer, UInkMedia value)
         {
-            var shape = new UInkShape();
-            int count = reader.ReadMapHeader();
-            for (int i = 0; i < count; i++)
-            {
-                var key = reader.ReadString();
-                switch (key)
-                {
-                    case "contentId": shape.ContentId = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "undoId": shape.UndoId = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "shapeType": shape.ShapeType = UInkFmt.ReadInt32Tolerant(ref reader); break;
-                    case "geometry": shape.Geometry = UInkFmt.ReadGeometry(ref reader, shape.ShapeType); break;
-                    case "stroke": shape.Stroke = UInkFmt.ReadStroke(ref reader); break;
-                    case "fill": shape.Fill = UInkFmt.ReadFill(ref reader); break;
-                    case "renderOnlyWhenLatest": shape.RenderOnlyWhenLatest = UInkFmt.ReadBoolTolerant(ref reader); break;
-                    case "extra": shape.Extra = UInkFmt.ReadStringMap(ref reader); break;
-                    default: reader.Skip(); break;
-                }
-            }
-            return shape;
-        }
-    }
-
-    // ============================================================
-    // Media（Type ID = 4）
-    // ============================================================
-    public sealed class UInkMediaFormatter : IMessagePackFormatter<UInkMedia>
-    {
-        public static readonly UInkMediaFormatter Instance = new UInkMediaFormatter();
-
-        public void Serialize(ref MessagePackWriter writer, UInkMedia value, MessagePackSerializerOptions options)
-        {
+            // MEDIA-2：自产视觉媒体显式写矩阵，使自检无需警告。
+            var transform = value.Transform ?? (UInkMedia.IsVisualMime(value.MimeType) ? UInkMedia.IdentityMatrix() : null);
             int n = 5; // type, contentId, undoId, path, mimeType
             if (value.Width.HasValue) n++;
             if (value.Height.HasValue) n++;
-            if (value.Transform != null) n++;
+            if (transform != null) n++;
             if (value.Opacity.HasValue) n++;
-            if (value.PageCount.HasValue) n++;
+            // PDF 页数未知或为零时省略，字段表只允许写正数。
+            bool hasPageCount = value.PageCount > 0;
+            if (hasPageCount) n++;
             if (value.PageIndex.HasValue) n++;
             if (value.Autoplay) n++;
             if (value.Loop) n++;
-            if (Math.Abs(value.Volume - 1f) > 0.0001f) n++;
-            if (Math.Abs(value.StartTime) > 0.0000001) n++;
-            if (Math.Abs(value.PlaybackRate - 1f) > 0.0001f) n++;
+            if (value.Volume != 1f) n++;
+            if (value.StartTime != 0) n++;
+            if (value.PlaybackRate != 1f) n++;
             if (value.Extra != null && value.Extra.Count > 0) n++;
+            if (value.Fit.HasValue) n++;
+            if (value.Crop != null) n++;
             writer.WriteMapHeader(n);
             writer.Write("type"); writer.WriteUInt16((ushort)UInkBlockType.Media);
             writer.Write("contentId"); writer.WriteUInt32(value.ContentId);
             writer.Write("undoId"); writer.WriteUInt32(value.UndoId);
-            writer.Write("path"); writer.Write(value.Path ?? "");
+            if (value.Fit.HasValue) { writer.Write("fit"); writer.WriteInt32(value.Fit.Value); }
+            if (value.Crop != null) { writer.Write("crop"); WriteCrop(ref writer, value.Crop); }
+            writer.Write("path"); writer.Write(UInkExtraArchive.NormalizeEntryPath(value.Path) ?? throw new InvalidDataException("EXTRA-4：非法资源路径"));
             writer.Write("mimeType"); writer.Write(value.MimeType ?? "");
             if (value.Width.HasValue) { writer.Write("width"); writer.Write(value.Width.Value); }
             if (value.Height.HasValue) { writer.Write("height"); writer.Write(value.Height.Value); }
-            if (value.Transform != null)
+            if (transform != null)
             {
                 writer.Write("transform");
-                writer.WriteArrayHeader(6);
-                for (int i = 0; i < 6; i++)
-                    writer.Write(i < value.Transform.Length ? value.Transform[i] : (i == 0 || i == 3 ? 1f : 0f));
+                WriteMatrix(ref writer, transform);
             }
             if (value.Opacity.HasValue) { writer.Write("opacity"); writer.Write(value.Opacity.Value); }
-            if (value.PageCount.HasValue) { writer.Write("pageCount"); writer.WriteUInt32(value.PageCount.Value); }
+            if (hasPageCount) { writer.Write("pageCount"); writer.WriteUInt32(value.PageCount.Value); }
             if (value.PageIndex.HasValue) { writer.Write("pageIndex"); writer.WriteUInt32(value.PageIndex.Value); }
             if (value.Autoplay) { writer.Write("autoplay"); writer.Write(true); }
             if (value.Loop) { writer.Write("loop"); writer.Write(true); }
-            if (Math.Abs(value.Volume - 1f) > 0.0001f) { writer.Write("volume"); writer.Write(value.Volume); }
-            if (Math.Abs(value.StartTime) > 0.0000001) { writer.Write("startTime"); writer.Write(value.StartTime); }
-            if (Math.Abs(value.PlaybackRate - 1f) > 0.0001f) { writer.Write("playbackRate"); writer.Write(value.PlaybackRate); }
-            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); UInkFmt.WriteStringMap(ref writer, value.Extra); }
+            if (value.Volume != 1f) { writer.Write("volume"); writer.Write(value.Volume); }
+            if (value.StartTime != 0) { writer.Write("startTime"); writer.Write(value.StartTime); }
+            if (value.PlaybackRate != 1f) { writer.Write("playbackRate"); writer.Write(value.PlaybackRate); }
+            if (value.Extra != null && value.Extra.Count > 0) { writer.Write("extra"); WriteStringMap(ref writer, value.Extra); }
         }
 
-        public UInkMedia Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+        private static void WriteBackground(ref MessagePackWriter w, UInkBackground b)
         {
-            var media = new UInkMedia();
-            int count = reader.ReadMapHeader();
-            for (int i = 0; i < count; i++)
+            w.WriteMapHeader(b.Pattern.HasValue ? 2 : 1);
+            w.Write("color"); WriteColor(ref w, b.Color);
+            if (b.Pattern.HasValue) { w.Write("pattern"); w.WriteInt32(b.Pattern.Value); }
+        }
+
+        private static void WriteNib(ref MessagePackWriter w, UInkNib nib)
+        {
+            w.WriteMapHeader(nib.Aspect.HasValue ? 3 : 2);
+            w.Write("shape"); w.WriteInt32(nib.Shape);
+            w.Write("orientation"); w.WriteInt32(nib.Orientation);
+            if (nib.Aspect.HasValue) { w.Write("aspect"); w.Write(nib.Aspect.Value); }
+        }
+
+        private static void WriteMatrix(ref MessagePackWriter w, float[] matrix)
+        {
+            if (matrix.Length != 6) throw new InvalidDataException("仿射矩阵应包含六个元素");
+            w.WriteArrayHeader(6);
+            foreach (float v in matrix) w.Write(v);
+        }
+
+        private static void WriteObject(ref MessagePackWriter w, UInkShapeObject obj)
+        {
+            if (obj.Ref != null)
             {
-                var key = reader.ReadString();
-                switch (key)
-                {
-                    case "contentId": media.ContentId = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "undoId": media.UndoId = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "path": media.Path = reader.ReadString(); break;
-                    case "mimeType": media.MimeType = reader.ReadString(); break;
-                    case "width": media.Width = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "height": media.Height = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "transform":
-                    {
-                        int len = reader.ReadArrayHeader();
-                        media.Transform = new float[6];
-                        for (int j = 0; j < 6; j++)
-                            media.Transform[j] = j < len ? UInkFmt.ReadSingleTolerant(ref reader) : (j == 0 || j == 3 ? 1f : 0f);
-                        for (int j = 6; j < len; j++) reader.Skip();
-                        break;
-                    }
-                    case "opacity": media.Opacity = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "pageCount": media.PageCount = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "pageIndex": media.PageIndex = UInkFmt.ReadUInt32Tolerant(ref reader); break;
-                    case "autoplay": media.Autoplay = UInkFmt.ReadBoolTolerant(ref reader); break;
-                    case "loop": media.Loop = UInkFmt.ReadBoolTolerant(ref reader); break;
-                    case "volume": media.Volume = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "startTime": media.StartTime = UInkFmt.ReadDoubleTolerant(ref reader); break;
-                    case "playbackRate": media.PlaybackRate = UInkFmt.ReadSingleTolerant(ref reader); break;
-                    case "extra": media.Extra = UInkFmt.ReadStringMap(ref reader); break;
-                    default: reader.Skip(); break;
-                }
+                w.WriteMapHeader(2);
+                w.Write("ref"); w.Write(obj.Ref);
+                w.Write("partIndex"); w.WriteUInt32(obj.PartIndex);
+                return;
             }
-            return media;
+            w.WriteMapHeader(3 + (obj.Preset == null ? 0 : 1) + (obj.Transform == null ? 0 : 1));
+            w.Write("id"); w.Write(obj.Id);
+            w.Write("revision"); w.WriteUInt64(obj.Revision);
+            w.Write("partCount"); w.WriteUInt32(obj.PartCount);
+            if (obj.Preset != null) { w.Write("preset"); w.Write(obj.Preset); }
+            if (obj.Transform != null) { w.Write("transform"); WriteMatrix(ref w, obj.Transform); }
         }
-    }
 
-    // ============================================================
-    // 共享 SerializerOptions：注册全部顶层块 formatters
-    // ============================================================
-    public static class UInkSerializer
-    {
-        public static readonly MessagePackSerializerOptions Options;
-
-        static UInkSerializer()
+        private static void WriteCrop(ref MessagePackWriter w, UInkCrop crop)
         {
-            var resolver = CompositeResolver.Create(
-                new IMessagePackFormatter[]
-                {
-                    UInkHeaderFormatter.Instance,
-                    UInkHeaderExtensionFormatter.Instance,
-                    UInkCanvasFormatter.Instance,
-                    UInkInkFormatter.Instance,
-                    UInkShapeFormatter.Instance,
-                    UInkMediaFormatter.Instance,
-                },
-                new IFormatterResolver[] { StandardResolver.Instance });
-
-            Options = MessagePackSerializerOptions.Standard
-                .WithResolver(resolver)
-                .WithSecurity(MessagePackSecurity.UntrustedData);
+            w.WriteMapHeader(4);
+            w.Write("x"); w.Write(crop.X);
+            w.Write("y"); w.Write(crop.Y);
+            w.Write("width"); w.Write(crop.Width);
+            w.Write("height"); w.Write(crop.Height);
         }
 
-        /// <summary>把一个顶层块序列化为一个完整 MessagePack 对象，追加到流末尾。</summary>
-        public static void WriteBlock(Stream stream, object block)
+        private static void Write(ref MessagePackWriter w, UInkClear clear)
+        {
+            bool extra = clear.Extra?.Count > 0;
+            w.WriteMapHeader(extra ? 4 : 3);
+            w.Write("type"); w.WriteUInt16(6);
+            w.Write("contentId"); w.WriteUInt32(clear.ContentId);
+            w.Write("undoId"); w.WriteUInt32(clear.UndoId);
+            if (extra) { w.Write("extra"); WriteStringMap(ref w, clear.Extra); }
+        }
+
+        internal static void WriteBlock(ref MessagePackWriter w, object block)
         {
             switch (block)
             {
-                case UInkHeader h: MessagePackSerializer.Serialize(stream, h, Options); break;
-                case UInkHeaderExtension e: MessagePackSerializer.Serialize(stream, e, Options); break;
-                case UInkCanvas c: MessagePackSerializer.Serialize(stream, c, Options); break;
-                case UInkInk i: MessagePackSerializer.Serialize(stream, i, Options); break;
-                case UInkShape s: MessagePackSerializer.Serialize(stream, s, Options); break;
-                case UInkMedia m: MessagePackSerializer.Serialize(stream, m, Options); break;
-                default: throw new NotSupportedException($"未知 UInk 块类型: {block?.GetType().Name}");
-            }
-        }
-
-        /// <summary>把一个顶层块写入 MessagePackWriter（供增量追加在已有写入器上继续）。</summary>
-        public static void WriteBlock(ref MessagePackWriter writer, object block)
-        {
-            switch (block)
-            {
-                case UInkHeader h: UInkHeaderFormatter.Instance.Serialize(ref writer, h, Options); break;
-                case UInkHeaderExtension e: UInkHeaderExtensionFormatter.Instance.Serialize(ref writer, e, Options); break;
-                case UInkCanvas c: UInkCanvasFormatter.Instance.Serialize(ref writer, c, Options); break;
-                case UInkInk i: UInkInkFormatter.Instance.Serialize(ref writer, i, Options); break;
-                case UInkShape s: UInkShapeFormatter.Instance.Serialize(ref writer, s, Options); break;
-                case UInkMedia m: UInkMediaFormatter.Instance.Serialize(ref writer, m, Options); break;
-                default: throw new NotSupportedException($"未知 UInk 块类型: {block?.GetType().Name}");
+                case UInkHeader header: Write(ref w, header); break;
+                case UInkHeaderExtension headerextension: Write(ref w, headerextension); break;
+                case UInkCanvas canvas: Write(ref w, canvas); break;
+                case UInkInk ink: Write(ref w, ink); break;
+                case UInkShape shape: Write(ref w, shape); break;
+                case UInkMedia media: Write(ref w, media); break;
+                case UInkClear clear: Write(ref w, clear); break;
+                default: throw new InvalidDataException("未知的 UInk 块类型");
             }
         }
     }

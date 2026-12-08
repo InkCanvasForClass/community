@@ -92,7 +92,7 @@ namespace Ink_Canvas
             // 会把整条栏横着推 30.5px（日志实测 Margin.Left 420 → 450.5，就是收起时往右闪那一下）。
             // 跨度动画期间横向位置归居中跟随所有：它按逐帧跨度托住中心，收尾再提交终值。
             // 折叠/换边这类大幅位移（>64px）仍照常落位，不受影响。
-            if (ToolbarRegistry.IsExtentAnimating &&
+            if (_floatingBarCenteredMode && ToolbarRegistry.IsExtentAnimating &&
                 System.Math.Abs(targetMargin.Left - currentMargin.Left) <= 64.0)
             {
                 ToolbarRegistry.MotionTrace(
@@ -213,9 +213,9 @@ namespace Ink_Canvas
             panel.BeginAnimation(MarginProperty, null);
             panel.Margin = target;
 
-            // 与把手同一套换算：右侧 Right 边距的方向与左侧相反，位移要取反。
-            double startHorizontal = currentEdgeDistance - edge;
-            if (isRightSide) startHorizontal = -startHorizontal;
+            // 边距已写到旧目标，但屏幕上仍有弹簧偏移；中途反向时应从当前视觉位置起步。
+            double delta = currentEdgeDistance - edge;
+            double startHorizontal = (isRightSide ? -delta : delta) + offset.X;
 
             return spring.RunAsync(new Vector(startHorizontal, 0), default, velocity, ToolbarSpringSpec);
         }

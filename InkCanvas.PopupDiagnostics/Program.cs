@@ -10,10 +10,8 @@ namespace Ink_Canvas.PopupDiagnostics
     /// 菜单弹出动画的诊断工具入口。
     /// </summary>
     /// <remarks>
-    /// 与 InkCanvas.NativeInk.Tests 的分工：
-    ///   - NativeInk.Tests 跑纯数学、不碰 WPF，适合无人值守与 CI；
-    ///   - 本工具把动画代码放进真实 WPF 管线，用真窗口、真 Popup 核对几何行为，
-    ///     适合改完动画后手动跑一次，或排查"第二次打开原点歪了""过冲被裁了"这类问题。
+    /// InkCanvas.Calibration.Tests 的动画单测覆盖曲线和时钟规则；
+    /// 本工具用真窗口、真 Popup 核对几何行为，适合排查原点偏移或过冲被裁的问题。
     ///
     /// 用法：
     ///   dotnet run --project InkCanvas.PopupDiagnostics

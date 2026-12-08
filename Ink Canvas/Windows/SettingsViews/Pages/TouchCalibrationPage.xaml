@@ -1,15 +1,15 @@
-<ui:Page x:Class="Ink_Canvas.Windows.SettingsViews.Pages.TouchCalibrationPage"
+<handy:SettingsPage x:Class="Ink_Canvas.Windows.SettingsViews.Pages.TouchCalibrationPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
     xmlns:p="clr-namespace:Ink_Canvas.Properties"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
     Title="{x:Static p:AdvancedStrings.CalibrationTitle}"
-    Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}">
-    <ui:Page.Resources>
+    Foreground="{DynamicResource PrimaryTextBrush}">
+    <handy:SettingsPage.Resources>
         <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="Foreground" Value="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
         </Style>
-    </ui:Page.Resources>
+    </handy:SettingsPage.Resources>
     <Grid Margin="24,12,24,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -33,13 +33,13 @@
                 <RowDefinition Height="*"/>
                 <RowDefinition x:Name="OptionsRow" Height="0"/>
             </Grid.RowDefinitions>
-            <Border x:Name="SurfaceBorder" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="2" CornerRadius="8" ClipToBounds="True">
+            <Border x:Name="SurfaceBorder" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="2" CornerRadius="8" ClipToBounds="True">
                 <Grid>
-                    <InkCanvas x:Name="Surface" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                    <InkCanvas x:Name="Surface" Background="{DynamicResource RegionBrush}"
                         PreviewTouchDown="TouchDownSample" PreviewTouchMove="TouchMoveSample" PreviewTouchUp="TouchUpSample"
                         LostTouchCapture="TouchCaptureLost" StrokeCollected="OutlineCollected"/>
                     <Canvas IsHitTestVisible="False" ClipToBounds="True">
-                        <Rectangle x:Name="ContactBox" Visibility="Collapsed" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="2"/>
+                        <Rectangle x:Name="ContactBox" Visibility="Collapsed" Stroke="{DynamicResource PrimaryBrush}" StrokeThickness="2"/>
                     </Canvas>
                 </Grid>
             </Border>
@@ -72,14 +72,14 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
-        <TextBlock x:Name="Status" Grid.Row="2" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+        <TextBlock x:Name="Status" Grid.Row="2" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryBrush}"/>
         <WrapPanel Grid.Row="3" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button Content="{x:Static p:AdvancedStrings.CalibrationRetry}" Click="Retry" Margin="0,0,8,8"/>
             <Button x:Name="BackButton" Content="{x:Static p:AdvancedStrings.CalibrationBack}" Click="Back" Margin="0,0,8,8"/>
             <Button x:Name="SkipButton" Content="{x:Static p:AdvancedStrings.CalibrationSkip}" Click="Skip" Margin="0,0,8,8"/>
             <Button x:Name="NextButton" Content="{x:Static p:AdvancedStrings.CalibrationNext}" Click="Next" Margin="0,0,8,8"/>
-            <Button x:Name="SaveButton" Content="{x:Static p:AdvancedStrings.CalibrationApply}" Style="{DynamicResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}" Click="SaveCalibration" Visibility="Collapsed" Margin="0,0,8,8"/>
+            <Button x:Name="SaveButton" Content="{x:Static p:AdvancedStrings.CalibrationApply}" Click="SaveCalibration" Visibility="Collapsed" Margin="0,0,8,8"/>
             <Button Content="{x:Static p:AdvancedStrings.CalibrationCancel}" Click="ReturnToSettings" Margin="0,0,0,8"/>
         </WrapPanel>
     </Grid>
-</ui:Page>
+</handy:SettingsPage>
