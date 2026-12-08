@@ -3,10 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
-        xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
-        xmlns:localControls="clr-namespace:Ink_Canvas.Controls"
-        xmlns:props="clr-namespace:Ink_Canvas.Properties"
         xmlns:helpers="clr-namespace:Ink_Canvas.Helpers"
         mc:Ignorable="d"
         WindowStyle="None"
@@ -21,67 +17,15 @@
         SnapsToDevicePixels="True"
         Title="ScreenChrome">
     <!--
-        屏幕边缘 chrome 的独立宿主窗口（左右展开把手 + 两个快捷面板）。
+        屏幕边缘 chrome 的独立宿主窗口，只承载「主窗口穿透态下仍可能可见」的搬运元素
+        （PPT 翻页条/时间胶囊/快捷面板、通知、快抽悬浮按钮等，见 AdoptPassThroughChromeElements）。
 
-        为什么必须独立成窗：主窗口在光标模式下是整窗 WS_EX_TRANSPARENT（高性能
-        WindowChrome + 全窗穿透），触摸没有 hover，第一下接触会被系统直接路由给
-        桌面，把手要点两次。放到本窗口后，本窗口是 AllowsTransparency 分层窗，
-        空白像素 alpha=0 由系统逐像素穿透，把手/面板像素第一下就能命中。
+        侧边栏把手与快捷面板已拆到 SidePanelChromeWindow：那是左右两条窄带小窗，
+        动画不再随本窗口的整屏面积付出合成成本。
 
-        坐标约定：本窗口客户区与主窗口客户区逐像素重合，因此这里所有 Margin
-        与搬出来之前在 MainWindow 里完全一致，动画/摆放代码不需要改坐标。
+        主窗口在光标模式下整窗 WS_EX_TRANSPARENT，触摸第一下会被系统直接路由给桌面；
+        本窗口是 AllowsTransparency 分层窗，空白像素 alpha=0 由系统逐像素穿透，
+        搬进来的控件像素第一下就能命中。
     -->
-    <Grid x:Name="RootGrid" Background="{x:Null}">
-        <!--侧边栏//左-->
-        <localControls:SidePanelToggle x:Name="LeftSidePanel" Click="LeftHandle_Click"
-                                       Visibility="Visible" Margin="-60,0,0,-150"
-                                       HorizontalAlignment="Left" VerticalAlignment="Center" />
-        <!--收纳下的快捷面板//左-->
-        <Viewbox Width="50" Visibility="Collapsed" d:Visibility="Visible" Name="LeftUnFoldButtonQuickPanel" Margin="-60,0,0,-150" d:Margin="-60,0,0,500"
-                 HorizontalAlignment="Left" VerticalAlignment="Center">
-            <Border x:Name="LeftQuickPanelBorder" ClipToBounds="False" Visibility="Visible" CornerRadius="6" Background="{DynamicResource FloatingBarBackgroundBrush}" Opacity="1"
-                    BorderThickness="1" BorderBrush="{DynamicResource FloatingBarBorderBrush}" d:BorderBrush="Red" d:Background="Green" Width="32">
-                <Border.Effect>
-                    <DropShadowEffect x:Name="LeftQuickPanelShadow" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.3" Color="#000000" />
-                </Border.Effect>
-                <ikw:SimpleStackPanel Orientation="Vertical" Margin="0,5">
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPersonMoneyIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_SingleDraw}" ButtonMouseUp="SingleDraw_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPeopleMoneyIcon}" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" ButtonMouseUp="RandomDraw_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelTimerIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" ButtonMouseUp="Timer_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelBlackboardIcon}" Label="{x:Static props:FloatingBarStrings.FloatingBar_Whiteboard}" ButtonMouseUp="Whiteboard_MouseUp" />
-                    <controls:QuickPanelButton x:Name="BtnExitPPTFromSidebarLeft" IconSource="{DynamicResource QuickPanelEndSlideshowIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_ExitShow}" LabelFontSize="7" Visibility="Collapsed" d:Visibility="Visible" ButtonMouseUp="ExitPpt_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelEyeIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Show}" ButtonMouseUp="UnFoldBar_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelChevronLeftIcon}" ButtonMouseUp="HideQuickPanel_MouseUp" />
-                </ikw:SimpleStackPanel>
-            </Border>
-        </Viewbox>
-        <!--侧边栏//右-->
-        <localControls:SidePanelToggle x:Name="RightSidePanel" Click="RightHandle_Click"
-                                       Visibility="{Binding ElementName=LeftSidePanel, Path=Visibility}"
-                                       Margin="0,0,-60,-150" IsRightSide="True"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
-        <!--收纳下的快捷面板//右-->
-        <Viewbox Width="50" Visibility="Collapsed" d:Visibility="Visible" Name="RightUnFoldButtonQuickPanel" Margin="0,0,-60,-150" d:Margin="0,0,-60,500"
-                 HorizontalAlignment="Right" VerticalAlignment="Center">
-            <Border x:Name="RightQuickPanelBorder" ClipToBounds="False" Visibility="Visible" CornerRadius="6" Background="{DynamicResource FloatingBarBackgroundBrush}" Opacity="1"
-                    BorderThickness="1" BorderBrush="{DynamicResource FloatingBarBorderBrush}" d:BorderBrush="Red" d:Background="Green" Width="32">
-                <Border.Effect>
-                    <DropShadowEffect x:Name="RightQuickPanelShadow" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.3" Color="#000000" />
-                </Border.Effect>
-                <ikw:SimpleStackPanel Orientation="Vertical" Margin="0,5">
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPersonMoneyIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_SingleDraw}" ButtonMouseUp="SingleDraw_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPeopleMoneyIcon}" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" ButtonMouseUp="RandomDraw_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelTimerIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" ButtonMouseUp="Timer_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelBlackboardIcon}" Label="{x:Static props:FloatingBarStrings.FloatingBar_Whiteboard}" ButtonMouseUp="Whiteboard_MouseUp" />
-                    <controls:QuickPanelButton x:Name="BtnExitPPTFromSidebarRight" IconSource="{DynamicResource QuickPanelEndSlideshowIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_ExitShow}" LabelFontSize="7" Visibility="Collapsed" d:Visibility="Visible" ButtonMouseUp="ExitPpt_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelEyeIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Show}" ButtonMouseUp="UnFoldBar_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelChevronLeftIcon}" ButtonMouseUp="HideQuickPanel_MouseUp" RenderTransformOrigin="0.5,0.5">
-                        <controls:QuickPanelButton.RenderTransform>
-                            <RotateTransform Angle="180" />
-                        </controls:QuickPanelButton.RenderTransform>
-                    </controls:QuickPanelButton>
-                </ikw:SimpleStackPanel>
-            </Border>
-        </Viewbox>
-    </Grid>
+    <Grid x:Name="RootGrid" Background="{x:Null}" />
 </helpers:PerformanceTransparentWin>

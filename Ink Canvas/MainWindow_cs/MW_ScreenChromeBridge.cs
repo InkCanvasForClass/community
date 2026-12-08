@@ -13,7 +13,11 @@ namespace Ink_Canvas
     /// 屏幕边缘 chrome 拆窗后的桥接层。
     /// </summary>
     /// <remarks>
-    /// 侧边栏把手与快捷面板已经搬到 <see cref="ScreenChromeWindow"/>：
+    /// 三块独立窗口：
+    /// <list type="bullet">
+    /// <item><see cref="ScreenChromeWindow"/>：全屏，承载 PPT 翻页条/时间胶囊/通知/快抽按钮等搬运元素；</item>
+    /// <item><see cref="SidePanelChromeWindow"/> ×2：左右窄带，承载侧边栏把手与快捷面板的高频动画。</item>
+    /// </list>
     /// 主窗口在光标模式下整窗 WS_EX_TRANSPARENT，触摸第一下会被系统路由给桌面，
     /// 只有独立的分层窗（alpha=0 逐像素穿透）才能第一下命中。
     /// 这里保持同名属性直通，外部代码（折叠状态机、设置、PPT 联动）无需改坐标。
@@ -21,78 +25,107 @@ namespace Ink_Canvas
     public partial class MainWindow
     {
         private ScreenChromeWindow _screenChromeWindow;
+        private SidePanelChromeWindow _leftSidePanelChromeWindow;
+        private SidePanelChromeWindow _rightSidePanelChromeWindow;
+        private bool _chromeWindowHooksAttached;
 
         internal ScreenChromeWindow ScreenChromeWindowInstance => _screenChromeWindow;
 
         #region 视树直通
 
-        internal SidePanelToggle LeftSidePanel => _screenChromeWindow?.LeftSidePanel;
+        internal SidePanelToggle LeftSidePanel => _leftSidePanelChromeWindow?.SidePanel;
 
-        internal SidePanelToggle RightSidePanel => _screenChromeWindow?.RightSidePanel;
+        internal SidePanelToggle RightSidePanel => _rightSidePanelChromeWindow?.SidePanel;
 
-        internal Viewbox LeftUnFoldButtonQuickPanel => _screenChromeWindow?.LeftUnFoldButtonQuickPanel;
+        internal Viewbox LeftUnFoldButtonQuickPanel => _leftSidePanelChromeWindow?.QuickPanel;
 
-        internal Viewbox RightUnFoldButtonQuickPanel => _screenChromeWindow?.RightUnFoldButtonQuickPanel;
+        internal Viewbox RightUnFoldButtonQuickPanel => _rightSidePanelChromeWindow?.QuickPanel;
 
-        internal Border LeftQuickPanelBorder => _screenChromeWindow?.LeftQuickPanelBorder;
+        internal Border LeftQuickPanelBorder => _leftSidePanelChromeWindow?.QuickPanelBorderControl;
 
-        internal Border RightQuickPanelBorder => _screenChromeWindow?.RightQuickPanelBorder;
+        internal Border RightQuickPanelBorder => _rightSidePanelChromeWindow?.QuickPanelBorderControl;
 
-        internal DropShadowEffect LeftQuickPanelShadow => _screenChromeWindow?.LeftQuickPanelShadow;
+        internal DropShadowEffect LeftQuickPanelShadow => _leftSidePanelChromeWindow?.QuickPanelShadowEffect;
 
-        internal DropShadowEffect RightQuickPanelShadow => _screenChromeWindow?.RightQuickPanelShadow;
+        internal DropShadowEffect RightQuickPanelShadow => _rightSidePanelChromeWindow?.QuickPanelShadowEffect;
 
-        internal QuickPanelButton BtnExitPPTFromSidebarLeft => _screenChromeWindow?.BtnExitPPTFromSidebarLeft;
+        internal QuickPanelButton BtnExitPPTFromSidebarLeft => _leftSidePanelChromeWindow?.ExitPptButton;
 
-        internal QuickPanelButton BtnExitPPTFromSidebarRight => _screenChromeWindow?.BtnExitPPTFromSidebarRight;
+        internal QuickPanelButton BtnExitPPTFromSidebarRight => _rightSidePanelChromeWindow?.ExitPptButton;
 
         #endregion
 
         /// <summary>创建边缘 chrome 窗口（不显示）。构造函数里调用，保证后续代码拿到的元素非空。</summary>
         internal void EnsureScreenChromeWindow()
         {
-            if (_screenChromeWindow != null) return;
+            if (_screenChromeWindow == null)
+            {
+                _screenChromeWindow = new ScreenChromeWindow(this);
+                WindowTopmostManager.ExcludeWindow(_screenChromeWindow);
+            }
 
-            _screenChromeWindow = new ScreenChromeWindow(this);
-            WindowTopmostManager.ExcludeWindow(_screenChromeWindow);
+            if (_leftSidePanelChromeWindow == null)
+            {
+                _leftSidePanelChromeWindow = new SidePanelChromeWindow(this, isRightSide: false);
+                WindowTopmostManager.ExcludeWindow(_leftSidePanelChromeWindow);
+            }
 
-            AttachScreenChromeWindowHooks();
+            if (_rightSidePanelChromeWindow == null)
+            {
+                _rightSidePanelChromeWindow = new SidePanelChromeWindow(this, isRightSide: true);
+                WindowTopmostManager.ExcludeWindow(_rightSidePanelChromeWindow);
+            }
+
+            if (!_chromeWindowHooksAttached)
+            {
+                _chromeWindowHooksAttached = true;
+                AttachScreenChromeWindowHooks();
+            }
         }
 
         /// <summary>显示边缘 chrome 窗口（不激活）。</summary>
         internal void ShowScreenChromeWindow()
         {
             EnsureScreenChromeWindow();
-            if (_screenChromeWindow.Visibility != Visibility.Visible)
-            {
-                _screenChromeWindow.Owner = this;
-                _screenChromeWindow.Topmost = Topmost;
-                _screenChromeWindow.Show();
-            }
 
-            _screenChromeWindow.SyncToOwnerBounds();
-            _screenChromeWindow.EnsureAboveOwner();
+            ShowOwnedChromeWindow(_screenChromeWindow);
+            ShowOwnedChromeWindow(_leftSidePanelChromeWindow);
+            ShowOwnedChromeWindow(_rightSidePanelChromeWindow);
+
+            SyncScreenChromeWindowGeometry();
+        }
+
+        private void ShowOwnedChromeWindow(Window window)
+        {
+            if (window == null || window.Visibility == Visibility.Visible) return;
+
+            window.Owner = this;
+            window.Topmost = Topmost;
+            window.Show();
         }
 
         private void AttachScreenChromeWindowHooks()
         {
-            if (_screenChromeWindow == null) return;
-
             LocationChanged += (s, e) => SyncScreenChromeWindowGeometry();
             SizeChanged += (s, e) => SyncScreenChromeWindowGeometry();
             DpiChanged += (s, e) => SyncScreenChromeWindowGeometry();
 
             IsVisibleChanged += (s, e) =>
             {
-                if (_screenChromeWindow == null || !_floatingBarWindowShown) return;
+                if (!_floatingBarWindowShown) return;
+
                 if (IsVisible)
                 {
-                    _screenChromeWindow.Show();
+                    _screenChromeWindow?.Show();
+                    _leftSidePanelChromeWindow?.Show();
+                    _rightSidePanelChromeWindow?.Show();
                     SyncScreenChromeWindowGeometry();
                 }
                 else
                 {
-                    _screenChromeWindow.Hide();
+                    _screenChromeWindow?.Hide();
+                    _leftSidePanelChromeWindow?.Hide();
+                    _rightSidePanelChromeWindow?.Hide();
                 }
             };
 
@@ -100,15 +133,27 @@ namespace Ink_Canvas
             {
                 try { _screenChromeWindow?.Close(); }
                 catch { /* 退出期间忽略 */ }
+                try { _leftSidePanelChromeWindow?.Close(); }
+                catch { /* 退出期间忽略 */ }
+                try { _rightSidePanelChromeWindow?.Close(); }
+                catch { /* 退出期间忽略 */ }
+
                 _screenChromeWindow = null;
+                _leftSidePanelChromeWindow = null;
+                _rightSidePanelChromeWindow = null;
             };
         }
 
         private void SyncScreenChromeWindowGeometry()
         {
-            if (_screenChromeWindow == null) return;
-            _screenChromeWindow.SyncToOwnerBounds();
-            _screenChromeWindow.EnsureAboveOwner();
+            _screenChromeWindow?.SyncToOwnerBounds();
+            _screenChromeWindow?.EnsureAboveOwner();
+
+            _leftSidePanelChromeWindow?.SyncToOwnerBounds();
+            _leftSidePanelChromeWindow?.EnsureAboveOwner();
+
+            _rightSidePanelChromeWindow?.SyncToOwnerBounds();
+            _rightSidePanelChromeWindow?.EnsureAboveOwner();
         }
 
         /// <summary>

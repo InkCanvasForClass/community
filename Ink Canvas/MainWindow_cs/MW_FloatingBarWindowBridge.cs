@@ -247,6 +247,18 @@ namespace Ink_Canvas
                 _screenChromeWindow.Topmost = Topmost;
                 _screenChromeWindow.EnsureAboveOwner();
             }
+
+            if (_leftSidePanelChromeWindow != null)
+            {
+                _leftSidePanelChromeWindow.Topmost = Topmost;
+                _leftSidePanelChromeWindow.EnsureAboveOwner();
+            }
+
+            if (_rightSidePanelChromeWindow != null)
+            {
+                _rightSidePanelChromeWindow.Topmost = Topmost;
+                _rightSidePanelChromeWindow.EnsureAboveOwner();
+            }
         }
 
         /// <summary>监听主窗口的窗口消息，捕获激活 / 原生置顶导致的 Z 序变化。</summary>
@@ -284,6 +296,8 @@ namespace Ink_Canvas
                 _floatingBarZOrderAssertPending = false;
                 _floatingToolbarWindow?.EnsureAboveOwner();
                 _screenChromeWindow?.EnsureAboveOwner();
+                _leftSidePanelChromeWindow?.EnsureAboveOwner();
+                _rightSidePanelChromeWindow?.EnsureAboveOwner();
             }), DispatcherPriority.Input);
         }
 

@@ -9,16 +9,16 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace Ink_Canvas.Windows
 {
     /// <summary>
-    /// 屏幕边缘 chrome（左右展开把手 + 快捷面板）的独立承载窗口。
+    /// 屏幕边缘 chrome 的独立承载窗口，只负责搬运元素的宿主与窗口几何/Z 序。
     /// </summary>
     /// <remarks>
-    /// 主窗口在光标模式下是整窗 WS_EX_TRANSPARENT。触摸/笔尖没有 hover，第一下接触
-    /// 会被系统按穿透直接路由给桌面，表现为“把手要点两次才有反应”。
-    /// 本窗口是 AllowsTransparency 分层窗：空白像素 alpha=0 由系统逐像素让给下层，
-    /// 把手/面板像素第一下就能命中，且整窗不参与主窗口的穿透开关。
+    /// 侧边栏把手与快捷面板在 <see cref="SidePanelChromeWindow"/>（左右窄带小窗）；
+    /// 本窗口保持全屏，承载 PPT 翻页条/时间胶囊/通知/快抽按钮等分散在屏幕各处的元素。
+    /// 这些元素动画频率低，全屏面积可以用；侧栏的高频动画不在这里。
     ///
-    /// 客户区与主窗口客户区逐像素重合，因此搬运过来的元素沿用原 Margin 坐标，
-    /// 动画（AnimateSidePanelsAsync / MoveQuickPanelTo）不需要改坐标。
+    /// 主窗口在光标模式下是整窗 WS_EX_TRANSPARENT，触摸/笔尖没有 hover，第一下接触
+    /// 会被系统按穿透直接路由给桌面，表现为“要点两次”。本窗口是 AllowsTransparency
+    /// 分层窗：空白像素 alpha=0 由系统逐像素让给下层，控件像素第一下就能命中。
     /// </remarks>
     public partial class ScreenChromeWindow : Helpers.PerformanceTransparentWin
     {
@@ -34,11 +34,15 @@ namespace Ink_Canvas.Windows
             Left = -10000;
             Top = -10000;
 
-            // 与浮动工具栏一致：点在本窗口上时仍要能收起快捷面板、通知多鼠标模式
-            // 系统指针状态。
+            // 点在本窗口上时仍要能收起快捷面板、通知多鼠标模式系统指针状态。
             RootGrid.PreviewMouseDown += (s, e) => _owner.HandleAutoCollapseOnMouseDown(e);
             PreviewMouseMove += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
             PreviewMouseUp += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
+
+            // 菜单/弹层在外部按下的一刻收起。
+            PreviewMouseDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
+            PreviewTouchDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
+            PreviewStylusDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
 
             Ink_Canvas.Controls.TapClickHelper.DisableStylusGestures(this);
 
@@ -102,36 +106,5 @@ namespace Ink_Canvas.Windows
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
         }
-
-        #region 事件转发到主窗口（沿用原有业务逻辑）
-
-        private void LeftHandle_Click(object sender, RoutedEventArgs e)
-            => _owner.LeftUnFoldButtonDisplayQuickPanel_MouseUp(sender, e);
-
-        private void RightHandle_Click(object sender, RoutedEventArgs e)
-            => _owner.RightUnFoldButtonDisplayQuickPanel_MouseUp(sender, e);
-
-        private void SingleDraw_MouseUp(object sender, MouseButtonEventArgs e)
-            => _owner.SymbolIconRandOne_MouseUp(sender, e);
-
-        private void RandomDraw_MouseUp(object sender, MouseButtonEventArgs e)
-            => _owner.SymbolIconRand_MouseUp(sender, e);
-
-        private void Timer_MouseUp(object sender, MouseButtonEventArgs e)
-            => _owner.ImageCountdownTimer_MouseUp(sender, e);
-
-        private void Whiteboard_MouseUp(object sender, MouseButtonEventArgs e)
-            => _owner.ImageBlackboard_MouseUp(sender, e);
-
-        private void ExitPpt_MouseUp(object sender, MouseButtonEventArgs e)
-            => _owner.ExitPPTSlideShow_MouseUp(sender, e);
-
-        private void UnFoldBar_MouseUp(object sender, MouseButtonEventArgs e)
-            => _owner.UnFoldFloatingBar_MouseUp(sender, e);
-
-        private void HideQuickPanel_MouseUp(object sender, MouseButtonEventArgs e)
-            => _owner.HideQuickPanel_MouseUp(sender, e);
-
-        #endregion
     }
 }
