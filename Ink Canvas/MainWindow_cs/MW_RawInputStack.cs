@@ -133,6 +133,9 @@ namespace Ink_Canvas
             public double LastW;
             public double LastH;
             public float LastPressure;
+            /// <summary>设备上报的原始宽/高计数（未换算，调试框显示用）。</summary>
+            public int LastRawW;
+            public int LastRawH;
             /// <summary>最后一次收到该触点报文的时间，用于设备静默/拔出时的超时兜底。</summary>
             public long LastSeenTick;
         }
@@ -1028,7 +1031,9 @@ namespace Ink_Canvas
                     (float)y,
                     (float)width,
                     (float)height,
-                    pressure));
+                    pressure,
+                    contact.WLogical,
+                    contact.HLogical));
             }
 
             _rawContactEvents.Clear();
@@ -1145,6 +1150,8 @@ namespace Ink_Canvas
             state.LastW = ev.W;
             state.LastH = ev.H;
             state.LastPressure = ev.Pressure01;
+            state.LastRawW = ev.RawW;
+            state.LastRawH = ev.RawH;
 
             // 画布持续输入：不再判断输入是否落在画布上（含被其他应用窗口盖住的区域），一律进入画布书写。
             if (Settings?.Input?.ContinuousCanvasInput != true
@@ -1212,6 +1219,8 @@ namespace Ink_Canvas
                 state.LastW = ev.W;
                 state.LastH = ev.H;
                 state.LastPressure = ev.Pressure01;
+                state.LastRawW = ev.RawW;
+                state.LastRawH = ev.RawH;
             }
 
             if (state == null) return;

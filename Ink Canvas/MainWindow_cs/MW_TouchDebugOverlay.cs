@@ -88,17 +88,20 @@ namespace Ink_Canvas
                 System.Windows.Controls.Canvas.SetTop(rect, state.LastY - height / 2);
                 layer.Children.Add(rect);
 
+                string sizeText = state.LastW > 0 && state.LastH > 0
+                    ? $"{state.LastW:F0}×{state.LastH:F0} DIP"
+                    : $"{state.LastRawW}×{state.LastRawH} raw";
                 var label = new TextBlock
                 {
-                    Text = $"#{pair.Key}  {state.LastW:F0}×{state.LastH:F0}  P={state.LastPressure:F2}",
+                    Text = $"#{pair.Key}  {sizeText}  P={state.LastPressure:F2}",
                     FontSize = 11,
                     Foreground = LabelForeground,
                     Background = LabelBackground,
                     Padding = new Thickness(3, 1, 3, 1),
                     IsHitTestVisible = false
                 };
-                System.Windows.Controls.Canvas.SetLeft(label, state.LastX + width / 2 + 4);
-                System.Windows.Controls.Canvas.SetTop(label, state.LastY - 10);
+                System.Windows.Controls.Canvas.SetLeft(label, state.LastX + width / 2 + 18);
+                System.Windows.Controls.Canvas.SetTop(label, state.LastY - 24);
                 layer.Children.Add(label);
             }
 
