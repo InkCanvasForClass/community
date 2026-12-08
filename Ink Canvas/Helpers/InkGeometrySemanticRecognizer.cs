@@ -2535,7 +2535,7 @@ namespace Ink_Canvas.Helpers
                     (fragment.End.Y - reference.Start.Y) * dx);
                 if (angle > maximumAngularDeviation ||
                     perpendicularStart > Math.Max(8.0, reference.Length * 0.12) ||
-                    perpendicularEnd > Math.Max(3.0, reference.Length * 0.06))
+                    perpendicularEnd > Math.Max(8.0, reference.Length * 0.12))
                     return false;
 
                 double startProjection =
