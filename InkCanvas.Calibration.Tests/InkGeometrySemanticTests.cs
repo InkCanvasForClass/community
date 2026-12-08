@@ -413,8 +413,25 @@ namespace InkCanvas.Calibration.Tests
             var cuboid = InkGeometrySemanticRecognizer.Recognize(
                 cuboidStrokes, cuboidStrokes[cuboidStrokes.Count - 1]);
             Require(cuboid.IsSuccess, "Visibility test cuboid was not recognized");
-            Require(cuboid.Segments.Any(segment => segment.Visibility == InkGeometryEdgeVisibility.Hidden),
-                "A projected cuboid edge passing behind a face should be inferred as hidden");
+
+            var hiddenCuboidEdges = cuboid.Segments
+                .Where(segment => segment.Visibility == InkGeometryEdgeVisibility.Hidden)
+                .ToArray();
+            Require(hiddenCuboidEdges.Length == 3,
+                "A cuboid with one occluded rear corner must dash exactly its three incident edges; visible edges must remain solid");
+
+            bool hasCommonHiddenVertex = hiddenCuboidEdges
+                .SelectMany(segment => new[] { segment.Start, segment.End })
+                .Any(candidate => hiddenCuboidEdges.All(segment =>
+                    (segment.Start - candidate).Length <= 2.0 ||
+                    (segment.End - candidate).Length <= 2.0));
+            Require(hasCommonHiddenVertex,
+                "The three hidden cuboid edges must meet at one occluded vertex rather than being inferred independently");
+
+            Require(cuboid.Segments.Count(segment =>
+                    segment.Visibility == InkGeometryEdgeVisibility.Visible &&
+                    segment.LineStyle == InkGeometryLineStyle.Solid) == 9,
+                "All nine visible cuboid edges must remain continuous solid lines");
 
             var solids = new[]
             {
