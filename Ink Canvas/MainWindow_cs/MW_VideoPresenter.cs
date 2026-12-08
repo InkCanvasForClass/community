@@ -465,19 +465,13 @@ namespace Ink_Canvas
         /// 普通模式与视频展台模式共用：开启时每个触点独立成笔，双指手势让位给书写。
         /// </summary>
         private bool MultiTouchWritingEnabled => isInMultiTouchMode
-            || (currentMode == 1
-                ? Settings?.Gesture?.IsEnableMultiTouchModeBoard == true
-                : Settings?.Gesture?.IsEnableMultiTouchMode == true);
+            || GestureMultiTouchEnabledForCurrentContext;
 
-        /// <summary>展台模式：是否允许双指移动预览。</summary>
-        private bool BoothTwoFingerTranslateEnabled => currentMode == 1
-            ? Settings?.Gesture?.IsEnableTwoFingerTranslateBoard == true
-            : Settings?.Gesture?.IsEnableTwoFingerTranslate == true;
+        /// <summary>展台模式：是否允许双指移动预览（展台有独立的一套手势设置）。</summary>
+        private bool BoothTwoFingerTranslateEnabled => GestureTwoFingerTranslateEnabledForCurrentContext;
 
-        /// <summary>展台模式：是否允许双指缩放预览。</summary>
-        private bool BoothTwoFingerZoomEnabled => currentMode == 1
-            ? Settings?.Gesture?.IsEnableTwoFingerZoomBoard == true
-            : Settings?.Gesture?.IsEnableTwoFingerZoom == true;
+        /// <summary>展台模式：是否允许双指缩放预览（展台有独立的一套手势设置）。</summary>
+        private bool BoothTwoFingerZoomEnabled => GestureTwoFingerZoomEnabledForCurrentContext;
 
         /// <summary>
         /// 展台手势判定用的"当前手指数量"。
@@ -740,6 +734,10 @@ namespace Ink_Canvas
                     // HideSubPanels 同时负责浮动栏和板工具栏按钮的高亮
                     HideSubPanels("select", true);
                 }
+
+                // 展台沿用进入前模式的手势设置；进入后按当前模式重建多指书写运行时，
+                // 避免“开关显示开着但手势不生效、要手动关开一次”。
+                SyncMultiTouchModeWithCurrentMode();
             }
             catch (Exception ex)
             {
@@ -882,6 +880,9 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile($"[Booth] 退出展台后恢复白板墨迹失败: {ex.Message}", LogHelper.LogType.Warning);
                 }
             }
+
+            // 退出展台后把多指书写运行时对齐到当前（白板/桌面）模式自己的设置。
+            SyncMultiTouchModeWithCurrentMode();
         }
 
         /// <summary>隐藏所有选择框（墨迹选择框、图片选择框、图片缩放手柄）。</summary>

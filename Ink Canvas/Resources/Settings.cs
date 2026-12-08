@@ -752,10 +752,12 @@ namespace Ink_Canvas
     {
         [JsonIgnore]
         public bool IsEnableTwoFingerGesture => IsEnableTwoFingerZoom || IsEnableTwoFingerTranslate || IsEnableTwoFingerRotation
-            || IsEnableTwoFingerZoomBoard || IsEnableTwoFingerTranslateBoard || IsEnableTwoFingerRotationBoard;
+            || IsEnableTwoFingerZoomBoard || IsEnableTwoFingerTranslateBoard || IsEnableTwoFingerRotationBoard
+            || IsEnableTwoFingerZoomBooth || IsEnableTwoFingerTranslateBooth || IsEnableTwoFingerRotationBooth;
         [JsonIgnore]
         public bool IsEnableTwoFingerGestureTranslateOrRotation => IsEnableTwoFingerTranslate || IsEnableTwoFingerRotation
-            || IsEnableTwoFingerTranslateBoard || IsEnableTwoFingerRotationBoard;
+            || IsEnableTwoFingerTranslateBoard || IsEnableTwoFingerRotationBoard
+            || IsEnableTwoFingerTranslateBooth || IsEnableTwoFingerRotationBooth;
         [JsonProperty("isEnableMultiTouchMode")]
         public bool IsEnableMultiTouchMode { get; set; } = false;
         [JsonProperty("isEnableTwoFingerZoom")]
@@ -775,6 +777,16 @@ namespace Ink_Canvas
         public bool IsEnableTwoFingerTranslateBoard { get; set; } = true;
         [JsonProperty("isEnableTwoFingerRotationBoard")]
         public bool IsEnableTwoFingerRotationBoard { get; set; }
+
+        /// <summary>视频展台的手势设置：与桌面/白板完全独立，进入展台时启用这一套。</summary>
+        [JsonProperty("isEnableMultiTouchModeBooth")]
+        public bool IsEnableMultiTouchModeBooth { get; set; } = false;
+        [JsonProperty("isEnableTwoFingerZoomBooth")]
+        public bool IsEnableTwoFingerZoomBooth { get; set; } = true;
+        [JsonProperty("isEnableTwoFingerTranslateBooth")]
+        public bool IsEnableTwoFingerTranslateBooth { get; set; } = true;
+        [JsonProperty("isEnableTwoFingerRotationBooth")]
+        public bool IsEnableTwoFingerRotationBooth { get; set; }
 
         [JsonProperty("isEnableTwoFingerZoomRoaming")]
         public bool IsEnableTwoFingerZoomRoaming { get; set; } = true;

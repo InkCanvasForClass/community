@@ -2871,13 +2871,12 @@ namespace Ink_Canvas
 
                 var m = new Matrix();
 
-                bool isBoardMode = currentMode == 1;
-                bool enableTranslate = IsBoardRoamingMode || (isBoardMode ? Settings.Gesture.IsEnableTwoFingerTranslateBoard : Settings.Gesture.IsEnableTwoFingerTranslate);
-                bool enableRotate = !IsBoardRoamingMode && (isBoardMode ? Settings.Gesture.IsEnableTwoFingerRotationBoard : Settings.Gesture.IsEnableTwoFingerRotation);
-                bool enableZoom = !IsBoardRoamingMode && (isBoardMode ? Settings.Gesture.IsEnableTwoFingerZoomBoard : Settings.Gesture.IsEnableTwoFingerZoom);
-                bool enableGestureTranslateOrRotate = IsBoardRoamingMode || (isBoardMode
-                    ? (Settings.Gesture.IsEnableTwoFingerTranslateBoard || Settings.Gesture.IsEnableTwoFingerRotationBoard)
-                    : (Settings.Gesture.IsEnableTwoFingerTranslate || Settings.Gesture.IsEnableTwoFingerRotation));
+                bool enableTranslate = IsBoardRoamingMode || GestureTwoFingerTranslateEnabledForCurrentContext;
+                bool enableRotate = !IsBoardRoamingMode && GestureTwoFingerRotationEnabledForCurrentContext;
+                bool enableZoom = !IsBoardRoamingMode && GestureTwoFingerZoomEnabledForCurrentContext;
+                bool enableGestureTranslateOrRotate = IsBoardRoamingMode
+                    || GestureTwoFingerTranslateEnabledForCurrentContext
+                    || GestureTwoFingerRotationEnabledForCurrentContext;
 
                 if (enableTranslate)
                     m.Translate(trans.X, trans.Y); // 移动

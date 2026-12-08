@@ -99,10 +99,16 @@ namespace Ink_Canvas
                 || Settings.Gesture.IsEnableTwoFingerZoom
                 || Settings.Gesture.IsEnableTwoFingerTranslate
                 || Settings.Gesture.IsEnableTwoFingerRotation;
-            bool boardAnyOn = Settings.Gesture.IsEnableMultiTouchModeBoard
-                || Settings.Gesture.IsEnableTwoFingerZoomBoard
-                || Settings.Gesture.IsEnableTwoFingerTranslateBoard
-                || Settings.Gesture.IsEnableTwoFingerRotationBoard;
+            // 展台与白板共用板工具栏菜单，高亮按当前上下文（白板用 Board 槽、展台用 Booth 槽）计算。
+            bool boardAnyOn = IsBoothGestureContext
+                ? (Settings.Gesture.IsEnableMultiTouchModeBooth
+                    || Settings.Gesture.IsEnableTwoFingerZoomBooth
+                    || Settings.Gesture.IsEnableTwoFingerTranslateBooth
+                    || Settings.Gesture.IsEnableTwoFingerRotationBooth)
+                : (Settings.Gesture.IsEnableMultiTouchModeBoard
+                    || Settings.Gesture.IsEnableTwoFingerZoomBoard
+                    || Settings.Gesture.IsEnableTwoFingerTranslateBoard
+                    || Settings.Gesture.IsEnableTwoFingerRotationBoard);
 
             TwoFingerGestureSimpleStackPanel.Opacity = 1;
             TwoFingerGestureSimpleStackPanel.IsHitTestVisible = true;
@@ -1338,6 +1344,10 @@ namespace Ink_Canvas
                     EndToolbarVisibilityAnimationSuppress();
                 }
             }
+
+            // 白板与桌面各自保存手势设置，但多指书写的触摸采集只有一套运行时状态：
+            // 切换后必须按新模式重建，否则要手动关开一次手势开关才恢复。
+            SyncMultiTouchModeWithCurrentMode();
 
             TraceToolbarMode("ImageBlackboard end");
         }

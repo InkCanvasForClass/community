@@ -1450,16 +1450,9 @@ namespace Ink_Canvas
                 return;
             }
 
-            bool isBoard = currentMode == 1;
-            bool enableTranslate = isBoard
-                ? Settings.Gesture.IsEnableTwoFingerTranslateBoard
-                : Settings.Gesture.IsEnableTwoFingerTranslate;
-            bool enableZoom = isBoard
-                ? Settings.Gesture.IsEnableTwoFingerZoomBoard
-                : Settings.Gesture.IsEnableTwoFingerZoom;
-            bool enableRotate = isBoard
-                ? Settings.Gesture.IsEnableTwoFingerRotationBoard
-                : Settings.Gesture.IsEnableTwoFingerRotation;
+            bool enableTranslate = GestureTwoFingerTranslateEnabledForCurrentContext;
+            bool enableZoom = GestureTwoFingerZoomEnabledForCurrentContext;
+            bool enableRotate = GestureTwoFingerRotationEnabledForCurrentContext;
 
             double deltaX = centerX - _rawGestureLastCenterX;
             double deltaY = centerY - _rawGestureLastCenterY;

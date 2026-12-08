@@ -8,62 +8,57 @@
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
 mc:Ignorable="d">
     <Grid>
-        <controls:PopupShellContent x:Name="Shell" Title="{x:Static props:GestureStrings.Gesture_Title}" d:Visibility="Collapsed" />
+        <controls:PopupTabShellContent x:Name="Shell" d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
-            <ikw:SimpleStackPanel x:Name="_OpacityPanel" Spacing="2" Margin="10">
-                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                    <Image Source="{DynamicResource MultiTouchIcon}"
-                           RenderOptions.BitmapScalingMode="HighQuality"
-                           Height="24" Width="24" />
-                    <Label x:Name="MultiTouchLabel"
-                           Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_MultiTouchWriting}"
-                           Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                           VerticalAlignment="Center"/>
-                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableMultiTouchMode"
-                                     MinWidth="0" OnContent="" OffContent=""
-                                    RenderTransformOrigin="0.5,0.5">
-                    </ui:ToggleSwitch>
+            <Grid>
+                <!-- 多指书写的状态载体：不再显示独立开关，由页签选择驱动（多指书写页 = 开启）。 -->
+                <ui:ToggleSwitch x:Name="ToggleSwitchEnableMultiTouchMode"
+                                 Visibility="Collapsed"
+                                 MinWidth="0" OnContent="" OffContent="" />
+
+                <!-- 双指手势三项：多指书写页签下同样显示，但置灰不可操作。 -->
+                <ikw:SimpleStackPanel x:Name="GestureOptionsPanel" Spacing="2" Margin="10">
+                    <ikw:SimpleStackPanel x:Name="TwoFingerMoveRow" Orientation="Horizontal" Spacing="8">
+                        <Image Source="{DynamicResource HandMoveIcon}"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Height="24" Width="24" />
+                        <Label x:Name="TwoFingerMoveLabel"
+                               Content="{x:Static props:FloatingBarStrings.Board_TwoFingerMove}"
+                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                               VerticalAlignment="Center"/>
+                        <ui:ToggleSwitch x:Name="ToggleSwitchEnableTwoFingerTranslate"
+                                         MinWidth="0" OnContent="" OffContent=""
+                                         RenderTransformOrigin="0.5,0.5">
+                        </ui:ToggleSwitch>
+                    </ikw:SimpleStackPanel>
+                    <ikw:SimpleStackPanel x:Name="TwoFingerZoomRow" Orientation="Horizontal" Spacing="8">
+                        <Image Source="{DynamicResource ZoomIcon}"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Height="24" Width="24" />
+                        <Label x:Name="TwoFingerZoomLabel"
+                               Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
+                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                               VerticalAlignment="Center"/>
+                        <ui:ToggleSwitch x:Name="ToggleSwitchEnableTwoFingerZoom"
+                                         MinWidth="0" OnContent="" OffContent=""
+                                         RenderTransformOrigin="0.5,0.5">
+                        </ui:ToggleSwitch>
+                    </ikw:SimpleStackPanel>
+                    <ikw:SimpleStackPanel x:Name="TwoFingerRotateRow" Orientation="Horizontal" Spacing="8">
+                        <Image Source="{DynamicResource RotateIcon}"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Height="24" Width="24" />
+                        <Label x:Name="TwoFingerRotateLabel"
+                               Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerRotate}"
+                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                               VerticalAlignment="Center"/>
+                        <ui:ToggleSwitch x:Name="ToggleSwitchEnableTwoFingerRotation"
+                                         MinWidth="0" OnContent="" OffContent=""
+                                         RenderTransformOrigin="0.5,0.5">
+                        </ui:ToggleSwitch>
+                    </ikw:SimpleStackPanel>
                 </ikw:SimpleStackPanel>
-                <ikw:SimpleStackPanel x:Name="TwoFingerMoveRow" Orientation="Horizontal" Spacing="8">
-                    <Image Source="{DynamicResource HandMoveIcon}"
-                           RenderOptions.BitmapScalingMode="HighQuality"
-                           Height="24" Width="24" />
-                    <Label x:Name="TwoFingerMoveLabel"
-                           Content="{x:Static props:FloatingBarStrings.Board_TwoFingerMove}"
-                           Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                           VerticalAlignment="Center"/>
-                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableTwoFingerTranslate"
-                                     MinWidth="0" OnContent="" OffContent=""
-                                     RenderTransformOrigin="0.5,0.5">
-                    </ui:ToggleSwitch>
-                </ikw:SimpleStackPanel>
-                <ikw:SimpleStackPanel x:Name="TwoFingerZoomRow" Orientation="Horizontal" Spacing="8">
-                    <Image Source="{DynamicResource ZoomIcon}"
-                           RenderOptions.BitmapScalingMode="HighQuality"
-                           Height="24" Width="24" />
-                    <Label x:Name="TwoFingerZoomLabel"
-                           Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
-                           Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                           VerticalAlignment="Center"/>
-                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableTwoFingerZoom"
-                                     MinWidth="0" OnContent="" OffContent=""
-                                     RenderTransformOrigin="0.5,0.5">
-                    </ui:ToggleSwitch>
-                </ikw:SimpleStackPanel>
-                <ikw:SimpleStackPanel x:Name="TwoFingerRotateRow" Orientation="Horizontal" Spacing="8">
-                    <Image Source="{DynamicResource RotateIcon}"
-                           RenderOptions.BitmapScalingMode="HighQuality"
-                           Height="24" Width="24" />
-                    <Label x:Name="TwoFingerRotateLabel"
-                           Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerRotate}"
-                           Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                           VerticalAlignment="Center"/>
-                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableTwoFingerRotation"
-                                     MinWidth="0" OnContent="" OffContent="" 
-                                     RenderTransformOrigin="0.5,0.5">
-                    </ui:ToggleSwitch>
-                </ikw:SimpleStackPanel>
-            </ikw:SimpleStackPanel>
+            </Grid>
         </ContentControl>
     </Grid>
 </UserControl>

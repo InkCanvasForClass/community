@@ -118,6 +118,8 @@ namespace Ink_Canvas.Properties
 
         public static string FloatingBar_Gesture_MultiTouchWriting => ResourceManager.GetString(nameof(FloatingBar_Gesture_MultiTouchWriting), _resourceCulture);
 
+        public static string FloatingBar_Gesture_TwoFinger => ResourceManager.GetString(nameof(FloatingBar_Gesture_TwoFinger), _resourceCulture);
+
         public static string FloatingBar_Gesture_TwoFingerRotate => ResourceManager.GetString(nameof(FloatingBar_Gesture_TwoFingerRotate), _resourceCulture);
 
         public static string FloatingBar_Gesture_TwoFingerZoom => ResourceManager.GetString(nameof(FloatingBar_Gesture_TwoFingerZoom), _resourceCulture);

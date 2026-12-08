@@ -852,25 +852,100 @@ namespace Ink_Canvas
 
         #region Gesture
 
+        /// <summary>正在把设置回填到开关 UI 时忽略 Toggled，避免写回或互斥逻辑改到别的上下文。</summary>
+        private bool _isApplyingGestureToggles;
+
+        /// <summary>当前手势上下文：视频展台优先，其次白板，最后桌面批注。</summary>
+        private bool IsBoothGestureContext => _isVideoPresenterSpecialMode;
+
+        private bool IsBoardGestureContext => !_isVideoPresenterSpecialMode && currentMode == 1;
+
+        private bool GestureMultiTouchEnabledForCurrentContext => IsBoothGestureContext
+            ? Settings.Gesture.IsEnableMultiTouchModeBooth
+            : IsBoardGestureContext ? Settings.Gesture.IsEnableMultiTouchModeBoard : Settings.Gesture.IsEnableMultiTouchMode;
+
+        private bool GestureTwoFingerTranslateEnabledForCurrentContext => IsBoothGestureContext
+            ? Settings.Gesture.IsEnableTwoFingerTranslateBooth
+            : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerTranslateBoard : Settings.Gesture.IsEnableTwoFingerTranslate;
+
+        private bool GestureTwoFingerZoomEnabledForCurrentContext => IsBoothGestureContext
+            ? Settings.Gesture.IsEnableTwoFingerZoomBooth
+            : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerZoomBoard : Settings.Gesture.IsEnableTwoFingerZoom;
+
+        private bool GestureTwoFingerRotationEnabledForCurrentContext => IsBoothGestureContext
+            ? Settings.Gesture.IsEnableTwoFingerRotationBooth
+            : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerRotationBoard : Settings.Gesture.IsEnableTwoFingerRotation;
+
+        private void SetGestureMultiTouchEnabledForCurrentContext(bool value)
+        {
+            if (IsBoothGestureContext) Settings.Gesture.IsEnableMultiTouchModeBooth = value;
+            else if (IsBoardGestureContext) Settings.Gesture.IsEnableMultiTouchModeBoard = value;
+            else Settings.Gesture.IsEnableMultiTouchMode = value;
+        }
+
+        private void SetGestureTwoFingerTranslateEnabledForCurrentContext(bool value)
+        {
+            if (IsBoothGestureContext) Settings.Gesture.IsEnableTwoFingerTranslateBooth = value;
+            else if (IsBoardGestureContext) Settings.Gesture.IsEnableTwoFingerTranslateBoard = value;
+            else Settings.Gesture.IsEnableTwoFingerTranslate = value;
+        }
+
+        private void SetGestureTwoFingerZoomEnabledForCurrentContext(bool value)
+        {
+            if (IsBoothGestureContext) Settings.Gesture.IsEnableTwoFingerZoomBooth = value;
+            else if (IsBoardGestureContext) Settings.Gesture.IsEnableTwoFingerZoomBoard = value;
+            else Settings.Gesture.IsEnableTwoFingerZoom = value;
+        }
+
+        private void SetGestureTwoFingerRotationEnabledForCurrentContext(bool value)
+        {
+            if (IsBoothGestureContext) Settings.Gesture.IsEnableTwoFingerRotationBooth = value;
+            else if (IsBoardGestureContext) Settings.Gesture.IsEnableTwoFingerRotationBoard = value;
+            else Settings.Gesture.IsEnableTwoFingerRotation = value;
+        }
+
+        /// <summary>当前上下文对应哪一套手势菜单：桌面用浮动栏菜单，白板/展台用板工具栏菜单。</summary>
+        private GesturePopupContent GesturePopupForCurrentContext
+            => IsBoardGestureContext || IsBoothGestureContext
+                ? BoardGesturePopupContent
+                : FloatingBarGesturePopupContent;
+
+        /// <summary>把当前上下文的手势设置回填到对应菜单的开关上（不触发写回）。</summary>
+        private void RefreshGestureTogglesForCurrentContext()
+        {
+            var content = GesturePopupForCurrentContext;
+            if (content == null) return;
+
+            _isApplyingGestureToggles = true;
+            try
+            {
+                content.MultiTouchToggle.IsOn = GestureMultiTouchEnabledForCurrentContext;
+                content.TwoFingerTranslateToggle.IsOn = GestureTwoFingerTranslateEnabledForCurrentContext;
+                content.TwoFingerZoomToggle.IsOn = GestureTwoFingerZoomEnabledForCurrentContext;
+                content.TwoFingerRotationToggle.IsOn = GestureTwoFingerRotationEnabledForCurrentContext;
+            }
+            finally
+            {
+                _isApplyingGestureToggles = false;
+            }
+        }
 
         private void ToggleSwitchEnableTwoFingerZoom_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!isLoaded) return;
+            if (!isLoaded || _isApplyingGestureToggles) return;
 
             var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
             bool isOn = toggle.IsOn;
 
-            if (sender == BoardToggleSwitchEnableTwoFingerZoom)
-                Settings.Gesture.IsEnableTwoFingerZoomBoard = isOn;
-            else
-                Settings.Gesture.IsEnableTwoFingerZoom = isOn;
+            SetGestureTwoFingerZoomEnabledForCurrentContext(isOn);
 
             if (isOn)
             {
-                if (sender == BoardToggleSwitchEnableTwoFingerZoom)
-                    BoardToggleSwitchEnableMultiTouchMode.IsOn = false;
-                else
-                    ToggleSwitchEnableMultiTouchMode.IsOn = false;
+                // 同一上下文内：开双指手势会关掉多指书写（其 Toggled 负责退出运行时）。
+                SetGestureMultiTouchEnabledForCurrentContext(false);
+                var content = GesturePopupForCurrentContext;
+                if (content?.MultiTouchToggle != null)
+                    content.MultiTouchToggle.IsOn = false;
             }
 
             CheckEnableTwoFingerGestureBtnColorPrompt();
@@ -880,119 +955,41 @@ namespace Ink_Canvas
 
         private void ToggleSwitchEnableMultiTouchMode_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!isLoaded) return;
+            if (!isLoaded || _isApplyingGestureToggles) return;
             var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
             bool isOn = toggle.IsOn;
-            bool isBoardSender = sender == BoardToggleSwitchEnableMultiTouchMode;
 
-            if (isBoardSender)
-                Settings.Gesture.IsEnableMultiTouchModeBoard = isOn;
-            else
-                Settings.Gesture.IsEnableMultiTouchMode = isOn;
+            SetGestureMultiTouchEnabledForCurrentContext(isOn);
 
             // 切换多指书写会改变触摸的采集方式：先清掉上一次留下的采集/捕获残余状态，
             // 否则残留的活动触点集合与触摸捕获会影响后续手势判定
             ResetTouchInputStateForMultiTouchToggle();
 
-            if (isOn)
-            {
-                if (!isInMultiTouchMode)
-                {
-                    // 保存当前编辑模式和绘图工具状态
-                    InkCanvasEditingMode currentEditingMode = inkCanvas.EditingMode;
-                    int currentDrawingShapeMode = drawingShapeMode;
-                    bool currentForceEraser = forceEraser;
-
-                    inkCanvas.StylusDown += MainWindow_StylusDown;
-                    inkCanvas.StylusMove += MainWindow_StylusMove;
-                    inkCanvas.StylusUp += MainWindow_StylusUp;
-                    inkCanvas.TouchDown += MainWindow_TouchDown;
-                    inkCanvas.TouchDown -= Main_Grid_TouchDown;
-
-                    // 先设为None再设回原来的模式，避免可能的事件冲突
-                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
-                    // 保存非笔画元素（如图片）
-                    var preservedElements = PreserveNonStrokeElements();
-                    inkCanvas.Children.Clear();
-                    // 恢复非笔画元素
-                    RestoreNonStrokeElements(preservedElements);
-                    isInMultiTouchMode = true;
-
-                    palmEraserWasEnabledBeforeMultiTouch = Settings.Canvas.EnablePalmEraser;
-                    Settings.Canvas.EnablePalmEraser = false;
-                    SaveSettingsToFile();
-
-                    // 恢复到之前的编辑状态
-                    inkCanvas.EditingMode = currentEditingMode;
-                    drawingShapeMode = currentDrawingShapeMode;
-                    forceEraser = currentForceEraser;
-                }
-            }
-            else
-            {
-                if (isInMultiTouchMode)
-                {
-                    // 保存当前编辑模式和绘图工具状态
-                    InkCanvasEditingMode currentEditingMode = inkCanvas.EditingMode;
-                    int currentDrawingShapeMode = drawingShapeMode;
-                    bool currentForceEraser = forceEraser;
-
-                    inkCanvas.StylusDown -= MainWindow_StylusDown;
-                    inkCanvas.StylusMove -= MainWindow_StylusMove;
-                    inkCanvas.StylusUp -= MainWindow_StylusUp;
-                    inkCanvas.TouchDown -= MainWindow_TouchDown;
-                    inkCanvas.TouchDown += Main_Grid_TouchDown;
-
-                    // 先设为None再设回原来的模式，避免可能的事件冲突
-                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
-                    // 保存非笔画元素（如图片）
-                    var preservedElements = PreserveNonStrokeElements();
-                    inkCanvas.Children.Clear();
-                    // 恢复非笔画元素
-                    RestoreNonStrokeElements(preservedElements);
-                    isInMultiTouchMode = false;
-
-                    if (palmEraserWasEnabledBeforeMultiTouch)
-                    {
-                        Settings.Canvas.EnablePalmEraser = true;
-                        SaveSettingsToFile();
-                    }
-
-                    // 恢复到之前的编辑状态
-                    inkCanvas.EditingMode = currentEditingMode;
-                    drawingShapeMode = currentDrawingShapeMode;
-                    forceEraser = currentForceEraser;
-                }
-            }
+            ApplyMultiTouchModeRuntime(isOn);
 
             EnsureRealtimeStylusPipelineBinding();
 
-            // 如果启用多指书写模式，强制禁用同模式下的所有双指手势
+            // 如果启用多指书写模式，强制禁用同一上下文下的所有双指手势
             if (isOn)
             {
-                if (isBoardSender)
+                SetGestureTwoFingerTranslateEnabledForCurrentContext(false);
+                SetGestureTwoFingerZoomEnabledForCurrentContext(false);
+                SetGestureTwoFingerRotationEnabledForCurrentContext(false);
+
+                var content = GesturePopupForCurrentContext;
+                _isApplyingGestureToggles = true;
+                try
                 {
-                    Settings.Gesture.IsEnableTwoFingerTranslateBoard = false;
-                    Settings.Gesture.IsEnableTwoFingerZoomBoard = false;
-                    Settings.Gesture.IsEnableTwoFingerRotationBoard = false;
-                    if (BoardToggleSwitchEnableTwoFingerTranslate != null)
-                        BoardToggleSwitchEnableTwoFingerTranslate.IsOn = false;
-                    if (BoardToggleSwitchEnableTwoFingerZoom != null)
-                        BoardToggleSwitchEnableTwoFingerZoom.IsOn = false;
-                    if (BoardToggleSwitchEnableTwoFingerRotation != null)
-                        BoardToggleSwitchEnableTwoFingerRotation.IsOn = false;
+                    if (content?.TwoFingerTranslateToggle != null)
+                        content.TwoFingerTranslateToggle.IsOn = false;
+                    if (content?.TwoFingerZoomToggle != null)
+                        content.TwoFingerZoomToggle.IsOn = false;
+                    if (content?.TwoFingerRotationToggle != null)
+                        content.TwoFingerRotationToggle.IsOn = false;
                 }
-                else
+                finally
                 {
-                    Settings.Gesture.IsEnableTwoFingerTranslate = false;
-                    Settings.Gesture.IsEnableTwoFingerZoom = false;
-                    Settings.Gesture.IsEnableTwoFingerRotation = false;
-                    if (ToggleSwitchEnableTwoFingerTranslate != null)
-                        ToggleSwitchEnableTwoFingerTranslate.IsOn = false;
-                    if (ToggleSwitchEnableTwoFingerZoom != null)
-                        ToggleSwitchEnableTwoFingerZoom.IsOn = false;
-                    if (ToggleSwitchEnableTwoFingerRotation != null)
-                        ToggleSwitchEnableTwoFingerRotation.IsOn = false;
+                    _isApplyingGestureToggles = false;
                 }
             }
 
@@ -1001,24 +998,97 @@ namespace Ink_Canvas
             SaveSettingsToFile();
         }
 
+        /// <summary>
+        /// 按目标状态重建多指书写的触摸采集方式（不写开关 UI）。
+        /// 触摸采集靠事件订阅切换，是全局运行时状态；三个模式的手势设置各自独立，
+        /// 切换模式后必须调用此方法把运行时对齐到新模式。
+        /// </summary>
+        private void ApplyMultiTouchModeRuntime(bool enable)
+        {
+            if (inkCanvas == null || isInMultiTouchMode == enable) return;
+
+            var currentEditingMode = inkCanvas.EditingMode;
+            int currentDrawingShapeMode = drawingShapeMode;
+            bool currentForceEraser = forceEraser;
+
+            if (enable)
+            {
+                inkCanvas.StylusDown += MainWindow_StylusDown;
+                inkCanvas.StylusMove += MainWindow_StylusMove;
+                inkCanvas.StylusUp += MainWindow_StylusUp;
+                inkCanvas.TouchDown += MainWindow_TouchDown;
+                inkCanvas.TouchDown -= Main_Grid_TouchDown;
+            }
+            else
+            {
+                inkCanvas.StylusDown -= MainWindow_StylusDown;
+                inkCanvas.StylusMove -= MainWindow_StylusMove;
+                inkCanvas.StylusUp -= MainWindow_StylusUp;
+                inkCanvas.TouchDown -= MainWindow_TouchDown;
+                inkCanvas.TouchDown += Main_Grid_TouchDown;
+            }
+
+            // 先设为 None 再设回原来的模式，避免可能的事件冲突
+            inkCanvas.EditingMode = InkCanvasEditingMode.None;
+            var preservedElements = PreserveNonStrokeElements();
+            inkCanvas.Children.Clear();
+            RestoreNonStrokeElements(preservedElements);
+            isInMultiTouchMode = enable;
+
+            if (enable)
+            {
+                palmEraserWasEnabledBeforeMultiTouch = Settings.Canvas.EnablePalmEraser;
+                Settings.Canvas.EnablePalmEraser = false;
+            }
+            else if (palmEraserWasEnabledBeforeMultiTouch)
+            {
+                Settings.Canvas.EnablePalmEraser = true;
+            }
+
+            inkCanvas.EditingMode = currentEditingMode;
+            drawingShapeMode = currentDrawingShapeMode;
+            forceEraser = currentForceEraser;
+            EnsureRealtimeStylusPipelineBinding();
+            SaveSettingsToFile();
+        }
+
+        /// <summary>
+        /// 切换模式（桌面/白板/展台）后，把多指书写的运行时状态对齐到目标模式自己的设置。
+        /// 否则会出现“开关显示开着但实际手势不生效、必须手动关一次再开”的不一致。
+        /// </summary>
+        private void SyncMultiTouchModeWithCurrentMode()
+        {
+            if (!isLoaded || inkCanvas == null) return;
+
+            bool target = GestureMultiTouchEnabledForCurrentContext;
+            if (isInMultiTouchMode == target)
+            {
+                RefreshGestureTogglesForCurrentContext();
+                CheckEnableTwoFingerGestureBtnColorPrompt();
+                return;
+            }
+
+            ResetTouchInputStateForMultiTouchToggle();
+            ApplyMultiTouchModeRuntime(target);
+            RefreshGestureTogglesForCurrentContext();
+            CheckEnableTwoFingerGestureBtnColorPrompt();
+        }
+
         private void ToggleSwitchEnableTwoFingerTranslate_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!isLoaded) return;
+            if (!isLoaded || _isApplyingGestureToggles) return;
 
             var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
             bool isOn = toggle.IsOn;
 
-            if (sender == BoardToggleSwitchEnableTwoFingerTranslate)
-                Settings.Gesture.IsEnableTwoFingerTranslateBoard = isOn;
-            else
-                Settings.Gesture.IsEnableTwoFingerTranslate = isOn;
+            SetGestureTwoFingerTranslateEnabledForCurrentContext(isOn);
 
             if (isOn)
             {
-                if (sender == BoardToggleSwitchEnableTwoFingerTranslate)
-                    BoardToggleSwitchEnableMultiTouchMode.IsOn = false;
-                else
-                    ToggleSwitchEnableMultiTouchMode.IsOn = false;
+                SetGestureMultiTouchEnabledForCurrentContext(false);
+                var content = GesturePopupForCurrentContext;
+                if (content?.MultiTouchToggle != null)
+                    content.MultiTouchToggle.IsOn = false;
             }
 
             CheckEnableTwoFingerGestureBtnColorPrompt();
@@ -1028,22 +1098,19 @@ namespace Ink_Canvas
 
         private void ToggleSwitchEnableTwoFingerRotation_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!isLoaded) return;
+            if (!isLoaded || _isApplyingGestureToggles) return;
 
             var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
             bool isOn = toggle.IsOn;
 
-            if (sender == BoardToggleSwitchEnableTwoFingerRotation)
-                Settings.Gesture.IsEnableTwoFingerRotationBoard = isOn;
-            else
-                Settings.Gesture.IsEnableTwoFingerRotation = isOn;
+            SetGestureTwoFingerRotationEnabledForCurrentContext(isOn);
 
             if (isOn)
             {
-                if (sender == BoardToggleSwitchEnableTwoFingerRotation)
-                    BoardToggleSwitchEnableMultiTouchMode.IsOn = false;
-                else
-                    ToggleSwitchEnableMultiTouchMode.IsOn = false;
+                SetGestureMultiTouchEnabledForCurrentContext(false);
+                var content = GesturePopupForCurrentContext;
+                if (content?.MultiTouchToggle != null)
+                    content.MultiTouchToggle.IsOn = false;
             }
 
             CheckEnableTwoFingerGestureBtnColorPrompt();

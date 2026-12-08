@@ -49,7 +49,7 @@ namespace Ink_Canvas
                 && (_currentToolMode == "pen" || _currentToolMode == "color"
                     || GetPalmLogicalEditingMode() == InkCanvasEditingMode.Ink)
                 && !isInMultiTouchMode
-                && !(currentMode == 1 ? Settings.Gesture.IsEnableMultiTouchModeBoard : Settings.Gesture.IsEnableMultiTouchMode);
+                && !GestureMultiTouchEnabledForCurrentContext;
         }
 
         private bool UpdatePalmContact(PalmEraserContactTracker contact, double width, double height,

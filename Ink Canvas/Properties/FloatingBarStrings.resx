@@ -165,6 +165,9 @@
   <data name="FloatingBar_Gesture_MultiTouchWriting" xml:space="preserve">
     <value>多指书写</value>
   </data>
+  <data name="FloatingBar_Gesture_TwoFinger" xml:space="preserve">
+    <value>双指手势</value>
+  </data>
   <data name="FloatingBar_Gesture_TwoFingerRotate" xml:space="preserve">
     <value>双指旋转</value>
   </data>

@@ -591,16 +591,9 @@ namespace Ink_Canvas
                 Math.Atan2(currentSecond.Y - currentFirst.Y, currentSecond.X - currentFirst.X)
                 - Math.Atan2(previousSecond.Y - previousFirst.Y, previousSecond.X - previousFirst.X));
 
-            var isBoardMode = currentMode == 1;
-            var enableTranslate = isBoardMode
-                ? Settings.Gesture.IsEnableTwoFingerTranslateBoard
-                : Settings.Gesture.IsEnableTwoFingerTranslate;
-            var enableRotate = isBoardMode
-                ? Settings.Gesture.IsEnableTwoFingerRotationBoard
-                : Settings.Gesture.IsEnableTwoFingerRotation;
-            var enableZoom = isBoardMode
-                ? Settings.Gesture.IsEnableTwoFingerZoomBoard
-                : Settings.Gesture.IsEnableTwoFingerZoom;
+            var enableTranslate = GestureTwoFingerTranslateEnabledForCurrentContext;
+            var enableRotate = GestureTwoFingerRotationEnabledForCurrentContext;
+            var enableZoom = GestureTwoFingerZoomEnabledForCurrentContext;
 
             var matrix = Matrix.Identity;
             if (enableTranslate)
@@ -1044,9 +1037,7 @@ namespace Ink_Canvas
             _winRTInkInputGate.CanvasInputEnabled =
                 IsEnabled && IsVisible && inkCanvas != null && !IsPluginCanvasToolActive;
             _winRTInkInputGate.PageFrozen = IsCurrentPageFrozen;
-            _winRTInkInputGate.MultiTouchWriting = currentMode == 0
-                ? Settings.Gesture.IsEnableMultiTouchMode || isInMultiTouchMode
-                : Settings.Gesture.IsEnableMultiTouchModeBoard || isInMultiTouchMode;
+            _winRTInkInputGate.MultiTouchWriting = GestureMultiTouchEnabledForCurrentContext || isInMultiTouchMode;
             _winRTInkInputGate.TwoFingerGestureAllowed = ResolveTwoFingerGestureAllowed();
             _winRTInkInputGate.PalmEraserEnabled = Settings.Canvas.EnablePalmEraser;
 
