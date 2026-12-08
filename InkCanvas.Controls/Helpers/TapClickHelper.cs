@@ -26,6 +26,20 @@ namespace Ink_Canvas.Controls
         private static readonly ConditionalWeakTable<UIElement, TapSession> Sessions = new();
         private static readonly ConditionalWeakTable<Popup, object> ConfiguredPopups = new();
 
+        /// <summary>最近一次在挂载了轻点处理的元素上按下的那个元素。</summary>
+        private static WeakReference<UIElement> _activeMousePressElement;
+
+        /// <summary>本次按下发生在哪里：无记录 / 别处 / 某个挂载了轻点处理的元素。</summary>
+        private enum PressOwner
+        {
+            None = 0,
+            Other = 1,
+            TapElement = 2
+        }
+
+        private static PressOwner _pressOwner;
+        private static bool _globalMouseHookInstalled;
+
         /// <summary>
         /// 在元素上禁用 WPF PressAndHold / Flicks / 触摸反馈，防止弹窗（独立 PopupRoot）内首下点击被拖延或吞噬。
         /// </summary>
@@ -78,6 +92,7 @@ namespace Ink_Canvas.Controls
             if (element == null) return;
 
             DisableStylusGestures(element);
+            EnsureGlobalMouseHook();
 
             if (Sessions.TryGetValue(element, out var existing))
             {
@@ -105,6 +120,8 @@ namespace Ink_Canvas.Controls
             if (!element.IsEnabled) return;
             if (e.ChangedButton != MouseButton.Left) return;
 
+            _pressOwner = PressOwner.TapElement;
+            _activeMousePressElement = new WeakReference<UIElement>(element);
             session.OnPress?.Invoke(e);
         }
 
@@ -113,7 +130,46 @@ namespace Ink_Canvas.Controls
             if (!element.IsEnabled) return;
             if (e.ChangedButton != MouseButton.Left) return;
 
-            session.OnTap?.Invoke(e);
+            // 只有“按下”也发生在本元素上才算一次点击：
+            // 从画布按下、一路书写到工具栏再抬起时，按钮只会收到 MouseUp，不能因此触发点击。
+            bool pressedHere = _pressOwner == PressOwner.TapElement
+                && _activeMousePressElement != null
+                && _activeMousePressElement.TryGetTarget(out var pressed)
+                && ReferenceEquals(pressed, element);
+            // 完全没有按下记录时保持兼容：UI 自动化/单测会直接派发 MouseUp。
+            bool noPressRecorded = _pressOwner == PressOwner.None;
+
+            _pressOwner = PressOwner.None;
+            _activeMousePressElement = null;
+
+            if (pressedHere || noPressRecorded)
+                session.OnTap?.Invoke(e);
+        }
+
+        /// <summary>任意窗口的新按下都会覆盖上一次的按下记录，避免其残留后误触发下一次抬起。</summary>
+        private static void EnsureGlobalMouseHook()
+        {
+            if (_globalMouseHookInstalled) return;
+            _globalMouseHookInstalled = true;
+            InputManager.Current.PreProcessInput += OnGlobalPreProcessInput;
+        }
+
+        private static void OnGlobalPreProcessInput(object sender, PreProcessInputEventArgs e)
+        {
+            var input = e.StagingItem?.Input;
+            if (input == null) return;
+
+            bool isPress =
+                input is MouseButtonEventArgs && input.RoutedEvent == Mouse.PreviewMouseDownEvent
+                || input is TouchEventArgs && input.RoutedEvent == UIElement.PreviewTouchDownEvent
+                || input is StylusEventArgs && input.RoutedEvent == Stylus.PreviewStylusDownEvent;
+
+            if (isPress)
+            {
+                // 先记成“按下发生在别处”，若命中的是挂了轻点处理的元素，其 MouseDown 会改写为 TapElement。
+                _pressOwner = PressOwner.Other;
+                _activeMousePressElement = null;
+            }
         }
     }
 }

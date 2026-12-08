@@ -41,7 +41,8 @@ namespace Ink_Canvas.Helpers
         private static readonly Dictionary<int, long> ActiveTouchContacts = new();
         private static readonly Dictionary<int, long> ActiveStylusContacts = new();
 
-        private static DispatcherTimer _captureWatchdog;
+        /// <summary>一次接触完全结束（触摸/笔抬起、状态已复位）后触发，供上层做空闲收尾。</summary>
+        internal static event Action ContactsEnded;
 
         internal static void Initialize()
         {
@@ -52,13 +53,6 @@ namespace Ink_Canvas.Helpers
             ComponentDispatcher.ThreadFilterMessage += OnThreadFilterMessage;
 
             AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
-
-            _captureWatchdog = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = TimeSpan.FromMilliseconds(1000)
-            };
-            _captureWatchdog.Tick += (_, _) => ReleaseCaptureWhenIdle();
-            _captureWatchdog.Start();
         }
 
         #region 接触状态
@@ -114,6 +108,14 @@ namespace Ink_Canvas.Helpers
 
             TrackContacts(input);
 
+            // 接触结束是天然的空闲点：在这里清理画布上因丢失 Up 残留的鼠标捕获，
+            // 不再靠 1 秒一次的定时轮询（没有输入时本来也没有可清理的对象）。
+            if (IsContactEnd(input))
+            {
+                NotifyContactsEnded(input);
+                return;
+            }
+
             if (!IsContactStart(input)) return;
 
             try
@@ -131,6 +133,31 @@ namespace Ink_Canvas.Helpers
         {
             return input is TouchEventArgs && input.RoutedEvent == UIElement.PreviewTouchDownEvent
                 || input is StylusEventArgs && input.RoutedEvent == Stylus.PreviewStylusDownEvent;
+        }
+
+        private static bool IsContactEnd(InputEventArgs input)
+        {
+            return input is TouchEventArgs && input.RoutedEvent == UIElement.PreviewTouchUpEvent
+                || input is StylusEventArgs && input.RoutedEvent == Stylus.PreviewStylusUpEvent;
+        }
+
+        /// <summary>
+        /// 接触结束后的空闲收尾：释放残留捕获并通知上层（替代原来的 1 秒轮询定时器）。
+        /// 排到输入路由之后执行，此时捕获与 IsStylusCaptured 才是最终值。
+        /// </summary>
+        private static void NotifyContactsEnded(InputEventArgs input)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+
+            dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { ReleaseCaptureWhenIdle(); }
+                catch (Exception ex) { Debug.WriteLine(ex); }
+
+                try { ContactsEnded?.Invoke(); }
+                catch (Exception ex) { Debug.WriteLine(ex); }
+            }), DispatcherPriority.Background);
         }
 
         private static void TrackContacts(InputEventArgs input)
@@ -179,6 +206,17 @@ namespace Ink_Canvas.Helpers
             if (inputSource == null) return;
             if (captured is not DependencyObject capturedElement) return;
             if (IsPopupRootElement(capturedElement)) return;
+
+            // 滑块/滚动条拖动拇指（Thumb）的捕获：新接触按下说明上一次拖动已经结束，
+            // 残留捕获会抢走本次点击（典型现象：触摸屏拖完滑块后要点两下其他控件才有反应）。
+            if (capturedElement is System.Windows.Controls.Primitives.Thumb)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[触摸全局] 新接触释放拖动拇指残留捕获 {capturedElement.GetType().Name}",
+                    LogHelper.LogType.Trace);
+                Mouse.Capture(null);
+                return;
+            }
 
             var capturedSource = PresentationSource.FromDependencyObject(capturedElement);
             if (capturedSource != null && ReferenceEquals(capturedSource, inputSource))
