@@ -88,9 +88,7 @@ namespace Ink_Canvas
                 System.Windows.Controls.Canvas.SetTop(rect, state.LastY - height / 2);
                 layer.Children.Add(rect);
 
-                string sizeText = state.LastW > 0 && state.LastH > 0
-                    ? $"{state.LastW:F0}×{state.LastH:F0} DIP"
-                    : $"{state.LastRawW}×{state.LastRawH} raw";
+                string sizeText = $"{state.LastW:F2}×{state.LastH:F2} DIP (raw {state.LastRawW}×{state.LastRawH})";
                 var label = new TextBlock
                 {
                     Text = $"#{pair.Key}  {sizeText}  P={state.LastPressure:F2}",

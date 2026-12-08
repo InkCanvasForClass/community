@@ -64,6 +64,8 @@ namespace Ink_Canvas
         private readonly Dictionary<int, RawContactState> _rawContacts =
             new Dictionary<int, RawContactState>();
         private readonly HashSet<IntPtr> _rawTouchDeviceHandles = new HashSet<IntPtr>();
+        /// <summary>已记录过原始尺寸能力诊断的设备，避免每帧刷日志。</summary>
+        private readonly HashSet<IntPtr> _rawSizeDiagLogged = new HashSet<IntPtr>();
         private readonly HashSet<int> _rawSuppressedWpfTouches = new HashSet<int>();
         /// <summary>已被 raw 接管、需要在 Move/Up 继续屏蔽的触摸 Stylus 设备。</summary>
         private readonly HashSet<int> _rawSuppressedWpfStyli = new HashSet<int>();
@@ -1012,6 +1014,8 @@ namespace Ink_Canvas
             _rawInputSuspectDead = false;
             _rawLastDevice = frame.Device ?? "-";
 
+            LogRawSizeDiagnosticsOnce(frame);
+
             _rawTrackInputs.Clear();
             foreach (var contact in frame.Contacts)
             {
@@ -1073,6 +1077,30 @@ namespace Ink_Canvas
                 WidthLogMax: first.WLogMax, HeightLogMax: first.HLogMax,
                 DeviceKey: frame.Device ?? string.Empty);
             PalmEraserPreviewBridge.Publish(sample);
+        }
+
+        /// <summary>每台设备首次出帧时记录一次原始宽高与量程，定位 0×0/尺寸异常。</summary>
+        private void LogRawSizeDiagnosticsOnce(RawHidTouch.RawFrame frame)
+        {
+            if (frame.DeviceHandle == IntPtr.Zero) return;
+            if (!_rawSizeDiagLogged.Add(frame.DeviceHandle)) return;
+
+            RawHidTouch.RawContact first = null;
+            if (frame.Contacts != null)
+            {
+                foreach (var contact in frame.Contacts)
+                {
+                    if (first == null) first = contact;
+                    if (contact.Down) { first = contact; break; }
+                }
+            }
+            if (first == null) return;
+
+            LogHelper.WriteLogToFile(
+                $"[Raw尺寸诊断] 设备={frame.Device} W={first.WLogical}/{first.WLogMax} " +
+                $"H={first.HLogical}/{first.HLogMax} X={first.XLogical}/{first.XLogMax} " +
+                $"Y={first.YLogical}/{first.YLogMax} P={first.Pressure01}",
+                LogHelper.LogType.Trace);
         }
 
         /// <summary>
@@ -1165,7 +1193,7 @@ namespace Ink_Canvas
             state.SuppressedByUi = false;
 
             RawDiag($"按下进入画布 id={ev.StableId} canvas=({point.X:F1},{point.Y:F1}) " +
-                    $"W={ev.W:F1} H={ev.H:F1} P={ev.Pressure01:F2} " +
+                    $"W={ev.W:F2} H={ev.H:F2} raw={ev.RawW}×{ev.RawH} P={ev.Pressure01:F2} " +
                     $"multi={MultiTouchWritingEnabled} own={CanRawStackOwnTouchInput()} " +
                     $"contacts={_rawContacts.Count} palm={_rawPalmActive}");
 
