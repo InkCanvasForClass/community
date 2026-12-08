@@ -113,7 +113,8 @@ namespace Ink_Canvas.Helpers
                 report.AppendLine($"  branchAware[{i}]={segment.Start.X:F1},{segment.Start.Y:F1}->{segment.End.X:F1},{segment.End.Y:F1}; sources=[{string.Join(",", segment.SourceStrokes.Select(source => strokes.IndexOf(source)))}]");
             }
 
-            var branchAwareGraph = BuildHandDrawnGeometryGraph(branchAwareMerged);
+            var branchAwareGraph = BuildHandDrawnGeometryGraph(
+                branchAwareMerged, allowSingleEndpointSupportSnap: true);
             report.AppendLine($"stage3.branchAwareGraph: vertices={branchAwareGraph.Vertices.Count}; edges={branchAwareGraph.Edges.Count}; components={branchAwareGraph.Components.Count}");
             for (int c = 0; c < branchAwareGraph.Components.Count; c++)
             {
@@ -271,7 +272,8 @@ namespace Ink_Canvas.Helpers
             // one complete supported solid topology.
             var branchAwareMerge = MergeCollinearPenLiftFragments(
                 rawSegments, endpointSnapTolerance, allowJunctionSeamMerge: true);
-            var branchAwareGraph = BuildHandDrawnGeometryGraph(branchAwareMerge);
+            var branchAwareGraph = BuildHandDrawnGeometryGraph(
+                branchAwareMerge, allowSingleEndpointSupportSnap: true);
             var branchAwareAttempt = AnalyzeGraph(
                 branchAwareGraph, activeStroke, windowSize,
                 enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
@@ -834,7 +836,9 @@ namespace Ink_Canvas.Helpers
             return new GraphComponent(graph.Vertices, remaining.ToList());
         }
 
-        private static Graph BuildHandDrawnGeometryGraph(IList<RawSegment> rawSegments)
+        private static Graph BuildHandDrawnGeometryGraph(
+            IList<RawSegment> rawSegments,
+            bool allowSingleEndpointSupportSnap = false)
         {
             var vertices = new List<Vertex>();
             var edgesByKey = new Dictionary<long, GraphEdge>();
@@ -1010,6 +1014,97 @@ namespace Ink_Canvas.Helpers
 
                 UnionEndpointClusters(parents, clusterMembers, firstRoot, firstTargetRoot);
                 UnionEndpointClusters(parents, clusterMembers, secondRoot, secondTargetRoot);
+            }
+
+            if (allowSingleEndpointSupportSnap)
+            {
+                // In a projected wireframe, a hidden edge may be interrupted around
+                // a visible crossing. Once the two hidden fragments are joined, the
+                // crossing-side endpoint can be left slightly short of its real
+                // corner. Snap only that one unsupported endpoint when the opposite
+                // endpoint is already anchored by two independent strokes and there
+                // is exactly one nearby independently-supported corner. The fallback
+                // is accepted only if the complete resulting graph matches a solid.
+                const double maximumSingleEndpointGap = 26.0;
+                const double maximumSingleEndpointClusterDiameter = 48.0;
+                for (int segmentIndex = 0; segmentIndex < junctionAwareSegments.Count; segmentIndex++)
+                {
+                    int firstEndpoint = segmentIndex * 2;
+                    int secondEndpoint = firstEndpoint + 1;
+                    int firstRoot = FindEndpointClusterRoot(parents, firstEndpoint);
+                    int secondRoot = FindEndpointClusterRoot(parents, secondEndpoint);
+                    if (firstRoot == secondRoot)
+                        continue;
+
+                    var segmentSources = junctionAwareSegments[segmentIndex].SourceStrokes;
+                    int firstSupport = CountIndependentEndpointSources(
+                        firstRoot, segmentSources, parents, clusterMembers,
+                        endpointSources, endpointIsStrokeEndpoint);
+                    int secondSupport = CountIndependentEndpointSources(
+                        secondRoot, segmentSources, parents, clusterMembers,
+                        endpointSources, endpointIsStrokeEndpoint);
+                    if ((firstSupport >= 2) == (secondSupport >= 2))
+                        continue;
+
+                    int unsupportedEndpoint = firstSupport >= 2 ? secondEndpoint : firstEndpoint;
+                    int unsupportedRoot = firstSupport >= 2 ? secondRoot : firstRoot;
+                    int anchoredRoot = firstSupport >= 2 ? firstRoot : secondRoot;
+                    int bestTargetRoot = -1;
+                    double bestTargetDistance = maximumSingleEndpointGap;
+                    bool ambiguousTarget = false;
+
+                    for (int rootIndex = 0; rootIndex < endpointCount; rootIndex++)
+                    {
+                        if (FindEndpointClusterRoot(parents, rootIndex) != rootIndex ||
+                            rootIndex == unsupportedRoot ||
+                            rootIndex == anchoredRoot)
+                            continue;
+
+                        int independentSources = CountIndependentEndpointSources(
+                            rootIndex, segmentSources, parents, clusterMembers,
+                            endpointSources, endpointIsStrokeEndpoint);
+                        if (independentSources < 2)
+                            continue;
+
+                        double nearestDistance = clusterMembers[rootIndex]
+                            .Select(member => Distance(
+                                endpointPoints[unsupportedEndpoint], endpointPoints[member]))
+                            .DefaultIfEmpty(double.MaxValue)
+                            .Min();
+                        if (nearestDistance > maximumSingleEndpointGap)
+                            continue;
+
+                        if (nearestDistance < bestTargetDistance - 2.0)
+                        {
+                            bestTargetDistance = nearestDistance;
+                            bestTargetRoot = rootIndex;
+                            ambiguousTarget = false;
+                        }
+                        else if (Math.Abs(nearestDistance - bestTargetDistance) <= 2.0)
+                        {
+                            ambiguousTarget = true;
+                        }
+                    }
+
+                    if (bestTargetRoot < 0 || ambiguousTarget)
+                        continue;
+
+                    bool withinDiameter = true;
+                    foreach (int firstMember in clusterMembers[unsupportedRoot])
+                    foreach (int secondMember in clusterMembers[bestTargetRoot])
+                    {
+                        if (Distance(endpointPoints[firstMember], endpointPoints[secondMember]) >
+                            maximumSingleEndpointClusterDiameter)
+                        {
+                            withinDiameter = false;
+                            break;
+                        }
+                    }
+
+                    if (withinDiameter)
+                        UnionEndpointClusters(parents, clusterMembers,
+                            unsupportedRoot, bestTargetRoot);
+                }
             }
 
             var endpointVertexIndices = new int[endpointCount];
@@ -2279,135 +2374,153 @@ namespace Ink_Canvas.Helpers
                     InkGeometryLineStyle.Solid,
                     null));
 
-            // A line segment being inside a projected polygon does not prove that
-            // the polygon is in front of it. Infer a hidden corner only when one
-            // non-incident face consistently covers EVERY edge radiating from the
-            // same vertex. This avoids classifying isolated visible face edges as
-            // hidden merely because they pass through another face's 2D projection.
-            var candidates = new List<Tuple<int, SolidFaceCycle, double>>();
+            // A 2D point-inside-face test alone cannot determine depth: in an
+            // isometric/perspective projection, a front vertex can also lie inside
+            // the projected polygon of a rear face. Treat separated source fragments
+            // as explicit drawing evidence and require all three edges from exactly
+            // one non-incident corner to carry that evidence before calling the
+            // corner occluded. Ambiguous or continuous sketches stay solid.
+            var occludedCornerCandidates = new List<Tuple<int, SolidFaceCycle>>();
             foreach (int globalVertex in component.VerticesByIndex.Keys)
             {
                 var incidentEdges = component.Edges
                     .Where(edge => edge.Start == globalVertex || edge.End == globalVertex)
                     .ToArray();
-                if (incidentEdges.Length < 3)
+                if (incidentEdges.Length != 3 ||
+                    !incidentEdges.All(edge => HasSeparatedSourceFragments(edge.SourceStrokes)))
                     continue;
 
                 Point vertexPosition = component.VerticesByIndex[globalVertex].Position;
                 foreach (var face in faces)
                 {
-                    if (face.Vertices.Contains(globalVertex))
+                    if (face.Vertices.Length != 4 || face.Vertices.Contains(globalVertex))
                         continue;
 
                     var polygon = face.Vertices
                         .Select(index => component.VerticesByIndex[index].Position)
                         .ToArray();
-                    if (!IsStrictlyInsidePolygon(vertexPosition, polygon))
-                        continue;
-
-                    double minimumCoverage = 1.0;
-                    bool coversEveryIncidentEdge = true;
-                    foreach (var edge in incidentEdges)
+                    if (IsConvexPolygon(polygon) &&
+                        IsStrictlyInsidePolygon(vertexPosition, polygon))
                     {
-                        int otherVertex = edge.Start == globalVertex ? edge.End : edge.Start;
-                        Point otherPosition = component.VerticesByIndex[otherVertex].Position;
-                        double coverage = GetEdgeCoverageByPolygon(
-                            vertexPosition, otherPosition, polygon);
-                        minimumCoverage = Math.Min(minimumCoverage, coverage);
-                        if (coverage < 0.8)
-                        {
-                            coversEveryIncidentEdge = false;
-                            break;
-                        }
+                        occludedCornerCandidates.Add(Tuple.Create(globalVertex, face));
                     }
-
-                    if (coversEveryIncidentEdge)
-                        candidates.Add(Tuple.Create(globalVertex, face, minimumCoverage));
                 }
             }
 
-            // If the projection admits more than one possible occluded corner,
-            // depth order is ambiguous. Leave all such edges solid rather than
-            // guessing and hiding visible geometry.
-            var vertexCandidates = candidates
-                .GroupBy(candidate => candidate.Item1)
-                .Select(group => group
-                    .OrderByDescending(candidate => candidate.Item3)
-                    .First())
+            var candidateVertices = occludedCornerCandidates
+                .Select(candidate => candidate.Item1)
+                .Distinct()
                 .ToArray();
-            if (vertexCandidates.Length != 1)
+            if (candidateVertices.Length != 1)
                 return result;
 
-            int hiddenVertex = vertexCandidates[0].Item1;
-            string occludingFaceId = vertexCandidates[0].Item2.Id;
-            var hiddenEdges = component.Edges
-                .Where(edge => edge.Start == hiddenVertex || edge.End == hiddenVertex)
-                .ToHashSet();
+            int hiddenVertex = candidateVertices[0];
+            var selectedFace = occludedCornerCandidates
+                .Where(candidate => candidate.Item1 == hiddenVertex)
+                .Select(candidate => candidate.Item2)
+                .OrderByDescending(face => face.Vertices.Length)
+                .FirstOrDefault();
+            if (selectedFace == null)
+                return result;
 
-            foreach (var edge in hiddenEdges)
+            foreach (var edge in component.Edges.Where(
+                         edge => edge.Start == hiddenVertex || edge.End == hiddenVertex))
             {
-                // A coincident visible edge takes precedence over a hidden edge in
-                // engineering drawings. Since this result stores one style per
-                // semantic edge, conservatively keep the overlapping edge solid.
-                bool overlapsVisibleEdge = component.Edges.Any(other =>
-                    !hiddenEdges.Contains(other) &&
-                    AreCollinearSegmentsOverlapping(component, edge, other));
-                if (overlapsVisibleEdge)
-                    continue;
-
                 result[edge] = new EdgeVisibilityInfo(
                     InkGeometryEdgeVisibility.Hidden,
                     InkGeometryLineStyle.Dashed,
-                    occludingFaceId);
+                    selectedFace.Id);
             }
 
             return result;
         }
 
-        private static double GetEdgeCoverageByPolygon(
-            Point start,
-            Point end,
-            IList<Point> polygon)
+        private static bool IsConvexPolygon(IList<Point> polygon)
         {
-            double[] samples = { 0.15, 0.325, 0.5, 0.675, 0.85 };
-            int covered = 0;
-            foreach (double amount in samples)
+            if (polygon == null || polygon.Count < 3)
+                return false;
+
+            double sign = 0;
+            for (int i = 0; i < polygon.Count; i++)
             {
-                var sample = Interpolate(start, end, amount);
-                if (IsStrictlyInsidePolygon(sample, polygon))
-                    covered++;
+                Point a = polygon[i];
+                Point b = polygon[(i + 1) % polygon.Count];
+                Point c = polygon[(i + 2) % polygon.Count];
+                double cross = (b.X - a.X) * (c.Y - b.Y) -
+                               (b.Y - a.Y) * (c.X - b.X);
+                if (Math.Abs(cross) < 0.001)
+                    continue;
+
+                if (sign == 0)
+                    sign = Math.Sign(cross);
+                else if (Math.Sign(cross) != sign)
+                    return false;
             }
 
-            return covered / (double)samples.Length;
+            return sign != 0;
         }
 
-        private static bool AreCollinearSegmentsOverlapping(
-            GraphComponent component,
-            GraphEdge first,
-            GraphEdge second)
+        private static bool HasSeparatedSourceFragments(IEnumerable<Stroke> strokes)
         {
-            Point a = component.VerticesByIndex[first.Start].Position;
-            Point b = component.VerticesByIndex[first.End].Position;
-            Point c = component.VerticesByIndex[second.Start].Position;
-            Point d = component.VerticesByIndex[second.End].Position;
-
-            double dx = b.X - a.X;
-            double dy = b.Y - a.Y;
-            double length = Math.Sqrt(dx * dx + dy * dy);
-            if (length < 0.001)
+            var fragments = (strokes ?? Enumerable.Empty<Stroke>())
+                .Where(stroke => stroke?.StylusPoints != null && stroke.StylusPoints.Count >= 2)
+                .Select(stroke =>
+                {
+                    Point start = stroke.StylusPoints[0].ToPoint();
+                    Point end = stroke.StylusPoints[stroke.StylusPoints.Count - 1].ToPoint();
+                    return new { Start = start, End = end, Length = Distance(start, end) };
+                })
+                .Where(fragment => fragment.Length >= MinimumEdgeLength * 0.5)
+                .ToArray();
+            if (fragments.Length < 2)
                 return false;
 
-            double crossC = Math.Abs(dx * (c.Y - a.Y) - dy * (c.X - a.X)) / length;
-            double crossD = Math.Abs(dx * (d.Y - a.Y) - dy * (d.X - a.X)) / length;
-            if (crossC > 2.0 || crossD > 2.0)
-                return false;
+            var reference = fragments.OrderByDescending(fragment => fragment.Length).First();
+            double dx = (reference.End.X - reference.Start.X) / reference.Length;
+            double dy = (reference.End.Y - reference.Start.Y) / reference.Length;
+            const double maximumAngularDeviation = 0.17453292519943295; // 10 degrees
+            var intervals = new List<Tuple<double, double>>();
 
-            double firstLengthSquared = dx * dx + dy * dy;
-            double cProjection = ((c.X - a.X) * dx + (c.Y - a.Y) * dy) / firstLengthSquared;
-            double dProjection = ((d.X - a.X) * dx + (d.Y - a.Y) * dy) / firstLengthSquared;
-            double overlapStart = Math.Max(0.0, Math.Min(cProjection, dProjection));
-            double overlapEnd = Math.Min(1.0, Math.Max(cProjection, dProjection));
-            return (overlapEnd - overlapStart) * length >= 3.0;
+            foreach (var fragment in fragments)
+            {
+                double dot = Math.Abs(
+                    (fragment.End.X - fragment.Start.X) * dx +
+                    (fragment.End.Y - fragment.Start.Y) * dy) / fragment.Length;
+                double angle = Math.Acos(Math.Max(-1, Math.Min(1, dot)));
+                double perpendicularStart = Math.Abs(
+                    (fragment.Start.X - reference.Start.X) * dy -
+                    (fragment.Start.Y - reference.Start.Y) * dx);
+                double perpendicularEnd = Math.Abs(
+                    (fragment.End.X - reference.Start.X) * dy -
+                    (fragment.End.Y - reference.Start.Y) * dx);
+                if (angle > maximumAngularDeviation ||
+                    perpendicularStart > Math.Max(3.0, reference.Length * 0.06) ||
+                    perpendicularEnd > Math.Max(3.0, reference.Length * 0.06))
+                    return false;
+
+                double startProjection =
+                    (fragment.Start.X - reference.Start.X) * dx +
+                    (fragment.Start.Y - reference.Start.Y) * dy;
+                double endProjection =
+                    (fragment.End.X - reference.Start.X) * dx +
+                    (fragment.End.Y - reference.Start.Y) * dy;
+                intervals.Add(Tuple.Create(
+                    Math.Min(startProjection, endProjection),
+                    Math.Max(startProjection, endProjection)));
+            }
+
+            intervals.Sort((first, second) => first.Item1.CompareTo(second.Item1));
+            double maximumGap = Math.Max(28.0, reference.Length * 0.35);
+            double currentEnd = intervals[0].Item2;
+            for (int i = 1; i < intervals.Count; i++)
+            {
+                double gap = intervals[i].Item1 - currentEnd;
+                if (gap >= 2.0 && gap <= maximumGap)
+                    return true;
+                currentEnd = Math.Max(currentEnd, intervals[i].Item2);
+            }
+
+            return false;
         }
 
         private static List<SolidFaceCycle> FindSolidFaceCycles(GraphComponent component)
