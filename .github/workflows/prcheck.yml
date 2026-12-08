@@ -15,9 +15,24 @@ permissions:
   contents: read
 
 jobs:
+  geometry-regression:
+    name: Geometry Regression (offline x64)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            6.0.x
+            10.0.x
+      - name: Run geometry semantic regressions
+        run: dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --geometry-only
+
   ppt-regression:
     name: PPT Regression (offline x64)
     runs-on: windows-latest
+    needs: geometry-regression
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6

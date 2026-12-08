@@ -659,9 +659,12 @@ namespace Ink_Canvas
                     strokeForHandwritingBeautify = inkCanvas.Strokes[inkCanvas.Strokes.Count - 1];
 
 
-                if (ShapeRecognitionRouter.ShouldRunShapeRecognition(
-                        Settings.InkToShape.IsInkToShapeEnabled,
-                        ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine)))
+                bool runRegularShapeRecognition = ShapeRecognitionRouter.ShouldRunShapeRecognition(
+                    Settings.InkToShape.IsInkToShapeEnabled,
+                    ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine));
+
+                // 立体几何语义识别有自己的设置，不应被普通二维形状识别总开关或引擎可用性挡住。
+                if (runRegularShapeRecognition || Settings.InkToShape.EnableSolidGeometryRecognition)
                 {
                     async Task InkToShapeProcessCoreAsync()
                     {
@@ -680,6 +683,256 @@ namespace Ink_Canvas
 
                             // 处理矩形参考线系统
                             ProcessRectangleGuideLines(e.Stroke);
+
+                            // 立体几何融合识别：先由自研图结构层分析完整上下文；证据不足时，
+                            // 再按用户选择调用 WinRT 或 IACore 中的单个二维提示后端，失败则回退自研拓扑。
+                            // 所有后端只读取快照；原始画布 Stroke / StylusPoints 不会被改写。
+                            var geometryActiveStroke = wasStraightened &&
+                                                       straightStrokeForHandwritingKey != null &&
+                                                       inkCanvas.Strokes.Contains(straightStrokeForHandwritingKey)
+                                ? straightStrokeForHandwritingKey
+                                : e.Stroke;
+                            var geometryResult = InkGeometryRecognitionResult.Empty;
+                            try
+                            {
+                                if (Settings.InkToShape.EnableSolidGeometryRecognition)
+                                {
+                                    // 先运行低开销的本地图结构识别。只有纯几何证据不足时才调用
+                                    // WinRT/IACore，避免每次收笔都启动双引擎分析。
+                                    geometryResult = InkGeometrySemanticRecognizer.Recognize(
+                                        inkCanvas.Strokes,
+                                        geometryActiveStroke,
+                                        Settings.InkToShape.SolidGeometryContextStrokeCount,
+                                        Settings.InkToShape.SolidGeometryEnableCuboid,
+                                        Settings.InkToShape.SolidGeometryEnableSquarePyramid,
+                                        Settings.InkToShape.SolidGeometryEnableTriangularPrism,
+                                        Settings.InkToShape.SolidGeometryEnableTetrahedron);
+
+                                    if (!geometryResult.IsSuccess)
+                                    {
+                                        int backendWindow = Math.Max(5, Math.Min(40,
+                                            Settings.InkToShape.SolidGeometryContextStrokeCount));
+                                        var backendSnapshot = new StrokeCollection();
+                                        int backendStart = Math.Max(0, inkCanvas.Strokes.Count - backendWindow);
+                                        for (int i = backendStart; i < inkCanvas.Strokes.Count; i++)
+                                            backendSnapshot.Add(inkCanvas.Strokes[i]);
+                                        if (!backendSnapshot.Contains(geometryActiveStroke))
+                                            backendSnapshot.Add(geometryActiveStroke);
+
+                                        var backendHints = new List<InkShapeRecognitionResult>(1);
+                                        var selectedEngine = ShapeRecognitionRouter.FromSettingsInt(
+                                            Settings.InkToShape.ShapeRecognitionEngine);
+                                        bool useWinRtBackend = ShapeRecognitionRouter.ResolveUseWinRt(selectedEngine);
+
+                                        if (useWinRtBackend)
+                                        {
+                                            // WinRT analyzer and its WPF Stroke-to-WinRT conversion stay on
+                                            // the owning Dispatcher. Do not run both engines in parallel.
+                                            try
+                                            {
+                                                var winRtHint = await WinRtInkShapeRecognizer
+                                                    .RecognizeShapeAsync(backendSnapshot).ConfigureAwait(true);
+                                                if (winRtHint != null && winRtHint.IsSuccess)
+                                                    backendHints.Add(winRtHint);
+
+                                            }
+                                            catch (Exception)
+                                            {
+                                            }
+                                        }
+                                        else
+                                        {
+                                            // WPF Stroke / StrokeCollection are Dispatcher-affine. Copy
+                                            // their value data on the UI thread, then construct a worker-owned
+                                            // collection inside Task.Run. Only plain values cross threads.
+                                            var pointSnapshot = backendSnapshot
+                                                .Select(stroke => stroke.StylusPoints.ToArray())
+                                                .ToArray();
+                                            var backendTimer = Stopwatch.StartNew();
+                                            try
+                                            {
+                                                var iaCoreData = await Task.Run(() =>
+                                                {
+                                                    var workerStrokes = new StrokeCollection();
+                                                    foreach (var points in pointSnapshot)
+                                                        workerStrokes.Add(new Stroke(new StylusPointCollection(points)));
+
+                                                    var client = IpcIACoreClient.Instance;
+                                                    if (!client.IsAvailable && client.IsHelperExecutableAvailable)
+                                                        client.Start();
+                                                    var result = client.IsAvailable
+                                                        ? client.Recognize(workerStrokes)
+                                                        : InkShapeRecognitionResult.Empty;
+
+                                                    var sourceIndices = result != null && result.IsSuccess
+                                                        ? result.StrokesToRemove
+                                                            .Select(workerStrokes.IndexOf)
+                                                            .Where(index => index >= 0)
+                                                            .ToArray()
+                                                        : Array.Empty<int>();
+                                                    var hotPoints = result != null && result.IsSuccess
+                                                        ? result.HotPoints.ToArray()
+                                                        : Array.Empty<Point>();
+
+                                                    // Do not return WPF Freezable collections across threads.
+                                                    return Tuple.Create(
+                                                        result != null && result.IsSuccess,
+                                                        result?.ShapeName ?? string.Empty,
+                                                        result?.Centroid ?? new Point(),
+                                                        hotPoints,
+                                                        result?.ShapeWidth ?? 0,
+                                                        result?.ShapeHeight ?? 0,
+                                                        sourceIndices,
+                                                        backendTimer.Elapsed.TotalMilliseconds);
+                                                }).ConfigureAwait(true);
+
+                                                if (iaCoreData.Item1)
+                                                {
+                                                    var associatedStrokes = new StrokeCollection();
+                                                    foreach (int index in iaCoreData.Item7)
+                                                        if (index >= 0 && index < backendSnapshot.Count)
+                                                            associatedStrokes.Add(backendSnapshot[index]);
+
+                                                    if (associatedStrokes.Count > 0)
+                                                    {
+                                                        backendHints.Add(new InkShapeRecognitionResult(
+                                                            iaCoreData.Item2,
+                                                            iaCoreData.Item3,
+                                                            new PointCollection(iaCoreData.Item4),
+                                                            iaCoreData.Item5,
+                                                            iaCoreData.Item6,
+                                                            associatedStrokes));
+                                                    }
+                                                }
+
+                                                LogHelper.WriteLogToFile(
+                                                    "[几何语义] 后端=IACore，成功=" + iaCoreData.Item1 +
+                                                    "，候选笔画=" + iaCoreData.Item7.Length +
+                                                    "，耗时=" + iaCoreData.Rest.Item1.ToString("F1") + "ms",
+                                                    LogHelper.LogType.Info);
+                                            }
+                                            catch (Exception backendException)
+                                            {
+                                                LogHelper.WriteLogToFile(
+                                                    "[几何语义] IACore 识别失败，回退自研拓扑识别: " +
+                                                    backendException.Message,
+                                                    LogHelper.LogType.Warning);
+                                            }
+                                        }
+
+                                        if (backendHints.Count > 0)
+                                        {
+                                            geometryResult = InkGeometrySemanticRecognizer.Recognize(
+                                                inkCanvas.Strokes,
+                                                geometryActiveStroke,
+                                                Settings.InkToShape.SolidGeometryContextStrokeCount,
+                                                Settings.InkToShape.SolidGeometryEnableCuboid,
+                                                Settings.InkToShape.SolidGeometryEnableSquarePyramid,
+                                                Settings.InkToShape.SolidGeometryEnableTriangularPrism,
+                                                Settings.InkToShape.SolidGeometryEnableTetrahedron,
+                                                backendHints);
+                                        }
+                                    }
+                                }
+                            }
+                            catch (Exception geometryException)
+                            {
+                                // Semantic recognition is additive: a backend or fusion failure
+                                // must never prevent ordinary 2D shape recognition from running.
+                                LogHelper.WriteLogToFile(
+                                    "[几何语义] 融合识别失败，回退基础形状识别: " + geometryException.Message,
+                                    LogHelper.LogType.Warning);
+                            }
+
+                            if (geometryResult.IsSuccess)
+                            {
+                                var geometryReplacements = new StrokeCollection();
+                                foreach (var segment in geometryResult.Segments)
+                                {
+                                    var attributes = segment.SourceStroke?.DrawingAttributes?.Clone()
+                                                     ?? inkCanvas.DefaultDrawingAttributes.Clone();
+                                    attributes.FitToCurve = false;
+
+                                    double dx = segment.End.X - segment.Start.X;
+                                    double dy = segment.End.Y - segment.Start.Y;
+                                    double length = Math.Sqrt(dx * dx + dy * dy);
+                                    if (length < 0.5)
+                                        continue;
+
+                                    bool dashed = segment.Visibility == InkGeometryEdgeVisibility.Hidden ||
+                                                  segment.LineStyle == InkGeometryLineStyle.Dashed;
+                                    double dashLength = Math.Max(8.0, attributes.Width * 4.0);
+                                    double gapLength = Math.Max(5.0, attributes.Width * 2.0);
+                                    double period = dashLength + gapLength;
+
+                                    // WPF DrawingAttributes has no per-Stroke dash style.
+                                    // Materialize a hidden semantic edge as independent
+                                    // short strokes so the dash gaps are real and survive
+                                    // normal ink rendering, hit testing, save and undo.
+                                    if (dashed)
+                                    {
+                                        for (double offset = 0; offset < length; offset += period)
+                                        {
+                                            double endOffset = Math.Min(length, offset + dashLength);
+                                            var dashPoints = new StylusPointCollection
+                                            {
+                                                new StylusPoint(
+                                                    segment.Start.X + dx * (offset / length),
+                                                    segment.Start.Y + dy * (offset / length),
+                                                    0.5f),
+                                                new StylusPoint(
+                                                    segment.Start.X + dx * (endOffset / length),
+                                                    segment.Start.Y + dy * (endOffset / length),
+                                                    0.5f)
+                                            };
+                                            var dashStroke = new Stroke(dashPoints)
+                                            {
+                                                DrawingAttributes = attributes.Clone()
+                                            };
+                                            dashStroke.AddPropertyData(
+                                                Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                            UInk.IccShapeDescriptor.Recognize(
+                                                dashStroke, UInk.IccShapeDescriptor.Tool.Line);
+                                            geometryReplacements.Add(dashStroke);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        // Visible semantic edges remain continuous solid strokes.
+                                        var linePoints = new StylusPointCollection
+                                        {
+                                            new StylusPoint(segment.Start.X, segment.Start.Y, 0.5f),
+                                            new StylusPoint(segment.End.X, segment.End.Y, 0.5f)
+                                        };
+                                        var correctedEdge = new Stroke(linePoints)
+                                        {
+                                            DrawingAttributes = attributes.Clone()
+                                        };
+                                        correctedEdge.AddPropertyData(
+                                            Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                        UInk.IccShapeDescriptor.Recognize(
+                                            correctedEdge, UInk.IccShapeDescriptor.Tool.Line);
+                                        geometryReplacements.Add(correctedEdge);
+                                    }
+                                }
+
+                                if (geometryReplacements.Count > 0)
+                                {
+                                    ReplaceStrokesSafely(
+                                        geometryResult.StrokesToRemove,
+                                        geometryReplacements,
+                                        geometryActiveStroke);
+                                    newStrokes = new StrokeCollection();
+                                    LogHelper.WriteLogToFile(
+                                        $"[几何语义] 识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，拓扑规则评分={geometryResult.TopologyScore:P0}",
+                                        LogHelper.LogType.Info);
+                                    return;
+                                }
+                            }
+
+                            // 普通二维形状识别仍遵循原来的总开关；立体语义识别已在上方独立执行。
+                            if (!runRegularShapeRecognition)
+                                return;
 
                             var shapeMode = ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine);
                             InkShapeRecognitionResult result = InkShapeRecognitionResult.Empty;

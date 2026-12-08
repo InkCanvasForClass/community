@@ -387,4 +387,34 @@
   <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
     <value>The original slide archive was preserved. This show was saved to {0}.</value>
   </data>
+  <data name="InkRecog_SolidGeometryRecognition" xml:space="preserve">
+    <value>Solid geometry recognition</value>
+  </data>
+  <data name="InkRecog_SolidGeometryRecognitionHint" xml:space="preserve">
+    <value>Use recent ink context to recognize and correct common wireframe solids.</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContextStrokeCount" xml:space="preserve">
+    <value>Context stroke count</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContextStrokeCountHint" xml:space="preserve">
+    <value>Number of recent strokes considered for solid geometry analysis (5–80).</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTypes" xml:space="preserve">
+    <value>Solid geometry types</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTypesHint" xml:space="preserve">
+    <value>Choose which solid shapes should be recognized and corrected automatically.</value>
+  </data>
+  <data name="InkRecog_SolidGeometryCuboid" xml:space="preserve">
+    <value>Cube / Cuboid</value>
+  </data>
+  <data name="InkRecog_SolidGeometrySquarePyramid" xml:space="preserve">
+    <value>Square pyramid</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTriangularPrism" xml:space="preserve">
+    <value>Triangular prism</value>
+  </data>
+  <data name="InkRecog_SolidGeometryTetrahedron" xml:space="preserve">
+    <value>Tetrahedron</value>
+  </data>
 </root>
