@@ -3136,7 +3136,7 @@ namespace Ink_Canvas
             }
         }
 
-        private void FloatingBarScreenFollowTimer_Tick(object sender, EventArgs e)
+        private async void FloatingBarScreenFollowTimer_Tick(object sender, EventArgs e)
         {
             try
             {
