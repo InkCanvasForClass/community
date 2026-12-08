@@ -2305,6 +2305,11 @@ namespace Ink_Canvas
 
             if ((inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint || inkCanvas.EditingMode == InkCanvasEditingMode.Select) && !isPalmEraserActive)
             {
+                // Select/point-erase keep their own WPF touch handling, but the common touch-down
+                // path has already disabled overlay hit testing. Restore it before this early return
+                // so a completed touch cannot leave the floating toolbar inaccessible to the mouse.
+                if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
+                if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
                 return;
             }
             inkCanvas.ReleaseAllTouchCaptures();
