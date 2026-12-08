@@ -628,6 +628,59 @@ namespace Ink_Canvas
             };
         }
 
+        private IEnumerable<Popup> EnumerateSubPanelPopups()
+        {
+            foreach (var popup in GetAnimatedSubPanelPopups())
+                yield return popup;
+            yield return BoardRoamingPopup;
+        }
+
+        /// <summary>
+        /// 外部按下即开始收起菜单，而不是等 MouseUp/Click。
+        /// </summary>
+        /// <remarks>
+        /// 点击落在弹层内容（含 ComboBox 下拉、子菜单）内不收起；
+        /// 点在打开菜单的触发按钮上也不提前收起，交给按钮自己的按下/抬起切换逻辑，
+        /// 否则会出现「按下先关、抬起又打开」的闪烁。
+        /// </remarks>
+        internal void DismissSubPanelsOnOutsidePress(object originalSource)
+        {
+            if (originalSource is not DependencyObject source) return;
+
+            bool anyOpen = false;
+            foreach (var popup in EnumerateSubPanelPopups())
+            {
+                if (popup?.IsOpen == true) { anyOpen = true; break; }
+            }
+            if (!anyOpen) return;
+
+            if (IsInsidePopupContent(source)) return;
+
+            foreach (var popup in EnumerateSubPanelPopups())
+            {
+                if (popup?.PlacementTarget is FrameworkElement target && IsDescendantOf(source, target))
+                    return;
+            }
+
+            HideSubPanels();
+        }
+
+        /// <summary>点击源是否位于某个 WPF 弹层（PopupRoot / Popup）的视觉或逻辑树内。</summary>
+        private static bool IsInsidePopupContent(DependencyObject source)
+        {
+            int guard = 0;
+            DependencyObject current = source;
+            while (current != null && guard++ < 256)
+            {
+                if (current.GetType().Name == "PopupRoot" || current is Popup) return true;
+
+                current = current is Visual
+                    ? (DependencyObject)VisualTreeHelper.GetParent(current)
+                    : LogicalTreeHelper.GetParent(current);
+            }
+            return false;
+        }
+
         /// <summary>
         /// HideSubPanels的简化版，立即隐藏所有子面板，无动画效果
         /// </summary>
@@ -971,7 +1024,10 @@ namespace Ink_Canvas
                                 ? FloatingBarPlacement.DesktopExpanded
                                 : FloatingBarPlacement.FullScreenExpanded;
 
-                        await Task.Delay(50);
+                        // 组件显隐过渡期间宽度还在变化：此时居中会按中间宽度计算，
+                        // 切回工具后工具栏就横向偏一截（PPT 底部居中尤其明显，约半个组件宽）。
+                        // 等宽度稳定后再落位，避免把过渡中的中间态当成最终宽度。
+                        await WaitForFloatingBarWidthStableAsync();
                         if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching
                             && !isFloatingBarFolded && !isDragDropInEffect)
                         {
@@ -983,6 +1039,21 @@ namespace Ink_Canvas
 
             await Task.Delay(150);
             isHidingSubPanelsWhenInking = false;
+        }
+
+        /// <summary>
+        /// 等浮动工具栏组件显隐过渡结束。
+        /// 工具切换会改变可见组件集合，过渡期间 ActualWidth 是中间值；
+        /// 若此刻按该宽度居中，最终工具栏会横向偏移约一个组件宽度的一半。
+        /// 过渡时长由 <see cref="ToolbarRegistry.ToolbarItemShowDurationMs"/> 固定，
+        /// 等一个动画时长即可，不再逐帧轮询宽度。
+        /// </summary>
+        private async Task WaitForFloatingBarWidthStableAsync()
+        {
+            if (Settings?.Appearance?.DisableToolbarAnimation == true)
+                return;
+
+            await Task.Delay(ToolbarRegistry.ToolbarItemShowDurationMs + 16);
         }
 
         #endregion
@@ -5032,6 +5103,9 @@ namespace Ink_Canvas
         /// 必须晚于 SwitchToDefaultPen / ColorSwitchCheck / CheckColorTheme 等收敛逻辑，
         /// 否则会被它们重新改成默认笔。
         /// </summary>
+        /// <summary>工具状态恢复因仍在书写/手势中而挂起，等输入空闲事件再重试。</summary>
+        private bool _toolStateRestoreWaitingForIdle;
+
         private void QueueToolStateRestore()
         {
             if (_toolStateRestoreQueued) return;
@@ -5045,17 +5119,10 @@ namespace Ink_Canvas
                     if (CountActiveCanvasRawContacts() > 0 || _rawGestureActive
                         || (inkCanvas != null && inkCanvas.IsStylusCaptured))
                     {
+                        // 不再起 120ms 重试定时器：挂起等待，接触结束事件（GlobalTouchInput.ContactsEnded）
+                        // 到来时若已空闲就重试。
                         _toolStateRestoreQueued = false;
-                        var retry = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
-                        {
-                            Interval = TimeSpan.FromMilliseconds(120)
-                        };
-                        retry.Tick += (s, e) =>
-                        {
-                            retry.Stop();
-                            QueueToolStateRestore();
-                        };
-                        retry.Start();
+                        _toolStateRestoreWaitingForIdle = true;
                         return;
                     }
 
@@ -5078,8 +5145,21 @@ namespace Ink_Canvas
             {
                 // 窗口关闭/调度器已停止时忽略：此时也不需要再恢复界面状态。
                 _toolStateRestoreQueued = false;
+                _toolStateRestoreWaitingForIdle = false;
                 System.Diagnostics.Debug.WriteLine(ex);
             }
+        }
+
+        /// <summary>输入已空闲（接触全部结束）时重试挂起的工具状态恢复。</summary>
+        internal void NotifyCanvasInputIdle()
+        {
+            if (!_toolStateRestoreWaitingForIdle) return;
+            if (CountActiveCanvasRawContacts() > 0 || _rawGestureActive
+                || (inkCanvas != null && inkCanvas.IsStylusCaptured))
+                return;
+
+            _toolStateRestoreWaitingForIdle = false;
+            QueueToolStateRestore();
         }
 
         private void SwitchBackground(object sender, RoutedEventArgs e)

@@ -369,6 +369,18 @@ namespace Ink_Canvas
             {
                 StopAutoCollapseQuickPanelTimer();
                 panel.Visibility = Visibility.Visible;
+
+                // 面板可能仍停在展开位：工具栏折叠时若面板已不可见，收起动画会直接跳过，
+                // Margin 就留在了展开值。此时再展开，起止位置相同、弹簧没有行程，看起来
+                // 就是"动画没了"。先把布局退回收起位，保证这次仍有从屏幕边缘滑入的动画。
+                double currentEdge = right ? panel.Margin.Right : panel.Margin.Left;
+                if (Math.Abs(currentEdge - QuickPanelUnfoldedMargin) < 0.5)
+                {
+                    panel.BeginAnimation(MarginProperty, null);
+                    panel.Margin = right
+                        ? new Thickness(0, 0, QuickPanelFoldedMargin, Settings.Appearance.QuickPanelBottomOffset)
+                        : new Thickness(QuickPanelFoldedMargin, 0, 0, Settings.Appearance.QuickPanelBottomOffset);
+                }
             }
 
             await MoveQuickPanelTo(panel, show ? QuickPanelUnfoldedMargin : QuickPanelFoldedMargin, right);

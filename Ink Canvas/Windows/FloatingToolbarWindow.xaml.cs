@@ -70,6 +70,11 @@ namespace Ink_Canvas.Windows
             PreviewStylusDown += (s, e) => ReleaseForeignMouseCapture();
             PreviewMouseDown += (s, e) => ReleaseForeignMouseCapture();
 
+            // 菜单/弹层在外部按下的一刻收起。
+            PreviewTouchDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
+            PreviewStylusDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
+            PreviewMouseDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
+
             SourceInitialized += OnSourceInitialized;
         }
 

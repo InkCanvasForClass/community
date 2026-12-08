@@ -569,6 +569,18 @@ namespace Ink_Canvas
             // 侧边栏把手/快捷面板同样在独立分层窗里，构造阶段就要建好（后续初始化会直接访问）。
             EnsureScreenChromeWindow();
 
+            // 菜单/弹层在外部按下的一刻就开始收起，不再等抬起；用 handledEventsToo 保证
+            // 画布触摸已被 raw 接管（Handled）时也能触发。
+            AddHandler(PreviewMouseDownEvent,
+                new MouseButtonEventHandler((s, e) => DismissSubPanelsOnOutsidePress(e.OriginalSource)), true);
+            AddHandler(PreviewTouchDownEvent,
+                new EventHandler<TouchEventArgs>((s, e) => DismissSubPanelsOnOutsidePress(e.OriginalSource)), true);
+            AddHandler(PreviewStylusDownEvent,
+                new StylusDownEventHandler((s, e) => DismissSubPanelsOnOutsidePress(e.OriginalSource)), true);
+
+            // 接触结束是原生空闲信号：用它替代“繁忙时挂一个 120ms 重试定时器”。
+            Helpers.GlobalTouchInput.ContactsEnded += NotifyCanvasInputIdle;
+
             if (BorderTools.Child is FrameworkElement btChild) btChild.Visibility = Visibility.Collapsed;
             if (BorderDrawShape.Child is FrameworkElement bdsChild) bdsChild.Visibility = Visibility.Collapsed;
             if (BoardBorderToolsPopup.Child is FrameworkElement bbtpChild) bbtpChild.Visibility = Visibility.Collapsed;
