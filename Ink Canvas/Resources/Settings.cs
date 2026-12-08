@@ -456,6 +456,22 @@ namespace Ink_Canvas
         /// <summary>右上角调试 HUD 是否显示输入调试行。</summary>
         [JsonProperty("showInputDebug")]
         public bool ShowInputDebug { get; set; } = true;
+
+        /// <summary>Raw 尺寸覆盖窗保存的快捷值。</summary>
+        [JsonProperty("rawSizeOverridePresets")]
+        public List<RawSizeOverridePreset> RawSizeOverridePresets { get; set; } = new List<RawSizeOverridePreset>();
+    }
+
+    public class RawSizeOverridePreset
+    {
+        [JsonProperty("name")] public string Name { get; set; } = "";
+        /// <summary>0 = DIP，1 = raw 计数。</summary>
+        [JsonProperty("mode")] public int Mode { get; set; }
+        [JsonProperty("width")] public double Width { get; set; }
+        [JsonProperty("height")] public double Height { get; set; }
+
+        [JsonIgnore]
+        public string Display => $"{(string.IsNullOrWhiteSpace(Name) ? "未命名" : Name)}  {Width:0.#}×{Height:0.#} {(Mode == 1 ? "raw" : "DIP")}";
     }
 
     public class Canvas

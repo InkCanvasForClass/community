@@ -208,6 +208,25 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private bool Inside(Point position) => position.X >= 0 && position.Y >= 0
             && position.X <= Surface.ActualWidth && position.Y <= Surface.ActualHeight;
 
+        /// <summary>校准采样同样支持 Raw 尺寸覆盖：DIP 直接替换，raw 计数按 DPI 折算成 DIP。</summary>
+        private void ApplyRawSizeOverride(ref double width, ref double height)
+        {
+            if (!RawSizeOverride.Enabled) return;
+            if (!(RawSizeOverride.Width > 0) || !(RawSizeOverride.Height > 0)) return;
+
+            if (RawSizeOverride.Mode == RawSizeOverrideMode.Dip)
+            {
+                width = RawSizeOverride.Width;
+                height = RawSizeOverride.Height;
+                return;
+            }
+
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            if (!(scale > 0)) scale = 1;
+            width = RawSizeOverride.Width / scale;
+            height = RawSizeOverride.Height / scale;
+        }
+
         private bool AcceptSource(string source)
         {
             if (!CheckEnvironment()) return false;
@@ -217,6 +236,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void Begin(long id, string source, Point position, double width, double height)
         {
+            ApplyRawSizeOverride(ref width, ref height);
             if (_step == 0 || !Inside(position) || !AcceptSource(source)) return;
             if (!_contacts.Add(id)) return;
             if (UsesPointGrouping) { BeginPointGroup(id, position); return; }
@@ -239,6 +259,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void Move(long id, string source, Point position, double width, double height)
         {
+            ApplyRawSizeOverride(ref width, ref height);
             if (UsesPointGrouping)
             {
                 if (_contacts.Contains(id) && _environment?.Source == source && CheckEnvironment())
