@@ -3147,7 +3147,7 @@ namespace Ink_Canvas
             }
         }
 
-        private void FloatingBarScreenFollowTimer_Tick(object sender, EventArgs e)
+        private async void FloatingBarScreenFollowTimer_Tick(object sender, EventArgs e)
         {
             try
             {
@@ -3185,9 +3185,22 @@ namespace Ink_Canvas
                     return;
                 }
 
-                _lastFloatingBarScreenDeviceName = mouseScreen.DeviceName;
-                RebuildCanvasOnTargetScreen(mouseScreen);
+                // Wait for the canvas and WPF DPI transition before placing the toolbar.
+                if (!await RebuildCanvasOnTargetScreenAsync(mouseScreen))
+                {
+                    return;
+                }
 
+                // The pointer may have crossed another display while the transition was
+                // processed. Let the next timer tick handle the newer target.
+                var latestMouseScreen = Screen.FromPoint(System.Windows.Forms.Control.MousePosition);
+                if (latestMouseScreen == null || latestMouseScreen.DeviceName != mouseScreen.DeviceName)
+                {
+                    _lastFloatingBarScreenDeviceName = GetCurrentFloatingBarScreen()?.DeviceName;
+                    return;
+                }
+
+                _lastFloatingBarScreenDeviceName = mouseScreen.DeviceName;
                 if (IsInPPTPresentationMode)
                 {
                     PureViewboxFloatingBarMarginAnimationInPPTMode();
@@ -3203,45 +3216,87 @@ namespace Ink_Canvas
             }
         }
 
-        private void RebuildCanvasOnTargetScreen(Screen targetScreen)
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetDpiForWindow")]
+        private static extern uint GetDpiForWindowForScreenSync(IntPtr hWnd);
+
+        /// <summary>
+        /// Move the overlay window first, then read its DPI after WPF has processed the
+        /// monitor transition. Screen.Bounds is in device pixels while InkCanvas dimensions
+        /// are WPF DIPs; using the source monitor's DPI mis-sizes the canvas on mixed-DPI setups.
+        /// </summary>
+        private async Task<bool> RebuildCanvasOnTargetScreenAsync(Screen targetScreen)
         {
+            if (targetScreen == null || _isRebuildingCanvasForScreen)
+            {
+                return false;
+            }
+
+            if (_lastCanvasScreenDeviceName == targetScreen.DeviceName)
+            {
+                return true;
+            }
+
+            _isRebuildingCanvasForScreen = true;
             try
             {
-                if (targetScreen == null || _isRebuildingCanvasForScreen)
+                var windowHandle = new WindowInteropHelper(this).Handle;
+                if (windowHandle == IntPtr.Zero)
                 {
-                    return;
+                    return false;
                 }
 
-                if (_lastCanvasScreenDeviceName == targetScreen.DeviceName)
-                {
-                    return;
-                }
-
-                _isRebuildingCanvasForScreen = true;
-
-                double dpiScaleX = 1, dpiScaleY = 1;
-                var source = PresentationSource.FromVisual(this);
-                if (source?.CompositionTarget != null)
-                {
-                    dpiScaleX = source.CompositionTarget.TransformToDevice.M11;
-                    dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
-                }
-
-                // 先移动主窗口到目标屏，确保画布承载区域切换到新屏幕。
+                // MoveWindow uses physical screen coordinates and dimensions.
                 MainWindow.MoveWindow(
-                    new WindowInteropHelper(this).Handle,
+                    windowHandle,
                     targetScreen.Bounds.X,
                     targetScreen.Bounds.Y,
                     targetScreen.Bounds.Width,
                     targetScreen.Bounds.Height,
                     true);
 
-                // 重新铺设画布尺寸，强制触发布局刷新。
+                // Let WM_DPICHANGED and WPF's layout invalidation run before converting
+                // the target monitor's physical bounds to WPF device-independent units.
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+
+                double dpiScaleX = 1;
+                double dpiScaleY = 1;
+                bool dpiResolved = false;
+                try
+                {
+                    uint dpi = GetDpiForWindowForScreenSync(windowHandle);
+                    if (dpi > 0)
+                    {
+                        dpiScaleX = dpi / 96d;
+                        dpiScaleY = dpi / 96d;
+                        dpiResolved = true;
+                    }
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    // Older Windows versions may not expose GetDpiForWindow.
+                }
+
+                if (!dpiResolved)
+                {
+                    var source = PresentationSource.FromVisual(this);
+                    if (source?.CompositionTarget != null)
+                    {
+                        dpiScaleX = source.CompositionTarget.TransformToDevice.M11;
+                        dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
+                    }
+                }
+
+                if (dpiScaleX <= 0 || double.IsNaN(dpiScaleX) || double.IsInfinity(dpiScaleX))
+                    dpiScaleX = 1;
+                if (dpiScaleY <= 0 || double.IsNaN(dpiScaleY) || double.IsInfinity(dpiScaleY))
+                    dpiScaleY = 1;
+
+                // Screen bounds are physical pixels; WPF element dimensions are DIPs.
                 inkCanvas.Width = targetScreen.Bounds.Width / dpiScaleX;
                 inkCanvas.Height = targetScreen.Bounds.Height / dpiScaleY;
                 inkCanvas.InvalidateMeasure();
                 inkCanvas.InvalidateArrange();
-                inkCanvas.UpdateLayout();
 
                 if (GridInkCanvasSelectionCover != null)
                 {
@@ -3251,11 +3306,23 @@ namespace Ink_Canvas
                     GridInkCanvasSelectionCover.InvalidateArrange();
                 }
 
+                inkCanvas.UpdateLayout();
+                GridInkCanvasSelectionCover?.UpdateLayout();
+
                 _lastCanvasScreenDeviceName = targetScreen.DeviceName;
+                _lastFloatingBarSizeCacheTime = DateTime.MinValue;
+                RefreshFloatingBarSizeCache(true);
+
+                LogHelper.WriteLogToFile(
+                    $"多屏画布切换完成: {targetScreen.DeviceName}, DPI={dpiScaleX:0.##}x{dpiScaleY:0.##}, " +
+                    $"Canvas={inkCanvas.Width:0.##}x{inkCanvas.Height:0.##}",
+                    LogHelper.LogType.Info);
+                return true;
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"在新屏重建画布失败: {ex.Message}", LogHelper.LogType.Warning);
+                return false;
             }
             finally
             {
