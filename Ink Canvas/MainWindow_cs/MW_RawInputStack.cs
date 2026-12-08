@@ -1953,13 +1953,26 @@ namespace Ink_Canvas
             y = canvasPoint.Y;
 
             // 接触尺寸换算成 DIP（手掌阈值与 WPF TouchPoint.Bounds 同量纲）。
-            if (contact.WLogMax > 0 && contact.WLogical > 0)
-                width = (double)contact.WLogical / contact.WLogMax * virtualWidth / scaleX;
-            if (contact.HLogMax > 0 && contact.HLogical > 0)
-                height = (double)contact.HLogical / contact.HLogMax * virtualHeight / scaleY;
+            if (RawSizeOverride.TryGetRaw(out int overrideRawW, out int overrideRawH))
+            {
+                // raw 覆盖：按设备量程正常换算；设备没给量程时按像素处理。
+                width = contact.WLogMax > 0
+                    ? (double)overrideRawW / contact.WLogMax * virtualWidth / scaleX
+                    : overrideRawW / scaleX;
+                height = contact.HLogMax > 0
+                    ? (double)overrideRawH / contact.HLogMax * virtualHeight / scaleY
+                    : overrideRawH / scaleY;
+            }
+            else
+            {
+                if (contact.WLogMax > 0 && contact.WLogical > 0)
+                    width = (double)contact.WLogical / contact.WLogMax * virtualWidth / scaleX;
+                if (contact.HLogMax > 0 && contact.HLogical > 0)
+                    height = (double)contact.HLogical / contact.HLogMax * virtualHeight / scaleY;
 
-            // 调试：置顶覆盖窗可强制替换 raw 宽高。
-            RawSizeOverride.TryApply(ref width, ref height);
+                // 调试：置顶覆盖窗可强制替换换算后的 DIP 宽高。
+                RawSizeOverride.TryApplyDip(ref width, ref height);
+            }
 
             return true;
         }

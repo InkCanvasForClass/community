@@ -12,6 +12,14 @@
                        TextWrapping="Wrap" Margin="0,6,0,10" FontSize="11" Opacity="0.7"/>
             <CheckBox x:Name="EnableCheck" Content="启用覆盖"
                       Checked="ApplyState" Unchecked="ApplyState"/>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <TextBlock Text="覆盖类型" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ModeCombo" Margin="8,0,0,0" MinWidth="140"
+                          SelectionChanged="ModeChanged">
+                    <ComboBoxItem Content="覆盖 DIP 尺寸"/>
+                    <ComboBoxItem Content="覆盖 raw 计数"/>
+                </ComboBox>
+            </StackPanel>
             <Grid Margin="0,10,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -21,10 +29,10 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <TextBlock Text="宽 (DIP)" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                <TextBlock x:Name="WidthLabel" Text="宽 (DIP)" VerticalAlignment="Center" Margin="0,0,8,6"/>
                 <TextBox x:Name="WidthBox" Grid.Column="1" Text="120" Margin="0,0,0,6"
                          TextChanged="TextChangedState"/>
-                <TextBlock Text="高 (DIP)" Grid.Row="1" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBlock x:Name="HeightLabel" Text="高 (DIP)" Grid.Row="1" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <TextBox x:Name="HeightBox" Grid.Row="1" Grid.Column="1" Text="120"
                          TextChanged="TextChangedState"/>
             </Grid>
