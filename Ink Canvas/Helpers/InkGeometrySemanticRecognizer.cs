@@ -233,6 +233,45 @@ namespace Ink_Canvas.Helpers
                 mergedSegments, endpointSnapTolerance);
 
             var graph = BuildHandDrawnGeometryGraph(topologySegments);
+            var primaryAttempt = AnalyzeGraph(
+                graph, activeStroke, windowSize,
+                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
+                requireWholeComponentMatch: false);
+            if (primaryAttempt.Result.IsSuccess)
+                return primaryAttempt;
+
+            // A projected T-junction can be a false 2D connection: two short,
+            // nearly collinear fragments may belong to one solid edge while a
+            // separate edge endpoint happens to land near their pen-lift seam.
+            // Explore that interpretation only as a fallback. The fallback graph
+            // is not allowed to discard any edge or source Stroke and must match
+            // one complete supported solid topology.
+            var branchAwareMerge = MergeCollinearPenLiftFragments(
+                rawSegments, endpointSnapTolerance, allowJunctionSeamMerge: true);
+            if (branchAwareMerge.Count < mergedSegments.Count)
+            {
+                var branchAwareGraph = BuildHandDrawnGeometryGraph(branchAwareMerge);
+                var branchAwareAttempt = AnalyzeGraph(
+                    branchAwareGraph, activeStroke, windowSize,
+                    enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
+                    requireWholeComponentMatch: true);
+                if (branchAwareAttempt.Result.IsSuccess)
+                    return branchAwareAttempt;
+            }
+
+            return primaryAttempt;
+        }
+
+        private static RecognitionAttempt AnalyzeGraph(
+            Graph graph,
+            Stroke activeStroke,
+            int windowSize,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron,
+            bool requireWholeComponentMatch)
+        {
             if (graph.Components.Count == 0)
                 return RecognitionAttempt.Empty;
 
@@ -293,6 +332,12 @@ namespace Ink_Canvas.Helpers
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
 
                 candidate = matchedComponent;
+                if (requireWholeComponentMatch &&
+                    (candidate.Edges.Count != component.Edges.Count ||
+                     component.SourceStrokes.Any(source => !candidate.SourceStrokes.Contains(source)) ||
+                     candidate.SourceStrokes.Any(source => !component.SourceStrokes.Contains(source))))
+                    return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, promising);
+
                 AbsorbCollinearRetraceSources(graph, component, candidate);
 
                 if (topologyScore < 0.82 || component.SourceStrokes.Count < 1)
@@ -1272,7 +1317,8 @@ namespace Ink_Canvas.Helpers
 
         private static List<RawSegment> MergeCollinearPenLiftFragments(
             IList<RawSegment> input,
-            double endpointTolerance)
+            double endpointTolerance,
+            bool allowJunctionSeamMerge = false)
         {
             // Merge pen-lifted fragments before graph construction, but only at an
             // isolated degree-2 endpoint cluster. Crossings and real junctions remain.
@@ -1366,7 +1412,7 @@ namespace Ink_Canvas.Helpers
                                 // the original degree instead of collapsing the branch.
                                 hasThirdEndpoint = true;
                             }
-                            if (hasThirdEndpoint)
+                            if (hasThirdEndpoint && !allowJunctionSeamMerge)
                                 continue;
                             double ax = firstOuter.X - joint.X;
                             double ay = firstOuter.Y - joint.Y;
