@@ -1249,6 +1249,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void MainWindow_StylusDown(object sender, StylusDownEventArgs e)
         {
+            NoteDebugStylus(e);
             if (IsBoardRoamingMode) return;
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
             if (IsTouchStylusDevice(e.StylusDevice))
@@ -1566,6 +1567,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void MainWindow_StylusMove(object sender, StylusEventArgs e)
         {
+            NoteDebugStylus(e);
             if (IsBoardRoamingMode) return;
             try
             {

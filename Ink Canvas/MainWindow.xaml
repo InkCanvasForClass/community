@@ -1597,5 +1597,8 @@
         <!-- 多鼠标软件光标层：仅多鼠标模式显示，不吃输入事件 -->
         <Canvas x:Name="RawCursorLayer" Panel.ZIndex="10000"
                 IsHitTestVisible="False" Visibility="Collapsed" />
+        <!-- 触摸调试框：显示每个触点的接触框、尺寸、压感；笔的倾角/压感 -->
+        <Canvas x:Name="TouchDebugOverlayLayer" Panel.ZIndex="10001"
+                IsHitTestVisible="False" Visibility="Collapsed" />
     </Grid>
 </helpers:PerformanceTransparentWin>

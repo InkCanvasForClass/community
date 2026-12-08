@@ -129,6 +129,10 @@ namespace Ink_Canvas
             /// <summary>最后一次的 InkCanvas 坐标（双指手势起手/增量都靠它）。</summary>
             public double LastX;
             public double LastY;
+            /// <summary>最后一次接触尺寸与压感（调试框显示用）。</summary>
+            public double LastW;
+            public double LastH;
+            public float LastPressure;
             /// <summary>最后一次收到该触点报文的时间，用于设备静默/拔出时的超时兜底。</summary>
             public long LastSeenTick;
         }
@@ -916,6 +920,7 @@ namespace Ink_Canvas
                 _rawInputItems.Clear();
                 RealtimeInkFrameScheduler.Flush();
                 UpdateCommittedInkRendering();
+                UpdateTouchDebugOverlay();
                 MaybeLogInputRate();
             }
         }
@@ -985,6 +990,7 @@ namespace Ink_Canvas
                 // 输入线程异常 / 设备被拔掉时，触点表可能永远不空；这里只做“已经空了但状态没恢复”的兜底。
                 if (CountActiveCanvasRawContacts() == 0 && !HasActiveCanvasRawMouse() && _rawStackHasWriting)
                     RestoreRawEditingModeIfIdle();
+                UpdateTouchDebugOverlay();
             }
             catch (Exception ex)
             {
@@ -1136,6 +1142,9 @@ namespace Ink_Canvas
             state.LastSeenTick = Environment.TickCount64;
             state.LastX = ev.X;
             state.LastY = ev.Y;
+            state.LastW = ev.W;
+            state.LastH = ev.H;
+            state.LastPressure = ev.Pressure01;
 
             // 画布持续输入：不再判断输入是否落在画布上（含被其他应用窗口盖住的区域），一律进入画布书写。
             if (Settings?.Input?.ContinuousCanvasInput != true
@@ -1200,6 +1209,9 @@ namespace Ink_Canvas
                 state.LastSeenTick = Environment.TickCount64;
                 state.LastX = ev.X;
                 state.LastY = ev.Y;
+                state.LastW = ev.W;
+                state.LastH = ev.H;
+                state.LastPressure = ev.Pressure01;
             }
 
             if (state == null) return;
