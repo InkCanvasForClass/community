@@ -88,6 +88,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SliderTouchHelper.AddTouchSupportToAllSliders(this);
         }
 
+        private void ToggleSwitchMultithreadedInk_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+
+            bool isOn = ToggleSwitchMultithreadedInk.IsOn;
+            SettingsManager.Settings.Advanced.IsMultithreadedInkEnabled = isOn;
+            SettingsManager.SaveSettingsToFile();
+
+            if (isOn)
+                (Application.Current.MainWindow as MainWindow)?.MultithreadedInkLayer?.StartRenderThread();
+        }
+
         private void LoadBrushAutoRestoreColor(string hex)
         {
             try

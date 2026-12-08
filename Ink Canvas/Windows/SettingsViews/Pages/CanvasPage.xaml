@@ -358,6 +358,15 @@
                         <handy:Switch helpers:SettingsBinder.PropertyPath="Input.RawInputRealtimePrediction" />
                     </handy:SettingsCard>
 
+                    <!-- 多线程墨迹渲染：与实时平滑/预测同属 RawInput 实时墨迹管线，放在同一区块 -->
+                    <controls:LabeledSettingsCard x:Name="ToggleSwitchMultithreadedInk"
+                        Header="{x:Static props:AdvancedStrings.MultithreadedInk}"
+                        Description="{x:Static props:AdvancedStrings.MultithreadedInkHint}"
+                        Icon="{x:Static handy:SettingsIcons.InkingTool}"
+                        IsOn="False"
+                        helpers:SettingsBinder.PropertyPath="Advanced.IsMultithreadedInkEnabled"
+                        Toggled="ToggleSwitchMultithreadedInk_Toggled"/>
+
                     <!-- Expander + ToggleSwitch：ToggleSwitch 用声明式，Expander.IsExpanded 由 XAML Binding 驱动 -->
                     <handy:SettingsExpander x:Name="ExpanderBrushAutoRestore"
                             Header="{x:Static props:CanvasStrings.Canvas_BrushAutoRestore}"

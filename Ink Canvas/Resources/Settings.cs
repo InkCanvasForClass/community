@@ -17,6 +17,13 @@ namespace Ink_Canvas
         [JsonProperty("uinkDefaultMigrated", DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool UInkDefaultMigrated { get; set; } = true;
 
+        /// <summary>
+        /// 是否已把「多线程墨迹 / 实时平滑 / 笔迹预测 / WindowChrome / RawInput 输入」
+        /// 一次性迁移到新版本的推荐开启状态。
+        /// </summary>
+        [JsonProperty("inkPerformanceDefaultsMigrated")]
+        public bool InkPerformanceDefaultsMigrated { get; set; }
+
         [JsonProperty("advanced")]
         public Advanced Advanced { get; set; } = new Advanced();
 

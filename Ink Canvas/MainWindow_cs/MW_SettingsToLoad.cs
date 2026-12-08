@@ -168,6 +168,11 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile("[Update] 迁移更新包默认设置后保存失败", LogHelper.LogType.Warning);
             }
 
+            if (SettingsManager.MigrateInkPerformanceDefaults() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Ink] 迁移墨迹性能推荐档（多线程/平滑/预测/WindowChrome/RawInput）后保存失败", LogHelper.LogType.Warning);
+            }
+
             if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))
             {
                 LogHelper.WriteLogToFile("[AutoStart] 启动时校验或修复开机自启快捷方式失败", LogHelper.LogType.Warning);

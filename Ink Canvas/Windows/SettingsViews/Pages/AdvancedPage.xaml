@@ -141,13 +141,6 @@
                         </hc:ComboBox>
                     </handy:SettingsCard>
 
-                    <controls:LabeledSettingsCard x:Name="ToggleSwitchMultithreadedInk"
-                        Header="{x:Static props:AdvancedStrings.MultithreadedInk}"
-                        Description="{x:Static props:AdvancedStrings.MultithreadedInkHint}"
-                        Icon="{x:Static handy:SettingsIcons.InkingTool}"
-                        IsOn="False"
-                        Toggled="ToggleSwitchMultithreadedInk_Toggled"/>
-
                     <controls:LabeledSettingsCard x:Name="ToggleSwitchIsSecondConfimeWhenShutdownApp"
                         Header="{x:Static props:AdvancedStrings.ConfirmExit}"
                         Icon="{x:Static handy:SettingsIcons.SignOut}"

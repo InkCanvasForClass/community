@@ -70,7 +70,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             ToggleSwitchIsQuadIR.IsOn = settings.Advanced.IsQuadIR;
             ToggleSwitchIsLogEnabled.IsOn = settings.Advanced.IsLogEnabled;
             ToggleSwitchIsSaveLogByDate.IsOn = settings.Advanced.IsSaveLogByDate;
-            ToggleSwitchMultithreadedInk.IsOn = settings.Advanced.IsMultithreadedInkEnabled;
             ComboBoxLogLevel.SelectedIndex = LogHelper.LogLevel switch
             {
                 LogHelper.LogType.Trace => 1,
@@ -208,16 +207,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (!_isLoaded) return;
             SettingsManager.Settings.Advanced.IsSaveLogByDate = ToggleSwitchIsSaveLogByDate.IsOn;
             SettingsManager.SaveSettingsToFile();
-        }
-
-        private void ToggleSwitchMultithreadedInk_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (!_isLoaded) return;
-            var isOn = ToggleSwitchMultithreadedInk.IsOn;
-            SettingsManager.Settings.Advanced.IsMultithreadedInkEnabled = isOn;
-            var mainWindow = GetMainWindow();
-            SettingsManager.SaveSettingsToFile();
-            if (isOn) mainWindow?.MultithreadedInkLayer?.StartRenderThread();
         }
 
         private void ComboBoxLogLevel_SelectionChanged(object sender, SelectionChangedEventArgs e)
