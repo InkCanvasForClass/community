@@ -17,6 +17,9 @@ namespace Ink_Canvas.Ink
         private double _height;
 
         public bool IsPalm { get; private set; }
+        /// <summary>最近一次中值滤波后的接触宽/高（DIP），供上层按面积重算擦除区。</summary>
+        public double MedianWidth { get; private set; }
+        public double MedianHeight { get; private set; }
 
         public void Reset()
         {
@@ -24,6 +27,8 @@ namespace Ink_Canvas.Ink
             _next = 0;
             _width = 0;
             _height = 0;
+            MedianWidth = 0;
+            MedianHeight = 0;
             IsPalm = false;
         }
 
@@ -44,6 +49,8 @@ namespace Ink_Canvas.Ink
             _count = Math.Min(_count + 1, HistoryCapacity);
             var medianWidth = Median(_widths);
             var medianHeight = Median(_heights);
+            MedianWidth = medianWidth;
+            MedianHeight = medianHeight;
             if (!IsPalm && !ExceedsThreshold(medianWidth, medianHeight, thresholdWidth))
                 return false;
 

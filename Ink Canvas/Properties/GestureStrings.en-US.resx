@@ -52,7 +52,7 @@
     <value>Enable palm eraser</value>
   </data>
   <data name="Gesture_PalmHint" xml:space="preserve">
-    <value>Low: larger area/more touches required (less false positive); High: easier to trigger but may mis-detect fingers.</value>
+    <value>Palm erasing can use contact area or multiple contacts; both can be enabled. Enable multi-contact for touchscreens that do not report contact size.</value>
   </data>
   <data name="Gesture_PalmSensitivity" xml:space="preserve">
     <value>Palm eraser sensitivity</value>
@@ -65,6 +65,105 @@
   </data>
   <data name="Gesture_PalmSensitivityMedium" xml:space="preserve">
     <value>Medium sensitivity</value>
+  </data>
+  <data name="Gesture_PalmAreaDetection" xml:space="preserve">
+    <value>Detect palm by contact area</value>
+  </data>
+  <data name="Gesture_PalmAreaDetectionHint" xml:space="preserve">
+    <value>When the touchscreen reports contact size, distinguish palms from fingers by contact area.</value>
+  </data>
+  <data name="Gesture_PalmMultiTouch" xml:space="preserve">
+    <value>Detect palm by multiple contacts</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchHint" xml:space="preserve">
+    <value>For touchscreens that only report positions, treat several contacts landing together as a palm.</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchMinimum" xml:space="preserve">
+    <value>Minimum contacts</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchWindow" xml:space="preserve">
+    <value>Press time window</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchTolerance" xml:space="preserve">
+    <value>Palm bounds multiplier</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchToleranceHint" xml:space="preserve">
+    <value>Contacts must stay within the palm width/height multiplied by this value. Palm size comes from touch calibration; defaults are used when uncalibrated.</value>
+  </data>
+  <data name="Gesture_PalmDetectionMode" xml:space="preserve">
+    <value>Detection method (both can be enabled)</value>
+  </data>
+  <data name="Gesture_PalmThreshold" xml:space="preserve">
+    <value>Palm detection threshold</value>
+  </data>
+  <data name="Gesture_PalmThresholdHint" xml:space="preserve">
+    <value>The slider interpolates between finger area and palm area; with calibration it maps directly to an area threshold, otherwise it is estimated from brush width.</value>
+  </data>
+  <data name="Gesture_PalmThresholdReset" xml:space="preserve">
+    <value>Reset</value>
+  </data>
+  <data name="Gesture_PalmThresholdInfo" xml:space="preserve">
+    <value>Auto median {0:F0} DIP² | range {1:F0} ~ {2:F0}</value>
+  </data>
+  <data name="Gesture_PalmThresholdUncalibrated" xml:space="preserve">
+    <value>Not calibrated: threshold estimated from brush width</value>
+  </data>
+  <data name="Gesture_PalmThresholdAuto" xml:space="preserve">
+    <value>Auto ({0:0} DIP)</value>
+  </data>
+  <data name="Gesture_PalmEraseArea" xml:space="preserve">
+    <value>Eraser area</value>
+  </data>
+  <data name="Gesture_PalmFollowSize" xml:space="preserve">
+    <value>Follow touch size</value>
+  </data>
+  <data name="Gesture_PalmFollowSizeHint" xml:space="preserve">
+    <value>On: erase by contact area. Off: use the calibrated palm size.</value>
+  </data>
+  <data name="Gesture_PalmSizeLimit" xml:space="preserve">
+    <value>Size limit</value>
+  </data>
+  <data name="Gesture_PalmSizeLimitHint" xml:space="preserve">
+    <value>Limit the eraser area relative to the calibrated palm area.</value>
+  </data>
+  <data name="Gesture_PalmSizeLimitNone" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Gesture_PalmSizeLimitFloor" xml:space="preserve">
+    <value>Minimum</value>
+  </data>
+  <data name="Gesture_PalmSizeLimitCap" xml:space="preserve">
+    <value>Maximum</value>
+  </data>
+  <data name="Gesture_PalmPressureEnabled" xml:space="preserve">
+    <value>Enable pressure</value>
+  </data>
+  <data name="Gesture_PalmPressureThreshold" xml:space="preserve">
+    <value>Pressure threshold</value>
+  </data>
+  <data name="Gesture_PalmPressureMaxGain" xml:space="preserve">
+    <value>Maximum gain</value>
+  </data>
+  <data name="Gesture_PalmLockSize" xml:space="preserve">
+    <value>Only grow while erasing</value>
+  </data>
+  <data name="Gesture_PalmLockSizeHint" xml:space="preserve">
+    <value>The eraser area never shrinks within one press.</value>
+  </data>
+  <data name="Gesture_PalmSizeMultiplier" xml:space="preserve">
+    <value>K multiplier</value>
+  </data>
+  <data name="Gesture_PalmSizeMultiplierHint" xml:space="preserve">
+    <value>Extra multiplier on top of the calibrated size factor (0.5-2).</value>
+  </data>
+  <data name="Gesture_PalmPreview" xml:space="preserve">
+    <value>Palm eraser preview</value>
+  </data>
+  <data name="Gesture_PalmPreviewHint" xml:space="preserve">
+    <value>Open the TouchSuite live preview page, tune detection and eraser area, then save to the current settings.</value>
+  </data>
+  <data name="Gesture_PalmPreviewOpen" xml:space="preserve">
+    <value>Open</value>
   </data>
   <data name="Gesture_Title" xml:space="preserve">
     <value>Gestures</value>

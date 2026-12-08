@@ -45,7 +45,7 @@
   <data name="CalibrationNoArea" xml:space="preserve"><value>No valid contact dimensions. Pressure alone cannot calibrate area. Check hardware support, or skip the optional nib step.</value></data>
   <data name="CalibrationLive" xml:space="preserve"><value>{0:F1} × {1:F1} DIP · {2:F1} DIP² · {3} / 3 presses · Source: {4}</value></data>
   <data name="CalibrationRecorded" xml:space="preserve"><value>{0} / 3 presses completed · Median peak: {1:F1} DIP²</value></data>
-  <data name="CalibrationPolicy" xml:space="preserve"><value>Area threshold: {0:F1} DIP² · Area scale: {1:F2} · Current sensitivity: {2} (0 low / 1 medium / 2 high)</value></data>
+  <data name="CalibrationPolicy" xml:space="preserve"><value>Area threshold: {0:F1} DIP² · Area scale: {1:F2}</value></data>
   <data name="CalibrationLift" xml:space="preserve"><value>Lift all contacts before changing steps.</value></data>
   <data name="CalibrationInvalidOutline" xml:space="preserve"><value>Enter valid dimensions greater than 0 and no larger than 4096 DIPs.</value></data>
   <data name="CalibrationNeedThree" xml:space="preserve"><value>Complete at least three valid presses to continue.</value></data>
@@ -310,4 +310,19 @@
   <data name="Debug_AnimationSpeed_Desc" xml:space="preserve">
     <value>Debug aid: scales the playback speed of all UI animations from 0.1 to 10. The value is the speed itself: 10 is fastest, 0.1 is slowest, 1 is the original. Press Reset to return to 1 after debugging.</value>
   </data>
+  <data name="CalibrationChooseRoute" xml:space="preserve"><value>Choose calibration route</value></data>
+  <data name="CalibrationChooseRouteHint" xml:space="preserve"><value>Pick either route; both produce the palm size in pixels.</value></data>
+  <data name="CalibrationRouteTrace" xml:space="preserve"><value>Route 1 · Trace the palm</value></data>
+  <data name="CalibrationRouteTraceHint" xml:space="preserve"><value>Trace around the palm on screen; width and height are derived automatically. Recommended.</value></data>
+  <data name="CalibrationRouteScreen" xml:space="preserve"><value>Route 2 · Screen calibration</value></data>
+  <data name="CalibrationRouteScreenHint" xml:space="preserve"><value>Enter the screen diagonal and palm size in cm; convert to pixels from the resolution.</value></data>
+  <data name="CalibrationScreenTitle" xml:space="preserve"><value>Screen calibration → Palm size</value></data>
+  <data name="CalibrationScreenHint" xml:space="preserve"><value>Enter the screen diagonal in inches (physical size from the resolution), then the palm width/height in cm.</value></data>
+  <data name="CalibrationScreenDiagonal" xml:space="preserve"><value>Diagonal</value></data>
+  <data name="CalibrationScreenInch" xml:space="preserve"><value>inch</value></data>
+  <data name="CalibrationPalmWidthCm" xml:space="preserve"><value>Palm width</value></data>
+  <data name="CalibrationPalmHeightCm" xml:space="preserve"><value>Palm height</value></data>
+  <data name="CalibrationApplyScreen" xml:space="preserve"><value>Apply and continue</value></data>
+  <data name="CalibrationScreenInvalid" xml:space="preserve"><value>Enter a valid diagonal in inches and palm width/height.</value></data>
+  <data name="CalibrationScreenReady" xml:space="preserve"><value>Converted: {0:F1} × {1:F1} DIP</value></data>
 </root>

@@ -77,6 +77,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                     // 更新触发区域预览
                     UpdateAnnotationDotHintPreview(settings.Canvas.AnnotationDotHintClusterRadius);
+
+                    // 手掌判定阈值：滑块 = 手指面积~手掌面积之间的位置。
+                    UpdatePalmThresholdText(settings.Canvas.PalmAreaThresholdRatio);
                 }
             }
             catch (Exception ex)
@@ -98,6 +101,62 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             if (isOn)
                 (Application.Current.MainWindow as MainWindow)?.MultithreadedInkLayer?.StartRenderThread();
+        }
+
+        private void PalmThresholdSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            UpdatePalmThresholdText(e.NewValue);
+        }
+
+        private void OpenPalmEraserPreview_Click(object sender, RoutedEventArgs e)
+        {
+            var owner = Window.GetWindow(this);
+            var window = new PalmEraserPreviewWindow();
+            if (owner != null && !ReferenceEquals(owner, window))
+                window.Owner = owner;
+            window.Show();
+        }
+
+        private void PalmThresholdReset_Click(object sender, RoutedEventArgs e)
+        {
+            if (PalmThresholdSlider != null)
+                PalmThresholdSlider.Value = 0.5;
+        }
+
+        private void UpdatePalmThresholdText(double ratio)
+        {
+            if (PalmThresholdValueText == null) return;
+            ratio = Math.Clamp(ratio, 0, 1);
+
+            var settings = SettingsManager.Settings;
+            var record = settings?.Advanced?.TouchCalibration;
+            double finger = record?.FingerArea ?? 0;
+            double palm = record?.PalmArea ?? 0;
+
+            if (finger > 0 && palm > finger)
+            {
+                double area = finger + (palm - finger) * ratio;
+                PalmThresholdValueText.Text = $"{area:F0} DIP²";
+                if (PalmThresholdInfoText != null)
+                {
+                    PalmThresholdInfoText.Text = string.Format(
+                        GestureStrings.Gesture_PalmThresholdInfo,
+                        (finger + palm) / 2.0, finger, palm);
+                }
+                return;
+            }
+
+            bool nib = settings?.Startup?.IsEnableNibMode == true;
+            double factor = nib
+                ? settings?.Advanced?.NibModeBoundsWidthThresholdValue ?? 2.5
+                : settings?.Advanced?.FingerModeBoundsWidthThresholdValue ?? 2.5;
+            double bounds = nib
+                ? settings?.Advanced?.NibModeBoundsWidth ?? 5
+                : settings?.Advanced?.FingerModeBoundsWidth ?? 20;
+            double width = Math.Max(bounds, bounds * factor * (2 + ratio));
+            PalmThresholdValueText.Text = $"{width * width:F0} DIP²";
+            if (PalmThresholdInfoText != null)
+                PalmThresholdInfoText.Text = GestureStrings.Gesture_PalmThresholdUncalibrated;
         }
 
         private void LoadBrushAutoRestoreColor(string hex)

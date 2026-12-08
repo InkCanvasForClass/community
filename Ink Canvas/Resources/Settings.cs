@@ -542,7 +542,60 @@ namespace Ink_Canvas
         [JsonProperty("useWinRTInk")]
         public bool UseWinRTInk { get; set; } = false;
         [JsonProperty("palmEraserSensitivity")]
-        public int PalmEraserSensitivity { get; set; } = 0; // 0-低敏感度, 1-中敏感度, 2-高敏感度
+        public int PalmEraserSensitivity { get; set; } = 0; // 已废弃：仅用于兼容旧配置，运行时不再读取
+
+        /// <summary>
+        /// 手掌判定阈值的相对位置：0 = 手指面积、1 = 手掌面积、0.5 = 自动中值。
+        /// 有面积校准时换算成面积阈值，没有校准时按笔宽推算。
+        /// </summary>
+        [JsonProperty("palmAreaThresholdRatio")]
+        public double PalmAreaThresholdRatio { get; set; } = 0.5;
+
+        /// <summary>手掌擦随触摸尺寸：开启时按接触面积擦除，关闭时使用手掌标定大小。</summary>
+        [JsonProperty("palmFollowSize")]
+        public bool PalmFollowSize { get; set; } = true;
+
+        /// <summary>擦除区大小限制：0 不限、1 不小于手掌标定面积、2 不超过手掌标定面积。</summary>
+        [JsonProperty("palmSizeLimit")]
+        public int PalmSizeLimit { get; set; } = 1;
+
+        /// <summary>手掌擦启用压感：压感从阈值到 1 映射到 1×~最大放大。</summary>
+        [JsonProperty("palmPressureEnabled")]
+        public bool PalmPressureEnabled { get; set; } = true;
+
+        [JsonProperty("palmPressureThreshold")]
+        public double PalmPressureThreshold { get; set; } = 0.5;
+
+        [JsonProperty("palmPressureMaxGain")]
+        public double PalmPressureMaxGain { get; set; } = 2.0;
+
+        /// <summary>同一次按压内擦除区只增不减。</summary>
+        [JsonProperty("palmLockSize")]
+        public bool PalmLockSize { get; set; } = false;
+
+        /// <summary>在标定倍率上再乘的 K 倍率（0.5~2）。</summary>
+        [JsonProperty("palmSizeMultiplier")]
+        public double PalmSizeMultiplier { get; set; } = 1.0;
+
+        /// <summary>面积判定：触摸屏上报接触宽高时，按接触面积区分手掌与手指。</summary>
+        [JsonProperty("palmAreaDetectionEnabled")]
+        public bool PalmAreaDetectionEnabled { get; set; } = true;
+
+        /// <summary>多点判定：触摸屏只报坐标、不报接触尺寸时，用同时落下的多个触点判手掌。</summary>
+        [JsonProperty("palmMultiTouchEnabled")]
+        public bool PalmMultiTouchEnabled { get; set; } = false;
+
+        /// <summary>多点判定的最少触点数（2~5）。</summary>
+        [JsonProperty("palmMultiTouchMinimumContacts")]
+        public int PalmMultiTouchMinimumContacts { get; set; } = 3;
+
+        /// <summary>多点判定的按下时间窗（毫秒）。</summary>
+        [JsonProperty("palmMultiTouchWindowMs")]
+        public int PalmMultiTouchWindowMs { get; set; } = 200;
+
+        /// <summary>多点判定的手掌范围倍率（1~2）。</summary>
+        [JsonProperty("palmMultiTouchTolerance")]
+        public double PalmMultiTouchTolerance { get; set; } = 1.0;
         [JsonProperty("clearCanvasAlsoClearImages")]
         public bool ClearCanvasAlsoClearImages { get; set; } = true;
         [JsonProperty("showCircleCenter")]

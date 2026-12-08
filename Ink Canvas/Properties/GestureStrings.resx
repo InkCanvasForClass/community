@@ -52,7 +52,7 @@
     <value>启用手掌擦</value>
   </data>
   <data name="Gesture_PalmHint" xml:space="preserve">
-    <value>低敏感度：需要更大的触摸面积和更多触摸点，减少误判；高敏感度：更容易触发手掌擦，但可能误判手指。</value>
+    <value>手掌擦可用面积或多点判定，两类可同时启用；触摸屏不报接触尺寸时请开启多点判定。</value>
   </data>
   <data name="Gesture_PalmSensitivity" xml:space="preserve">
     <value>手掌擦敏感度</value>
@@ -65,6 +65,105 @@
   </data>
   <data name="Gesture_PalmSensitivityMedium" xml:space="preserve">
     <value>中敏感度</value>
+  </data>
+  <data name="Gesture_PalmAreaDetection" xml:space="preserve">
+    <value>靠面积判定手掌</value>
+  </data>
+  <data name="Gesture_PalmAreaDetectionHint" xml:space="preserve">
+    <value>触摸屏上报接触宽高时，按接触面积区分手掌与手指。</value>
+  </data>
+  <data name="Gesture_PalmMultiTouch" xml:space="preserve">
+    <value>靠多点判定手掌</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchHint" xml:space="preserve">
+    <value>触摸屏只报坐标、不报接触尺寸时，用同时落下的多个触点判手掌。</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchMinimum" xml:space="preserve">
+    <value>最少触点数</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchWindow" xml:space="preserve">
+    <value>按下时间窗</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchTolerance" xml:space="preserve">
+    <value>手掌范围倍率</value>
+  </data>
+  <data name="Gesture_PalmMultiTouchToleranceHint" xml:space="preserve">
+    <value>多个触点落在手掌宽高的这个倍数内才算手掌。手掌宽高来自触摸校准，未校准时使用默认值。</value>
+  </data>
+  <data name="Gesture_PalmDetectionMode" xml:space="preserve">
+    <value>判定方式（两类可同时启用）</value>
+  </data>
+  <data name="Gesture_PalmThreshold" xml:space="preserve">
+    <value>手掌判定阈值</value>
+  </data>
+  <data name="Gesture_PalmThresholdHint" xml:space="preserve">
+    <value>滑块在手指面积与手掌面积之间取值；有校准时直接换算成面积阈值，没有校准时按笔宽推算。</value>
+  </data>
+  <data name="Gesture_PalmThresholdReset" xml:space="preserve">
+    <value>恢复</value>
+  </data>
+  <data name="Gesture_PalmThresholdInfo" xml:space="preserve">
+    <value>自动中值 {0:F0} DIP² ｜ 范围 {1:F0} ~ {2:F0}</value>
+  </data>
+  <data name="Gesture_PalmThresholdUncalibrated" xml:space="preserve">
+    <value>未校准：阈值按笔宽推算</value>
+  </data>
+  <data name="Gesture_PalmThresholdAuto" xml:space="preserve">
+    <value>自动（{0:0} DIP）</value>
+  </data>
+  <data name="Gesture_PalmEraseArea" xml:space="preserve">
+    <value>擦除区</value>
+  </data>
+  <data name="Gesture_PalmFollowSize" xml:space="preserve">
+    <value>随触摸尺寸</value>
+  </data>
+  <data name="Gesture_PalmFollowSizeHint" xml:space="preserve">
+    <value>开启时按接触面积擦除；关闭时使用手掌标定大小。</value>
+  </data>
+  <data name="Gesture_PalmSizeLimit" xml:space="preserve">
+    <value>大小限制</value>
+  </data>
+  <data name="Gesture_PalmSizeLimitHint" xml:space="preserve">
+    <value>限制擦除区相对手掌标定面积的大小。</value>
+  </data>
+  <data name="Gesture_PalmSizeLimitNone" xml:space="preserve">
+    <value>不限</value>
+  </data>
+  <data name="Gesture_PalmSizeLimitFloor" xml:space="preserve">
+    <value>下限</value>
+  </data>
+  <data name="Gesture_PalmSizeLimitCap" xml:space="preserve">
+    <value>上限</value>
+  </data>
+  <data name="Gesture_PalmPressureEnabled" xml:space="preserve">
+    <value>启用压感</value>
+  </data>
+  <data name="Gesture_PalmPressureThreshold" xml:space="preserve">
+    <value>压感阈值</value>
+  </data>
+  <data name="Gesture_PalmPressureMaxGain" xml:space="preserve">
+    <value>最大放大</value>
+  </data>
+  <data name="Gesture_PalmLockSize" xml:space="preserve">
+    <value>擦时只增不减</value>
+  </data>
+  <data name="Gesture_PalmLockSizeHint" xml:space="preserve">
+    <value>同一次按压内擦除区只增不减。</value>
+  </data>
+  <data name="Gesture_PalmSizeMultiplier" xml:space="preserve">
+    <value>K 倍率</value>
+  </data>
+  <data name="Gesture_PalmSizeMultiplierHint" xml:space="preserve">
+    <value>在标定倍率上再乘一个系数（0.5~2）。</value>
+  </data>
+  <data name="Gesture_PalmPreview" xml:space="preserve">
+    <value>手掌擦预览</value>
+  </data>
+  <data name="Gesture_PalmPreviewHint" xml:space="preserve">
+    <value>打开 TouchSuite 的实时预览页，调好判定与擦除区参数后保存到当前设置。</value>
+  </data>
+  <data name="Gesture_PalmPreviewOpen" xml:space="preserve">
+    <value>打开</value>
   </data>
   <data name="Gesture_Title" xml:space="preserve">
     <value>手势</value>

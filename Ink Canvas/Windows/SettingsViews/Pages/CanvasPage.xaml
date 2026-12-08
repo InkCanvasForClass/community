@@ -475,12 +475,136 @@
                         <handy:Switch x:Name="ToggleSwitchEnablePalmEraser"
                                 helpers:SettingsBinder.PropertyPath="Canvas.EnablePalmEraser" />
                         <handy:SettingsExpander.Items>
-                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmSensitivity}">
-                                <ComboBox helpers:SettingsBinder.PropertyPath="Canvas.PalmEraserSensitivity">
-                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSensitivityLow}" />
-                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSensitivityMedium}" />
-                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSensitivityHigh}" />
+                            <!-- 判定方式：两条路线可同时启用，对应 TouchSuite 的面积判定 / 多点判定。 -->
+                            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Margin="0,4,0,0"
+                                    Text="{x:Static props:GestureStrings.Gesture_PalmDetectionMode}" />
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmAreaDetection}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmAreaDetectionHint}">
+                                <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmAreaDetectionEnabled" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmThreshold}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmThresholdHint}">
+                                <handy:SimpleStackPanel Orientation="Vertical" Spacing="4">
+                                    <TextBlock x:Name="PalmThresholdInfoText" FontSize="12" TextWrapping="Wrap"/>
+                                    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock x:Name="PalmThresholdValueText"
+                                                   VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                        <Slider x:Name="PalmThresholdSlider" Width="200" Minimum="0" Maximum="1"
+                                                TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                                helpers:SettingsBinder.PropertyPath="Canvas.PalmAreaThresholdRatio"
+                                                helpers:SettingsBinder.ValueRounding="2"
+                                                ValueChanged="PalmThresholdSlider_ValueChanged" />
+                                        <Button Content="{x:Static props:GestureStrings.Gesture_PalmThresholdReset}"
+                                                Click="PalmThresholdReset_Click" Padding="8,2" FontSize="12" />
+                                    </handy:SimpleStackPanel>
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmMultiTouch}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmMultiTouchHint}">
+                                <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmMultiTouchEnabled" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmMultiTouchMinimum}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="PalmMultiTouchMinimumText"
+                                               VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                    <Slider x:Name="PalmMultiTouchMinimumSlider" Width="200" Minimum="2" Maximum="5"
+                                            TickFrequency="1" IsSnapToTickEnabled="True"
+                                            helpers:SettingsBinder.PropertyPath="Canvas.PalmMultiTouchMinimumContacts"
+                                            helpers:SettingsBinder.ValueRounding="0"
+                                            helpers:SettingsBinder.FormatString="{}{0:0}"
+                                            helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=PalmMultiTouchMinimumText}" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmMultiTouchWindow}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="PalmMultiTouchWindowText"
+                                               VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                    <Slider x:Name="PalmMultiTouchWindowSlider" Width="200" Minimum="0" Maximum="1000"
+                                            TickFrequency="50" IsSnapToTickEnabled="True"
+                                            helpers:SettingsBinder.PropertyPath="Canvas.PalmMultiTouchWindowMs"
+                                            helpers:SettingsBinder.ValueRounding="0"
+                                            helpers:SettingsBinder.FormatString="{}{0:0} ms"
+                                            helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=PalmMultiTouchWindowText}" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmMultiTouchTolerance}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmMultiTouchToleranceHint}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="PalmMultiTouchToleranceText"
+                                               VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                    <Slider x:Name="PalmMultiTouchToleranceSlider" Width="200" Minimum="1" Maximum="2"
+                                            TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            helpers:SettingsBinder.PropertyPath="Canvas.PalmMultiTouchTolerance"
+                                            helpers:SettingsBinder.ValueRounding="2"
+                                            helpers:SettingsBinder.FormatString="{}{0:F2}"
+                                            helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=PalmMultiTouchToleranceText}" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+
+                            <!-- 擦除区：对应 TouchSuite 手掌擦的擦除区一组。 -->
+                            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Margin="0,4,0,0"
+                                    Text="{x:Static props:GestureStrings.Gesture_PalmEraseArea}" />
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmFollowSize}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmFollowSizeHint}">
+                                <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmFollowSize" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmSizeLimit}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmSizeLimitHint}">
+                                <ComboBox helpers:SettingsBinder.PropertyPath="Canvas.PalmSizeLimit">
+                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSizeLimitNone}" />
+                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSizeLimitFloor}" />
+                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSizeLimitCap}" />
                                 </ComboBox>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmPressureEnabled}">
+                                <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmPressureEnabled" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmPressureThreshold}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="PalmPressureThresholdText"
+                                               VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                    <Slider x:Name="PalmPressureThresholdSlider" Width="200" Minimum="0" Maximum="1"
+                                            TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                            helpers:SettingsBinder.PropertyPath="Canvas.PalmPressureThreshold"
+                                            helpers:SettingsBinder.ValueRounding="2"
+                                            helpers:SettingsBinder.FormatString="{}{0:F2}"
+                                            helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=PalmPressureThresholdText}" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmPressureMaxGain}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="PalmPressureMaxGainText"
+                                               VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                    <Slider x:Name="PalmPressureMaxGainSlider" Width="200" Minimum="1" Maximum="3"
+                                            TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            helpers:SettingsBinder.PropertyPath="Canvas.PalmPressureMaxGain"
+                                            helpers:SettingsBinder.ValueRounding="2"
+                                            helpers:SettingsBinder.FormatString="×{0:F2}"
+                                            helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=PalmPressureMaxGainText}" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmLockSize}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmLockSizeHint}">
+                                <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmLockSize" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmSizeMultiplier}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmSizeMultiplierHint}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="PalmSizeMultiplierText"
+                                               VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                    <Slider x:Name="PalmSizeMultiplierSlider" Width="200" Minimum="0.5" Maximum="2"
+                                            TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                            helpers:SettingsBinder.PropertyPath="Canvas.PalmSizeMultiplier"
+                                            helpers:SettingsBinder.ValueRounding="2"
+                                            helpers:SettingsBinder.FormatString="×{0:F2}"
+                                            helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=PalmSizeMultiplierText}" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+
+                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmPreview}"
+                                    Description="{x:Static props:GestureStrings.Gesture_PalmPreviewHint}">
+                                <Button Content="{x:Static props:GestureStrings.Gesture_PalmPreviewOpen}"
+                                        Click="OpenPalmEraserPreview_Click" Padding="14,3" />
                             </handy:SettingsCard>
                         </handy:SettingsExpander.Items>
                     </handy:SettingsExpander>

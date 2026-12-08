@@ -222,6 +222,9 @@ namespace Ink_Canvas
         {
             LogAbortDump("AbortAllActiveTouchInputs");
             ResetPalmEraser();
+            // 窗口失活/切换模式时 raw 可能收不到本次抬手的 Up。
+            // 不清理会留下活动触点或手势完成标记，下一次书写要等 3 秒超时才恢复。
+            try { AbortRawContacts(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             if (_activeRealtimeTouchStrokeIds.Count > 0)
             {
                 foreach (var strokeId in _activeRealtimeTouchStrokeIds)
@@ -1970,6 +1973,11 @@ namespace Ink_Canvas
             var canvas = Settings.Canvas;
             var advanced = Settings.Advanced;
             var isNib = Settings.Startup.IsEnableNibMode;
+            double thresholdFactor = isNib
+                ? advanced.NibModeBoundsWidthThresholdValue
+                : advanced.FingerModeBoundsWidthThresholdValue;
+            double baseThreshold = BoundsWidth * thresholdFactor;
+            double thresholdWidth = ResolvePalmThresholdWidth();
 
             return new PalmEraserPolicy(
                 enabled: canvas.EnablePalmEraser,
@@ -1977,11 +1985,10 @@ namespace Ink_Canvas
                 isQuadIr: advanced.IsQuadIR,
                 isSpecialScreen: advanced.IsSpecialScreen,
                 boundsWidthDip: BoundsWidth,
-                thresholdFactor: isNib
-                    ? advanced.NibModeBoundsWidthThresholdValue
-                    : advanced.FingerModeBoundsWidthThresholdValue,
-                sensitivityMultiplier: PalmEraserCalculator.GetSensitivityMultiplier(
-                    canvas.PalmEraserSensitivity),
+                thresholdFactor: thresholdFactor,
+                // PalmEraserPolicy 内部按 bounds × factor × multiplier 计算阈值；
+                // 这里把直接阈值换算成对应倍数，灵敏度选项已移除。
+                sensitivityMultiplier: baseThreshold > 0 ? thresholdWidth / baseThreshold : 0,
                 eraserSizeFactor: isNib
                     ? advanced.NibModeBoundsWidthEraserSize
                     : advanced.FingerModeBoundsWidthEraserSize,

@@ -50,6 +50,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private Window _host;
         private bool _initialized;
         private bool _pointOnly;
+        private bool _screenRoute;
         private readonly PalmContactGroupTracker _groupTracker = new();
         private readonly Dictionary<long, Stroke> _groupStrokes = new();
         private readonly DispatcherTimer _groupTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
@@ -86,8 +87,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _host.Deactivated += HostDeactivated;
             if (_host is ISettingsPageHost host)
                 host.CompactNavigationEnabled = true;
-            _step = 0;
+            _step = -1;
             _pointOnly = false;
+            _screenRoute = false;
             _environment = null;
             _draft = null;
             _palm.Reset(); _finger.Reset(); _nib.Reset();
@@ -135,6 +137,25 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             CancelPress();
             Surface.Strokes.Clear();
+
+            bool choosingRoute = _step < 0;
+            RoutePanel.Visibility = _step == -1 ? Visibility.Visible : Visibility.Collapsed;
+            ScreenCalibrationPanel.Visibility = _step == -2 ? Visibility.Visible : Visibility.Collapsed;
+            ContentGrid.Visibility = choosingRoute ? Visibility.Collapsed : Visibility.Visible;
+            ActionPanel.Visibility = choosingRoute ? Visibility.Collapsed : Visibility.Visible;
+
+            if (choosingRoute)
+            {
+                StepTitle.Text = _step == -1
+                    ? Text("CalibrationChooseRoute")
+                    : Text("CalibrationScreenTitle");
+                Hint.Text = _step == -1
+                    ? Text("CalibrationChooseRouteHint")
+                    : Text("CalibrationScreenHint");
+                Status.Text = string.Empty;
+                return;
+            }
+
             Surface.EditingMode = _step == 0 || _step == 4 ? InkCanvasEditingMode.Ink : InkCanvasEditingMode.None;
             StepTitle.Text = string.Format(Text("CalibrationStep"), _step + 1, 5)
                 + "  " + Text(new[] { "CalibrationOutline", "CalibrationPalm", "CalibrationFinger", "CalibrationNib", "CalibrationPreview" }[_step]);
@@ -142,7 +163,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             OutlinePanel.Visibility = _step == 0 ? Visibility.Visible : Visibility.Collapsed;
             PreviewPanel.Visibility = _step == 4 ? Visibility.Visible : Visibility.Collapsed;
             SkipButton.Visibility = _step == 3 ? Visibility.Visible : Visibility.Collapsed;
-            BackButton.IsEnabled = _step > 0;
+            BackButton.IsEnabled = true;
             if (_pointOnly)
             {
                 StepTitle.Text = Text("CalibrationSimulate");
@@ -165,8 +186,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _environment = null;
             _draft = null;
             _palm.Reset(); _finger.Reset(); _nib.Reset();
-            _step = 0;
+            _step = -1;
             _pointOnly = false;
+            _screenRoute = false;
             SimulateErase.IsChecked = false;
             OutlineWidth.Clear();
             OutlineHeight.Clear();
@@ -318,7 +340,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void Preview(Point position, double width, double height)
         {
             if (!TouchCalibrationPolicy.TryResolve(_draft, _environment,
-                SettingsManager.Settings.Canvas.PalmEraserSensitivity, out var threshold, out var factor)) return;
+                1, out var threshold, out var factor)) return;
             bool ellipse = SettingsManager.Settings.Canvas.EraserShapeType == 0;
             if (_previewTracker.Update(width, height, threshold, factor, ellipse, out var w, out var h))
             {
@@ -341,9 +363,71 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void StartSimulation(object sender, RoutedEventArgs e)
+        private void ChooseTraceRoute(object sender, RoutedEventArgs e)
         {
-            if (!TryOutline(out _simulationWidth, out _simulationHeight))
+            _screenRoute = false;
+            _pointOnly = false;
+            _step = 0;
+            ShowStep();
+        }
+
+        private void ChooseScreenRoute(object sender, RoutedEventArgs e)
+        {
+            _screenRoute = true;
+            _step = -2;
+            ShowStep();
+        }
+
+        private void ApplyScreenCalibration(object sender, RoutedEventArgs e)
+        {
+            if (_host == null) return;
+            double diagonal = 0, palmCmWidth = 0, palmCmHeight = 0;
+            bool ok = double.TryParse(ScreenDiagonalInput.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out diagonal)
+                && double.TryParse(PalmWidthCmInput.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out palmCmWidth)
+                && double.TryParse(PalmHeightCmInput.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out palmCmHeight)
+                && diagonal > 0 && palmCmWidth > 0 && palmCmHeight > 0;
+            if (!ok)
+            {
+                Status.Text = Text("CalibrationScreenInvalid");
+                return;
+            }
+
+            var screen = System.Windows.Forms.Screen.FromHandle(
+                new System.Windows.Interop.WindowInteropHelper(_host).Handle);
+            double diagonalPx = Math.Sqrt((double)screen.Bounds.Width * screen.Bounds.Width
+                + (double)screen.Bounds.Height * screen.Bounds.Height);
+            double dpi = VisualTreeHelper.GetDpi(_host).DpiScaleX;
+            if (!(diagonalPx > 0) || !(dpi > 0))
+            {
+                Status.Text = Text("CalibrationScreenInvalid");
+                return;
+            }
+
+            double mmPerDip = diagonal * 25.4 / diagonalPx * dpi;
+            if (!(mmPerDip > 0))
+            {
+                Status.Text = Text("CalibrationScreenInvalid");
+                return;
+            }
+
+            double width = palmCmWidth * 10 / mmPerDip;
+            double height = palmCmHeight * 10 / mmPerDip;
+            if (!TouchCalibrationRecord.Positive(width) || width > 4096
+                || !TouchCalibrationRecord.Positive(height) || height > 4096)
+            {
+                Status.Text = Text("CalibrationScreenInvalid");
+                return;
+            }
+
+            OutlineWidth.Text = width.ToString("F1", CultureInfo.CurrentCulture);
+            OutlineHeight.Text = height.ToString("F1", CultureInfo.CurrentCulture);
+            ScreenCalibrationInfo.Text = string.Format(Text("CalibrationScreenReady"), width, height);
+            _step = 1;
+            ShowStep();
+        }
+
+        private void StartSimulation(object sender, RoutedEventArgs e)
+        {            if (!TryOutline(out _simulationWidth, out _simulationHeight))
             { Status.Text = Text("CalibrationInvalidOutline"); return; }
             _pointOnly = true;
             _environment = TouchCalibrationDisplay.Capture(_host, "WPF");
@@ -467,10 +551,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (PreviewPolicy == null) return;
             if (_pointOnly) { PreviewPolicy.Text = Text("CalibrationSimulationOnly"); return; }
             if (_draft == null) return;
-            TouchCalibrationPolicy.TryResolve(_draft, _environment, SettingsManager.Settings.Canvas.PalmEraserSensitivity,
+            TouchCalibrationPolicy.TryResolve(_draft, _environment, 1,
                 out var threshold, out var factor);
-            PreviewPolicy.Text = string.Format(Text("CalibrationPolicy"), threshold * threshold, factor * factor,
-                SettingsManager.Settings.Canvas.PalmEraserSensitivity);
+            PreviewPolicy.Text = string.Format(Text("CalibrationPolicy"), threshold * threshold, factor * factor);
         }
         private void SizeAdjustmentChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
@@ -489,6 +572,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void Back(object sender, RoutedEventArgs e)
         {
             if (_contacts.Count != 0) { Status.Text = Text("CalibrationLift"); return; }
+            if (_step == 0 || (_step == 1 && _screenRoute))
+            {
+                _pointOnly = false;
+                _screenRoute = false;
+                SimulateErase.IsChecked = false;
+                _step = -1;
+                ShowStep();
+                return;
+            }
             if (_pointOnly)
             {
                 _pointOnly = false;
