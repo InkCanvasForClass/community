@@ -12,11 +12,28 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
     public partial class InputPage : SettingsPageBase
     {
         private bool _isLoaded;
+        private static Ink_Canvas.Windows.RawSizeOverrideWindow _rawSizeOverrideWindow;
 
         public InputPage()
         {
             InitializeComponent();
             Loaded += InputPage_Loaded;
+        }
+
+        private void OpenRawSizeOverride_Click(object sender, RoutedEventArgs e)
+        {
+            if (_rawSizeOverrideWindow != null && _rawSizeOverrideWindow.IsVisible)
+            {
+                _rawSizeOverrideWindow.Activate();
+                return;
+            }
+
+            _rawSizeOverrideWindow = new Ink_Canvas.Windows.RawSizeOverrideWindow
+            {
+                Owner = Window.GetWindow(this)
+            };
+            _rawSizeOverrideWindow.Closed += (_, _) => _rawSizeOverrideWindow = null;
+            _rawSizeOverrideWindow.Show();
         }
 
         private void InputPage_Loaded(object sender, RoutedEventArgs e)

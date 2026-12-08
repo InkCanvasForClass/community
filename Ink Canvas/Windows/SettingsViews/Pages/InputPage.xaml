@@ -30,6 +30,10 @@
                         Description="在右上角帧率 HUD 中显示输入模式、设备数、活动触点和最近事件。">
                     <handy:Switch helpers:SettingsBinder.PropertyPath="Input.ShowInputDebug" />
                 </handy:SettingsCard>
+                <handy:SettingsCard Header="Raw 尺寸覆盖窗口"
+                        Description="置顶调试窗，强制替换 raw 触摸上报的宽/高，用于验证手掌判定。">
+                    <Button Content="打开" Click="OpenRawSizeOverride_Click" Padding="14,3" />
+                </handy:SettingsCard>
                 <handy:SettingsCard Header="鼠标也由 RawInput 驱动"
                         Description="画布上的鼠标落笔改由 RawInput 处理；工具栏、菜单、侧边栏仍由 WPF 原生处理。">
                     <handy:Switch helpers:SettingsBinder.PropertyPath="Input.UseRawInputMouse" />

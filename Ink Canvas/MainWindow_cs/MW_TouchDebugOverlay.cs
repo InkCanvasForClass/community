@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Ink_Canvas.Ink;
 
 namespace Ink_Canvas
 {
@@ -89,9 +90,10 @@ namespace Ink_Canvas
                 layer.Children.Add(rect);
 
                 string sizeText = $"{state.LastW:F2}×{state.LastH:F2} DIP (raw {state.LastRawW}×{state.LastRawH})";
+                string overrideText = RawSizeOverride.Enabled ? "  OVR" : string.Empty;
                 var label = new TextBlock
                 {
-                    Text = $"#{pair.Key}  {sizeText}  P={state.LastPressure:F2}",
+                    Text = $"#{pair.Key}  {sizeText}  P={state.LastPressure:F2}{overrideText}",
                     FontSize = 11,
                     Foreground = LabelForeground,
                     Background = LabelBackground,

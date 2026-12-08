@@ -1958,6 +1958,9 @@ namespace Ink_Canvas
             if (contact.HLogMax > 0 && contact.HLogical > 0)
                 height = (double)contact.HLogical / contact.HLogMax * virtualHeight / scaleY;
 
+            // 调试：置顶覆盖窗可强制替换 raw 宽高。
+            RawSizeOverride.TryApply(ref width, ref height);
+
             return true;
         }
 
