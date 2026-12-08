@@ -126,6 +126,41 @@ namespace Ink_Canvas.Helpers
             var branchAwareResult = AnalyzeGraph(
                 branchAwareGraph, activeStroke, strokes.Count,
                 true, true, true, true, requireWholeComponentMatch: true);
+            var branchAwareComponent = branchAwareGraph.Components
+                .FirstOrDefault(component => component.ContainsStroke(activeStroke));
+            if (branchAwareComponent != null)
+            {
+                var branchVisibility = InferEdgeVisibility(branchAwareComponent);
+                foreach (var edge in branchAwareComponent.Edges)
+                {
+                    report.AppendLine($"  visibility.edge {edge.Start}-{edge.End}: sources=[{string.Join(",", edge.SourceStrokes.Select(source => strokes.IndexOf(source)).OrderBy(index => index))}]; separatedFragments={HasSeparatedSourceFragments(edge.SourceStrokes)}; visibility={branchVisibility[edge].Visibility}; style={branchVisibility[edge].LineStyle}; face={branchVisibility[edge].OccludedByFaceId ?? "none"}");
+                }
+
+                foreach (int vertex in branchAwareComponent.VerticesByIndex.Keys)
+                {
+                    var incidentEdges = branchAwareComponent.Edges
+                        .Where(edge => edge.Start == vertex || edge.End == vertex)
+                        .ToArray();
+                    if (incidentEdges.Length != 3)
+                        continue;
+
+                    Point vertexPosition = branchAwareComponent.VerticesByIndex[vertex].Position;
+                    var containingFaces = FindSolidFaceCycles(branchAwareComponent)
+                        .Where(face => face.Vertices.Length == 4 && !face.Vertices.Contains(vertex))
+                        .Select(face => new
+                        {
+                            Face = face,
+                            Polygon = face.Vertices.Select(index =>
+                                branchAwareComponent.VerticesByIndex[index].Position).ToArray()
+                        })
+                        .Where(item => IsConvexPolygon(item.Polygon) &&
+                                       IsStrictlyInsidePolygon(vertexPosition, item.Polygon))
+                        .Select(item => item.Face.Id)
+                        .ToArray();
+                    report.AppendLine($"  visibility.vertex[{vertex}]={vertexPosition.X:F1},{vertexPosition.Y:F1}; degree=3; separatedIncidentEdges={incidentEdges.Count(edge => HasSeparatedSourceFragments(edge.SourceStrokes))}; sourceSets=[{string.Join(";", incidentEdges.Select(edge => string.Join(",", edge.SourceStrokes.Select(source => strokes.IndexOf(source)).OrderBy(index => index))))}]; containingFaces=[{string.Join(",", containingFaces)}]");
+                }
+            }
+
             report.AppendLine($"branchAware.final: success={branchAwareResult.Result.IsSuccess}; type={branchAwareResult.Result.SolidType}; score={branchAwareResult.Result.TopologyScore:F3}; semanticEdges={branchAwareResult.Result.Segments.Count}; sourceStrokes={branchAwareResult.Result.StrokesToRemove?.Count ?? 0}");
 
             var finalResult = Recognize(strokes, activeStroke);
