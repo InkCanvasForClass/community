@@ -104,6 +104,29 @@ namespace Ink_Canvas.Helpers
                 }
             }
 
+            var branchAwareMerged = MergeCollinearPenLiftFragments(
+                raw, snapTolerance, allowJunctionSeamMerge: true);
+            report.AppendLine($"stage2.branchAwareMerge: before={raw.Count}; after={branchAwareMerged.Count}; merged={raw.Count - branchAwareMerged.Count}");
+            for (int i = 0; i < branchAwareMerged.Count; i++)
+            {
+                var segment = branchAwareMerged[i];
+                report.AppendLine($"  branchAware[{i}]={segment.Start.X:F1},{segment.Start.Y:F1}->{segment.End.X:F1},{segment.End.Y:F1}; sources=[{string.Join(",", segment.SourceStrokes.Select(source => strokes.IndexOf(source)))}]");
+            }
+
+            var branchAwareGraph = BuildHandDrawnGeometryGraph(branchAwareMerged);
+            report.AppendLine($"stage3.branchAwareGraph: vertices={branchAwareGraph.Vertices.Count}; edges={branchAwareGraph.Edges.Count}; components={branchAwareGraph.Components.Count}");
+            for (int c = 0; c < branchAwareGraph.Components.Count; c++)
+            {
+                var component = branchAwareGraph.Components[c];
+                report.AppendLine($"branchAware.component[{c}]: vertices={component.Vertices.Count}; edges={component.Edges.Count}; degrees=[{string.Join(",", component.GetDegrees())}]; sources=[{string.Join(",", component.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]; containsActive={component.ContainsStroke(activeStroke)}");
+                foreach (var edge in component.Edges)
+                    report.AppendLine($"  branchAware.edge {edge.Start}-{edge.End}: sources=[{string.Join(",", edge.SourceStrokes.Select(source => strokeIds.TryGetValue(source, out int id) ? id : -1).OrderBy(id => id))}]");
+            }
+            var branchAwareResult = AnalyzeGraph(
+                branchAwareGraph, activeStroke, snapshot.Count,
+                true, true, true, true, requireWholeComponentMatch: true);
+            report.AppendLine($"branchAware.final: success={branchAwareResult.Result.IsSuccess}; type={branchAwareResult.Result.SolidType}; score={branchAwareResult.Result.TopologyScore:F3}; semanticEdges={branchAwareResult.Result.Segments.Count}; sourceStrokes={branchAwareResult.Result.StrokesToRemove?.Count ?? 0}");
+
             var finalResult = Recognize(strokes, activeStroke);
             report.AppendLine($"final: success={finalResult.IsSuccess}; type={finalResult.SolidType}; score={finalResult.TopologyScore:F3}; semanticEdges={finalResult.Segments.Count}; sourceStrokes={finalResult.StrokesToRemove?.Count ?? 0}");
             return report.ToString();
@@ -248,16 +271,13 @@ namespace Ink_Canvas.Helpers
             // one complete supported solid topology.
             var branchAwareMerge = MergeCollinearPenLiftFragments(
                 rawSegments, endpointSnapTolerance, allowJunctionSeamMerge: true);
-            if (branchAwareMerge.Count < mergedSegments.Count)
-            {
-                var branchAwareGraph = BuildHandDrawnGeometryGraph(branchAwareMerge);
-                var branchAwareAttempt = AnalyzeGraph(
-                    branchAwareGraph, activeStroke, windowSize,
-                    enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
-                    requireWholeComponentMatch: true);
-                if (branchAwareAttempt.Result.IsSuccess)
-                    return branchAwareAttempt;
-            }
+            var branchAwareGraph = BuildHandDrawnGeometryGraph(branchAwareMerge);
+            var branchAwareAttempt = AnalyzeGraph(
+                branchAwareGraph, activeStroke, windowSize,
+                enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
+                requireWholeComponentMatch: true);
+            if (branchAwareAttempt.Result.IsSuccess)
+                return branchAwareAttempt;
 
             return primaryAttempt;
         }
