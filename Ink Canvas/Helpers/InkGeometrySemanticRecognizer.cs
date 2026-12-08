@@ -130,6 +130,11 @@ namespace Ink_Canvas.Helpers
 
             var finalResult = Recognize(strokes, activeStroke);
             report.AppendLine($"final: success={finalResult.IsSuccess}; type={finalResult.SolidType}; score={finalResult.TopologyScore:F3}; semanticEdges={finalResult.Segments.Count}; sourceStrokes={finalResult.StrokesToRemove?.Count ?? 0}");
+            for (int i = 0; i < (finalResult.Segments?.Count ?? 0); i++)
+            {
+                var segment = finalResult.Segments[i];
+                report.AppendLine($"  final.segment[{i}]={segment.Start.X:F1},{segment.Start.Y:F1}->{segment.End.X:F1},{segment.End.Y:F1}; source={strokes.IndexOf(segment.SourceStroke)}; visibility={segment.Visibility}; style={segment.LineStyle}; face={segment.OccludedByFaceId ?? "none"}");
+            }
             return report.ToString();
         }
 
@@ -2478,7 +2483,7 @@ namespace Ink_Canvas.Helpers
             var reference = fragments.OrderByDescending(fragment => fragment.Length).First();
             double dx = (reference.End.X - reference.Start.X) / reference.Length;
             double dy = (reference.End.Y - reference.Start.Y) / reference.Length;
-            const double maximumAngularDeviation = 0.17453292519943295; // 10 degrees
+            const double maximumAngularDeviation = 0.3490658503988659; // 20 degrees
             var intervals = new List<Tuple<double, double>>();
 
             foreach (var fragment in fragments)
@@ -2494,7 +2499,7 @@ namespace Ink_Canvas.Helpers
                     (fragment.End.X - reference.Start.X) * dy -
                     (fragment.End.Y - reference.Start.Y) * dx);
                 if (angle > maximumAngularDeviation ||
-                    perpendicularStart > Math.Max(3.0, reference.Length * 0.06) ||
+                    perpendicularStart > Math.Max(8.0, reference.Length * 0.12) ||
                     perpendicularEnd > Math.Max(3.0, reference.Length * 0.06))
                     return false;
 
