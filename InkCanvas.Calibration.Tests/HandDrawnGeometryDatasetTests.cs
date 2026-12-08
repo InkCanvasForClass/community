@@ -375,10 +375,23 @@ namespace InkCanvas.Calibration.Tests
                 "The reported cuboid with three occluded edges was not recognized");
             Require(result.Segments.Count == 12,
                 "The reported cuboid must retain all twelve edges, including its three hidden edges");
-            Require(result.Segments.Count(segment =>
-                    segment.Visibility == InkGeometryEdgeVisibility.Hidden &&
-                    segment.LineStyle == InkGeometryLineStyle.Dashed) == 3,
+            int hiddenEdgeCount = result.Segments.Count(segment =>
+                segment.Visibility == InkGeometryEdgeVisibility.Hidden &&
+                segment.LineStyle == InkGeometryLineStyle.Dashed);
+            if (hiddenEdgeCount != 3)
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(strokes, active));
+            Require(hiddenEdgeCount == 3,
                 "The three edges meeting at the occluded corner must be rendered as hidden dashed edges");
+            var hiddenEdges = result.Segments
+                .Where(segment => segment.Visibility == InkGeometryEdgeVisibility.Hidden)
+                .ToArray();
+            bool hiddenEdgesShareVertex = hiddenEdges.Length == 3 &&
+                hiddenEdges.SelectMany(segment => new[] { segment.Start, segment.End })
+                    .Any(point => hiddenEdges.All(segment =>
+                        (segment.Start - point).Length <= 2.0 ||
+                        (segment.End - point).Length <= 2.0));
+            Require(hiddenEdgesShareVertex,
+                "The three dashed hidden edges must meet at the same occluded corner");
             Require(result.Segments.Count(segment =>
                     segment.Visibility == InkGeometryEdgeVisibility.Visible &&
                     segment.LineStyle == InkGeometryLineStyle.Solid) == 9,
