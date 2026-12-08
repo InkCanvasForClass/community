@@ -375,6 +375,14 @@ namespace InkCanvas.Calibration.Tests
                 "The reported cuboid with three occluded edges was not recognized");
             Require(result.Segments.Count == 12,
                 "The reported cuboid must retain all twelve edges, including its three hidden edges");
+            Require(result.Segments.Count(segment =>
+                    segment.Visibility == InkGeometryEdgeVisibility.Hidden &&
+                    segment.LineStyle == InkGeometryLineStyle.Dashed) == 3,
+                "The three edges meeting at the occluded corner must be rendered as hidden dashed edges");
+            Require(result.Segments.Count(segment =>
+                    segment.Visibility == InkGeometryEdgeVisibility.Visible &&
+                    segment.LineStyle == InkGeometryLineStyle.Solid) == 9,
+                "The nine visible cuboid edges must remain continuous solid lines");
             Require(result.StrokesToRemove.Count == 15 &&
                     strokes.All(stroke => result.StrokesToRemove.Contains(stroke)),
                 "All fifteen source strokes must retain provenance when the cuboid is corrected");
