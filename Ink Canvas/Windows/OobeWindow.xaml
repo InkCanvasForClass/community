@@ -366,7 +366,8 @@
 
                                     <handy:SettingsCard Header="{x:Static props:OobeStrings.Oobe_AppTheme}"
                                                      Description="{x:Static props:OobeStrings.Oobe_AppThemeDesc}" Icon="{x:Static local:OobeIcons.Personalize}">
-                                        <ComboBox x:Name="ComboBoxTheme">
+                                        <ComboBox x:Name="ComboBoxTheme"
+                                                  SelectionChanged="ComboBoxTheme_SelectionChanged">
                                             <ComboBoxItem Content="{x:Static props:OobeStrings.Oobe_ThemeLight}" />
                                             <ComboBoxItem Content="{x:Static props:FloatingBarStrings.OldUI_Dark}" />
                                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_System}" />

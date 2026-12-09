@@ -330,6 +330,36 @@ namespace Ink_Canvas.Windows
             OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
         }
 
+        private void ComboBoxTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // 初始化时 InitializeFromSettings 会设置 SelectedIndex，此时窗口尚未加载，
+            // 统一交给构造函数应用，避免半成品窗口重复换肤。
+            if (!IsLoaded || ComboBoxTheme == null || _settings?.Appearance == null) return;
+
+            int themeIndex = ComboBoxTheme.SelectedIndex;
+            if (themeIndex < 0) themeIndex = 2;
+            _settings.Appearance.Theme = themeIndex;
+
+            var isDark = OobeWindowChrome.ResolveIsDark();
+            OobeWindowChrome.ApplyApplicationTheme();
+            try
+            {
+                HandyControl.Themes.ThemeManager.SetRequestedTheme(
+                    this,
+                    isDark ? HandyControl.Themes.ElementTheme.Dark : HandyControl.Themes.ElementTheme.Light);
+            }
+            catch
+            {
+                // 主题服务尚未就绪时忽略。
+            }
+
+            Ink_Canvas.Windows.SettingsViews.Handy.SettingsSurfaceResources.ReapplyAll(isDark);
+
+            // 窗口背景是上次按旧主题算好的静态快照，换肤后必须重新应用，
+            // 否则深色模式下仍保留浅色底板（窗口看起来依然是白色）。
+            OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
+        }
+
         #endregion
 
         #region Navigation

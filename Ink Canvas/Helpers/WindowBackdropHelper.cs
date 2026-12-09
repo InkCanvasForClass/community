@@ -4,12 +4,211 @@ using System;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace Ink_Canvas.Helpers
 {
     internal static class WindowBackdropHelper
     {
+        #region Windows 10 亚克力（AccentPolicy）
+
+        private const int WcaAccentPolicy = 19;
+        private const int AccentStateDisabled = 0;
+        private const int AccentStateAcrylicBlurBehind = 4;
+        private const int DwmwaUseImmersiveDarkMode = 20;
+        private const int DwmwaUseImmersiveDarkModeLegacy = 19;
+
+        /// <summary>Windows 11 22H2（22523）起 DWM 原生支持 Mica/Acrylic/Tabbed 系统背景。</summary>
+        private static readonly Version Windows11SystemBackdropMinVersion = new Version(10, 0, 22523);
+
+        /// <summary>Windows 11 21H2（22000）起支持原生 Mica。</summary>
+        private static readonly Version Windows11MicaMinVersion = new Version(10, 0, 22000);
+
+        /// <summary>Windows 10 1809（17763）起支持 AccentPolicy 亚克力。</summary>
+        private static readonly Version Windows10AcrylicMinVersion = new Version(10, 0, 17763);
+
+        /// <summary>当前系统是否支持 DWM 原生系统背景（Mica/Acrylic/Tabbed）。</summary>
+        private static bool IsWindows11SystemBackdropSupported =>
+            Environment.OSVersion.Version >= Windows11SystemBackdropMinVersion;
+
+        private static readonly Version DwmDarkModeAttributeSwitchVersion = new Version(10, 0, 18985);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct AccentPolicy
+        {
+            public int AccentState;
+            public int AccentFlags;
+            public uint GradientColor;
+            public int AnimationId;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WindowCompositionAttributeData
+        {
+            public int Attribute;
+            public IntPtr Data;
+            public int SizeOfData;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        /// <summary>
+        /// 按系统能力为 HandyControl 窗口应用背景，返回是否真正生效。
+        /// 生效时窗口自身背景应为透明；未生效时必须回退为 RegionBrush 纯色，避免透出 DWM 白底。
+        /// </summary>
+        public static bool TryApplyBackdrop(Window window, HandyControl.Tools.BackdropType type, bool isDark)
+        {
+            if (window == null) return false;
+
+            if (type == HandyControl.Tools.BackdropType.Disable)
+            {
+                RemoveLegacyAcrylic(window);
+                if (IsWindows11SystemBackdropSupported)
+                {
+                    try
+                    {
+                        HandyControl.Tools.MicaHelper.Apply(window, type, true);
+                    }
+                    catch
+                    {
+                        // 旧系统不支持系统背景。
+                    }
+                }
+                return false;
+            }
+
+            var version = Environment.OSVersion.Version;
+            bool useNativeSystemBackdrop = version >= Windows11SystemBackdropMinVersion
+                || (version >= Windows11MicaMinVersion && type == HandyControl.Tools.BackdropType.Mica);
+
+            if (useNativeSystemBackdrop)
+            {
+                try
+                {
+                    if (HandyControl.Tools.MicaHelper.Apply(window, type, true)) return true;
+                }
+                catch
+                {
+                    // 失败时继续尝试 Win10 亚克力。
+                }
+            }
+
+            RemoveNativeBackdrop(window);
+
+            if (version >= Windows10AcrylicMinVersion)
+            {
+                var tint = GetLegacyAcrylicTint(isDark);
+                return TryApplyLegacyAcrylic(window, tint);
+            }
+
+            RemoveLegacyAcrylic(window);
+            return false;
+        }
+
+        /// <summary>Win10 没有 Mica，非 Disable 的系统背景统一降级为同一主题的亚克力。</summary>
+        private static Color GetLegacyAcrylicTint(bool isDark)
+        {
+            // AccentPolicy 没有独立的材质参数：tint 的 alpha 越高越接近不透明纯色，
+            // 模糊越不可见。之前固定 0xCC 并优先取 App 级 RegionBrush（浅色下接近纯白），
+            // 浅色主题下窗口几乎是一块白板，看起来像亚克力没生效。
+            // 这里只使用主题基色：深色保持较高 alpha 保证文字可读，浅色降低 alpha 让模糊可见。
+            return isDark
+                ? Color.FromArgb(0xCC, 0x1C, 0x1C, 0x1C)
+                : Color.FromArgb(0x99, 0xF3, 0xF3, 0xF3);
+        }
+
+        public static bool TryApplyLegacyAcrylic(Window window, Color tint)
+        {
+            var hwnd = new WindowInteropHelper(window ?? throw new ArgumentNullException(nameof(window))).EnsureHandle();
+            if (hwnd == IntPtr.Zero) return false;
+
+            var accent = new AccentPolicy
+            {
+                AccentState = AccentStateAcrylicBlurBehind,
+                AccentFlags = 0,
+                // AccentPolicy 的 GradientColor 为 AABBGGRR 排列，alpha 为 0 时系统不会绘制任何效果。
+                GradientColor = ((uint)tint.A << 24) | ((uint)tint.B << 16) | ((uint)tint.G << 8) | tint.R
+            };
+
+            return SetAccentPolicy(hwnd, accent);
+        }
+
+        public static void RemoveLegacyAcrylic(Window window)
+        {
+            if (window == null) return;
+
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+        }
+
+        /// <summary>Windows 11 22523 之前被 force 应用过的系统背景需要清理，避免与亚克力叠加。</summary>
+        private static void RemoveNativeBackdrop(Window window)
+        {
+            try
+            {
+                var hwnd = new WindowInteropHelper(window).Handle;
+                if (hwnd == IntPtr.Zero) return;
+
+                int none = 1;
+                DwmSetWindowAttribute(hwnd, 38, ref none, sizeof(int));
+                int disabled = 0;
+                DwmSetWindowAttribute(hwnd, 1029, ref disabled, sizeof(int));
+            }
+            catch
+            {
+                // 旧系统没有这些属性。
+            }
+        }
+
+        public static void ApplyImmersiveDarkMode(Window window, bool isDark)
+        {
+            if (window == null) return;
+
+            var hwnd = new WindowInteropHelper(window).EnsureHandle();
+            if (hwnd == IntPtr.Zero) return;
+
+            // 18985 之前的 Win10 只认属性 19，之后才支持 20。
+            int attribute = Environment.OSVersion.Version >= DwmDarkModeAttributeSwitchVersion
+                ? DwmwaUseImmersiveDarkMode
+                : DwmwaUseImmersiveDarkModeLegacy;
+
+            int value = isDark ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
+        }
+
+        private static bool SetAccentPolicy(IntPtr hwnd, AccentPolicy accent)
+        {
+            int size = Marshal.SizeOf(typeof(AccentPolicy));
+            IntPtr accentPtr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(accent, accentPtr, false);
+                var data = new WindowCompositionAttributeData
+                {
+                    Attribute = WcaAccentPolicy,
+                    Data = accentPtr,
+                    SizeOfData = size
+                };
+
+                return SetWindowCompositionAttribute(hwnd, ref data) != 0;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(accentPtr);
+            }
+        }
+
+        #endregion
+
         /// <summary>
         /// 记录每个窗口的背景应用状态与首次显示后重应用所需的回调，避免重复挂载 Loaded 处理器。
         /// </summary>

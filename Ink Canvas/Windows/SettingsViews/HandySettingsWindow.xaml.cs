@@ -318,6 +318,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                             break;
                         case "acrylic":
                         case "acrylic10":
+                        case "acrylic11":
                             type = HandyControl.Tools.BackdropType.Acrylic;
                             break;
                         case "tabbed":
@@ -333,8 +334,9 @@ namespace Ink_Canvas.Windows.SettingsViews
                 }
 
                 _backdropType = type;
-                _backdropActive = type != HandyControl.Tools.BackdropType.Disable;
-                SystemBackdropType = type;
+                // Win11 走 DWM 系统背景；Win10 没有 Mica，统一降级为亚克力。
+                // 只有效果真正生效时才把窗口背景设为透明，否则半透明表面会直接透出 DWM 白底。
+                _backdropActive = Ink_Canvas.Helpers.WindowBackdropHelper.TryApplyBackdrop(this, type, _isDarkTheme);
                 NormalizeWindowChrome();
                 EnsureWindowChromeCaption();
                 if (!_backdropActive)
@@ -440,7 +442,11 @@ namespace Ink_Canvas.Windows.SettingsViews
                 if (hwnd == IntPtr.Zero) return;
 
                 int value = isDark ? 1 : 0;
-                int hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref value, sizeof(int));
+                // 18985 之前的 Win10 只认属性 19，之后才支持 20。
+                int attribute = Environment.OSVersion.Version >= new Version(10, 0, 18985)
+                    ? DWMWA_USE_IMMERSIVE_DARK_MODE
+                    : DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY;
+                int hr = DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
                 if (hr != 0)
                 {
                     LogHelper.WriteLogToFile($"[Settings/Handy] 设置 DWM 深色标志失败: hr=0x{hr:X8}", LogHelper.LogType.Info);
@@ -516,6 +522,7 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         private const int DWMWA_CAPTION_COLOR = 35;
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19;
         private const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
 
         [DllImport("dwmapi.dll")]
@@ -578,11 +585,10 @@ namespace Ink_Canvas.Windows.SettingsViews
 
                 try
                 {
-                    HandyControl.Tools.MicaHelper.Apply(this, _backdropType, true);
+                    Ink_Canvas.Helpers.WindowBackdropHelper.TryApplyBackdrop(this, _backdropType, _isDarkTheme);
                     ApplyDwmDarkMode(_isDarkTheme);
                     NormalizeWindowChrome();
                     EnsureWindowChromeCaption();
-                    LogHelper.WriteLogToFile($"[Settings/Handy] 窗口显示后重新应用背景: {_backdropType}", LogHelper.LogType.Info);
                 }
                 catch (Exception ex)
                 {
@@ -1231,6 +1237,11 @@ namespace Ink_Canvas.Windows.SettingsViews
                     : HandyControl.Themes.ApplicationTheme.Light;
                 ThemeManager.SetRequestedTheme(this, isDark ? ElementTheme.Dark : ElementTheme.Light);
                 UpdateSurfaceBrushes(isDark);
+                if (_backdropActive)
+                {
+                    // Win10 亚克力的着色取当前主题的 RegionBrush，换肤后必须重新应用。
+                    Ink_Canvas.Helpers.WindowBackdropHelper.TryApplyBackdrop(this, _backdropType, isDark);
+                }
                 UpdateNavigationBackdrop();
                 EnsureWindowChromeCaption();
                 ApplyDwmDarkMode(isDark);

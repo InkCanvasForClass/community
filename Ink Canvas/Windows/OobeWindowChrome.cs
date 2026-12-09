@@ -11,7 +11,6 @@ namespace Ink_Canvas.Windows
     /// <summary>OOBE 窗口统一使用 HandyControls 的 WindowWin10 外观，并去掉系统标题栏颜色。</summary>
     internal static class OobeWindowChrome
     {
-        private const int DwmwaUseImmersiveDarkMode = 20;
         private const int DwmwaCaptionColor = 35;
         private const int DwmwaColorNone = unchecked((int)0xFFFFFFFE);
 
@@ -90,21 +89,23 @@ namespace Ink_Canvas.Windows
                 default: type = BackdropType.Disable; break;
             }
 
+            var isDark = ResolveIsDark();
+            bool applied;
             try
             {
-                MicaHelper.Apply(window, type, true);
+                // Win11 走 DWM 系统背景；Win10 没有 Mica，统一降级为亚克力。
+                applied = Ink_Canvas.Helpers.WindowBackdropHelper.TryApplyBackdrop(window, type, isDark);
             }
             catch
             {
-                // 系统不支持时退回纯色背景。
+                applied = false;
             }
 
             var regionBrush = window.TryFindResource("RegionBrush") as Brush;
-            bool transparent = type != BackdropType.Disable;
-            window.Background = transparent ? Brushes.Transparent : regionBrush;
-            window.NonClientAreaBackground = transparent ? Brushes.Transparent : regionBrush;
+            window.Background = applied ? Brushes.Transparent : regionBrush;
+            window.NonClientAreaBackground = applied ? Brushes.Transparent : regionBrush;
 
-            ApplyDwmDarkMode(window, ResolveIsDark());
+            ApplyDwmDarkMode(window, isDark);
             ApplyCaptionColor(window);
         }
 
@@ -135,13 +136,9 @@ namespace Ink_Canvas.Windows
 
         private static void ApplyDwmDarkMode(Window window, bool isDark)
         {
-            var handle = new WindowInteropHelper(window).EnsureHandle();
-            if (handle == IntPtr.Zero) return;
-
-            int value = isDark ? 1 : 0;
             try
             {
-                DwmSetWindowAttribute(handle, DwmwaUseImmersiveDarkMode, ref value, sizeof(int));
+                Ink_Canvas.Helpers.WindowBackdropHelper.ApplyImmersiveDarkMode(window, isDark);
             }
             catch
             {
