@@ -696,6 +696,12 @@
   <data name="Canvas_EdgeExpandHint_Settings_TranslateStep" xml:space="preserve">
     <value>Expand step (px)</value>
   </data>
+  <data name="Canvas_EdgeExpandHint_Settings_ThresholdHint" xml:space="preserve">
+    <value>The hint button appears when a writing point comes within this distance of the canvas edge.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_TranslateStepHint" xml:space="preserve">
+    <value>How far the canvas content shifts inward when the button is clicked; larger values free up more writing space at once.</value>
+  </data>
   <data name="Canvas_EdgeExpandHint_Settings_WhiteboardOnly" xml:space="preserve">
     <value>Only in whiteboard mode</value>
   </data>
@@ -707,6 +713,60 @@
   </data>
   <data name="Canvas_EdgeExpandHint_Settings_AutoHideDelayHint" xml:space="preserve">
     <value>How long the hint button stays visible after you stop writing. Writing again restarts the timer; hovering the button pauses it.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidWritingPosition" xml:space="preserve">
+    <value>Avoid the writing position</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidWritingPositionHint" xml:space="preserve">
+    <value>When enabled, the hint button shifts along the edge to keep from covering the writing position. If the preferred direction goes beyond the screen, it falls back to the reverse direction.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirection" xml:space="preserve">
+    <value>Preferred avoid direction on left/right edges</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDirectionHint" xml:space="preserve">
+    <value>When the button appears on a left/right edge, shift it up or down along the edge to keep it away from the writing position.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistance" xml:space="preserve">
+    <value>Left/right edge avoid distance (px)</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeDistanceHint" xml:space="preserve">
+    <value>How far the button shifts along the preferred direction; the reverse distance is used when the shifted position goes beyond the screen.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistance" xml:space="preserve">
+    <value>Left/right edge reverse avoid distance (px)</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidLeftRightEdgeReverseDistanceHint" xml:space="preserve">
+    <value>How far the button shifts in the opposite direction when the preferred position goes beyond the screen.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirection" xml:space="preserve">
+    <value>Preferred avoid direction on top/bottom edges</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDirectionHint" xml:space="preserve">
+    <value>When the button appears on a top/bottom edge, shift it left or right along the edge to keep it away from the writing position.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistance" xml:space="preserve">
+    <value>Top/bottom edge avoid distance (px)</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeDistanceHint" xml:space="preserve">
+    <value>How far the button shifts along the preferred direction; the reverse distance is used when the shifted position goes beyond the screen.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistance" xml:space="preserve">
+    <value>Top/bottom edge reverse avoid distance (px)</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidTopBottomEdgeReverseDistanceHint" xml:space="preserve">
+    <value>How far the button shifts in the opposite direction when the preferred position goes beyond the screen.</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidDirection_Up" xml:space="preserve">
+    <value>Up</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidDirection_Down" xml:space="preserve">
+    <value>Down</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidDirection_Left" xml:space="preserve">
+    <value>Left</value>
+  </data>
+  <data name="Canvas_EdgeExpandHint_Settings_AvoidDirection_Right" xml:space="preserve">
+    <value>Right</value>
   </data>
   <data name="Canvas_AnnotationDotHint_Text" xml:space="preserve">
     <value>Currently in screen annotation&#xA;To interact with other apps, exit annotation mode first.</value>
