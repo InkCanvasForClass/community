@@ -1180,6 +1180,7 @@ namespace Ink_Canvas.Properties
             dict["Theme_QuickPanelOpacity"] = ("ThemeStrings", "Theme_QuickPanelOpacity");
             dict["Theme_AutoCollapseQuickPanel"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanel");
             dict["Theme_AutoCollapseQuickPanelDelay"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanelDelay");
+            dict["Theme_AutoCollapseQuickPanelOnOutsideClick"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanelOnOutsideClick");
             dict["Theme_Upload"] = ("ThemeStrings", "Theme_Upload");
             dict["Theme_UseLegacyFloatingBarUI"] = ("ThemeStrings", "Theme_UseLegacyFloatingBarUI");
             dict["Theme_WindowBackdrop"] = ("ThemeStrings", "Theme_WindowBackdrop");

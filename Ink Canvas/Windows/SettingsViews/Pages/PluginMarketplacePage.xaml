@@ -5,8 +5,10 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:props="clr-namespace:Ink_Canvas.Properties"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+      xmlns:helpers="clr-namespace:Ink_Canvas.Helpers"
     mc:Ignorable="d"
     d:DesignHeight="600" d:DesignWidth="900"
+    FillViewport="True"
     Title="{x:Static props:PluginStrings.Market_Title}"
     Loaded="Page_Loaded"
     Unloaded="Page_Unloaded">
@@ -78,6 +80,7 @@
                 Background="Transparent"
                 HorizontalContentAlignment="Stretch"
                 VirtualizingPanel.ScrollUnit="Pixel"
+                helpers:ScrollViewerPanningHelper.PanningMode="VerticalFirst"
                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                 <ListView.Template>
                     <ControlTemplate TargetType="ListView">
@@ -111,7 +114,8 @@
             Fill="{DynamicResource BorderBrush}" Margin="0,16,0,16"/>
 
         <!-- 右侧：插件详情 -->
-        <ScrollViewer x:Name="DetailScrollViewer" Grid.Column="2" VerticalScrollBarVisibility="Auto" Margin="16,8,16,8">
+        <ScrollViewer x:Name="DetailScrollViewer" Grid.Column="2" VerticalScrollBarVisibility="Auto" Margin="16,8,16,8"
+                      PanningMode="VerticalFirst">
             <StackPanel>
                 <!-- 空状态 -->
                 <StackPanel x:Name="EmptyStatePanel"

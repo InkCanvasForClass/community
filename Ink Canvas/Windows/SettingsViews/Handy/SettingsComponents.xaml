@@ -18,33 +18,69 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type handy:SettingsPage}">
-                    <ScrollViewer x:Name="PART_ScrollViewer"
-                                  Background="{TemplateBinding Background}"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  PanningMode="VerticalFirst"
-                                  Focusable="False">
-                        <StackPanel MaxWidth="1000"
-                                    Margin="40,24,40,40"
-                                    HorizontalAlignment="Stretch">
+                    <Grid Background="{TemplateBinding Background}">
+                        <!-- 默认：自然高度 + 整页滚动 -->
+                        <ScrollViewer x:Name="PART_ScrollViewer"
+                                      Background="{TemplateBinding Background}"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      PanningMode="VerticalFirst"
+                                      Focusable="False">
+                            <StackPanel MaxWidth="1000"
+                                        Margin="40,24,40,40"
+                                        HorizontalAlignment="Stretch">
+                                <TextBlock Text="{TemplateBinding Title}"
+                                           FontSize="28"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PrimaryTextBrush}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock x:Name="DescriptionText"
+                                           Text="{TemplateBinding Description}"
+                                           FontSize="13"
+                                           Margin="0,6,0,0"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"
+                                           TextWrapping="Wrap" />
+                                <ContentPresenter Content="{TemplateBinding Content}"
+                                                  Margin="0,18,0,0" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- FillViewport：页面高度=视口高度，外层不滚动，内容区占满剩余高度 -->
+                        <Grid x:Name="PART_FillRoot"
+                              Visibility="Collapsed"
+                              MaxWidth="1000"
+                              Margin="40,24,40,40"
+                              HorizontalAlignment="Stretch">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
                             <TextBlock Text="{TemplateBinding Title}"
                                        FontSize="28"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource PrimaryTextBrush}"
                                        TextWrapping="Wrap" />
-                            <TextBlock x:Name="DescriptionText"
+                            <TextBlock x:Name="DescriptionFillText"
+                                       Grid.Row="1"
                                        Text="{TemplateBinding Description}"
                                        FontSize="13"
                                        Margin="0,6,0,0"
                                        Foreground="{DynamicResource SecondaryTextBrush}"
                                        TextWrapping="Wrap" />
-                            <ContentPresenter Content="{TemplateBinding Content}"
+                            <ContentPresenter Grid.Row="2"
+                                              Content="{TemplateBinding Content}"
                                               Margin="0,18,0,0" />
-                        </StackPanel>
-                    </ScrollViewer>
+                        </Grid>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="Description" Value="{x:Null}">
                             <Setter TargetName="DescriptionText" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="DescriptionFillText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="FillViewport" Value="True">
+                            <Setter TargetName="PART_ScrollViewer" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="PART_FillRoot" Property="Visibility" Value="Visible" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

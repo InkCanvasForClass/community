@@ -503,6 +503,9 @@
   <data name="Theme_AutoCollapseQuickPanelDelay" xml:space="preserve">
     <value>自动收起前的犹豫时间</value>
   </data>
+  <data name="Theme_AutoCollapseQuickPanelOnOutsideClick" xml:space="preserve">
+    <value>点外面就光速缩回</value>
+  </data>
   <data name="Theme_FloatingBarMenuOpacity" xml:space="preserve">
     <value>装备栏菜单隐身值</value>
   </data>

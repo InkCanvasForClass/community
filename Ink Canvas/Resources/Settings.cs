@@ -1235,6 +1235,9 @@ namespace Ink_Canvas
         [JsonProperty("autoCollapseQuickPanelDelay")]
         public double AutoCollapseQuickPanelDelay { get; set; } = 3.0;
 
+        [JsonProperty("isAutoCollapseQuickPanelOnOutsideClick")]
+        public bool IsAutoCollapseQuickPanelOnOutsideClick { get; set; } = true;
+
         [JsonProperty("toolbarPosition")]
         public ToolbarPosition ToolbarPosition { get; set; } = ToolbarPosition.Right;
 

@@ -377,6 +377,8 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_AutoCollapseQuickPanelDelay => ResourceManager.GetString(nameof(Theme_AutoCollapseQuickPanelDelay), _resourceCulture);
 
+        public static string Theme_AutoCollapseQuickPanelOnOutsideClick => ResourceManager.GetString(nameof(Theme_AutoCollapseQuickPanelOnOutsideClick), _resourceCulture);
+
         public static string Theme_QuotePosition => ResourceManager.GetString(nameof(Theme_QuotePosition), _resourceCulture);
 
         public static string Theme_QuotePosition_TopLeft => ResourceManager.GetString(nameof(Theme_QuotePosition_TopLeft), _resourceCulture);

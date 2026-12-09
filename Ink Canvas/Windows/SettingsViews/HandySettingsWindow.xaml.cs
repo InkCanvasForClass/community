@@ -709,7 +709,8 @@ namespace Ink_Canvas.Windows.SettingsViews
                 }
                 else if (entry is SettingsNavEntry single)
                 {
-                    if (string.Equals(single.Tag, "AboutPage", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(single.Tag, "AboutPage", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(single.Tag, "FriendlyLinksPage", StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -730,7 +731,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                 AddNavSection(NavStrings.Nav_Other, otherEntries);
             }
 
-            ConfigureAboutNavItem();
+            ConfigureFixedNavItems();
         }
 
         private void AddNavSection(string title, IEnumerable<SettingsNavEntry> entries)
@@ -798,8 +799,17 @@ namespace Ink_Canvas.Windows.SettingsViews
             }
         }
 
-        private void ConfigureAboutNavItem()
+        private void ConfigureFixedNavItems()
         {
+            if (FriendlyLinksNavItem != null)
+            {
+                FriendlyLinksNavItem.Tag = "FriendlyLinksPage";
+                FriendlyLinksNavItem.Content = SettingsPageTitles.Get("FriendlyLinksPage");
+                _navItems["FriendlyLinksPage"] = FriendlyLinksNavItem;
+                _navTitles["FriendlyLinksPage"] = SettingsPageTitles.Get("FriendlyLinksPage");
+                _entryOrder.Add("FriendlyLinksPage");
+            }
+
             if (AboutNavItem == null) return;
 
             AboutNavItem.Tag = "AboutPage";

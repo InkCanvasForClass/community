@@ -50,6 +50,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         public static readonly DependencyProperty DescriptionProperty = DependencyProperty.Register(
             nameof(Description), typeof(object), typeof(SettingsPage), new PropertyMetadata(null));
 
+        public static readonly DependencyProperty FillViewportProperty = DependencyProperty.Register(
+            nameof(FillViewport), typeof(bool), typeof(SettingsPage), new PropertyMetadata(false));
+
         static SettingsPage()
         {
             DefaultStyleKeyProperty.OverrideMetadata(typeof(SettingsPage), new FrameworkPropertyMetadata(typeof(SettingsPage)));
@@ -68,6 +71,17 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         {
             get => GetValue(DescriptionProperty);
             set => SetValue(DescriptionProperty, value);
+        }
+
+        /// <summary>
+        /// 视口模式：为 true 时页面高度固定为视口高度（外层不再整体滚动），
+        /// 标题/描述下方的内容区占满剩余高度，供依赖 * 行/列的布局（分栏、内部滚动、底部固定按钮）使用。
+        /// 默认 false，保持「自然高度 + 整页滚动」。
+        /// </summary>
+        public bool FillViewport
+        {
+            get => (bool)GetValue(FillViewportProperty);
+            set => SetValue(FillViewportProperty, value);
         }
 
         /// <summary>
@@ -181,7 +195,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             set => SetValue(DescriptionProperty, value);
         }
 
-        /// <summary>Segoe Fluent Icons 字形，例如 `&#xE917;`；由 <see cref="SettingsIcons"/> 提供常用常量。</summary>
+        /// <summary>Segoe Fluent Icons 字形，例如 `&#xE823;`；由 <see cref="SettingsIcons"/> 提供常用常量。</summary>
         public string Icon
         {
             get => (string)GetValue(IconProperty);
