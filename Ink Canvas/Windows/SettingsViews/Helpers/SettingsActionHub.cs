@@ -272,8 +272,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         public static void OnAutoCollapseQuickPanelChanged()
         {
+            // 开关可能是在面板已打开时被切到开启：交给状态机立即补启动（或全部停止）
             var mw = GetMainWindow();
-            if (mw != null) mw.UpdateAutoCollapseQuickPanelTimer();
+            if (mw != null) mw.SyncAutoCollapseState();
+        }
+
+        public static void OnAutoCollapseQuickPanelDelayChanged()
+        {
+            // 延迟变了要按新值重新计时
+            var mw = GetMainWindow();
+            if (mw != null) mw.SyncAutoCollapseState();
         }
 
         public static void OnUnFoldButtonImageTypeChanged(int selectedIndex)

@@ -4,8 +4,10 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:converter="clr-namespace:Ink_Canvas.Converter"
+      xmlns:helpers="clr-namespace:Ink_Canvas.Helpers"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
+      FillViewport="True"
       Title="{x:Static props:AnnouncementStrings.CenterTitle}">
 
 <Grid Margin="59,0,59,24">
@@ -91,6 +93,7 @@
                          BorderThickness="0"
                          Background="Transparent"
                          HorizontalContentAlignment="Stretch"
+                         helpers:ScrollViewerPanningHelper.PanningMode="VerticalFirst"
                          SelectionChanged="AnnouncementListBox_SelectionChanged">
                 <ListView.Template>
                     <ControlTemplate TargetType="ListView">
@@ -197,7 +200,9 @@
                                Style="{StaticResource AnnouncementMetaTextBlockStyle}" />
                 </handy:SimpleStackPanel>
 
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer Grid.Row="2"
+                              VerticalScrollBarVisibility="Auto"
+                              PanningMode="VerticalFirst">
                     <StackPanel>
                         <TextBlock x:Name="DetailContentTextBlock"
                                    TextWrapping="Wrap"

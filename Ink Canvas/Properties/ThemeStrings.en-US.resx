@@ -503,6 +503,9 @@
   <data name="Theme_AutoCollapseQuickPanelDelay" xml:space="preserve">
     <value>Wait time before auto-collapse</value>
   </data>
+  <data name="Theme_AutoCollapseQuickPanelOnOutsideClick" xml:space="preserve">
+    <value>Auto-collapse when clicking outside the sidebar</value>
+  </data>
   <data name="Theme_FloatingBarMenuOpacity" xml:space="preserve">
     <value>Floating bar menu opacity</value>
   </data>

@@ -64,14 +64,24 @@
                         Padding="0,8,0,0"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="0,1,0,0">
-                    <handy:SettingsNavItem x:Name="AboutNavItem"
-                                           Tag="AboutPage"
-                                           Content="{x:Static props:NavStrings.Nav_AboutInkCanvas}"
-                                           Click="NavItem_Click">
-                        <handy:SettingsNavItem.Icon>
-                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" FontSize="18" />
-                        </handy:SettingsNavItem.Icon>
-                    </handy:SettingsNavItem>
+                    <StackPanel>
+                        <handy:SettingsNavItem x:Name="FriendlyLinksNavItem"
+                                               Tag="FriendlyLinksPage"
+                                               Content="{x:Static props:NavStrings.Nav_FriendlyLinks}"
+                                               Click="NavItem_Click">
+                            <handy:SettingsNavItem.Icon>
+                                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Link}" FontSize="18" />
+                            </handy:SettingsNavItem.Icon>
+                        </handy:SettingsNavItem>
+                        <handy:SettingsNavItem x:Name="AboutNavItem"
+                                               Tag="AboutPage"
+                                               Content="{x:Static props:NavStrings.Nav_AboutInkCanvas}"
+                                               Click="NavItem_Click">
+                            <handy:SettingsNavItem.Icon>
+                                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" FontSize="18" />
+                            </handy:SettingsNavItem.Icon>
+                        </handy:SettingsNavItem>
+                    </StackPanel>
                 </Border>
 
                 <Grid>

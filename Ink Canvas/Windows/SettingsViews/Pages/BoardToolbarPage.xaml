@@ -11,6 +11,7 @@
           xmlns:touch="clr-namespace:Ink_Canvas.Helpers"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
           mc:Ignorable="d"
+          FillViewport="True"
           Title="{x:Static props:FloatingBarStrings.BoardToolbarPage_Title}">
 
     <handy:SettingsPage.Resources>

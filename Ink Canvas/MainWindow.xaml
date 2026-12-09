@@ -20,6 +20,8 @@
         Background="Transparent"
         ShowInTaskbar="False"
         PreviewMouseDown="Window_PreviewMouseDown"
+        PreviewTouchDown="Window_PreviewTouchDown"
+        PreviewStylusDown="Window_PreviewStylusDown"
         Title="InkCanvasforClass"
         Topmost="True"
         Closing="Window_Closing"

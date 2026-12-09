@@ -10,11 +10,15 @@
       xmlns:mdxam="clr-namespace:MdXaml;assembly=MdXaml"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
+      FillViewport="True"
       Title="{x:Static props:NotificationStrings.Type_Update}">
 
-<handy:SimpleStackPanel MaxWidth="1000"
-                          HorizontalAlignment="Stretch"
-                          Spacing="4">
+<Grid MaxWidth="1000"
+      HorizontalAlignment="Stretch">
+    <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
 
         <!-- 状态横幅 -->
         <Border Margin="0,16,0,0">
@@ -121,8 +125,10 @@
 
         <!-- Tab 切换 -->
         <TabControl x:Name="UpdateTabControl"
+                    Grid.Row="1"
                     Margin="0,16,0,0"
-                    HorizontalContentAlignment="Left"
+                    HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch"
                     Style="{StaticResource TabControlPivotStyle}"
                     ItemContainerStyle="{StaticResource TabItemPivotStyle}"
                     BorderThickness="0"
@@ -140,8 +146,7 @@
                         Background="{DynamicResource RegionBrush}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
-                                  PanningMode="VerticalOnly"
-                                  MaxHeight="500">
+                                  PanningMode="VerticalOnly">
                         <mdxam:MarkdownScrollViewer x:Name="ChangelogViewer"
                                                     MarkdownStyleName="GithubLike" />
                     </ScrollViewer>
@@ -150,8 +155,11 @@
 
             <!-- 更新设置 -->
             <TabItem Header="{x:Static props:UpdateStrings.Tab_UpdateSettings}">
-                <handy:SimpleStackPanel Margin="0,8,0,0"
-                                      Spacing="4">
+                <ScrollViewer Margin="0,8,0,0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              PanningMode="VerticalFirst">
+                    <handy:SimpleStackPanel Spacing="4">
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                                Text="{x:Static props:StorageStrings.Storage_Legend_Update}" />
 
@@ -283,13 +291,22 @@
                         <Button x:Name="FixVersionButton" Content="{x:Static props:BtnStrings.VersionFix}"
                                 Click="FixVersionButton_Click" />
                     </handy:SettingsCard>
-                </handy:SimpleStackPanel>
+                    </handy:SimpleStackPanel>
+                </ScrollViewer>
             </TabItem>
 
             <!-- 历史版本 -->
             <TabItem x:Name="HistoryTabItem" Header="{x:Static props:UpdateStrings.Tab_HistoryVersions}">
-                <handy:SimpleStackPanel Margin="0,8,0,0" Spacing="12">
-                    <handy:SettingsCard Header="{x:Static props:UpdateStrings.History_SelectVersion}"
+                <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <handy:SettingsCard Grid.Row="0"
+                                     Margin="0,0,0,12"
+                                     Header="{x:Static props:UpdateStrings.History_SelectVersion}"
                                      Description="{x:Static props:UpdateStrings.History_SelectVersionDesc}">
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.History}" />
@@ -299,15 +316,15 @@
                                   SelectionChanged="VersionComboBox_SelectionChanged" />
                     </handy:SettingsCard>
 
-                    <Border Padding="16"
+                    <Border Grid.Row="1"
+                            Margin="0,0,0,12"
+                            Padding="16"
                             CornerRadius="8"
-                            MinHeight="200"
                             Background="{DynamicResource RegionBrush}">
                         <ScrollViewer x:Name="ReleaseNotesScrollViewer"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
-                                      PanningMode="VerticalOnly"
-                                      MaxHeight="350">
+                                      PanningMode="VerticalOnly">
                             <mdxam:MarkdownScrollViewer x:Name="ReleaseNotesViewer"
                                                         MarkdownStyleName="GithubLike"
                                                         IsHitTestVisible="False" />
@@ -315,6 +332,7 @@
                     </Border>
 
                     <Button x:Name="RollbackButton"
+                            Grid.Row="2"
                             HorizontalAlignment="Left"
                             IsEnabled="False"
                             Style="{DynamicResource AccentButtonStyle}"
@@ -326,6 +344,8 @@
                     </Button>
 
                     <Border x:Name="RollbackProgressPanel"
+                            Grid.Row="3"
+                            Margin="0,12,0,0"
                             Visibility="Collapsed"
                             Padding="12"
                             CornerRadius="8"
@@ -340,9 +360,9 @@
                                          Minimum="0" Maximum="100" Value="0" />
                         </handy:SimpleStackPanel>
                     </Border>
-                </handy:SimpleStackPanel>
+                </Grid>
             </TabItem>
         </TabControl>
 
-    </handy:SimpleStackPanel>
+</Grid>
 </handy:SettingsPage>

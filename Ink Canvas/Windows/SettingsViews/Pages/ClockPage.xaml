@@ -30,7 +30,7 @@
 
                     <handy:SettingsCard Header="{x:Static props:ThemeStrings.AppearancePanel_24HourTimeFormat}">
                         <handy:SettingsCard.HeaderIcon>
-                            <handy:Icon Glyph="&#xE917;" />
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Clock}" />
                         </handy:SettingsCard.HeaderIcon>
                         <hc:ComboBox x:Name="ComboBoxTimeFormat"
                                      SelectedIndex="0"

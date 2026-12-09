@@ -12,6 +12,7 @@
       xmlns:sys="clr-namespace:System;assembly=mscorlib"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
+      FillViewport="True"
       Title="{x:Static props:NavStrings.Nav_Toolbar}">
 
     <handy:SettingsPage.Resources>
