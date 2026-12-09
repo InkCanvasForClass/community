@@ -723,10 +723,10 @@
                             SnapsToDevicePixels="True">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="4" />
-                                <ColumnDefinition Width="34" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition x:Name="IndicatorColumn" Width="4" />
+                                <ColumnDefinition x:Name="IconColumn" Width="34" />
+                                <ColumnDefinition x:Name="TextColumn" Width="*" />
+                                <ColumnDefinition x:Name="BadgeColumn" Width="Auto" />
                             </Grid.ColumnDefinitions>
 
                             <Border x:Name="Indicator"
@@ -744,7 +744,8 @@
                                               HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
 
-                            <ContentPresenter Grid.Column="2"
+                            <ContentPresenter x:Name="TextPresenter"
+                                              Grid.Column="2"
                                               Content="{TemplateBinding Content}"
                                               TextElement.Foreground="{TemplateBinding Foreground}"
                                               TextElement.FontSize="13"
@@ -772,6 +773,12 @@
                         </Trigger>
                         <Trigger Property="BadgeVisible" Value="True">
                             <Setter TargetName="Badge" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsCompact" Value="True">
+                            <Setter TargetName="TextColumn" Property="Width" Value="0" />
+                            <Setter TargetName="IconColumn" Property="Width" Value="*" />
+                            <Setter TargetName="TextPresenter" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -45,6 +46,8 @@ namespace Ink_Canvas.Windows.SettingsViews
         private string _currentPageTag;
         private bool _suppressInitialNavigation;
         private bool _compactNavigationEnabled;
+        private bool _isNavCollapsed;
+        private List<SettingsSearchEntry> _searchIndex;
         private string _pendingHighlightKey;
         private bool _updateBadgeDismissed;
         private bool _backdropActive;
@@ -109,12 +112,61 @@ namespace Ink_Canvas.Windows.SettingsViews
             get => _compactNavigationEnabled;
             set
             {
+                if (_compactNavigationEnabled == value) return;
                 _compactNavigationEnabled = value;
-                if (NavPanel != null)
-                {
-                    NavPanel.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
-                }
+                UpdateNavPaneLayout();
             }
+        }
+
+        /// <summary>
+        /// 导航栏布局唯一出口：页面要求隐藏时列宽归零真正腾出空间；
+        /// 否则按用户折叠状态显示 264px 全量导航或 64px 仅图标导航。
+        /// </summary>
+        private void UpdateNavPaneLayout()
+        {
+            if (NavColumn == null || NavPanel == null) return;
+
+            if (_compactNavigationEnabled)
+            {
+                NavColumn.Width = new GridLength(0);
+                NavPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            NavPanel.Visibility = Visibility.Visible;
+            NavColumn.Width = new GridLength(_isNavCollapsed ? 64 : 264);
+
+            if (SearchBox != null)
+                SearchBox.Visibility = _isNavCollapsed ? Visibility.Collapsed : Visibility.Visible;
+
+            foreach (var section in _navSectionPanels)
+            {
+                if (section.Children.Count > 0 && section.Children[0] is TextBlock header)
+                    header.Visibility = _isNavCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            foreach (var item in _navItems.Values)
+                item.IsCompact = _isNavCollapsed;
+            if (FriendlyLinksNavItem != null) FriendlyLinksNavItem.IsCompact = _isNavCollapsed;
+            if (AboutNavItem != null) AboutNavItem.IsCompact = _isNavCollapsed;
+
+            NavToggleButton.ToolTip = _isNavCollapsed ? "展开导航栏" : "折叠导航栏";
+        }
+
+        private void NavToggleButton_Click(object sender, RoutedEventArgs e)
+        {
+            _isNavCollapsed = !_isNavCollapsed;
+            if (_isNavCollapsed && SearchBox != null && !string.IsNullOrEmpty(SearchBox.Text))
+                SearchBox.Text = string.Empty;
+            UpdateNavPaneLayout();
+        }
+
+        private void BackButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (RootFrame != null && RootFrame.CanGoBack)
+                RootFrame.GoBack();
+            else
+                Close();
         }
 
         public void NavigateToPage(string pageTag)
@@ -928,7 +980,9 @@ namespace Ink_Canvas.Windows.SettingsViews
                 AddNavItem(pageTag, title, CreatePluginIcon(plugin), parent);
             }
 
-            ApplyNavFilter((SearchBox.Text ?? string.Empty).Trim());
+            var keyword = (SearchBox.Text ?? string.Empty).Trim();
+            if (keyword.Length > 0)
+                ShowSearchResults(keyword);
         }
 
         private void RemovePluginNavItems()
@@ -1036,136 +1090,204 @@ namespace Ink_Canvas.Windows.SettingsViews
             return CreateIcon(SettingsIcons.Settings);
         }
 
-        private string GetNavSearchText(SettingsNavItem item)
-        {
-            string title = null;
-
-            if (item?.Tag is string tag)
-            {
-                if (_navTitles.TryGetValue(tag, out var mapped) && !string.IsNullOrEmpty(mapped))
-                {
-                    title = mapped;
-                }
-                else
-                {
-                    var fallback = SettingsPageTitles.Get(tag);
-                    if (!string.IsNullOrEmpty(fallback) &&
-                        !string.Equals(fallback, tag, StringComparison.OrdinalIgnoreCase))
-                    {
-                        title = fallback;
-                    }
-                }
-            }
-
-            if (string.IsNullOrEmpty(title))
-            {
-                title = item?.Content as string ?? string.Empty;
-            }
-
-            // 分节标题也参与搜索：输入“工具”应命中“工具栏”分节下的“组件 / 外观 / 菜单”。
-            if (item?.Parent is StackPanel section &&
-                section.Children.Count > 0 &&
-                section.Children[0] is TextBlock header &&
-                !string.IsNullOrEmpty(header.Text) &&
-                !string.Equals(header.Text, title, StringComparison.Ordinal))
-            {
-                return header.Text + " " + title;
-            }
-
-            return title;
-        }
-
         #endregion
 
         #region 搜索
 
+        private sealed class SettingsSearchEntry
+        {
+            public string Title { get; set; }
+            public string PageTag { get; set; }
+            public string HighlightKey { get; set; }
+            public List<string> Keywords { get; } = new List<string>();
+        }
+
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
+            if (SearchResultsViewer == null) return;
+
             var keyword = (SearchBox.Text ?? string.Empty).Trim();
-            ApplyNavFilter(keyword);
+            if (keyword.Length == 0)
+            {
+                ExitSearchMode();
+                return;
+            }
+
+            ShowSearchResults(keyword);
         }
 
         private void SearchBox_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key != Key.Enter) return;
 
-            var keyword = (SearchBox.Text ?? string.Empty).Trim();
-            if (keyword.Length == 0) return;
-
-            var match = _entryOrder
-                .Select(tag => _navItems[tag])
-                .FirstOrDefault(item => item.Visibility == Visibility.Visible);
-
-            if (match?.Tag is string tag)
+            var first = SearchResultsStack?.Children.OfType<SettingsNavItem>().FirstOrDefault();
+            if (first?.Tag is SettingsSearchEntry entry)
             {
-                NavigateToPage(tag);
+                ActivateSearchResult(entry);
+                e.Handled = true;
             }
-
-            e.Handled = true;
         }
 
         /// <summary>
-        /// 搜索暂时只过滤左侧导航：命中标题或分节标题的页面保留，空分节隐藏。
-        /// 页面内的设置项高亮要等阶段 3 的搜索索引。
+        /// 搜索范围为全部设置页里的 SettingsCard / SettingsExpander 标题，
+        /// 以及卡片内 ComboBox 的候选项文本；结果在左侧列表展示，点击跳到对应设置项。
         /// </summary>
-        private void ApplyNavFilter(string keyword)
+        private void ShowSearchResults(string keyword)
         {
-            if (string.IsNullOrEmpty(keyword))
+            EnsureSearchIndex();
+
+            var matches = _searchIndex
+                .Where(entry =>
+                    entry.Title.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    entry.Keywords.Any(text => text.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0))
+                .GroupBy(entry => entry.PageTag + "\n" + entry.Title, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .Take(80)
+                .ToList();
+
+            SearchResultsStack.Children.Clear();
+            foreach (var entry in matches)
             {
-                foreach (var item in _navItems.Values)
+                var item = new SettingsNavItem
                 {
-                    item.Visibility = Visibility.Visible;
-                }
+                    Content = entry.Title,
+                    Tag = entry,
+                    Icon = new Icon { Glyph = SettingsIcons.Search, FontSize = 16 },
+                    ToolTip = _navTitles.TryGetValue(entry.PageTag, out var pageTitle) ? pageTitle : entry.PageTag,
+                };
+                item.Click += SearchResult_Click;
+                SearchResultsStack.Children.Add(item);
+            }
 
-                foreach (var section in _navSectionPanels)
-                {
-                    section.Visibility = Visibility.Visible;
-                }
+            NavScrollViewer.Visibility = Visibility.Collapsed;
+            SearchResultsViewer.Visibility = Visibility.Visible;
+            if (FixedNavPanel != null) FixedNavPanel.Visibility = Visibility.Collapsed;
 
-                if (AboutNavItem != null)
-                {
-                    AboutNavItem.Visibility = Visibility.Visible;
-                }
+            SetNavEmptyState(matches.Count == 0);
+            SearchResultsViewer.ScrollToTop();
+        }
 
-                SetNavEmptyState(false);
+        private void ExitSearchMode()
+        {
+            if (SearchResultsViewer == null) return;
 
-                if (!string.IsNullOrEmpty(_currentPageTag) && _navItems.ContainsKey(_currentPageTag))
-                {
-                    SelectNavigationItem(_currentPageTag);
-                }
+            SearchResultsViewer.Visibility = Visibility.Collapsed;
+            NavScrollViewer.Visibility = Visibility.Visible;
+            if (FixedNavPanel != null) FixedNavPanel.Visibility = Visibility.Visible;
+            SearchResultsStack.Children.Clear();
 
+            foreach (var item in _navItems.Values) item.Visibility = Visibility.Visible;
+            foreach (var section in _navSectionPanels) section.Visibility = Visibility.Visible;
+            if (FriendlyLinksNavItem != null) FriendlyLinksNavItem.Visibility = Visibility.Visible;
+            if (AboutNavItem != null) AboutNavItem.Visibility = Visibility.Visible;
+
+            SetNavEmptyState(false);
+
+            if (!string.IsNullOrEmpty(_currentPageTag) && _navItems.ContainsKey(_currentPageTag))
+                SelectNavigationItem(_currentPageTag);
+        }
+
+        private void SearchResult_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is SettingsNavItem { Tag: SettingsSearchEntry entry })
+                ActivateSearchResult(entry);
+        }
+
+        private void ActivateSearchResult(SettingsSearchEntry entry)
+        {
+            if (entry == null) return;
+
+            if (SearchBox != null && SearchBox.Text.Length > 0)
+                SearchBox.Text = string.Empty;
+
+            if (string.Equals(_currentPageTag, entry.PageTag, StringComparison.OrdinalIgnoreCase))
+            {
+                HighlightSetting(entry.HighlightKey);
                 return;
             }
 
-            var anyVisible = false;
-            foreach (var item in _navItems.Values)
+            _pendingHighlightKey = entry.HighlightKey;
+            NavigateToPage(entry.PageTag);
+        }
+
+        /// <summary>
+        /// 搜索索引来自开发期生成的 <see cref="SettingsSearchCatalog"/>（见 build/generate-settings-search-catalog.ps1）：
+        /// 启动/搜索时不再实例化任何设置页，只按页面类型映射导航 tag，并把资源键解析成当前语言文案。
+        /// 修改设置卡片标题或 ComboBoxItem 文案后需重新运行生成脚本。
+        /// </summary>
+        private void EnsureSearchIndex()
+        {
+            if (_searchIndex != null) return;
+
+            var entriesByPageType = new Dictionary<string, List<SettingsSearchCatalog.Entry>>(StringComparer.Ordinal);
+            foreach (var catalogEntry in SettingsSearchCatalog.Entries)
             {
-                var title = GetNavSearchText(item);
-                var isMatch = title.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0;
-                item.Visibility = isMatch ? Visibility.Visible : Visibility.Collapsed;
-                anyVisible |= isMatch;
+                if (string.IsNullOrEmpty(catalogEntry.PageTypeName)) continue;
+                if (!entriesByPageType.TryGetValue(catalogEntry.PageTypeName, out var list))
+                {
+                    list = new List<SettingsSearchCatalog.Entry>();
+                    entriesByPageType[catalogEntry.PageTypeName] = list;
+                }
+                list.Add(catalogEntry);
             }
 
-            foreach (var section in _navSectionPanels)
+            var index = new List<SettingsSearchEntry>();
+            foreach (var tag in _entryOrder)
             {
-                var hasVisibleChild = section.Children.OfType<SettingsNavItem>()
-                    .Any(child => child.Visibility == Visibility.Visible);
-                section.Visibility = hasVisibleChild ? Visibility.Visible : Visibility.Collapsed;
+                if (_pluginPageInfos.ContainsKey(tag)) continue;
+                if (!TryGetPageType(tag, out var pageType)) continue;
+                if (pageType.FullName == null || !entriesByPageType.TryGetValue(pageType.FullName, out var pageEntries))
+                    continue;
+
+                foreach (var catalogEntry in pageEntries)
+                {
+                    var title = ResolveCatalogText(catalogEntry.LiteralTitle, catalogEntry.ResourceTypeName, catalogEntry.ResourceProperty);
+                    if (string.IsNullOrWhiteSpace(title)) continue;
+
+                    var entry = new SettingsSearchEntry
+                    {
+                        Title = title,
+                        PageTag = tag,
+                        HighlightKey = title,
+                    };
+
+                    foreach (var keyword in catalogEntry.LiteralKeywords)
+                    {
+                        if (!string.IsNullOrWhiteSpace(keyword) && !entry.Keywords.Contains(keyword))
+                            entry.Keywords.Add(keyword);
+                    }
+
+                    foreach (var keywordRef in catalogEntry.KeywordRefs)
+                    {
+                        var text = ResolveCatalogText(null, keywordRef.TypeName, keywordRef.Property);
+                        if (!string.IsNullOrWhiteSpace(text) && !entry.Keywords.Contains(text))
+                            entry.Keywords.Add(text);
+                    }
+
+                    index.Add(entry);
+                }
             }
 
-            if (AboutNavItem != null)
+            _searchIndex = index;
+        }
+
+        private static readonly Dictionary<string, PropertyInfo> CatalogResourceProperties =
+            new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
+
+        /// <summary>解析静态目录里的文案：字面量直接用，资源键按属性反射取当前语言的值。</summary>
+        private static string ResolveCatalogText(string literal, string typeName, string propertyName)
+        {
+            if (!string.IsNullOrEmpty(literal)) return literal;
+            if (string.IsNullOrEmpty(typeName) || string.IsNullOrEmpty(propertyName)) return null;
+
+            if (!CatalogResourceProperties.TryGetValue(typeName + "." + propertyName, out var property))
             {
-                var aboutTitle = GetNavSearchText(AboutNavItem);
-                var isAboutMatch = aboutTitle.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0;
-                AboutNavItem.Visibility = isAboutMatch ? Visibility.Visible : Visibility.Collapsed;
-                anyVisible |= isAboutMatch;
+                var type = typeof(NavStrings).Assembly.GetType(typeName, false);
+                property = type?.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static);
+                CatalogResourceProperties[typeName + "." + propertyName] = property;
             }
 
-            SetNavEmptyState(!anyVisible);
-
-            // 过滤后内容高度会缩小，必须把视口拉回顶部，否则会停在旧偏移上而看起来像“空列表”。
-            NavScrollViewer?.ScrollToTop();
-            Dispatcher.BeginInvoke(new Action(() => NavScrollViewer?.ScrollToTop()), DispatcherPriority.Background);
+            return property?.GetValue(null) as string;
         }
 
         private void SetNavEmptyState(bool isEmpty)

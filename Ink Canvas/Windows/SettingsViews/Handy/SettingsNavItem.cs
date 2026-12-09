@@ -21,6 +21,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             DependencyProperty.Register(nameof(BadgeVisible), typeof(bool), typeof(SettingsNavItem),
                 new PropertyMetadata(false));
 
+        public static readonly DependencyProperty IsCompactProperty =
+            DependencyProperty.Register(nameof(IsCompact), typeof(bool), typeof(SettingsNavItem),
+                new PropertyMetadata(false));
+
         public object Icon
         {
             get => GetValue(IconProperty);
@@ -37,6 +41,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         {
             get => (bool)GetValue(BadgeVisibleProperty);
             set => SetValue(BadgeVisibleProperty, value);
+        }
+
+        /// <summary>折叠导航时只显示图标，隐藏文字与徽标。</summary>
+        public bool IsCompact
+        {
+            get => (bool)GetValue(IsCompactProperty);
+            set => SetValue(IsCompactProperty, value);
         }
     }
 }
