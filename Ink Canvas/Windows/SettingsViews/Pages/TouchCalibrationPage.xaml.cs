@@ -34,6 +34,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private readonly TouchCalibrationSampler _palm = new(TouchCalibrationMeasure.Area);
         private readonly TouchCalibrationSampler _finger = new(TouchCalibrationMeasure.Area);
         private readonly TouchCalibrationSampler _nib = new(TouchCalibrationMeasure.Area);
+        // RawInput 栈上报的尺寸与 WPF 触摸不同，校准页在 WPF 采样时同步记录一份。
+        private readonly TouchCalibrationSampler _palmRaw = new(TouchCalibrationMeasure.Area);
+        private readonly TouchCalibrationSampler _fingerRaw = new(TouchCalibrationMeasure.Area);
+        private double _rawWidth;
+        private double _rawHeight;
+        private double _rawPressure = 0.5;
+        private int _rawContactCount;
+        private long _rawTick;
+        private bool _rawHasGeometry;
+        private bool _rawMeasurementAdded;
+
+        /// <summary>由设置页"调整参数"按钮置位：校准页打开后直接进入预览步骤。</summary>
+        internal static bool StartInAdjustMode;
         private readonly HashSet<long> _contacts = new();
         private readonly PalmEraserContactTracker _previewTracker = new();
         private TouchCalibrationEnvironment _environment;
@@ -87,20 +100,33 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _host.Deactivated += HostDeactivated;
             if (_host is ISettingsPageHost host)
                 host.CompactNavigationEnabled = true;
+            RawTouchCalibrationBridge.FrameReceived += OnRawCalibrationFrame;
             _step = -1;
             _pointOnly = false;
             _screenRoute = false;
             _environment = null;
             _draft = null;
             _palm.Reset(); _finger.Reset(); _nib.Reset();
+            _palmRaw.Reset(); _fingerRaw.Reset();
+            _rawHasGeometry = false;
+            _rawMeasurementAdded = false;
             OutlineWidth.Clear(); OutlineHeight.Clear();
             SimulateErase.IsChecked = false;
             SizeAdjustment.Value = 1;
+            LoadGroupOptionsFromSettings();
+            if (StartInAdjustMode)
+            {
+                StartInAdjustMode = false;
+                TryEnterAdjustMode();
+                return;
+            }
             ShowStep();
         }
 
         private void PageUnloaded(object sender, RoutedEventArgs e)
         {
+            RawTouchCalibrationBridge.FrameReceived -= OnRawCalibrationFrame;
+            StartInAdjustMode = false;
             CancelPress();
             if (_host == null) return;
             _host.LocationChanged -= HostEnvironmentChanged;
@@ -115,8 +141,141 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void HostDpiChanged(object sender, DpiChangedEventArgs e) => CheckEnvironment();
         private void HostDeactivated(object sender, EventArgs e) => CancelPress();
 
+        // ---- RawInput 同步采样 -------------------------------------------------
+
+        /// <summary>仅当 raw 帧在最近 300ms 内且只有一个接触时，才认为它与当前 WPF 按压对应。</summary>
+        private bool RawSampleFresh => _rawHasGeometry && _rawContactCount <= 1
+            && Environment.TickCount64 - _rawTick <= 300;
+
+        private void OnRawCalibrationFrame(IReadOnlyList<RawTouchCalibrationContact> contacts)
+        {
+            int count = 0;
+            double width = 0, height = 0, pressure = 0.5;
+            bool has = false;
+            if (contacts != null)
+            {
+                for (int i = 0; i < contacts.Count; i++)
+                {
+                    var contact = contacts[i];
+                    if (!contact.Down) continue;
+                    count++;
+                    double area = contact.Width * contact.Height;
+                    if (!has || area > width * height)
+                    {
+                        width = contact.Width;
+                        height = contact.Height;
+                        pressure = contact.Pressure > 0 ? contact.Pressure : 0.5;
+                        has = true;
+                    }
+                }
+            }
+            _rawContactCount = count;
+            _rawHasGeometry = has && width >= 0.5 && height >= 0.5 && width <= 4096 && height <= 4096;
+            if (_rawHasGeometry)
+            {
+                _rawWidth = width;
+                _rawHeight = height;
+                _rawPressure = pressure;
+            }
+            _rawTick = Environment.TickCount64;
+        }
+
+        private void BeginRawSampler()
+        {
+            if (_step != 1 && _step != 2) return;
+            var sampler = _step == 1 ? _palmRaw : _fingerRaw;
+            sampler.BeginPress(RawSampleFresh, Math.Max(1, _rawContactCount), "Raw");
+        }
+
+        private void FeedRawSamplerMove()
+        {
+            if (_step != 1 && _step != 2 || !RawSampleFresh) return;
+            var sampler = _step == 1 ? _palmRaw : _fingerRaw;
+            if (!sampler.IsPressActive) sampler.BeginPress(true, 1, "Raw");
+            sampler.AddSample(_rawWidth, _rawHeight, _rawPressure, 1, "Raw");
+        }
+
+        private void EndRawSampler(bool canceled)
+        {
+            if (_step != 1 && _step != 2) return;
+            var sampler = _step == 1 ? _palmRaw : _fingerRaw;
+            if (canceled)
+            {
+                sampler.CancelPress();
+                return;
+            }
+            if (sampler.IsPressActive)
+            {
+                // 收尾用最近一次有效尺寸：抬起帧可能先于 WPF 的 Up 事件到达。
+                if (RawSampleFresh) sampler.AddSample(_rawWidth, _rawHeight, _rawPressure, 1, "Raw");
+                sampler.EndPress();
+                return;
+            }
+            // raw 帧与 WPF 事件存在顺序差：按下时没赶上就在抬起时补一次按压。
+            if (!RawSampleFresh) return;
+            if (!sampler.BeginPress(true, 1, "Raw")) return;
+            sampler.AddSample(_rawWidth, _rawHeight, _rawPressure, 1, "Raw");
+            sampler.EndPress();
+        }
+
+        private int RawRecordedPresses => _step == 1 ? _palmRaw.CompletedPresses
+            : _step == 2 ? _fingerRaw.CompletedPresses : 0;
+
+        // ---- 选项 -------------------------------------------------------------
+
+        private void LoadGroupOptionsFromSettings()
+        {
+            var canvas = SettingsManager.Settings.Canvas;
+            GroupCount.SelectedIndex = Math.Clamp(canvas.PalmMultiTouchMinimumContacts, 2, 5) - 2;
+            GroupWindow.Value = Math.Clamp(canvas.PalmMultiTouchWindowMs, 0, 1000);
+            GroupTolerance.Value = Math.Clamp(canvas.PalmMultiTouchTolerance, 1, 2);
+        }
+
+        private void SaveGroupOptionsToSettings()
+        {
+            var canvas = SettingsManager.Settings.Canvas;
+            canvas.PalmMultiTouchMinimumContacts = GroupCount.SelectedIndex + 2;
+            canvas.PalmMultiTouchWindowMs = (int)Math.Clamp(GroupWindow.Value, 0, 1000);
+            canvas.PalmMultiTouchTolerance = Math.Clamp(GroupTolerance.Value, 1, 2);
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        /// <summary>从设置页"调整参数"进入：载入现有校准，直接展示预览与调整项。</summary>
+        private void TryEnterAdjustMode()
+        {
+            var record = SettingsManager.Settings.Advanced.TouchCalibration;
+            if (record?.IsValid() != true)
+            {
+                ShowStep();
+                return;
+            }
+
+            var source = record.Environment?.Source ?? "WPF";
+            _environment = TouchCalibrationDisplay.Capture(_host, source);
+            if (record.Environment?.Matches(_environment) != true)
+            {
+                _environment = null;
+                ShowStep();
+                Status.Text = Text("CalibrationEnvironmentChanged");
+                return;
+            }
+
+            _pointOnly = false;
+            _screenRoute = false;
+            _draft = record;
+            OutlineWidth.Text = record.OutlineWidth.ToString("F1", CultureInfo.CurrentCulture);
+            OutlineHeight.Text = record.OutlineHeight.ToString("F1", CultureInfo.CurrentCulture);
+            SizeAdjustment.Value = Math.Clamp(record.SizeAdjustment, 0.5, 2);
+            LoadGroupOptionsFromSettings();
+            SimulateErase.IsChecked = record.UsePointGrouping;
+            _step = 4;
+            ShowStep();
+            Status.Text = Text("CalibrationAdjustHint");
+        }
+
         private void ReturnToSettings(object sender, RoutedEventArgs e)
         {
+            StartInAdjustMode = false;
             CancelPress();
             if (Window.GetWindow(this) is ISettingsPageHost host) host.NavigateToPage("AdvancedPage");
         }
@@ -186,6 +345,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _environment = null;
             _draft = null;
             _palm.Reset(); _finger.Reset(); _nib.Reset();
+            _palmRaw.Reset(); _fingerRaw.Reset();
+            _rawMeasurementAdded = false;
             _step = -1;
             _pointOnly = false;
             _screenRoute = false;
@@ -254,6 +415,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _previewPoints = new StylusPointCollection();
             _previewStroke = null;
             if (_step != 4) Sampler.BeginPress(true, 1, source);
+            if (_step == 1 || _step == 2) BeginRawSampler();
             Move(id, source, position, width, height);
         }
 
@@ -287,8 +449,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 return;
             }
             Sampler.AddSample(width, height, 0, _contacts.Count, source);
+            FeedRawSamplerMove();
             Status.Text = valid ? string.Format(Text("CalibrationLive"), width, height, width * height,
                 Sampler.CompletedPresses, source) : Text("CalibrationNoArea");
+            if (_step == 1 || _step == 2)
+                Status.Text += "  " + string.Format(Text("CalibrationRawLive"), RawRecordedPresses);
         }
 
         private void End(long id, bool canceled)
@@ -302,6 +467,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     if (canceled || _invalidPress) Sampler.CancelPress();
                     else if (!Sampler.EndPress()) Status.Text = Text("CalibrationNoArea");
                     else Status.Text = string.Format(Text("CalibrationRecorded"), Sampler.CompletedPresses, Sampler.MedianPeak());
+                    EndRawSampler(canceled || _invalidPress);
                 }
                 _pressId = null;
                 ContactBox.Visibility = Visibility.Collapsed;
@@ -318,6 +484,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _groupAnchor = null;
             _groupErasing = false;
             _palm.CancelPress(); _finger.CancelPress(); _nib.CancelPress();
+            _palmRaw.CancelPress(); _fingerRaw.CancelPress();
             _contacts.Clear(); _pressId = null;
             _invalidPress = false;
             _previewTracker.Reset();
@@ -575,6 +742,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             TouchCalibrationPolicy.TryResolve(_draft, _environment, 1,
                 out var threshold, out var factor);
             PreviewPolicy.Text = string.Format(Text("CalibrationPolicy"), threshold * threshold, factor * factor);
+            if (_rawMeasurementAdded)
+                PreviewPolicy.Text += "  " + Text("CalibrationRawRecorded");
         }
         private void SizeAdjustmentChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
@@ -586,7 +755,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void Retry(object sender, RoutedEventArgs e)
         {
             CancelPress();
-            if (_step >= 1 && _step <= 3) Sampler.Reset();
+            if (_step >= 1 && _step <= 3)
+            {
+                Sampler.Reset();
+                if (_step == 1) _palmRaw.Reset();
+                else if (_step == 2) _fingerRaw.Reset();
+            }
             if (_step == 0) { OutlineWidth.Clear(); OutlineHeight.Clear(); }
             ShowStep();
         }
@@ -634,6 +808,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 if (error != TouchCalibrationBuildError.None)
                 { Status.Text = Text("CalibrationOverlap"); return; }
                 _draft.SizeAdjustment = SizeAdjustment.Value;
+
+                // 校准同时记录 WPF 与 RawInput 两套尺寸；raw 采样不完整时只保留 WPF。
+                var rawEnvironment = TouchCalibrationDisplay.Capture(_host, "Raw");
+                _rawMeasurementAdded = TouchCalibrationCalculator.TryAddMeasurement(
+                    _draft, _fingerRaw, _palmRaw, width, height, rawEnvironment)
+                    == TouchCalibrationBuildError.None;
             }
             _step++; ShowStep();
         }
@@ -650,6 +830,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _draft.GroupTolerance = GroupTolerance.Value;
             _draft.SizeAdjustment = SizeAdjustment.Value;
             if (!_draft.IsValid()) { Status.Text = Text("CalibrationOverlap"); return; }
+            SaveGroupOptionsToSettings();
             int? nib = !_pointOnly && _nib.IsComplete
                 ? (int)Math.Clamp(Math.Round(Math.Sqrt(_nib.MedianPeak()) * 1.5), 1, 50) : null;
             if (!SettingsManager.TrySaveCalibration(_draft, nib))

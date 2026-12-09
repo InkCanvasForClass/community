@@ -108,9 +108,9 @@ namespace Ink_Canvas
         private long _rawLastInputTick;
         /// <summary>最后一次收到触摸 HID 帧的时刻，用于识别触摸屏提升出来的绝对坐标鼠标副本。</summary>
         private long _rawLastTouchTick;
+        /// <summary>最后一次收到 WPF 触摸（TouchDown/Move/Up）的时刻。物理笔与鼠标不算，避免用笔书写时误判 raw 停摆。</summary>
         private long _wpfLastInputTick;
         private long _rawWatchdogRestartTick;
-        private bool _rawInputSuspectDead;
         private long _rawWpfSuppressedCount;
         private string _rawLastEvent = "-";
         private string _rawLastDevice = "-";
@@ -305,6 +305,35 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile($"[Raw输入] 初始化失败，回退 WPF：{ex}",
                     LogHelper.LogType.Error);
                 ShutdownRawInputStack();
+            }
+        }
+
+        /// <summary>
+        /// 同进程的浮动工具栏/设置窗口创建或激活时，会把 0x0D 数字化器类的 raw input
+        /// 注册接到自己窗口（Windows 每个设备类在进程内只能注册一个窗口），隐藏输入窗口
+        /// 从此收不到 WM_INPUT，表现为「WPF 还能收到触摸、raw 却完全静默」。
+        /// 这里让输入线程重新注册把设备类抢回；不重建线程、不清空触点表。
+        /// </summary>
+        private void RequestRawInputReRegister(string reason)
+        {
+            if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
+            try
+            {
+                if (InputThread.RequestReRegister())
+                {
+                    LogHelper.WriteLogToFile($"[Raw输入] 重新注册 0x0D 数字化器（{reason}）",
+                        LogHelper.LogType.Trace);
+                }
+                else
+                {
+                    LogHelper.WriteLogToFile($"[Raw输入] 重新注册失败：输入线程未运行（{reason}）",
+                        LogHelper.LogType.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Raw输入] 重新注册异常（{reason}）：{ex.Message}",
+                    LogHelper.LogType.Warning);
             }
         }
 
@@ -657,8 +686,7 @@ namespace Ink_Canvas
                     + $"活动笔=[{string.Join(",", _activeTouchStrokeIds)}] "
                     + $"实时笔=[{string.Join(",", _activeRealtimeTouchStrokeIds)}] "
                     + $"触点=[{contactDump}] 鼠标=[{mouseDump}] "
-                    + $"视觉={StrokeVisualList.Count}/{VisualCanvasList.Count} 自绘={_committedStrokeVisuals.Count} "
-                    + $"raw={(_rawInputSuspectDead ? "失效" : "正常")}",
+                    + $"视觉={StrokeVisualList.Count}/{VisualCanvasList.Count} 自绘={_committedStrokeVisuals.Count}",
                     LogHelper.LogType.Trace);
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -710,14 +738,16 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 看门狗：raw 已接管 WPF 输入后，如果 raw 侧长时间没有任何报文、而 WPF 仍在收到指针事件，
-        /// 说明输入线程/设备表已经失效。此时先放行 WPF 输入保证可写，再限流重启 raw 输入栈。
+        /// raw 存活检测：raw 侧长时间没有可处理的触摸帧、而 WPF 仍在收到触摸时，请求输入线程
+        /// 重新注册 0x0D 数字化器。
+        /// <para>判据只看 WPF 触摸：物理笔和鼠标不更新 _wpfLastInputTick，否则用笔书写时
+        /// raw 本来就没有触摸帧，会被误判成“输入栈失效”并来回切到 WPF。</para>
+        /// <para>只重注册，不回退 WPF、不拆栈：触摸始终由 raw 接管，重注册只用于抢回
+        /// 可能被同进程其它窗口顶掉的注册。</para>
         /// </summary>
         private void MaybeDetectRawInputStall()
         {
             if (!_rawInputInitialized) return;
-            // 只有鼠标 raw 也开启时，「WPF 有鼠标输入」才能作为 raw 失效的判据，避免物理笔误判。
-            if (Settings?.Input?.UseRawInputMouse != true) return;
 
             long now = Environment.TickCount64;
             if (_rawLastInputTick == 0)
@@ -726,26 +756,19 @@ namespace Ink_Canvas
                 return;
             }
             if (now - _rawLastInputTick <= 2000) return;
-            if (now - _wpfLastInputTick > 500) return; // 只是没人操作
+            if (now - _wpfLastInputTick > 500) return; // WPF 侧也没有触摸：只是没人在用触摸
 
-            _rawInputSuspectDead = true;
             if (now - _rawWatchdogRestartTick < 5000) return;
             _rawWatchdogRestartTick = now;
 
             LogHelper.WriteLogToFile(
-                $"[Raw输入] raw 已 {now - _rawLastInputTick}ms 无报文，但 WPF 仍在收到输入，"
-                + "判定输入栈失效：先放行 WPF 输入，再重启 raw 输入栈",
+                $"[Raw输入] raw 已 {now - _rawLastInputTick}ms 没有可处理的触摸帧，"
+                + "但 WPF 刚收到触摸：请求重新注册 0x0D（不回退 WPF）",
                 LogHelper.LogType.Warning);
-            try
-            {
-                ShutdownRawInputStack();
-                InitializeRawInputStack();
-                _rawLastInputTick = Environment.TickCount64;
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile("[Raw输入] 看门狗重启失败: " + ex.Message, LogHelper.LogType.Error);
-            }
+            if (!InputThread.RequestReRegister())
+                LogHelper.WriteLogToFile("[Raw输入] 重新注册请求失败：输入线程未运行",
+                    LogHelper.LogType.Warning);
+            _rawLastInputTick = now;
         }
 
         private void ScheduleRawInputInitRetry()
@@ -1011,7 +1034,6 @@ namespace Ink_Canvas
             _rawFrameCount++;
             _rawLastInputTick = Environment.TickCount64;
             _rawLastTouchTick = _rawLastInputTick;
-            _rawInputSuspectDead = false;
             _rawLastDevice = frame.Device ?? "-";
 
             LogRawSizeDiagnosticsOnce(frame);
@@ -1042,10 +1064,27 @@ namespace Ink_Canvas
 
             _rawContactEvents.Clear();
             _rawContactTracker.Sync(_rawTrackInputs, frame.CountZero, _rawContactEvents);
+            PublishRawFrameToCalibration(_rawTrackInputs);
             foreach (var ev in _rawContactEvents)
                 ProcessRawContactEvent(ev, ticks);
 
             PublishRawFrameToPalmPreview(frame);
+        }
+
+        private static readonly List<RawTouchCalibrationContact> _rawCalibrationContacts = new();
+
+        /// <summary>把本帧换算后的接触尺寸送到触摸校准页，用于同时记录 RawInput 校准数据。</summary>
+        private static void PublishRawFrameToCalibration(List<ContactTracker.TrackIn> inputs)
+        {
+            if (!RawTouchCalibrationBridge.HasSubscribers) return;
+            _rawCalibrationContacts.Clear();
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                var contact = inputs[i];
+                _rawCalibrationContacts.Add(new RawTouchCalibrationContact(
+                    contact.W, contact.H, contact.Pressure01, contact.Down));
+            }
+            RawTouchCalibrationBridge.Publish(_rawCalibrationContacts);
         }
 
         /// <summary>把原始 HID 帧送到手掌擦预览窗；没有订阅者时直接返回。</summary>
@@ -1717,7 +1756,7 @@ namespace Ink_Canvas
                 _rawPalmGroupTracking = CanTrackRawPalmGroup();
             if (!_rawPalmGroupTracking && !_rawPalmGroupActive) return;
 
-            ApplyPalmGroupSettings(_rawPalmGroupTracker);
+            ApplyPalmGroupSettings(_rawPalmGroupTracker, "Raw");
             _rawPalmGroupTracker.Down(stableId, point.X, point.Y, Environment.TickCount64);
             state.PalmGroupTracked = true;
         }
@@ -1748,14 +1787,14 @@ namespace Ink_Canvas
                     EndRawPalmGroup();
                     return;
                 }
-                if (!TryGetPalmGroupEraserSize(out double eraserWidth, out double eraserHeight)) return;
+                if (!TryGetPalmGroupEraserSize(out double eraserWidth, out double eraserHeight, "Raw")) return;
                 try { MovePalmEraser(new Point(x, y), eraserWidth, eraserHeight); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 return;
             }
 
             if (!hasCenter || !CanStartRawPalmEraser()) return;
-            if (!TryGetPalmGroupEraserSize(out double width, out double height)) return;
+            if (!TryGetPalmGroupEraserSize(out double width, out double height, "Raw")) return;
             ActivateRawPalmGroup(x, y, width, height);
         }
 
@@ -1802,7 +1841,7 @@ namespace Ink_Canvas
             state.PalmTracker ??= new PalmEraserContactTracker();
             double lockedArea = state.PalmLockedArea;
             if (!UpdatePalmContact(state.PalmTracker, contactWidth, contactHeight, pressure,
-                    ref lockedArea, out double eraserWidthDip, out double eraserHeightDip))
+                    ref lockedArea, out double eraserWidthDip, out double eraserHeightDip, "Raw"))
                 return false;
             state.PalmLockedArea = lockedArea;
 
@@ -2034,13 +2073,13 @@ namespace Ink_Canvas
         private void MainWindow_RawInputTouchRouterDown(object sender, TouchEventArgs e)
         {
             _wpfLastInputTick = Environment.TickCount64;
+            // 调试框对照用：先记下 WPF 的触摸尺寸，再决定是否拦截。
+            NoteWpfTouchDebug(e);
             // 新的一指按下：先清掉上一次可能残留的同 ID 抑制标记。
             // 上次触摸若丢 Up，残留标记会让本次触摸的 Move/Up 被误吞，
             // 落在翻页按钮、侧边栏、工具栏等非画布控件上时表现为“点不动/需要点两下”。
             _rawSuppressedWpfTouches.Remove(e.TouchDevice.Id);
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
-            // raw 判定失效期间不要再吞 WPF 触摸，交回 WPF 保证至少单指能写。
-            if (_rawInputSuspectDead) return;
             // 只有 raw 真正要接管的笔工具画布输入才短路 WPF；选择/橡皮/形状、黑板漫游、
             // 冻结页等全部保留 WPF 原生触摸，否则翻页按钮点不动、展台手势失效。
             // 视频展台的笔工具书写也由 raw 接管，保证和白板/桌面同一套墨迹管线。
@@ -2105,10 +2144,12 @@ namespace Ink_Canvas
                 int stylusIdForReset = e.StylusDevice.Id;
                 if (e.RoutedEvent == Stylus.PreviewStylusDownEvent)
                     _rawSuppressedWpfStyli.Remove(stylusIdForReset);
+                // 调试框对照：raw 在这条路径上把触摸标成 Handled，WPF 不会再提升 Touch 事件，
+                // WPF 侧尺寸只能从触摸笔的 StylusPoint 这里记录。
+                NoteWpfStylusDebug(e, e.RoutedEvent == Stylus.PreviewStylusUpEvent);
             }
 
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
-            if (_rawInputSuspectDead) return;
             // 与 PreviewTouchDown 同一口径：raw 不接管时保留 WPF 原生 Stylus 路径。
             if (!CanRawStackOwnTouchInput()) return;
             try
@@ -2151,11 +2192,7 @@ namespace Ink_Canvas
         private void MainWindow_RawInputTouchRouterMove(object sender, TouchEventArgs e)
         {
             _wpfLastInputTick = Environment.TickCount64;
-            if (_rawInputSuspectDead)
-            {
-                _rawSuppressedWpfTouches.Remove(e.TouchDevice.Id);
-                return;
-            }
+            NoteWpfTouchDebug(e);
             if (_rawSuppressedWpfTouches.Contains(e.TouchDevice.Id))
                 e.Handled = true;
         }
@@ -2163,11 +2200,7 @@ namespace Ink_Canvas
         private void MainWindow_RawInputTouchRouterUp(object sender, TouchEventArgs e)
         {
             _wpfLastInputTick = Environment.TickCount64;
-            if (_rawInputSuspectDead)
-            {
-                _rawSuppressedWpfTouches.Remove(e.TouchDevice.Id);
-                return;
-            }
+            NoteWpfTouchDebug(e, true);
 
             // 不再阻断 TouchUp，也不在这里摘除抑制标记：
             // WPF 的触摸栈需要完整跑完这次抬起才能复位坐标与“触控转鼠标”状态；

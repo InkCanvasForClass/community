@@ -98,7 +98,6 @@ namespace Ink_Canvas
             }
 
             _rawLastInputTick = Environment.TickCount64;
-            _rawInputSuspectDead = false;
 
             _rawMouseTraceCount++;
             if (ev.Down || ev.Up || _rawMouseTraceCount % 20 == 0)
@@ -422,11 +421,8 @@ namespace Ink_Canvas
         /// </summary>
         private void MainWindow_RawInputMouseRouterDown(object sender, MouseButtonEventArgs e)
         {
-            _wpfLastInputTick = Environment.TickCount64;
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (Settings?.Input?.UseRawInputMouse != true) return;
-            // raw 判定失效期间不要再吞 WPF 输入，至少保证还能画。
-            if (_rawInputSuspectDead) return;
             // 系统指针已交还给 WPF：这一下是真点击（工具栏/菜单），必须放行。
             if (_rawSystemCursorHandedBack) return;
             if (RawChromePopupOpen()) return;
@@ -449,7 +445,6 @@ namespace Ink_Canvas
 
         private void MainWindow_RawInputMouseRouterMove(object sender, MouseEventArgs e)
         {
-            _wpfLastInputTick = Environment.TickCount64;
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (Settings?.Input?.UseRawInputMouse != true) return;
             NotifyRawChromeMouseIdleOrMoved();

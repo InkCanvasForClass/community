@@ -16,6 +16,10 @@
   <data name="CalibrationDescription" xml:space="preserve"><value>描摹手掌，多次按壓取樣，並在獨立畫布上試寫試擦；套用前不會修改設定。</value></data>
   <data name="CalibrationStart" xml:space="preserve"><value>開始 / 重新校準</value></data>
   <data name="CalibrationClear" xml:space="preserve"><value>清除校準</value></data>
+  <data name="CalibrationAdjust" xml:space="preserve"><value>調整參數</value></data>
+  <data name="CalibrationAdjustHint" xml:space="preserve"><value>已載入現有校準，無需重新取樣。可直接調整下方尺寸倍率、判定與擦除區設定，儲存後立即生效。</value></data>
+  <data name="CalibrationRawRecorded" xml:space="preserve"><value>已同時記錄 RawInput 尺寸</value></data>
+  <data name="CalibrationRawLive" xml:space="preserve"><value>Raw 記錄 {0} / 3</value></data>
   <data name="CalibrationClearConfirm" xml:space="preserve"><value>清除校準並恢復舊觸控策略？</value></data>
   <data name="CalibrationNone" xml:space="preserve"><value>尚未校準，使用舊觸控策略。</value></data>
   <data name="CalibrationSaved" xml:space="preserve"><value>已校準。僅在相符的螢幕、DPI 和輸入來源上生效。</value></data>

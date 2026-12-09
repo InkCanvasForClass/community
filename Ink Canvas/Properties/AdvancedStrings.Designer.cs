@@ -44,6 +44,7 @@ namespace Ink_Canvas.Properties
         public static string CalibrationDescription => GetString(nameof(CalibrationDescription));
         public static string CalibrationStart => GetString(nameof(CalibrationStart));
         public static string CalibrationClear => GetString(nameof(CalibrationClear));
+        public static string CalibrationAdjust => GetString(nameof(CalibrationAdjust));
         public static string CalibrationWidth => GetString(nameof(CalibrationWidth));
         public static string CalibrationHeight => GetString(nameof(CalibrationHeight));
         public static string CalibrationSize => GetString(nameof(CalibrationSize));

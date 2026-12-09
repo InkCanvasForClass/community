@@ -16,6 +16,10 @@
   <data name="CalibrationDescription" xml:space="preserve"><value>Trace your palm, collect repeated presses, and try writing and erasing on a separate canvas. Settings change only when applied.</value></data>
   <data name="CalibrationStart" xml:space="preserve"><value>Start / recalibrate</value></data>
   <data name="CalibrationClear" xml:space="preserve"><value>Clear calibration</value></data>
+  <data name="CalibrationAdjust" xml:space="preserve"><value>Adjust settings</value></data>
+  <data name="CalibrationAdjustHint" xml:space="preserve"><value>Existing calibration loaded; no resampling needed. Adjust the size factor, detection, and eraser area options below, then save to apply.</value></data>
+  <data name="CalibrationRawRecorded" xml:space="preserve"><value>Raw input size also recorded</value></data>
+  <data name="CalibrationRawLive" xml:space="preserve"><value>Raw {0} / 3</value></data>
   <data name="CalibrationClearConfirm" xml:space="preserve"><value>Clear calibration and restore the legacy touch policy?</value></data>
   <data name="CalibrationNone" xml:space="preserve"><value>Not calibrated. Using the legacy touch policy.</value></data>
   <data name="CalibrationSaved" xml:space="preserve"><value>Calibrated. Applied only to the matching display, DPI, and input source.</value></data>

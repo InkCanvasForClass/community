@@ -2861,6 +2861,9 @@ namespace Ink_Canvas
         {
             // WindowTopmostManager.Window_Activated 已负责重新强制 Z 序，无需重复调用 ApplyAlwaysOnTop()
             _popupManager?.OnOwnerActivated();
+            // 从浮动工具栏/设置窗口回到主窗口：同进程窗口可能把 0x0D 数字化器的 raw input
+            // 注册抢走了，重新注册抢回，避免 raw 栈静默后回退 WPF 单指墨迹。
+            RequestRawInputReRegister("主窗口激活");
         }
 
         private void InitializeNotificationAndAutomationForStartup()

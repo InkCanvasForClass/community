@@ -169,6 +169,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 host.NavigateToPage("TouchCalibrationPage");
         }
 
+        private void BtnAdjustCalibrate_Click(object sender, RoutedEventArgs e)
+        {
+            GetMainWindow()?.ResetTouchCalibrationInput();
+            TouchCalibrationPage.StartInAdjustMode = true;
+            if (Window.GetWindow(this) is ISettingsPageHost host)
+                host.NavigateToPage("TouchCalibrationPage");
+        }
+
         private void ClearCalibration_Click(object sender, RoutedEventArgs e)
         {
             if (MessageBox.Show(AdvancedStrings.GetString("CalibrationClearConfirm"), AdvancedStrings.CalibrationTitle,
@@ -189,6 +197,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     ? "CalibrationSaved" : "CalibrationMismatch";
             }
             TextCalibrateStatus.Text = AdvancedStrings.GetString(key);
+            BtnAdjustCalibrate.IsEnabled = record?.IsValid() == true;
         }
 
         #endregion
