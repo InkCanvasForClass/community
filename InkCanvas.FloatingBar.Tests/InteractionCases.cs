@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using Ink_Canvas;
 using Ink_Canvas.Controls;
+using Ink_Canvas.Helpers;
+using Newtonsoft.Json;
 using static InkCanvas.FloatingBar.Tests.Frames;
 
 namespace InkCanvas.FloatingBar.Tests
@@ -16,6 +20,12 @@ namespace InkCanvas.FloatingBar.Tests
         {
             await Case("desktop/PPT placement retargets without a jump", PlacementRetarget);
             await Case("PPT entry centers the final toolbar span", EnterPpt);
+            await Case("PPT keeps a manually opened toolbar above a background booth", () => BackgroundBoothAutoFold(true, "{}", false));
+            await Case("PPT permits background booth auto-fold when protection is off", () =>
+                BackgroundBoothAutoFold(true, "{\"ignoreBackgroundAutoFoldDuringPpt\":false}", true));
+            await Case("desktop still auto-folds for a background booth", () => BackgroundBoothAutoFold(false, "{}", true));
+            await Case("PPT still auto-folds after switching to the foreground booth", () =>
+                BackgroundBoothAutoFold(true, "{}", true, boothInForeground: true));
             foreach (bool fold in new[] { true, false })
                 await Case($"PPT exit: {(fold ? "fold" : "expand in desktop scene")}", () => ExitPpt(fold));
             await Case("whiteboard exit preserves dragged placement or restores folded state", ExitBoard);
@@ -33,6 +43,55 @@ namespace InkCanvas.FloatingBar.Tests
         }
 
         private Rect Head => Bounds(_window.BorderFloatingBarMoveControls, Root);
+
+        private async Task BackgroundBoothAutoFold(bool inPpt, string automationJson, bool expectedFolded, bool boothInForeground = false)
+        {
+            await Prepare(animated: false);
+            var previousAutomation = MainWindow.Settings.Automation;
+            var automation = JsonConvert.DeserializeObject<Automation>(automationJson);
+            automation.IsAutoFoldInEasiCamera = true;
+            MainWindow.Settings.Automation = automation;
+            _window.IsInPPTPresentationMode = inPpt;
+            try
+            {
+                await _window.FoldFloatingBarByUser(instant: true).WaitAsync(Deadline);
+                await _window.UnFoldFloatingBarByUser().WaitAsync(Deadline);
+                Check(!_window.isFloatingBarFolded, "manual unfold must complete before the timer runs");
+
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var model = _window.WindowOverviewModel;
+                var windows = typeof(WindowOverviewModel).GetField("_windows", flags);
+                var previousWindows = windows.GetValue(model);
+                try
+                {
+                    // Supply the window snapshot used by the auto-fold timer.
+                    var foreground = ForegroundWindowInfo.GetForegroundWindowHandle();
+                    var background = foreground == new IntPtr(1) ? new IntPtr(2) : new IntPtr(1);
+                    windows.SetValue(model, new List<WindowInfo>
+                    {
+                        new WindowInfo
+                        {
+                            Handle = boothInForeground ? foreground : background,
+                            ProcessName = "EasiCamera", IsVisible = true, IsFullScreen = true
+                        }
+                    });
+                    typeof(MainWindow).GetMethod("timerCheckAutoFold_Elapsed", flags).Invoke(_window, new object[] { null, null });
+                }
+                finally
+                {
+                    windows.SetValue(model, previousWindows);
+                }
+
+                await Until("auto-fold settled", () => Idle);
+                Check(_window.isFloatingBarFolded == expectedFolded,
+                    expectedFolded ? "background booth should auto-fold the toolbar" : "background booth re-folded the toolbar during PPT");
+            }
+            finally
+            {
+                _window.IsInPPTPresentationMode = false;
+                MainWindow.Settings.Automation = previousAutomation;
+            }
+        }
 
         private async Task PlacementRetarget()
         {

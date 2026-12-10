@@ -775,10 +775,10 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 检查是否存在应当被收纳应用的全屏窗口
+        /// 检查是否存在触发自动收纳的全屏窗口，可限定为前台窗口。
         /// </summary>
         /// <returns>如果存在应当被收纳应用的全屏窗口返回true，否则返回false</returns>
-        private bool HasFullScreenWindowOfAutoFoldApps()
+        private bool HasFullScreenWindowOfAutoFoldApps(bool foregroundOnly = false)
         {
             if (_windowOverviewModel == null) return false;
 
@@ -791,6 +791,9 @@ namespace Ink_Canvas
 
                 foreach (var window in fullScreenWindows)
                 {
+                    if (foregroundOnly && (foregroundHandle == IntPtr.Zero || window.Handle != foregroundHandle))
+                        continue;
+
                     var windowProcessName = window.ProcessName;
 
                     if (windowProcessName == "EasiNote")
@@ -1260,38 +1263,36 @@ namespace Ink_Canvas
                 bool hasFullScreen = HasFullScreenWindowOfAutoFoldApps();
                 bool shouldAutoFold = CheckShouldAutoFoldByWindowPreview();
 
-                Thickness currentMargin = new Thickness();
-                try
+                bool skipAutoUnfold = Dispatcher.Invoke(() =>
                 {
-                    if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-                    Dispatcher.Invoke(() => { currentMargin = ViewboxFloatingBar.Margin; });
-                }
-                catch (Exception)
-                {
-                    return;
-                }
+                    if (isFloatingBarChangingHideMode) return true;
 
-                if (hasFullScreen)
-                {
-                    if (!isFloatingBarFolded)
+                    bool protectPpt = Settings.Automation.IgnoreBackgroundAutoFoldDuringPpt &&
+                        !IsExternalPresentationActive &&
+                        (IsPptPlacementScene || _pptManager?.IsInSlideShow == true);
+                    if (hasFullScreen && (!protectPpt || HasFullScreenWindowOfAutoFoldApps(foregroundOnly: true)))
                     {
-                        _ = FoldFloatingBarByCode();
+                        if (!isFloatingBarFolded || ViewboxFloatingBar.Margin.Left > -50)
+                        {
+                            _ = FoldFloatingBarByCode();
+                        }
+                        return true;
                     }
-                    else if (currentMargin.Left > -50 && !isFloatingBarChangingHideMode)
-                    {
-                        _ = FoldFloatingBarByCode();
-                    }
-                    return;
-                }
 
-                if (shouldAutoFold)
-                {
-                    if (!unfoldFloatingBarByUser && !isFloatingBarFolded)
+                    // 放映期间只让当前前台应用触发收纳，避免使用切换窗口前的检测结果。
+                    if (protectPpt ? CheckShouldAutoFoldByWindowPreview() : shouldAutoFold)
                     {
-                        _ = FoldFloatingBarByCode();
+                        if (!unfoldFloatingBarByUser && !isFloatingBarFolded)
+                        {
+                            _ = FoldFloatingBarByCode();
+                        }
+                        return true;
                     }
-                    return;
-                }
+
+                    // 放映中的展开由 PPT 联动和用户控制。
+                    return protectPpt;
+                });
+                if (skipAutoUnfold) return;
 
                 if (!WinTabWindowsChecker.IsWindowExisted("幻灯片放映", false))
                 {

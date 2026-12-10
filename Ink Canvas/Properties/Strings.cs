@@ -153,6 +153,8 @@ namespace Ink_Canvas.Properties
             dict["AutoKill_Title"] = ("AutomationStrings", "AutoKill_Title");
             dict["AutoKill_YouJiao"] = ("AutomationStrings", "AutoKill_YouJiao");
             dict["Automation_AutoFoldInPPT"] = ("AutomationStrings", "Automation_AutoFoldInPPT");
+            dict["Automation_IgnoreBackgroundAutoFoldDuringPpt"] = ("AutomationStrings", "Automation_IgnoreBackgroundAutoFoldDuringPpt");
+            dict["Automation_IgnoreBackgroundAutoFoldDuringPptHint"] = ("AutomationStrings", "Automation_IgnoreBackgroundAutoFoldDuringPptHint");
             dict["Automation_AutoFoldTitle"] = ("AutomationStrings", "Automation_AutoFoldTitle");
             dict["Automation_KeepFoldAfterExit"] = ("AutomationStrings", "Automation_KeepFoldAfterExit");
             dict["Automation_KeepFoldAfterExitHint"] = ("AutomationStrings", "Automation_KeepFoldAfterExitHint");

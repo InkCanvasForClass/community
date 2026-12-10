@@ -135,6 +135,12 @@
   <data name="Automation_AutoFoldTitle" xml:space="preserve">
     <value>自动收纳</value>
   </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPpt" xml:space="preserve">
+    <value>PPT 放映时忽略后台应用的自动收纳</value>
+  </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPptHint" xml:space="preserve">
+    <value>放映期间，留在后台的全屏展台或白板等应用不会收起批注工具栏。</value>
+  </data>
   <data name="Automation_KeepFoldAfterExit" xml:space="preserve">
     <value>软件退出后保持收纳模式</value>
   </data>

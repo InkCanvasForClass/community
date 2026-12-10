@@ -231,6 +231,13 @@
                   <Image Width="20" Height="20" Source="/Resources/Icons-png/PowerPoint.png" />
                 </controls:LabeledSettingsCard.HeaderIcon>
               </controls:LabeledSettingsCard>
+              <controls:LabeledSettingsCard Name="CardIgnoreBackgroundAutoFoldDuringPpt"
+                Header="{x:Static props:AutomationStrings.Automation_IgnoreBackgroundAutoFoldDuringPpt}"
+                Description="{x:Static props:AutomationStrings.Automation_IgnoreBackgroundAutoFoldDuringPptHint}"
+                IconSource="/Resources/Icons-png/PowerPoint.png"
+                Toggled="ToggleSwitchIgnoreBackgroundAutoFoldDuringPpt_Toggled"
+                xmlns:settings="clr-namespace:Ink_Canvas.Windows.SettingsViews.Helpers"
+                settings:SettingsNavigator.SettingsKey="ignoreBackgroundAutoFoldDuringPpt" />
               <handy:SettingsCard Header="{x:Static props:AutomationStrings.FoldMode_ExitWhiteboard}" Description="{x:Static props:AutomationStrings.FoldMode_ExitWhiteboardHint}">
                 <handy:SettingsCard.HeaderIcon>
                   <handy:Icon Glyph="{x:Static handy:SettingsIcons.Back}" />

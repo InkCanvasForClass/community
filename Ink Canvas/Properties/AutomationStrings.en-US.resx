@@ -135,6 +135,12 @@
   <data name="Automation_AutoFoldTitle" xml:space="preserve">
     <value>Auto fold</value>
   </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPpt" xml:space="preserve">
+    <value>Ignore background app auto-fold during slide shows</value>
+  </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPptHint" xml:space="preserve">
+    <value>Full-screen apps in the background, such as document cameras and whiteboards, won't fold the annotation toolbar during a slide show.</value>
+  </data>
   <data name="Automation_KeepFoldAfterExit" xml:space="preserve">
     <value>Keep folded after app exit</value>
   </data>

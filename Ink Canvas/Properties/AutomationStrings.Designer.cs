@@ -99,6 +99,8 @@ namespace Ink_Canvas.Properties
         public static string AutoKill_YouJiao => ResourceManager.GetString(nameof(AutoKill_YouJiao), _resourceCulture);
 
         public static string Automation_AutoFoldInPPT => ResourceManager.GetString(nameof(Automation_AutoFoldInPPT), _resourceCulture);
+        public static string Automation_IgnoreBackgroundAutoFoldDuringPpt => ResourceManager.GetString(nameof(Automation_IgnoreBackgroundAutoFoldDuringPpt), _resourceCulture);
+        public static string Automation_IgnoreBackgroundAutoFoldDuringPptHint => ResourceManager.GetString(nameof(Automation_IgnoreBackgroundAutoFoldDuringPptHint), _resourceCulture);
 
         public static string Automation_AutoFoldTitle => ResourceManager.GetString(nameof(Automation_AutoFoldTitle), _resourceCulture);
 
