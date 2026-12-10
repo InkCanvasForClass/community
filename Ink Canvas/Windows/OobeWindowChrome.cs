@@ -77,24 +77,15 @@ namespace Ink_Canvas.Windows
         {
             if (window == null) return;
 
-            BackdropType type;
-            switch ((backdropName ?? string.Empty).Trim().ToLowerInvariant())
-            {
-                case "mica": type = BackdropType.Mica; break;
-                case "acrylic":
-                case "acrylic10":
-                case "acrylic11":
-                case "transient": type = BackdropType.Acrylic; break;
-                case "tabbed": type = BackdropType.Tabbed; break;
-                default: type = BackdropType.Disable; break;
-            }
-
             var isDark = ResolveIsDark();
             bool applied;
+            bool usesLegacyAccent = false;
             try
             {
-                // Win11 走 DWM 系统背景；Win10 没有 Mica，统一降级为亚克力。
-                applied = Ink_Canvas.Helpers.WindowBackdropHelper.TryApplyBackdrop(window, type, isDark);
+                // 与设置窗口共用同一套解析：亚克力（自动）优先原生，亚克力 10/模糊强制传统。
+                var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(window, backdropName, isDark);
+                applied = result.Applied;
+                usesLegacyAccent = result.UsesLegacyAccent;
             }
             catch
             {
@@ -104,6 +95,16 @@ namespace Ink_Canvas.Windows
             var regionBrush = window.TryFindResource("RegionBrush") as Brush;
             window.Background = applied ? Brushes.Transparent : regionBrush;
             window.NonClientAreaBackground = applied ? Brushes.Transparent : regionBrush;
+
+            // Mica 需要 DWM 扩展玻璃框（-1）；Win10 的 AccentPolicy 亚克力必须归零，
+            // 否则可调整大小的窗口会被 DWM 画上一层不透明系统边框底色，亚克力不可见。
+            var chrome = WindowChrome.GetWindowChrome(window);
+            if (chrome != null)
+            {
+                chrome.GlassFrameThickness = applied && usesLegacyAccent
+                    ? default(Thickness)
+                    : new Thickness(-1);
+            }
 
             ApplyDwmDarkMode(window, isDark);
             ApplyCaptionColor(window);

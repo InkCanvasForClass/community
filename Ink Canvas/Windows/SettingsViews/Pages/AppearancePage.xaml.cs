@@ -44,6 +44,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             ComboBoxTheme.SelectedIndex = settings.Appearance.Theme;
             SelectComboBoxItemByTag(ComboBoxWindowBackdrop, settings.Appearance.WindowBackdrop);
+            // 按当前 Windows 版本把系统不支持的效果置灰（悬停提示所需的最低版本号）。
+            Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
 
             _isApplyingLanguageFromSettings = true;
             try
@@ -143,6 +145,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     host.ApplyWindowBackdrop(backdrop);
                 }
+
+                // 选中项变化后同步 ComboBox 的提示（已保存的旧值可能不被当前系统支持）。
+                Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
             }
             catch (Exception ex) { Debug.WriteLine($"切换窗口背景样式时出错: {ex.Message}"); }
         }

@@ -426,13 +426,16 @@
     <value>窗口背景样式</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic" xml:space="preserve">
-    <value>亚克力</value>
+    <value>亚克力（自动）</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic10" xml:space="preserve">
-    <value>亚克力 10</value>
+    <value>亚克力 10（传统）</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic11" xml:space="preserve">
-    <value>亚克力 11</value>
+    <value>亚克力 11（原生）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_Blur" xml:space="preserve">
+    <value>模糊（传统）</value>
   </data>
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>C控制设置、OOBE 等现代窗口的云母、亚克力等背景效果。</value>
@@ -444,10 +447,13 @@
     <value>无背景效果</value>
   </data>
   <data name="Theme_WindowBackdrop_Tabbed" xml:space="preserve">
-    <value>Tabbed</value>
+    <value>云母 Alt</value>
   </data>
   <data name="Theme_WindowBackdrop_Transient" xml:space="preserve">
-    <value>Transient</value>
+    <value>亚克力（瞬时）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_UnsupportedTip" xml:space="preserve">
+    <value>需要 {0}；当前系统为 {1}。</value>
   </data>
   <data name="Theme_FloatingBarButtonsDescription" xml:space="preserve">
     <value>请前往「工具栏」设置页面管理浮动工具栏的组件显示与排序。</value>

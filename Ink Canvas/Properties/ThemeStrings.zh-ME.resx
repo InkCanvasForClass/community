@@ -426,13 +426,16 @@
     <value>贴膜师傅上线</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic" xml:space="preserve">
-    <value>半透磨砂</value>
+    <value>半透磨砂（自动）</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic10" xml:space="preserve">
     <value>Win10 味</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic11" xml:space="preserve">
     <value>Win11 味</value>
+  </data>
+  <data name="Theme_WindowBackdrop_Blur" xml:space="preserve">
+    <value>糊成一团</value>
   </data>
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>贴膜师傅上线</value>
@@ -448,6 +451,9 @@
   </data>
   <data name="Theme_WindowBackdrop_Transient" xml:space="preserve">
     <value>短暂出没</value>
+  </data>
+  <data name="Theme_WindowBackdrop_UnsupportedTip" xml:space="preserve">
+    <value>要 {0} 才行，你现在是 {1}，没戏。</value>
   </data>
   <data name="Theme_FloatingBarButtonsDescription" xml:space="preserve">
     <value>别摆烂</value>

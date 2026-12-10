@@ -51,7 +51,8 @@ namespace Ink_Canvas.Windows.SettingsViews
         private string _pendingHighlightKey;
         private bool _updateBadgeDismissed;
         private bool _backdropActive;
-        private HandyControl.Tools.BackdropType _backdropType = HandyControl.Tools.BackdropType.Disable;
+        private bool _backdropUsesLegacyAccent;
+        private string _backdropName;
 
         // 当前实际生效的深浅色；换肤时用来判断要不要播过渡动画。
         private bool _isDarkTheme = true;
@@ -359,36 +360,13 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             try
             {
-                var type = HandyControl.Tools.BackdropType.Disable;
-                var name = backdropName?.Trim();
-                if (!string.IsNullOrEmpty(name))
-                {
-                    switch (name.ToLowerInvariant())
-                    {
-                        case "mica":
-                            type = HandyControl.Tools.BackdropType.Mica;
-                            break;
-                        case "acrylic":
-                        case "acrylic10":
-                        case "acrylic11":
-                            type = HandyControl.Tools.BackdropType.Acrylic;
-                            break;
-                        case "tabbed":
-                            type = HandyControl.Tools.BackdropType.Tabbed;
-                            break;
-                        case "none":
-                            type = HandyControl.Tools.BackdropType.Disable;
-                            break;
-                        default:
-                            type = HandyControl.Tools.BackdropType.Auto;
-                            break;
-                    }
-                }
-
-                _backdropType = type;
-                // Win11 走 DWM 系统背景；Win10 没有 Mica，统一降级为亚克力。
+                // 与 OOBE 共用同一套名称映射：亚克力（自动）优先原生，亚克力 10/模糊强制传统。
                 // 只有效果真正生效时才把窗口背景设为透明，否则半透明表面会直接透出 DWM 白底。
-                _backdropActive = Ink_Canvas.Helpers.WindowBackdropHelper.TryApplyBackdrop(this, type, _isDarkTheme);
+                var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(
+                    this, backdropName, _isDarkTheme);
+                _backdropName = string.IsNullOrWhiteSpace(backdropName) ? "None" : backdropName;
+                _backdropActive = result.Applied;
+                _backdropUsesLegacyAccent = result.UsesLegacyAccent;
                 NormalizeWindowChrome();
                 EnsureWindowChromeCaption();
                 if (!_backdropActive)
@@ -440,7 +418,11 @@ namespace Ink_Canvas.Windows.SettingsViews
             if (chrome == null) return;
             System.Windows.Data.BindingOperations.ClearBinding(chrome, System.Windows.Shell.WindowChrome.CaptionHeightProperty);
             chrome.CaptionHeight = NonClientAreaHeight;
-            chrome.GlassFrameThickness = new Thickness(-1);
+            // Mica 需要 DWM 扩展玻璃框（-1），而 Win10 的 AccentPolicy 亚克力必须把玻璃框归零，
+            // 否则 DWM 会为可调整大小的窗口画一层不透明系统边框底色，把亚克力整个盖住。
+            chrome.GlassFrameThickness = _backdropActive && _backdropUsesLegacyAccent
+                ? default(Thickness)
+                : new Thickness(-1);
             chrome.ResizeBorderThickness = new Thickness(6);
             // 系统标题栏已经去掉（RemoveSystemCaption），但 DWM 默认仍会在扩展框顶部画一层
             // 标题栏颜色（激活态就是系统强调色 #2475D1，半透明画刷叠上去得到 #225FA4）。
@@ -637,7 +619,10 @@ namespace Ink_Canvas.Windows.SettingsViews
 
                 try
                 {
-                    Ink_Canvas.Helpers.WindowBackdropHelper.TryApplyBackdrop(this, _backdropType, _isDarkTheme);
+                    var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(
+                        this, _backdropName, _isDarkTheme);
+                    _backdropActive = result.Applied;
+                    _backdropUsesLegacyAccent = result.UsesLegacyAccent;
                     ApplyDwmDarkMode(_isDarkTheme);
                     NormalizeWindowChrome();
                     EnsureWindowChromeCaption();
@@ -1371,8 +1356,10 @@ namespace Ink_Canvas.Windows.SettingsViews
                 UpdateSurfaceBrushes(isDark);
                 if (_backdropActive)
                 {
-                    // Win10 亚克力的着色取当前主题的 RegionBrush，换肤后必须重新应用。
-                    Ink_Canvas.Helpers.WindowBackdropHelper.TryApplyBackdrop(this, _backdropType, isDark);
+                    // 传统亚克力的着色取当前主题色，换肤后必须重新应用。
+                    var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(this, _backdropName, isDark);
+                    _backdropActive = result.Applied;
+                    _backdropUsesLegacyAccent = result.UsesLegacyAccent;
                 }
                 UpdateNavigationBackdrop();
                 EnsureWindowChromeCaption();

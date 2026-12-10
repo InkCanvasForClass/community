@@ -328,6 +328,8 @@ namespace Ink_Canvas.Windows
         {
             if (ComboBoxWindowBackdrop == null) return;
             OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
+            // 按当前 Windows 版本把系统不支持的效果置灰，并同步选中项的提示。
+            Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
         }
 
         private void ComboBoxTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -634,6 +636,9 @@ namespace Ink_Canvas.Windows
 
         private void OobeWindow_OnLoaded(object sender, RoutedEventArgs e)
         {
+            // 按当前 Windows 版本把系统不支持的效果置灰（悬停提示所需的最低版本号）。
+            Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
+
             try
             {
                 var animation = new DoubleAnimation
@@ -642,6 +647,18 @@ namespace Ink_Canvas.Windows
                     To = 1,
                     Duration = TimeSpan.FromMilliseconds(260),
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                // 淡入期间窗口是分层窗口，Win10 亚克力不会绘制；动画结束后重新应用一次。
+                animation.Completed += (_, __) =>
+                {
+                    try
+                    {
+                        OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
+                    }
+                    catch
+                    {
+                        // 背景重应用失败时保持当前效果。
+                    }
                 };
                 BeginAnimation(OpacityProperty, animation);
             }

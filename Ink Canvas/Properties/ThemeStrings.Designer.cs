@@ -320,6 +320,8 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_WindowBackdrop_Acrylic11 => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Acrylic11), _resourceCulture);
 
+        public static string Theme_WindowBackdrop_Blur => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Blur), _resourceCulture);
+
         public static string Theme_WindowBackdrop_Description => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Description), _resourceCulture);
 
         public static string Theme_WindowBackdrop_Mica => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Mica), _resourceCulture);
@@ -329,6 +331,8 @@ namespace Ink_Canvas.Properties
         public static string Theme_WindowBackdrop_Tabbed => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Tabbed), _resourceCulture);
 
         public static string Theme_WindowBackdrop_Transient => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Transient), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_UnsupportedTip => ResourceManager.GetString(nameof(Theme_WindowBackdrop_UnsupportedTip), _resourceCulture);
 
         public static string Theme_FloatingBarButtonsDescription => ResourceManager.GetString(nameof(Theme_FloatingBarButtonsDescription), _resourceCulture);
 
