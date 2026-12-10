@@ -172,7 +172,7 @@
   <ItemGroup>
     <!-- 共享触摸输入栈：RawInput 报文解析 + 稳定触点跟踪。
          跨仓库直接引用源码，便于两边同步调试；稳定后可替换为 NuGet 包。 -->
-    <ProjectReference Include="..\..\touchsuite\src\TouchSuite.RawInput\TouchSuite.RawInput.csproj" />
+    <ProjectReference Include="..\touchsuite\src\TouchSuite.RawInput\TouchSuite.RawInput.csproj" />
     <ProjectReference Include="..\InkCanvas.PluginSdk\InkCanvas.PluginSdk.csproj" />
     <ProjectReference Include="..\InkCanvas.Controls\InkCanvas.Controls.csproj" />
     <ProjectReference Include="..\InkCanvas.PPTAgent.Contracts\InkCanvas.PPTAgent.Contracts.csproj" />

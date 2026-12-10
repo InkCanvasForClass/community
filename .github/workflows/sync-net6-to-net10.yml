@@ -54,6 +54,7 @@ jobs:
           ref: net10
           fetch-depth: 0
           persist-credentials: true
+          submodules: recursive
 
       - name: Configure Git
         run: |
