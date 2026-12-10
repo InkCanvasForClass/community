@@ -395,9 +395,10 @@ namespace Ink_Canvas.Windows.SettingsViews
                 !string.Equals(_lastBackdropName, normalizedName, StringComparison.OrdinalIgnoreCase))
             {
                 _lastBackdropName = normalizedName;
-                PlayWindowTransition(GetThemeTransitionTint(_isDarkTheme));
+                ShowWindowTransition(GetThemeTransitionTint(_isDarkTheme));
 
-                // 等过渡层渲染出来后再真正切换，否则 DWM 可能先合成一帧新背景，出现闪烁。
+                // 等过渡层真正渲染上屏后再切换背景，切换完立刻开始淡出：
+                // Rendering 在渲染前触发，再排一个低于渲染优先级的任务，保证执行时层已可见。
                 if (_pendingBackdropApply != null)
                 {
                     CompositionTarget.Rendering -= _pendingBackdropApply;
@@ -407,7 +408,11 @@ namespace Ink_Canvas.Windows.SettingsViews
                 {
                     CompositionTarget.Rendering -= _pendingBackdropApply;
                     _pendingBackdropApply = null;
-                    ApplyWindowBackdropCore(normalizedName);
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        ApplyWindowBackdropCore(normalizedName);
+                        FadeWindowTransition();
+                    }), DispatcherPriority.Loaded);
                 };
                 CompositionTarget.Rendering += _pendingBackdropApply;
                 return;
@@ -1495,9 +1500,10 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         private static Color GetThemeTransitionTint(bool isDark)
         {
+            // 完全不透明：切换期间 DWM 背景/窗口底色/表面画刷同时变化，任何一帧都不透出底层。
             return isDark
-                ? Color.FromArgb(0xF2, 0x1C, 0x1C, 0x1C)
-                : Color.FromArgb(0xF2, 0xF3, 0xF3, 0xF3);
+                ? Color.FromArgb(0xFF, 0x1C, 0x1C, 0x1C)
+                : Color.FromArgb(0xFF, 0xF3, 0xF3, 0xF3);
         }
 
         /// <summary>
@@ -1506,10 +1512,17 @@ namespace Ink_Canvas.Windows.SettingsViews
         /// </summary>
         private void PlayWindowTransition(Color tint)
         {
+            ShowWindowTransition(tint);
+            FadeWindowTransition();
+        }
+
+        /// <summary>只铺过渡层、不开始淡出；用于切换完成后再淡出的场景。</summary>
+        private void ShowWindowTransition(Color tint)
+        {
             var rootGrid = FindWindowRootGrid();
             if (rootGrid == null)
             {
-                PlayContentTransition(tint);
+                ShowContentTransition(tint);
                 return;
             }
 
@@ -1525,7 +1538,18 @@ namespace Ink_Canvas.Windows.SettingsViews
             Panel.SetZIndex(layer, int.MaxValue);
             rootGrid.Children.Add(layer);
             _windowTransitionLayer = layer;
+        }
 
+        private void FadeWindowTransition()
+        {
+            var layer = _windowTransitionLayer;
+            if (layer == null)
+            {
+                FadeContentTransition();
+                return;
+            }
+
+            var rootGrid = layer.Parent as Grid;
             var animation = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
@@ -1534,7 +1558,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             {
                 if (ReferenceEquals(_windowTransitionLayer, layer))
                 {
-                    rootGrid.Children.Remove(layer);
+                    rootGrid?.Children.Remove(layer);
                     _windowTransitionLayer = null;
                 }
             };
@@ -1568,7 +1592,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         }
 
         /// <summary>回退路径：过渡层只能覆盖窗口内容区（不含自绘标题栏）。</summary>
-        private void PlayContentTransition(Color tint)
+        private void ShowContentTransition(Color tint)
         {
             var layer = ThemeTransitionLayer;
             if (layer == null) return;
@@ -1578,6 +1602,12 @@ namespace Ink_Canvas.Windows.SettingsViews
             layer.Background = FreezeBrush(tint);
             layer.Opacity = 1;
             layer.Visibility = Visibility.Visible;
+        }
+
+        private void FadeContentTransition()
+        {
+            var layer = ThemeTransitionLayer;
+            if (layer == null || layer.Visibility != Visibility.Visible) return;
 
             var animation = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
             {

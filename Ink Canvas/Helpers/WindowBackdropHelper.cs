@@ -752,7 +752,7 @@ namespace Ink_Canvas.Helpers
                         }
 
                         session.Suspended = true;
-                        // 先切 WPF 层（窗口底色/表面画刷），等这一帧渲染出来再停 AccentPolicy；
+                        // 先切 WPF 层（窗口底色/表面画刷），等这一帧真正渲染上屏后再停 AccentPolicy；
                         // 否则 DWM 可能先合成一帧“无模糊 + 透明窗口”的黑底，起拖时闪一下。
                         ApplyNoneBackdropSurface(window);
                         EventHandler firstFrame = null;
@@ -760,7 +760,11 @@ namespace Ink_Canvas.Helpers
                         {
                             CompositionTarget.Rendering -= firstFrame;
                             if (!session.Suspended) return;
-                            SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+                            window.Dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                if (!session.Suspended) return;
+                                SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+                            }), System.Windows.Threading.DispatcherPriority.Loaded);
                         };
                         CompositionTarget.Rendering += firstFrame;
                     }
