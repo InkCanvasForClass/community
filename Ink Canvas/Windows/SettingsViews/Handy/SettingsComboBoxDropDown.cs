@@ -146,6 +146,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             if (combo == null) return;
             if (!AttachedCombos.TryAdd(combo, AttachMarker)) return;
 
+            // 与工具栏弹层里的 ComboBox 保持一致：关掉系统长按/Flicks 反馈，
+            // 避免触摸屏上首下点击被手势识别拖延或吞掉。
+            Ink_Canvas.Controls.TapClickHelper.DisableStylusGestures(combo);
+
             combo.DropDownOpened += Combo_DropDownOpened;
             combo.DropDownClosed += Combo_DropDownClosed;
         }
@@ -153,6 +157,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         private static void Combo_DropDownOpened(object sender, EventArgs e)
         {
             if (sender is not ComboBox combo) return;
+
+            // 下拉层宿主在独立 Popup 窗口里，首次触摸时再禁用系统手势已经偏晚，
+            // 这里按工具栏弹层的做法在打开时就把 Popup 与 PopupRoot 配好。
+            if (combo.Template?.FindName("PART_Popup", combo) is System.Windows.Controls.Primitives.Popup popup)
+            {
+                Ink_Canvas.Controls.TapClickHelper.ConfigurePopupForTouch(popup);
+            }
 
             // 弹层在 DropDownOpened 之后才完成布局，延后一帧再改底色。
             combo.Dispatcher.BeginInvoke(new Action(() => ApplyBorder(combo)), DispatcherPriority.Background);

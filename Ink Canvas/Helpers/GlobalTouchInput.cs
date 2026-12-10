@@ -228,6 +228,18 @@ namespace Ink_Canvas.Helpers
             if (IsPopupRootSource(capturedSource) && IsPopupRootSource(inputSource))
                 return;
 
+            // 普通窗口（设置页、OOBE）里的 ComboBox：捕获握在 ComboBox 自身（捕获源是窗口，
+            // 命不中上面的“弹层↔弹层”豁免），而手指点的下拉项在独立 Popup 窗口里。
+            // 此时若释放捕获，ComboBox 会当作失焦立即收起下拉，触摸永远选不中任何选项
+            // （工具栏弹层内的 ComboBox 因为两者都是 PopupRoot 所以不受影响）。
+            if (IsPopupRootSource(inputSource) && HasOpenComboBoxInChain(capturedElement))
+            {
+                LogHelper.WriteLogToFile(
+                    $"[触摸全局] 保留展开中 ComboBox 的捕获 captured={capturedElement.GetType().Name}",
+                    LogHelper.LogType.Trace);
+                return;
+            }
+
             LogHelper.WriteLogToFile(
                 $"[触摸全局] 接触按下释放捕获 captured={capturedElement.GetType().Name} " +
                 $"capturedHwnd=0x{((capturedSource as HwndSource)?.Handle ?? IntPtr.Zero).ToInt64():X} " +
@@ -330,6 +342,33 @@ namespace Ink_Canvas.Helpers
         private static bool IsPopupRootElement(DependencyObject element)
         {
             return element?.GetType().Name == "PopupRoot";
+        }
+
+        /// <summary>捕获元素是否属于一个正在展开下拉的 ComboBox（含其模板内部元素）。</summary>
+        private static bool HasOpenComboBoxInChain(DependencyObject element)
+        {
+            try
+            {
+                int guard = 0;
+                while (element != null && guard++ < 16)
+                {
+                    if (element is System.Windows.Controls.ComboBox combo && combo.IsDropDownOpen)
+                    {
+                        return true;
+                    }
+
+                    element = element is System.Windows.Media.Visual
+                        || element is System.Windows.Media.Media3D.Visual3D
+                        ? System.Windows.Media.VisualTreeHelper.GetParent(element)
+                        : LogicalTreeHelper.GetParent(element);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+            }
+
+            return false;
         }
 
         /// <summary>
