@@ -1,0 +1,41 @@
+name: Branch Build (TouchSuite submodule)
+
+# 临时工作流：只为功能分支验证编译，使用 touchsuite 子模块提供 TouchSuite.RawInput。
+# 上游合并/依赖方式确定后可直接删除本文件，不影响现有构建工作流。
+
+on:
+  push:
+    branches:
+      - feat/raw-input-ink-smoothness
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.architecture }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x64, x86]
+    steps:
+      - name: Checkout code (with touchsuite)
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore "Ink Canvas/InkCanvasForClass.csproj"
+
+      - name: Build
+        run: msbuild /p:platform="${{ matrix.architecture }}" /p:configuration="Debug" "Ink Canvas/InkCanvasForClass.csproj" /m /p:UseMultiToolTask=true /p:EnforceProcessCountAcrossBuilds=true /verbosity:minimal -maxcpucount /p:RunAnalyzers=false
