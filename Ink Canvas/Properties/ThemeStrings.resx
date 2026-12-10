@@ -452,6 +452,12 @@
   <data name="Theme_WindowBackdrop_Transient" xml:space="preserve">
     <value>亚克力（瞬时）</value>
   </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects" xml:space="preserve">
+    <value>拖动时实时渲染</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects_Description" xml:space="preserve">
+    <value>关闭时拖动窗口会暂时关闭亚克力/模糊效果以降低开销；开启后拖动时也保持实时效果。建议性能足够的设备开启。</value>
+  </data>
   <data name="Theme_WindowBackdrop_UnsupportedTip" xml:space="preserve">
     <value>需要 {0}；当前系统为 {1}。</value>
   </data>

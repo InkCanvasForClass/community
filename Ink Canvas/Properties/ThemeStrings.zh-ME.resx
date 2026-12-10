@@ -452,6 +452,12 @@
   <data name="Theme_WindowBackdrop_Transient" xml:space="preserve">
     <value>短暂出没</value>
   </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects" xml:space="preserve">
+    <value>拖着也得有特效</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects_Description" xml:space="preserve">
+    <value>关着的时候一拖窗口就把亚克力/模糊收起来省点性能；开了就拖着也实时渲染。机器够猛再开，别硬撑。</value>
+  </data>
   <data name="Theme_WindowBackdrop_UnsupportedTip" xml:space="preserve">
     <value>要 {0} 才行，你现在是 {1}，没戏。</value>
   </data>

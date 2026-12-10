@@ -1148,6 +1148,13 @@ namespace Ink_Canvas
         [JsonProperty("windowBackdrop")]
         public string WindowBackdrop { get; set; } = "Mica";
 
+        /// <summary>
+        /// 拖动/缩放窗口时是否保持亚克力/模糊实时渲染。
+        /// 默认关闭：Win10 拖动时暂时关闭 AccentPolicy（无效果）以降低开销；高性能设备可开启。
+        /// </summary>
+        [JsonProperty("enableRealtimeWindowEffects")]
+        public bool EnableRealtimeWindowEffects { get; set; } = false;
+
         [JsonProperty("useLegacyFloatingBarUI")]
         public bool UseLegacyFloatingBarUI { get; set; } = false;
 

@@ -332,6 +332,10 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_WindowBackdrop_Transient => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Transient), _resourceCulture);
 
+        public static string Theme_WindowBackdrop_RealtimeEffects => ResourceManager.GetString(nameof(Theme_WindowBackdrop_RealtimeEffects), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_RealtimeEffects_Description => ResourceManager.GetString(nameof(Theme_WindowBackdrop_RealtimeEffects_Description), _resourceCulture);
+
         public static string Theme_WindowBackdrop_UnsupportedTip => ResourceManager.GetString(nameof(Theme_WindowBackdrop_UnsupportedTip), _resourceCulture);
 
         public static string Theme_FloatingBarButtonsDescription => ResourceManager.GetString(nameof(Theme_FloatingBarButtonsDescription), _resourceCulture);

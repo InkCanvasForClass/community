@@ -452,6 +452,12 @@
   <data name="Theme_WindowBackdrop_Transient" xml:space="preserve">
     <value>Acrylic (transient)</value>
   </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects" xml:space="preserve">
+    <value>Realtime rendering while dragging</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects_Description" xml:space="preserve">
+    <value>When off, Acrylic/Blur is temporarily disabled while dragging to reduce overhead. Enable to keep the effect live while dragging; recommended for capable devices.</value>
+  </data>
   <data name="Theme_WindowBackdrop_UnsupportedTip" xml:space="preserve">
     <value>Requires {0}. Current system: {1}.</value>
   </data>

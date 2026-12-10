@@ -54,6 +54,16 @@ namespace Ink_Canvas.Windows.SettingsViews
         private bool _backdropUsesLegacyAccent;
         private string _backdropName;
 
+        // 记录上一次应用的背景，用于区分“用户主动切换”和构造/状态变化时的重应用。
+        private bool _backdropAppliedOnce;
+        private string _lastBackdropName;
+
+        // 覆盖整个窗口（含标题栏）的过渡层，主题/背景切换时盖住中间帧再淡出。
+        private Border _windowTransitionLayer;
+
+        // 背景切换等到过渡层渲染后再执行，避免 DWM 先合成一帧新背景。
+        private EventHandler _pendingBackdropApply;
+
         // 当前实际生效的深浅色；换肤时用来判断要不要播过渡动画。
         private bool _isDarkTheme = true;
 
@@ -377,13 +387,46 @@ namespace Ink_Canvas.Windows.SettingsViews
         /// </summary>
         public void ApplyWindowBackdrop(string backdropName)
         {
+            var normalizedName = string.IsNullOrWhiteSpace(backdropName) ? "None" : backdropName;
+
+            // 背景样式涉及 DWM 背景、窗口底色、页面表面画刷三层同时变化，不同步时会出现硬切。
+            // 只有用户主动切换样式时才铺一层旧底色淡出；构造、状态变化的重应用不做动画。
+            if (_backdropAppliedOnce &&
+                !string.Equals(_lastBackdropName, normalizedName, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastBackdropName = normalizedName;
+                PlayWindowTransition(GetThemeTransitionTint(_isDarkTheme));
+
+                // 等过渡层渲染出来后再真正切换，否则 DWM 可能先合成一帧新背景，出现闪烁。
+                if (_pendingBackdropApply != null)
+                {
+                    CompositionTarget.Rendering -= _pendingBackdropApply;
+                }
+
+                _pendingBackdropApply = (sender, args) =>
+                {
+                    CompositionTarget.Rendering -= _pendingBackdropApply;
+                    _pendingBackdropApply = null;
+                    ApplyWindowBackdropCore(normalizedName);
+                };
+                CompositionTarget.Rendering += _pendingBackdropApply;
+                return;
+            }
+
+            _backdropAppliedOnce = true;
+            _lastBackdropName = normalizedName;
+            ApplyWindowBackdropCore(normalizedName);
+        }
+
+        private void ApplyWindowBackdropCore(string backdropName)
+        {
             try
             {
                 // 与 OOBE 共用同一套名称映射：亚克力（自动）优先原生，亚克力 10/模糊强制传统。
                 // 只有效果真正生效时才把窗口背景设为透明，否则半透明表面会直接透出 DWM 白底。
                 var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(
                     this, backdropName, _isDarkTheme);
-                _backdropName = string.IsNullOrWhiteSpace(backdropName) ? "None" : backdropName;
+                _backdropName = backdropName;
                 _backdropActive = result.Applied;
                 _backdropUsesLegacyAccent = result.UsesLegacyAccent;
                 NormalizeWindowChrome();
@@ -1447,14 +1490,90 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         private void PlayThemeTransition(bool wasDark)
         {
+            PlayWindowTransition(GetThemeTransitionTint(wasDark));
+        }
+
+        private static Color GetThemeTransitionTint(bool isDark)
+        {
+            return isDark
+                ? Color.FromArgb(0xF2, 0x1C, 0x1C, 0x1C)
+                : Color.FromArgb(0xF2, 0xF3, 0xF3, 0xF3);
+        }
+
+        /// <summary>
+        /// 在窗口模板最上层铺一层底色再淡出。优先覆盖整个窗口（含自绘标题栏），
+        /// 拿不到模板根 Grid 时退回 XAML 里只覆盖内容区的过渡层。
+        /// </summary>
+        private void PlayWindowTransition(Color tint)
+        {
+            var rootGrid = FindWindowRootGrid();
+            if (rootGrid == null)
+            {
+                PlayContentTransition(tint);
+                return;
+            }
+
+            RemoveWindowTransitionLayer();
+
+            var layer = new Border
+            {
+                Background = FreezeBrush(tint),
+                IsHitTestVisible = false,
+                Opacity = 1
+            };
+            Grid.SetRowSpan(layer, Math.Max(2, rootGrid.RowDefinitions.Count));
+            Panel.SetZIndex(layer, int.MaxValue);
+            rootGrid.Children.Add(layer);
+            _windowTransitionLayer = layer;
+
+            var animation = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            animation.Completed += (_, __) =>
+            {
+                if (ReferenceEquals(_windowTransitionLayer, layer))
+                {
+                    rootGrid.Children.Remove(layer);
+                    _windowTransitionLayer = null;
+                }
+            };
+            layer.BeginAnimation(OpacityProperty, animation);
+        }
+
+        private void RemoveWindowTransitionLayer()
+        {
+            var layer = _windowTransitionLayer;
+            _windowTransitionLayer = null;
+            if (layer == null) return;
+
+            layer.BeginAnimation(OpacityProperty, null);
+            if (layer.Parent is Panel parent)
+            {
+                parent.Children.Remove(layer);
+            }
+        }
+
+        private Grid FindWindowRootGrid()
+        {
+            DependencyObject current = this;
+            for (var depth = 0; depth < 4 && current != null; depth++)
+            {
+                if (VisualTreeHelper.GetChildrenCount(current) == 0) return null;
+                current = VisualTreeHelper.GetChild(current, 0);
+                if (current is Border border) return border.Child as Grid;
+            }
+
+            return null;
+        }
+
+        /// <summary>回退路径：过渡层只能覆盖窗口内容区（不含自绘标题栏）。</summary>
+        private void PlayContentTransition(Color tint)
+        {
             var layer = ThemeTransitionLayer;
             if (layer == null) return;
 
             layer.BeginAnimation(OpacityProperty, null);
-
-            var tint = wasDark
-                ? Color.FromArgb(0xF2, 0x1C, 0x1C, 0x1C)
-                : Color.FromArgb(0xF2, 0xF3, 0xF3, 0xF3);
 
             layer.Background = FreezeBrush(tint);
             layer.Opacity = 1;
