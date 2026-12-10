@@ -1236,11 +1236,37 @@ namespace Ink_Canvas
                     $"multi={MultiTouchWritingEnabled} own={CanRawStackOwnTouchInput()} " +
                     $"contacts={_rawContacts.Count} palm={_rawPalmActive}");
 
+            // 手掌状态自愈：手掌触点已不存在（抬起报文丢失/异常路径）时先清掉，
+            // 否则过期的手掌标记会把之后的第一笔连续吞掉。
+            if (_rawPalmActive)
+            {
+                bool stalePalm = _rawPalmGroupActive
+                    ? _rawPalmGroupTracker.Count == 0
+                    : _rawPalmStableId < 0 || !_rawContacts.ContainsKey(_rawPalmStableId);
+                if (stalePalm)
+                {
+                    _rawPalmActive = false;
+                    _rawPalmStableId = -1;
+                    _rawPalmGroupActive = false;
+                    _rawPalmGroupTracking = false;
+                    _rawPalmGroupTracker.Reset();
+                    try { EndPalmEraser(); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                }
+            }
+
             // 手掌分组先记账：分组在标定窗口内判定，只有真正多指平铺时才升级为手掌擦。
             TryTrackRawPalmGroupDown(ev.StableId, state, point);
 
             // 手势结束后的剩余手指：本轮不落笔、不点击，直到全部抬起。
-            if (_rawGestureCompleted) return;
+            // 只有确实还有其它活动触点时才继续抑制；若已经没有任何残留触点，
+            // 说明标记过期（工具切换/窗口失活等路径曾漏清理），这里自愈放行，
+            // 否则会把下一次落笔的第一笔吞掉。
+            if (_rawGestureCompleted)
+            {
+                if (CountActiveCanvasRawContacts() - 1 > 0) return;
+                _rawGestureCompleted = false;
+            }
 
             // 手掌擦进行中：本轮所有触点都不书写，只记账，直到全部抬起。
             if (_rawPalmActive) return;
@@ -1414,20 +1440,12 @@ namespace Ink_Canvas
             if (_rawGestureActive)
             {
                 // 手势中任一手指抬起即结束；其余手指到全部抬起前不再落笔。
-                _rawGestureActive = false;
-                _rawGestureCompleted = true;
-                _rawGestureHasBaseline = false;
-                _rawGestureId1 = -1;
-                _rawGestureId2 = -1;
+                EndRawGesture();
             }
 
             if (CountActiveCanvasRawContacts() == 0)
             {
-                _rawGestureCompleted = false;
-                _rawGestureActive = false;
-                _rawGestureHasBaseline = false;
-                _rawGestureId1 = -1;
-                _rawGestureId2 = -1;
+                EndRawGesture(commitHistory: false, markCompleted: false);
                 if (_rawPalmActive)
                 {
                     _rawPalmActive = false;
@@ -1571,6 +1589,26 @@ namespace Ink_Canvas
             _rawGestureActive = true;
             _rawGestureCompleted = false;
             _rawGestureHasBaseline = false;
+            // 手势期间关闭逐帧历史记录，结束时统一提交一条撤销记录。
+            // 展台手势只变换预览/视图，不写入撤销历史（与既有约定一致）。
+            if (!_isVideoPresenterSpecialMode && !IsBoardRoamingMode)
+                BeginExternalCanvasGestureHistory();
+        }
+
+        /// <summary>
+        /// 结束 raw 双指手势并提交撤销记录。raw 手势没有自己的历史快照，
+        /// 每个触摸帧都走 Stroke_StylusPointsChanged 会把历史与点集克隆做满，
+        /// 这里改为手势结束一次性提交。
+        /// </summary>
+        private void EndRawGesture(bool commitHistory = true, bool markCompleted = true)
+        {
+            if (commitHistory && _rawGestureActive)
+                CommitExternalCanvasGestureHistory();
+            _rawGestureActive = false;
+            _rawGestureCompleted = markCompleted;
+            _rawGestureHasBaseline = false;
+            _rawGestureId1 = -1;
+            _rawGestureId2 = -1;
         }
 
         private bool CanStartRawCanvasGesture()
@@ -1644,6 +1682,7 @@ namespace Ink_Canvas
                 || (enableZoom && Math.Abs(scale - 1) > 0.0001);
             if (changed)
             {
+                _isApplyingCanvasGesture = true;
                 try
                 {
                     ApplyCanvasGestureTransformation(matrix,
@@ -1653,6 +1692,7 @@ namespace Ink_Canvas
                 {
                     LogHelper.WriteLogToFile($"[Raw输入] 双指手势失败：{ex.Message}", LogHelper.LogType.Warning);
                 }
+                finally { _isApplyingCanvasGesture = false; }
             }
 
             _rawGestureLastCenterX = centerX;
@@ -1702,11 +1742,9 @@ namespace Ink_Canvas
             _rawPalmGroupActive = false;
             _rawPalmGroupTracking = false;
             _rawPalmGroupTracker.Reset();
-            _rawGestureActive = false;
-            _rawGestureCompleted = false;
-            _rawGestureHasBaseline = false;
-            _rawGestureId1 = -1;
-            _rawGestureId2 = -1;
+            // 工具切换/失活会走到这里；必须清掉“本轮手势已结束”的抑制标记，
+            // 否则切换回批注后的第一笔会被当作手势后的残留触点吞掉。
+            EndRawGesture(markCompleted: false);
             _rawSuppressedWpfTouches.Clear();
             _rawSuppressedWpfStyli.Clear();
 
@@ -1805,11 +1843,7 @@ namespace Ink_Canvas
             _rawPalmStableId = -1;
 
             // 手掌成立：本轮已落墨的笔画全部作废，进行中的双指手势立即终止。
-            _rawGestureActive = false;
-            _rawGestureCompleted = true;
-            _rawGestureHasBaseline = false;
-            _rawGestureId1 = -1;
-            _rawGestureId2 = -1;
+            EndRawGesture();
             CancelAllRawStrokes();
             try { BeginPalmEraser(new Point(x, y), width, height); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -1852,11 +1886,7 @@ namespace Ink_Canvas
                 state.Palm = true;
                 // 手掌一旦成立，本轮所有触点都不再书写，与 WPF 面积路线保持一致。
                 // 多指场景下必须同时终止已经抬起的双指手势，否则后续 Move 还会继续变换画布。
-                _rawGestureActive = false;
-                _rawGestureCompleted = true;
-                _rawGestureHasBaseline = false;
-                _rawGestureId1 = -1;
-                _rawGestureId2 = -1;
+                EndRawGesture();
                 CancelAllRawStrokes();
                 BeginPalmEraser(point, eraserWidthDip, eraserHeightDip);
             }

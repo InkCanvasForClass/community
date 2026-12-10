@@ -38,6 +38,15 @@ namespace Ink_Canvas
         private Dictionary<UIElement, Transform> _canvasGestureElementTransforms;
         private HashSet<Stroke> _canvasGestureShapeStartStrokes;
 
+        // 缩放预览：手势期间逐帧改 DrawingAttributes.Width/Height 会让 InkPresenter
+        // 对每条笔迹重新光栅化，极其卡顿。改为逐帧只更新 StylusTipTransform
+        // （渲染上等价于笔尖整体等比放大/缩小），手势结束时再一次性写回真实笔宽。
+        private Dictionary<Stroke, Matrix> _gestureTipBaselines = new();
+        private double _gestureTipScaleX = 1;
+        private double _gestureTipScaleY = 1;
+        private bool _gestureTipPreviewActive;
+        private bool _externalCanvasGestureHistoryActive;
+
         private bool IsCanvasGestureManipulationSuppressed
             => !_isVideoPresenterSpecialMode && _pluginCanvasGestureHandler == null
                 && (_canvasGestureOwnsTouchInput || _canvasGestureIgnoreManipulation);
@@ -149,6 +158,8 @@ namespace Ink_Canvas
                 _changingCanvasGestureCapture = false;
             }
 
+            // 若 RawInput/WinRT 手势的历史快照还没提交，先收尾，避免两套快照互相覆盖。
+            CommitExternalCanvasGestureHistory();
             BeginCanvasGestureHistory(_canvasGestureSelectedStrokes);
             RebaseCanvasGesture();
             e.Handled = true;
@@ -170,6 +181,122 @@ namespace Ink_Canvas
                 foreach (UIElement child in inkCanvas.Children)
                     if (child is Image || child is MediaElement || child is CanvasMediaControl)
                         _canvasGestureElementTransforms[child] = child.RenderTransform.CloneCurrentValue();
+            BeginGestureTipPreview(strokes);
+        }
+
+        /// <summary>
+        /// 手势缩放的笔宽预览：逐帧只改 StylusTipTransform，避免 InkPresenter
+        /// 因 Width/Height 变化反复重建全部笔迹几何。手势结束时由
+        /// <see cref="CommitGestureTipPreview"/> 一次性写回真实笔宽。
+        /// </summary>
+        private void BeginGestureTipPreview(StrokeCollection strokes)
+        {
+            _gestureTipBaselines ??= new Dictionary<Stroke, Matrix>();
+            _gestureTipBaselines.Clear();
+            _gestureTipScaleX = 1;
+            _gestureTipScaleY = 1;
+            _gestureTipPreviewActive = false;
+            if (strokes == null) return;
+            foreach (var stroke in strokes)
+                _gestureTipBaselines[stroke] = stroke.DrawingAttributes.StylusTipTransform;
+        }
+
+        private void PreviewGestureTipScale(double scaleX, double scaleY)
+        {
+            if (_gestureTipBaselines == null || _gestureTipBaselines.Count == 0) return;
+            if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0) return;
+
+            _gestureTipScaleX *= scaleX;
+            _gestureTipScaleY *= scaleY;
+            var previewScale = Math.Sqrt(_gestureTipScaleX * _gestureTipScaleY);
+            if (!double.IsFinite(previewScale) || previewScale <= 0) return;
+
+            foreach (var pair in _gestureTipBaselines)
+            {
+                var matrix = pair.Value;
+                matrix.Scale(previewScale, previewScale);
+                try { pair.Key.DrawingAttributes.StylusTipTransform = matrix; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
+            _gestureTipPreviewActive = true;
+        }
+
+        /// <summary>收尾：恢复原始笔尖变换，并把累计缩放一次性写回 Width/Height。</summary>
+        private void CommitGestureTipPreview()
+        {
+            if (!_gestureTipPreviewActive || _gestureTipBaselines == null)
+            {
+                _gestureTipBaselines?.Clear();
+                _gestureTipScaleX = 1;
+                _gestureTipScaleY = 1;
+                return;
+            }
+
+            bool applyScale = Math.Abs(_gestureTipScaleX - 1) > 1e-6 || Math.Abs(_gestureTipScaleY - 1) > 1e-6;
+            // 收尾时写回真实笔宽同样属于手势内部变换，不进入逐帧属性历史，
+            // 否则会残留到下一次图形绘制的撤销记录里。
+            var previousGuard = _isApplyingCanvasGesture;
+            _isApplyingCanvasGesture = true;
+            try
+            {
+                foreach (var pair in _gestureTipBaselines)
+                {
+                    var stroke = pair.Key;
+                    try
+                    {
+                        if (stroke.DrawingAttributes.StylusTipTransform != pair.Value)
+                            stroke.DrawingAttributes.StylusTipTransform = pair.Value;
+                        if (!applyScale) continue;
+                        stroke.DrawingAttributes.Width = Math.Max(0.1, stroke.DrawingAttributes.Width * _gestureTipScaleX);
+                        stroke.DrawingAttributes.Height = Math.Max(0.1, stroke.DrawingAttributes.Height * _gestureTipScaleY);
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                }
+            }
+            finally
+            {
+                _isApplyingCanvasGesture = previousGuard;
+            }
+
+            _gestureTipBaselines.Clear();
+            _gestureTipScaleX = 1;
+            _gestureTipScaleY = 1;
+            _gestureTipPreviewActive = false;
+        }
+
+        /// <summary>
+        /// RawInput / WinRT 手势没有自己的历史快照，借用画布手势的历史字段：
+        /// 手势期间关闭逐帧历史记录，结束时统一提交一条撤销记录。
+        /// </summary>
+        private void BeginExternalCanvasGestureHistory()
+        {
+            // 画布手势独占触摸时不应被 RawInput/WinRT 覆盖；两者不会同时发生。
+            if (_externalCanvasGestureHistoryActive || _canvasGestureOwnsTouchInput) return;
+            _externalCanvasGestureHistoryActive = true;
+            _canvasGestureSelectedStrokes = inkCanvas.GetSelectedStrokes();
+            BeginCanvasGestureHistory(_canvasGestureSelectedStrokes);
+        }
+
+        private void CommitExternalCanvasGestureHistory()
+        {
+            if (!_externalCanvasGestureHistoryActive) return;
+            _externalCanvasGestureHistoryActive = false;
+            try
+            {
+                CommitGestureTipPreview();
+                CommitCanvasGestureHistory();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"Canvas gesture history commit failed: {ex}", LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                _canvasGestureStrokePoints = null;
+                _canvasGestureDrawingAttributes = null;
+                _canvasGestureElementTransforms = null;
+                _canvasGestureSelectedStrokes = null;
+            }
         }
 
         private void RebaseCanvasGesture()
@@ -310,7 +437,11 @@ namespace Ink_Canvas
             var savedMode = _canvasGestureSavedMode;
             if (owned)
             {
-                try { CommitCanvasGestureHistory(); }
+                try
+                {
+                    CommitGestureTipPreview();
+                    CommitCanvasGestureHistory();
+                }
                 catch (Exception ex) { LogHelper.WriteLogToFile($"Canvas gesture history commit failed: {ex}", LogHelper.LogType.Warning); }
             }
             _canvasGestureOwnsTouchInput = false;

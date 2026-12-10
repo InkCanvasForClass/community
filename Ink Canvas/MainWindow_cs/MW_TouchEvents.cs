@@ -222,6 +222,11 @@ namespace Ink_Canvas
         {
             LogAbortDump("AbortAllActiveTouchInputs");
             ResetPalmEraser();
+            // 失活/手势接管时结束多指擦除，线擦预览按已完成的擦除提交。
+            try { CancelActiveEraserPointersForGesture(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            try { CancelShapeDrawSessions(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             // 窗口失活/切换模式时 raw 可能收不到本次抬手的 Up。
             // 不清理会留下活动触点或手势完成标记，下一次书写要等 3 秒超时才恢复。
             try { AbortRawContacts(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -2175,6 +2180,22 @@ namespace Ink_Canvas
 
                 isTouchDown = true;
 
+                // 多指书写：每根手指创建独立的图形绘制会话（单步图形）。
+                if (CanDrawShapesWithMultipleTouches())
+                {
+                    if (_shapeDrawSessions.Count == 0)
+                        lastTouchDownStrokeCollection = inkCanvas.Strokes.Clone();
+                    _shapeDrawSessions[e.TouchDevice.Id] = new ShapeDrawSession
+                    {
+                        TouchId = e.TouchDevice.Id,
+                        IniP = e.GetTouchPoint(inkCanvas).Position,
+                        LastTempStrokes = new StrokeCollection()
+                    };
+                    dec.Add(e.TouchDevice.Id);
+                    return;
+                }
+                if (_shapeDrawSessions.Count > 0) CancelShapeDrawSessions();
+
                 if (dec.Count == 0)
                 {
                     var inkTouchPoint = e.GetTouchPoint(inkCanvas);
@@ -2488,6 +2509,23 @@ namespace Ink_Canvas
             {
                 return;
             }
+
+            // 多指几何：每根手指抬起时只收尾自己的图形，不能释放其他仍在绘制的手指的捕获。
+            if (drawingShapeMode != 0 && _shapeDrawSessions.Count > 0
+                && TryCompleteMultiTouchShapeSession(touchId))
+            {
+                inkCanvas.ReleaseTouchCapture(e.TouchDevice);
+                dec.Remove(touchId);
+                if (dec.Count <= 1) isMultiTouchTimerActive = false;
+                if (_shapeDrawSessions.Count == 0)
+                {
+                    ViewboxFloatingBar.IsHitTestVisible = true;
+                    BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+                    inkCanvas.Opacity = 1;
+                }
+                return;
+            }
+
             inkCanvas.ReleaseAllTouchCaptures();
             ViewboxFloatingBar.IsHitTestVisible = true;
             BlackboardUIGridForInkReplay.IsHitTestVisible = true;
@@ -2919,15 +2957,28 @@ namespace Ink_Canvas
             var selection = selectedStrokes ?? inkCanvas.GetSelectedStrokes();
             var strokes = selection.Count > 0 ? selection : inkCanvas.Strokes;
             foreach (var stroke in strokes)
-            {
                 stroke.Transform(matrix, false);
-                if (!enableZoom) continue;
-                try
+            // 缩放期间不逐帧改 Width/Height：InkPresenter 会为每条笔迹重新光栅化，
+            // 手势会明显卡顿。改用笔尖变换做等价比预览，结束手势时一次性写回。
+            // 少数未建立手势历史/基线的旧路径（如单指拖拽）没有基线，退回逐帧缩放。
+            if (enableZoom && (Math.Abs(scale.X - 1) > 1e-9 || Math.Abs(scale.Y - 1) > 1e-9))
+            {
+                if (_gestureTipBaselines.Count > 0)
                 {
-                    stroke.DrawingAttributes.Width *= scale.X;
-                    stroke.DrawingAttributes.Height *= scale.Y;
+                    PreviewGestureTipScale(scale.X, scale.Y);
                 }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                else
+                {
+                    foreach (var stroke in strokes)
+                    {
+                        try
+                        {
+                            stroke.DrawingAttributes.Width *= scale.X;
+                            stroke.DrawingAttributes.Height *= scale.Y;
+                        }
+                        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    }
+                }
             }
             if (selection.Count == 0) TransformCanvasImages(matrix);
             SyncCommittedInkLayerForGesture(matrix, selection.Count == 0);

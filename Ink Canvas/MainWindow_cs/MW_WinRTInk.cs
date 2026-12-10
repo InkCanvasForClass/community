@@ -233,6 +233,7 @@ namespace Ink_Canvas
             UnwireWinRTInkGeometryListeners();
             ShutdownWinRTInkPauseStraighten();
             _winRTInkTwoFingerGestureActive = false;
+            CommitExternalCanvasGestureHistory();
 
             if (_winRTInkAttributesChangedHandler != null)
             {
@@ -451,6 +452,10 @@ namespace Ink_Canvas
             // The input gate has already marked the old wet contacts handled. Stop every
             // pause timer here; no dry batch should be created for the gesture.
             ShutdownWinRTInkPauseStraighten();
+            // 手势期间关闭逐帧历史记录，结束时统一提交一条撤销记录。
+            // 漫游/展台手势只变换视图，不写入撤销历史。
+            if (!IsBoardRoamingMode && !_isVideoPresenterSpecialMode)
+                BeginExternalCanvasGestureHistory();
         }
 
         private void OnWinRTInkTwoFingerGestureDelta(WinRTInkGestureSnapshot snapshot)
@@ -501,6 +506,7 @@ namespace Ink_Canvas
         private void OnWinRTInkTwoFingerGestureCompleted()
         {
             _winRTInkTwoFingerGestureActive = false;
+            CommitExternalCanvasGestureHistory();
             if (IsBoardRoamingMode)
                 CompletePluginCanvasViewportTransform();
         }
@@ -606,7 +612,9 @@ namespace Ink_Canvas
             if (matrix.IsIdentity)
                 return;
 
-            ApplyWinRTCanvasGestureMatrix(matrix, enableZoom, scale, scale);
+            _isApplyingCanvasGesture = true;
+            try { ApplyWinRTCanvasGestureMatrix(matrix, enableZoom, scale, scale); }
+            finally { _isApplyingCanvasGesture = false; }
         }
 
         private void ApplyWinRTCanvasGestureMatrix(
@@ -625,18 +633,18 @@ namespace Ink_Canvas
                 {
                     stroke.Transform(matrix, false);
                     UpdateWinRTGestureCircle(stroke);
-                    if (scaleStrokeAttributes)
-                        ScaleWinRTGestureStrokeAttributes(stroke, scaleX, scaleY);
                 }
+                if (scaleStrokeAttributes && (Math.Abs(scaleX - 1) > 1e-9 || Math.Abs(scaleY - 1) > 1e-9))
+                    PreviewGestureTipScale(scaleX, scaleY);
                 return;
             }
 
             foreach (var stroke in inkCanvas.Strokes)
-            {
                 stroke.Transform(matrix, false);
-                if (scaleStrokeAttributes)
-                    ScaleWinRTGestureStrokeAttributes(stroke, scaleX, scaleY);
-            }
+
+            // 缩放预览走笔尖变换，避免逐帧改 Width/Height 触发全量重绘。
+            if (scaleStrokeAttributes && (Math.Abs(scaleX - 1) > 1e-9 || Math.Abs(scaleY - 1) > 1e-9))
+                PreviewGestureTipScale(scaleX, scaleY);
 
             TransformCanvasImages(matrix);
             foreach (var circle in circles)
@@ -672,24 +680,6 @@ namespace Ink_Canvas
                     (circle.Stroke.StylusPoints[0].X + circle.Stroke.StylusPoints[midpoint].X) / 2,
                     (circle.Stroke.StylusPoints[0].Y + circle.Stroke.StylusPoints[midpoint].Y) / 2);
                 break;
-            }
-        }
-
-        private static void ScaleWinRTGestureStrokeAttributes(Stroke stroke, double scaleX, double scaleY)
-        {
-            if (stroke == null
-                || double.IsNaN(scaleX) || double.IsInfinity(scaleX)
-                || double.IsNaN(scaleY) || double.IsInfinity(scaleY))
-                return;
-
-            try
-            {
-                stroke.DrawingAttributes.Width *= scaleX;
-                stroke.DrawingAttributes.Height *= scaleY;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(ex);
             }
         }
 

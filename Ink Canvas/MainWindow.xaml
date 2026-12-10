@@ -261,6 +261,11 @@
             <helpers:VisualCanvas x:Name="CommittedInkLayer" Panel.ZIndex="800"
                                   IsHitTestVisible="False" Visibility="Collapsed" />
 
+            <!-- 线擦预览层：划过的整条笔迹先以半透明显示，抬手后统一删除。 -->
+            <helpers:VisualCanvas x:Name="StrokeErasePreviewLayer" Panel.ZIndex="802"
+                                  IsHitTestVisible="False" Visibility="Collapsed"
+                                  Opacity="0.42" />
+
             <Canvas x:Name="EraserOverlayCanvas" d:Visibility="Collapsed"
                     Background="Transparent"
                     IsHitTestVisible="False"

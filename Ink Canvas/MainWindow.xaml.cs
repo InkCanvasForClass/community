@@ -1453,13 +1453,14 @@ namespace Ink_Canvas
 
             if (inkCanvas1.EditingMode == InkCanvasEditingMode.Ink) forcePointEraser = !forcePointEraser;
 
-            // 处理橡皮擦覆盖层的启用/禁用
+            // 处理橡皮擦覆盖层的启用/禁用（面积擦与线擦都需要接管指针输入）
             var eraserOverlay = FindName("EraserOverlayCanvas") as Canvas;
             if (eraserOverlay != null)
             {
-                if (inkCanvas1.EditingMode == InkCanvasEditingMode.EraseByPoint)
+                if (inkCanvas1.EditingMode == InkCanvasEditingMode.EraseByPoint
+                    || (inkCanvas1.EditingMode == InkCanvasEditingMode.EraseByStroke && !_isVideoPresenterSpecialMode))
                 {
-                    // 橡皮擦模式下启用覆盖层
+                    // 橡皮擦模式下启用覆盖层（展台线擦保留原生触摸路径，避免阻断展台双指手势）
                     EnableEraserOverlay();
                     Trace.WriteLine("Eraser: Overlay enabled in eraser mode");
                 }
