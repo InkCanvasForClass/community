@@ -94,11 +94,10 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
+        <!-- 导航区与窗口背景同色：完全透明，由窗口背景（系统背景或主题不透明色）透出。 -->
         <Border x:Name="NavPanel"
                 Grid.Column="0"
-                Background="{DynamicResource SecondaryRegionBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="0,0,1,0">
+                Background="Transparent">
             <DockPanel Margin="8,10,8,8" LastChildFill="True">
                 <hc:TextBox x:Name="SearchBox"
                             DockPanel.Dock="Top"
@@ -167,8 +166,13 @@
             </DockPanel>
         </Border>
 
+        <!-- 页面区比窗口背景高一层：只保留左侧和上侧的圆角与线条（覆盖 hc 隐式 Frame 样式的四周边框）。 -->
         <Frame x:Name="RootFrame"
                Grid.Column="1"
+               Background="{DynamicResource SecondaryRegionBrush}"
+               BorderBrush="{DynamicResource BorderBrush}"
+               BorderThickness="1,1,0,0"
+               hc:BorderElement.CornerRadius="4,0,0,0"
                NavigationUIVisibility="Hidden"
                JournalOwnership="OwnsJournal"
                HorizontalContentAlignment="Stretch"

@@ -106,7 +106,7 @@
                 <StackPanel Grid.Column="2" VerticalAlignment="Top">
                     <TextBlock Text="{Binding DisplayName}" FontWeight="Medium" FontSize="13" Margin="0,0,0,1"
                                HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding Description}" Opacity="0.75" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Description}" Opacity="0.9" FontSize="12" TextWrapping="Wrap"
                                TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
 
@@ -139,7 +139,7 @@
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0"
                        Text="{x:Static props:FloatingBarStrings.ToolbarPage_AddedComponentsHint}"
-                       Opacity="0.65" FontSize="13" TextWrapping="Wrap"
+                       Opacity="0.9" FontSize="13" TextWrapping="Wrap"
                        VerticalAlignment="Center" Margin="0,0,12,0"/>
             <StackPanel Grid.Column="1" Orientation="Vertical" Margin="0,0,8,0">
                 <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ConfigProfiles}"
@@ -196,7 +196,7 @@
                     <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_GroupChildren}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" VerticalAlignment="Center"/>
                 </DockPanel>
                 <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_GroupChildrenHint}"
-                           Opacity="0.65" FontSize="12" Margin="0,0,0,6"/>
+                           Opacity="0.9" FontSize="12" Margin="0,0,0,6"/>
                 <Border BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1" CornerRadius="6" Padding="4"
                         Background="{DynamicResource SecondaryRegionBrush}"
@@ -270,7 +270,7 @@
                 <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
                     <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentLibraryHint}"
-                                   Opacity="0.65" FontSize="12" Margin="0,0,0,8"/>
+                                   Opacity="0.9" FontSize="12" Margin="0,0,0,8"/>
                         <ListView ItemsSource="{Binding AvailableItems}"
                                  ItemTemplate="{StaticResource LibraryItemTemplate}"
                                  dd:DragDrop.IsDragSource="True"
@@ -367,7 +367,7 @@
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_HideByRules}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4"/>
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_HideByRulesDesc}"
-                                   Opacity="0.65" FontSize="12" Margin="0,0,0,8"/>
+                                   Opacity="0.9" FontSize="12" Margin="0,0,0,8"/>
 
                         <Border BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1" CornerRadius="8" Padding="12"

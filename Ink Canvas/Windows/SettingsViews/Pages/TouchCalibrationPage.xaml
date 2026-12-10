@@ -154,7 +154,7 @@
                 BorderThickness="1" CornerRadius="8">
             <StackPanel Margin="32" VerticalAlignment="Center">
                 <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationChooseRoute}" FontSize="22" FontWeight="SemiBold"/>
-                <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationChooseRouteHint}" Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.7"/>
+                <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationChooseRouteHint}" Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.9"/>
                 <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
                     <Button x:Name="RouteTraceButton" Click="ChooseTraceRoute" Width="320" Height="140"
                             HorizontalContentAlignment="Left" VerticalContentAlignment="Top" Padding="16">
@@ -178,7 +178,7 @@
                 BorderThickness="1" CornerRadius="8">
             <StackPanel Margin="32" VerticalAlignment="Center" MaxWidth="720" HorizontalAlignment="Left">
                 <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationScreenTitle}" FontSize="22" FontWeight="SemiBold"/>
-                <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationScreenHint}" Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.7"/>
+                <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationScreenHint}" Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.9"/>
                 <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
                     <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationScreenDiagonal}" VerticalAlignment="Center"/>
                     <TextBox x:Name="ScreenDiagonalInput" Width="80" Margin="8,0,0,0" Text="15.6" VerticalContentAlignment="Center"/>
@@ -194,7 +194,7 @@
                 </StackPanel>
                 <Button Content="{x:Static p:AdvancedStrings.CalibrationApplyScreen}" Click="ApplyScreenCalibration"
                         Margin="0,20,0,0" Padding="14,4" HorizontalAlignment="Left"/>
-                <TextBlock x:Name="ScreenCalibrationInfo" Margin="0,12,0,0" TextWrapping="Wrap" Opacity="0.75"/>
+                <TextBlock x:Name="ScreenCalibrationInfo" Margin="0,12,0,0" TextWrapping="Wrap" Opacity="0.9"/>
             </StackPanel>
         </Border>
         <TextBlock x:Name="Status" Grid.Row="2" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryBrush}"/>

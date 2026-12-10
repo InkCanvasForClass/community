@@ -1,14 +1,17 @@
 using iNKORE.UI.WPF.Modern;
 using iNKORE.UI.WPF.Modern.Helpers.Styles;
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 
 namespace Ink_Canvas.Helpers
@@ -23,6 +26,8 @@ namespace Ink_Canvas.Helpers
         private const int AccentStateAcrylicBlurBehind = 4;
         private const int DwmwaUseImmersiveDarkMode = 20;
         private const int DwmwaUseImmersiveDarkModeLegacy = 19;
+        private const int DwmwaWindowCornerPreference = 33;
+        private const int DwmcpRound = 2;
 
         /// <summary>Windows 11 22H2（22621）起 DWM 正式支持 Mica/Acrylic/Tabbed 系统背景。</summary>
         private static readonly Version Windows11SystemBackdropMinVersion = new Version(10, 0, 22621);
@@ -141,8 +146,25 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public static WindowBackdropResult ApplyBackdrop(Window window, string backdropName, bool isDark)
         {
-            var mode = ParseBackdropMode(backdropName);
             if (window == null) return new WindowBackdropResult(false, false);
+
+            var result = ApplyBackdropCore(window, backdropName, isDark);
+            // 透明背景下系统会画一圈 1px 深色边框，看起来像难看的黑线，需要一并去掉。
+            ApplyFrameChrome(window, result.Applied);
+            // Win11 明确要求 DWM 圆角，Win10 没有该能力，保持直角。
+            ApplyWindowCornerPreference(window);
+            // 临时诊断：记录拖动期间的鼠标/窗口位移与消息间隔，便于判断是否被阻塞。
+            EnsureDragProbe(window);
+            return result;
+        }
+
+        private static WindowBackdropResult ApplyBackdropCore(Window window, string backdropName, bool isDark)
+        {
+            var mode = ParseBackdropMode(backdropName);
+
+            // 本次应用可能换成原生背景或纯色，先清掉上一次的传统亚克力拖动降级状态；
+            // 若继续使用传统亚克力，TryApplyLegacyAccent 会重新登记。
+            ClearAccentDragTracking(window);
 
             if (mode == WindowBackdropMode.None)
             {
@@ -207,16 +229,296 @@ namespace Ink_Canvas.Helpers
             return new WindowBackdropResult(false, false);
         }
 
+        /// <summary>
+        /// 亚克力/云母生效时窗口背景透明，系统会在四边画一圈深色边框；
+        /// hc:WindowWin10 模板根 Border 也带一圈 1px 边框，两者叠起来就是难看的黑线。
+        /// 背景生效时去掉 DWM 边框颜色并隐藏模板根边框，恢复纯色背景时还原。
+        /// </summary>
+        private static void ApplyFrameChrome(Window window, bool backdropApplied)
+        {
+            try
+            {
+                var state = FrameBorderStates.GetValue(window, _ => new FrameBorderState());
+                if (state.TemplateBorder == null)
+                {
+                    state.TemplateBorder = FindTemplateRootBorder(window);
+                    if (state.TemplateBorder != null)
+                    {
+                        state.OriginalBorderBrush = state.TemplateBorder.BorderBrush;
+                    }
+                }
+
+                if (state.TemplateBorder == null) return;
+
+                if (backdropApplied)
+                {
+                    if (!state.Hidden)
+                    {
+                        state.TemplateBorder.BorderBrush = Brushes.Transparent;
+                        state.Hidden = true;
+                    }
+                }
+                else if (state.Hidden)
+                {
+                    state.TemplateBorder.BorderBrush = state.OriginalBorderBrush;
+                    state.Hidden = false;
+                }
+            }
+            catch
+            {
+                // 模板结构变化时忽略，不影响背景本身。
+            }
+        }
+
+        private sealed class FrameBorderState
+        {
+            public Border TemplateBorder;
+            public Brush OriginalBorderBrush;
+            public bool Hidden;
+        }
+
+        private static readonly ConditionalWeakTable<Window, FrameBorderState> FrameBorderStates =
+            new ConditionalWeakTable<Window, FrameBorderState>();
+
+        /// <summary>窗口模板的可视树根通常是画 1px 边框的 Border。</summary>
+        private static Border FindTemplateRootBorder(Window window)
+        {
+            DependencyObject current = window;
+            for (var depth = 0; depth < 4 && current != null; depth++)
+            {
+                if (VisualTreeHelper.GetChildrenCount(current) == 0) return null;
+                current = VisualTreeHelper.GetChild(current, 0);
+                if (current is Border border) return border;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Win11 21H2（22000）起 DWM 原生支持窗口圆角，亚克力/云母的模糊区域会一起被裁剪；
+        /// Win10 没有该属性（调用失败即可），保持系统标准的直角。
+        /// </summary>
+        private static void ApplyWindowCornerPreference(Window window)
+        {
+            if (Environment.OSVersion.Version < Windows11MicaMinVersion) return;
+
+            try
+            {
+                var hwnd = new WindowInteropHelper(window).EnsureHandle();
+                if (hwnd == IntPtr.Zero) return;
+
+                int preference = DwmcpRound;
+                DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref preference, sizeof(int));
+            }
+            catch
+            {
+                // 旧系统没有圆角属性。
+            }
+        }
+
+        #endregion
+
+        #region 拖动阻塞诊断（临时日志）
+
+        private const int WmMoving = 0x0216;
+        private const int WmEnterSizeMove = 0x0231;
+        private const int WmExitSizeMove = 0x0232;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out NativePoint point);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
+        /// <summary>
+        /// 拖动期间按 WM_MOVING 逐条记录鼠标位置、窗口位置与消息间隔，
+        /// 用来判断 UI 线程/合成是否被阻塞（gap 明显变大且窗口位移跟不上鼠标）。
+        /// </summary>
+        private sealed class DragProbe
+        {
+            public bool AttachScheduled;
+            public bool Attached;
+            public bool Moving;
+            public long StartTicks;
+            public long LastTicks;
+            public int Samples;
+            public long MaxGapMs;
+            public long MovingMaxGapMs;
+            public int StallCount;
+            public int CursorX;
+            public int CursorY;
+            public int WindowLeft;
+            public int WindowTop;
+            public double CursorDistance;
+            public double WindowDistance;
+            public readonly StringBuilder SamplesLog = new StringBuilder();
+        }
+
+        private static readonly ConditionalWeakTable<Window, DragProbe> DragProbes =
+            new ConditionalWeakTable<Window, DragProbe>();
+
+        private static void EnsureDragProbe(Window window)
+        {
+            var probe = DragProbes.GetValue(window, _ => new DragProbe());
+            if (probe.AttachScheduled) return;
+
+            probe.AttachScheduled = true;
+
+            void TryAttach(object sender, EventArgs e)
+            {
+                var source = PresentationSource.FromVisual(window) as HwndSource;
+                if (source == null)
+                {
+                    var hwnd = new WindowInteropHelper(window).Handle;
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        source = HwndSource.FromHwnd(hwnd);
+                    }
+                }
+
+                if (source == null) return;
+
+                window.Loaded -= TryAttach;
+                window.SourceInitialized -= TryAttach;
+                if (probe.Attached) return;
+                probe.Attached = true;
+
+                source.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+                {
+                    HandleDragProbeMessage(window, probe, hwnd, msg);
+                    return IntPtr.Zero;
+                });
+            }
+
+            window.Loaded += TryAttach;
+            window.SourceInitialized += TryAttach;
+            TryAttach(window, EventArgs.Empty);
+        }
+
+        private static void HandleDragProbeMessage(Window window, DragProbe probe, IntPtr hwnd, int msg)
+        {
+            switch (msg)
+            {
+                case WmEnterSizeMove:
+                    probe.Moving = true;
+                    probe.StartTicks = Stopwatch.GetTimestamp();
+                    probe.LastTicks = probe.StartTicks;
+                    probe.Samples = 0;
+                    probe.MaxGapMs = 0;
+                    probe.MovingMaxGapMs = 0;
+                    probe.StallCount = 0;
+                    probe.CursorDistance = 0;
+                    probe.WindowDistance = 0;
+                    probe.SamplesLog.Clear();
+                    GetCursorPos(out var startPoint);
+                    GetWindowRect(hwnd, out var startRect);
+                    probe.CursorX = startPoint.X;
+                    probe.CursorY = startPoint.Y;
+                    probe.WindowLeft = startRect.Left;
+                    probe.WindowTop = startRect.Top;
+                    LogHelper.WriteLogToFile($"[Backdrop/Drag] 开始移动/缩放 window={window.GetType().Name}", LogHelper.LogType.Trace);
+                    break;
+
+                case WmMoving when probe.Moving:
+                {
+                    var now = Stopwatch.GetTimestamp();
+                    var gapMs = (long)((now - probe.LastTicks) * 1000.0 / Stopwatch.Frequency);
+                    var elapsedMs = (long)((now - probe.StartTicks) * 1000.0 / Stopwatch.Frequency);
+                    probe.LastTicks = now;
+                    probe.Samples++;
+                    if (gapMs > probe.MaxGapMs) probe.MaxGapMs = gapMs;
+
+                    GetCursorPos(out var point);
+                    GetWindowRect(hwnd, out var rect);
+                    var cursorDx = point.X - probe.CursorX;
+                    var cursorDy = point.Y - probe.CursorY;
+                    var windowDx = rect.Left - probe.WindowLeft;
+                    var windowDy = rect.Top - probe.WindowTop;
+                    var cursorStep = Math.Sqrt(cursorDx * cursorDx + cursorDy * cursorDy);
+                    var windowStep = Math.Sqrt(windowDx * windowDx + windowDy * windowDy);
+                    probe.CursorDistance += cursorStep;
+                    probe.WindowDistance += windowStep;
+
+                    // 消息间隔过大、或鼠标已移动但窗口明显没跟上，都视为疑似阻塞。
+                    // 只有鼠标确实在动时才把大间隔算作阻塞，否则用户停手也会被误判。
+                    if (cursorStep >= 5 && gapMs > probe.MovingMaxGapMs)
+                    {
+                        probe.MovingMaxGapMs = gapMs;
+                    }
+
+                    if ((gapMs >= 40 && cursorStep >= 5) ||
+                        (cursorStep >= 8 && windowStep < cursorStep * 0.5))
+                    {
+                        probe.StallCount++;
+                    }
+
+                    if (probe.SamplesLog.Length < 200000)
+                    {
+                        probe.SamplesLog.AppendLine(
+                            $"  +{elapsedMs}ms gap={gapMs} cursor=({point.X},{point.Y}) dc=({cursorDx},{cursorDy}) " +
+                            $"win=({rect.Left},{rect.Top}) dw=({windowDx},{windowDy})");
+                    }
+
+                    probe.CursorX = point.X;
+                    probe.CursorY = point.Y;
+                    probe.WindowLeft = rect.Left;
+                    probe.WindowTop = rect.Top;
+                    break;
+                }
+
+                case WmExitSizeMove when probe.Moving:
+                {
+                    probe.Moving = false;
+                    var totalMs = (long)((Stopwatch.GetTimestamp() - probe.StartTicks) * 1000.0 / Stopwatch.Frequency);
+                    var averageGap = probe.Samples > 0 ? (double)totalMs / probe.Samples : 0;
+                    LogHelper.WriteLogToFile(
+                        $"[Backdrop/Drag] 结束移动/缩放 window={window.GetType().Name} 总时长={totalMs}ms " +
+                        $"采样={probe.Samples} 平均间隔={averageGap:F1}ms 最大间隔={probe.MaxGapMs}ms " +
+                        $"移动中最大间隔={probe.MovingMaxGapMs}ms " +
+                        $"疑似阻塞={probe.StallCount} 鼠标总位移={probe.CursorDistance:F0}px " +
+                        $"窗口总位移={probe.WindowDistance:F0}px",
+                        LogHelper.LogType.Trace);
+
+                    if (probe.SamplesLog.Length > 0)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"[Backdrop/Drag] 逐帧数据 window={window.GetType().Name}:\n{probe.SamplesLog}",
+                            LogHelper.LogType.Trace);
+                    }
+
+                    probe.SamplesLog.Clear();
+                    break;
+                }
+            }
+        }
+
+        #endregion
+
         /// <summary>Win10 没有 Mica，非 Disable 的系统背景统一降级为同一主题的亚克力。</summary>
         private static Color GetLegacyAcrylicTint(bool isDark)
         {
             // AccentPolicy 没有独立的材质参数：tint 的 alpha 越高越接近不透明纯色，
-            // 模糊越不可见。之前固定 0xCC 并优先取 App 级 RegionBrush（浅色下接近纯白），
-            // 浅色主题下窗口几乎是一块白板，看起来像亚克力没生效。
-            // 这里只使用主题基色：深色保持较高 alpha 保证文字可读，浅色降低 alpha 让模糊可见。
+            // 模糊越不可见。统一按系统亚克力的标准观感取 50% 主题基色，
+            // 深浅色保持一致，避免浅色下窗口变成一块白板。
             return isDark
-                ? Color.FromArgb(0xCC, 0x1C, 0x1C, 0x1C)
-                : Color.FromArgb(0x99, 0xF3, 0xF3, 0xF3);
+                ? Color.FromArgb(0x80, 0x1C, 0x1C, 0x1C)
+                : Color.FromArgb(0x80, 0xF3, 0xF3, 0xF3);
         }
 
         /// <summary>效果要求的最低系统版本描述；null 表示当前系统已支持。</summary>
@@ -376,8 +678,345 @@ namespace Ink_Canvas.Helpers
             // Win10 上直接在三态之间切换（如 模糊 3 -> 亚克力 4）DWM 会忽略新策略，
             // 先重置为 Disabled 再设置目标状态，切换才会真正生效。
             SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
-            return SetAccentPolicy(hwnd, accent);
+            var applied = SetAccentPolicy(hwnd, accent);
+            if (applied)
+            {
+                TrackAccentForDrag(window, accent);
+            }
+
+            return applied;
         }
+
+        #region 拖动时降低亚克力开销
+
+        private sealed class AccentDragSession
+        {
+            public bool AttachScheduled;
+            public bool Attached;
+            public bool Suspended;
+            public bool Frozen;
+            public int AccentState;
+            public uint GradientColor;
+        }
+
+        private static readonly ConditionalWeakTable<Window, AccentDragSession> AccentDragSessions =
+            new ConditionalWeakTable<Window, AccentDragSession>();
+
+        private static void TrackAccentForDrag(Window window, AccentPolicy accent)
+        {
+            var session = AccentDragSessions.GetValue(window, _ => new AccentDragSession());
+            session.AccentState = accent.AccentState;
+            session.GradientColor = accent.GradientColor;
+            if (session.AttachScheduled) return;
+
+            session.AttachScheduled = true;
+
+            void TryAttach(object sender, EventArgs e)
+            {
+                var source = PresentationSource.FromVisual(window) as HwndSource;
+                if (source == null)
+                {
+                    var hwnd = new WindowInteropHelper(window).Handle;
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        source = HwndSource.FromHwnd(hwnd);
+                    }
+                }
+
+                if (source == null) return;
+
+                window.Loaded -= TryAttach;
+                window.SourceInitialized -= TryAttach;
+                if (session.Attached) return;
+                session.Attached = true;
+
+                source.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+                {
+                    if (msg == WmEnterSizeMove)
+                    {
+                        if (session.AccentState != AccentStateAcrylicBlurBehind || session.Suspended)
+                        {
+                            return IntPtr.Zero;
+                        }
+
+                        SuspendAcrylicForDrag(hwnd, window, session);
+                    }
+                    else if (msg == WmExitSizeMove && session.Suspended)
+                    {
+                        ResumeAcrylicAfterDrag(hwnd, window, session);
+                    }
+
+                    return IntPtr.Zero;
+                });
+            }
+
+            window.Loaded += TryAttach;
+            window.SourceInitialized += TryAttach;
+            TryAttach(window, EventArgs.Empty);
+        }
+
+        private static void ClearAccentDragTracking(Window window)
+        {
+            if (AccentDragSessions.TryGetValue(window, out var session))
+            {
+                session.AccentState = AccentStateDisabled;
+                session.Suspended = false;
+                session.Frozen = false;
+                RemoveFrozenSnapshot(window);
+            }
+        }
+
+        /// <summary>
+        /// 拖动/缩放开始时暂停亚克力：
+        /// Win10 先截一张窗口当前画面（含亚克力模糊结果）盖在最上层，拖动期间整窗静止，
+        /// DWM 完全不需要重算模糊；截图失败或 Win11 则退化为把亚克力降为传统模糊。
+        /// </summary>
+        private static void SuspendAcrylicForDrag(IntPtr hwnd, Window window, AccentDragSession session)
+        {
+            session.Suspended = true;
+
+            // Win10 的亚克力是 DWM 逐帧重算的，拖动时最卡；Win11 性能足够，不做冻结。
+            if (Environment.OSVersion.Version < Windows11MicaMinVersion && TryFreezeWindowSnapshot(window))
+            {
+                session.Frozen = true;
+
+                // 快照要先渲染一帧再关亚克力，否则中间会有一帧窗口透出桌面，看起来闪一下。
+                EventHandler firstFrame = null;
+                firstFrame = (sender, args) =>
+                {
+                    CompositionTarget.Rendering -= firstFrame;
+                    if (!session.Suspended || !session.Frozen) return;
+                    SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+                };
+                CompositionTarget.Rendering += firstFrame;
+                return;
+            }
+
+            // 回退：从亚克力降为传统模糊（沿用同一着色，无噪点），窗口仍是透明玻璃。
+            SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+            SetAccentPolicy(hwnd, new AccentPolicy
+            {
+                AccentState = AccentStateBlurBehind,
+                GradientColor = session.GradientColor
+            });
+        }
+
+        private static void ResumeAcrylicAfterDrag(IntPtr hwnd, Window window, AccentDragSession session)
+        {
+            session.Suspended = false;
+
+            SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+            SetAccentPolicy(hwnd, new AccentPolicy
+            {
+                AccentState = session.AccentState,
+                GradientColor = session.GradientColor
+            });
+
+            // 先把实时亚克力恢复好，再撤掉静态快照，避免中间有一帧透出桌面。
+            if (session.Frozen)
+            {
+                session.Frozen = false;
+                RemoveFrozenSnapshot(window);
+            }
+        }
+
+        #region 拖动冻结快照
+
+        private sealed class FrozenSnapshot
+        {
+            public Grid Host;
+            public Image Overlay;
+        }
+
+        private static readonly ConditionalWeakTable<Window, FrozenSnapshot> FrozenSnapshots =
+            new ConditionalWeakTable<Window, FrozenSnapshot>();
+
+        /// <summary>
+        /// 把窗口客户区当前画面（含 DWM 亚克力合成结果）截成静态图，叠到窗口模板最上层。
+        /// 叠加层不参与命中测试、不改变原有布局，退出拖动时直接移除。
+        /// </summary>
+        private static bool TryFreezeWindowSnapshot(Window window)
+        {
+            try
+            {
+                if (FrozenSnapshots.TryGetValue(window, out _)) return true;
+
+                var rootBorder = FindTemplateRootBorder(window);
+                if (rootBorder?.Child is not Grid host) return false;
+
+                var scale = VisualTreeHelper.GetDpi(host);
+                int pixelWidth = (int)Math.Ceiling(host.ActualWidth * scale.DpiScaleX);
+                int pixelHeight = (int)Math.Ceiling(host.ActualHeight * scale.DpiScaleY);
+                if (pixelWidth <= 0 || pixelHeight <= 0) return false;
+
+                var topLeft = host.PointToScreen(new Point(0, 0));
+                int left = (int)Math.Round(topLeft.X);
+                int top = (int)Math.Round(topLeft.Y);
+                if (!IsWindowUnobstructed(window, left, top, left + pixelWidth, top + pixelHeight)) return false;
+
+                var snapshot = CaptureScreen(topLeft, pixelWidth, pixelHeight);
+                if (snapshot == null) return false;
+
+                var overlay = new Image
+                {
+                    Source = snapshot,
+                    Stretch = Stretch.Fill,
+                    IsHitTestVisible = false,
+                    SnapsToDevicePixels = true
+                };
+                Grid.SetRowSpan(overlay, Math.Max(2, host.RowDefinitions.Count));
+                Panel.SetZIndex(overlay, int.MaxValue);
+                host.Children.Add(overlay);
+
+                FrozenSnapshots.Add(window, new FrozenSnapshot { Host = host, Overlay = overlay });
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void RemoveFrozenSnapshot(Window window)
+        {
+            if (!FrozenSnapshots.TryGetValue(window, out var snapshot)) return;
+
+            FrozenSnapshots.Remove(window);
+            try
+            {
+                snapshot.Host.Children.Remove(snapshot.Overlay);
+            }
+            catch
+            {
+                // 窗口已进入关闭流程，视觉树可能已失效。
+            }
+        }
+
+        private const int SrcCopy = 0x00CC0020;
+        private const int CaptureBlt = 0x40000000;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int width, int height);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool BitBlt(
+            IntPtr destDc, int x, int y, int width, int height,
+            IntPtr srcDc, int srcX, int srcY, int rop);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr obj);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+
+        /// <summary>截取屏幕上的指定物理像素区域（包含 DWM 合成后的亚克力效果）。</summary>
+        private static BitmapSource CaptureScreen(Point topLeft, int pixelWidth, int pixelHeight)
+        {
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            if (screenDc == IntPtr.Zero) return null;
+
+            IntPtr memoryDc = CreateCompatibleDC(screenDc);
+            IntPtr bitmap = CreateCompatibleBitmap(screenDc, pixelWidth, pixelHeight);
+            try
+            {
+                if (memoryDc == IntPtr.Zero || bitmap == IntPtr.Zero) return null;
+
+                IntPtr previous = SelectObject(memoryDc, bitmap);
+                bool copied = BitBlt(
+                    memoryDc, 0, 0, pixelWidth, pixelHeight,
+                    screenDc, (int)Math.Round(topLeft.X), (int)Math.Round(topLeft.Y),
+                    SrcCopy | CaptureBlt);
+                SelectObject(memoryDc, previous);
+                if (!copied) return null;
+
+                var source = Imaging.CreateBitmapSourceFromHBitmap(
+                    bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                source.Freeze();
+                return source;
+            }
+            finally
+            {
+                if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
+                if (memoryDc != IntPtr.Zero) DeleteDC(memoryDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+
+        #endregion
+
+        private const uint GwHwndNext = 2;
+        private const int GwlExStyle = -20;
+        private const int WsExTransparent = 0x20;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetTopWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+        /// <summary>
+        /// 屏幕截图会连同盖在窗口上方的其它窗口一起截进来。冻结前按 Z 序检查：
+        /// 只要有一个可见的、非本进程的上层窗口与窗口矩形相交，就放弃冻结、回退模糊降级。
+        /// </summary>
+        private static bool IsWindowUnobstructed(Window window, int left, int top, int right, int bottom)
+        {
+            try
+            {
+                var self = new WindowInteropHelper(window).Handle;
+                if (self == IntPtr.Zero) return false;
+
+                GetWindowThreadProcessId(self, out uint selfProcessId);
+
+                var current = GetTopWindow(IntPtr.Zero);
+                while (current != IntPtr.Zero && current != self)
+                {
+                    if (IsWindowVisible(current) && !IsIconic(current) &&
+                        (GetWindowLong(current, GwlExStyle) & WsExTransparent) == 0)
+                    {
+                        GetWindowThreadProcessId(current, out uint processId);
+                        if (processId != selfProcessId && GetWindowRect(current, out var rect) &&
+                            rect.Left < right && rect.Right > left && rect.Top < bottom && rect.Bottom > top)
+                        {
+                            return false;
+                        }
+                    }
+
+                    current = GetWindow(current, GwHwndNext);
+                }
+
+                return current == self;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        #endregion
 
         /// <summary>
         /// AccentPolicy 亚克力与 Mica 的玻璃框要求相反：Win10 可调整大小的窗口若保留
@@ -461,6 +1100,7 @@ namespace Ink_Canvas.Helpers
             if (hwnd == IntPtr.Zero) return;
 
             SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+            ClearAccentDragTracking(window);
         }
 
         /// <summary>Windows 11 22523 之前被 force 应用过的系统背景需要清理，避免与亚克力叠加。</summary>
@@ -519,8 +1159,6 @@ namespace Ink_Canvas.Helpers
                 Marshal.FreeHGlobal(accentPtr);
             }
         }
-
-        #endregion
 
         /// <summary>
         /// 记录每个窗口的背景应用状态与首次显示后重应用所需的回调，避免重复挂载 Loaded 处理器。

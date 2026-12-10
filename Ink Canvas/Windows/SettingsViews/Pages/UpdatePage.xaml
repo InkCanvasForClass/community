@@ -56,7 +56,7 @@
                                FontSize="22" FontWeight="SemiBold"
                                Text="{x:Static props:UpdateStrings.Status_Loading}" />
                     <TextBlock x:Name="StatusSubtitle"
-                               Opacity="0.75"
+                               Opacity="0.9"
                                TextWrapping="Wrap"
                                Text="" />
 
@@ -65,7 +65,7 @@
                                           Visibility="Collapsed"
                                           Margin="0,8,0,0"
                                           Spacing="4">
-                        <TextBlock x:Name="ProgressText" FontSize="13" Opacity="0.8" />
+                        <TextBlock x:Name="ProgressText" FontSize="13" Opacity="0.9" />
                         <ProgressBar x:Name="ProgressBar"
                                      Style="{DynamicResource DefaultProgressBarStyle}"
                                      Height="6"

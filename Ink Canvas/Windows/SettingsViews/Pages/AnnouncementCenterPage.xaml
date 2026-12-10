@@ -62,7 +62,7 @@
                            TextWrapping="Wrap" />
                 <TextBlock x:Name="AnnouncementCountTextBlock"
                            Margin="0,6,0,0"
-                           Opacity="0.72"
+                           Opacity="0.9"
                            TextWrapping="Wrap" />
             </StackPanel>
 
@@ -162,7 +162,7 @@
                                                MaxHeight="42"
                                                TextWrapping="Wrap"
                                                TextTrimming="CharacterEllipsis"
-                                               Opacity="0.76" />
+                                               Opacity="0.9" />
                                     <TextBlock Text="{Binding CreatedAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
                                                Margin="0,7,0,0"
                                                Style="{StaticResource AnnouncementMetaTextBlockStyle}" />
@@ -217,7 +217,7 @@
                    Text="{x:Static props:AnnouncementStrings.NoItems}"
                    HorizontalAlignment="Center"
                    VerticalAlignment="Center"
-                   Opacity="0.65"
+                   Opacity="0.9"
                    Visibility="Collapsed" />
     </Grid>
 </Grid>

@@ -306,10 +306,10 @@
                             <TextBlock x:Name="ViewboxFloatingBarActualScaleText"
                                        Text="1.00x"
                                        VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
-                            <TextBlock Text=" (" VerticalAlignment="Center" FontSize="11" Foreground="Gray"/>
+                            <TextBlock Text=" (" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
                             <TextBlock x:Name="ViewboxFloatingBarScaleSliderText"
                                        VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
-                            <TextBlock Text=")" VerticalAlignment="Center" FontSize="11" Foreground="Gray"/>
+                            <TextBlock Text=")" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
                             <Slider x:Name="ViewboxFloatingBarScaleTransformValueSlider" Minimum="0.5"
                                     Maximum="1.25" Width="200"
                                     IsSnapToTickEnabled="True" Value="1" TickFrequency="0.05"

@@ -65,15 +65,13 @@
             </Grid.ColumnDefinitions>
 
             <Border Grid.Column="0"
-                    Background="{DynamicResource RegionBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="0,0,1,0">
+                    Background="{DynamicResource RegionBrush}">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top"
                                Text="InkCanvasForClass"
                                Margin="20,20,16,12"
                                FontSize="12"
-                               Opacity="0.6"
+                               Opacity="0.9"
                                TextTrimming="CharacterEllipsis" />
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
@@ -170,13 +168,11 @@
                             <TextBlock HorizontalAlignment="Center"
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
-                                       Opacity="0.85"
                                        Style="{DynamicResource BodyTextBlockStyle}"
                                        Text="{x:Static props:OobeStrings.Oobe_WelcomeDesc}" />
 
                             <TextBlock HorizontalAlignment="Center"
                                        TextAlignment="Center"
-                                       Opacity="0.6"
                                        Style="{DynamicResource CaptionTextBlockStyle}"
                                        Text="{x:Static props:OobeStrings.Oobe_StepCount}" />
 
@@ -225,7 +221,6 @@
                                 <local:OobeStackPanel Margin="0,0,0,8" Spacing="2">
                                     <TextBlock x:Name="StepIndicatorText"
                                                Style="{DynamicResource CaptionTextBlockStyle}"
-                                               Opacity="0.7"
                                                Text="步骤 1 / 8" />
                                     <TextBlock x:Name="StepTitleText"
                                                Style="{DynamicResource TitleTextBlockStyle}"
@@ -233,7 +228,6 @@
                                     <TextBlock x:Name="StepSubtitleText"
                                                Style="{DynamicResource BodyTextBlockStyle}"
                                                Margin="0,2,0,0"
-                                               Opacity="0.85"
                                                TextWrapping="Wrap"
                                                Text="{x:Static props:OobeStrings.Oobe_Step1Subtitle}" />
                                 </local:OobeStackPanel>
@@ -552,7 +546,6 @@
                                 <TextBlock HorizontalAlignment="Center"
                                            TextAlignment="Center"
                                            TextWrapping="Wrap"
-                                           Opacity="0.85"
                                            Style="{DynamicResource BodyTextBlockStyle}"
                                            Text="{x:Static props:OobeStrings.Oobe_FinishDesc}" />
 
@@ -605,7 +598,6 @@
                                    VerticalAlignment="Center"
                                    Margin="0,0,16,0"
                                    Style="{DynamicResource CaptionTextBlockStyle}"
-                                   Opacity="0.7"
                                    Text="" />
 
                         <Button x:Name="BtnPreviousStep"

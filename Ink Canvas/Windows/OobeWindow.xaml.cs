@@ -355,10 +355,9 @@ namespace Ink_Canvas.Windows
                 // 主题服务尚未就绪时忽略。
             }
 
-            Ink_Canvas.Windows.SettingsViews.Handy.SettingsSurfaceResources.ReapplyAll(isDark);
-
             // 窗口背景是上次按旧主题算好的静态快照，换肤后必须重新应用，
             // 否则深色模式下仍保留浅色底板（窗口看起来依然是白色）。
+            // ApplyBackdrop 内部会按“是否生效”同步表面画刷（无背景时回退不透明色）。
             OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
         }
 
@@ -601,6 +600,20 @@ namespace Ink_Canvas.Windows
             else if (this.WindowState == WindowState.Normal)
             {
                 SetMaxSizeOnly();
+            }
+
+            // 最小化/最大化后 DWM 可能丢掉 AccentPolicy 亚克力或系统背景，
+            // 状态恢复后重新应用一次。
+            if (this.WindowState != WindowState.Minimized && IsLoaded)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (this.WindowState != WindowState.Minimized)
+                    {
+                        OobeWindowChrome.ApplyBackdrop(
+                            this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
+                    }
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
             }
         }
 

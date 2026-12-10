@@ -89,7 +89,7 @@ namespace Ink_Canvas.Windows.SettingsViews
 
             // 彻底无边框：去掉系统标题栏样式，最小化/最大化/关闭全部由 hc 模板自绘。
             SourceInitialized += (_, __) => RemoveSystemCaption();
-            StateChanged += (_, __) => RemoveSystemCaption();
+            StateChanged += OnWindowStateChanged;
 
             // 深浅色热重载：外观页切换主题、以及跟随系统主题变化时实时刷新本窗口。
             SettingsActionHub.ThemeChangeRequested += OnThemeChangeRequested;
@@ -97,6 +97,25 @@ namespace Ink_Canvas.Windows.SettingsViews
         }
 
         #region ISettingsPageHost
+
+        /// <summary>
+        /// 窗口状态变化时恢复系统标题栏样式，并重新应用背景：
+        /// DWM 在最小化/最大化过程中可能丢掉 AccentPolicy 亚克力或系统背景。
+        /// </summary>
+        private void OnWindowStateChanged(object sender, EventArgs e)
+        {
+            RemoveSystemCaption();
+
+            if (WindowState == WindowState.Minimized || !_backdropActive) return;
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (WindowState != WindowState.Minimized && _backdropActive)
+                {
+                    ApplyWindowBackdrop(_backdropName);
+                }
+            }), DispatcherPriority.Loaded);
+        }
 
         public Window HostWindow => this;
 
@@ -380,6 +399,9 @@ namespace Ink_Canvas.Windows.SettingsViews
 
                 RemoveSystemCaption();
                 UpdateNavigationBackdrop();
+                // 无背景时必须让表面画刷回退到 hc 主题的不透明色，
+                // 否则深色主题会叠在半透明层上，窗口颜色发灰。
+                SettingsSurfaceResources.ReapplyAll(_isDarkTheme, _backdropActive);
             }
             catch (Exception ex)
             {
@@ -1286,25 +1308,18 @@ namespace Ink_Canvas.Windows.SettingsViews
         #endregion
 
         /// <summary>
-        /// Mica/Acrylic 下让左侧导航半透明，避免整块 SecondaryRegionBrush 把系统背景盖死；
-        /// 关闭系统背景时恢复主题不透明色。
+        /// 导航栏始终与窗口背景同色（透明），页面区始终使用次级表面色：
+        /// 有系统背景时该色为半透明覆盖（透出 Mica/亚克力），无背景时回退为主题不透明色。
+        /// 具体色值由 SettingsSurfaceResources 按深浅色/背景状态统一切换。
         /// </summary>
         private void UpdateNavigationBackdrop()
         {
             if (NavPanel == null) return;
 
-            if (!_backdropActive)
-            {
-                NavPanel.SetResourceReference(BackgroundProperty, "SecondaryRegionBrush");
-                if (RootFrame != null) RootFrame.Background = null;
-                return;
-            }
-
-            // 导航栏完全透明，让 Mica 直接从导航区域透上来（与 Win11 设置页一致）。
             NavPanel.Background = Brushes.Transparent;
 
-            // 内容区背景必须透明，Mica 才能在页面空白处透出来；卡片本身是半透明表面。
-            if (RootFrame != null) RootFrame.Background = null;
+            if (RootFrame != null)
+                RootFrame.SetResourceReference(BackgroundProperty, "SecondaryRegionBrush");
         }
 
         #region 主题
@@ -1339,7 +1354,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                     Resources.MergedDictionaries.Add(_windowSurfaceOverrides);
                 }
 
-                SettingsSurfaceResources.ReapplyAll(isDark);
+                SettingsSurfaceResources.ReapplyAll(isDark, _backdropActive);
 
                 // 页面在 Frame 里拿不到窗口级 hc:Theme 的隐式控件样式，
                 // 会退回 App 级 iNKORE 样式（浅色下按钮白字、输入框白底）。把窗口解析到的

@@ -559,7 +559,7 @@
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Tag}" FontSize="16" Margin="0,0,8,0" />
                 <TextBlock Text="并且满足以下条件时" FontWeight="Medium" VerticalAlignment="Center" />
               </StackPanel>
-              <TextBlock Name="ConditionDisabledHint" Text="工作流运行时不会考虑条件。" Opacity="0.5" Margin="0,0,0,8" />
+              <TextBlock Name="ConditionDisabledHint" Text="工作流运行时不会考虑条件。" Opacity="0.9" Margin="0,0,0,8" />
               <StackPanel Name="ConditionEditorPanel">
                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
                   <ComboBox Name="ComboBoxRulesetMode" Padding="8,6" Margin="0,0,8,0" SelectionChanged="ComboBoxRulesetMode_SelectionChanged">
@@ -657,7 +657,7 @@
               <Button Content="添加行动" Padding="12,6" HorizontalAlignment="Left" Click="BtnAddAction_Click" />
             </StackPanel>
           </Border>
-          <StackPanel Name="RevertHintPanel" Orientation="Horizontal" Margin="0,0,0,16" Opacity="0.6">
+          <StackPanel Name="RevertHintPanel" Orientation="Horizontal" Margin="0,0,0,16" Opacity="0.9">
             <handy:Icon Glyph="{x:Static handy:SettingsIcons.Stop}" FontSize="14" Margin="0,0,6,0" />
             <TextBlock Text="当规则不再满足时，将自动恢复行动。" FontSize="12" VerticalAlignment="Center" />
           </StackPanel>
@@ -665,7 +665,7 @@
       </ScrollViewer>
       <StackPanel Name="EmptyStatePanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
         <handy:Icon Glyph="{x:Static handy:SettingsIcons.Rename}" FontSize="48" HorizontalAlignment="Center" Opacity="0.4" />
-        <TextBlock Text="在左侧选择或添加一个自动化，然后在此处进行设置。" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,8,0,0" Opacity="0.6" />
+        <TextBlock Text="在左侧选择或添加一个自动化，然后在此处进行设置。" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,8,0,0" Opacity="0.9" />
       </StackPanel>
     </Grid>
   </Grid>

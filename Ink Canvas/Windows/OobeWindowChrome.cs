@@ -92,6 +92,10 @@ namespace Ink_Canvas.Windows
                 applied = false;
             }
 
+            // 先同步表面画刷：背景未生效（无背景/系统不支持）时回退到 hc 主题的不透明色，
+            // 再取 RegionBrush 作为窗口底色，避免拿到旧的半透明覆盖值。
+            Ink_Canvas.Windows.SettingsViews.Handy.SettingsSurfaceResources.ReapplyAll(isDark, applied);
+
             var regionBrush = window.TryFindResource("RegionBrush") as Brush;
             window.Background = applied ? Brushes.Transparent : regionBrush;
             window.NonClientAreaBackground = applied ? Brushes.Transparent : regionBrush;
