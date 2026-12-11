@@ -57,6 +57,7 @@ namespace InkCanvas.PowerPointAddIn.Core
                 {
                     state.IsRunning = true;
                     var window = _application.SlideShowWindows[1];
+                    try { state.SlideShowWindowHandle = window.HWND; } catch { }
                     try { state.SlideIndex = window.View.CurrentShowPosition; } catch { }
                     // 当前页与整份文稿的 ID 表可能独立读取失败。
                     try { state.SlideId = window.View.Slide.SlideID; } catch { }

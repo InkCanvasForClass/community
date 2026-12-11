@@ -259,6 +259,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var auto = SettingsManager.Settings.Automation;
             bool previousState = auto.IsAutoFoldInPPTSlideShow;
             auto.IsAutoFoldInPPTSlideShow = CardAutoFoldInPPTSlideShow.IsOn;
+            if (auto.IsAutoFoldInPPTSlideShow)
+                GetMainWindow()?.CancelPptAutoFoldRestore();
             if (previousState != auto.IsAutoFoldInPPTSlideShow)
                 LogHelper.WriteLogToFile($"PPT自动收纳设置已变更: {auto.IsAutoFoldInPPTSlideShow}", LogHelper.LogType.Trace);
             SettingsManager.SaveSettingsToFile();
@@ -269,6 +271,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             if (!_isLoaded) return;
             SettingsManager.Settings.Automation.IgnoreBackgroundAutoFoldDuringPpt = CardIgnoreBackgroundAutoFoldDuringPpt.IsOn;
+            if (!CardIgnoreBackgroundAutoFoldDuringPpt.IsOn)
+                GetMainWindow()?.CancelPptAutoFoldRestore();
             SettingsManager.SaveSettingsToFile();
         }
 

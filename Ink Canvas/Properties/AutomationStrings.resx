@@ -139,7 +139,7 @@
     <value>PPT 放映时忽略后台应用的自动收纳</value>
   </data>
   <data name="Automation_IgnoreBackgroundAutoFoldDuringPptHint" xml:space="preserve">
-    <value>放映期间，留在后台的全屏展台或白板等应用不会收起批注工具栏。</value>
+    <value>后台全屏应用不会收起批注工具栏。切到展台或白板时若工具栏被自动收起，切回同一场放映会恢复工具栏。</value>
   </data>
   <data name="Automation_KeepFoldAfterExit" xml:space="preserve">
     <value>软件退出后保持收纳模式</value>

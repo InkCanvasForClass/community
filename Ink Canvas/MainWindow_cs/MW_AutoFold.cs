@@ -110,17 +110,21 @@ namespace Ink_Canvas
         /// 是否挡住"自动展开"定时器。白板/PPT 退出时的收纳必须为 true：
         /// 定时器看到"已收纳且不是用户收的"就会自动展开，把刚收好的工具栏又弹回来。
         /// </param>
-        public async Task FoldFloatingBar(object sender, bool isAutoFoldCommand = false, bool instant = false,
+        public Task FoldFloatingBar(object sender, bool isAutoFoldCommand = false, bool instant = false,
             bool hold = false)
+            => FoldFloatingBarCore(sender, instant, hold);
+
+        private async Task FoldFloatingBarCore(object sender, bool instant, bool hold, bool temporaryPptFold = false)
         {
             // 自动折叠可能由 System.Timers.Timer 在线程池触发；先切回窗口 Dispatcher，
             // 确保后续状态变更及整个异步过渡都在 UI 线程上执行。
             if (!Dispatcher.CheckAccess())
             {
-                await Dispatcher.InvokeAsync(() => FoldFloatingBar(sender, isAutoFoldCommand, instant, hold)).Task.Unwrap();
+                await Dispatcher.InvokeAsync(() => FoldFloatingBarCore(sender, instant, hold, temporaryPptFold)).Task.Unwrap();
                 return;
             }
 
+            _pptAutoFoldRestoreGeneration = temporaryPptFold ? _showGeneration : null;
             foldFloatingBarByUser = sender != null;
             _holdFoldAgainstAutoUnfold = sender != null || hold;
             unfoldFloatingBarByUser = false;
@@ -198,6 +202,7 @@ namespace Ink_Canvas
             }
 
             isFloatingBarFolded = true;
+            bool temporaryPptFold = _pptAutoFoldRestoreGeneration == _showGeneration;
 
             await Dispatcher.InvokeAsync(() =>
             {
@@ -218,7 +223,10 @@ namespace Ink_Canvas
                 if (IsAnnotating && foldFloatingBarByUser && inkCanvas.Strokes.Count > 2)
                     ShowNotification(Properties.MainWindowStrings.Main_AutoFold_ClearingAndFolding);
                 lastBorderMouseDownObject = trigger;
-                CursorWithDelIcon_Click(trigger, null);
+                if (temporaryPptFold)
+                    CursorIcon_Click(trigger, null);
+                else
+                    CursorWithDelIcon_Click(trigger, null);
             });
 
             // 让上面这批 UI 状态变更在渲染队列里落地，而不是固定睡一段时间
@@ -419,6 +427,7 @@ namespace Ink_Canvas
                 return;
             }
 
+            CancelPptAutoFoldRestore();
             unfoldFloatingBarByUser = sender != null && !ArePPTControlsVisible;
             foldFloatingBarByUser = false;
             await TransitionFloatingBarAsync(folded: false, instant: false, trigger: sender);

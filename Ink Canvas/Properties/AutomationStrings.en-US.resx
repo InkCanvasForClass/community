@@ -139,7 +139,7 @@
     <value>Ignore background app auto-fold during slide shows</value>
   </data>
   <data name="Automation_IgnoreBackgroundAutoFoldDuringPptHint" xml:space="preserve">
-    <value>Full-screen apps in the background, such as document cameras and whiteboards, won't fold the annotation toolbar during a slide show.</value>
+    <value>Background full-screen apps won't fold the toolbar. If switching to a document camera or whiteboard folds it, returning to the same slide show restores it.</value>
   </data>
   <data name="Automation_KeepFoldAfterExit" xml:space="preserve">
     <value>Keep folded after app exit</value>

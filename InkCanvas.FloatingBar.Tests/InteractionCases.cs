@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Ink;
 using Ink_Canvas;
 using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
@@ -26,6 +27,8 @@ namespace InkCanvas.FloatingBar.Tests
             await Case("desktop still auto-folds for a background booth", () => BackgroundBoothAutoFold(false, "{}", true));
             await Case("PPT still auto-folds after switching to the foreground booth", () =>
                 BackgroundBoothAutoFold(true, "{}", true, boothInForeground: true));
+            foreach (bool annotate in new[] { false, true })
+                await Case($"PPT booth round trip restores toolbar and ink / annotate={annotate}", () => BoothRoundTrip(annotate));
             foreach (bool fold in new[] { true, false })
                 await Case($"PPT exit: {(fold ? "fold" : "expand in desktop scene")}", () => ExitPpt(fold));
             await Case("whiteboard exit preserves dragged placement or restores folded state", ExitBoard);
@@ -43,6 +46,100 @@ namespace InkCanvas.FloatingBar.Tests
         }
 
         private Rect Head => Bounds(_window.BorderFloatingBarMoveControls, Root);
+
+        private async Task BoothRoundTrip(bool annotate)
+        {
+            await Prepare(animated: false);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var model = _window.WindowOverviewModel;
+            var windows = typeof(WindowOverviewModel).GetField("_windows", flags);
+            var previousWindows = windows.GetValue(model);
+            var showWindow = typeof(MainWindow).GetField("_pptSlideShowHwnd", flags);
+            var showGeneration = typeof(MainWindow).GetField("_showGeneration", flags);
+            var drawingAttributes = typeof(MainWindow).GetField("drawingAttributes", flags);
+            var previousDrawingAttributes = drawingAttributes.GetValue(_window);
+            drawingAttributes.SetValue(_window, _window.inkCanvas.DefaultDrawingAttributes);
+            int previousGeneration = (int)showGeneration.GetValue(_window);
+            var history = (TimeMachine)typeof(MainWindow).GetField("timeMachine", flags).GetValue(_window);
+            var tick = typeof(MainWindow).GetMethod("timerCheckAutoFold_Elapsed", flags);
+            var foreground = ForegroundWindowInfo.GetForegroundWindowHandle();
+            Check(foreground != IntPtr.Zero, "the fixture needs a foreground window");
+            var background = foreground == new IntPtr(1) ? new IntPtr(2) : new IntPtr(1);
+            var previousAutomation = MainWindow.Settings.Automation;
+            var penStroke = new Stroke(new StylusPointCollection { new StylusPoint(20, 20), new StylusPoint(50, 40) });
+            var selectedElement = new System.Windows.Shapes.Rectangle { Width = 20, Height = 20 };
+            var previousHistory = history.ExportTimeMachineHistory();
+            MainWindow.Settings.Automation = new Automation
+            {
+                IsAutoFoldInEasiCamera = true,
+                IsAutoEnterAnnotationModeWhenExitFoldMode = annotate
+            };
+            _window.IsInPPTPresentationMode = true;
+            try
+            {
+                await _window.FoldFloatingBarByUser(instant: true).WaitAsync(Deadline);
+                await _window.UnFoldFloatingBarByUser().WaitAsync(Deadline);
+                _window.SetAnnotationModeFromAutomation(true);
+                _window.inkCanvas.Strokes.Add(penStroke);
+                _window.inkCanvas.Children.Add(selectedElement);
+                _window.inkCanvas.Select(new StrokeCollection { penStroke }, new UIElement[] { selectedElement });
+                if (!history.CanUndo) history.CommitStrokeUserInputHistory(new StrokeCollection { penStroke });
+                var showHistory = history.ExportTimeMachineHistory();
+                showWindow.SetValue(_window, foreground);
+
+                async Task TickBooth(IntPtr handle)
+                {
+                    windows.SetValue(model, new List<WindowInfo>
+                    {
+                        new WindowInfo { Handle = handle, ProcessName = "EasiCamera", IsVisible = true, IsFullScreen = true }
+                    });
+                    tick.Invoke(_window, new object[] { null, null });
+                    await Until("auto-fold transition settles", () => Idle);
+                }
+
+                await TickBooth(foreground);
+                Check(_window.isFloatingBarFolded && !_window.IsAnnotating, "foreground booth must fold and release pointer input");
+                showWindow.SetValue(_window, IntPtr.Zero);
+                await TickBooth(background);
+                Check(_window.isFloatingBarFolded, "restore requires a confirmed foreground show window");
+                showWindow.SetValue(_window, foreground);
+                await TickBooth(background);
+                Check(!_window.isFloatingBarFolded, "same show must recover the toolbar after the temporary booth fold");
+                Check(_window.inkCanvas.Strokes.Contains(penStroke) && _window.inkCanvas.Children.Contains(selectedElement) &&
+                    history.ExportTimeMachineHistory().SequenceEqual(showHistory),
+                    "temporary fold must preserve strokes, selected content and undo history");
+                Check(_window.IsAnnotating == annotate, "restore must honor the existing auto-annotation setting");
+
+                await TickBooth(foreground);
+                await _window.FoldFloatingBarByUser(instant: true).WaitAsync(Deadline);
+                await TickBooth(background);
+                Check(_window.isFloatingBarFolded, "manual fold cancels the pending restore");
+
+                await _window.UnFoldFloatingBarByUser().WaitAsync(Deadline);
+                await TickBooth(foreground);
+                showGeneration.SetValue(_window, previousGeneration + 1);
+                await TickBooth(background);
+                Check(_window.isFloatingBarFolded, "a new show cannot inherit the old show's pending restore");
+
+                await _window.UnFoldFloatingBarByUser().WaitAsync(Deadline);
+                await TickBooth(foreground);
+                MainWindow.Settings.Automation.IsAutoFoldInPPTSlideShow = true;
+                await TickBooth(background);
+                Check(_window.isFloatingBarFolded, "PPT's own auto-fold setting cancels the pending restore");
+            }
+            finally
+            {
+                windows.SetValue(model, previousWindows);
+                showWindow.SetValue(_window, IntPtr.Zero);
+                showGeneration.SetValue(_window, previousGeneration);
+                drawingAttributes.SetValue(_window, previousDrawingAttributes);
+                _window.IsInPPTPresentationMode = false;
+                MainWindow.Settings.Automation = previousAutomation;
+                _window.inkCanvas.Strokes.Remove(penStroke);
+                _window.inkCanvas.Children.Remove(selectedElement);
+                history.ImportTimeMachineHistory(previousHistory);
+            }
+        }
 
         private async Task BackgroundBoothAutoFold(bool inPpt, string automationJson, bool expectedFolded, bool boothInForeground = false)
         {

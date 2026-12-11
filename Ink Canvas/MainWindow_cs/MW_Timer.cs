@@ -1241,6 +1241,10 @@ namespace Ink_Canvas
             return false;
         }
 
+        private int? _pptAutoFoldRestoreGeneration;
+
+        internal void CancelPptAutoFoldRestore() => _pptAutoFoldRestoreGeneration = null;
+
         /// <summary>
         /// 自动收纳定时器事件处理方法
         /// </summary>
@@ -1270,17 +1274,45 @@ namespace Ink_Canvas
                     bool protectPpt = Settings.Automation.IgnoreBackgroundAutoFoldDuringPpt &&
                         !IsExternalPresentationActive &&
                         (IsPptPlacementScene || _pptManager?.IsInSlideShow == true);
-                    if (hasFullScreen && (!protectPpt || HasFullScreenWindowOfAutoFoldApps(foregroundOnly: true)))
+                    if (protectPpt)
                     {
-                        if (!isFloatingBarFolded || ViewboxFloatingBar.Margin.Left > -50)
+                        bool showActive = IsInPPTPresentationMode && !_pptSlideShowBeginning && !isEnteredSlideShowEndEvent &&
+                            _pptManager?.IsInSlideShow != false;
+                        bool canRestore = showActive && currentMode == 0 && !Settings.Automation.IsAutoFoldInPPTSlideShow;
+                        if (!canRestore || _pptAutoFoldRestoreGeneration != _showGeneration)
+                            CancelPptAutoFoldRestore();
+
+                        // 开始和退出放映时由联动事件收敛工具栏形态。
+                        if (!showActive) return true;
+
+                        bool foregroundFullScreen = HasFullScreenWindowOfAutoFoldApps(foregroundOnly: true);
+                        if (foregroundFullScreen || CheckShouldAutoFoldByWindowPreview())
                         {
-                            _ = FoldFloatingBarByCode();
+                            if (!isFloatingBarFolded && (foregroundFullScreen || !unfoldFloatingBarByUser))
+                                _ = FoldFloatingBarCore(null, instant: false, hold: false, temporaryPptFold: canRestore);
+
+                            return true;
                         }
+
+                        if (_pptAutoFoldRestoreGeneration.HasValue && isFloatingBarFolded &&
+                            IsCurrentPptShowInForeground())
+                        {
+                            _ = UnFoldFloatingBarByCode();
+                        }
+
+                        // 放映中的其余展开行为由 PPT 联动和用户控制。
                         return true;
                     }
 
-                    // 放映期间只让当前前台应用触发收纳，避免使用切换窗口前的检测结果。
-                    if (protectPpt ? CheckShouldAutoFoldByWindowPreview() : shouldAutoFold)
+                    CancelPptAutoFoldRestore();
+                    if (hasFullScreen)
+                    {
+                        if (!isFloatingBarFolded || ViewboxFloatingBar.Margin.Left > -50)
+                            _ = FoldFloatingBarByCode();
+                        return true;
+                    }
+
+                    if (shouldAutoFold)
                     {
                         if (!unfoldFloatingBarByUser && !isFloatingBarFolded)
                         {
@@ -1289,8 +1321,7 @@ namespace Ink_Canvas
                         return true;
                     }
 
-                    // 放映中的展开由 PPT 联动和用户控制。
-                    return protectPpt;
+                    return false;
                 });
                 if (skipAutoUnfold) return;
 
