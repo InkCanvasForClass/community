@@ -2422,7 +2422,6 @@ namespace Ink_Canvas
                 canvas.UseCustomCursor = true;
                 canvas.ForceCursor = true;
                 canvas.Cursor = Cursors.Cross;
-                System.Windows.Forms.Cursor.Show();
                 return;
             }
 
@@ -2439,7 +2438,6 @@ namespace Ink_Canvas
                 canvas.UseCustomCursor = true;
                 canvas.ForceCursor = true;
                 canvas.Cursor = _isBoardRoamingPointerDown ? Cursors.Hand : Cursors.Arrow;
-                System.Windows.Forms.Cursor.Show();
                 return;
             }
 
@@ -2472,28 +2470,11 @@ namespace Ink_Canvas
 
                     canvas.Cursor = targetCursor ?? LoadBuiltInPenCursor();
                 }
-
-                // 确保光标可见，无论是鼠标、触控还是手写笔
-                System.Windows.Forms.Cursor.Show();
-
-                // 确保手写笔模式下也能显示光标
-                if (Tablet.TabletDevices.Count > 0)
-                {
-                    foreach (TabletDevice device in Tablet.TabletDevices)
-                    {
-                        if (device.Type == TabletDeviceType.Stylus)
-                        {
-                            System.Windows.Forms.Cursor.Show();
-                            break;
-                        }
-                    }
-                }
             }
             else
             {
                 canvas.UseCustomCursor = false;
                 canvas.ForceCursor = false;
-                System.Windows.Forms.Cursor.Show();
             }
         }
 
@@ -3676,7 +3657,7 @@ namespace Ink_Canvas
                 }
 
                 // 执行模式切换
-                inkCanvas.EditingMode = newMode;
+                inkCanvas.EditingMode = IsExternalAnnotationActive ? InkCanvasEditingMode.None : newMode;
                 if (newMode == InkCanvasEditingMode.Ink && RawBoothWpfInkMustStayNone)
                 {
                     // 展台笔工具由 raw 接管：WPF 侧保持 None，避免 DynamicRenderer
@@ -3718,6 +3699,14 @@ namespace Ink_Canvas
 
                 // 执行额外的操作（如果有）
                 additionalActions?.Invoke();
+                if (IsExternalAnnotationActive)
+                {
+                    UpdateCurrentToolMode(newMode == InkCanvasEditingMode.Ink ? "pen" :
+                        newMode == InkCanvasEditingMode.Select ? "select" :
+                        newMode == InkCanvasEditingMode.EraseByPoint ? "eraser" :
+                        newMode == InkCanvasEditingMode.EraseByStroke ? "eraserByStrokes" : "cursor");
+                    SyncPresentationAnnotation();
+                }
                 return true;
 
             }

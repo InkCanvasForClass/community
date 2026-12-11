@@ -1458,6 +1458,7 @@ namespace Ink_Canvas
         /// <param name="e">鼠标按钮事件参数</param>
         internal void SymbolIconDelete_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (TryPresentationAnnotationCommand("clear")) return;
             if (TryBlockFrozenPageMutation("清除冻结页面内容")) return;
             var selectedStrokes = inkCanvas.GetSelectedStrokes();
             bool hasStrokes = selectedStrokes != null && selectedStrokes.Count > 0;
@@ -1532,6 +1533,15 @@ namespace Ink_Canvas
         /// <param name="e">鼠标按钮事件参数</param>
         internal void SymbolIconSelect_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (IsExternalAnnotationActive)
+            {
+                if (SetCurrentToolMode(InkCanvasEditingMode.Select))
+                {
+                    SetFloatingBarHighlightPosition("select");
+                    HideSubPanels("select");
+                }
+                return;
+            }
 
             if (lastBorderMouseDownObject is Panel panel)
                 panel.Background = new SolidColorBrush(Colors.Transparent);
@@ -3635,7 +3645,7 @@ namespace Ink_Canvas
             }
         }
 
-        private void FloatingBarScreenFollowTimer_Tick(object sender, EventArgs e)
+        private async void FloatingBarScreenFollowTimer_Tick(object sender, EventArgs e)
         {
             try
             {
@@ -3673,9 +3683,22 @@ namespace Ink_Canvas
                     return;
                 }
 
-                _lastFloatingBarScreenDeviceName = mouseScreen.DeviceName;
-                RebuildCanvasOnTargetScreen(mouseScreen);
+                // Wait for the canvas and WPF DPI transition before placing the toolbar.
+                if (!await RebuildCanvasOnTargetScreenAsync(mouseScreen))
+                {
+                    return;
+                }
 
+                // The pointer may have crossed another display while the transition was
+                // processed. Let the next timer tick handle the newer target.
+                var latestMouseScreen = Screen.FromPoint(System.Windows.Forms.Control.MousePosition);
+                if (latestMouseScreen == null || latestMouseScreen.DeviceName != mouseScreen.DeviceName)
+                {
+                    _lastFloatingBarScreenDeviceName = GetCurrentFloatingBarScreen()?.DeviceName;
+                    return;
+                }
+
+                _lastFloatingBarScreenDeviceName = mouseScreen.DeviceName;
                 if (IsInPPTPresentationMode)
                 {
                     PureViewboxFloatingBarMarginAnimationInPPTMode();
@@ -3691,45 +3714,87 @@ namespace Ink_Canvas
             }
         }
 
-        private void RebuildCanvasOnTargetScreen(Screen targetScreen)
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetDpiForWindow")]
+        private static extern uint GetDpiForWindowForScreenSync(IntPtr hWnd);
+
+        /// <summary>
+        /// Move the overlay window first, then read its DPI after WPF has processed the
+        /// monitor transition. Screen.Bounds is in device pixels while InkCanvas dimensions
+        /// are WPF DIPs; using the source monitor's DPI mis-sizes the canvas on mixed-DPI setups.
+        /// </summary>
+        private async Task<bool> RebuildCanvasOnTargetScreenAsync(Screen targetScreen)
         {
+            if (targetScreen == null || _isRebuildingCanvasForScreen)
+            {
+                return false;
+            }
+
+            if (_lastCanvasScreenDeviceName == targetScreen.DeviceName)
+            {
+                return true;
+            }
+
+            _isRebuildingCanvasForScreen = true;
             try
             {
-                if (targetScreen == null || _isRebuildingCanvasForScreen)
+                var windowHandle = new WindowInteropHelper(this).Handle;
+                if (windowHandle == IntPtr.Zero)
                 {
-                    return;
+                    return false;
                 }
 
-                if (_lastCanvasScreenDeviceName == targetScreen.DeviceName)
-                {
-                    return;
-                }
-
-                _isRebuildingCanvasForScreen = true;
-
-                double dpiScaleX = 1, dpiScaleY = 1;
-                var source = PresentationSource.FromVisual(this);
-                if (source?.CompositionTarget != null)
-                {
-                    dpiScaleX = source.CompositionTarget.TransformToDevice.M11;
-                    dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
-                }
-
-                // 先移动主窗口到目标屏，确保画布承载区域切换到新屏幕。
+                // MoveWindow uses physical screen coordinates and dimensions.
                 MainWindow.MoveWindow(
-                    new WindowInteropHelper(this).Handle,
+                    windowHandle,
                     targetScreen.Bounds.X,
                     targetScreen.Bounds.Y,
                     targetScreen.Bounds.Width,
                     targetScreen.Bounds.Height,
                     true);
 
-                // 重新铺设画布尺寸，强制触发布局刷新。
+                // Let WM_DPICHANGED and WPF's layout invalidation run before converting
+                // the target monitor's physical bounds to WPF device-independent units.
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+
+                double dpiScaleX = 1;
+                double dpiScaleY = 1;
+                bool dpiResolved = false;
+                try
+                {
+                    uint dpi = GetDpiForWindowForScreenSync(windowHandle);
+                    if (dpi > 0)
+                    {
+                        dpiScaleX = dpi / 96d;
+                        dpiScaleY = dpi / 96d;
+                        dpiResolved = true;
+                    }
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    // Older Windows versions may not expose GetDpiForWindow.
+                }
+
+                if (!dpiResolved)
+                {
+                    var source = PresentationSource.FromVisual(this);
+                    if (source?.CompositionTarget != null)
+                    {
+                        dpiScaleX = source.CompositionTarget.TransformToDevice.M11;
+                        dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
+                    }
+                }
+
+                if (dpiScaleX <= 0 || double.IsNaN(dpiScaleX) || double.IsInfinity(dpiScaleX))
+                    dpiScaleX = 1;
+                if (dpiScaleY <= 0 || double.IsNaN(dpiScaleY) || double.IsInfinity(dpiScaleY))
+                    dpiScaleY = 1;
+
+                // Screen bounds are physical pixels; WPF element dimensions are DIPs.
                 inkCanvas.Width = targetScreen.Bounds.Width / dpiScaleX;
                 inkCanvas.Height = targetScreen.Bounds.Height / dpiScaleY;
                 inkCanvas.InvalidateMeasure();
                 inkCanvas.InvalidateArrange();
-                inkCanvas.UpdateLayout();
 
                 if (GridInkCanvasSelectionCover != null)
                 {
@@ -3739,11 +3804,23 @@ namespace Ink_Canvas
                     GridInkCanvasSelectionCover.InvalidateArrange();
                 }
 
+                inkCanvas.UpdateLayout();
+                GridInkCanvasSelectionCover?.UpdateLayout();
+
                 _lastCanvasScreenDeviceName = targetScreen.DeviceName;
+                _lastFloatingBarSizeCacheTime = DateTime.MinValue;
+                RefreshFloatingBarSizeCache(true);
+
+                LogHelper.WriteLogToFile(
+                    $"多屏画布切换完成: {targetScreen.DeviceName}, DPI={dpiScaleX:0.##}x{dpiScaleY:0.##}, " +
+                    $"Canvas={inkCanvas.Width:0.##}x{inkCanvas.Height:0.##}",
+                    LogHelper.LogType.Info);
+                return true;
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"在新屏重建画布失败: {ex.Message}", LogHelper.LogType.Warning);
+                return false;
             }
             finally
             {
@@ -3828,6 +3905,7 @@ namespace Ink_Canvas
         // 鼠标入口与演示结束共用；不截图、不保存墨迹、不异步切换工具。
         internal void ApplyCursorInputRouting()
         {
+            if (IsExternalAnnotationActive) { ApplyPresentationAnnotationRouting(); return; }
             // 鼠标工具下如果仍有已选中的图片/SVG，不能把整个 InkCanvas 设为不可命中。
             // 这些元素位于 InkCanvas 的子树中；否则即使元素仍显示、选框仍显示，
             // 元素本身及其透明外接矩形也都收不到拖动事件。
@@ -4730,6 +4808,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         private void BtnUndo_Click(object sender, RoutedEventArgs e)
         {
+            if (TryPresentationAnnotationCommand("undo")) return;
             ClearAllSelection();
 
             var item = timeMachine.Undo();
@@ -4747,6 +4826,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         private void BtnRedo_Click(object sender, RoutedEventArgs e)
         {
+            if (TryPresentationAnnotationCommand("redo")) return;
             ClearAllSelection();
 
             var item = timeMachine.Redo();
@@ -4871,6 +4951,7 @@ namespace Ink_Canvas
         /// </param>
         private void PerformCanvasClear(bool preserveClearHistory = false)
         {
+            if (TryPresentationAnnotationCommand("clear")) return;
             if (TryBlockFrozenPageMutation("清空冻结页面内容")) return;
             ClearAllSelection();
             NotifyPluginWhiteboardPageClearing();
@@ -5167,6 +5248,13 @@ namespace Ink_Canvas
             TraceToolbarMode("SwitchBackground begin");
             int toolSlotBefore = CurrentToolStateSlot();
             CaptureToolState(toolSlotBefore);
+            if (IsExternalAnnotationActive)
+            {
+                inkCanvas.Visibility = Visibility.Visible;
+                inkCanvas.IsHitTestVisible = true;
+                IsUndoEnabled = _annotationUndo;
+                IsRedoEnabled = _annotationRedo;
+            }
             if (GridTransparencyFakeBackground.Background == Brushes.Transparent)
             {
                 if (currentMode == 0)
@@ -6526,6 +6614,12 @@ namespace Ink_Canvas
             // 否则之前排队的“笔/选择”旧值会在切换完成后把高光又拉回去。
             _pendingHighlightMode = _currentToolMode;
             TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") assigned=" + _currentToolMode);
+            if (IsExternalAnnotationActive)
+            {
+                SyncPresentationAnnotation();
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Send,
+                    new Action(ApplyPresentationAnnotationRouting));
+            }
 
             // 工具切换为非笔模式（橡皮/框选/图形/漫游/鼠标）时，扩展画布提示立即消失
             if (_currentToolMode != "pen" && _currentToolMode != "color")
