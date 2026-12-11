@@ -178,6 +178,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         public static readonly DependencyProperty ShowBottomSeparatorProperty = DependencyProperty.Register(
             nameof(ShowBottomSeparator), typeof(bool), typeof(SettingsCard), new PropertyMetadata(false));
 
+        private static readonly DependencyPropertyKey IsCompactPropertyKey = DependencyProperty.RegisterReadOnly(
+            nameof(IsCompact), typeof(bool), typeof(SettingsCard), new PropertyMetadata(false));
+
+        public static readonly DependencyProperty IsCompactProperty = IsCompactPropertyKey.DependencyProperty;
+
+        /// <summary>卡片宽度低于该值时自动把内容换到标题下方（避免标题/描述被压扁）。</summary>
+        public static double CompactThreshold { get; set; } = 360;
+
         static SettingsCard()
         {
             DefaultStyleKeyProperty.OverrideMetadata(typeof(SettingsCard), new FrameworkPropertyMetadata(typeof(SettingsCard)));
@@ -244,6 +252,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         {
             get => (bool)GetValue(ShowBottomSeparatorProperty);
             set => SetValue(ShowBottomSeparatorProperty, value);
+        }
+
+        /// <summary>卡片当前是否因过窄而使用上下布局（由实际宽度自动计算）。</summary>
+        public bool IsCompact => (bool)GetValue(IsCompactProperty);
+
+        protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+        {
+            base.OnRenderSizeChanged(sizeInfo);
+
+            bool compact = ActualWidth > 0 && ActualWidth < CompactThreshold;
+            if (compact != IsCompact)
+            {
+                SetValue(IsCompactPropertyKey, compact);
+            }
         }
 
         /// <summary>整卡片点击事件（兼容旧 ui:SettingsCard 的 Click 写法）。</summary>
