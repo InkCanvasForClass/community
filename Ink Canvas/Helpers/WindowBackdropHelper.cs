@@ -26,6 +26,8 @@ namespace Ink_Canvas.Helpers
         private const int DwmwaUseImmersiveDarkMode = 20;
         private const int DwmwaUseImmersiveDarkModeLegacy = 19;
         private const int DwmwaWindowCornerPreference = 33;
+        private const int DwmwaSystemBackdropType = 38;
+        private const int DwmwaMicaEffect = 1029;
         private const int DwmcpRound = 2;
 
         /// <summary>Windows 11 22H2（22621）起 DWM 正式支持 Mica/Acrylic/Tabbed 系统背景。</summary>
@@ -82,6 +84,9 @@ namespace Ink_Canvas.Helpers
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmFlush();
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
@@ -655,6 +660,40 @@ namespace Ink_Canvas.Helpers
             return TryApplyLegacyAccent(window, AccentStateBlurBehind, Colors.Transparent);
         }
 
+        /// <summary>
+        /// 状态变化后补写 DWM 原生系统背景属性（Win11 Mica/亚克力），不动 WindowChrome、
+        /// 窗口底色与表面画刷，也不走 MicaHelper.Apply（它会重建 WindowChrome）。
+        /// 传统亚克力不走这里：重设 AccentPolicy 必须先清零，DWM 会合成一帧黑底。
+        /// </summary>
+        public static void ReapplyNativeEffect(Window window, string backdropName)
+        {
+            if (window == null) return;
+
+            var mode = ParseBackdropMode(backdropName);
+            if (mode == WindowBackdropMode.None) return;
+
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            var version = Environment.OSVersion.Version;
+
+            // 原生系统背景：直接写 DWM 属性。Mica 在 22523 之前走独立的 MICA_EFFECT 开关。
+            if (version >= Windows11SystemBackdropMinVersion)
+            {
+                int type = mode == WindowBackdropMode.Mica
+                    ? 2
+                    : mode == WindowBackdropMode.Tabbed
+                        ? 4
+                        : 3;
+                DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref type, sizeof(int));
+            }
+            else if (mode == WindowBackdropMode.Mica && version >= Windows11MicaMinVersion)
+            {
+                int enabled = 1;
+                DwmSetWindowAttribute(hwnd, DwmwaMicaEffect, ref enabled, sizeof(int));
+            }
+        }
+
         private static bool TryApplyLegacyAccent(Window window, int accentState, Color tint)
         {
             if (window == null) throw new ArgumentNullException(nameof(window));
@@ -679,7 +718,7 @@ namespace Ink_Canvas.Helpers
                 AccentFlags = 0,
                 // AccentPolicy 的 GradientColor 为 AABBGGRR 排列，alpha 为 0 时系统不会绘制任何效果
                 // （模糊模式除外：AccentState=3 只用它做着色，alpha 0 即无着色）。
-                GradientColor = ((uint)tint.A << 24) | ((uint)tint.B << 16) | ((uint)tint.G << 8) | tint.R
+                GradientColor = ToGradientColor(tint)
             };
 
             // Win10 上直接在三态之间切换（如 模糊 3 -> 亚克力 4）DWM 会忽略新策略，
@@ -694,6 +733,12 @@ namespace Ink_Canvas.Helpers
             return applied;
         }
 
+        /// <summary>AccentPolicy.GradientColor 为 AABBGGRR 排列。</summary>
+        private static uint ToGradientColor(Color tint)
+        {
+            return ((uint)tint.A << 24) | ((uint)tint.B << 16) | ((uint)tint.G << 8) | tint.R;
+        }
+
         #region 拖动时暂停亚克力
 
         private sealed class AccentDragSession
@@ -703,6 +748,7 @@ namespace Ink_Canvas.Helpers
             public bool Suspended;
             public int AccentState;
             public uint GradientColor;
+            public long SuppressDragSuspendUntil;
         }
 
         private static readonly ConditionalWeakTable<Window, AccentDragSession> AccentDragSessions =
@@ -742,9 +788,27 @@ namespace Ink_Canvas.Helpers
 
                 source.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
                 {
+                    const int WmSysCommand = 0x0112;
+                    const int ScMaximize = 0xF030;
+                    const int ScRestore = 0xF120;
+
+                    if (msg == WmSysCommand)
+                    {
+                        // 最大化/还原同样会走 size-move 循环，不能当成拖动去暂停背景效果。
+                        int command = wParam.ToInt32() & 0xFFF0;
+                        if (command == ScMaximize || command == ScRestore)
+                        {
+                            session.SuppressDragSuspendUntil = Environment.TickCount64 + 1200;
+                        }
+
+                        return IntPtr.Zero;
+                    }
+
                     if (msg == WmEnterSizeMove)
                     {
                         if (session.Suspended || KeepRealtimeEffectsWhileDragging) return IntPtr.Zero;
+                        if (window.WindowState == WindowState.Maximized) return IntPtr.Zero;
+                        if (Environment.TickCount64 < session.SuppressDragSuspendUntil) return IntPtr.Zero;
                         if (session.AccentState != AccentStateAcrylicBlurBehind &&
                             session.AccentState != AccentStateBlurBehind)
                         {
@@ -763,6 +827,17 @@ namespace Ink_Canvas.Helpers
                             window.Dispatcher.BeginInvoke(new Action(() =>
                             {
                                 if (!session.Suspended) return;
+                                if (window.WindowState == WindowState.Maximized)
+                                {
+                                    // 实际进入的是最大化，恢复实时效果，不留“无效果”帧。
+                                    session.Suspended = false;
+                                    RestoreBackdropSurface(window);
+                                    return;
+                                }
+
+                                // 等不透明表面这一帧真正被 DWM 合成上屏后再停 AccentPolicy，
+                                // 否则会先露出一帧黑底（起拖时闪黑）。
+                                DwmFlush();
                                 SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
                             }), System.Windows.Threading.DispatcherPriority.Loaded);
                         };
@@ -946,9 +1021,9 @@ namespace Ink_Canvas.Helpers
                 if (hwnd == IntPtr.Zero) return;
 
                 int none = 1;
-                DwmSetWindowAttribute(hwnd, 38, ref none, sizeof(int));
+                DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref none, sizeof(int));
                 int disabled = 0;
-                DwmSetWindowAttribute(hwnd, 1029, ref disabled, sizeof(int));
+                DwmSetWindowAttribute(hwnd, DwmwaMicaEffect, ref disabled, sizeof(int));
             }
             catch
             {

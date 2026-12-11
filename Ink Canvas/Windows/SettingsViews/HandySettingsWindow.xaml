@@ -10,7 +10,6 @@
            WindowStartupLocation="CenterScreen"
            Background="Transparent"
            Foreground="{DynamicResource PrimaryTextBrush}"
-           WindowStyle="None"
            ResizeMode="CanResize"
            ShowNonClientArea="True"
            ShowTitle="False"

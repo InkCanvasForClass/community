@@ -86,7 +86,13 @@ namespace Ink_Canvas.Windows.SettingsViews
             InitializeComponent();
             ApplyHandyWindowStyle();
             ApplySkin();
+            SourceInitialized += (_, __) => EnsureWindowHooksApplied();
             ApplyWindowBackdrop(SettingsManager.Settings?.Appearance?.WindowBackdrop);
+
+            // 传统亚克力在构造阶段就会 EnsureHandle 创建句柄，SourceInitialized 已经过去了，
+            // 上面的订阅收不到，这里按已存在的句柄再补一次。
+            EnsureWindowHooksApplied();
+
             BuildNavigation();
 
             AnnouncementService.UnreadCountChanged += UpdateAnnouncementUnreadBadge;
@@ -98,7 +104,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             PreviewKeyDown += OnPreviewKeyDown;
 
             // 彻底无边框：去掉系统标题栏样式，最小化/最大化/关闭全部由 hc 模板自绘。
-            SourceInitialized += (_, __) => RemoveSystemCaption();
+            // 同时接管最大化尺寸：没有 WS_CAPTION 的窗口默认会铺满整屏，连任务栏一起盖住。
             StateChanged += OnWindowStateChanged;
 
             // 深浅色热重载：外观页切换主题、以及跟随系统主题变化时实时刷新本窗口。
@@ -109,22 +115,54 @@ namespace Ink_Canvas.Windows.SettingsViews
         #region ISettingsPageHost
 
         /// <summary>
-        /// 窗口状态变化时恢复系统标题栏样式，并重新应用背景：
-        /// DWM 在最小化/最大化过程中可能丢掉 AccentPolicy 亚克力或系统背景。
+        /// 窗口状态变化时补回 DWM 侧背景效果，并还原 hc 的最大化补偿。
+        /// hc 的 Padding / 标题栏 +8 是按“最大化矩形比屏幕外扩一圈”设计的；
+        /// 本窗口的最大化矩形已收敛到工作区，必须还原这些补偿，否则四周会留出一圈空白。
         /// </summary>
         private void OnWindowStateChanged(object sender, EventArgs e)
         {
-            RemoveSystemCaption();
-
             if (WindowState == WindowState.Minimized || !_backdropActive) return;
 
+            if (WindowState == WindowState.Maximized)
+            {
+                Dispatcher.BeginInvoke(new Action(ResetMaximizedLayoutCompensation), DispatcherPriority.Send);
+            }
+
+            if (_backdropUsesLegacyAccent)
+            {
+                // 标准窗口样式下最大化/还原不会丢 AccentPolicy，这里不再重设：
+                // AccentPolicy 重设必须先清零，DWM 会顺势合成一帧黑底（表现为闪黑）。
+                return;
+            }
+
+            // 原生系统背景（Win11）不会随状态变化丢失，只轻量补写一次 DWM 属性。
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (WindowState != WindowState.Minimized && _backdropActive)
                 {
-                    ApplyWindowBackdrop(_backdropName);
+                    Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyNativeEffect(this, _backdropName);
                 }
             }), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>
+        /// hc 在最大化时会把内容按系统不可见边框厚度内缩，并给标题栏加 8px；
+        /// 这里最大化矩形就是工作区本身，需要把这两项补偿还原。
+        /// </summary>
+        private void ResetMaximizedLayoutCompensation()
+        {
+            if (WindowState != WindowState.Maximized) return;
+
+            if (Padding != default(Thickness))
+            {
+                Padding = default(Thickness);
+            }
+
+            var normalCaptionHeight = 48.0;
+            if (!double.IsNaN(NonClientAreaHeight) && Math.Abs(NonClientAreaHeight - normalCaptionHeight) > 0.5)
+            {
+                NonClientAreaHeight = normalCaptionHeight;
+            }
         }
 
         public Window HostWindow => this;
@@ -631,6 +669,141 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        #region 最大化工作区约束
+
+        private const int WM_GETMINMAXINFO = 0x0024;
+        private const int WM_WINDOWPOSCHANGED = 0x0047;
+        private const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WorkAreaPoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WorkAreaRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MinMaxInfo
+        {
+            public WorkAreaPoint Reserved;
+            public WorkAreaPoint MaxSize;
+            public WorkAreaPoint MaxPosition;
+            public WorkAreaPoint MinTrackSize;
+            public WorkAreaPoint MaxTrackSize;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MonitorInfo
+        {
+            public int Size;
+            public WorkAreaRect Monitor;
+            public WorkAreaRect Work;
+            public int Flags;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+        private bool _windowHooksApplied;
+
+        /// <summary>
+        /// 句柄就绪后挂上最大化尺寸钩子并去掉系统标题栏样式。
+        /// 不依赖 SourceInitialized：传统亚克力在构造函数里就会 EnsureHandle，事件早已过去。
+        /// </summary>
+        private void EnsureWindowHooksApplied()
+        {
+            if (_windowHooksApplied) return;
+
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            _windowHooksApplied = true;
+
+            try
+            {
+                var source = HwndSource.FromHwnd(hwnd);
+                source?.AddHook(ClampMaximizeToWorkArea);
+                LogHelper.WriteLogToFile(
+                    $"[Settings/Handy] 最大化尺寸钩子 source={(source == null ? "null" : "ok")}",
+                    LogHelper.LogType.Trace);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Settings/Handy] 挂接最大化尺寸钩子失败: {ex.Message}", LogHelper.LogType.Info);
+            }
+
+            RemoveSystemCaption();
+        }
+
+        private bool _maximizeHookLogged;
+
+        /// <summary>
+        /// 设置窗口可能跟随主窗口置顶，最大化时窗口矩形会覆盖整块显示器并盖住任务栏。
+        /// 这里把最大化矩形收敛到当前显示器工作区（物理像素，和 MINMAXINFO 同单位）；
+        /// 不设置 handled，让 WPF 继续用 MinWidth/MinHeight 约束最小尺寸。
+        /// </summary>
+        private IntPtr ClampMaximizeToWorkArea(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_WINDOWPOSCHANGED)
+            {
+                // hc 会在每次位置变化时重新套用最大化 Padding，这里在消息处理完后抵消。
+                if (WindowState == WindowState.Maximized)
+                {
+                    Dispatcher.BeginInvoke(new Action(ResetMaximizedLayoutCompensation), DispatcherPriority.Send);
+                }
+
+                return IntPtr.Zero;
+            }
+
+            if (msg != WM_GETMINMAXINFO) return IntPtr.Zero;
+
+            try
+            {
+                var monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                if (monitor == IntPtr.Zero) return IntPtr.Zero;
+
+                var monitorInfo = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+                if (!GetMonitorInfo(monitor, ref monitorInfo)) return IntPtr.Zero;
+
+                var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                info.MaxPosition.X = monitorInfo.Work.Left - monitorInfo.Monitor.Left;
+                info.MaxPosition.Y = monitorInfo.Work.Top - monitorInfo.Monitor.Top;
+                info.MaxSize.X = monitorInfo.Work.Right - monitorInfo.Work.Left;
+                info.MaxSize.Y = monitorInfo.Work.Bottom - monitorInfo.Work.Top;
+                Marshal.StructureToPtr(info, lParam, false);
+
+                if (!_maximizeHookLogged)
+                {
+                    _maximizeHookLogged = true;
+                    LogHelper.WriteLogToFile(
+                        $"[Settings/Handy] 已收敛最大化区域: monitor=({monitorInfo.Monitor.Left},{monitorInfo.Monitor.Top})-({monitorInfo.Monitor.Right},{monitorInfo.Monitor.Bottom}) " +
+                        $"work=({monitorInfo.Work.Left},{monitorInfo.Work.Top})-({monitorInfo.Work.Right},{monitorInfo.Work.Bottom})",
+                        LogHelper.LogType.Trace);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Settings/Handy] 计算最大化区域失败: {ex.Message}", LogHelper.LogType.Info);
+            }
+
+            return IntPtr.Zero;
+        }
+
+        #endregion
 
         /// <summary>
         /// 去掉 WS_CAPTION：DWM 不再绘制系统标题栏（激活态是强调色），窗口只剩自绘边框与标题栏。
@@ -1402,6 +1575,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                     Resources.MergedDictionaries.Add(_windowSurfaceOverrides);
                 }
 
+                // 最大化期间传统亚克力会被 DWM 丢掉，表面必须保持不透明主题色。
                 SettingsSurfaceResources.ReapplyAll(isDark, _backdropActive);
 
                 // 页面在 Frame 里拿不到窗口级 hc:Theme 的隐式控件样式，
