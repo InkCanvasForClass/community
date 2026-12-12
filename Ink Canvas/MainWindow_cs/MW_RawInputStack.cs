@@ -1054,7 +1054,9 @@ namespace Ink_Canvas
                 _rawInputItems.Clear();
                 RealtimeInkFrameScheduler.Flush();
                 UpdateCommittedInkRendering();
-                UpdateTouchDebugOverlay();
+                // The input debug overlay rebuilds WPF visuals. Updating it for every
+                // high-rate input batch makes the UI thread compete with ink rendering;
+                // the 30 ms flush timer owns that diagnostic refresh instead.
                 MaybeLogInputRate();
             }
         }

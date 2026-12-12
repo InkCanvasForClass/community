@@ -462,7 +462,7 @@ namespace Ink_Canvas
 
         /// <summary>右上角调试 HUD 是否显示输入调试行。</summary>
         [JsonProperty("showInputDebug")]
-        public bool ShowInputDebug { get; set; } = true;
+        public bool ShowInputDebug { get; set; } = false;
 
         /// <summary>Raw 尺寸覆盖窗保存的快捷值。</summary>
         [JsonProperty("rawSizeOverridePresets")]

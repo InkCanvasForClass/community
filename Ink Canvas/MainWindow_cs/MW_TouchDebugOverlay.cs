@@ -90,14 +90,16 @@ namespace Ink_Canvas
                     return;
                 }
                 var point = e.GetTouchPoint(this);
-                _wpfDebugTouches[id] = new WpfTouchDebugState
+                if (!_wpfDebugTouches.TryGetValue(id, out var state))
                 {
-                    X = point.Position.X,
-                    Y = point.Position.Y,
-                    W = point.Size.Width,
-                    H = point.Size.Height,
-                    Tick = Environment.TickCount64
-                };
+                    state = new WpfTouchDebugState();
+                    _wpfDebugTouches[id] = state;
+                }
+                state.X = point.Position.X;
+                state.Y = point.Position.Y;
+                state.W = point.Size.Width;
+                state.H = point.Size.Height;
+                state.Tick = Environment.TickCount64;
             }
             catch (Exception ex)
             {
@@ -133,14 +135,16 @@ namespace Ink_Canvas
                     w = point.GetPropertyValue(StylusPointProperties.Width);
                 if (point.HasProperty(StylusPointProperties.Height))
                     h = point.GetPropertyValue(StylusPointProperties.Height);
-                _wpfStylusDebugTouches[id] = new WpfTouchDebugState
+                if (!_wpfStylusDebugTouches.TryGetValue(id, out var state))
                 {
-                    X = position.X,
-                    Y = position.Y,
-                    W = w,
-                    H = h,
-                    Tick = Environment.TickCount64
-                };
+                    state = new WpfTouchDebugState();
+                    _wpfStylusDebugTouches[id] = state;
+                }
+                state.X = position.X;
+                state.Y = position.Y;
+                state.W = w;
+                state.H = h;
+                state.Tick = Environment.TickCount64;
             }
             catch (Exception ex)
             {
