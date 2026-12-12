@@ -19,10 +19,12 @@ namespace Ink_Canvas.Helpers
         private const string WakeEventArg = "--rawinput-wake=";
         private const string StopEventArg = "--rawinput-stop=";
         private const string ParentPidArg = "--rawinput-parent=";
+        private const string ParentWindowArg = RawInputHelperHost.ParentWindowArg;
 
         private readonly Dispatcher _dispatcher;
         private readonly Action _dataAvailable;
         private readonly Action<string> _faulted;
+        private readonly IntPtr _parentWindow;
         private readonly string _sharedMemoryName;
         private readonly string _wakeEventName;
         private readonly string _stopEventName;
@@ -37,12 +39,13 @@ namespace Ink_Canvas.Helpers
         private int _uiNotificationPending;
         private int _stopping;
 
-        internal RawInputHelperClient(Dispatcher dispatcher,
+        internal RawInputHelperClient(Dispatcher dispatcher, IntPtr parentWindow,
             Action dataAvailable, Action<string> faulted)
         {
             _dispatcher = dispatcher;
             _dataAvailable = dataAvailable;
             _faulted = faulted;
+            _parentWindow = parentWindow;
 
             string suffix = $"{Environment.ProcessId}.{Guid.NewGuid():N}";
             _sharedMemoryName = $"Local\\ICC.RawInput.{suffix}";
@@ -77,7 +80,8 @@ namespace Ink_Canvas.Helpers
                     + $"{SharedMemoryArg}\"{_sharedMemoryName}\" "
                     + $"{WakeEventArg}\"{_wakeEventName}\" "
                     + $"{StopEventArg}\"{_stopEventName}\" "
-                    + $"{ParentPidArg}{Environment.ProcessId}";
+                    + $"{ParentPidArg}{Environment.ProcessId} "
+                    + $"{ParentWindowArg}0x{unchecked((ulong)_parentWindow.ToInt64()):X}";
 
                 var startInfo = new ProcessStartInfo(exePath)
                 {
@@ -110,7 +114,9 @@ namespace Ink_Canvas.Helpers
                         StartReaderThread();
                         detail =
                             $"helper pid={_buffer.HelperPid} elevated={_buffer.IsHelperElevated} "
-                            + $"touchDevices={_buffer.TouchDeviceCount} log={_helperLogPath}";
+                            + $"touchDevices={_buffer.TouchDeviceCount} "
+                            + $"wake={(_parentWindow != IntPtr.Zero ? "PostMessage" : "event")} "
+                            + $"log={_helperLogPath}";
                         return true;
                     }
 

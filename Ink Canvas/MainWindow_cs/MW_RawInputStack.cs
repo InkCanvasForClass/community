@@ -208,7 +208,7 @@ namespace Ink_Canvas
                 if (preferHelper)
                 {
                     _rawInputHelperClient = new RawInputHelperClient(
-                        Dispatcher,
+                        Dispatcher, hwnd,
                         QueueRawInputDrainFromHelper,
                         OnRawInputHelperFaulted);
                     if (_rawInputHelperClient.TryStart(out string helperDetail))
@@ -995,10 +995,13 @@ namespace Ink_Canvas
 
         private IntPtr RawInputStackWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (_rawInputInitialized && !_rawInputUsesHelper
-                && InputThread.WakeMessage != 0 && msg == InputThread.WakeMessage)
+            if (_rawInputInitialized && InputThread.WakeMessage != 0
+                && msg == InputThread.WakeMessage)
             {
-                QueueRawInputDrain();
+                if (_rawInputUsesHelper)
+                    QueueRawInputDrainFromHelper();
+                else
+                    QueueRawInputDrain();
             }
             return IntPtr.Zero;
         }
@@ -1084,7 +1087,12 @@ namespace Ink_Canvas
 
                 LogHelper.WriteLogToFile(
                     "[诊断] 输入 1秒 事件=" + events + " HID帧=" + frames
-                    + " 触点=" + _rawContacts.Count + " layered=" + layered,
+                    + " 触点=" + _rawContacts.Count + " layered=" + layered
+                    + " " + InkLatencyStats.Describe(
+                        Helpers.InkLiveRender.Enabled && Helpers.InkLiveRender.IsReady)
+                    + (_rawInputUsesHelper
+                        ? " helper丢=" + (_rawInputHelperClient?.DroppedItems ?? 0)
+                        : ""),
                     LogHelper.LogType.Trace);
             }
             catch (Exception ex)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
@@ -16,9 +17,14 @@ namespace Ink_Canvas.Helpers
         internal const string WakeEventArg = "--rawinput-wake=";
         internal const string StopEventArg = "--rawinput-stop=";
         internal const string ParentPidArg = "--rawinput-parent=";
+        internal const string ParentWindowArg = "--rawinput-hwnd=";
 
         private static readonly object LogGate = new();
         private static string _logPath;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool PostMessageW(IntPtr hWnd, uint msg,
+            IntPtr wParam, IntPtr lParam);
 
         internal static bool IsHelperCommand(string[] args)
         {
@@ -41,6 +47,7 @@ namespace Ink_Canvas.Helpers
                 string wakeEventName = ReadArg(args, WakeEventArg);
                 string stopEventName = ReadArg(args, StopEventArg);
                 string parentPidText = ReadArg(args, ParentPidArg);
+                IntPtr parentWindow = ReadWindowHandle(args, ParentWindowArg);
                 if (string.IsNullOrWhiteSpace(sharedMemoryName)
                     || string.IsNullOrWhiteSpace(wakeEventName)
                     || string.IsNullOrWhiteSpace(stopEventName)
@@ -64,11 +71,22 @@ namespace Ink_Canvas.Helpers
                     () => buffer.UseSystemPointerPosition;
 
                 long dropped = 0;
+                int postMessageFailures = 0;
                 InputThread.ItemSink = item =>
                 {
                     if (buffer.TryPublish(item))
                     {
-                        wakeEvent.Set();
+                        bool posted = parentWindow != IntPtr.Zero
+                            && PostMessageW(parentWindow, (uint)InputThread.WakeMessage,
+                                IntPtr.Zero, IntPtr.Zero);
+                        if (!posted)
+                        {
+                            // HWND invalidation is expected during shutdown. The event
+                            // remains as a compatibility fallback for callers without one.
+                            if (Interlocked.Increment(ref postMessageFailures) <= 3)
+                                AppendLog("parent wake PostMessage failed, using event");
+                            wakeEvent.Set();
+                        }
                     }
                     else if (Interlocked.Increment(ref dropped) <= 20)
                     {
@@ -141,6 +159,20 @@ namespace Ink_Canvas.Helpers
                     return arg.Substring(prefix.Length);
             }
             return "";
+        }
+
+        private static IntPtr ReadWindowHandle(string[] args, string prefix)
+        {
+            string text = ReadArg(args, prefix);
+            if (string.IsNullOrWhiteSpace(text))
+                return IntPtr.Zero;
+
+            if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                text = text.Substring(2);
+            if (!ulong.TryParse(text, System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out ulong value))
+                return IntPtr.Zero;
+            return new IntPtr(unchecked((long)value));
         }
 
         private static bool IsElevated()
