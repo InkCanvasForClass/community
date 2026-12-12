@@ -236,6 +236,20 @@ namespace Ink_Canvas.Properties
             dict["Booth_CapturedPhotos"] = ("BoothStrings", "CapturedPhotos");
             dict["Booth_Correction"] = ("BoothStrings", "Correction");
             dict["Booth_Scan"] = ("BoothStrings", "Scan");
+            dict["Booth_Export"] = ("BoothStrings", "Export");
+            dict["Booth_ExportTitle"] = ("BoothStrings", "ExportTitle");
+            dict["Booth_ExportSelectAll"] = ("BoothStrings", "ExportSelectAll");
+            dict["Booth_ExportSelectNone"] = ("BoothStrings", "ExportSelectNone");
+            dict["Booth_ExportFolder"] = ("BoothStrings", "ExportFolder");
+            dict["Booth_ExportBrowse"] = ("BoothStrings", "ExportBrowse");
+            dict["Booth_ExportStart"] = ("BoothStrings", "ExportStart");
+            dict["Booth_ExportCancel"] = ("BoothStrings", "ExportCancel");
+            dict["Booth_ExportEmpty"] = ("BoothStrings", "ExportEmpty");
+            dict["Booth_ExportDone"] = ("BoothStrings", "ExportDone");
+            dict["Booth_ExportFailed"] = ("BoothStrings", "ExportFailed");
+            dict["Booth_BackToWhiteboard"] = ("BoothStrings", "BackToWhiteboard");
+            dict["Booth_Minimize"] = ("BoothStrings", "Minimize");
+            dict["Booth_ExitBooth"] = ("BoothStrings", "ExitBooth");
             dict["Booth_Present"] = ("BoothStrings", "Present");
             dict["Booth_Resolution_Tooltip"] = ("BoothStrings", "Resolution_Tooltip");
             dict["Booth_Rotate"] = ("BoothStrings", "Rotate");
@@ -1166,6 +1180,7 @@ namespace Ink_Canvas.Properties
             dict["Theme_QuickPanelOpacity"] = ("ThemeStrings", "Theme_QuickPanelOpacity");
             dict["Theme_AutoCollapseQuickPanel"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanel");
             dict["Theme_AutoCollapseQuickPanelDelay"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanelDelay");
+            dict["Theme_AutoCollapseQuickPanelOnOutsideClick"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanelOnOutsideClick");
             dict["Theme_Upload"] = ("ThemeStrings", "Theme_Upload");
             dict["Theme_UseLegacyFloatingBarUI"] = ("ThemeStrings", "Theme_UseLegacyFloatingBarUI");
             dict["Theme_WindowBackdrop"] = ("ThemeStrings", "Theme_WindowBackdrop");
@@ -1173,6 +1188,9 @@ namespace Ink_Canvas.Properties
             dict["Theme_WindowBackdrop_Acrylic10"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic10");
             dict["Theme_WindowBackdrop_Acrylic11"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic11");
             dict["Theme_WindowBackdrop_Description"] = ("ThemeStrings", "Theme_WindowBackdrop_Description");
+            dict["Theme_WindowBackdrop_GroupLegacy"] = ("ThemeStrings", "Theme_WindowBackdrop_GroupLegacy");
+            dict["Theme_WindowBackdrop_GroupModern"] = ("ThemeStrings", "Theme_WindowBackdrop_GroupModern");
+            dict["Theme_WindowBackdrop_LegacyTip"] = ("ThemeStrings", "Theme_WindowBackdrop_LegacyTip");
             dict["Theme_WindowBackdrop_Mica"] = ("ThemeStrings", "Theme_WindowBackdrop_Mica");
             dict["Theme_WindowBackdrop_None"] = ("ThemeStrings", "Theme_WindowBackdrop_None");
             dict["Theme_WindowBackdrop_Tabbed"] = ("ThemeStrings", "Theme_WindowBackdrop_Tabbed");
@@ -1481,6 +1499,22 @@ namespace Ink_Canvas.Properties
         }
 
         public static ResourceManager ResourceManager => CommonStrings.ResourceManager;
+
+        /// <summary>读取本地化文案；键未映射或资源缺失时返回调用方提供的兜底文案。</summary>
+        public static string GetStringOrFallback(string key, string fallback)
+        {
+            try
+            {
+                var value = GetString(key);
+                if (!string.IsNullOrWhiteSpace(value) && !value.StartsWith("#", StringComparison.Ordinal))
+                    return value;
+            }
+            catch
+            {
+                // 资源读取异常时使用兜底文案
+            }
+            return fallback;
+        }
 
         public static string GetString(string key)
         {

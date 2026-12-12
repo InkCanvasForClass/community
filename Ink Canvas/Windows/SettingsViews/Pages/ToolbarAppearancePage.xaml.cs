@@ -69,14 +69,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             // 加载工具栏位置
             string positionTag = settings.Appearance.ToolbarPosition.ToString();
-            foreach (ComboBoxItem item in ToolbarPositionComboBox.Items)
-            {
-                if ((string)item.Tag == positionTag)
-                {
-                    ToolbarPositionComboBox.SelectedItem = item;
-                    break;
-                }
-            }
+            SelectComboBoxItemByTag(ToolbarPositionComboBox, positionTag);
+            SelectComboBoxItemByTag(HorizontalToolbarDockEdgeComboBox, settings.Appearance.HorizontalToolbarDockEdge.ToString());
+            SelectComboBoxItemByTag(VerticalToolbarDockEdgeComboBox, settings.Appearance.VerticalToolbarDockEdge.ToString());
+            UpdateToolbarDockEdgeVisibility(settings.Appearance.ToolbarPosition);
 
             // 加载翻转内容设置
             if (CardReverseToolbarContent != null)
@@ -88,6 +84,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (ToggleSwitchAutoFlipWhenSpaceInsufficient != null)
             {
                 ToggleSwitchAutoFlipWhenSpaceInsufficient.IsOn = settings.Appearance.AutoFlipWhenSpaceInsufficient;
+            }
+
+            // 加载空间充足时自动翻回设置
+            if (ToggleSwitchAutoFlipBackWhenSpaceSufficient != null)
+            {
+                ToggleSwitchAutoFlipBackWhenSpaceSufficient.IsChecked = settings.Appearance.AutoFlipBackWhenSpaceSufficient;
             }
 
             // 加载自动翻转后翻转组件内容设置
@@ -224,16 +226,65 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsActionHub.OnFloatingBarOpacityInPPTChanged(val);
         }
 
+        private static void SelectComboBoxItemByTag(ComboBox comboBox, string tag)
+        {
+            if (comboBox == null) return;
+            foreach (ComboBoxItem item in comboBox.Items)
+            {
+                if ((string)item.Tag == tag)
+                {
+                    comboBox.SelectedItem = item;
+                    break;
+                }
+            }
+        }
+
+        private void UpdateToolbarDockEdgeVisibility(ToolbarPosition position)
+        {
+            bool vertical = position is ToolbarPosition.Top or ToolbarPosition.Bottom;
+            if (CardHorizontalToolbarDockEdge != null)
+                CardHorizontalToolbarDockEdge.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
+            if (CardVerticalToolbarDockEdge != null)
+                CardVerticalToolbarDockEdge.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void ToolbarPositionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!_isLoaded) return;
             if (ToolbarPositionComboBox.SelectedItem is not ComboBoxItem selectedItem) return;
 
             if (Enum.TryParse<ToolbarPosition>((string)selectedItem.Tag, out var position))
             {
+                UpdateToolbarDockEdgeVisibility(position);
+                if (!_isLoaded) return;
                 SettingsManager.Settings.Appearance.ToolbarPosition = position;
                 SettingsManager.SaveSettingsToFile();
                 SettingsActionHub.OnToolbarPositionChanged(position);
+            }
+        }
+
+        private void HorizontalToolbarDockEdgeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            if (HorizontalToolbarDockEdgeComboBox.SelectedItem is not ComboBoxItem selectedItem) return;
+
+            if (Enum.TryParse<HorizontalToolbarDockEdge>((string)selectedItem.Tag, out var dockEdge))
+            {
+                SettingsManager.Settings.Appearance.HorizontalToolbarDockEdge = dockEdge;
+                SettingsManager.SaveSettingsToFile();
+                SettingsActionHub.OnToolbarDockEdgeChanged();
+            }
+        }
+
+        private void VerticalToolbarDockEdgeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            if (VerticalToolbarDockEdgeComboBox.SelectedItem is not ComboBoxItem selectedItem) return;
+
+            if (Enum.TryParse<VerticalToolbarDockEdge>((string)selectedItem.Tag, out var dockEdge))
+            {
+                SettingsManager.Settings.Appearance.VerticalToolbarDockEdge = dockEdge;
+                SettingsManager.SaveSettingsToFile();
+                SettingsActionHub.OnToolbarDockEdgeChanged();
             }
         }
 
@@ -253,6 +304,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (ToggleSwitchAutoFlipWhenSpaceInsufficient == null) return;
 
             SettingsManager.Settings.Appearance.AutoFlipWhenSpaceInsufficient = ToggleSwitchAutoFlipWhenSpaceInsufficient.IsOn;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void AutoFlipBackWhenSpaceSufficientToggleSwitch_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            if (ToggleSwitchAutoFlipBackWhenSpaceSufficient == null) return;
+
+            SettingsManager.Settings.Appearance.AutoFlipBackWhenSpaceSufficient = ToggleSwitchAutoFlipBackWhenSpaceSufficient.IsChecked == true;
             SettingsManager.SaveSettingsToFile();
         }
 

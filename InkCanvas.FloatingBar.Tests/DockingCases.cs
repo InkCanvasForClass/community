@@ -14,6 +14,17 @@ namespace InkCanvas.FloatingBar.Tests
         private async Task DockingCases()
         {
             await Case("drag release near default position snaps back to center", SnapAfterDrag);
+            foreach (var position in new[] { ToolbarPosition.Right, ToolbarPosition.Left })
+            foreach (var dockEdge in new[] { HorizontalToolbarDockEdge.Top, HorizontalToolbarDockEdge.Bottom })
+                await Case($"dock: {position} horizontal {dockEdge} placement and center snap",
+                    () => HorizontalDockAndCenterSnap(position, dockEdge));
+            foreach (var position in new[] { ToolbarPosition.Top, ToolbarPosition.Bottom })
+            foreach (var dockEdge in new[] { VerticalToolbarDockEdge.Left, VerticalToolbarDockEdge.Right })
+                await Case($"dock: {position} vertical {dockEdge} placement and vertical center snap",
+                    () => VerticalDockAndCenterSnap(position, dockEdge));
+            await Case("dock: vertical flipped bar can still center-snap when flip-back disabled",
+                VerticalFlippedCenterSnap);
+            await Case("dock: sub-popup placement follows dock edge", DockPopupPlacementFollowsEdge);
             foreach (var orientation in new[] { ToolbarPosition.Right, ToolbarPosition.Bottom })
                 await Case($"{orientation}: edge flip and unfold preserve the dragged head", () => FlipAtEdge(orientation));
             await Case("disabling animation during placement applies the new position immediately", DisablePlacementMotion);
@@ -126,6 +137,212 @@ namespace InkCanvas.FloatingBar.Tests
                 }
             }
             finally { settings.UnFoldButtonImageType = original; side.ApplySettings(); }
+        }
+
+        private Rect ScreenBarRectDip()
+        {
+            var grid = _window.GridFloatingBarContainer;
+            var tl = _window.PointFromScreen(grid.PointToScreen(new Point(0, 0)));
+            var br = _window.PointFromScreen(grid.PointToScreen(new Point(grid.ActualWidth, grid.ActualHeight)));
+            return new Rect(
+                Math.Min(tl.X, br.X), Math.Min(tl.Y, br.Y),
+                Math.Abs(br.X - tl.X), Math.Abs(br.Y - tl.Y));
+        }
+
+        private Rect ScreenHeadRectDip()
+        {
+            var head = _window.BorderFloatingBarMoveControls;
+            var tl = _window.PointFromScreen(head.PointToScreen(new Point(0, 0)));
+            var br = _window.PointFromScreen(head.PointToScreen(new Point(head.ActualWidth, head.ActualHeight)));
+            return new Rect(
+                Math.Min(tl.X, br.X), Math.Min(tl.Y, br.Y),
+                Math.Abs(br.X - tl.X), Math.Abs(br.Y - tl.Y));
+        }
+
+        private async Task HorizontalDockAndCenterSnap(ToolbarPosition position, HorizontalToolbarDockEdge dockEdge)
+        {
+            await Prepare(position);
+            var appearance = MainWindow.Settings.Appearance;
+            try
+            {
+                appearance.HorizontalToolbarDockEdge = dockEdge;
+                _window.UpdateToolbarDockEdge();
+                await Until("horizontal dock settled", () => Idle);
+
+                var homeScreenBar = ScreenBarRectDip();
+                var homeScreenHead = ScreenHeadRectDip().TopLeft;
+                double screenW = _window.ActualWidth;
+                double screenH = _window.ActualHeight;
+                if (dockEdge == HorizontalToolbarDockEdge.Top)
+                    Check(homeScreenBar.Top < 25, $"{position}/{dockEdge}: expected near top edge, got Bar.Top={homeScreenBar.Top:F1}");
+                else
+                    Check(homeScreenBar.Bottom > screenH - 120, $"{position}/{dockEdge}: expected near bottom edge, got Bar.Bottom={homeScreenBar.Bottom:F1}");
+                Near(screenW / 2.0, homeScreenBar.Left + homeScreenBar.Width / 2.0, $"{position}/{dockEdge}: centered horizontally", 3.0);
+
+                // Drag outside snap zone -> stays at dropped spot and leaves centered mode
+                var grab = ScreenHeadRectDip().TopLeft + new Vector(12, 12);
+                var farRelease = grab + new Vector(200, dockEdge == HorizontalToolbarDockEdge.Top ? 160 : -160);
+                _window.BeginFloatingBarDrag(grab);
+                _window.DragFloatingBarTo(farRelease);
+                _window.EndFloatingBarDrag(farRelease);
+                await Until("horizontal far drag settled", () => Idle);
+                Check(!_window._floatingBarCenteredMode, $"{position}/{dockEdge}: far drag stayed in centered mode");
+
+                // Drag back within snap zone -> snaps to configured Top/Bottom center and re-enters centered mode
+                var snapGrab = ScreenHeadRectDip().TopLeft + new Vector(12, 12);
+                var deltaBack = (homeScreenHead + new Vector(12, 12)) - snapGrab + new Vector(-40, dockEdge == HorizontalToolbarDockEdge.Top ? 35 : -35);
+                var snapRelease = snapGrab + deltaBack;
+                _window.BeginFloatingBarDrag(snapGrab);
+                _window.DragFloatingBarTo(snapRelease);
+                _window.EndFloatingBarDrag(snapRelease);
+                await Until("horizontal center snap settled", () => Idle);
+
+                AtPoint(homeScreenHead, ScreenHeadRectDip().TopLeft, $"{position}/{dockEdge}: snapped head back to dock center");
+                Check(_window._floatingBarCenteredMode, $"{position}/{dockEdge}: did not re-enter centered mode");
+            }
+            finally
+            {
+                appearance.HorizontalToolbarDockEdge = HorizontalToolbarDockEdge.Bottom;
+            }
+        }
+
+        private async Task VerticalDockAndCenterSnap(ToolbarPosition position, VerticalToolbarDockEdge dockEdge)
+        {
+            await Prepare(position);
+            var appearance = MainWindow.Settings.Appearance;
+            try
+            {
+                appearance.VerticalToolbarDockEdge = dockEdge;
+                _window.UpdateToolbarDockEdge();
+                await Until("vertical dock settled", () => Idle);
+
+                var homeScreenBar = ScreenBarRectDip();
+                var homeScreenHead = ScreenHeadRectDip().TopLeft;
+                double screenW = _window.ActualWidth;
+                double screenH = _window.ActualHeight;
+                if (dockEdge == VerticalToolbarDockEdge.Left)
+                    Check(homeScreenBar.Left < 25, $"{position}/{dockEdge}: expected near left edge, got Bar.Left={homeScreenBar.Left:F1}");
+                else
+                    Check(homeScreenBar.Right > screenW - 25, $"{position}/{dockEdge}: expected near right edge, got Bar.Right={homeScreenBar.Right:F1}");
+                Near(screenH / 2.0, homeScreenBar.Top + homeScreenBar.Height / 2.0, $"{position}/{dockEdge}: centered vertically", 3.0);
+
+                // Drag outside snap zone -> stays outside centered mode
+                var grab = ScreenHeadRectDip().TopLeft + new Vector(12, 12);
+                var farRelease = grab + new Vector(dockEdge == VerticalToolbarDockEdge.Left ? 180 : -180, 180);
+                _window.BeginFloatingBarDrag(grab);
+                _window.DragFloatingBarTo(farRelease);
+                _window.EndFloatingBarDrag(farRelease);
+                await Until("vertical far drag settled", () => Idle);
+                Check(!_window._floatingBarCenteredMode, $"{position}/{dockEdge}: far drag stayed in centered mode");
+
+                // Drag back near vertical center & docked Left/Right edge -> snaps to vertical center
+                var snapGrab = ScreenHeadRectDip().TopLeft + new Vector(12, 12);
+                var deltaBack = (homeScreenHead + new Vector(12, 12)) - snapGrab + new Vector(dockEdge == VerticalToolbarDockEdge.Left ? 35 : -35, -50);
+                var snapRelease = snapGrab + deltaBack;
+                _window.BeginFloatingBarDrag(snapGrab);
+                _window.DragFloatingBarTo(snapRelease);
+                _window.EndFloatingBarDrag(snapRelease);
+                await Until("vertical center snap settled", () => Idle);
+
+                AtPoint(homeScreenHead, ScreenHeadRectDip().TopLeft, $"{position}/{dockEdge}: snapped head back to vertical center");
+                Check(_window._floatingBarCenteredMode, $"{position}/{dockEdge}: did not re-enter centered mode");
+
+                // Mode switch in snapped vertical centered mode preserves vertical center
+                double expectedCenterY = ScreenBarRectDip().Top + ScreenBarRectDip().Height / 2.0;
+                _window.SetAnnotationModeFromAutomation(true);
+                await Until("vertical pen expand settled", () => Idle);
+                var expandedBar = ScreenBarRectDip();
+                Near(expectedCenterY, expandedBar.Top + expandedBar.Height / 2.0, $"{position}/{dockEdge}: Pen mode drifted vertical center", 2.5);
+            }
+            finally
+            {
+                appearance.VerticalToolbarDockEdge = VerticalToolbarDockEdge.Right;
+            }
+        }
+
+        private async Task VerticalFlippedCenterSnap()
+        {
+            await Prepare(ToolbarPosition.Top);
+            var appearance = MainWindow.Settings.Appearance;
+            bool prevAutoFlip = appearance.AutoFlipWhenSpaceInsufficient;
+            bool prevFlipBack = appearance.AutoFlipBackWhenSpaceSufficient;
+            try
+            {
+                appearance.VerticalToolbarDockEdge = VerticalToolbarDockEdge.Left;
+                appearance.AutoFlipWhenSpaceInsufficient = true;
+                appearance.AutoFlipBackWhenSpaceSufficient = false;
+                _window.UpdateToolbarDockEdge();
+                await Until("vertical flipped setup settled", () => Idle);
+
+                double screenH = _window.ActualHeight;
+                var homeBar = ScreenBarRectDip();
+
+                // Drag to top edge so handle flips from bottom to top (headAtEnd: true -> false)
+                var headNow = ScreenHeadRectDip().TopLeft;
+                var grab = headNow + new Vector(12, 12);
+                var topEdgeRelease = grab + new Vector(0, 12 - headNow.Y);
+                _window.BeginFloatingBarDrag(grab);
+                _window.DragFloatingBarTo(topEdgeRelease);
+                _window.EndFloatingBarDrag(topEdgeRelease);
+                await Until("vertical flip settled", () => Idle);
+
+                // Drag back near Left vertical center; keep flipped head at top while re-entering centered mode
+                var backHeadNow = ScreenHeadRectDip().TopLeft;
+                var backGrab = backHeadNow + new Vector(12, 12);
+                double targetCenterTop = (screenH - homeBar.Height) / 2.0;
+                var backRelease = backGrab + new Vector(20 - backHeadNow.X, (targetCenterTop + 30) - backHeadNow.Y);
+                _window.BeginFloatingBarDrag(backGrab);
+                _window.DragFloatingBarTo(backRelease);
+                _window.EndFloatingBarDrag(backRelease);
+                await Until("vertical flipped center snap settled", () => Idle);
+
+                var snappedBar = ScreenBarRectDip();
+                Check(_window._floatingBarCenteredMode, "flipped vertical toolbar failed to re-enter centered mode");
+                Near(screenH / 2.0, snappedBar.Top + snappedBar.Height / 2.0, "flipped vertical toolbar center Y", 2.5);
+                Check(snappedBar.Left < 25, $"flipped vertical toolbar did not snap to Left dock: Bar.Left={snappedBar.Left:F1}");
+            }
+            finally
+            {
+                appearance.VerticalToolbarDockEdge = VerticalToolbarDockEdge.Right;
+                appearance.AutoFlipWhenSpaceInsufficient = prevAutoFlip;
+                appearance.AutoFlipBackWhenSpaceSufficient = prevFlipBack;
+            }
+        }
+
+        private async Task DockPopupPlacementFollowsEdge()
+        {
+            await Prepare(ToolbarPosition.Right);
+            var appearance = MainWindow.Settings.Appearance;
+            try
+            {
+                var callback = _window.BorderTools.CustomPopupPlacementCallback;
+                Check(callback != null, "BorderTools CustomPopupPlacementCallback is null");
+                var popupSize = new Size(200, 120);
+                var targetSize = new Size(44, 44);
+
+                appearance.HorizontalToolbarDockEdge = HorizontalToolbarDockEdge.Bottom;
+                var bottomFirst = callback(popupSize, targetSize, default)[0];
+                Check(bottomFirst.Point.Y < 0, $"Bottom dock primary popup should open above: Y={bottomFirst.Point.Y}");
+
+                appearance.HorizontalToolbarDockEdge = HorizontalToolbarDockEdge.Top;
+                var topFirst = callback(popupSize, targetSize, default)[0];
+                Check(topFirst.Point.Y >= targetSize.Height, $"Top dock primary popup should open below: Y={topFirst.Point.Y}");
+
+                appearance.ToolbarPosition = ToolbarPosition.Top;
+                appearance.VerticalToolbarDockEdge = VerticalToolbarDockEdge.Right;
+                var rightFirst = callback(popupSize, targetSize, default)[0];
+                Check(rightFirst.Point.X < 0, $"Right dock primary popup should open left: X={rightFirst.Point.X}");
+
+                appearance.VerticalToolbarDockEdge = VerticalToolbarDockEdge.Left;
+                var leftFirst = callback(popupSize, targetSize, default)[0];
+                Check(leftFirst.Point.X >= targetSize.Width, $"Left dock primary popup should open right: X={leftFirst.Point.X}");
+            }
+            finally
+            {
+                appearance.ToolbarPosition = ToolbarPosition.Right;
+                appearance.HorizontalToolbarDockEdge = HorizontalToolbarDockEdge.Bottom;
+                appearance.VerticalToolbarDockEdge = VerticalToolbarDockEdge.Right;
+            }
         }
     }
 }

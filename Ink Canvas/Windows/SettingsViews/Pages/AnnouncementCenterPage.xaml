@@ -4,8 +4,10 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:converter="clr-namespace:Ink_Canvas.Converter"
+      xmlns:helpers="clr-namespace:Ink_Canvas.Helpers"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
+      FillViewport="True"
       Title="{x:Static props:AnnouncementStrings.CenterTitle}">
 
 <Grid Margin="59,0,59,24">
@@ -60,7 +62,7 @@
                            TextWrapping="Wrap" />
                 <TextBlock x:Name="AnnouncementCountTextBlock"
                            Margin="0,6,0,0"
-                           Opacity="0.72"
+                           Opacity="0.9"
                            TextWrapping="Wrap" />
             </StackPanel>
 
@@ -91,6 +93,7 @@
                          BorderThickness="0"
                          Background="Transparent"
                          HorizontalContentAlignment="Stretch"
+                         helpers:ScrollViewerPanningHelper.PanningMode="VerticalFirst"
                          SelectionChanged="AnnouncementListBox_SelectionChanged">
                 <ListView.Template>
                     <ControlTemplate TargetType="ListView">
@@ -159,7 +162,7 @@
                                                MaxHeight="42"
                                                TextWrapping="Wrap"
                                                TextTrimming="CharacterEllipsis"
-                                               Opacity="0.76" />
+                                               Opacity="0.9" />
                                     <TextBlock Text="{Binding CreatedAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
                                                Margin="0,7,0,0"
                                                Style="{StaticResource AnnouncementMetaTextBlockStyle}" />
@@ -197,7 +200,9 @@
                                Style="{StaticResource AnnouncementMetaTextBlockStyle}" />
                 </handy:SimpleStackPanel>
 
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer Grid.Row="2"
+                              VerticalScrollBarVisibility="Auto"
+                              PanningMode="VerticalFirst">
                     <StackPanel>
                         <TextBlock x:Name="DetailContentTextBlock"
                                    TextWrapping="Wrap"
@@ -212,7 +217,7 @@
                    Text="{x:Static props:AnnouncementStrings.NoItems}"
                    HorizontalAlignment="Center"
                    VerticalAlignment="Center"
-                   Opacity="0.65"
+                   Opacity="0.9"
                    Visibility="Collapsed" />
     </Grid>
 </Grid>

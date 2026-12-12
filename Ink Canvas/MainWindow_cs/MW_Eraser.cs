@@ -27,6 +27,31 @@ namespace Ink_Canvas
 
         private Matrix scaleMatrix = new Matrix();
 
+        /// <summary>
+        /// 一个正在擦除的指针（笔 / 鼠标 / 每根手指各一份）。
+        /// 面积擦每个指针持有独立的增量命中器，线擦共用同一份待删除预览集合。
+        /// </summary>
+        private sealed class EraserPointerState
+        {
+            public long Key;
+            public bool LineMode;
+            public IncrementalStrokeHitTester HitTester;
+            public Image Feedback;
+            public bool UsesPrimaryFeedback;
+            public Point LastPoint;
+            public bool HasLastPoint;
+        }
+
+        private Dictionary<long, EraserPointerState> _activeErasers = new();
+        // 线擦预览：已经把笔迹从画布上摘下，暂时画在半透明层里，抬手/手势接管时统一删除。
+        private List<Stroke> _pendingLineEraseStrokes = new();
+        private HashSet<Stroke> _pendingLineEraseSet = new();
+        private List<DrawingVisual> _pendingLineEraseVisuals = new();
+        private VisualCanvas _strokeErasePreviewLayer;
+
+        private const long EraserKeyTouchBase = 1L << 32;
+        private const long EraserKeyMouse = 2L << 32;
+
         // 橡皮擦覆盖层相关控件
         private System.Windows.Controls.Canvas eraserOverlayCanvas;
         private Image eraserFeedback;
@@ -39,6 +64,7 @@ namespace Ink_Canvas
         {
             var canvas = (System.Windows.Controls.Canvas)sender;
             eraserOverlayCanvas = canvas;
+            _strokeErasePreviewLayer = StrokeErasePreviewLayer;
 
             // d:Visibility is design-time only.  Before this was set explicitly, the
             // overlay was Visible from the first frame even though the eraser was not
@@ -54,35 +80,20 @@ namespace Ink_Canvas
                 eraserFeedbackTranslateTransform = eraserFeedback.RenderTransform as TranslateTransform;
             }
 
-            // 绑定事件处理
-            canvas.StylusDown += ((o, args) =>
-            {
-                if (args.StylusDevice.TabletDevice.Type == TabletDeviceType.Stylus) canvas.CaptureStylus();
-                EraserOverlay_PointerDown(sender);
-            });
-            canvas.StylusUp += ((o, args) =>
-            {
-                if (args.StylusDevice.TabletDevice.Type == TabletDeviceType.Stylus) canvas.ReleaseStylusCapture();
-                EraserOverlay_PointerUp(sender);
-            });
-            canvas.StylusMove += ((o, args) =>
-            {
-                EraserOverlay_PointerMove(sender, args.GetPosition(inkCanvas));
-            });
-            canvas.MouseDown += ((o, args) =>
-            {
-                canvas.CaptureMouse();
-                EraserOverlay_PointerDown(sender);
-            });
-            canvas.MouseUp += ((o, args) =>
-            {
-                canvas.ReleaseMouseCapture();
-                EraserOverlay_PointerUp(sender);
-            });
-            canvas.MouseMove += ((o, args) =>
-            {
-                EraserOverlay_PointerMove(sender, args.GetPosition(inkCanvas));
-            });
+            // 绑定事件处理：笔/鼠标/触摸统一走按指针隔离的擦除状态，
+            // 多指书写模式下每根手指可以同时各擦各的。
+            canvas.StylusDown += EraserOverlay_StylusDown;
+            canvas.StylusMove += EraserOverlay_StylusMove;
+            canvas.StylusUp += EraserOverlay_StylusUp;
+            canvas.TouchDown += EraserOverlay_TouchDown;
+            canvas.TouchMove += EraserOverlay_TouchMove;
+            canvas.TouchUp += EraserOverlay_TouchUp;
+            canvas.MouseDown += EraserOverlay_MouseDown;
+            canvas.MouseMove += EraserOverlay_MouseMove;
+            canvas.MouseUp += EraserOverlay_MouseUp;
+            canvas.LostTouchCapture += EraserOverlay_LostTouchCapture;
+            canvas.LostStylusCapture += EraserOverlay_LostStylusCapture;
+            canvas.LostMouseCapture += EraserOverlay_LostMouseCapture;
 
             // 设置橡皮擦样式
             UpdateEraserStyle();
@@ -156,43 +167,6 @@ namespace Ink_Canvas
             }
         }
 
-        /// <summary>
-        /// 橡皮擦抬起事件处理
-        /// </summary>
-        private void EraserOverlay_PointerUp(object sender)
-        {
-            if (!isUsingGeometryEraser) return;
-
-            // 解锁
-            isUsingGeometryEraser = false;
-
-            // 释放捕获
-            ((UIElement)sender).ReleaseMouseCapture();
-            ((UIElement)sender).ReleaseStylusCapture();
-            ((UIElement)sender).ReleaseAllTouchCaptures();
-
-            // 隐藏橡皮擦反馈
-            if (eraserFeedback != null)
-            {
-                eraserFeedback.Visibility = Visibility.Collapsed;
-            }
-
-            // 结束碰撞检测
-            if (hitTester != null)
-            {
-                hitTester.EndHitTesting();
-                hitTester = null;
-                CommitPendingSecAgentEraseHistory();
-            }
-
-            // 提交橡皮擦历史记录
-            CommitPendingSecAgentEraseHistory();
-            CommitPendingGeometryEraseHistory();
-
-            // 橡皮擦自动切换回批注
-            HandleEraserOperationEnded();
-        }
-
         private void CommitPendingGeometryEraseHistory()
         {
             if (ReplacedStroke == null && AddedStroke == null) return;
@@ -248,6 +222,443 @@ namespace Ink_Canvas
                     hitTester.AddPoint(pt);
                 }
             }
+        }
+
+        // ================= 多指针擦除（笔 / 鼠标 / 触摸） =================
+
+        private bool CanUseOverlayEraserPointer()
+        {
+            if (inkCanvas == null || eraserOverlayCanvas == null) return false;
+            if (isPalmEraserActive) return false;
+            // 展台线擦保留原生触摸路径（覆盖层在展台下不启用），避免阻断展台双指手势。
+            if (_isVideoPresenterSpecialMode && inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke)
+                return false;
+            return inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint
+                || inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke;
+        }
+
+        private void EraserOverlay_StylusDown(object sender, StylusDownEventArgs e)
+        {
+            // 触摸提升出来的 Stylus 事件由 Touch 事件处理，避免同一根手指启动两次擦除。
+            if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch) return;
+            if (!CanUseOverlayEraserPointer()) return;
+
+            // 笔尾始终按面积擦处理（与 MainWindow_StylusDown 的既有行为保持一致）。
+            if (e.StylusDevice.Inverted && inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke)
+                inkCanvas.EditingMode = InkCanvasEditingMode.EraseByPoint;
+
+            eraserOverlayCanvas.CaptureStylus();
+            StartEraserPointer(e.StylusDevice.Id, e.GetPosition(inkCanvas), e.StylusDevice.Inverted);
+        }
+
+        private void EraserOverlay_StylusMove(object sender, StylusEventArgs e)
+        {
+            if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch) return;
+            MoveEraserPointer(e.StylusDevice.Id, e.GetPosition(inkCanvas));
+        }
+
+        private void EraserOverlay_StylusUp(object sender, StylusEventArgs e)
+        {
+            if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch) return;
+            if (!_activeErasers.ContainsKey(e.StylusDevice.Id)) return;
+            ReleaseOverlayPointerCapture(sender as UIElement, e.StylusDevice, null);
+            EndEraserPointer(e.StylusDevice.Id);
+        }
+
+        /// <summary>触摸会同时提升出 Mouse 事件；有任何触摸擦除时忽略鼠标副本，避免一根手指擦两次。</summary>
+        private bool HasActiveTouchEraser()
+            => _activeErasers != null
+               && _activeErasers.Keys.Any(key => key >= EraserKeyTouchBase && key < EraserKeyMouse);
+
+        private void EraserOverlay_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            // 由笔/触摸提升出的鼠标事件交给 Stylus/Touch 路径，避免重复擦除。
+            if (e.ChangedButton != MouseButton.Left || e.StylusDevice != null) return;
+            if (HasActiveTouchEraser()) return;
+            if (!CanUseOverlayEraserPointer()) return;
+            eraserOverlayCanvas.CaptureMouse();
+            StartEraserPointer(EraserKeyMouse, e.GetPosition(inkCanvas), false);
+        }
+
+        private void EraserOverlay_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (e.StylusDevice != null || e.LeftButton != MouseButtonState.Pressed) return;
+            if (HasActiveTouchEraser()) return;
+            MoveEraserPointer(EraserKeyMouse, e.GetPosition(inkCanvas));
+        }
+
+        private void EraserOverlay_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left || e.StylusDevice != null) return;
+            if (!_activeErasers.ContainsKey(EraserKeyMouse)) return;
+            ReleaseOverlayPointerCapture(sender as UIElement, null, null);
+            EndEraserPointer(EraserKeyMouse);
+        }
+
+        private void EraserOverlay_TouchDown(object sender, TouchEventArgs e)
+        {
+            if (!CanUseOverlayEraserPointer()) return;
+
+            // 双指手势优先：先进入画布手势跟踪，第二指按下时直接切手势并终止擦除。
+            if (TrackCanvasGestureTouchDown(e))
+            {
+                CancelActiveEraserPointersForGesture();
+                return;
+            }
+            if (TryStartCanvasGesture(e))
+            {
+                CancelActiveEraserPointersForGesture();
+                return;
+            }
+
+            // 触摸会先提升出一次鼠标按下，若鼠标副本已经开擦，这里收回它。
+            if (_activeErasers.ContainsKey(EraserKeyMouse))
+            {
+                EndEraserPointer(EraserKeyMouse);
+                eraserOverlayCanvas.ReleaseMouseCapture();
+            }
+
+            var key = EraserKeyTouchBase + e.TouchDevice.Id;
+            eraserOverlayCanvas.CaptureTouch(e.TouchDevice);
+            StartEraserPointer(key, e.GetTouchPoint(inkCanvas).Position, false);
+        }
+
+        private void EraserOverlay_TouchMove(object sender, TouchEventArgs e)
+        {
+            if (TryHandleCanvasGestureTouchMove(e)) return;
+            MoveEraserPointer(EraserKeyTouchBase + e.TouchDevice.Id, e.GetTouchPoint(inkCanvas).Position);
+        }
+
+        private void EraserOverlay_TouchUp(object sender, TouchEventArgs e)
+        {
+            if (TryHandleCanvasGestureTouchUp(e)) return;
+            var key = EraserKeyTouchBase + e.TouchDevice.Id;
+            if (!_activeErasers.ContainsKey(key)) return;
+            ReleaseOverlayPointerCapture(sender as UIElement, null, e.TouchDevice);
+            EndEraserPointer(key);
+        }
+
+        private void EraserOverlay_LostTouchCapture(object sender, TouchEventArgs e)
+        {
+            var key = EraserKeyTouchBase + e.TouchDevice.Id;
+            if (_activeErasers.ContainsKey(key)) EndEraserPointer(key);
+        }
+
+        private void EraserOverlay_LostStylusCapture(object sender, StylusEventArgs e)
+        {
+            if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch) return;
+            if (_activeErasers.ContainsKey(e.StylusDevice.Id)) EndEraserPointer(e.StylusDevice.Id);
+        }
+
+        private void EraserOverlay_LostMouseCapture(object sender, MouseEventArgs e)
+        {
+            if (_activeErasers.ContainsKey(EraserKeyMouse)) EndEraserPointer(EraserKeyMouse);
+        }
+
+        private void ReleaseOverlayPointerCapture(UIElement element, StylusDevice stylusDevice, TouchDevice touchDevice)
+        {
+            if (element == null) return;
+            try
+            {
+                if (touchDevice != null) element.ReleaseTouchCapture(touchDevice);
+                else if (stylusDevice != null) element.ReleaseStylusCapture();
+                else element.ReleaseMouseCapture();
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
+        private void StartEraserPointer(long key, Point point, bool forceAreaMode)
+        {
+            if (key < 0) return;
+            if (TryBlockFrozenPageMutation("擦除冻结页面")) return;
+            if (_activeErasers.ContainsKey(key))
+            {
+                MoveEraserPointer(key, point);
+                return;
+            }
+
+            if (currentSelectedElement != null)
+            {
+                currentSelectedElement.ReleaseMouseCapture();
+                UnselectElement(currentSelectedElement);
+                currentSelectedElement = null;
+            }
+            if (_activeErasers.Count == 0)
+                _secAgentEraseInitialStates?.Clear();
+
+            var state = new EraserPointerState
+            {
+                Key = key,
+                LineMode = isUsingStrokesEraser && !forceAreaMode,
+                LastPoint = point,
+                HasLastPoint = true
+            };
+            _activeErasers[key] = state;
+
+            if (state.LineMode)
+            {
+                EraseStrokesAlongSegment(point, point);
+                return;
+            }
+
+            try
+            {
+                state.HitTester = inkCanvas.Strokes.GetIncrementalStrokeHitTester(CreateGeometryEraserShape());
+                state.HitTester.StrokeHit += EraserGeometry_StrokeHit;
+                state.HitTester.AddPoint(point);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+            ShowEraserPointerFeedback(state, point);
+        }
+
+        private void MoveEraserPointer(long key, Point point)
+        {
+            if (!_activeErasers.TryGetValue(key, out var state)) return;
+            if (TryBlockFrozenPageMutation("擦除冻结页面"))
+            {
+                EndEraserPointer(key);
+                return;
+            }
+
+            EraseSecAgentSceneElementsAt(point);
+            if (state.LineMode)
+            {
+                EraseStrokesAlongSegment(state.HasLastPoint ? state.LastPoint : point, point);
+            }
+            else
+            {
+                try { state.HitTester?.AddPoint(point); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                ShowEraserPointerFeedback(state, point);
+            }
+
+            state.LastPoint = point;
+            state.HasLastPoint = true;
+        }
+
+        private void EndEraserPointer(long key)
+        {
+            if (!_activeErasers.TryGetValue(key, out var state)) return;
+            _activeErasers.Remove(key);
+
+            if (state.HitTester != null)
+            {
+                state.HitTester.StrokeHit -= EraserGeometry_StrokeHit;
+                try { state.HitTester.EndHitTesting(); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                state.HitTester = null;
+            }
+            RemoveEraserPointerFeedback(state);
+
+            if (_activeErasers.Count == 0) FinishEraserPointerGesture();
+        }
+
+        private void FinishEraserPointerGesture()
+        {
+            EndSecAgentStrokeErase();
+            CommitPendingSecAgentEraseHistory();
+            CommitPendingGeometryEraseHistory();
+            FinalizePendingLineErase();
+            HandleEraserOperationEnded();
+        }
+
+        /// <summary>
+        /// 双指手势接管画布时调用：结束所有指针擦除（线擦预览立即生效），
+        /// 之后两指用于移动/缩放/旋转画布。
+        /// </summary>
+        internal void CancelActiveEraserPointersForGesture()
+        {
+            // 先清理擦除状态，再释放覆盖层捕获，保证 LostTouchCapture 不会重复收尾、
+            // 也不会在手势开始时误启动橡皮擦自动切回计时器。
+            EndAllEraserPointers();
+            try { eraserOverlayCanvas?.ReleaseAllTouchCaptures(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
+        /// <summary>结束全部指针擦除；已划过的线擦预览在这里真正删除并合并撤销记录。</summary>
+        private void EndAllEraserPointers()
+        {
+            if (_activeErasers == null) return;
+            if (_activeErasers.Count == 0 && (_pendingLineEraseStrokes?.Count ?? 0) == 0) return;
+
+            foreach (var state in _activeErasers.Values.ToArray())
+            {
+                if (state.HitTester != null)
+                {
+                    state.HitTester.StrokeHit -= EraserGeometry_StrokeHit;
+                    try { state.HitTester.EndHitTesting(); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    state.HitTester = null;
+                }
+                RemoveEraserPointerFeedback(state);
+            }
+            _activeErasers.Clear();
+            EndSecAgentStrokeErase();
+            CommitPendingSecAgentEraseHistory();
+            CommitPendingGeometryEraseHistory();
+            FinalizePendingLineErase();
+        }
+
+        private void ShowEraserPointerFeedback(EraserPointerState state, Point point)
+        {
+            if (eraserOverlayCanvas == null) return;
+
+            double width = Math.Max(eraserWidth, 10);
+            double height = isEraserCircleShape ? eraserWidth : eraserWidth * 56 / 38;
+
+            var feedback = state.Feedback;
+            if (feedback == null)
+            {
+                // 第一个指针复用原有的橡皮擦反馈图；其余手指各创建一份，
+                // 保证多指同时擦除时每根手指都有位置提示。
+                if (eraserFeedback != null && !_activeErasers.Values.Any(s => s.UsesPrimaryFeedback))
+                {
+                    feedback = eraserFeedback;
+                    state.UsesPrimaryFeedback = true;
+                }
+                else if (eraserFeedback != null)
+                {
+                    feedback = new Image
+                    {
+                        Source = eraserFeedback.Source,
+                        Width = width,
+                        Height = height,
+                        IsHitTestVisible = false
+                    };
+                    eraserOverlayCanvas.Children.Add(feedback);
+                }
+                else return;
+                state.Feedback = feedback;
+            }
+
+            if (state.UsesPrimaryFeedback)
+            {
+                feedback.Width = width;
+                feedback.Height = height;
+                feedback.Visibility = Visibility.Visible;
+                if (eraserFeedbackTranslateTransform != null)
+                {
+                    eraserFeedbackTranslateTransform.X = point.X - width / 2;
+                    eraserFeedbackTranslateTransform.Y = point.Y - height / 2;
+                }
+            }
+            else
+            {
+                feedback.Width = width;
+                feedback.Height = height;
+                System.Windows.Controls.Canvas.SetLeft(feedback, point.X - width / 2);
+                System.Windows.Controls.Canvas.SetTop(feedback, point.Y - height / 2);
+            }
+        }
+
+        private void RemoveEraserPointerFeedback(EraserPointerState state)
+        {
+            if (state.Feedback == null) return;
+            if (state.UsesPrimaryFeedback)
+            {
+                state.Feedback.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                eraserOverlayCanvas?.Children.Remove(state.Feedback);
+            }
+            state.Feedback = null;
+            state.UsesPrimaryFeedback = false;
+        }
+
+        /// <summary>
+        /// 线擦：沿移动轨迹采样命中整条笔迹，摘下画布放进半透明预览层，
+        /// 等所有手指抬起后再统一删除并提交一条撤销记录。
+        /// </summary>
+        private void EraseStrokesAlongSegment(Point from, Point to)
+        {
+            var hits = new StrokeCollection();
+            var delta = to - from;
+            var steps = Math.Max(1, (int)Math.Ceiling(delta.Length / 4.0));
+            for (int i = 1; i <= steps; i++)
+            {
+                var point = from + delta * ((double)i / steps);
+                try
+                {
+                    foreach (Stroke stroke in inkCanvas.Strokes.HitTest(point, 1.0))
+                        hits.Add(stroke);
+                }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
+
+            if (hits.Count > 0) MarkStrokesForLineErase(hits);
+        }
+
+        private void MarkStrokesForLineErase(StrokeCollection hits)
+        {
+            if (hits == null || hits.Count == 0) return;
+            _pendingLineEraseSet ??= new HashSet<Stroke>();
+            _pendingLineEraseStrokes ??= new List<Stroke>();
+            _pendingLineEraseVisuals ??= new List<DrawingVisual>();
+
+            var added = false;
+            foreach (Stroke stroke in hits)
+            {
+                if (stroke == null || _pendingLineEraseSet.Contains(stroke)) continue;
+                if (stroke.ContainsPropertyData(FrozenStrokePropertyGuid)) continue;
+
+                var previousCommitType = _currentCommitType;
+                _currentCommitType = CommitReason.CodeInput;
+                try
+                {
+                    // 从画布摘下后 InkCanvas 不会再命中它；预览层负责半透明显示。
+                    inkCanvas.Strokes.Remove(stroke);
+                }
+                finally
+                {
+                    _currentCommitType = previousCommitType;
+                }
+                if (inkCanvas.Strokes.Contains(stroke)) continue;
+
+                _pendingLineEraseSet.Add(stroke);
+                _pendingLineEraseStrokes.Add(stroke);
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                    stroke.Draw(dc);
+                _pendingLineEraseVisuals.Add(visual);
+                added = true;
+            }
+
+            if (!added || _strokeErasePreviewLayer == null) return;
+            foreach (var visual in _pendingLineEraseVisuals)
+                if (!_strokeErasePreviewLayer.Visuals.Contains(visual))
+                    _strokeErasePreviewLayer.AddVisual(visual);
+            _strokeErasePreviewLayer.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>抬手/手势接管后真正删除线擦预览，并合并成一条撤销记录。</summary>
+        private void FinalizePendingLineErase()
+        {
+            if (_pendingLineEraseStrokes == null || _pendingLineEraseStrokes.Count == 0)
+            {
+                _pendingLineEraseSet?.Clear();
+                ClearLineErasePreview();
+                return;
+            }
+
+            var strokes = new StrokeCollection(_pendingLineEraseStrokes);
+            _pendingLineEraseStrokes.Clear();
+            _pendingLineEraseSet?.Clear();
+            ClearLineErasePreview();
+
+            timeMachine.CommitStrokeEraseHistory(strokes);
+            MarkCurrentPageInkChanged();
+        }
+
+        private void ClearLineErasePreview()
+        {
+            _pendingLineEraseVisuals?.Clear();
+            if (_strokeErasePreviewLayer == null) return;
+            _strokeErasePreviewLayer.Clear();
+            _strokeErasePreviewLayer.Visibility = Visibility.Collapsed;
         }
 
         /// <summary>
@@ -657,6 +1068,9 @@ namespace Ink_Canvas
         /// </summary>
         private void EraserGeometry_StrokeHit(object sender, StrokeHitEventArgs args)
         {
+            // 多指同时擦除时，另一个命中器可能已经改写了这条笔迹。
+            if (args.HitStroke == null || !inkCanvas.Strokes.Contains(args.HitStroke)) return;
+
             StrokeCollection eraseResult = args.GetPointEraseResults();
             StrokeCollection strokesToReplace = new StrokeCollection { args.HitStroke };
 
@@ -707,6 +1121,10 @@ namespace Ink_Canvas
         /// </summary>
         public void DisableEraserOverlay()
         {
+            // 切工具可能发生在指针抬起之前：先结束所有指针擦除，
+            // 已划过的线擦预览在这里真正删除并写入撤销记录。
+            EndAllEraserPointers();
+
             if (eraserOverlayCanvas != null)
             {
                 InputCaptureHelper.ReleaseOwnedCaptures(eraserOverlayCanvas);

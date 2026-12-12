@@ -1,0 +1,68 @@
+<handy:SettingsPage x:Class="Ink_Canvas.Windows.SettingsViews.Pages.InputPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:helpers="clr-namespace:Ink_Canvas.Windows.SettingsViews.Helpers"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+      mc:Ignorable="d"
+      Title="输入">
+    <handy:SimpleStackPanel MaxWidth="1000" HorizontalAlignment="Stretch"
+        Spacing="4">
+
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+            Text="输入模式" />
+
+        <handy:SettingsExpander x:Name="ExpanderInputMode"
+                Header="触摸输入来源"
+                Description="二选一：系统 Pointer/WPF 触摸，或直接解析 HID 报文的 RawInput 输入栈。启用 WinRT 墨迹时，非 RawInput 路径由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。"
+                IsExpanded="True">
+            <handy:SettingsExpander.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}" />
+            </handy:SettingsExpander.HeaderIcon>
+            <ComboBox x:Name="ComboBoxInputMode" MinWidth="220"
+                      SelectionChanged="ComboBoxInputMode_SelectionChanged">
+                <ComboBoxItem Content="系统 Pointer / WPF 输入" />
+                <ComboBoxItem Content="RawInput 输入栈" />
+            </ComboBox>
+            <handy:SettingsExpander.Items>
+                <handy:SettingsCard Header="输入调试信息"
+                        Description="在右上角帧率 HUD 中显示输入模式、设备数、活动触点和最近事件。">
+                    <handy:Switch helpers:SettingsBinder.PropertyPath="Input.ShowInputDebug" />
+                </handy:SettingsCard>
+                <handy:SettingsCard x:Name="CardUseRawInputHelper"
+                        Header="独立 RawInput 子进程"
+                        Description="仅在非管理员模式下提供：使用 UAC 高权限 helper 读取 RawInput，再通过共享内存交给主程序。管理员模式已有足够权限，会直接使用进程内线程；关闭或取消 UAC 时也会回退到进程内读取。"
+                        Visibility="Collapsed">
+                    <handy:Switch x:Name="ToggleUseRawInputHelper"
+                                  helpers:SettingsBinder.PropertyPath="Input.UseRawInputHelper"
+                                  Toggled="ToggleUseRawInputHelper_Toggled" />
+                </handy:SettingsCard>
+                <handy:SettingsCard Header="Raw 尺寸覆盖窗口"
+                        Description="独立置顶调试窗，强制替换 raw 触摸宽/高，用于验证手掌判定。">
+                    <handy:Switch x:Name="ToggleRawSizeOverrideWindow"
+                                  Toggled="ToggleRawSizeOverrideWindow_Toggled" />
+                </handy:SettingsCard>
+                <handy:SettingsCard Header="鼠标也由 RawInput 驱动"
+                        Description="画布上的鼠标落笔改由 RawInput 处理；工具栏、菜单、侧边栏仍由 WPF 原生处理。">
+                    <handy:Switch helpers:SettingsBinder.PropertyPath="Input.UseRawInputMouse" />
+                </handy:SettingsCard>
+                <handy:SettingsCard Header="多鼠标同时书写"
+                        Description="两只及以上鼠标同时活动时，每只鼠标独立落笔；期间系统指针会临时隐藏并钉住。">
+                    <handy:Switch helpers:SettingsBinder.PropertyPath="Input.MultiMouseWriting" />
+                </handy:SettingsCard>
+                <handy:SettingsCard Header="忽略上层应用，画布持续输入"
+                        Description="开启后 raw 触摸/鼠标不再判断输入是否落在画布上，画布被其他应用窗口遮挡时仍可继续书写；代价是侧边栏、工具栏区域在书写状态下的输入也会同时产生墨迹。">
+                    <handy:Switch helpers:SettingsBinder.PropertyPath="Input.ContinuousCanvasInput" />
+                </handy:SettingsCard>
+            </handy:SettingsExpander.Items>
+        </handy:SettingsExpander>
+
+        <handy:SettingsCard Header="当前输入路径"
+                Description="RawInput：画布上的触摸、鼠标书写与手掌擦由 raw 驱动，双指手势由 raw 计算，选择/橡皮/形状通过合成鼠标复用 WPF 逻辑；工具栏、菜单、其他窗口仍由 WPF 处理。">
+            <TextBlock x:Name="TextBlockInputSummary" Text="--" TextWrapping="Wrap"
+                       MaxWidth="520" HorizontalAlignment="Left" />
+        </handy:SettingsCard>
+
+    </handy:SimpleStackPanel>
+</handy:SettingsPage>

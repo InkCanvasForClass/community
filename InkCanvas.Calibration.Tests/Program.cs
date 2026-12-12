@@ -38,7 +38,7 @@ namespace InkCanvas.Calibration.Tests
             if (UInk.UInkReaderTests.IsRequested(args)) return UInk.UInkReaderTests.Dispatch(args);
             int failed = 0;
             var tests = new Action[] { TouchCalibrationTests.RunAll, PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
-                SpringSolverTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
+                SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
                 PalmGroupInputTests.RunAll, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
                 TemporaryPalmModePreservesAnnotation, PendingPointGroupPreservesAnnotation, TemporaryPalmModeDoesNotNotifyPlugin,
                 EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller,
@@ -49,7 +49,8 @@ namespace InkCanvas.Calibration.Tests
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll, FloatingBarEdgeFlip, StrokeFileOpenTests.RunAll };
-            if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
+            if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
+            if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
@@ -121,6 +122,8 @@ namespace InkCanvas.Calibration.Tests
             {
                 SettingsManager.Settings = new Settings();
                 var appearance = SettingsManager.Settings.Appearance;
+                Check(!appearance.AutoFlipBackWhenSpaceSufficient,
+                    "AutoFlipBackWhenSpaceSufficient must default to false");
                 appearance.DisableToolbarAnimation = true;
                 SettingsManager.Settings.Advanced.IsEnableAvoidFullScreenHelper = true;
                 toolbar = (Window)Activator.CreateInstance(typeof(Ink_Canvas.Windows.FloatingToolbarWindow),
@@ -142,11 +145,13 @@ namespace InkCanvas.Calibration.Tests
                     appearance.ToolbarPosition = position;
                     appearance.FlipContentOnAutoFlip = flipContent;
                     appearance.AutoFlipWhenSpaceInsufficient = true;
+                    appearance.AutoFlipBackWhenSpaceSufficient = false;
                     bar.Width = vertical ? 50 : 200;
                     bar.Height = vertical ? 200 : 50;
                     Call(window, "SetToolbarHeadPosition", position);
                     double screen = (double)Call(window, vertical ? "GetFloatingBarScreenHeight" : "GetFloatingBarScreenWidth", true);
                     double edge = preferEnd ? 10 : screen - 60;
+                    double oppositeEdge = preferEnd ? screen - 60 : 10;
                     double start = preferEnd ? edge - 150 : edge;
                     bar.Margin = vertical ? new Thickness(100, start, -2000, -200) : new Thickness(start, 100, -2000, -200);
                     Set(window, "_floatingBarCenterLineTarget", screen / 2);
@@ -173,8 +178,24 @@ namespace InkCanvas.Calibration.Tests
                     double threshold = preferEnd ? 155 : screen - 205;
                     Call(window, "PlaceFloatingBarAfterHeadToggle", threshold, true);
                     CheckEdge("hysteresis", threshold);
+
+                    // 默认关闭「空间充足时自动翻回」：移到空间充足的屏幕中央仍保持当前翻转方向
                     Call(window, "PlaceFloatingBarAfterHeadToggle", screen / 2, true);
-                    Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: did not return to preferred side");
+                    CheckEdge("stay flipped when flip-back disabled", screen / 2);
+
+                    // 移到另一侧边缘空间不足时，依然会自动翻回（因为当前侧空间不足）
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", oppositeEdge, true);
+                    Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: did not flip when opposite edge lacked space");
+
+                    // 重新翻出后开启「空间充足时自动翻回」：阈值内滞回保持，移回中央后自动翻回预设方向
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true);
+                    CheckEdge("re-flipped at edge", edge);
+                    appearance.AutoFlipBackWhenSpaceSufficient = true;
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", threshold, true);
+                    CheckEdge("flip-back hysteresis", threshold);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", screen / 2, true);
+                    Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: did not return to preferred side when flip-back enabled");
+
                     appearance.AutoFlipWhenSpaceInsufficient = false;
                     Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true);
                     Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: flipped while disabled");
@@ -183,6 +204,7 @@ namespace InkCanvas.Calibration.Tests
                 // Exercise the live WPF measure/arrange path as the ribbon grows and shrinks at the edge.
                 appearance.ToolbarPosition = ToolbarPosition.Right;
                 appearance.AutoFlipWhenSpaceInsufficient = true;
+                appearance.AutoFlipBackWhenSpaceSufficient = true;
                 Call(window, "SetToolbarHeadPosition", ToolbarPosition.Right);
                 var segment = root.Children.OfType<Border>().Single(child => child != head);
                 segment.Height = 50;

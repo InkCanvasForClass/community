@@ -1,3 +1,4 @@
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Globalization;
 using System.Windows;
@@ -12,39 +13,61 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace Ink_Canvas.Helpers
 {
     /// <summary>
-    /// 渲染帧率 HUD 悬浮窗：显示 WPF 真实出帧率、最差帧耗时与刷新率基准。
+    /// 右上角诊断 HUD：按画布、工具栏、菜单、设置窗口和运行后端分区显示。
     /// </summary>
-    /// <remarks>
-    /// 数据源是 <see cref="RenderFrameRateMonitor"/>（进程实际出帧），
-    /// 不是墨迹提交帧率——后者空闲时归零，看不出界面卡顿。
-    ///
-    /// 读数分三行，各自回答一个不同的问题：
-    /// - 帧率：最近 1 秒平均，稳定但不敏感；
-    /// - 最差帧：最近 1 秒最慢的一帧，掉帧尖峰都在这里；
-    /// - 刷新率：显示器物理上限，用来判断"当前是不是已经跑满"。
-    /// 只看平均帧率会漏掉"大部分帧 4ms、偶发一帧 200ms"这种典型卡顿。
-    /// </remarks>
-    internal sealed class RenderFpsOverlay : PerformanceTransparentWin
+    internal sealed class RenderFpsOverlay : Window
     {
-        private const int RefreshIntervalMs = 100;
+        private const int RefreshIntervalMs = 500;
+        private const double IdleThresholdMs = 250.0;
 
-        private readonly TextBlock _fpsText;
-        private readonly TextBlock _worstText;
-        private readonly TextBlock _envText;
+        private static readonly Brush ActiveGreen = Frozen(0x50, 0xD1, 0x70);
+        private static readonly Brush ActiveAmber = Frozen(0xFF, 0xC8, 0x4B);
+        private static readonly Brush ActiveRed = Frozen(0xFF, 0x6B, 0x6B);
+        private static readonly Brush IdleBrush = Frozen(0x9A, 0x9A, 0x9A);
+        private static readonly Brush ValueBrush = Frozen(0xE8, 0xE8, 0xE8);
+        private static readonly Brush LabelBrush = Frozen(0x9E, 0xA8, 0xB2);
+        private static readonly Brush SectionBrush = Frozen(0x7B, 0xC8, 0xD8);
+
+        private readonly Func<HudRuntimeSnapshot> _runtimeProvider;
+        private readonly HudDiagnosticsRuntime _diagnostics = new HudDiagnosticsRuntime();
         private readonly DispatcherTimer _refreshTimer;
+        private readonly StackPanel _panel;
+        private readonly Border _root;
+
+        private readonly TextBlock _frameSection;
+        private readonly HudRow _processRow;
+        private readonly HudRow _canvasRow;
+        private readonly HudRow _toolbarRow;
+        private readonly HudRow _menuRow;
+        private readonly HudRow _settingsRow;
+
+        private readonly TextBlock _contextSection;
+        private readonly HudRow _inputRow;
+        private readonly HudRow _canvasBackendRow;
+        private readonly HudRow _wpfSurfaceRow;
+        private readonly HudRow _recognitionRow;
+
+        private readonly TextBlock _runtimeSection;
+        private readonly HudRow _environmentRow;
+        private readonly HudRow _inkRuntimeRow;
+        private readonly TextBlock _inputDetailHeader;
+        private readonly TextBlock _inputDetailText;
+        private readonly TextBlock _emptyText;
+
         private bool _disposed;
-        private DispatcherTimer _zOrderGuard;
+        private ZOrderWatcher _zOrderWatcher;
+        private long _lastZOrderEnsureTick;
         private IntPtr _handle;
 
-        // 检查间隔：白板进出、窗口激活都会瞬间改变 Z 序，
-        // 500ms 足以让用户感觉不到，又不至于频繁调 Win32。
-        private static readonly TimeSpan ZOrderGuardInterval = TimeSpan.FromMilliseconds(500);
-
-        public RenderFpsOverlay()
+        public RenderFpsOverlay(Func<HudRuntimeSnapshot> runtimeProvider)
         {
-            MinWidth = 188;
-            Width = 260;
-            Height = 84;
+            _runtimeProvider = runtimeProvider;
+
+            Title = "ICC HUD";
+            Width = 430;
+            MinWidth = 360;
+            SizeToContent = SizeToContent.Height;
+            MaxHeight = Math.Max(90, SystemParameters.WorkArea.Height - 32);
             ShowInTaskbar = false;
             Topmost = true;
             Focusable = false;
@@ -57,47 +80,87 @@ namespace Ink_Canvas.Helpers
 
             SourceInitialized += OnSourceInitialized;
 
-            var panel = new StackPanel { Orientation = Orientation.Vertical };
-            var root = new Border
+            _panel = new StackPanel { Orientation = Orientation.Vertical };
+            _root = new Border
             {
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(190, 18, 18, 18)),
-                Padding = new Thickness(10, 6, 10, 6),
-                Child = panel
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(214, 18, 20, 23)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(11, 8, 11, 8),
+                Child = _panel
             };
 
-            _fpsText = new TextBlock
+            var title = new TextBlock
             {
-                Foreground = Brushes.LimeGreen,
-                FontSize = 15,
-                FontWeight = FontWeights.SemiBold,
-                Text = "FPS  --",
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                TextWrapping = TextWrapping.NoWrap
-            };
-            _worstText = new TextBlock
-            {
+                Text = "ICC HUD",
                 Foreground = Brushes.White,
-                FontSize = 11,
-                Margin = new Thickness(0, 2, 0, 0),
-                Text = "最差  -- ms",
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                TextWrapping = TextWrapping.NoWrap
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 4)
             };
-            _envText = new TextBlock
-            {
-                Foreground = new SolidColorBrush(Color.FromRgb(165, 165, 165)),
-                FontSize = 10,
-                Margin = new Thickness(0, 2, 0, 0),
-                Text = "--",
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                TextWrapping = TextWrapping.NoWrap
-            };
+            _panel.Children.Add(title);
 
-            panel.Children.Add(_fpsText);
-            panel.Children.Add(_worstText);
-            panel.Children.Add(_envText);
-            Content = root;
+            _frameSection = CreateSectionHeader("帧率");
+            _panel.Children.Add(_frameSection);
+            _processRow = CreateRow("进程 WPF");
+            _canvasRow = CreateRow("画布");
+            _toolbarRow = CreateRow("工具栏");
+            _menuRow = CreateRow("菜单");
+            _settingsRow = CreateRow("设置");
+            _panel.Children.Add(_processRow.Root);
+            _panel.Children.Add(_canvasRow.Root);
+            _panel.Children.Add(_toolbarRow.Root);
+            _panel.Children.Add(_menuRow.Root);
+            _panel.Children.Add(_settingsRow.Root);
+
+            _contextSection = CreateSectionHeader("路径与引擎");
+            _panel.Children.Add(_contextSection);
+            _inputRow = CreateRow("输入");
+            _canvasBackendRow = CreateRow("画布");
+            _wpfSurfaceRow = CreateRow("WPF");
+            _recognitionRow = CreateRow("识别");
+            _panel.Children.Add(_inputRow.Root);
+            _panel.Children.Add(_canvasBackendRow.Root);
+            _panel.Children.Add(_wpfSurfaceRow.Root);
+            _panel.Children.Add(_recognitionRow.Root);
+
+            _runtimeSection = CreateSectionHeader("运行状态");
+            _panel.Children.Add(_runtimeSection);
+            _environmentRow = CreateRow("环境");
+            _inkRuntimeRow = CreateRow("墨迹");
+            _panel.Children.Add(_environmentRow.Root);
+            _panel.Children.Add(_inkRuntimeRow.Root);
+
+            _inputDetailHeader = CreateSectionHeader("输入详情");
+            _inputDetailHeader.Margin = new Thickness(0, 5, 0, 0);
+            _panel.Children.Add(_inputDetailHeader);
+            _inputDetailText = new TextBlock
+            {
+                Foreground = Frozen(0x86, 0xD7, 0xE4),
+                FontSize = 10,
+                FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
+                LineHeight = 15,
+                Margin = new Thickness(0, 3, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            };
+            _panel.Children.Add(_inputDetailText);
+
+            _emptyText = new TextBlock
+            {
+                Text = "未选择显示项",
+                Foreground = IdleBrush,
+                FontSize = 11,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            _panel.Children.Add(_emptyText);
+
+            Content = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = _root
+            };
 
             _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
@@ -106,15 +169,17 @@ namespace Ink_Canvas.Helpers
             _refreshTimer.Tick += RefreshTimer_Tick;
 
             RenderFrameRateMonitor.Start();
+            _diagnostics.Start();
+            RefreshDiagnostics();
             _refreshTimer.Start();
 
             Loaded += (_, _) =>
             {
-                PositionBelowSettingsButton();
+                PositionTopRight();
                 EnsureTopmost();
                 StartZOrderGuard();
             };
-            SizeChanged += (_, _) => PositionBelowSettingsButton();
+            SizeChanged += (_, _) => PositionTopRight();
 
             Closed += (_, _) =>
             {
@@ -122,165 +187,394 @@ namespace Ink_Canvas.Helpers
                 _disposed = true;
                 _refreshTimer.Stop();
                 _refreshTimer.Tick -= RefreshTimer_Tick;
-                _zOrderGuard?.Stop();
-                _zOrderGuard = null;
+                _diagnostics.Dispose();
+                _zOrderWatcher?.Dispose();
+                _zOrderWatcher = null;
                 if (Application.Current?.MainWindow != null)
-                {
                     Application.Current.MainWindow.Activated -= OnMainWindowActivated;
-                }
                 RenderFrameRateMonitor.Stop();
             };
         }
 
         private void RefreshTimer_Tick(object sender, EventArgs e)
         {
-            if (_disposed) return;
+            if (!_disposed)
+                RefreshDiagnostics();
+        }
 
-            var snap = RenderFrameRateMonitor.TakeSnapshot();
-            var reference = RenderPacingController.DisplayRefreshRate;
+        private void RefreshDiagnostics()
+        {
+            var settings = SettingsManager.Settings?.Advanced?.Hud
+                ?? new HudDisplaySettings();
+            UpdateSectionVisibility(settings);
 
-            // 空闲优先判定：WPF 静止界面不渲染，此时"帧率低"是正常现象，
-            // 若直接显示数字，用户会误以为掉帧。
-            if (snap.IsIdle)
+            _diagnostics.ScanWindows();
+            var runtime = _runtimeProvider?.Invoke();
+            double reference = RenderPacingController.DisplayRefreshRate;
+
+            var process = RenderFrameRateMonitor.TakeSnapshot();
+            UpdateFrameRow(
+                _processRow,
+                process.Fps,
+                process.WorstFrameMs,
+                process.FrameCount,
+                process.SinceLastFrameMs,
+                available: true,
+                active: !process.IsIdle,
+                reference);
+
+            bool winRtCanvas = runtime?.WinRtInkActive == true;
+            if (winRtCanvas)
             {
-                _fpsText.Text = "FPS  空闲";
-                _fpsText.Foreground = new SolidColorBrush(Color.FromRgb(150, 150, 150));
+                var winRtCanvasSnapshot = _diagnostics.TakeWinRtCanvasSnapshot(
+                    runtime?.WinRtInkOverlayHandle ?? IntPtr.Zero);
+                UpdateWinRtCanvasFrameRow(_canvasRow, winRtCanvasSnapshot, reference);
+            }
+            else
+            {
+                var canvas = _diagnostics.TakeSnapshot(HudFrameTarget.Canvas);
+                UpdateFrameRow(
+                    _canvasRow,
+                    canvas.Fps,
+                    canvas.WorstFrameMs,
+                    canvas.FrameCount,
+                    canvas.SinceLastFrameMs,
+                    canvas.IsAvailable,
+                    canvas.IsActive,
+                    reference);
+            }
 
-                _worstText.Text = string.Format(CultureInfo.InvariantCulture,
-                    "已 {0:F0} ms 未出帧（静止界面）", snap.SinceLastFrameMs);
-                _worstText.Foreground = new SolidColorBrush(Color.FromRgb(150, 150, 150));
+            UpdateWindowFrameRow(_toolbarRow, HudFrameTarget.Toolbar, reference, "未显示");
+            UpdateWindowFrameRow(_menuRow, HudFrameTarget.Menu, reference, "未打开");
+            UpdateWindowFrameRow(_settingsRow, HudFrameTarget.Settings, reference, "未打开");
 
-                var idlePieces = RenderPacingController.DescribeEnvironment();
-                if (RenderPacingController.IsUnlimitedFrameRate) idlePieces += " / 无限帧率";
-                _envText.Text = idlePieces;
+            if (runtime == null)
+            {
+                SetContextValue(_inputRow, "--");
+                SetContextValue(_canvasBackendRow, "--");
+                SetContextValue(_wpfSurfaceRow, "--");
+                SetContextValue(_recognitionRow, "--");
+                SetContextValue(_environmentRow, "--");
+                SetContextValue(_inkRuntimeRow, "--");
+                _inputDetailHeader.Visibility = Visibility.Collapsed;
+                _inputDetailText.Text = string.Empty;
+                _inputDetailText.Visibility = Visibility.Collapsed;
                 return;
             }
 
-            if (snap.Fps > 0)
-            {
-                _fpsText.Text = string.Format(CultureInfo.InvariantCulture, "FPS  {0:F1}", snap.Fps);
+            SetContextValue(_inputRow, runtime.InputPath);
+            SetBackendValue(_canvasBackendRow, runtime.CanvasInkBackend);
+            SetContextValue(_wpfSurfaceRow, runtime.WpfSurface);
+            SetBackendValue(_recognitionRow, runtime.RecognitionEngine);
+            SetContextValue(_environmentRow, runtime.Environment);
+            SetContextValue(_inkRuntimeRow, runtime.InkRuntime);
 
-                // 以显示器刷新率为基准判定：>=92% 满帧，>=75% 轻微掉帧，其余明显掉帧
-                double ratio = reference > 0 ? snap.Fps / reference : 0;
-                if (reference <= 0)
-                {
-                    _fpsText.Foreground = snap.Fps >= 55 ? Brushes.LimeGreen
-                        : snap.Fps >= 40 ? new SolidColorBrush(Color.FromRgb(255, 200, 80))
-                        : new SolidColorBrush(Color.FromRgb(255, 90, 90));
-                }
-                else
-                {
-                    _fpsText.Foreground = ratio >= 0.92 ? Brushes.LimeGreen
-                        : ratio >= 0.75 ? new SolidColorBrush(Color.FromRgb(255, 200, 80))
-                        : new SolidColorBrush(Color.FromRgb(255, 90, 90));
-                }
-            }
-            else
-            {
-                _fpsText.Text = "FPS  --";
-                _fpsText.Foreground = new SolidColorBrush(Color.FromRgb(170, 170, 170));
-            }
-
-            if (snap.FrameCount > 0)
-            {
-                _worstText.Text = string.Format(CultureInfo.InvariantCulture, "最差  {0:F1} ms / 平均 {1:F1} ms",
-                    snap.WorstFrameMs, snap.AverageFrameMs);
-
-                // 超过一帧预算即说明这一秒内确实掉过帧，标红便于一眼定位。
-                // 阈值取 1.0 倍预算：60Hz 下 >16.7ms 就是掉帧，不需要系数放大。
-                var budgetMs = RenderPacingController.FrameBudgetMs;
-                _worstText.Foreground = budgetMs > 0 && snap.WorstFrameMs > budgetMs
-                    ? new SolidColorBrush(Color.FromRgb(255, 120, 120))
-                    : Brushes.White;
-            }
-            else
-            {
-                _worstText.Text = "最差  -- ms";
-                _worstText.Foreground = Brushes.White;
-            }
-
-            // 环境行：刷新率/渲染模式 + 一帧的时间预算。
-            // 有预算才有判断依据——"最差 41ms"在 60Hz（预算 16.7ms）下是掉两帧，
-            // 在 30Hz 下却完全正常，单看毫秒数会误判。
-            var pieces = RenderPacingController.DescribeEnvironment();
-            var budget = RenderPacingController.FrameBudgetMs;
-            if (budget > 0)
-            {
-                pieces += string.Format(CultureInfo.InvariantCulture, " / 预算 {0:F1} ms", budget);
-            }
-            if (RenderPacingController.IsUnlimitedFrameRate) pieces += " / 无限帧率";
-            _envText.Text = pieces;
+            bool showInputDetails = settings.ShowInputPath
+                && !string.IsNullOrWhiteSpace(runtime.InputDetails);
+            _inputDetailHeader.Visibility =
+                showInputDetails ? Visibility.Visible : Visibility.Collapsed;
+            _inputDetailText.Text = runtime.InputDetails ?? string.Empty;
+            _inputDetailText.Visibility =
+                showInputDetails ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        /// <summary>
-        /// 把 HUD 提升到 TOPMOST 顶部。
-        /// </summary>
-        /// <remarks>
-        /// 不走 <see cref="WindowTopmostManager"/>：那个管理器服务于"主窗口是否置顶"这一套语义，
-        /// 当主窗口未开「始终置顶」时，它的 ApplyZOrderCore 会走 else 分支主动把子窗口
-        /// 取消置顶——白板下主窗口通常不置顶，注册进去反而会让 HUD 被压下去。
-        ///
-        /// 而 <c>Topmost = true</c> 本身只是标志位：多个 TOPMOST 窗口之间，
-        /// 层级由"谁最后被激活/提升"决定。进白板会激活主窗口，把 HUD 压到它下面。
-        /// 所以这里自己持有 HWND 并定期重新提到 TOPMOST 顶（SWP_NOACTIVATE，不抢焦点）。
-        /// </remarks>
+        private void UpdateWindowFrameRow(
+            HudRow row,
+            HudFrameTarget target,
+            double reference,
+            string unavailableText)
+        {
+            var snapshot = _diagnostics.TakeSnapshot(target);
+            UpdateFrameRow(
+                row,
+                snapshot.Fps,
+                snapshot.WorstFrameMs,
+                snapshot.FrameCount,
+                snapshot.SinceLastFrameMs,
+                snapshot.IsAvailable,
+                snapshot.IsActive,
+                reference,
+                unavailableText);
+        }
+
+        private static void UpdateWinRtCanvasFrameRow(
+            HudRow row,
+            HudWinRtCanvasSnapshot snapshot,
+            double reference)
+        {
+            var commit = snapshot.Commit;
+            bool idle = commit.SinceLastFrameMs > IdleThresholdMs;
+            if (idle)
+            {
+                row.Value.Text = "空闲";
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+
+            if (commit.FrameCount < 2 || commit.Fps <= 0)
+            {
+                row.Value.Text = "采样中";
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+
+            if (snapshot.HasPresentedFps)
+            {
+                row.Value.Text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "上屏 {0:F1} FPS · 提交 {1:F0}/s",
+                    snapshot.PresentedFps,
+                    commit.Fps);
+                row.Value.Foreground = GetRateBrush(snapshot.PresentedFps, reference);
+            }
+            else
+            {
+                row.Value.Text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "提交 {0:F0}/s · 上屏 --",
+                    commit.Fps);
+                row.Value.Foreground = ValueBrush;
+            }
+        }
+
+        private static void UpdateFrameRow(
+            HudRow row,
+            double fps,
+            double worstFrameMs,
+            int frameCount,
+            double sinceLastFrameMs,
+            bool available,
+            bool active,
+            double reference,
+            string unavailableText = "不可用")
+        {
+            if (!available)
+            {
+                row.Value.Text = unavailableText;
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+
+            bool idle = !active || sinceLastFrameMs > IdleThresholdMs;
+            if (idle)
+            {
+                row.Value.Text = "空闲";
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+
+            if (frameCount < 2 || fps <= 0)
+            {
+                row.Value.Text = "采样中";
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+
+            string text = string.Format(
+                CultureInfo.InvariantCulture,
+                "FPS {0:F1}",
+                fps);
+            if (worstFrameMs > 0 && !double.IsInfinity(worstFrameMs))
+            {
+                text += string.Format(
+                    CultureInfo.InvariantCulture,
+                    " · 最差 {0:F1}ms",
+                    worstFrameMs);
+            }
+            row.Value.Text = text;
+            row.Value.Foreground = GetRateBrush(fps, reference);
+        }
+
+        private static Brush GetRateBrush(double fps, double reference)
+        {
+            if (reference > 0)
+            {
+                double ratio = fps / reference;
+                return ratio >= 0.92 ? ActiveGreen
+                    : ratio >= 0.75 ? ActiveAmber
+                    : ActiveRed;
+            }
+
+            return fps >= 55 ? ActiveGreen
+                : fps >= 40 ? ActiveAmber
+                : ActiveRed;
+        }
+
+        private void UpdateSectionVisibility(HudDisplaySettings settings)
+        {
+            SetRowVisibility(_processRow, settings.ShowProcessFrameRate);
+            SetRowVisibility(_canvasRow, settings.ShowCanvasFrameRate);
+            SetRowVisibility(_toolbarRow, settings.ShowToolbarFrameRate);
+            SetRowVisibility(_menuRow, settings.ShowMenuFrameRate);
+            SetRowVisibility(_settingsRow, settings.ShowSettingsFrameRate);
+            bool anyFrame = settings.ShowProcessFrameRate
+                || settings.ShowCanvasFrameRate
+                || settings.ShowToolbarFrameRate
+                || settings.ShowMenuFrameRate
+                || settings.ShowSettingsFrameRate;
+            _frameSection.Visibility = anyFrame ? Visibility.Visible : Visibility.Collapsed;
+
+            SetRowVisibility(_inputRow, settings.ShowInputPath);
+            SetRowVisibility(_canvasBackendRow, settings.ShowCanvasBackend);
+            SetRowVisibility(_wpfSurfaceRow, settings.ShowWpfSurface);
+            SetRowVisibility(_recognitionRow, settings.ShowRecognitionEngine);
+            bool anyContext = settings.ShowInputPath
+                || settings.ShowCanvasBackend
+                || settings.ShowWpfSurface
+                || settings.ShowRecognitionEngine;
+            _contextSection.Visibility = anyContext ? Visibility.Visible : Visibility.Collapsed;
+
+            SetRowVisibility(_environmentRow, settings.ShowEnvironment);
+            SetRowVisibility(_inkRuntimeRow, settings.ShowInkRuntime);
+            bool anyRuntime = settings.ShowEnvironment || settings.ShowInkRuntime;
+            _runtimeSection.Visibility = anyRuntime ? Visibility.Visible : Visibility.Collapsed;
+
+            _emptyText.Visibility = anyFrame || anyContext || anyRuntime
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
+        private static void SetRowVisibility(HudRow row, bool visible)
+        {
+            row.Root.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private static void SetContextValue(HudRow row, string value)
+        {
+            row.Value.Text = string.IsNullOrWhiteSpace(value) ? "--" : value;
+            row.Value.Foreground = ValueBrush;
+        }
+
+        private static void SetBackendValue(HudRow row, string value)
+        {
+            row.Value.Text = string.IsNullOrWhiteSpace(value) ? "--" : value;
+            if (value == null)
+            {
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+            if (value.Contains("失败") || value.Contains("缺失")
+                || value.Contains("占用") || value.Contains("故障"))
+            {
+                row.Value.Foreground = ActiveRed;
+            }
+            else if (value.Contains("已连接") || value.Contains("已启动"))
+            {
+                row.Value.Foreground = ActiveGreen;
+            }
+            else if (value.Contains("等待") || value.Contains("未启动")
+                || value.Contains("待命") || value.Contains("准备启动"))
+            {
+                row.Value.Foreground = ActiveAmber;
+            }
+            else
+            {
+                row.Value.Foreground = ValueBrush;
+            }
+        }
+
+        private static TextBlock CreateSectionHeader(string text)
+        {
+            return new TextBlock
+            {
+                Text = text,
+                Foreground = SectionBrush,
+                FontSize = 9.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 7, 0, 2)
+            };
+        }
+
+        private static HudRow CreateRow(string label)
+        {
+            var labelText = new TextBlock
+            {
+                Text = label,
+                Foreground = LabelBrush,
+                FontSize = 10.5,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            var valueText = new TextBlock
+            {
+                Text = "--",
+                Foreground = ValueBrush,
+                FontSize = 11.5,
+                FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(valueText, 1);
+            grid.Children.Add(labelText);
+            grid.Children.Add(valueText);
+            return new HudRow(grid, valueText);
+        }
+
+        private static Brush Frozen(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>把 HUD 提升到 TOPMOST 顶部。</summary>
         private void EnsureTopmost()
         {
             try
             {
                 if (_handle == IntPtr.Zero)
                     _handle = new WindowInteropHelper(this).Handle;
-
                 if (_handle == IntPtr.Zero) return;
+
+                int exStyle = PInvoke.GetWindowLong(
+                    new HWND(_handle),
+                    WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+                bool isTopmost = (exStyle & NativeWindowHelper.WS_EX_TOPMOST) != 0;
+                IntPtr above = PInvoke.GetWindow(
+                    new HWND(_handle),
+                    GET_WINDOW_CMD.GW_HWNDPREV);
+                if (isTopmost && above == IntPtr.Zero) return;
 
                 NativeWindowHelper.SetTopmost(_handle);
             }
             catch
             {
-                // 置顶失败不应影响 HUD 显示
+                // 置顶失败不应影响 HUD 显示。
             }
         }
 
         private void StartZOrderGuard()
         {
-            _zOrderGuard?.Stop();
-            _zOrderGuard = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = ZOrderGuardInterval
-            };
-            _zOrderGuard.Tick += (_, _) =>
-            {
-                if (_disposed) return;
-                EnsureTopmost();
-            };
-            _zOrderGuard.Start();
+            _zOrderWatcher?.Dispose();
+            _zOrderWatcher = new ZOrderWatcher(Dispatcher, OnZOrderChanged);
+            _zOrderWatcher.Start();
 
-            // 只靠定时器轮询有一个可见缺陷：主窗口进白板时会激活并重新提升到 TOPMOST 组首位，
-            // HUD 要等下一次 tick 才回来，中间最长 500ms 被遮住。
-            // 因此再订阅主窗口的 Activated 事件做即时补救。
             if (Application.Current?.MainWindow != null)
-            {
                 Application.Current.MainWindow.Activated += OnMainWindowActivated;
-            }
         }
 
-        /// <summary>
-        /// 主窗口被激活（进白板、退出放映、切回应用等）时，TOPMOST 组内它会被提升到顶部，
-        /// HUD 随之被压住。这里立刻把 HUD 重新提到顶部，避免出现最长一个轮询周期的遮挡。
-        /// </summary>
-        private void OnMainWindowActivated(object sender, EventArgs e)
+        private void OnZOrderChanged()
         {
             if (_disposed) return;
 
-            // 用 Loaded 优先级排队：等主窗口这次激活引发的 Z 序调整落定后再提升，
-            // 否则刚提上去就被对方随后的激活流程覆盖。
+            long now = Environment.TickCount64;
+            if (now - _lastZOrderEnsureTick < 120) return;
+            _lastZOrderEnsureTick = now;
+            EnsureTopmost();
+        }
+
+        private void OnMainWindowActivated(object sender, EventArgs e)
+        {
+            if (_disposed) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (!_disposed) EnsureTopmost();
             }), DispatcherPriority.Loaded);
         }
 
-        private void PositionBelowSettingsButton()
+        private void PositionTopRight()
         {
             try
             {
@@ -302,21 +596,33 @@ namespace Ink_Canvas.Helpers
                 var hwnd = new WindowInteropHelper(this).Handle;
                 if (hwnd == IntPtr.Zero) return;
 
-                // 禁用激活 + 任务栏隐藏：HUD 不能抢主窗口焦点，也不能出现在 Alt+Tab 里
-                var exStyle = PInvoke.GetWindowLong(new HWND(hwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
-                exStyle |= (int)(WINDOW_EX_STYLE.WS_EX_NOACTIVATE | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW | WINDOW_EX_STYLE.WS_EX_LAYERED);
-                PInvoke.SetWindowLong(new HWND(hwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle);
+                var exStyle = PInvoke.GetWindowLong(
+                    new HWND(hwnd),
+                    WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+                exStyle |= (int)(WINDOW_EX_STYLE.WS_EX_NOACTIVATE
+                    | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                    | WINDOW_EX_STYLE.WS_EX_LAYERED
+                    | WINDOW_EX_STYLE.WS_EX_TRANSPARENT);
+                PInvoke.SetWindowLong(
+                    new HWND(hwnd),
+                    WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE,
+                    exStyle);
 
                 if (HwndSource.FromHwnd(hwnd) is HwndSource source)
                     source.AddHook(WndProcNoActivate);
             }
             catch
             {
-                // 样式设置失败不影响 HUD 显示
+                // 样式设置失败不影响 HUD 显示。
             }
         }
 
-        private IntPtr WndProcNoActivate(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        private IntPtr WndProcNoActivate(
+            IntPtr hwnd,
+            int msg,
+            IntPtr wParam,
+            IntPtr lParam,
+            ref bool handled)
         {
             const int WM_MOUSEACTIVATE = 0x0021;
             const int MA_NOACTIVATE = 3;
@@ -328,14 +634,24 @@ namespace Ink_Canvas.Helpers
                 handled = true;
                 return new IntPtr(MA_NOACTIVATE);
             }
-
             if (msg == WM_NCHITTEST)
             {
                 handled = true;
                 return new IntPtr(HTTRANSPARENT);
             }
-
             return IntPtr.Zero;
+        }
+
+        private sealed class HudRow
+        {
+            internal HudRow(Grid root, TextBlock value)
+            {
+                Root = root;
+                Value = value;
+            }
+
+            internal Grid Root { get; }
+            internal TextBlock Value { get; }
         }
     }
 }

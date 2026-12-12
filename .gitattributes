@@ -1,0 +1,2 @@
+# 文本文件在仓库内统一以 LF 存储，检出到工作区时使用 CRLF
+* text=auto eol=crlf

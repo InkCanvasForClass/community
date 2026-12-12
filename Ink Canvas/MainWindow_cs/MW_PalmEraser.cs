@@ -13,7 +13,11 @@ namespace Ink_Canvas
 {
     public partial class MainWindow
     {
+        /// <summary>手掌擦默认长宽比（宽 9 : 高 14，与 TouchSuite 矩形默认一致），无其他尺寸来源时使用。</summary>
+        private const double DefaultPalmAspect = 9.0 / 14.0;
+
         private readonly Dictionary<int, PalmEraserContactTracker> _palmContacts = new();
+        private readonly Dictionary<int, double> _palmLockedAreas = new();
         private readonly HashSet<int> _palmSuppressedTouches = new();
         private PalmEraserContactTracker _palmContact;
         private TouchDevice _palmTouchDevice;
@@ -29,7 +33,6 @@ namespace Ink_Canvas
         private DispatcherTimer _palmGroupTimer;
         private InkCanvasEditingMode? _palmGroupSavedMode;
         private bool _palmGroupSavedManipulation;
-        private string _palmGroupSource;
         private bool _palmGroupErasing;
 
         private InkCanvasEditingMode GetPalmLogicalEditingMode()
@@ -49,28 +52,219 @@ namespace Ink_Canvas
                 && (_currentToolMode == "pen" || _currentToolMode == "color"
                     || GetPalmLogicalEditingMode() == InkCanvasEditingMode.Ink)
                 && !isInMultiTouchMode
-                && !(currentMode == 1 ? Settings.Gesture.IsEnableMultiTouchModeBoard : Settings.Gesture.IsEnableMultiTouchMode);
+                && !GestureMultiTouchEnabledForCurrentContext;
         }
 
         private bool UpdatePalmContact(PalmEraserContactTracker contact, double width, double height,
-            out double eraserW, out double eraserH)
+            double pressure01, ref double lockedArea, out double eraserW, out double eraserH,
+            string source = "WPF")
         {
+            eraserW = eraserH = 0;
             var advanced = Settings.Advanced;
             bool nib = Settings.Startup.IsEnableNibMode;
-            double sensitivity = Settings.Canvas.PalmEraserSensitivity == 0 ? 3
-                : Settings.Canvas.PalmEraserSensitivity == 1 ? 2.5 : 2;
-            double factor = nib ? advanced.NibModeBoundsWidthThresholdValue : advanced.FingerModeBoundsWidthThresholdValue;
-            double threshold = Math.Max(BoundsWidth, BoundsWidth * factor * sensitivity);
-            double scale = (nib ? advanced.NibModeBoundsWidthEraserSize : advanced.FingerModeBoundsWidthEraserSize)
+            double threshold = ResolvePalmThresholdWidth(source);
+            double sizeFactor = (nib ? advanced.NibModeBoundsWidthEraserSize : advanced.FingerModeBoundsWidthEraserSize)
                 * (advanced.IsSpecialScreen ? advanced.TouchMultiplier : 1);
-            if (TouchCalibrationPolicy.TryResolve(advanced.TouchCalibration,
-                TouchCalibrationDisplay.Capture(this, "WPF"), Settings.Canvas.PalmEraserSensitivity,
-                out var calibratedThreshold, out var calibratedScale))
+            var measurement = ResolvePalmCalibrationMeasurement(source);
+            if (TouchCalibrationPolicy.TryResolve(measurement, advanced.TouchCalibration?.SizeAdjustment ?? 1, 1,
+                out _, out var calibratedScale))
             {
-                threshold = calibratedThreshold;
-                scale = calibratedScale;
+                sizeFactor = calibratedScale;
             }
-            return contact.Update(width, height, threshold, scale, isEraserCircleShape, out eraserW, out eraserH);
+
+            if (!contact.Update(width, height, threshold, sizeFactor, isEraserCircleShape, out _, out _))
+                return false;
+
+            double contactWidth = contact.MedianWidth;
+            double contactHeight = contact.MedianHeight;
+            if (!(contactWidth > 0) || !(contactHeight > 0)) return false;
+
+            var canvas = Settings.Canvas;
+            double scaledArea = contactWidth * contactHeight * sizeFactor * sizeFactor;
+            GetCalibratedPalmBounds(source, out double palmWidth, out double palmHeight);
+            double palmArea = palmWidth > 0 && palmHeight > 0 ? palmWidth * palmHeight : 0;
+
+            double area;
+            if (!canvas.PalmFollowSize)
+            {
+                area = palmArea > 0 ? palmArea : scaledArea;
+            }
+            else
+            {
+                area = canvas.PalmSizeLimit switch
+                {
+                    1 when palmArea > 0 => Math.Max(scaledArea, palmArea),
+                    2 when palmArea > 0 => Math.Min(scaledArea, palmArea),
+                    _ => scaledArea
+                };
+            }
+
+            double gain = ResolvePalmPressureGain(pressure01);
+            area *= gain * gain * Math.Clamp(canvas.PalmSizeMultiplier, 0.5, 2.0);
+
+            if (canvas.PalmLockSize)
+            {
+                lockedArea = Math.Max(lockedArea, area);
+                area = lockedArea;
+            }
+            else
+            {
+                lockedArea = 0;
+            }
+
+            // 形状比例：跟随触摸尺寸 > 校准描摹轮廓 > 默认（矩形 9:14，椭圆 1:1）。
+            double defaultAspect = isEraserCircleShape ? 1 : DefaultPalmAspect;
+            double aspect = canvas.PalmFollowSize && contactHeight > 0
+                ? contactWidth / contactHeight
+                : palmWidth > 0 && palmHeight > 0 ? palmWidth / palmHeight : defaultAspect;
+            if (!(aspect > 0) || !double.IsFinite(aspect)) aspect = defaultAspect;
+
+            if (isEraserCircleShape)
+            {
+                double h = Math.Sqrt(4 * area / (Math.PI * aspect));
+                eraserW = aspect * h;
+                eraserH = h;
+            }
+            else
+            {
+                double h = Math.Sqrt(area / aspect);
+                eraserW = aspect * h;
+                eraserH = h;
+            }
+
+            if (!double.IsFinite(eraserW) || !double.IsFinite(eraserH)) return false;
+            eraserW = Math.Clamp(eraserW, 1, 4096);
+            eraserH = Math.Clamp(eraserH, 1, 4096);
+            return true;
+        }
+
+        /// <summary>按输入来源取可用的校准测量；缺失时回退 WPF，显示环境不匹配则视为无效。</summary>
+        private TouchCalibrationMeasurement ResolvePalmCalibrationMeasurement(string source)
+        {
+            var record = Settings.Advanced.TouchCalibration;
+            if (record?.IsValid() != true) return null;
+
+            string preferred = string.IsNullOrEmpty(source) ? "WPF" : source;
+            var measurement = record.GetMeasurement(preferred);
+            if (measurement != null && MatchesCurrentDisplay(measurement)) return measurement;
+            if (preferred != "WPF")
+            {
+                measurement = record.GetMeasurement("WPF");
+                if (measurement != null && MatchesCurrentDisplay(measurement)) return measurement;
+            }
+
+            // 旧版记录（含 Pointer 来源）走合成测量兜底。
+            measurement = record.ResolveMeasurement(preferred);
+            return measurement != null && MatchesCurrentDisplay(measurement) ? measurement : null;
+        }
+
+        private bool MatchesCurrentDisplay(TouchCalibrationMeasurement measurement)
+        {
+            if (measurement?.Environment == null) return false;
+            return measurement.Environment.Matches(
+                TouchCalibrationDisplay.Capture(this, measurement.Source ?? "WPF"));
+        }
+
+        private void GetCalibratedPalmBounds(string source, out double width, out double height)
+        {
+            var record = Settings.Advanced.TouchCalibration;
+            var measurement = ResolvePalmCalibrationMeasurement(source);
+            if (measurement != null && record != null)
+            {
+                double adjust = Math.Sqrt(Math.Clamp(record.SizeAdjustment, 0.5, 2.0));
+                width = record.OutlineWidth * adjust;
+                height = record.OutlineHeight * adjust;
+                return;
+            }
+            width = height = 0;
+        }
+
+        private double ResolvePalmPressureGain(double pressure01)
+        {
+            var canvas = Settings.Canvas;
+            if (!canvas.PalmPressureEnabled) return 1;
+
+            double p = double.IsFinite(pressure01) ? Math.Clamp(pressure01, 0, 1) : 0.5;
+            double threshold = Math.Clamp(canvas.PalmPressureThreshold, 0, 0.999);
+            double max = Math.Clamp(canvas.PalmPressureMaxGain, 1, 3);
+            double t = threshold < 1 ? Math.Clamp((p - threshold) / (1 - threshold), 0, 1) : 0;
+            return 1 + t * (max - 1);
+        }
+
+        /// <summary>手掌判定阈值（接触宽度，DIP）：按手指~手掌面积的比例换算。</summary>
+        private double ResolvePalmThresholdWidth(string source = "WPF")
+        {
+            var advanced = Settings.Advanced;
+            double ratio = Math.Clamp(Settings.Canvas.PalmAreaThresholdRatio, 0, 1);
+            var measurement = ResolvePalmCalibrationMeasurement(source);
+            if (measurement?.HasAreas == true)
+            {
+                double area = measurement.FingerArea + (measurement.PalmArea - measurement.FingerArea) * ratio;
+                return Math.Sqrt(area);
+            }
+
+            bool nib = Settings.Startup.IsEnableNibMode;
+            double factor = nib ? advanced.NibModeBoundsWidthThresholdValue : advanced.FingerModeBoundsWidthThresholdValue;
+            return Math.Max(BoundsWidth, BoundsWidth * factor * (2 + ratio));
+        }
+
+        /// <summary>
+        /// 多点判手掌的公共参数。设置页可独立开关面积/多点两条路线，
+        /// 手掌宽高优先取触摸校准结果，未校准时用一个保守的默认手掌尺寸。
+        /// </summary>
+        private void ApplyPalmGroupSettings(PalmContactGroupTracker tracker, string source = "WPF")
+        {
+            if (tracker == null) return;
+            var canvas = Settings.Canvas;
+            tracker.MinimumContacts = Math.Clamp(canvas.PalmMultiTouchMinimumContacts, 2, 5);
+            tracker.WindowMilliseconds = Math.Clamp(canvas.PalmMultiTouchWindowMs, 0, 1000);
+            tracker.Tolerance = Math.Clamp(canvas.PalmMultiTouchTolerance, 1, 2);
+            GetPalmGroupBounds(source, out double width, out double height);
+            tracker.Width = width;
+            tracker.Height = height;
+        }
+
+        private void GetPalmGroupBounds(string source, out double width, out double height)
+        {
+            var record = Settings.Advanced.TouchCalibration;
+            var measurement = ResolvePalmCalibrationMeasurement(source);
+            if (measurement != null && record != null)
+            {
+                width = record.OutlineWidth;
+                height = record.OutlineHeight;
+                return;
+            }
+
+            // 未标定手掌尺寸：按手指模式笔宽推一个手掌大小的占位值，
+            // 保证多点判定仍可用，擦除区不会退化成手指大小。
+            double fallback = Math.Max(BoundsWidth * 6, 96);
+            width = fallback;
+            height = fallback;
+        }
+
+        private bool TryGetPalmGroupEraserSize(out double width, out double height, string source = "WPF")
+        {
+            GetPalmGroupBounds(source, out double contactWidth, out double contactHeight);
+            var record = Settings.Advanced.TouchCalibration;
+            double factor = record != null ? Math.Sqrt(record.SizeAdjustment) : 1.0;
+            if (!PalmEraserContactTracker.TryGetEraserSize(contactWidth, contactHeight, 0.01,
+                    factor > 0 ? factor : 1.0, isEraserCircleShape, out width, out height))
+                return false;
+
+            // 未校准时默认长方形按 9 宽 : 14 高（保持面积不变，只改形状比例）。
+            if (!isEraserCircleShape && ResolvePalmCalibrationMeasurement(source) == null)
+            {
+                double area = width * height;
+                width = Math.Sqrt(area * DefaultPalmAspect);
+                height = Math.Sqrt(area / DefaultPalmAspect);
+            }
+
+            // 多点组没有单根接触尺寸，压感用模拟值 0.5（与 TouchSuite 手掌擦默认一致）。
+            double scale = ResolvePalmPressureGain(0.5)
+                * Math.Sqrt(Math.Clamp(Settings.Canvas.PalmSizeMultiplier, 0.5, 2.0));
+            width = Math.Clamp(width * scale, 1, 4096);
+            height = Math.Clamp(height * scale, 1, 4096);
+            return true;
         }
 
         private bool TryHandlePalmTouch(TouchEventArgs e, bool down)
@@ -84,8 +278,13 @@ namespace Ink_Canvas
                 else if (_palmTouchDevice == e.TouchDevice)
                 {
                     var point = e.GetTouchPoint(inkCanvas);
-                    if (UpdatePalmContact(_palmContact, point.Bounds.Width, point.Bounds.Height, out var w, out var h))
+                    double activeLocked = _palmLockedAreas.TryGetValue(id, out var lockedValue) ? lockedValue : 0;
+                    if (UpdatePalmContact(_palmContact, point.Bounds.Width, point.Bounds.Height,
+                            0.5, ref activeLocked, out var w, out var h))
+                    {
+                        _palmLockedAreas[id] = activeLocked;
                         MovePalmEraser(point.Position, w, h);
+                    }
                 }
                 _palmSuppressedTouches.Add(id);
                 e.Handled = true;
@@ -96,7 +295,8 @@ namespace Ink_Canvas
                 e.Handled = true;
                 return true;
             }
-            if (!CanStartPalmEraser() || (!down && !dec.Contains(id))
+            if (!CanStartPalmEraser() || !Settings.Canvas.PalmAreaDetectionEnabled
+                || (!down && !dec.Contains(id))
                 || (_pluginCanvasGestureHandler != null && dec.Count > 1)
                 || (!down && dec.Count > 1))
                 return false;
@@ -107,8 +307,11 @@ namespace Ink_Canvas
                 _palmContacts[id] = contact;
             }
             var touch = e.GetTouchPoint(inkCanvas);
-            if (!UpdatePalmContact(contact, touch.Bounds.Width, touch.Bounds.Height, out var width, out var height))
+            double locked = 0;
+            if (!UpdatePalmContact(contact, touch.Bounds.Width, touch.Bounds.Height,
+                    0.5, ref locked, out var width, out var height))
                 return false;
+            _palmLockedAreas[id] = locked;
 
             // 接触由书写升级为手掌时，丢弃尚未提交的预览，不删除已有干墨。
             CancelPalmTouchPreview(id);
@@ -130,9 +333,7 @@ namespace Ink_Canvas
             // environment capture on every input sample unless this contact is grouped.
             if (!down && !_palmGroupDevices.ContainsKey(id)) return false;
 
-            var record = Settings.Advanced.TouchCalibration;
-            if (record?.UsePointGrouping != true || !record.IsValid() || !CanStartPalmEraser()) return false;
-            if (!record.Environment.Matches(TouchCalibrationDisplay.Capture(this, "WPF"))) return false;
+            if (!Settings.Canvas.PalmMultiTouchEnabled || !CanStartPalmEraser()) return false;
             if (_pluginCanvasGestureHandler != null) return false;
             var point = e.GetTouchPoint(inkCanvas).Position;
             if (down)
@@ -141,17 +342,12 @@ namespace Ink_Canvas
                 {
                     _palmGroupSavedMode = inkCanvas.EditingMode;
                     _palmGroupSavedManipulation = inkCanvas.IsManipulationEnabled;
-                    _palmGroupSource = "WPF";
                     _changingPalmMode = true;
                     try { inkCanvas.EditingMode = InkCanvasEditingMode.None; }
                     finally { _changingPalmMode = false; }
                     inkCanvas.IsManipulationEnabled = false;
                 }
-                _palmGroupTracker.MinimumContacts = record.MinimumContacts;
-                _palmGroupTracker.WindowMilliseconds = record.WindowMilliseconds;
-                _palmGroupTracker.Tolerance = record.GroupTolerance;
-                _palmGroupTracker.Width = record.OutlineWidth;
-                _palmGroupTracker.Height = record.OutlineHeight;
+                ApplyPalmGroupSettings(_palmGroupTracker);
                 _palmGroupTracker.Down(id, point.X, point.Y, Environment.TickCount64);
                 _palmGroupDevices[id] = e.TouchDevice;
                 CancelPalmTouchPreview(id);
@@ -186,10 +382,8 @@ namespace Ink_Canvas
 
         private void EvaluatePalmGroup()
         {
-            var record = Settings.Advanced.TouchCalibration;
             if (!_palmGroupSavedMode.HasValue) return;
-            if (!CanStartPalmEraser() || record?.IsValid() != true
-                || !record.Environment.Matches(TouchCalibrationDisplay.Capture(this, _palmGroupSource)))
+            if (!CanStartPalmEraser() || !Settings.Canvas.PalmMultiTouchEnabled)
             {
                 CancelPalmGroup();
                 return;
@@ -201,8 +395,7 @@ namespace Ink_Canvas
             _palmGroupErasing = true;
             foreach (int id in _palmGroupStrokes.Keys.ToArray()) CancelPalmTouchPreview(id);
             _palmGroupStrokes.Clear();
-            if (!PalmEraserContactTracker.TryGetEraserSize(record.OutlineWidth, record.OutlineHeight, 0.01,
-                Math.Sqrt(record.SizeAdjustment), isEraserCircleShape, out var width, out var height)) return;
+            if (!TryGetPalmGroupEraserSize(out var width, out var height)) return;
             if (!isPalmEraserActive) BeginPalmEraser(new Point(x, y), width, height);
             else MovePalmEraser(new Point(x, y), width, height);
         }
@@ -271,10 +464,12 @@ namespace Ink_Canvas
             if (StrokeVisualList.TryGetValue(id, out var visual))
             {
                 RealtimeInkFrameScheduler.Cancel(visual);
+                visual.ClearPrediction();
+                InkLiveRender.ClearStroke(visual);
                 RealtimeInkPerformanceMonitor.EndStroke(visual);
             }
             if (VisualCanvasList.TryGetValue(id, out var canvas))
-                inkCanvas.Children.Remove(canvas);
+                RemoveVisualCanvas(canvas);
             StrokeVisualList.Remove(id);
             VisualCanvasList.Remove(id);
             TouchDownPointsList.Remove(id);
@@ -290,6 +485,7 @@ namespace Ink_Canvas
             if (FinishPalmGroupTouch(e)) return true;
             int id = e.TouchDevice.Id;
             _palmContacts.Remove(id);
+            _palmLockedAreas.Remove(id);
             bool suppressed = _palmSuppressedTouches.Remove(id);
             if (_palmTouchDevice == e.TouchDevice)
                 EndPalmEraser();
@@ -416,6 +612,7 @@ namespace Ink_Canvas
             CancelPalmGroup();
             EndPalmEraser();
             _palmContacts.Clear();
+            _palmLockedAreas.Clear();
             _palmSuppressedTouches.Clear();
         }
     }

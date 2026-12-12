@@ -36,54 +36,60 @@ namespace Ink_Canvas
         {
             if (TryBlockFrozenPageMutation("打开几何工具")) return;
 
-            // 如果当前不在批注模式，先切换到批注模式
-            if (!IsAnnotating)
-            {
-                PenIcon_Click(sender, e);
-            }
-
             if (AnimationsHelper.IsPopupTargetingOpen(BorderDrawShape)
                 || AnimationsHelper.IsPopupTargetingOpen(BoardBorderDrawShape))
             {
                 AnimationsHelper.HidePopupWithSlideAndFade(BorderDrawShape);
                 AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderDrawShape);
+                OnShapeDrawPopupClosed();
                 LogHelper.WriteLogToFile("[Shape] 几何工具面板已关闭", LogHelper.LogType.Info);
+                return;
+            }
+
+            // 菜单本身可能先切到批注；返回值必须在 PenIcon_Click 前抓取。
+            CaptureShapeToolReturnStateIfNeeded();
+            if (!IsAnnotating)
+            {
+                PenIcon_Click(sender, e);
+            }
+
+            LogHelper.WriteLogToFile($"[Shape] 几何工具面板已打开 (mode={currentMode})", LogHelper.LogType.Info);
+            HideSubPanels();
+            if (Settings.Canvas.ShapeButtonClickEntersShapeMode
+                && drawingShapeMode == 0
+                && !isLongPressSelected)
+                BeginPendingShapeMenuMode();
+
+            if (currentMode == 0)
+            {
+                // 如果几何按钮不在浮动栏中，PlacementTarget 可能为 null，
+                // 回退到工具按钮作为定位目标
+                if (BorderDrawShape.PlacementTarget == null ||
+                    !IsPlacementTargetVisible(BorderDrawShape.PlacementTarget))
+                {
+                    BorderDrawShape.PlacementTarget = ToolsFloatingBarBtn ?? ShapeDrawFloatingBarBtn;
+                }
+                // 同步圆心显示开关状态
+                if (ShapeDrawPopupContent?.ShowCircleCenterToggle != null)
+                    ShapeDrawPopupContent.ShowCircleCenterToggle.IsOn = Settings.Canvas.ShowCircleCenter;
+                AnimationsHelper.ShowPopupWithSlideAndFade(BorderDrawShape);
+                _popupManager?.BringToFront(BorderDrawShape);
             }
             else
             {
-                LogHelper.WriteLogToFile($"[Shape] 几何工具面板已打开 (mode={currentMode})", LogHelper.LogType.Info);
-                HideSubPanels();
-                if (currentMode == 0)
+                // 白板模式：如果几何按钮不在白板工具栏中，回退到白板工具按钮
+                if (BoardBorderDrawShape.PlacementTarget == null ||
+                    !IsPlacementTargetVisible(BoardBorderDrawShape.PlacementTarget))
                 {
-                    // 如果几何按钮不在浮动栏中，PlacementTarget 可能为 null，
-                    // 回退到工具按钮作为定位目标
-                    if (BorderDrawShape.PlacementTarget == null ||
-                        !IsPlacementTargetVisible(BorderDrawShape.PlacementTarget))
-                    {
-                        BorderDrawShape.PlacementTarget = ToolsFloatingBarBtn ?? ShapeDrawFloatingBarBtn;
-                    }
-                    // 同步圆心显示开关状态
-                    if (ShapeDrawPopupContent?.ShowCircleCenterToggle != null)
-                        ShapeDrawPopupContent.ShowCircleCenterToggle.IsOn = Settings.Canvas.ShowCircleCenter;
-                    AnimationsHelper.ShowPopupWithSlideAndFade(BorderDrawShape);
-                    _popupManager?.BringToFront(BorderDrawShape);
+                    var boardToolsBtn = FindView("board.tools");
+                    if (boardToolsBtn != null)
+                        BoardBorderDrawShape.PlacementTarget = boardToolsBtn;
                 }
-                else
-                {
-                    // 白板模式：如果几何按钮不在白板工具栏中，回退到白板工具按钮
-                    if (BoardBorderDrawShape.PlacementTarget == null ||
-                        !IsPlacementTargetVisible(BoardBorderDrawShape.PlacementTarget))
-                    {
-                        var boardToolsBtn = FindView("board.tools");
-                        if (boardToolsBtn != null)
-                            BoardBorderDrawShape.PlacementTarget = boardToolsBtn;
-                    }
-                    // 同步圆心显示开关状态
-                    if (BoardShapeDrawPopupContent?.ShowCircleCenterToggle != null)
-                        BoardShapeDrawPopupContent.ShowCircleCenterToggle.IsOn = Settings.Canvas.ShowCircleCenter;
-                    AnimationsHelper.ShowPopupWithSlideAndFade(BoardBorderDrawShape);
-                    _popupManager?.BringToFront(BoardBorderDrawShape);
-                }
+                // 同步圆心显示开关状态
+                if (BoardShapeDrawPopupContent?.ShowCircleCenterToggle != null)
+                    BoardShapeDrawPopupContent.ShowCircleCenterToggle.IsOn = Settings.Canvas.ShowCircleCenter;
+                AnimationsHelper.ShowPopupWithSlideAndFade(BoardBorderDrawShape);
+                _popupManager?.BringToFront(BoardBorderDrawShape);
             }
         }
 
@@ -145,6 +151,271 @@ namespace Ink_Canvas
         /// </summary>
         private bool isLongPressSelected;
 
+        private sealed class ShapeToolRestoreState
+        {
+            public string ToolMode;
+            public InkCanvasEditingMode EditingMode;
+            public bool ForceEraser;
+            public bool ForcePointEraser;
+        }
+
+        private ShapeToolRestoreState _shapeToolRestoreState;
+        private bool _shapeMenuPending;
+        private bool _shapeMenuSelectionCommitted;
+        private bool _restoringShapeToolState;
+
+        /// <summary>
+        /// 多指书写模式下，每根手指独立绘制单步几何图形的会话。
+        /// 多步图形（长方体/双曲线）仍保持单指语义，不走这里。
+        /// </summary>
+        private sealed class ShapeDrawSession
+        {
+            public int TouchId;
+            public Point IniP;
+            public Stroke LastTempStroke;
+            public StrokeCollection LastTempStrokes;
+        }
+
+        private readonly Dictionary<int, ShapeDrawSession> _shapeDrawSessions = new();
+
+        /// <summary>
+        /// 手势设置为多指书写时，几何工具允许每根手指各画一个图形。
+        /// 双指手势开启时仍由画布手势接管（两个手指移动/缩放/旋转画布）。
+        /// </summary>
+        private bool CanDrawShapesWithMultipleTouches()
+            => MultiTouchWritingEnabled && drawingShapeMode != 0 && !isSingleFingerDragMode
+               && !_isVideoPresenterSpecialMode
+               && drawingShapeMode != 9 && drawingShapeMode != 24 && drawingShapeMode != 25;
+
+        private void LoadShapeDrawSession(ShapeDrawSession session)
+        {
+            iniP = session.IniP;
+            lastTempStroke = session.LastTempStroke;
+            lastTempStrokeCollection = session.LastTempStrokes;
+        }
+
+        private void SaveShapeDrawSession(ShapeDrawSession session)
+        {
+            session.IniP = iniP;
+            session.LastTempStroke = lastTempStroke;
+            session.LastTempStrokes = lastTempStrokeCollection;
+        }
+
+        private void CancelShapeDrawSessions()
+        {
+            _shapeDrawSessions?.Clear();
+            isTouchDown = false;
+            // 中止后必须解除“等下一次按下”的抑制，否则重新进入几何工具时第一笔移动会被吞掉。
+            isWaitUntilNextTouchDown = false;
+            _lastRawShapeEndP = null;
+        }
+
+        private void CaptureShapeToolReturnStateIfNeeded()
+        {
+            if (_shapeToolRestoreState != null || drawingShapeMode != 0) return;
+
+            string mode = _currentToolMode;
+            if (string.IsNullOrWhiteSpace(mode) || mode == "shape")
+                mode = GetCurrentSelectedMode();
+            if (string.Equals(mode, "shape", StringComparison.OrdinalIgnoreCase))
+                mode = "pen";
+
+            _shapeToolRestoreState = new ShapeToolRestoreState
+            {
+                ToolMode = string.IsNullOrWhiteSpace(mode) ? "pen" : mode,
+                EditingMode = inkCanvas.EditingMode,
+                ForceEraser = forceEraser,
+                ForcePointEraser = forcePointEraser
+            };
+        }
+
+        private void BeginPendingShapeMenuMode()
+        {
+            CaptureShapeToolReturnStateIfNeeded();
+            _shapeMenuPending = true;
+            _shapeMenuSelectionCommitted = false;
+            drawingShapeMode = 0;
+            isLongPressSelected = false;
+            forceEraser = true;
+            forcePointEraser = false;
+            SetCurrentToolMode(InkCanvasEditingMode.None);
+            UpdateCurrentToolMode("shape");
+        }
+
+        private void ActivateShapeDrawingMode(int mode, bool pinned)
+        {
+            if (mode <= 0) return;
+
+            CaptureShapeToolReturnStateIfNeeded();
+            _shapeMenuPending = false;
+            _shapeMenuSelectionCommitted = true;
+            drawingShapeMode = mode;
+            forcePointEraser = false;
+            DisableEraserOverlay();
+            forceEraser = true;
+            GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
+            if (isSingleFingerDragMode) ToggleFingerDragMode(null, null);
+
+            // drawingShapeMode 必须先落值：SetCurrentToolMode 内部会同步 WinRT，
+            // 让 InkPresenter 在进入 shape 工具前停止接收 Pointer。
+            SetCurrentToolMode(InkCanvasEditingMode.None);
+            UpdateCurrentToolMode("shape");
+            isLongPressSelected = pinned;
+            DrawShapePromptToPen();
+        }
+
+        private void OnShapeDrawPopupClosed()
+        {
+            bool wasPending = _shapeMenuPending;
+            bool wasCommitted = _shapeMenuSelectionCommitted;
+            _shapeMenuPending = false;
+            _shapeMenuSelectionCommitted = false;
+
+            if (wasPending && !wasCommitted)
+            {
+                RestoreShapeToolReturnState();
+            }
+            else if (!wasCommitted && drawingShapeMode == 0 && !isLongPressSelected)
+            {
+                // 用户只是打开又关闭了菜单，没有选择图形。
+                _shapeToolRestoreState = null;
+            }
+        }
+
+        private void DiscardPendingShapeSelectionForToolChange()
+        {
+            if (_restoringShapeToolState) return;
+            _shapeMenuPending = false;
+            _shapeMenuSelectionCommitted = false;
+            if (drawingShapeMode == 0 && !isLongPressSelected)
+                _shapeToolRestoreState = null;
+        }
+
+        private void RestoreShapeToolReturnState()
+        {
+            var state = _shapeToolRestoreState;
+            _shapeToolRestoreState = null;
+            _shapeMenuPending = false;
+            _shapeMenuSelectionCommitted = false;
+            if ((_shapeDrawSessions?.Count ?? 0) > 0) CancelShapeDrawSessions();
+            drawingShapeMode = 0;
+            isLongPressSelected = false;
+            lastTempStroke = null;
+            lastTempStrokeCollection = null;
+            _lastRawShapeEndP = null;
+
+            if (state == null)
+            {
+                BtnPen_Click(null, null);
+                UpdateCurrentToolMode("pen");
+                return;
+            }
+
+            _restoringShapeToolState = true;
+            try
+            {
+                forceEraser = state.ForceEraser;
+                forcePointEraser = state.ForcePointEraser;
+                if (string.Equals(state.ToolMode, "eraser", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(state.ToolMode, "eraserByStrokes", StringComparison.OrdinalIgnoreCase))
+                {
+                    EnableEraserOverlay();
+                    ApplyAdvancedEraserShape();
+                }
+                else
+                {
+                    DisableEraserOverlay();
+                }
+
+                SetCurrentToolMode(state.EditingMode);
+                UpdateCurrentToolMode(state.ToolMode);
+            }
+            finally
+            {
+                _restoringShapeToolState = false;
+            }
+        }
+
+        private void RestoreShapeToolAfterCompletedStroke()
+        {
+            if (!isLongPressSelected)
+            {
+                RestoreShapeToolReturnState();
+                return;
+            }
+
+            // 固定模式下保持同一个图形工具，必须把双步/三步图形的临时步进状态复位，
+            // 否则长方体、双曲线等第二次完成后再次绘制会沿用上一轮步骤。
+            isFirstTouchCuboid = true;
+            CuboidStrokeCollection = null;
+            CuboidFrontRectIniP = new Point();
+            CuboidFrontRectEndP = new Point();
+            drawMultiStepShapeCurrentStep = 0;
+            drawMultiStepShapeSpecialStrokeCollection = null;
+        }
+
+        /// <summary>收尾单根手指的几何图形并写入撤销记录。</summary>
+        private bool TryCompleteMultiTouchShapeSession(int touchId)
+        {
+            if (!CanDrawShapesWithMultipleTouches()) return false;
+            if (!_shapeDrawSessions.TryGetValue(touchId, out var session)) return false;
+
+            _shapeDrawSessions.Remove(touchId);
+            LoadShapeDrawSession(session);
+            var completedMode = drawingShapeMode;
+            try
+            {
+                if (completedMode == 5 && lastTempStroke != null)
+                {
+                    var circle = new Circle(new Point(), 0, lastTempStroke);
+                    circle.R = GetDistance(circle.Stroke.StylusPoints[0].ToPoint(),
+                        circle.Stroke.StylusPoints[circle.Stroke.StylusPoints.Count / 2].ToPoint()) / 2;
+                    circle.Centroid = new Point(
+                        (circle.Stroke.StylusPoints[0].X +
+                         circle.Stroke.StylusPoints[circle.Stroke.StylusPoints.Count / 2].X) / 2,
+                        (circle.Stroke.StylusPoints[0].Y +
+                         circle.Stroke.StylusPoints[circle.Stroke.StylusPoints.Count / 2].Y) / 2);
+                    circles.Add(circle);
+                }
+
+                // 每个会话只提交自己的笔画集合：_currentCommitType 是全局的，
+                // 另一根手指收尾时不能影响本会话是否入历史。
+                StrokeCollection collection = null;
+                if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
+                    collection = lastTempStrokeCollection;
+                else if (lastTempStroke != null)
+                    collection = new StrokeCollection { lastTempStroke };
+                if (collection != null)
+                {
+                    _currentCommitType = CommitReason.UserInput;
+                    CommitDrawnShape(timeMachine, collection, completedMode);
+                }
+
+                if (completedMode == 1 && lastTempStroke != null
+                    && inkCanvas.Strokes.Contains(lastTempStroke))
+                    PublishPluginCanvasLineCandidate(lastTempStroke, Plugins.CanvasLineSource.GeometryLine);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"多指几何收尾失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                lastTempStroke = null;
+                lastTempStrokeCollection = null;
+                _lastRawShapeEndP = null;
+                _currentCommitType = CommitReason.UserInput;
+            }
+
+            if (_shapeDrawSessions.Count == 0)
+            {
+                isTouchDown = false;
+                isWaitUntilNextTouchDown = false;
+                RestoreShapeToolAfterCompletedStroke();
+            }
+            return true;
+        }
+
         #region Buttons
 
         /// <summary>
@@ -179,6 +450,55 @@ namespace Ink_Canvas
         /// 上一次鼠标按下的时间
         /// </summary>
         private DateTime lastMouseDownTime = DateTime.MinValue;
+
+        private int GetShapeDrawingModeForSender(object sender)
+        {
+            if (sender == null) return 0;
+            if (sender == ImageDrawLine || sender == BoardImageDrawLine) return 1;
+            if (sender == ImageDrawDashedLine || sender == BoardImageDrawDashedLine) return 8;
+            if (sender == ImageDrawDotLine || sender == BoardImageDrawDotLine) return 18;
+            if (sender == ImageDrawArrow || sender == BoardImageDrawArrow) return 2;
+            if (sender == ImageDrawParallelLine || sender == BoardImageDrawParallelLine) return 15;
+            if (sender == ImageDrawRectangleCenter || sender == BoardImageDrawRectangleCenter) return 19;
+            if (sender == ImageDrawCircle || sender == BoardImageDrawCircle) return 5;
+            if (sender == ImageDrawDashedCircle || sender == BoardImageDrawDashedCircle) return 10;
+            if (sender == ImageDrawEllipseCenter || sender == BoardImageDrawEllipseCenter) return 16;
+            if (sender == ImageDrawEllipseCenterWithFocalPoint
+                || sender == BoardImageDrawEllipseCenterWithFocalPoint) return 23;
+            if (sender == ImageDrawCuboid || sender == BoardImageDrawCuboid) return 9;
+            if (sender == ImageDrawRectangle || sender == BoardImageDrawRectangle) return 3;
+            if (sender == ImageDrawCylinder || sender == BoardImageDrawCylinder) return 6;
+            if (sender == ImageDrawCone || sender == BoardImageDrawCone) return 7;
+            if (sender == ImageDrawCoordinate1) return 11;
+            if (sender == ImageDrawCoordinate2) return 12;
+            if (sender == ImageDrawCoordinate3) return 13;
+            if (sender == ImageDrawCoordinate4) return 14;
+            if (sender == ImageDrawCoordinate5) return 17;
+            if (sender == ImageDrawHyperbola) return 24;
+            if (sender == ImageDrawHyperbolaWithFocalPoint) return 25;
+            if (sender == ImageDrawParabola1) return 20;
+            if (sender == ImageDrawParabolaWithFocalPoint) return 22;
+            if (sender == ImageDrawParabola2) return 21;
+            return 0;
+        }
+
+        private void ShapeButton_ButtonMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (TryBlockFrozenPageMutation("绘制几何图形")) return;
+            int mode = GetShapeDrawingModeForSender(sender);
+            if (mode == 0) return;
+
+            bool pinned = isLongPressSelected
+                || Settings.Canvas.ShapeButtonClickEntersShapeMode;
+            ActivateShapeDrawingMode(mode, pinned);
+            if (sender is UIElement ui)
+            {
+                ui.BeginAnimation(
+                    OpacityProperty,
+                    new DoubleAnimation(1, 1, new Duration(TimeSpan.FromMilliseconds(0))));
+            }
+            lastMouseDownSender = null;
+        }
 
         /// <summary>
         /// 处理形状绘制按钮的鼠标按下事件
@@ -215,27 +535,9 @@ namespace Ink_Canvas
                 var dA = new DoubleAnimation(1, 0.3, new Duration(TimeSpan.FromMilliseconds(100)));
                 ((UIElement)sender).BeginAnimation(OpacityProperty, dA);
 
-                forcePointEraser = false;
-                DisableEraserOverlay();
-
-                forceEraser = true;
-                inkCanvas.EditingMode = InkCanvasEditingMode.None;
-                inkCanvas.IsManipulationEnabled = true;
-                if (sender == ImageDrawLine || sender == BoardImageDrawLine)
-                    drawingShapeMode = 1;
-                else if (sender == ImageDrawDashedLine || sender == BoardImageDrawDashedLine)
-                    drawingShapeMode = 8;
-                else if (sender == ImageDrawDotLine || sender == BoardImageDrawDotLine)
-                    drawingShapeMode = 18;
-                else if (sender == ImageDrawArrow || sender == BoardImageDrawArrow)
-                    drawingShapeMode = 2;
-                else if (sender == ImageDrawParallelLine || sender == BoardImageDrawParallelLine) drawingShapeMode = 15;
-
-                // 更新模式缓存
-                UpdateCurrentToolMode("shape");
-
-                isLongPressSelected = true;
-                if (isSingleFingerDragMode) ToggleFingerDragMode(null, null);
+                int mode = GetShapeDrawingModeForSender(sender);
+                if (mode > 0)
+                    ActivateShapeDrawingMode(mode, pinned: true);
             }
         }
 
@@ -257,6 +559,7 @@ namespace Ink_Canvas
         {
             if (TryBlockFrozenPageMutation("切换到画笔")) return;
             forceEraser = false;
+            if ((_shapeDrawSessions?.Count ?? 0) > 0) CancelShapeDrawSessions();
             drawingShapeMode = 0;
             inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
             inkCanvas.IsManipulationEnabled = true;
@@ -280,12 +583,8 @@ namespace Ink_Canvas
             if (TryBlockFrozenPageMutation("绘制几何图形"))
                 return Task.FromResult(false);
 
-            if (isInMultiTouchMode)
-            {
-                ToggleSwitchEnableMultiTouchMode.IsOn = false;
-                lastIsInMultiTouchMode = true;
-            }
-
+            // 多指书写模式不再强制关闭：几何工具已支持每根手指独立绘制一个图形。
+            // 双指手势模式的开启/关闭由手势设置决定，与这里无关。
             return Task.FromResult(true);
         }
 
@@ -1148,6 +1447,8 @@ namespace Ink_Canvas
         /// </remarks>
         private void inkCanvas_TouchMove(object sender, TouchEventArgs e)
         {
+            if (IsWpfTouchSuppressedForRawInputStack(e, false)) return;
+
             if (IsBoardRoamingMode) return;
 
             // 视频展台特殊模式：触摸移动交给 VideoPresenterSpecialModeContainer 的 Manipulation 处理
@@ -1158,6 +1459,18 @@ namespace Ink_Canvas
             if (isSingleFingerDragMode) return;
             if (drawingShapeMode != 0)
             {
+                // 多指书写：每根手指只更新自己的图形，互不干扰。
+                if (CanDrawShapesWithMultipleTouches())
+                {
+                    if (!_shapeDrawSessions.TryGetValue(e.TouchDevice.Id, out var session)) return;
+                    if (inkCanvas.EditingMode != InkCanvasEditingMode.None)
+                        inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                    LoadShapeDrawSession(session);
+                    MouseTouchMove(e.GetTouchPoint(inkCanvas).Position);
+                    SaveShapeDrawSession(session);
+                    return;
+                }
+
                 //EraserContainer.Background = null;
                 //ImageEraser.Visibility = Visibility.Visible;
                 if (isWaitUntilNextTouchDown) return;
@@ -1264,10 +1577,7 @@ namespace Ink_Canvas
         {
             _lastRawShapeEndP = endP;
             endP = SnapLineEndPointIfShiftPressed(iniP, endP, drawingShapeMode);
-            // 禁用原有的FitToCurve，使用新的高级贝塞尔曲线平滑
-            if (Settings.Canvas.FitToCurve) drawingAttributes.FitToCurve = false;
-            // 在绘制过程中禁用浮动栏交互，避免干扰绘制
-            ViewboxFloatingBar.IsHitTestVisible = false;
+            // 绘制期间只禁用黑板回放层；浮动栏已迁到独立窗口，命中由浮窗自身处理
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
             Stroke stroke;
             var strokes = new StrokeCollection();
@@ -1886,7 +2196,6 @@ namespace Ink_Canvas
                     && !_isBoardRoamingMultiTouchSuppressed)
                 {
                     inkCanvas.CaptureMouse();
-                    ViewboxFloatingBar.IsHitTestVisible = false;
                     BlackboardUIGridForInkReplay.IsHitTestVisible = false;
                     BeginBoardRoaming(e.GetPosition(inkCanvas));
                 }
@@ -1909,7 +2218,6 @@ namespace Ink_Canvas
             }
 
             inkCanvas.CaptureMouse();
-            ViewboxFloatingBar.IsHitTestVisible = false;
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
             isMouseDown = true;
@@ -2048,8 +2356,7 @@ namespace Ink_Canvas
                 finally
                 {
                     RealtimeInkFrameScheduler.Cancel(sv);
-                    if (VisualCanvasList.TryGetValue(MouseRealtimeStrokeId, out var vc) && inkCanvas.Children.Contains(vc))
-                        inkCanvas.Children.Remove(vc);
+                    RemoveVisualCanvas(MouseRealtimeStrokeId);
                     StrokeVisualList.Remove(MouseRealtimeStrokeId);
                     VisualCanvasList.Remove(MouseRealtimeStrokeId);
                     TouchDownPointsList.Remove(MouseRealtimeStrokeId);
@@ -2093,7 +2400,7 @@ namespace Ink_Canvas
                 if (isLongPressSelected) { }
                 else
                 {
-                    BtnPen_Click(null, null); //画完一次还原到笔模式
+                    RestoreShapeToolAfterCompletedStroke();
                     if (lastIsInMultiTouchMode)
                     {
                         ToggleSwitchEnableMultiTouchMode.IsOn = true;
@@ -2125,7 +2432,6 @@ namespace Ink_Canvas
                 }
                 else
                 {
-                    BtnPen_Click(null, null); //画完还原到笔模式
                     if (lastIsInMultiTouchMode)
                     {
                         ToggleSwitchEnableMultiTouchMode.IsOn = true;
@@ -2147,6 +2453,7 @@ namespace Ink_Canvas
                         CommitDrawnShape(timeMachine, CuboidStrokeCollection, completedMode);
                         CuboidStrokeCollection = null;
                     }
+                    RestoreShapeToolAfterCompletedStroke();
                 }
             }
 
@@ -2198,7 +2505,7 @@ namespace Ink_Canvas
                         }
                     }
 
-                    BtnPen_Click(null, null); //画完还原到笔模式
+                    RestoreShapeToolAfterCompletedStroke();
                     if (lastIsInMultiTouchMode)
                     {
                         ToggleSwitchEnableMultiTouchMode.IsOn = true;
@@ -2254,8 +2561,6 @@ namespace Ink_Canvas
                     item.Value.Clear();
                 }
             }
-
-            if (Settings.Canvas.FitToCurve == true) drawingAttributes.FitToCurve = true;
         }
 
         internal static void CommitDrawnShape(TimeMachine machine, StrokeCollection strokes, int mode = 0)

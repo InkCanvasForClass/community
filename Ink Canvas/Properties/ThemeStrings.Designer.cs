@@ -220,7 +220,23 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_HideFloatingBarBorderHint => ResourceManager.GetString(nameof(Theme_HideFloatingBarBorderHint), _resourceCulture);
 
+        public static string Theme_AutoFlipBackWhenSpaceSufficient => ResourceManager.GetString(nameof(Theme_AutoFlipBackWhenSpaceSufficient), _resourceCulture);
+
         public static string Theme_FlipContentOnAutoFlip => ResourceManager.GetString(nameof(Theme_FlipContentOnAutoFlip), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdgeHorizontalHint => ResourceManager.GetString(nameof(Theme_ToolbarDockEdgeHorizontalHint), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdgeVerticalHint => ResourceManager.GetString(nameof(Theme_ToolbarDockEdgeVerticalHint), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge_Top => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge_Top), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge_Bottom => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge_Bottom), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge_Left => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge_Left), _resourceCulture);
+
+        public static string Theme_ToolbarDockEdge_Right => ResourceManager.GetString(nameof(Theme_ToolbarDockEdge_Right), _resourceCulture);
 
         public static string Theme_ColorfulFloatingBar => ResourceManager.GetString(nameof(Theme_ColorfulFloatingBar), _resourceCulture);
 
@@ -304,7 +320,15 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_WindowBackdrop_Acrylic11 => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Acrylic11), _resourceCulture);
 
+        public static string Theme_WindowBackdrop_Blur => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Blur), _resourceCulture);
+
         public static string Theme_WindowBackdrop_Description => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Description), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_GroupLegacy => ResourceManager.GetString(nameof(Theme_WindowBackdrop_GroupLegacy), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_GroupModern => ResourceManager.GetString(nameof(Theme_WindowBackdrop_GroupModern), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_LegacyTip => ResourceManager.GetString(nameof(Theme_WindowBackdrop_LegacyTip), _resourceCulture);
 
         public static string Theme_WindowBackdrop_Mica => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Mica), _resourceCulture);
 
@@ -313,6 +337,12 @@ namespace Ink_Canvas.Properties
         public static string Theme_WindowBackdrop_Tabbed => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Tabbed), _resourceCulture);
 
         public static string Theme_WindowBackdrop_Transient => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Transient), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_RealtimeEffects => ResourceManager.GetString(nameof(Theme_WindowBackdrop_RealtimeEffects), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_RealtimeEffects_Description => ResourceManager.GetString(nameof(Theme_WindowBackdrop_RealtimeEffects_Description), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_UnsupportedTip => ResourceManager.GetString(nameof(Theme_WindowBackdrop_UnsupportedTip), _resourceCulture);
 
         public static string Theme_FloatingBarButtonsDescription => ResourceManager.GetString(nameof(Theme_FloatingBarButtonsDescription), _resourceCulture);
 
@@ -360,6 +390,8 @@ namespace Ink_Canvas.Properties
         public static string Theme_AutoCollapseQuickPanel => ResourceManager.GetString(nameof(Theme_AutoCollapseQuickPanel), _resourceCulture);
 
         public static string Theme_AutoCollapseQuickPanelDelay => ResourceManager.GetString(nameof(Theme_AutoCollapseQuickPanelDelay), _resourceCulture);
+
+        public static string Theme_AutoCollapseQuickPanelOnOutsideClick => ResourceManager.GetString(nameof(Theme_AutoCollapseQuickPanelOnOutsideClick), _resourceCulture);
 
         public static string Theme_QuotePosition => ResourceManager.GetString(nameof(Theme_QuotePosition), _resourceCulture);
 

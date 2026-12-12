@@ -15,6 +15,10 @@ namespace Ink_Canvas.Controls
             nameof(InnerContent), typeof(object), typeof(PopupShellContent),
             new PropertyMetadata(null, OnInnerContentChanged));
 
+        public static readonly DependencyProperty TitleHintProperty = DependencyProperty.Register(
+            nameof(TitleHint), typeof(string), typeof(PopupShellContent),
+            new PropertyMetadata(string.Empty));
+
         private static void OnInnerContentChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             var shell = (PopupShellContent)d;
@@ -25,6 +29,12 @@ namespace Ink_Canvas.Controls
         {
             get => (string)GetValue(TitleProperty);
             set => SetValue(TitleProperty, value);
+        }
+
+        public string TitleHint
+        {
+            get => (string)GetValue(TitleHintProperty);
+            set => SetValue(TitleHintProperty, value);
         }
 
         public object InnerContent

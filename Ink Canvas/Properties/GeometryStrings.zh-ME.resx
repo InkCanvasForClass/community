@@ -45,6 +45,9 @@
   <data name="DrawArrow" xml:space="preserve">
     <value>精准 gank 箭头</value>
   </data>
+  <data name="LongPressToPin" xml:space="preserve">
+    <value>长按图形可固定</value>
+  </data>
   <data name="DrawCenteredCircle" xml:space="preserve">
     <value>雷达锁定圆</value>
   </data>

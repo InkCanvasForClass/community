@@ -96,7 +96,7 @@
                                 </handy:SettingsCard.HeaderIcon>
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                    <TextBlock Text="{Binding IsRunning}" VerticalAlignment="Center" Opacity="0.65" />
+                                    <TextBlock Text="{Binding IsRunning}" VerticalAlignment="Center" Opacity="0.9" />
                                 </StackPanel>
                             </handy:SettingsCard>
                         </DataTemplate>

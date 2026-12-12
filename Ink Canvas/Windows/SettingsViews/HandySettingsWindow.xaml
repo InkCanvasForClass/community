@@ -10,9 +10,9 @@
            WindowStartupLocation="CenterScreen"
            Background="Transparent"
            Foreground="{DynamicResource PrimaryTextBrush}"
-           WindowStyle="None"
            ResizeMode="CanResize"
            ShowNonClientArea="True"
+           ShowTitle="False"
            FontSize="13"
            NonClientAreaHeight="48"
            TitleMargin="10,0,0,0"
@@ -32,25 +32,71 @@
                 <hc:Theme />
                 <ResourceDictionary Source="Handy/SettingsComponents.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- 标题栏最左侧的返回/折叠按钮：48px 高，悬停用次要表面色。 -->
+            <Style x:Key="TitleBarIconButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="40" />
+                <Setter Property="Height" Value="48" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SecondaryRegionBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BorderBrush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </hc:Window.Resources>
 
     <hc:Window.NonClientAreaContent>
-        <!-- hc 模板的标题栏高度由内容撑开（按钮只有 29px），这里用 48px 的零宽占位把整条标题栏撑到 48px。 -->
-        <Border Width="0" Height="48" IsHitTestVisible="False" />
+        <!-- 标题栏左侧：返回 + 折叠导航（仅图标）+ 窗口标题，同时用 48px 高度撑起整条标题栏。 -->
+        <StackPanel Orientation="Horizontal" Height="48" VerticalAlignment="Center">
+            <Button x:Name="BackButton"
+                    Style="{StaticResource TitleBarIconButtonStyle}"
+                    Click="BackButton_Click"
+                    ToolTip="返回">
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Back}" FontSize="16" />
+            </Button>
+            <Button x:Name="NavToggleButton"
+                    Style="{StaticResource TitleBarIconButtonStyle}"
+                    Click="NavToggleButton_Click"
+                    ToolTip="折叠导航栏">
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.GlobalNavButton}" FontSize="16" />
+            </Button>
+            <TextBlock Text="{x:Static props:NavStrings.Nav_SettingsWindow_Title}"
+                       Margin="10,0,0,0"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       IsHitTestVisible="False" />
+        </StackPanel>
     </hc:Window.NonClientAreaContent>
 
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="264" />
+            <ColumnDefinition x:Name="NavColumn" Width="264" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
+        <!-- 导航区与窗口背景同色：完全透明，由窗口背景（系统背景或主题不透明色）透出。 -->
         <Border x:Name="NavPanel"
                 Grid.Column="0"
-                Background="{DynamicResource SecondaryRegionBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="0,0,1,0">
+                Background="Transparent">
             <DockPanel Margin="8,10,8,8" LastChildFill="True">
                 <hc:TextBox x:Name="SearchBox"
                             DockPanel.Dock="Top"
@@ -59,19 +105,30 @@
                             TextChanged="SearchBox_TextChanged"
                             KeyDown="SearchBox_KeyDown" />
 
-                <Border DockPanel.Dock="Bottom"
+                <Border x:Name="FixedNavPanel"
+                        DockPanel.Dock="Bottom"
                         Margin="4,8,4,0"
                         Padding="0,8,0,0"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="0,1,0,0">
-                    <handy:SettingsNavItem x:Name="AboutNavItem"
-                                           Tag="AboutPage"
-                                           Content="{x:Static props:NavStrings.Nav_AboutInkCanvas}"
-                                           Click="NavItem_Click">
-                        <handy:SettingsNavItem.Icon>
-                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" FontSize="18" />
-                        </handy:SettingsNavItem.Icon>
-                    </handy:SettingsNavItem>
+                    <StackPanel>
+                        <handy:SettingsNavItem x:Name="FriendlyLinksNavItem"
+                                               Tag="FriendlyLinksPage"
+                                               Content="{x:Static props:NavStrings.Nav_FriendlyLinks}"
+                                               Click="NavItem_Click">
+                            <handy:SettingsNavItem.Icon>
+                                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Link}" FontSize="18" />
+                            </handy:SettingsNavItem.Icon>
+                        </handy:SettingsNavItem>
+                        <handy:SettingsNavItem x:Name="AboutNavItem"
+                                               Tag="AboutPage"
+                                               Content="{x:Static props:NavStrings.Nav_AboutInkCanvas}"
+                                               Click="NavItem_Click">
+                            <handy:SettingsNavItem.Icon>
+                                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" FontSize="18" />
+                            </handy:SettingsNavItem.Icon>
+                        </handy:SettingsNavItem>
+                    </StackPanel>
                 </Border>
 
                 <Grid>
@@ -83,6 +140,16 @@
                                   Focusable="False"
                                   PreviewMouseWheel="NavScrollViewer_PreviewMouseWheel">
                         <StackPanel x:Name="NavStack" Margin="0,0,4,8" />
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="SearchResultsViewer"
+                                  Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  PanningMode="VerticalOnly"
+                                  CanContentScroll="False"
+                                  Focusable="False">
+                        <StackPanel x:Name="SearchResultsStack" Margin="0,0,4,8" />
                     </ScrollViewer>
 
                     <TextBlock x:Name="NavEmptyText"
@@ -98,8 +165,13 @@
             </DockPanel>
         </Border>
 
+        <!-- 页面区比窗口背景高一层：只保留左侧和上侧的圆角与线条（覆盖 hc 隐式 Frame 样式的四周边框）。 -->
         <Frame x:Name="RootFrame"
                Grid.Column="1"
+               Background="{DynamicResource SecondaryRegionBrush}"
+               BorderBrush="{DynamicResource BorderBrush}"
+               BorderThickness="1,1,0,0"
+               hc:BorderElement.CornerRadius="4,0,0,0"
                NavigationUIVisibility="Hidden"
                JournalOwnership="OwnsJournal"
                HorizontalContentAlignment="Stretch"

@@ -22,6 +22,10 @@ namespace Ink_Canvas.Controls
         private double _totalDragDistance = 0;
         private bool _allowDrag = true;
         private bool _dragStarted = false;
+        /// <summary>本次按下是否来自触摸/手写笔提升的鼠标事件（用于放宽抖动阈值）。</summary>
+        private bool _isTouchPointer = false;
+        /// <summary>按下时的指针位置（主窗口坐标），用于在抬起时复核是否真的拖动过。</summary>
+        private Point _downPosition;
 
         private static void OnIsRightSideChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
@@ -48,6 +52,8 @@ namespace Ink_Canvas.Controls
         public SidePanelToggle()
         {
             InitializeComponent();
+            // 关闭长按/轻扫等系统手势，避免触摸首击被手势识别器吞掉。
+            TapClickHelper.DisableStylusGestures(this);
 
             Loaded += (s, e) =>
             {
@@ -74,11 +80,16 @@ namespace Ink_Canvas.Controls
             _isDragging = true;
             _dragStarted = false;
             _totalDragDistance = 0;
+            // 触摸/手写笔的落点抖动比鼠标大得多，阈值放宽，避免轻点被误判成拖动而丢失点击。
+            _isTouchPointer = e.StylusDevice != null;
             _startOffset = MainWindow.Settings.Appearance.QuickPanelBottomOffset;
-            var reference = Application.Current.MainWindow;
+            // 控件可能被放在独立的 chrome 窗口里：位置换算只能用它自己所在的窗口，
+            // 跨窗口拿 Application.Current.MainWindow 会抛“不在同一 PresentationSource”。
+            var reference = Window.GetWindow(this) ?? Application.Current.MainWindow;
             var startPos = e.GetPosition(reference);
             _startY = startPos.Y;
             _startX = startPos.X;
+            _downPosition = startPos;
             CaptureMouse();
         }
 
@@ -88,7 +99,7 @@ namespace Ink_Canvas.Controls
 
             if (!_isDragging) return;
 
-            var reference = Application.Current.MainWindow;
+            var reference = Window.GetWindow(this) ?? Application.Current.MainWindow;
             var currentPos = e.GetPosition(reference);
             var deltaY = _startY - currentPos.Y;
             var deltaX = currentPos.X - _startX;
@@ -96,7 +107,8 @@ namespace Ink_Canvas.Controls
             if (!_dragStarted)
             {
                 _totalDragDistance = Math.Abs(deltaY) + Math.Abs(deltaX);
-                if (_totalDragDistance < 5) return;
+                double dragThreshold = _isTouchPointer ? 18 : 5;
+                if (_totalDragDistance < dragThreshold) return;
                 _dragStarted = true;
             }
 
@@ -115,9 +127,26 @@ namespace Ink_Canvas.Controls
 
             if (e.ChangedButton != MouseButton.Left) return;
 
-            if (!_dragStarted)
+            // 抬起时用「按下点 → 抬起点」的真实位移复核一次。
+            // 触摸/手写笔提升的鼠标事件偶尔会带着上一帧的陈旧坐标，第一下移动看起来像
+            // 大幅拖动，把轻点误判掉，表现就是“要点两次才展开”。
+            var reference = Window.GetWindow(this) ?? Application.Current.MainWindow;
+            var upPos = e.GetPosition(reference);
+            double threshold = _isTouchPointer ? 18 : 5;
+            double moved = Math.Abs(upPos.X - _downPosition.X) + Math.Abs(upPos.Y - _downPosition.Y);
+            bool isClick = !_dragStarted || moved < threshold;
+
+            if (isClick)
             {
+                // 万一移动阶段已经把误判的拖动写进了偏移，这里还原，保证轻点不移动把手。
+                if (_dragStarted)
+                {
+                    MainWindow.Settings.Appearance.QuickPanelBottomOffset = _startOffset;
+                    var mw = Application.Current.MainWindow as MainWindow;
+                    mw?.ApplyQuickPanelBottomOffset(_startOffset);
+                }
                 _isDragging = false;
+                _dragStarted = false;
                 ReleaseMouseCapture();
                 e.Handled = true;
                 Click?.Invoke(this, new RoutedEventArgs());

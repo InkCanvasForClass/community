@@ -217,6 +217,73 @@ namespace Ink_Canvas.Ink
             out TouchCalibrationRecord record)
         {
             record = null;
+            var error = TryMeasure(finger, palm, outlineWidth, outlineHeight, environment,
+                out double fingerMedian, out double palmMedian, out double areaMultiplier);
+            if (error != TouchCalibrationBuildError.None) return error;
+
+            var measurement = new TouchCalibrationMeasurement
+            {
+                Source = environment.Source,
+                Environment = environment,
+                FingerArea = fingerMedian,
+                PalmArea = palmMedian,
+                AreaMultiplier = areaMultiplier
+            };
+            record = new TouchCalibrationRecord
+            {
+                Version = 2,
+                // 顶层字段保留主来源（WPF）的测量值，兼容旧版读取方。
+                FingerArea = fingerMedian,
+                PalmArea = palmMedian,
+                OutlineWidth = outlineWidth,
+                OutlineHeight = outlineHeight,
+                AreaMultiplier = areaMultiplier,
+                SizeAdjustment = 1,
+                Environment = environment,
+                Measurements = new List<TouchCalibrationMeasurement> { measurement }
+            };
+            return record.IsValid() ? TouchCalibrationBuildError.None : TouchCalibrationBuildError.InvalidArea;
+        }
+
+        /// <summary>
+        /// 为已构建的记录补充另一个输入来源的测量（例如 WPF 采样时同时记录 RawInput 尺寸）。
+        /// 采样不完整或环境无效时返回错误，调用方可以只保留主来源。
+        /// </summary>
+        public static TouchCalibrationBuildError TryAddMeasurement(
+            TouchCalibrationRecord record,
+            TouchCalibrationSampler finger,
+            TouchCalibrationSampler palm,
+            double outlineWidth, double outlineHeight,
+            TouchCalibrationEnvironment environment)
+        {
+            if (record == null) return TouchCalibrationBuildError.InvalidArea;
+            var error = TryMeasure(finger, palm, outlineWidth, outlineHeight, environment,
+                out double fingerMedian, out double palmMedian, out double areaMultiplier);
+            if (error != TouchCalibrationBuildError.None) return error;
+
+            var measurement = new TouchCalibrationMeasurement
+            {
+                Source = environment.Source,
+                Environment = environment,
+                FingerArea = fingerMedian,
+                PalmArea = palmMedian,
+                AreaMultiplier = areaMultiplier
+            };
+            record.Measurements ??= new List<TouchCalibrationMeasurement>();
+            record.Measurements.RemoveAll(item => item == null || item.Source == environment.Source);
+            record.Measurements.Add(measurement);
+            record.Version = 2;
+            return record.IsValid() ? TouchCalibrationBuildError.None : TouchCalibrationBuildError.InvalidArea;
+        }
+
+        private static TouchCalibrationBuildError TryMeasure(
+            TouchCalibrationSampler finger,
+            TouchCalibrationSampler palm,
+            double outlineWidth, double outlineHeight,
+            TouchCalibrationEnvironment environment,
+            out double fingerMedian, out double palmMedian, out double areaMultiplier)
+        {
+            fingerMedian = palmMedian = areaMultiplier = 0;
             if (finger == null || palm == null) return TouchCalibrationBuildError.MissingFinger;
             if (!finger.IsComplete || finger.CompletedPresses < finger.RequiredPresses)
                 return TouchCalibrationBuildError.MissingFinger;
@@ -226,26 +293,16 @@ namespace Ink_Canvas.Ink
                 return TouchCalibrationBuildError.MissingOutline;
             if (environment?.IsValid() != true) return TouchCalibrationBuildError.InvalidArea;
 
-            double fingerMedian = finger.MedianPeak();
-            double palmMedian = palm.MedianPeak();
+            fingerMedian = finger.MedianPeak();
+            palmMedian = palm.MedianPeak();
             if (!TouchCalibrationRecord.Positive(fingerMedian) || !TouchCalibrationRecord.Positive(palmMedian))
                 return TouchCalibrationBuildError.InvalidArea;
             if (palmMedian <= fingerMedian) return TouchCalibrationBuildError.PalmNotAboveFinger;
             // 分布重叠意味着这台设备的尺寸数据无法区分手掌和手指，不能宣称校准可用。
             if (palm.MinPeak() <= finger.MaxPeak()) return TouchCalibrationBuildError.DistributionsOverlap;
 
-            record = new TouchCalibrationRecord
-            {
-                Version = 1,
-                FingerArea = fingerMedian,
-                PalmArea = palmMedian,
-                OutlineWidth = outlineWidth,
-                OutlineHeight = outlineHeight,
-                AreaMultiplier = outlineWidth * outlineHeight / palmMedian,
-                SizeAdjustment = 1,
-                Environment = environment
-            };
-            return record.IsValid() ? TouchCalibrationBuildError.None : TouchCalibrationBuildError.InvalidArea;
+            areaMultiplier = outlineWidth * outlineHeight / palmMedian;
+            return TouchCalibrationBuildError.None;
         }
     }
 }

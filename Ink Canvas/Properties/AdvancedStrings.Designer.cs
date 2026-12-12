@@ -44,6 +44,7 @@ namespace Ink_Canvas.Properties
         public static string CalibrationDescription => GetString(nameof(CalibrationDescription));
         public static string CalibrationStart => GetString(nameof(CalibrationStart));
         public static string CalibrationClear => GetString(nameof(CalibrationClear));
+        public static string CalibrationAdjust => GetString(nameof(CalibrationAdjust));
         public static string CalibrationWidth => GetString(nameof(CalibrationWidth));
         public static string CalibrationHeight => GetString(nameof(CalibrationHeight));
         public static string CalibrationSize => GetString(nameof(CalibrationSize));
@@ -54,6 +55,21 @@ namespace Ink_Canvas.Properties
         public static string CalibrationCancel => GetString(nameof(CalibrationCancel));
         public static string CalibrationApply => GetString(nameof(CalibrationApply));
         public static string CalibrationAreaRoute => GetString(nameof(CalibrationAreaRoute));
+        public static string CalibrationChooseRoute => GetString(nameof(CalibrationChooseRoute));
+        public static string CalibrationChooseRouteHint => GetString(nameof(CalibrationChooseRouteHint));
+        public static string CalibrationRouteTrace => GetString(nameof(CalibrationRouteTrace));
+        public static string CalibrationRouteTraceHint => GetString(nameof(CalibrationRouteTraceHint));
+        public static string CalibrationRouteScreen => GetString(nameof(CalibrationRouteScreen));
+        public static string CalibrationRouteScreenHint => GetString(nameof(CalibrationRouteScreenHint));
+        public static string CalibrationScreenTitle => GetString(nameof(CalibrationScreenTitle));
+        public static string CalibrationScreenHint => GetString(nameof(CalibrationScreenHint));
+        public static string CalibrationScreenDiagonal => GetString(nameof(CalibrationScreenDiagonal));
+        public static string CalibrationScreenInch => GetString(nameof(CalibrationScreenInch));
+        public static string CalibrationPalmWidthCm => GetString(nameof(CalibrationPalmWidthCm));
+        public static string CalibrationPalmHeightCm => GetString(nameof(CalibrationPalmHeightCm));
+        public static string CalibrationApplyScreen => GetString(nameof(CalibrationApplyScreen));
+        public static string CalibrationScreenInvalid => GetString(nameof(CalibrationScreenInvalid));
+        public static string CalibrationScreenReady => GetString(nameof(CalibrationScreenReady));
 
         public static string AvoidFullScreenHelper => ResourceManager.GetString(nameof(AvoidFullScreenHelper), _resourceCulture);
 
@@ -94,6 +110,10 @@ namespace Ink_Canvas.Properties
         public static string LogLevelHint => ResourceManager.GetString(nameof(LogLevelHint), _resourceCulture);
 
         public static string LogRotateHint => ResourceManager.GetString(nameof(LogRotateHint), _resourceCulture);
+
+        public static string MultithreadedInk => ResourceManager.GetString(nameof(MultithreadedInk), _resourceCulture);
+
+        public static string MultithreadedInkHint => ResourceManager.GetString(nameof(MultithreadedInkHint), _resourceCulture);
 
         public static string NibModeBoundsWidthHeader => ResourceManager.GetString(nameof(NibModeBoundsWidthHeader), _resourceCulture);
 

@@ -19,10 +19,24 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         /// <summary>当前窗口解析出来的深浅色，供新创建的页面直接取用。</summary>
         public static bool CurrentIsDark { get; private set; } = true;
 
+        /// <summary>当前是否有窗口背景效果；无背景时必须回退到 hc 主题的不透明画刷。</summary>
+        public static bool CurrentTranslucent { get; private set; } = true;
+
+        private static readonly string[] ThemeBrushKeys =
+        {
+            "RegionBrush", "SecondaryRegionBrush", "ThirdlyRegionBrush", "BackgroundBrush",
+            "BorderBrush", "SecondaryBorderBrush", "DarkDefaultBrush"
+        };
+
         public static ResourceDictionary Create(bool isDark)
         {
+            return Create(isDark, CurrentTranslucent);
+        }
+
+        public static ResourceDictionary Create(bool isDark, bool translucent)
+        {
             var dictionary = new ResourceDictionary();
-            Update(dictionary, isDark);
+            Update(dictionary, isDark, translucent);
 
             lock (Registries)
             {
@@ -33,9 +47,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             return dictionary;
         }
 
-        public static void ReapplyAll(bool isDark)
+        public static void ReapplyAll(bool isDark, bool translucent)
         {
             CurrentIsDark = isDark;
+            CurrentTranslucent = translucent;
 
             lock (Registries)
             {
@@ -44,28 +59,40 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 {
                     if (reference.TryGetTarget(out var dictionary))
                     {
-                        Update(dictionary, isDark);
+                        Update(dictionary, isDark, translucent);
                     }
                 }
             }
         }
 
-        private static void Update(ResourceDictionary dictionary, bool isDark)
+        private static void Update(ResourceDictionary dictionary, bool isDark, bool translucent)
         {
-            // 深色只留 4%~14% 白，浅色留 12%~26% 白/黑：够区分层级，又能透出 Mica。
-            dictionary["RegionBrush"] = Brush(isDark ? (byte)0x1A : (byte)0x33, 0xFF);
-            dictionary["SecondaryRegionBrush"] = Brush(isDark ? (byte)0x12 : (byte)0x26, 0xFF);
-            dictionary["ThirdlyRegionBrush"] = Brush(isDark ? (byte)0x1F : (byte)0x3D, 0xFF);
-            dictionary["BackgroundBrush"] = Brush(isDark ? (byte)0x0A : (byte)0x1A, 0xFF);
-            dictionary["BorderBrush"] = isDark
-                ? Brush(0x26, 0xFF)
-                : new SolidColorBrush(Color.FromArgb(0x2E, 0x00, 0x00, 0x00));
-            dictionary["SecondaryBorderBrush"] = isDark
-                ? Brush(0x1C, 0xFF)
-                : new SolidColorBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
-            dictionary["DarkDefaultBrush"] = isDark
-                ? Brush(0x12, 0xFF)
-                : new SolidColorBrush(Color.FromArgb(0x1F, 0x00, 0x00, 0x00));
+            if (translucent)
+            {
+                // 深色只留 4%~14% 白，浅色留 12%~26% 白/黑：够区分层级，又能透出 Mica。
+                dictionary["RegionBrush"] = Brush(isDark ? (byte)0x1A : (byte)0x33, 0xFF);
+                dictionary["SecondaryRegionBrush"] = Brush(isDark ? (byte)0x12 : (byte)0x26, 0xFF);
+                dictionary["ThirdlyRegionBrush"] = Brush(isDark ? (byte)0x1F : (byte)0x3D, 0xFF);
+                dictionary["BackgroundBrush"] = Brush(isDark ? (byte)0x0A : (byte)0x1A, 0xFF);
+                dictionary["BorderBrush"] = isDark
+                    ? Brush(0x26, 0xFF)
+                    : new SolidColorBrush(Color.FromArgb(0x2E, 0x00, 0x00, 0x00));
+                dictionary["SecondaryBorderBrush"] = isDark
+                    ? Brush(0x1C, 0xFF)
+                    : new SolidColorBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
+                dictionary["DarkDefaultBrush"] = isDark
+                    ? Brush(0x12, 0xFF)
+                    : new SolidColorBrush(Color.FromArgb(0x1F, 0x00, 0x00, 0x00));
+            }
+            else
+            {
+                // 无窗口背景时去掉覆盖，让 DynamicResource 回退到 hc 主题的不透明画刷，
+                // 否则深色主题会叠在半透明层上，窗口颜色变灰/发白。
+                foreach (var key in ThemeBrushKeys)
+                {
+                    dictionary.Remove(key);
+                }
+            }
 
             // 下拉弹层底色：Popup 里叠在页面内容上，需要比 RegionBrush 更实一些才读得清；
             // 保持半透明（不模糊），能隐约看到背后的内容。
@@ -78,6 +105,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             dictionary["SettingsIconBrush"] = isDark
                 ? new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF))
                 : new SolidColorBrush(Color.FromArgb(0xE6, 0x21, 0x21, 0x21));
+
+            // 次要/三级文字：hc 默认是固定灰色（浅色深色都发灰），叠在 Mica/纯色上都显脏。
+            // 改成跟随主题的中性色：深色 = 90% 白，浅色 = 90% 黑；层级靠不透明度而不是灰调。
+            dictionary["SecondaryTextBrush"] = Brush(0xE6, isDark ? (byte)0xFF : (byte)0x00);
+            dictionary["ThirdlyTextBrush"] = Brush(0xE6, isDark ? (byte)0xFF : (byte)0x00);
 
             // 设置开关：选中轨道用亮蓝色（避免默认深蓝），未选中圆点按主题给中性灰，选中圆点为白色。
             dictionary["SettingsSwitchTrackOnBrush"] = Solid(0x5B, 0x9D, 0xF9);

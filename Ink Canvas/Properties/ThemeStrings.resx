@@ -327,8 +327,32 @@
   <data name="Theme_HideFloatingBarBorderHint" xml:space="preserve">
     <value>开启后将浮动栏边框厚度设为 0，实现无白边效果。</value>
   </data>
+  <data name="Theme_AutoFlipBackWhenSpaceSufficient" xml:space="preserve">
+    <value>空间充足时自动翻回</value>
+  </data>
   <data name="Theme_FlipContentOnAutoFlip" xml:space="preserve">
     <value>自动翻转后翻转组件内容</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge" xml:space="preserve">
+    <value>吸附位置</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeHorizontalHint" xml:space="preserve">
+    <value>选择工具栏居中与吸附时停靠在屏幕上边或下边</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeVerticalHint" xml:space="preserve">
+    <value>选择工具栏居中与吸附时停靠在屏幕左边或右边</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Top" xml:space="preserve">
+    <value>上方</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Bottom" xml:space="preserve">
+    <value>下方</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Left" xml:space="preserve">
+    <value>左侧</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Right" xml:space="preserve">
+    <value>右侧</value>
   </data>
   <data name="Theme_ColorfulFloatingBar" xml:space="preserve">
     <value>彩色浮动工具栏</value>
@@ -402,13 +426,25 @@
     <value>窗口背景样式</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic" xml:space="preserve">
-    <value>亚克力</value>
+    <value>亚克力（自动）</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic10" xml:space="preserve">
-    <value>亚克力 10</value>
+    <value>亚克力 10（传统）</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic11" xml:space="preserve">
-    <value>亚克力 11</value>
+    <value>亚克力 11（原生）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_Blur" xml:space="preserve">
+    <value>模糊（传统）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_GroupLegacy" xml:space="preserve">
+    <value>传统兼容效果（旧版）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_GroupModern" xml:space="preserve">
+    <value>系统背景效果（Windows 11 推荐）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_LegacyTip" xml:space="preserve">
+    <value>Windows 11 已提供更贴合系统的背景效果，建议改用「亚克力 11」或「云母」；此选项仅为兼容旧版系统保留。</value>
   </data>
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>C控制设置、OOBE 等现代窗口的云母、亚克力等背景效果。</value>
@@ -420,10 +456,19 @@
     <value>无背景效果</value>
   </data>
   <data name="Theme_WindowBackdrop_Tabbed" xml:space="preserve">
-    <value>Tabbed</value>
+    <value>云母 Alt</value>
   </data>
   <data name="Theme_WindowBackdrop_Transient" xml:space="preserve">
-    <value>Transient</value>
+    <value>亚克力（瞬时）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects" xml:space="preserve">
+    <value>拖动时实时渲染</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects_Description" xml:space="preserve">
+    <value>关闭时拖动窗口会暂时关闭亚克力/模糊效果以降低开销；开启后拖动时也保持实时效果。建议性能足够的设备开启。</value>
+  </data>
+  <data name="Theme_WindowBackdrop_UnsupportedTip" xml:space="preserve">
+    <value>需要 {0}；当前系统为 {1}。</value>
   </data>
   <data name="Theme_FloatingBarButtonsDescription" xml:space="preserve">
     <value>请前往「工具栏」设置页面管理浮动工具栏的组件显示与排序。</value>
@@ -478,6 +523,9 @@
   </data>
   <data name="Theme_AutoCollapseQuickPanelDelay" xml:space="preserve">
     <value>自动收起前的等待时间</value>
+  </data>
+  <data name="Theme_AutoCollapseQuickPanelOnOutsideClick" xml:space="preserve">
+    <value>点击侧边栏外自动收起</value>
   </data>
   <data name="Theme_FloatingBarMenuOpacity" xml:space="preserve">
     <value>浮动栏菜单透明度</value>

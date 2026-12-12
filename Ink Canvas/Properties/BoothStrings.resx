@@ -54,6 +54,48 @@
   <data name="Import" xml:space="preserve">
     <value>导入</value>
   </data>
+  <data name="Export" xml:space="preserve">
+    <value>导出</value>
+  </data>
+  <data name="ExportTitle" xml:space="preserve">
+    <value>导出展台照片</value>
+  </data>
+  <data name="ExportSelectAll" xml:space="preserve">
+    <value>全选</value>
+  </data>
+  <data name="ExportSelectNone" xml:space="preserve">
+    <value>全不选</value>
+  </data>
+  <data name="ExportFolder" xml:space="preserve">
+    <value>导出位置</value>
+  </data>
+  <data name="ExportBrowse" xml:space="preserve">
+    <value>浏览…</value>
+  </data>
+  <data name="ExportStart" xml:space="preserve">
+    <value>开始导出</value>
+  </data>
+  <data name="ExportCancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="ExportEmpty" xml:space="preserve">
+    <value>还没有拍摄任何照片</value>
+  </data>
+  <data name="ExportDone" xml:space="preserve">
+    <value>已导出 {0} 张照片到：{1}</value>
+  </data>
+  <data name="ExportFailed" xml:space="preserve">
+    <value>导出失败</value>
+  </data>
+  <data name="BackToWhiteboard" xml:space="preserve">
+    <value>返回白板</value>
+  </data>
+  <data name="Minimize" xml:space="preserve">
+    <value>最小化</value>
+  </data>
+  <data name="ExitBooth" xml:space="preserve">
+    <value>退出展台</value>
+  </data>
   <data name="ToolbarMenu" xml:space="preserve">
     <value>展台菜单</value>
   </data>

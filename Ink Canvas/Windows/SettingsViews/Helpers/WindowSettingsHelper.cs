@@ -368,13 +368,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             if (SettingsManager.Settings.Advanced.EnableUIAccessTopMost) return;
 
             WindowTopmostManager.StartTopmostMaintenance(window);
-            LogHelper.WriteLogToFile("启动置顶维护定时器", LogHelper.LogType.Trace);
+            LogHelper.WriteLogToFile("启动置顶维护（事件驱动）", LogHelper.LogType.Trace);
         }
 
         private static void StopTopmostMaintenance()
         {
             WindowTopmostManager.StopTopmostMaintenance();
-            LogHelper.WriteLogToFile("停止置顶维护定时器", LogHelper.LogType.Trace);
+            LogHelper.WriteLogToFile("停止置顶维护", LogHelper.LogType.Trace);
         }
 
         #endregion

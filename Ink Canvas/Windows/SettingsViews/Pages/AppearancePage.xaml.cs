@@ -44,6 +44,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             ComboBoxTheme.SelectedIndex = settings.Appearance.Theme;
             SelectComboBoxItemByTag(ComboBoxWindowBackdrop, settings.Appearance.WindowBackdrop);
+            SwitchRealtimeWindowEffects.IsOn = settings.Appearance.EnableRealtimeWindowEffects;
+            // 开关只对 Win10 有意义：Win11 有原生系统背景，不需要传统 AccentPolicy 实时效果。
+            CardRealtimeWindowEffects.Visibility = Environment.OSVersion.Version.Build >= 22000
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            // 按当前 Windows 版本把系统不支持的效果置灰（悬停提示所需的最低版本号）。
+            Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
 
             _isApplyingLanguageFromSettings = true;
             try
@@ -143,8 +150,23 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     host.ApplyWindowBackdrop(backdrop);
                 }
+
+                // 选中项变化后同步 ComboBox 的提示（已保存的旧值可能不被当前系统支持）。
+                Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
             }
             catch (Exception ex) { Debug.WriteLine($"切换窗口背景样式时出错: {ex.Message}"); }
+        }
+
+        private void SwitchRealtimeWindowEffects_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            try
+            {
+                SettingsManager.Settings.Appearance.EnableRealtimeWindowEffects =
+                    SwitchRealtimeWindowEffects.IsOn;
+                SettingsManager.SaveSettingsToFile();
+            }
+            catch (Exception ex) { Debug.WriteLine($"切换拖动实时效果时出错: {ex.Message}"); }
         }
 
         private void ComboBoxUIFont_SelectionChanged(object sender, SelectionChangedEventArgs e)

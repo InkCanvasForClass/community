@@ -327,8 +327,32 @@
   <data name="Theme_HideFloatingBarBorderHint" xml:space="preserve">
     <value>Sets the floating bar border thickness to 0 for a borderless look.</value>
   </data>
+  <data name="Theme_AutoFlipBackWhenSpaceSufficient" xml:space="preserve">
+    <value>Auto-flip back when space is sufficient</value>
+  </data>
   <data name="Theme_FlipContentOnAutoFlip" xml:space="preserve">
     <value>Flip toolbar content when auto-flipping</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge" xml:space="preserve">
+    <value>Dock position</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeHorizontalHint" xml:space="preserve">
+    <value>Choose whether the horizontal toolbar docks to the top or bottom edge</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeVerticalHint" xml:space="preserve">
+    <value>Choose whether the vertical toolbar docks to the left or right edge</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Top" xml:space="preserve">
+    <value>Top</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Bottom" xml:space="preserve">
+    <value>Bottom</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Left" xml:space="preserve">
+    <value>Left</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Right" xml:space="preserve">
+    <value>Right</value>
   </data>
   <data name="Theme_ColorfulFloatingBar" xml:space="preserve">
     <value>Colorful floating toolbar</value>
@@ -402,13 +426,25 @@
     <value>Window background style</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic" xml:space="preserve">
-    <value>Acrylic</value>
+    <value>Acrylic (automatic)</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic10" xml:space="preserve">
-    <value>Acrylic (Windows 10 compatible)</value>
+    <value>Acrylic 10 (legacy)</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic11" xml:space="preserve">
-    <value>Acrylic (Windows 11 compatible)</value>
+    <value>Acrylic 11 (native)</value>
+  </data>
+  <data name="Theme_WindowBackdrop_Blur" xml:space="preserve">
+    <value>Blur (legacy)</value>
+  </data>
+  <data name="Theme_WindowBackdrop_GroupLegacy" xml:space="preserve">
+    <value>Legacy compatibility effects</value>
+  </data>
+  <data name="Theme_WindowBackdrop_GroupModern" xml:space="preserve">
+    <value>System background effects (recommended on Windows 11)</value>
+  </data>
+  <data name="Theme_WindowBackdrop_LegacyTip" xml:space="preserve">
+    <value>Windows 11 provides native background effects. Prefer "Acrylic 11" or "Mica"; this option is kept only for compatibility with older systems.</value>
   </data>
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>Controls Mica, Acrylic, and other background effects for modern windows such as Settings and OOBE.</value>
@@ -420,10 +456,19 @@
     <value>No background effect</value>
   </data>
   <data name="Theme_WindowBackdrop_Tabbed" xml:space="preserve">
-    <value>Tabbed background</value>
+    <value>Mica Alt</value>
   </data>
   <data name="Theme_WindowBackdrop_Transient" xml:space="preserve">
-    <value>Transient background</value>
+    <value>Acrylic (transient)</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects" xml:space="preserve">
+    <value>Realtime rendering while dragging</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects_Description" xml:space="preserve">
+    <value>When off, Acrylic/Blur is temporarily disabled while dragging to reduce overhead. Enable to keep the effect live while dragging; recommended for capable devices.</value>
+  </data>
+  <data name="Theme_WindowBackdrop_UnsupportedTip" xml:space="preserve">
+    <value>Requires {0}. Current system: {1}.</value>
   </data>
   <data name="Theme_FloatingBarButtonsDescription" xml:space="preserve">
     <value>Go to the Toolbar settings page to manage floating toolbar component display and ordering.</value>
@@ -478,6 +523,9 @@
   </data>
   <data name="Theme_AutoCollapseQuickPanelDelay" xml:space="preserve">
     <value>Wait time before auto-collapse</value>
+  </data>
+  <data name="Theme_AutoCollapseQuickPanelOnOutsideClick" xml:space="preserve">
+    <value>Auto-collapse when clicking outside the sidebar</value>
   </data>
   <data name="Theme_FloatingBarMenuOpacity" xml:space="preserve">
     <value>Floating bar menu opacity</value>

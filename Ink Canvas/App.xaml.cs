@@ -440,7 +440,16 @@ namespace Ink_Canvas
                 return;
             }
 
+            if (RawInputHelperHost.IsHelperCommand(args))
+            {
+                Environment.Exit(RawInputHelperHost.Run(args));
+                return;
+            }
+
             IsUIAccessFallbackLaunch = args.Contains("--uia-fallback");
+
+            // 全局触摸预处理：统一处理首击被吞与跨窗口残留捕获，避免逐个控件适配。
+            Helpers.GlobalTouchInput.Initialize();
 
             if (args.Contains("--enable-uia-topmost-helper"))
             {

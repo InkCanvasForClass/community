@@ -11,6 +11,7 @@
           xmlns:touch="clr-namespace:Ink_Canvas.Helpers"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
           mc:Ignorable="d"
+          FillViewport="True"
           Title="{x:Static props:FloatingBarStrings.BoardToolbarPage_Title}">
 
     <handy:SettingsPage.Resources>
@@ -84,7 +85,7 @@
                     </Grid>
                     <StackPanel Grid.Column="2">
                         <TextBlock Text="{Binding DisplayName}" FontWeight="Medium" FontSize="13"/>
-                        <TextBlock Text="{Binding Description}" Opacity="0.65" FontSize="12"
+                        <TextBlock Text="{Binding Description}" Opacity="0.9" FontSize="12"
                                    TextWrapping="Wrap" Margin="0,2,0,0"/>
                     </StackPanel>
                     <Button Grid.Column="3" Content="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12"
@@ -259,7 +260,7 @@
                 <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
                     <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentLibraryHint}"
-                                   Opacity="0.65" FontSize="12" Margin="0,0,0,8"/>
+                                   Opacity="0.9" FontSize="12" Margin="0,0,0,8"/>
                         <ListView ItemsSource="{Binding AvailableItems}"
                                  ItemTemplate="{StaticResource LibraryItemTemplate}"
                                  dd:DragDrop.IsDragSource="True"
@@ -312,22 +313,22 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,4,4">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FixedWidth}" FontSize="12" Opacity="0.7" Margin="0,0,0,2"/>
+                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FixedWidth}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
                                 <TextBox x:Name="TextBoxFixedWidth" Width="80" HorizontalAlignment="Left"
                                          TextChanged="ComponentSetting_TextChanged"/>
                             </StackPanel>
                             <StackPanel Grid.Row="0" Grid.Column="1" Margin="4,0,0,4">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FixedHeight}" FontSize="12" Opacity="0.7" Margin="0,0,0,2"/>
+                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FixedHeight}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
                                 <TextBox x:Name="TextBoxFixedHeight" Width="80" HorizontalAlignment="Left"
                                          TextChanged="ComponentSetting_TextChanged"/>
                             </StackPanel>
                             <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,4,0">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MinWidth}" FontSize="12" Opacity="0.7" Margin="0,0,0,2"/>
+                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MinWidth}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
                                 <TextBox x:Name="TextBoxMinWidth" Width="80" HorizontalAlignment="Left"
                                          TextChanged="ComponentSetting_TextChanged"/>
                             </StackPanel>
                             <StackPanel Grid.Row="1" Grid.Column="1" Margin="4,0,0,0">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MinHeight}" FontSize="12" Opacity="0.7" Margin="0,0,0,2"/>
+                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MinHeight}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
                                 <TextBox x:Name="TextBoxMinHeight" Width="80" HorizontalAlignment="Left"
                                          TextChanged="ComponentSetting_TextChanged"/>
                             </StackPanel>
@@ -340,12 +341,12 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Margin="0,0,4,0">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FontSize}" FontSize="12" Opacity="0.7" Margin="0,0,0,2"/>
+                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FontSize}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
                                 <TextBox x:Name="TextBoxFontSize" Width="60" HorizontalAlignment="Left"
                                          TextChanged="ComponentSetting_TextChanged"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Margin="4,0,0,0">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_Opacity}" FontSize="12" Opacity="0.7" Margin="0,0,0,2"/>
+                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_Opacity}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
                                 <TextBox x:Name="TextBoxOpacity" Width="60" HorizontalAlignment="Left"
                                          TextChanged="ComponentSetting_TextChanged"/>
                             </StackPanel>
@@ -358,7 +359,7 @@
                                   Unchecked="ComponentSetting_CheckChanged"/>
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_Margin}" FontSize="14" FontWeight="SemiBold" Margin="0,8,0,4"/>
-                        <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MarginHint}" FontSize="12" Opacity="0.65" Margin="0,0,0,4"/>
+                        <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MarginHint}" FontSize="12" Opacity="0.9" Margin="0,0,0,4"/>
                         <Grid Margin="0,0,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

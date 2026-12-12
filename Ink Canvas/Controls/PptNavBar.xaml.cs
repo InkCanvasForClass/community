@@ -98,6 +98,8 @@ namespace Ink_Canvas.Controls
         public PPTNavBar()
         {
             InitializeComponent();
+            // 关闭长按/轻扫等系统手势，避免触摸首击被手势识别器吞掉。
+            TapClickHelper.DisableStylusGestures(this);
             _shadowEffect = RootBorder.Effect as DropShadowEffect;
             ApplyDirection(Direction);
         }
@@ -315,6 +317,8 @@ namespace Ink_Canvas.Controls
         private void PreviousButton_MouseDown(object sender, MouseButtonEventArgs e)
         {
             _lastDown = sender;
+            // 捕获鼠标：触摸/手写笔抬起前可能轻微移出按钮，没有捕获时 MouseUp 会落到别的元素上。
+            (sender as UIElement)?.CaptureMouse();
             SetFeedback(PreviousButtonFeedbackBorder, 0.15);
             PreviousPressedDown?.Invoke(this, EventArgs.Empty);
         }
@@ -323,6 +327,7 @@ namespace Ink_Canvas.Controls
         {
             SetFeedback(PreviousButtonFeedbackBorder, 0);
             PressEnded?.Invoke(this, EventArgs.Empty);
+            (sender as UIElement)?.ReleaseMouseCapture();
             if (_lastDown != sender) return;
             _lastDown = null;
             PreviousClick?.Invoke(this, EventArgs.Empty);
@@ -331,13 +336,15 @@ namespace Ink_Canvas.Controls
         private void PreviousButton_MouseLeave(object sender, MouseEventArgs e)
         {
             SetFeedback(PreviousButtonFeedbackBorder, 0);
-            _lastDown = null;
+            // 已捕获时保留 _lastDown：触摸抖动移出按钮后仍能在抬起时完成点击。
+            if ((sender as UIElement)?.IsMouseCaptured != true) _lastDown = null;
             PressEnded?.Invoke(this, EventArgs.Empty);
         }
 
         private void NextButton_MouseDown(object sender, MouseButtonEventArgs e)
         {
             _lastDown = sender;
+            (sender as UIElement)?.CaptureMouse();
             SetFeedback(NextButtonFeedbackBorder, 0.15);
             NextPressedDown?.Invoke(this, EventArgs.Empty);
         }
@@ -346,6 +353,7 @@ namespace Ink_Canvas.Controls
         {
             SetFeedback(NextButtonFeedbackBorder, 0);
             PressEnded?.Invoke(this, EventArgs.Empty);
+            (sender as UIElement)?.ReleaseMouseCapture();
             if (_lastDown != sender) return;
             _lastDown = null;
             NextClick?.Invoke(this, EventArgs.Empty);
@@ -354,19 +362,21 @@ namespace Ink_Canvas.Controls
         private void NextButton_MouseLeave(object sender, MouseEventArgs e)
         {
             SetFeedback(NextButtonFeedbackBorder, 0);
-            _lastDown = null;
+            if ((sender as UIElement)?.IsMouseCaptured != true) _lastDown = null;
             PressEnded?.Invoke(this, EventArgs.Empty);
         }
 
         private void PageButton_MouseDown(object sender, MouseButtonEventArgs e)
         {
             _lastDown = sender;
+            (sender as UIElement)?.CaptureMouse();
             SetFeedback(PageButtonFeedbackBorder, 0.15);
         }
 
         private void PageButton_MouseUp(object sender, MouseButtonEventArgs e)
         {
             SetFeedback(PageButtonFeedbackBorder, 0);
+            (sender as UIElement)?.ReleaseMouseCapture();
             if (_lastDown != sender) return;
             _lastDown = null;
             PageClick?.Invoke(this, EventArgs.Empty);
@@ -375,7 +385,7 @@ namespace Ink_Canvas.Controls
         private void PageButton_MouseLeave(object sender, MouseEventArgs e)
         {
             SetFeedback(PageButtonFeedbackBorder, 0);
-            _lastDown = null;
+            if ((sender as UIElement)?.IsMouseCaptured != true) _lastDown = null;
         }
 
         private void PreviewList_MouseUp(object sender, MouseButtonEventArgs e)

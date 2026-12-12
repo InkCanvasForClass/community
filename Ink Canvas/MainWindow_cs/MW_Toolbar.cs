@@ -1,6 +1,7 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Helpers.Motion;
 using System;
 using System.Linq;
 using System.Windows;
@@ -45,12 +46,40 @@ namespace Ink_Canvas
         internal GeometryButton ImageDrawDotLine => ShapeDrawPopupContent?.DrawDotLineBtn;
         internal GeometryButton ImageDrawArrow => ShapeDrawPopupContent?.DrawArrowBtn;
         internal GeometryButton ImageDrawParallelLine => ShapeDrawPopupContent?.DrawParallelLineBtn;
+        internal GeometryButton ImageDrawRectangleCenter => ShapeDrawPopupContent?.DrawRectangleCenterBtn;
+        internal GeometryButton ImageDrawCircle => ShapeDrawPopupContent?.DrawCircleBtn;
+        internal GeometryButton ImageDrawDashedCircle => ShapeDrawPopupContent?.DrawDashedCircleBtn;
+        internal GeometryButton ImageDrawEllipseCenter => ShapeDrawPopupContent?.DrawEllipseCenterBtn;
+        internal GeometryButton ImageDrawEllipseCenterWithFocalPoint => ShapeDrawPopupContent?.DrawEllipseCenterWithFocalPointBtn;
+        internal GeometryButton ImageDrawCuboid => ShapeDrawPopupContent?.DrawCuboidBtn;
+        internal GeometryButton ImageDrawRectangle => ShapeDrawPopupContent?.DrawRectangleBtn;
+        internal GeometryButton ImageDrawCylinder => ShapeDrawPopupContent?.DrawCylinderBtn;
+        internal GeometryButton ImageDrawCone => ShapeDrawPopupContent?.DrawConeBtn;
+        internal GeometryButton ImageDrawCoordinate1 => ShapeDrawPopupContent?.DrawCoordinate1Btn;
+        internal GeometryButton ImageDrawCoordinate2 => ShapeDrawPopupContent?.DrawCoordinate2Btn;
+        internal GeometryButton ImageDrawCoordinate3 => ShapeDrawPopupContent?.DrawCoordinate3Btn;
+        internal GeometryButton ImageDrawCoordinate4 => ShapeDrawPopupContent?.DrawCoordinate4Btn;
+        internal GeometryButton ImageDrawCoordinate5 => ShapeDrawPopupContent?.DrawCoordinate5Btn;
+        internal GeometryButton ImageDrawHyperbola => ShapeDrawPopupContent?.DrawHyperbolaBtn;
+        internal GeometryButton ImageDrawHyperbolaWithFocalPoint => ShapeDrawPopupContent?.DrawHyperbolaWithFocalPointBtn;
+        internal GeometryButton ImageDrawParabola1 => ShapeDrawPopupContent?.DrawParabola1Btn;
+        internal GeometryButton ImageDrawParabolaWithFocalPoint => ShapeDrawPopupContent?.DrawParabolaWithFocalPointBtn;
+        internal GeometryButton ImageDrawParabola2 => ShapeDrawPopupContent?.DrawParabola2Btn;
 
         internal GeometryButton BoardImageDrawLine => BoardShapeDrawPopupContent?.DrawLineBtn;
         internal GeometryButton BoardImageDrawDashedLine => BoardShapeDrawPopupContent?.DrawDashedLineBtn;
         internal GeometryButton BoardImageDrawDotLine => BoardShapeDrawPopupContent?.DrawDotLineBtn;
         internal GeometryButton BoardImageDrawArrow => BoardShapeDrawPopupContent?.DrawArrowBtn;
         internal GeometryButton BoardImageDrawParallelLine => BoardShapeDrawPopupContent?.DrawParallelLineBtn;
+        internal GeometryButton BoardImageDrawRectangleCenter => BoardShapeDrawPopupContent?.DrawRectangleCenterBtn;
+        internal GeometryButton BoardImageDrawCircle => BoardShapeDrawPopupContent?.DrawCircleBtn;
+        internal GeometryButton BoardImageDrawDashedCircle => BoardShapeDrawPopupContent?.DrawDashedCircleBtn;
+        internal GeometryButton BoardImageDrawEllipseCenter => BoardShapeDrawPopupContent?.DrawEllipseCenterBtn;
+        internal GeometryButton BoardImageDrawEllipseCenterWithFocalPoint => BoardShapeDrawPopupContent?.DrawEllipseCenterWithFocalPointBtn;
+        internal GeometryButton BoardImageDrawCuboid => BoardShapeDrawPopupContent?.DrawCuboidBtn;
+        internal GeometryButton BoardImageDrawRectangle => BoardShapeDrawPopupContent?.DrawRectangleBtn;
+        internal GeometryButton BoardImageDrawCylinder => BoardShapeDrawPopupContent?.DrawCylinderBtn;
+        internal GeometryButton BoardImageDrawCone => BoardShapeDrawPopupContent?.DrawConeBtn;
 
         internal void AttachCursorIconView(ToolbarImageButton btn) => Cursor_Icon = btn;
         internal void AttachPenIconView(ToolbarImageButton btn) { Pen_Icon = btn; PenPalette.PlacementTarget = btn; }
@@ -323,6 +352,9 @@ namespace Ink_Canvas
                 // 跨度变化（展开/收起/切模式）过程中让整条栏在居中轴上不动
                 HookFloatingBarCenterFollow();
 
+                // 补间收尾补一次窗口几何：动画期间窗口尺寸是冻结的，收尾要跟真实落位对齐
+                HookFloatingBarWindowGeometryMotion();
+
                 // 根据位置设置拖动图标的位置
                 SetToolbarHeadPosition(position);
 
@@ -349,6 +381,9 @@ namespace Ink_Canvas
             var otherElements = rootList.Where(c => c != dragElement).ToList();
 
             rootChildren.Clear();
+
+            // 重排把手端点会改变锚定端（右/下 vs 左/上）和轴线，上一段的不动点作废。
+            _floatingBarCenterFollowHeadAnchor = double.NaN;
 
             var reverseContent = Settings.Appearance.ReverseToolbarContent;
 
@@ -431,6 +466,10 @@ namespace Ink_Canvas
                     break;
             }
 
+            bool vertical = position is ToolbarPosition.Top or ToolbarPosition.Bottom;
+            NormalizeFloatingBarRootChildMargins(rootChildren, dragElement, vertical);
+            if (dragElement != null) Panel.SetZIndex(dragElement, InkeysToolbarAnimator.HeadZIndex);
+
             SetFloatingBarHighlightPosition(_currentToolMode);
         }
 
@@ -441,6 +480,7 @@ namespace Ink_Canvas
             {
                 HideAllSelectionHighlights();
                 _quickColorPalette = null;
+                ToolbarRegistry.SettleExtentAnimations(StackPanelFloatingBarRoot);
                 ToolbarRegistry.ClearInjected(StackPanelFloatingBarRoot);
                 InitializeToolbarPlugins();
                 UpdateToolbarComponentVisibility();
@@ -449,6 +489,7 @@ namespace Ink_Canvas
                 RefreshGestureButtonIcon();
                 SetFloatingBarHighlightPosition(_currentToolMode);
                 ApplyCompactFloatingBarMode(Settings.Appearance.CompactFloatingBar);
+                ResetFloatingBarWindowSizeCache();
                 ApplyHideFloatingBarBorder(Settings.Appearance.HideFloatingBarBorder);
                 ApplyFloatingBarBorderColor();
                 Dispatcher.BeginInvoke(new Action(() =>
@@ -735,16 +776,46 @@ namespace Ink_Canvas
 
         internal bool IsAnnotating => _currentToolMode != "cursor";
 
+        /// <summary>
+        /// 模式切换（进出白板/展台）期间临时关闭工具栏组件的显隐动画。
+        /// <para>切换时工具会从批注态切到鼠标态，若逐帧播放“组件由显示变隐藏”，
+        /// 用户看到的就是一次多余的批注→鼠标过渡动画。模式切换应当直接落到最终布局。</para>
+        /// </summary>
+        private int _toolbarVisibilityAnimationSuppressDepth;
+
+        internal void BeginToolbarVisibilityAnimationSuppress()
+            => _toolbarVisibilityAnimationSuppressDepth++;
+
+        internal void EndToolbarVisibilityAnimationSuppress()
+        {
+            if (_toolbarVisibilityAnimationSuppressDepth > 0)
+                _toolbarVisibilityAnimationSuppressDepth--;
+            if (_toolbarVisibilityAnimationSuppressDepth == 0)
+            {
+                // 恢复用户设置，避免切换结束后一直停在不带动画的状态。
+                Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
+                    !Settings.Appearance.DisableToolbarAnimation);
+            }
+        }
+
         internal void UpdateToolbarComponentVisibility()
         {
             var isPPT = IsInPPTPresentationMode;
 
             // 「禁止工具栏动画」在这里一并生效：它是本方法唯一的下游入口，
             // 放在这里就不必在每个调用点各同步一次。
+            // 模式切换期间强制关闭，切换完成后直接呈现最终显隐，不播放组件收起动画。
             Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(
-                !Settings.Appearance.DisableToolbarAnimation);
+                _toolbarVisibilityAnimationSuppressDepth == 0
+                && !Settings.Appearance.DisableToolbarAnimation);
 
-            ToolbarRegistry.UpdateVisibilityByMode(StackPanelFloatingBarRoot, IsAnnotating, isPPT);
+            TraceToolbarMode("UpdateToolbarComponentVisibility");
+            // 换边态下抓手是锚点，不参与 FLIP 让位（同 ApplyFloatingBarContentCollapsed）。
+            ToolbarRegistry.UpdateVisibilityByMode(
+                StackPanelFloatingBarRoot,
+                IsAnnotating,
+                isPPT,
+                FloatingBarHeadAtEnd);
             RefreshFloatingBarHighlightPosition();
         }
 

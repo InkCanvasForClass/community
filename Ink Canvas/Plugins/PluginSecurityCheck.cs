@@ -127,9 +127,7 @@ namespace Ink_Canvas.Plugins
         public bool RequiresUserConfirmation(SecurityVerdict verdict)
         {
             var requires = verdict.TrustLevel == PluginTrustLevel.Unknown;
-            LogHelper.WriteLogToFile(
-                $"[PluginSecurity] 安装评估: 信任等级={verdict.TrustLevel}, 需用户确认={requires}, 原因={string.Join(" ", verdict.Reasons)}",
-                LogHelper.LogType.Info);
+            LogHelper.WriteLogToFile("[PluginSecurity] 插件安装安全评估完成。", LogHelper.LogType.Info);
             return requires;
         }
 

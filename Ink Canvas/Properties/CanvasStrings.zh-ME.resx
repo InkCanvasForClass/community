@@ -427,10 +427,10 @@
     <value>暗黑系</value>
   </data>
   <data name="Canvas_UseWinRTInk" xml:space="preserve">
-    <value>采用 WinRT 墨迹引擎（内测中）</value>
+    <value>启用 WinRT 墨迹引擎（WinRT 专属 / 内测中）</value>
   </data>
   <data name="Canvas_UseWinRTInkHint" xml:space="preserve">
-    <value>启用系统湿墨渲染与独立墨迹线程，需在笔工具下生效。关闭后回退 WPF 原生墨迹。内测功能，可能不兼容部分设备。</value>
+    <value>启用系统湿墨渲染与独立墨迹线程，需在笔工具下生效。RawInput 与 WinRT 湿墨互斥；开启时停止 RawInput，由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。关闭后回退 WPF 原生墨迹。内测功能，可能不兼容部分设备。</value>
   </data>
   <data name="Canvas_WetInkRendererFailed" xml:space="preserve">
     <value>墨迹渲染初始化失败，已回退默认墨迹模式</value>

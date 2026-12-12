@@ -327,8 +327,32 @@
   <data name="Theme_HideFloatingBarBorderHint" xml:space="preserve">
     <value>物理超度</value>
   </data>
+  <data name="Theme_AutoFlipBackWhenSpaceSufficient" xml:space="preserve">
+    <value>地方够了自动翻回去</value>
+  </data>
   <data name="Theme_FlipContentOnAutoFlip" xml:space="preserve">
     <value>翻个底朝天</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge" xml:space="preserve">
+    <value>贴边吸附</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeHorizontalHint" xml:space="preserve">
+    <value>选择横条吸附在屏幕上边还是下边</value>
+  </data>
+  <data name="Theme_ToolbarDockEdgeVerticalHint" xml:space="preserve">
+    <value>选择竖条吸附在屏幕左边还是右边</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Top" xml:space="preserve">
+    <value>上方</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Bottom" xml:space="preserve">
+    <value>下方</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Left" xml:space="preserve">
+    <value>左侧</value>
+  </data>
+  <data name="Theme_ToolbarDockEdge_Right" xml:space="preserve">
+    <value>右侧</value>
   </data>
   <data name="Theme_ColorfulFloatingBar" xml:space="preserve">
     <value>彩虹屁保护罩</value>
@@ -402,13 +426,25 @@
     <value>贴膜师傅上线</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic" xml:space="preserve">
-    <value>半透磨砂</value>
+    <value>半透磨砂（自动）</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic10" xml:space="preserve">
     <value>Win10 味</value>
   </data>
   <data name="Theme_WindowBackdrop_Acrylic11" xml:space="preserve">
     <value>Win11 味</value>
+  </data>
+  <data name="Theme_WindowBackdrop_Blur" xml:space="preserve">
+    <value>糊成一团</value>
+  </data>
+  <data name="Theme_WindowBackdrop_GroupLegacy" xml:space="preserve">
+    <value>老古董兼容区</value>
+  </data>
+  <data name="Theme_WindowBackdrop_GroupModern" xml:space="preserve">
+    <value>高端的系统级效果（Win11 才配）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_LegacyTip" xml:space="preserve">
+    <value>都 Win11 了就别糊了，换「Win11 味」或「高级感拉满」吧。</value>
   </data>
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>贴膜师傅上线</value>
@@ -424,6 +460,15 @@
   </data>
   <data name="Theme_WindowBackdrop_Transient" xml:space="preserve">
     <value>短暂出没</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects" xml:space="preserve">
+    <value>拖着也得有特效</value>
+  </data>
+  <data name="Theme_WindowBackdrop_RealtimeEffects_Description" xml:space="preserve">
+    <value>关着的时候一拖窗口就把亚克力/模糊收起来省点性能；开了就拖着也实时渲染。机器够猛再开，别硬撑。</value>
+  </data>
+  <data name="Theme_WindowBackdrop_UnsupportedTip" xml:space="preserve">
+    <value>要 {0} 才行，你现在是 {1}，没戏。</value>
   </data>
   <data name="Theme_FloatingBarButtonsDescription" xml:space="preserve">
     <value>别摆烂</value>
@@ -478,6 +523,9 @@
   </data>
   <data name="Theme_AutoCollapseQuickPanelDelay" xml:space="preserve">
     <value>自动收起前的犹豫时间</value>
+  </data>
+  <data name="Theme_AutoCollapseQuickPanelOnOutsideClick" xml:space="preserve">
+    <value>点外面就光速缩回</value>
   </data>
   <data name="Theme_FloatingBarMenuOpacity" xml:space="preserve">
     <value>装备栏菜单隐身值</value>

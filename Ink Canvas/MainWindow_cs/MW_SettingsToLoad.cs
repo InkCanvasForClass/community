@@ -168,6 +168,11 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile("[Update] 迁移更新包默认设置后保存失败", LogHelper.LogType.Warning);
             }
 
+            if (SettingsManager.MigrateInkPerformanceDefaults() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Ink] 迁移墨迹性能推荐档（多线程/平滑/预测/WindowChrome/RawInput）后保存失败", LogHelper.LogType.Warning);
+            }
+
             if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))
             {
                 LogHelper.WriteLogToFile("[AutoStart] 启动时校验或修复开机自启快捷方式失败", LogHelper.LogType.Warning);
@@ -554,22 +559,8 @@ namespace Ink_Canvas
                 CheckEraserTypeTab();
 
 
-                // 初始化贝塞尔曲线平滑设置
-                if (Settings.Canvas.UseAdvancedBezierSmoothing)
-                {
-                    // 如果启用高级贝塞尔平滑，则禁用原来的FitToCurve
-                    drawingAttributes.FitToCurve = false;
-                }
-                else if (Settings.Canvas.FitToCurve)
-                {
-                    // 如果启用原来的FitToCurve，则禁用高级贝塞尔平滑
-                    drawingAttributes.FitToCurve = true;
-                }
-                else
-                {
-                    // 两者都禁用
-                    drawingAttributes.FitToCurve = false;
-                }
+                // 平滑统一由 raw 实时模型器负责；WPF 自带 FitToCurve 固定关闭。
+                drawingAttributes.FitToCurve = false;
 
                 // 初始化直线自动拉直相关设置
                 // 直线拉直灵敏度也在这里初始化，即使它存储在InkToShape中

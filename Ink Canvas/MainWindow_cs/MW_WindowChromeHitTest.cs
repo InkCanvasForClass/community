@@ -11,6 +11,12 @@ namespace Ink_Canvas
     public partial class MainWindow
     {
         /// <summary>
+        /// 主窗口在鼠标模式下要整窗穿透，但侧边栏、翻页按钮等可见内容仍需可点。
+        /// 由基类用光标位置动态切换 WS_EX_TRANSPARENT 实现。
+        /// </summary>
+        protected override bool UseCursorAwareHitThrough => true;
+
+        /// <summary>
         /// 媒体穿透区域的触摸扩展边距（像素），方便手指操作。
         /// </summary>
         private const double MediaTouchMargin = 15;
@@ -285,16 +291,15 @@ namespace Ink_Canvas
 
         protected override bool ShouldHandleWindowChromeHitTest(Point windowPoint)
         {
-            return ContainsPoint(ViewboxFloatingBar, windowPoint)
-                   || ContainsPoint(LeftSidePanel, windowPoint)
-                   || ContainsPoint(RightSidePanel, windowPoint)
-                   || ContainsPoint(LeftUnFoldButtonQuickPanel, windowPoint)
-                   || ContainsPoint(RightUnFoldButtonQuickPanel, windowPoint)
-                   || ContainsPoint(LeftBottomPanelForPPTNavigation, windowPoint)
-                   || ContainsPoint(RightBottomPanelForPPTNavigation, windowPoint)
-                   || ContainsPoint(LeftSidePanelForPPTNavigation, windowPoint)
-                   || ContainsPoint(RightSidePanelForPPTNavigation, windowPoint)
-                   || ContainsPoint(ViewboxBlackboardLeftSide, windowPoint)
+
+            // 弹窗（ContentDialog）是主窗口内的覆盖层，必须始终接收点击。
+            if (iNKORE.UI.WPF.Modern.Controls.ContentDialog.GetOpenDialog(this) != null)
+                return true;
+
+            // 浮动工具栏、侧边栏把手/快捷面板、PPT 翻页条/胶囊/快捷面板、通知、
+            // 快抽悬浮按钮都已迁到独立窗口（FloatingToolbarWindow / ScreenChromeWindow），
+            // 不再参与主窗口命中；这里只剩与画布坐标强耦合的批注/白板/选择 UI。
+            return ContainsPoint(ViewboxBlackboardLeftSide, windowPoint)
                    || ContainsPoint(BlackboardCenterSide, windowPoint)
                    || ContainsPoint(ViewboxBlackboardRightSide, windowPoint)
                    || ContainsPoint(BorderStrokeSelectionControl, windowPoint)
@@ -302,10 +307,7 @@ namespace Ink_Canvas
                    || ContainsPoint(BorderImageSelectionControl, windowPoint)
                    || ContainsPoint(BorderPdfPageSidebar, windowPoint)
                    || ContainsPoint(ImageSelectionOverlay, windowPoint)
-                   || ContainsPoint(QuickDrawFloatingButton, windowPoint)
-                   || ContainsPoint(BorderInkReplayToolBox, windowPoint)
-                   || ContainsPoint(PPTTimeCapsuleContainer, windowPoint)
-                   || ContainsPoint(PPTQuickPanelContainer, windowPoint);
+                   || ContainsPoint(BorderInkReplayToolBox, windowPoint);
         }
 
         private bool ContainsPoint(FrameworkElement element, Point windowPoint)

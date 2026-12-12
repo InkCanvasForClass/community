@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows;
 
@@ -33,7 +34,11 @@ namespace Ink_Canvas
         private HwndSource _ownerHwndSource;
         private bool _floatingBarZOrderGuardInstalled;
         private bool _floatingBarZOrderAssertPending;
-        private DispatcherTimer _floatingBarZOrderWatchdog;
+        private ZOrderWatcher _floatingBarZOrderWatcher;
+
+        private DependencyPropertyDescriptor _floatingBarScaleXDescriptor;
+        private DependencyPropertyDescriptor _floatingBarScaleYDescriptor;
+        private EventHandler _floatingBarScaleChangedHandler;
 
         /// <summary>桥接层是否已经主动显示过工具栏窗口（用于过滤启动早期的主窗口 IsVisibleChanged）。</summary>
         private bool _floatingBarWindowShown;
@@ -41,6 +46,10 @@ namespace Ink_Canvas
         #region 视树直通
 
         internal FloatingToolbarWindow FloatingToolbarWindowInstance => _floatingToolbarWindow;
+
+        /// <summary>调试页开关：工具栏窗口四周细线 + 中心圆点。</summary>
+        internal void SetFloatingBarWindowDebugOverlay(bool enabled)
+            => _floatingToolbarWindow?.SetDebugOverlayEnabled(enabled);
 
         internal Viewbox ViewboxFloatingBar => _floatingToolbarWindow?.ViewboxFloatingBar;
 
@@ -68,6 +77,9 @@ namespace Ink_Canvas
             if (_floatingToolbarWindow != null) return;
 
             _floatingToolbarWindow = new FloatingToolbarWindow(this);
+            Controls.TapClickHelper.DisableStylusGestures(_floatingToolbarWindow);
+            _floatingToolbarWindow.SetDebugOverlayEnabled(
+                Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled);
 
             // 工具栏窗口自己维护「紧贴主窗口上方」的层级。交给 WindowTopmostManager
             // 统一置顶的话，主窗口每次激活重新置顶时都会把它压到画布下面。
@@ -92,6 +104,8 @@ namespace Ink_Canvas
             _floatingToolbarWindow.SyncToOwnerBounds();
             _floatingToolbarWindow.EnsureAboveOwner();
             SyncFloatingBarHostState();
+            // 设置可能晚于窗口创建才加载，这里再同步一次调试描边开关。
+            SetFloatingBarWindowDebugOverlay(Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled);
             _floatingBarWindowShown = true;
         }
 
@@ -104,6 +118,39 @@ namespace Ink_Canvas
             LocationChanged += (s, e) => _floatingToolbarWindow?.OnOwnerGeometryChanged();
             SizeChanged += (s, e) => _floatingToolbarWindow?.OnOwnerGeometryChanged();
             DpiChanged += (s, e) => _floatingToolbarWindow?.OnOwnerGeometryChanged();
+
+            // 工具栏尺寸/缩放变化后重新计算小窗几何：
+            // 动画与拖动期间禁止 SizeChanged 触发重测和重排窗口，避免逐帧与动画抢同一个 HWND。
+            ViewboxFloatingBar.SizeChanged += (s, e) =>
+            {
+                if (ToolbarRegistry.IsExtentAnimating || ToolbarRegistry.IsSideSwitching
+                    || isDragDropInEffect || IsFloatingBarWindowSpringRunning)
+                {
+                    return;
+                }
+                InvalidateFloatingBarWindowMetrics();
+            };
+            _floatingToolbarWindow.SizeChanged += (s, e) =>
+            {
+                if (ToolbarRegistry.IsExtentAnimating || ToolbarRegistry.IsSideSwitching
+                    || isDragDropInEffect || IsFloatingBarWindowSpringRunning)
+                {
+                    return;
+                }
+                ScheduleFloatingBarWindowGeometryUpdate();
+            };
+            if (ViewboxFloatingBarScaleTransform != null)
+            {
+                _floatingBarScaleXDescriptor = DependencyPropertyDescriptor.FromProperty(
+                    ScaleTransform.ScaleXProperty, typeof(ScaleTransform));
+                _floatingBarScaleYDescriptor = DependencyPropertyDescriptor.FromProperty(
+                    ScaleTransform.ScaleYProperty, typeof(ScaleTransform));
+                _floatingBarScaleChangedHandler = (s, e) => InvalidateFloatingBarWindowMetrics();
+                _floatingBarScaleXDescriptor?.AddValueChanged(
+                    ViewboxFloatingBarScaleTransform, _floatingBarScaleChangedHandler);
+                _floatingBarScaleYDescriptor?.AddValueChanged(
+                    ViewboxFloatingBarScaleTransform, _floatingBarScaleChangedHandler);
+            }
 
             // 顶层层级跟着主窗口：主窗口置顶时工具栏也必须置顶。
             _mainWindowTopmostDescriptor = DependencyPropertyDescriptor.FromProperty(
@@ -123,9 +170,15 @@ namespace Ink_Canvas
             }
 
             // FloatingbarUIForInkReplay 仍留在主窗口（闲置迷你栏在它下面），
-            // 它的显隐/命中开关要继续控制整个浮动栏体系。
+            // 它只负责描述整个浮动栏体系是否应该显示；命中能力由分层窗口的
+            // 逐像素 alpha 决定，不再跟 IsHitTestVisible 联动（否则书写/手势期间
+            // 任何一次误设都会让工具栏整块变成点击穿透）。
             FloatingbarUIForInkReplay.IsVisibleChanged += (s, e) => SyncFloatingBarHostState();
-            FloatingbarUIForInkReplay.IsHitTestVisibleChanged += (s, e) => SyncFloatingBarHostState();
+
+            // 鼠标移到工具栏上方、但 WPF 仍被主窗口某次失败交互的捕获占着时，先释放捕获。
+            // 否则 Win32 捕获会把后续按下强行送回主窗口，工具栏看起来就是“一直点不动”。
+            PreviewMouseMove += (s, e) => ReleaseStaleMouseCaptureOverFloatingBar();
+            PreviewMouseDown += (s, e) => ReleaseStaleMouseCaptureOverFloatingBar();
 
             IsVisibleChanged += (s, e) =>
             {
@@ -150,17 +203,62 @@ namespace Ink_Canvas
         {
             if (_floatingToolbarWindow == null) return;
 
+            // 只同步显隐。隐藏后窗口内容 alpha=0，系统自然把点击/触摸让给画布；
+            // 不能再额外整窗改成穿透，否则一旦某条恢复路径漏掉，工具栏会永久点不到。
             _floatingToolbarWindow.ContentHost.Visibility =
                 FloatingbarUIForInkReplay.IsVisible ? Visibility.Visible : Visibility.Collapsed;
-
-            _floatingToolbarWindow.SetHitTestTransparent(!FloatingbarUIForInkReplay.IsHitTestVisible);
         }
+
+        /// <summary>
+        /// 指针在工具栏上方、但没有真实按键按下时，释放 WPF 残留的鼠标捕获。
+        /// <para>WPF 的 <see cref="Mouse"/> 捕获是进程级的：主窗口某次画布交互如果丢了 Up，
+        /// 捕获会一直留在主窗口，之后所有按下（含工具栏上的）都被送回主窗口。
+        /// 物理左键已松开就说明当前没有真实拖动，保留捕获只会让工具栏永久失灵。</para>
+        /// </summary>
+        private void ReleaseStaleMouseCaptureOverFloatingBar()
+        {
+            if (Mouse.Captured == null) return;
+
+            const int VK_LBUTTON = 0x01;
+            if ((RawGetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) return;
+            if (!RawGetCursorPos(out var cursor)) return;
+            if (!IsRawScreenOverFloatingToolbarWindow(cursor.X, cursor.Y)) return;
+
+            var captured = Mouse.Captured;
+            LogHelper.WriteLogToFile(
+                $"[工具栏] 悬停释放遗留捕获 captured={captured?.GetType().Name}",
+                LogHelper.LogType.Trace);
+            Mouse.Capture(null);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
+        private static extern short RawGetAsyncKeyState(int vKey);
 
         private void SyncFloatingBarTopmost()
         {
-            if (_floatingToolbarWindow == null) return;
-            _floatingToolbarWindow.Topmost = Topmost;
-            _floatingToolbarWindow.EnsureAboveOwner();
+            if (_floatingToolbarWindow != null)
+            {
+                _floatingToolbarWindow.Topmost = Topmost;
+                _floatingToolbarWindow.EnsureAboveOwner();
+            }
+
+            if (_screenChromeWindow != null)
+            {
+                _screenChromeWindow.Topmost = Topmost;
+                _screenChromeWindow.EnsureAboveOwner();
+            }
+
+            if (_leftSidePanelChromeWindow != null)
+            {
+                _leftSidePanelChromeWindow.Topmost = Topmost;
+                _leftSidePanelChromeWindow.EnsureAboveOwner();
+            }
+
+            if (_rightSidePanelChromeWindow != null)
+            {
+                _rightSidePanelChromeWindow.Topmost = Topmost;
+                _rightSidePanelChromeWindow.EnsureAboveOwner();
+            }
         }
 
         /// <summary>监听主窗口的窗口消息，捕获激活 / 原生置顶导致的 Z 序变化。</summary>
@@ -197,6 +295,9 @@ namespace Ink_Canvas
             {
                 _floatingBarZOrderAssertPending = false;
                 _floatingToolbarWindow?.EnsureAboveOwner();
+                _screenChromeWindow?.EnsureAboveOwner();
+                _leftSidePanelChromeWindow?.EnsureAboveOwner();
+                _rightSidePanelChromeWindow?.EnsureAboveOwner();
             }), DispatcherPriority.Input);
         }
 
@@ -206,14 +307,13 @@ namespace Ink_Canvas
         /// </summary>
         private void StartFloatingBarZOrderWatchdog()
         {
-            if (_floatingBarZOrderWatchdog != null) return;
+            if (_floatingBarZOrderWatcher != null) return;
 
-            _floatingBarZOrderWatchdog = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = TimeSpan.FromMilliseconds(400)
-            };
-            _floatingBarZOrderWatchdog.Tick += (s, e) => _floatingToolbarWindow?.VerifyZOrderAboveOwner();
-            _floatingBarZOrderWatchdog.Start();
+            // 事件驱动：前台窗口变化或 Z 序重排时立刻校验工具栏层级，
+            // 不再用 400ms 定时器轮询。回调已在 UI 线程且同一轮事件会合并。
+            _floatingBarZOrderWatcher = new ZOrderWatcher(Dispatcher,
+                () => _floatingToolbarWindow?.VerifyZOrderAboveOwner());
+            _floatingBarZOrderWatcher.Start();
         }
 
         private void DisposeFloatingToolbarWindow()
@@ -228,6 +328,17 @@ namespace Ink_Canvas
             _mainWindowTopmostDescriptor = null;
             _mainWindowTopmostChangedHandler = null;
 
+            if (ViewboxFloatingBarScaleTransform != null && _floatingBarScaleChangedHandler != null)
+            {
+                _floatingBarScaleXDescriptor?.RemoveValueChanged(
+                    ViewboxFloatingBarScaleTransform, _floatingBarScaleChangedHandler);
+                _floatingBarScaleYDescriptor?.RemoveValueChanged(
+                    ViewboxFloatingBarScaleTransform, _floatingBarScaleChangedHandler);
+            }
+            _floatingBarScaleXDescriptor = null;
+            _floatingBarScaleYDescriptor = null;
+            _floatingBarScaleChangedHandler = null;
+
             if (_floatingBarZOrderGuardInstalled && _ownerHwndSource != null)
             {
                 _ownerHwndSource.RemoveHook(FloatingBarOwnerZOrderHook);
@@ -235,8 +346,8 @@ namespace Ink_Canvas
             _floatingBarZOrderGuardInstalled = false;
             _ownerHwndSource = null;
 
-            _floatingBarZOrderWatchdog?.Stop();
-            _floatingBarZOrderWatchdog = null;
+            _floatingBarZOrderWatcher?.Dispose();
+            _floatingBarZOrderWatcher = null;
 
             try
             {
@@ -255,59 +366,76 @@ namespace Ink_Canvas
         /// 量出浮动栏在 MainWindow 客户区坐标系下的包围盒（DIP，与 Margin 同一坐标系）。
         /// </summary>
         /// <remarks>
-        /// 拆窗后 ViewboxFloatingBar 不再是 MainWindow 的可视化后代，
-        /// TransformToAncestor / TransformBounds 会抛 InvalidOperationException。
-        /// 这里改用屏幕坐标中转：两端屏幕点相减，再除以主窗口 DPI 即得客户区 DIP。
-        /// 窗口尚未拿到 HwndSource（启动早期）时返回 <see cref="Rect.Empty"/>，
-        /// 调用方的 Contains 会自然返回 false，与拆分前「不在浮动栏内」的语义一致。
+        /// 小窗模式下工具栏的可视坐标不再等于主窗口坐标，位置真值改为
+        /// <see cref="FloatingBarTargetMargin"/>；这里直接用目标位置 + 缩放后的尺寸，
+        /// 不再通过屏幕坐标反算。
         /// </remarks>
         internal Rect GetFloatingBarBoundsInMainWindow()
         {
             var viewbox = ViewboxFloatingBar;
             if (viewbox == null) return Rect.Empty;
 
-            try
-            {
-                // LayoutTransform 缩放不在 ActualWidth 里，TransformBounds 当年是算进去的，
-                // 这里手动补上，否则调大工具栏缩放后判定区域会偏小。
-                var scaleX = ViewboxFloatingBarScaleTransform?.ScaleX ?? 1.0;
-                var scaleY = ViewboxFloatingBarScaleTransform?.ScaleY ?? 1.0;
-                var width = viewbox.ActualWidth * scaleX;
-                var height = viewbox.ActualHeight * scaleY;
-                if (width <= 0 || height <= 0) return Rect.Empty;
+            var width = GetFloatingBarScaledWidth();
+            var height = GetFloatingBarScaledHeight();
+            if (width <= 0 || height <= 0) return Rect.Empty;
 
-                var barOrigin = viewbox.PointToScreen(new Point(0, 0));
-                var ownerOrigin = PointToScreen(new Point(0, 0));
-                var dpi = VisualTreeHelper.GetDpi(this);
-
-                return new Rect(
-                    (barOrigin.X - ownerOrigin.X) / dpi.DpiScaleX,
-                    (barOrigin.Y - ownerOrigin.Y) / dpi.DpiScaleY,
-                    width,
-                    height);
-            }
-            catch (InvalidOperationException)
-            {
-                return Rect.Empty;
-            }
+            var margin = FloatingBarTargetMargin;
+            return new Rect(margin.Left, margin.Top, width, height);
         }
 
         #region 拖动转发（子窗口事件 → 主窗口既有拖动逻辑）
 
+        /// <summary>
+        /// 工具栏窗口内的鼠标坐标 → 主窗口客户区坐标（DIP）。
+        /// 小窗模式下两者不再重合，拖动/落位逻辑仍统一使用主窗口坐标系。
+        /// </summary>
+        private Point ToOwnerPoint(MouseEventArgs e)
+        {
+            var local = e.GetPosition(null);
+            if (_floatingToolbarWindow == null) return local;
+
+            try
+            {
+                var windowOrigin = _floatingToolbarWindow.PointToScreen(new Point(0, 0));
+                var ownerOrigin = PointToScreen(new Point(0, 0));
+                var dpi = VisualTreeHelper.GetDpi(this);
+                return new Point(
+                    local.X + (windowOrigin.X - ownerOrigin.X) / dpi.DpiScaleX,
+                    local.Y + (windowOrigin.Y - ownerOrigin.Y) / dpi.DpiScaleY);
+            }
+            catch
+            {
+                return local;
+            }
+        }
+
+        /// <summary>
+        /// 工具栏窗口内的指针位置 → 屏幕物理像素。
+        /// 拖动只按这个坐标的增量平移窗口，和布局坐标系（DIP）彻底解耦，换 DPI/缩放都不会漂。
+        /// </summary>
+        private Point? ToScreenPixels(MouseEventArgs e)
+        {
+            if (_floatingToolbarWindow == null) return null;
+
+            try { return _floatingToolbarWindow.PointToScreen(e.GetPosition(_floatingToolbarWindow)); }
+            catch { return null; }
+        }
+
         internal void HandleFloatingBarHeadMouseDown(MouseButtonEventArgs e)
-            => BeginFloatingBarDrag(e.GetPosition(null));
+            => BeginFloatingBarDrag(ToOwnerPoint(e), ToScreenPixels(e));
 
         internal void HandleFloatingBarHeadMouseMove(MouseEventArgs e)
-            => SymbolIconEmoji_MouseMove(null, e);
+            => DragFloatingBarTo(ToOwnerPoint(e), ToScreenPixels(e));
 
         internal void HandleFloatingBarHeadMouseUp(MouseButtonEventArgs e)
-            => SymbolIconEmoji_MouseUp(null, e);
+            => EndFloatingBarDrag(ToOwnerPoint(e));
 
         /// <summary>拖动被系统打断时的收尾：只复位状态，不触发点击语义。</summary>
         internal void CancelFloatingBarHeadDrag()
         {
             isDragDropInEffect = false;
             GridForFloatingBarDraging.Visibility = Visibility.Collapsed;
+            EndFloatingBarWindowDragTracking();
         }
 
         #endregion

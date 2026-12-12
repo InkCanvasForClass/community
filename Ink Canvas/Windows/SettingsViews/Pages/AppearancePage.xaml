@@ -39,10 +39,22 @@
                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Mica}" Tag="Mica" />
                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Acrylic}" Tag="Acrylic" />
                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Tabbed}" Tag="Tabbed" />
-                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Transient}" Tag="Transient" />
-                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Acrylic10}" Tag="Acrylic10" />
                             <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Acrylic11}" Tag="Acrylic11" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Blur}" Tag="Blur" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_WindowBackdrop_Acrylic10}" Tag="Acrylic10" />
                         </hc:ComboBox>
+                    </handy:SettingsCard>
+
+                    <!-- Win10 默认在拖动时暂停亚克力/模糊以降低开销，高性能设备可开启拖动实时渲染。 -->
+                    <handy:SettingsCard x:Name="CardRealtimeWindowEffects"
+                            Header="{x:Static props:ThemeStrings.Theme_WindowBackdrop_RealtimeEffects}"
+                            Description="{x:Static props:ThemeStrings.Theme_WindowBackdrop_RealtimeEffects_Description}">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Speed}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <handy:Switch x:Name="SwitchRealtimeWindowEffects"
+                                      IsOn="False"
+                                      Toggled="SwitchRealtimeWindowEffects_Toggled" />
                     </handy:SettingsCard>
 
                     <handy:SettingsCard Header="{x:Static props:ThemeStrings.Theme_LanguageLabel}"

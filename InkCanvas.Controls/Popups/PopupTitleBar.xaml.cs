@@ -9,10 +9,20 @@ namespace Ink_Canvas.Controls
             nameof(Title), typeof(string), typeof(PopupTitleBar),
             new PropertyMetadata(string.Empty));
 
+        public static readonly DependencyProperty TitleHintProperty = DependencyProperty.Register(
+            nameof(TitleHint), typeof(string), typeof(PopupTitleBar),
+            new PropertyMetadata(string.Empty));
+
         public string Title
         {
             get => (string)GetValue(TitleProperty);
             set => SetValue(TitleProperty, value);
+        }
+
+        public string TitleHint
+        {
+            get => (string)GetValue(TitleHintProperty);
+            set => SetValue(TitleHintProperty, value);
         }
 
         public Button CloseButtonControl => CloseButton;
@@ -20,6 +30,8 @@ namespace Ink_Canvas.Controls
         public PopupTitleBar()
         {
             InitializeComponent();
+            TapClickHelper.DisableStylusGestures(this);
+            TapClickHelper.DisableStylusGestures(CloseButton);
         }
     }
 }

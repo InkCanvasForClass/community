@@ -18,8 +18,8 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
 
         protected override void OnClick(IBoardToolbarHost host, object sender, MouseButtonEventArgs e)
         {
-            // 开关语义：未开启时进入展台，已开启时退出展台
-            host.Window.ToggleVideoBooth();
+            // 未开启：进入展台；已开启：从白板进入的返回白板（保留照片），其他入口进入的最小化到任务栏
+            host.Window.HandleVideoBoothToolbarClick();
             UpdateState(sender as BoardToolbarButton, host.Window);
         }
 
@@ -35,6 +35,8 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
         {
             if (view == null || window == null) return;
             SetActiveAppearance(view, window.IsVideoBoothActive);
+            // 展台内动态文案：返回白板 / 最小化；白板内保持「视频展台」
+            view.Label = window.GetVideoBoothToolbarLabel();
         }
     }
 }

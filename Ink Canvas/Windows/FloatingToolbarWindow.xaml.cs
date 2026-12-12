@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -11,23 +14,23 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace Ink_Canvas.Windows
 {
     /// <summary>
-    /// 浮动工具栏的承载窗口。
+    /// 浮动工具栏的承载窗口（小窗）。
     /// </summary>
     /// <remarks>
-    /// 这个窗口只做三件事：
+    /// 这个窗口做四件事：
     /// 1. 把工具栏可视树从 MainWindow 里搬出来，让它不再参与主窗口布局；
-    /// 2. 让窗口客户区与 MainWindow 客户区逐像素重合，于是窗口内坐标 == 主窗口客户区坐标，
-    ///    既有定位/居中/折叠代码照旧写 ViewboxFloatingBar.Margin 就能摆到原来的位置；
-    /// 3. 空白像素返回 HTTRANSPARENT，让点击穿透到画布。
+    /// 2. 窗口只覆盖工具栏附近的区域（长边 = 2 倍工具栏、短边 = 工具栏厚度，垂直工具栏宽高互换），
+    ///    以拖动把手为中心跟随目标位置移动；
+    /// 3. 窗口内 Viewbox 的 Margin 是固定锚点，真正的位置真值在主窗口的
+    ///    <c>FloatingBarTargetMargin</c>（主窗口客户区 DIP），由它换算窗口屏幕矩形；
+    /// 4. 空白像素的穿透完全交给分层窗口的逐像素 alpha：本窗口是 AllowsTransparency
+    ///    分层窗，alpha=0 的像素由系统直接判给下层窗口，和 Inkeys 的做法一致。
+    ///    这里**不能**再自绘 WM_NCHITTEST 返回 HTTRANSPARENT —— 那是按逻辑视树判定，
+    ///    和真正上屏的像素不是同一份真值，动画/脏区期间会出现"看得见却点不到、
+    ///    看不见却挡住书写"的错位。
     ///
-    /// 它**不**接管动画：拆分阶段所有动画仍在原处跑，写的还是 ViewboxFloatingBar 的
-    /// Margin / RenderTransform。
-    ///
-    /// 为什么整块覆盖而不是只开一个小窗：WPF 在 FrameworkElement 的实际尺寸小于期望尺寸时
-    /// 会自动加 layout clip，布局位置落在窗口之外的子元素会被整体裁掉。
-    /// 实测同一个窗口里，布局在窗口内的元素能正常上屏，而越界后再用 RenderTransform
-    /// 拉回窗口内的一律不显示。所以工具栏必须始终布局在窗口内，
-    /// 而 Margin 是动画逐帧改写的量，窗口就必须大到能容纳它。
+    /// 长边取历史最大值：展开动作先有足够的窗口空间再播动画，避免动画过程中被窗口边界裁掉。
+    /// 弹菜单走独立的 Popup 窗口，不受本窗口高度限制。
     /// </remarks>
     public partial class FloatingToolbarWindow : Helpers.PerformanceTransparentWin
     {
@@ -36,25 +39,41 @@ namespace Ink_Canvas.Windows
         /// <summary>头部已按下、正在等 MouseUp 的拖动会话。</summary>
         private bool _dragSession;
 
-        /// <summary>当前是否要求整个窗口点击穿透（拖动时用）。</summary>
-        private bool _forceHitTestTransparent;
-
         /// <summary>Z 序丢失日志的节流，避免巡检每 400ms 刷一条。</summary>
         private const long ZOrderWarningIntervalMs = 5000;
         private long _lastZOrderWarningTick;
 
-        internal FloatingToolbarWindow(MainWindow owner)
+        internal FloatingToolbarWindow(MainWindow owner) : base(preferChromeRendering: false)
         {
             _owner = owner;
 
             InitializeComponent();
+
+            // 首帧由主窗口按落位结果摆放，先把窗口藏到屏幕外，避免在左上角闪一下。
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = -10000;
+            Top = -10000;
 
             // 拆分前，点在工具栏上的按下事件会冒泡到主窗口的 PreviewMouseDown，
             // 用来收起快捷面板。现在工具栏在别的窗口里，显式转发一次保持原语义。
             RootGrid.PreviewMouseDown += (s, e) => _owner.HandleAutoCollapseOnMouseDown(e);
             RootGrid.MouseMove += RootGrid_MouseMove;
             RootGrid.MouseUp += RootGrid_MouseUp;
+            PreviewMouseMove += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
+            PreviewMouseUp += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
             RootGrid.LostMouseCapture += RootGrid_LostMouseCapture;
+
+            // 新的接触落在工具栏上时，先清掉别的窗口遗留的鼠标捕获。
+            // 否则 WPF 的全局 MouseDevice 仍被旧捕获占着，触摸提升出来的鼠标事件
+            // 会被路由到那个元素，表现就是“点几次之后工具栏彻底没反应”。
+            PreviewTouchDown += (s, e) => ReleaseForeignMouseCapture();
+            PreviewStylusDown += (s, e) => ReleaseForeignMouseCapture();
+            PreviewMouseDown += (s, e) => ReleaseForeignMouseCapture();
+
+            // 菜单/弹层在外部按下的一刻收起。
+            PreviewTouchDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
+            PreviewStylusDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
+            PreviewMouseDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
 
             SourceInitialized += OnSourceInitialized;
         }
@@ -72,84 +91,241 @@ namespace Ink_Canvas.Windows
 
             if (HwndSource.FromHwnd(handle) is HwndSource source)
             {
-                source.AddHook(WndProc);
+                source.AddHook(WindowProc);
             }
+
         }
 
-        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WinPoint
         {
-            const int WM_NCHITTEST = 0x0084;
-            const int HTTRANSPARENT = -1;
-            const int HTCLIENT = 1;
+            public int X;
+            public int Y;
+        }
 
-            if (msg != WM_NCHITTEST) return IntPtr.Zero;
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetCapture();
 
-            if (_forceHitTestTransparent || ContentHost.Visibility != Visibility.Visible)
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MinMaxInfo
+        {
+            public WinPoint Reserved;
+            public WinPoint MaxSize;
+            public WinPoint MaxPosition;
+            public WinPoint MinTrackSize;
+            public WinPoint MaxTrackSize;
+        }
+
+        private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            const int WM_GETMINMAXINFO = 0x0024;
+            const int WM_LBUTTONDOWN = 0x0201;
+            const int WM_TOUCH = 0x0240;
+            const int WM_POINTERDOWN = 0x0246;
+
+            // 其它窗口（通常是主窗口的画布）遗留了 Win32 鼠标捕获时，触摸/笔虽然
+            // 仍会按像素命中送到本窗口，但 WPF 提升出来的鼠标会被旧捕获劫走。
+            // 新接触到达本窗口即说明旧交互已经结束，直接释放，和 Inkeys 的
+            // “新主接触取消旧路由”一致。只释放不属于本窗口的捕获。
+            if (msg == WM_LBUTTONDOWN || msg == WM_TOUCH || msg == WM_POINTERDOWN)
             {
+                var capture = GetCapture();
+                if (capture != IntPtr.Zero && capture != hwnd)
+                {
+                    ReleaseCapture();
+                }
+            }
+
+            // 解除 Win32 对窗口尺寸的单屏限制（物理像素），否则 SetWindowPos 会被系统夹回一屏。
+            // 注意这不会解除 WPF 自身的布局宽度上限：窗口比「最大化屏幕宽度 + 边框」更宽时，
+            // 超出部分的内容仍会被布局裁剪，所以调用方的窗口长边必须限制在该上限以内。
+            if (msg == WM_GETMINMAXINFO)
+            {
+                var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                info.MaxSize.X = 30000;
+                info.MaxSize.Y = 30000;
+                info.MaxTrackSize.X = 30000;
+                info.MaxTrackSize.Y = 30000;
+                Marshal.StructureToPtr(info, lParam, false);
                 handled = true;
-                return new IntPtr(HTTRANSPARENT);
-            }
-
-            // lParam 是屏幕物理像素坐标，先转成窗口内的 DIP 再做命中测试。
-            long packed = lParam.ToInt64();
-            int screenX = unchecked((short)(packed & 0xFFFF));
-            int screenY = unchecked((short)((packed >> 16) & 0xFFFF));
-
-            Point local;
-            try
-            {
-                // 必须在 RootGrid 上做命中测试：Window 自身的 Background 会让
-                // Window.InputHitTest 对任何一点都返回非空，穿透就失效了。
-                local = RootGrid.PointFromScreen(new Point(screenX, screenY));
-            }
-            catch
-            {
                 return IntPtr.Zero;
             }
 
-            // 命中测试为空说明这片像素完全透明，交还给下面的窗口（画布）。
-            var hit = RootGrid.InputHitTest(local);
-            if (hit == null)
-            {
-                handled = true;
-                return new IntPtr(HTTRANSPARENT);
-            }
-
-            handled = true;
-            return new IntPtr(HTCLIENT);
+            // 命中/穿透不在这里处理：分层窗口由系统按上屏像素的 alpha 逐像素判定，
+            // alpha=0 处自动穿透给下层窗口（含其它进程）。自绘 WM_NCHITTEST 会引入
+            // "逻辑视树"和"已上屏像素"两份真值的偏差，正是脏区触摸错位的来源。
+            return IntPtr.Zero;
         }
 
-        /// <summary>把窗口摆到 MainWindow 客户区的位置和大小上。</summary>
-        internal void SyncToOwnerBounds()
+
+        /// <summary>调试描边开关：窗口四周细线 + 中心圆点。</summary>
+        private bool _debugOverlayEnabled;
+
+        internal void SetDebugOverlayEnabled(bool enabled)
         {
-            if (!IsLoaded) return;
-
-            var rawHandle = new WindowInteropHelper(this).Handle;
-            if (rawHandle == IntPtr.Zero) return;
-
-            Point origin;
-            Point corner;
-            try
-            {
-                origin = _owner.PointToScreen(new Point(0, 0));
-                // 用两个角点换算，顺带把 WindowChrome / 边框等差异吃掉。
-                corner = _owner.PointToScreen(new Point(_owner.ActualWidth, _owner.ActualHeight));
-            }
-            catch
+            if (_debugOverlayEnabled == enabled
+                && DebugWindowBorder != null
+                && DebugWindowBorder.Visibility == (enabled ? Visibility.Visible : Visibility.Collapsed))
             {
                 return;
             }
 
-            int x = (int)Math.Round(origin.X);
-            int y = (int)Math.Round(origin.Y);
-            int width = (int)Math.Round(corner.X - origin.X);
-            int height = (int)Math.Round(corner.Y - origin.Y);
-            if (width <= 0 || height <= 0) return;
+            _debugOverlayEnabled = enabled;
+            var visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            if (DebugWindowBorder != null) DebugWindowBorder.Visibility = visibility;
+            if (DebugCenterMarker != null) DebugCenterMarker.Visibility = visibility;
+            Helpers.LogHelper.WriteLogToFile(
+                $"[BarGeo] overlay enabled={enabled} border={DebugWindowBorder?.Visibility} marker={DebugCenterMarker?.Visibility}",
+                Helpers.LogHelper.LogType.Trace);
+        }
 
-            PInvoke.SetWindowPos(new HWND(rawHandle), new HWND(IntPtr.Zero), x, y, width, height,
+        /// <summary>调试圆点的位置（窗口坐标 DIP），标在拖动把手的锚点上。</summary>
+        internal void SetDebugAnchor(double x, double y)
+        {
+            if (DebugCenterMarker == null) return;
+            const double radius = 12; // 与 XAML 里 Width/Height=24 对应
+            DebugCenterMarker.Margin = new Thickness(x - radius, y - radius, 0, 0);
+        }
+
+        /// <summary>当前客户区宽度（DIP）。WPF/系统可能把窗口截到上限，调用方要按它算锚点。</summary>
+        internal double ClientWidth => ActualWidth > 0 && !double.IsNaN(ActualWidth) ? ActualWidth : Width;
+
+        internal double ClientHeight => ActualHeight > 0 && !double.IsNaN(ActualHeight) ? ActualHeight : Height;
+
+        private double _lastDipWidth = double.NaN;
+        private double _lastDipHeight = double.NaN;
+
+        /// <summary>申请窗口尺寸（DIP）。返回值表示尺寸是否真的发生了变化。</summary>
+        internal bool SetBarWindowSize(double width, double height)
+        {
+            bool changed = false;
+            if (width > 0 && !double.IsNaN(width) && !double.IsInfinity(width)
+                && (double.IsNaN(_lastDipWidth) || Math.Abs(_lastDipWidth - width) > 0.01))
+            {
+                _lastDipWidth = width;
+                Width = width;
+                changed = true;
+            }
+
+            if (height > 0 && !double.IsNaN(height) && !double.IsInfinity(height)
+                && (double.IsNaN(_lastDipHeight) || Math.Abs(_lastDipHeight - height) > 0.01))
+            {
+                _lastDipHeight = height;
+                Height = height;
+                changed = true;
+            }
+
+            return changed;
+        }
+
+        private int _lastWindowX = int.MinValue;
+        private int _lastWindowY;
+
+        /// <summary>
+        /// 显式指定内容尺寸（DIP），让工具栏摆放区铺满整个窗口。
+        /// RootGrid 是 Canvas（不裁剪子元素），真正承载布局的是 ContentHost；
+        /// 两者都按申请的窗口尺寸设置，内容就能越过 WPF 的布局槽上限正常渲染。
+        /// </summary>
+        internal void SetBarContentSize(double width, double height)
+        {
+            if (RootGrid == null) return;
+            if (width > 0 && !double.IsNaN(width)) RootGrid.Width = width;
+            if (height > 0 && !double.IsNaN(height)) RootGrid.Height = height;
+            if (ContentHost == null) return;
+            if (width > 0 && !double.IsNaN(width)) ContentHost.Width = width;
+            if (height > 0 && !double.IsNaN(height)) ContentHost.Height = height;
+        }
+
+        /// <summary>按主窗口算好的屏幕位置摆放自己（物理像素），尺寸不变、不改 Z 序、不激活。</summary>
+        internal bool SetBarWindowPosition(int x, int y)
+        {
+            if (!IsLoaded) return false;
+
+            var rawHandle = new WindowInteropHelper(this).Handle;
+            if (rawHandle == IntPtr.Zero) return false;
+
+            var hwnd = new HWND(rawHandle);
+            // 与真实 HWND 矩形比对，避免陈旧缓存误跳过或触发多余 SetWindowPos
+            if (PInvoke.GetWindowRect(hwnd, out var rect))
+            {
+                _lastWindowX = rect.left;
+                _lastWindowY = rect.top;
+                if (rect.left == x && rect.top == y) return false;
+            }
+            else if (x == _lastWindowX && y == _lastWindowY)
+            {
+                return false;
+            }
+
+            PInvoke.SetWindowPos(hwnd, new HWND(IntPtr.Zero), x, y, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+
+            _lastWindowX = x;
+            _lastWindowY = y;
+            return true;
+        }
+
+        /// <summary>
+        /// 取窗口当前所在的屏幕物理像素位置（拖动/刚体弹簧锚点）：优先直接读 Win32 实测矩形，
+        /// 拿不到才退回缓存。
+        /// </summary>
+        internal bool TryGetBarWindowPositionPx(out int x, out int y)
+        {
+            var rawHandle = new WindowInteropHelper(this).Handle;
+            if (rawHandle != IntPtr.Zero && PInvoke.GetWindowRect(new HWND(rawHandle), out var rect))
+            {
+                _lastWindowX = rect.left;
+                _lastWindowY = rect.top;
+                x = rect.left;
+                y = rect.top;
+                return true;
+            }
+
+            if (_lastWindowX != int.MinValue)
+            {
+                x = _lastWindowX;
+                y = _lastWindowY;
+                return true;
+            }
+
+            x = 0;
+            y = 0;
+            return false;
+        }
+
+        /// <summary>
+        /// 取窗口此刻真实的屏幕矩形（物理像素，直接问 Win32，不吃任何缓存）。
+        /// 排障用：和主窗口算出来的目标位置、工具栏真实渲染位置对照，才能分清是"窗口挪偏了"
+        /// 还是"内容在窗口里滑了"。
+        /// </summary>
+        internal bool TryGetBarWindowRectPx(out int x, out int y, out int width, out int height)
+        {
+            x = 0;
+            y = 0;
+            width = 0;
+            height = 0;
+
+            var rawHandle = new WindowInteropHelper(this).Handle;
+            if (rawHandle == IntPtr.Zero) return false;
+            if (!PInvoke.GetWindowRect(new HWND(rawHandle), out var rect)) return false;
+
+            x = rect.left;
+            y = rect.top;
+            width = rect.right - rect.left;
+            height = rect.bottom - rect.top;
+            return true;
+        }
+
+        /// <summary>主窗口位置/尺寸/DPI 变化后重新计算窗口几何（小窗不再整屏跟随）。</summary>
+        internal void SyncToOwnerBounds()
+        {
+            _owner.UpdateFloatingBarWindowGeometry();
         }
 
         /// <summary>MainWindow 的 Margin / 位置 / 尺寸 / DPI 变化后重新对齐窗口。</summary>
@@ -382,11 +558,34 @@ namespace Ink_Canvas.Windows
             _owner.CancelFloatingBarHeadDrag();
         }
 
-        /// <summary>拖动期间让整个窗口点击穿透，把事件让给 MainWindow 的拖动覆盖层。</summary>
-        internal void SetHitTestTransparent(bool transparent)
+        /// <summary>
+        /// 释放不属于本窗口的 WPF 鼠标捕获。
+        /// <para>WPF 的 <see cref="MouseDevice"/> 是进程级单例：主窗口某次交互如果
+        /// 丢了 Up 而残留捕获，全局鼠标（含触摸提升出来的鼠标）都会被送回那个元素，
+        /// 工具栏就会出现“点几下后一直没反应”。新的接触落在工具栏上时清掉它即可恢复；
+        /// 本窗口内的拖动/按钮捕获保持不变。</para>
+        /// </summary>
+        private void ReleaseForeignMouseCapture()
         {
-            if (_forceHitTestTransparent == transparent) return;
-            _forceHitTestTransparent = transparent;
+            var captured = Mouse.Captured;
+            if (captured == null) return;
+            if (captured is DependencyObject element && IsInsideThisWindow(element)) return;
+
+            Helpers.LogHelper.WriteLogToFile(
+                $"[工具栏] 新接触释放遗留捕获 captured={captured.GetType().Name}",
+                Helpers.LogHelper.LogType.Trace);
+            Mouse.Capture(null);
+        }
+
+        private bool IsInsideThisWindow(DependencyObject element)
+        {
+            int guard = 0;
+            while (element != null && guard++ < 256)
+            {
+                if (ReferenceEquals(element, this)) return true;
+                element = VisualTreeHelper.GetParent(element);
+            }
+            return false;
         }
     }
 }

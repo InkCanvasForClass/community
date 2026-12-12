@@ -239,9 +239,9 @@ namespace Ink_Canvas
             if (BackgroundPalettePopupContent == null) return;
 
             var content = BackgroundPalettePopupContent;
-            content.WhiteboardBtn.MouseUp += WhiteboardModeBtn_MouseUp;
-            content.BlackboardBtn.MouseUp += BlackboardModeBtn_MouseUp;
-            content.DarkModeBtnControl.MouseUp += DarkModeBtn_MouseUp;
+            TapClickHelper.AttachTap(content.WhiteboardBtn, e => WhiteboardModeBtn_MouseUp(content.WhiteboardBtn, e));
+            TapClickHelper.AttachTap(content.BlackboardBtn, e => BlackboardModeBtn_MouseUp(content.BlackboardBtn, e));
+            TapClickHelper.AttachTap(content.DarkModeBtnControl, e => DarkModeBtn_MouseUp(content.DarkModeBtnControl, e));
             content.RSlider.ValueChanged += BackgroundRSlider_ValueChanged;
             content.GSlider.ValueChanged += BackgroundGSlider_ValueChanged;
             content.BSlider.ValueChanged += BackgroundBSlider_ValueChanged;
@@ -257,37 +257,62 @@ namespace Ink_Canvas
             var content = BoardShapeDrawPopupContent;
             if (content == null) return;
 
-            content.DrawLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawLineBtn.ButtonMouseUp += BtnDrawLine_Click;
-            content.DrawDashedLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawDashedLineBtn.ButtonMouseUp += BtnDrawDashedLine_Click;
-            content.DrawDotLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawDotLineBtn.ButtonMouseUp += BtnDrawDotLine_Click;
-            content.DrawArrowBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawArrowBtn.ButtonMouseUp += BtnDrawArrow_Click;
-            content.DrawParallelLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawParallelLineBtn.ButtonMouseUp += BtnDrawParallelLine_Click;
-            content.DrawRectangleCenterBtn.ButtonMouseUp += BtnDrawRectangleCenter_Click;
-            content.DrawCircleBtn.ButtonMouseUp += BtnDrawCircle_Click;
-            content.DrawDashedCircleBtn.ButtonMouseUp += BtnDrawDashedCircle_Click;
-            content.DrawEllipseCenterBtn.ButtonMouseUp += BtnDrawCenterEllipse_Click;
-            content.DrawEllipseCenterWithFocalPointBtn.ButtonMouseUp += BtnDrawCenterEllipseWithFocalPoint_Click;
-            content.DrawCuboidBtn.ButtonMouseUp += BtnDrawCuboid_Click;
-            content.DrawRectangleBtn.ButtonMouseUp += BtnDrawRectangle_Click;
-            content.DrawCylinderBtn.ButtonMouseUp += BtnDrawCylinder_Click;
-            content.DrawConeBtn.ButtonMouseUp += BtnDrawCone_Click;
-            content.DrawCoordinate1Btn.ButtonMouseUp += BtnDrawCoordinate1_Click;
-            content.DrawCoordinate2Btn.ButtonMouseUp += BtnDrawCoordinate2_Click;
-            content.DrawCoordinate3Btn.ButtonMouseUp += BtnDrawCoordinate3_Click;
-            content.DrawCoordinate4Btn.ButtonMouseUp += BtnDrawCoordinate4_Click;
-            content.DrawCoordinate5Btn.ButtonMouseUp += BtnDrawCoordinate5_Click;
-            content.DrawHyperbolaBtn.ButtonMouseUp += BtnDrawHyperbola_Click;
-            content.DrawHyperbolaWithFocalPointBtn.ButtonMouseUp += BtnDrawHyperbolaWithFocalPoint_Click;
-            content.DrawParabola1Btn.ButtonMouseUp += BtnDrawParabola1_Click;
-            content.DrawParabolaWithFocalPointBtn.ButtonMouseUp += BtnDrawParabolaWithFocalPoint_Click;
-            content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
+            WireShapeButtonEvents(content.DrawLineBtn, BtnDrawLine_Click);
+            WireShapeButtonEvents(content.DrawDashedLineBtn, BtnDrawDashedLine_Click);
+            WireShapeButtonEvents(content.DrawDotLineBtn, BtnDrawDotLine_Click);
+            WireShapeButtonEvents(content.DrawArrowBtn, BtnDrawArrow_Click);
+            WireShapeButtonEvents(content.DrawParallelLineBtn, BtnDrawParallelLine_Click);
+            WireShapeButtonEvents(content.DrawRectangleCenterBtn, BtnDrawRectangleCenter_Click);
+            WireShapeButtonEvents(content.DrawCircleBtn, BtnDrawCircle_Click);
+            WireShapeButtonEvents(content.DrawDashedCircleBtn, BtnDrawDashedCircle_Click);
+            WireShapeButtonEvents(content.DrawEllipseCenterBtn, BtnDrawCenterEllipse_Click);
+            WireShapeButtonEvents(content.DrawEllipseCenterWithFocalPointBtn, BtnDrawCenterEllipseWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawCuboidBtn, BtnDrawCuboid_Click);
+            WireShapeButtonEvents(content.DrawRectangleBtn, BtnDrawRectangle_Click);
+            WireShapeButtonEvents(content.DrawCylinderBtn, BtnDrawCylinder_Click);
+            WireShapeButtonEvents(content.DrawConeBtn, BtnDrawCone_Click);
+            WireShapeButtonEvents(content.DrawCoordinate1Btn, BtnDrawCoordinate1_Click);
+            WireShapeButtonEvents(content.DrawCoordinate2Btn, BtnDrawCoordinate2_Click);
+            WireShapeButtonEvents(content.DrawCoordinate3Btn, BtnDrawCoordinate3_Click);
+            WireShapeButtonEvents(content.DrawCoordinate4Btn, BtnDrawCoordinate4_Click);
+            WireShapeButtonEvents(content.DrawCoordinate5Btn, BtnDrawCoordinate5_Click);
+            WireShapeButtonEvents(content.DrawHyperbolaBtn, BtnDrawHyperbola_Click);
+            WireShapeButtonEvents(content.DrawHyperbolaWithFocalPointBtn, BtnDrawHyperbolaWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawParabola1Btn, BtnDrawParabola1_Click);
+            WireShapeButtonEvents(content.DrawParabolaWithFocalPointBtn, BtnDrawParabolaWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawParabola2Btn, BtnDrawParabola2_Click);
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
+        }
+
+        private void WireShapeButtonEvents(
+            GeometryButton button,
+            MouseButtonEventHandler clickHandler)
+        {
+            if (button == null || clickHandler == null) return;
+            button.ButtonMouseDown += Image_MouseDown;
+            button.ButtonMouseUp += ShapeButton_ButtonMouseUp;
+            button.ButtonMouseUp += clickHandler;
+        }
+
+        private CustomPopupPlacement[] CreateFloatingBarSubPopupPlacements(Size popupSize, Size targetSize)
+        {
+            if (IsVerticalToolbar)
+            {
+                double y = (targetSize.Height - popupSize.Height) / 2;
+                var left = new CustomPopupPlacement(new Point(-popupSize.Width - 8, y), PopupPrimaryAxis.Horizontal);
+                var right = new CustomPopupPlacement(new Point(targetSize.Width + 8, y), PopupPrimaryAxis.Horizontal);
+                return Settings.Appearance.VerticalToolbarDockEdge == VerticalToolbarDockEdge.Left
+                    ? new[] { right, left }
+                    : new[] { left, right };
+            }
+
+            double x = targetSize.Width / 2 - popupSize.Width / 2;
+            var above = new CustomPopupPlacement(new Point(x, -popupSize.Height - 8), PopupPrimaryAxis.Vertical);
+            var below = new CustomPopupPlacement(new Point(x, targetSize.Height + 8), PopupPrimaryAxis.Vertical);
+            return Settings.Appearance.HorizontalToolbarDockEdge == HorizontalToolbarDockEdge.Top
+                ? new[] { below, above }
+                : new[] { above, below };
         }
 
         private bool _penPaletteEventsWired;
@@ -355,8 +380,8 @@ namespace Ink_Canvas
             content.LaserPenColorTeal.ButtonMouseUp += BtnLaserPenColorTeal_Click;
             content.LaserPenColorOrange.ButtonMouseUp += BtnLaserPenColorOrange_Click;
 
-            content.ColorThemeSwitch.MouseUp += ColorThemeSwitch_MouseUp;
-            content.LaserPenColorThemeSwitch.MouseUp += ColorThemeSwitch_MouseUp;
+            TapClickHelper.AttachTap(content.ColorThemeSwitch, e => ColorThemeSwitch_MouseUp(content.ColorThemeSwitch, e));
+            TapClickHelper.AttachTap(content.LaserPenColorThemeSwitch, e => ColorThemeSwitch_MouseUp(content.LaserPenColorThemeSwitch, e));
             content.CloseButtonControl.Click += CloseBordertools_Click;
         }
 
@@ -410,8 +435,8 @@ namespace Ink_Canvas
             var content = BoardImageOptionsPopupContent;
             if (content == null) return;
 
-            content.ScreenshotOption.MouseUp += ImageOptionScreenshot_MouseUp;
-            content.SelectFileOption.MouseUp += ImageOptionSelectFile_MouseUp;
+            TapClickHelper.AttachTap(content.ScreenshotOption, e => ImageOptionScreenshot_MouseUp(content.ScreenshotOption, e));
+            TapClickHelper.AttachTap(content.SelectFileOption, e => ImageOptionSelectFile_MouseUp(content.SelectFileOption, e));
             content.CloseButtonControl.Click += CloseBordertools_Click;
         }
 
@@ -426,35 +451,30 @@ namespace Ink_Canvas
             var content = ShapeDrawPopupContent;
             if (content == null) return;
 
-            content.DrawLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawLineBtn.ButtonMouseUp += BtnDrawLine_Click;
-            content.DrawDashedLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawDashedLineBtn.ButtonMouseUp += BtnDrawDashedLine_Click;
-            content.DrawDotLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawDotLineBtn.ButtonMouseUp += BtnDrawDotLine_Click;
-            content.DrawArrowBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawArrowBtn.ButtonMouseUp += BtnDrawArrow_Click;
-            content.DrawParallelLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawParallelLineBtn.ButtonMouseUp += BtnDrawParallelLine_Click;
-            content.DrawRectangleCenterBtn.ButtonMouseUp += BtnDrawRectangleCenter_Click;
-            content.DrawCircleBtn.ButtonMouseUp += BtnDrawCircle_Click;
-            content.DrawDashedCircleBtn.ButtonMouseUp += BtnDrawDashedCircle_Click;
-            content.DrawEllipseCenterBtn.ButtonMouseUp += BtnDrawCenterEllipse_Click;
-            content.DrawEllipseCenterWithFocalPointBtn.ButtonMouseUp += BtnDrawCenterEllipseWithFocalPoint_Click;
-            content.DrawCuboidBtn.ButtonMouseUp += BtnDrawCuboid_Click;
-            content.DrawRectangleBtn.ButtonMouseUp += BtnDrawRectangle_Click;
-            content.DrawCylinderBtn.ButtonMouseUp += BtnDrawCylinder_Click;
-            content.DrawConeBtn.ButtonMouseUp += BtnDrawCone_Click;
-            content.DrawCoordinate1Btn.ButtonMouseUp += BtnDrawCoordinate1_Click;
-            content.DrawCoordinate2Btn.ButtonMouseUp += BtnDrawCoordinate2_Click;
-            content.DrawCoordinate3Btn.ButtonMouseUp += BtnDrawCoordinate3_Click;
-            content.DrawCoordinate4Btn.ButtonMouseUp += BtnDrawCoordinate4_Click;
-            content.DrawCoordinate5Btn.ButtonMouseUp += BtnDrawCoordinate5_Click;
-            content.DrawHyperbolaBtn.ButtonMouseUp += BtnDrawHyperbola_Click;
-            content.DrawHyperbolaWithFocalPointBtn.ButtonMouseUp += BtnDrawHyperbolaWithFocalPoint_Click;
-            content.DrawParabola1Btn.ButtonMouseUp += BtnDrawParabola1_Click;
-            content.DrawParabolaWithFocalPointBtn.ButtonMouseUp += BtnDrawParabolaWithFocalPoint_Click;
-            content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
+            WireShapeButtonEvents(content.DrawLineBtn, BtnDrawLine_Click);
+            WireShapeButtonEvents(content.DrawDashedLineBtn, BtnDrawDashedLine_Click);
+            WireShapeButtonEvents(content.DrawDotLineBtn, BtnDrawDotLine_Click);
+            WireShapeButtonEvents(content.DrawArrowBtn, BtnDrawArrow_Click);
+            WireShapeButtonEvents(content.DrawParallelLineBtn, BtnDrawParallelLine_Click);
+            WireShapeButtonEvents(content.DrawRectangleCenterBtn, BtnDrawRectangleCenter_Click);
+            WireShapeButtonEvents(content.DrawCircleBtn, BtnDrawCircle_Click);
+            WireShapeButtonEvents(content.DrawDashedCircleBtn, BtnDrawDashedCircle_Click);
+            WireShapeButtonEvents(content.DrawEllipseCenterBtn, BtnDrawCenterEllipse_Click);
+            WireShapeButtonEvents(content.DrawEllipseCenterWithFocalPointBtn, BtnDrawCenterEllipseWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawCuboidBtn, BtnDrawCuboid_Click);
+            WireShapeButtonEvents(content.DrawRectangleBtn, BtnDrawRectangle_Click);
+            WireShapeButtonEvents(content.DrawCylinderBtn, BtnDrawCylinder_Click);
+            WireShapeButtonEvents(content.DrawConeBtn, BtnDrawCone_Click);
+            WireShapeButtonEvents(content.DrawCoordinate1Btn, BtnDrawCoordinate1_Click);
+            WireShapeButtonEvents(content.DrawCoordinate2Btn, BtnDrawCoordinate2_Click);
+            WireShapeButtonEvents(content.DrawCoordinate3Btn, BtnDrawCoordinate3_Click);
+            WireShapeButtonEvents(content.DrawCoordinate4Btn, BtnDrawCoordinate4_Click);
+            WireShapeButtonEvents(content.DrawCoordinate5Btn, BtnDrawCoordinate5_Click);
+            WireShapeButtonEvents(content.DrawHyperbolaBtn, BtnDrawHyperbola_Click);
+            WireShapeButtonEvents(content.DrawHyperbolaWithFocalPointBtn, BtnDrawHyperbolaWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawParabola1Btn, BtnDrawParabola1_Click);
+            WireShapeButtonEvents(content.DrawParabolaWithFocalPointBtn, BtnDrawParabolaWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawParabola2Btn, BtnDrawParabola2_Click);
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
         }
@@ -546,11 +566,57 @@ namespace Ink_Canvas
             // 工具栏视树在独立窗口里，必须在构造阶段就建好：
             // 后续初始化（插件按钮注入、定位、折叠）都会直接访问这些元素。
             EnsureFloatingToolbarWindow();
+            // 侧边栏把手/快捷面板同样在独立分层窗里，构造阶段就要建好（后续初始化会直接访问）。
+            EnsureScreenChromeWindow();
+
+            // 白板/桌面切换期间先截断主窗口输入，避免退出后旧 select 捕获又把工具写回来。
+            AddHandler(PreviewMouseDownEvent,
+                new MouseButtonEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewMouseMoveEvent,
+                new System.Windows.Input.MouseEventHandler(
+                    (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewMouseUpEvent,
+                new MouseButtonEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewTouchDownEvent,
+                new EventHandler<TouchEventArgs>((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewTouchMoveEvent,
+                new EventHandler<TouchEventArgs>((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewTouchUpEvent,
+                new EventHandler<TouchEventArgs>((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewStylusDownEvent,
+                new StylusDownEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewStylusMoveEvent,
+                new StylusEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewStylusUpEvent,
+                new StylusEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(ManipulationStartingEvent,
+                new EventHandler<ManipulationStartingEventArgs>(
+                    (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(ManipulationDeltaEvent,
+                new EventHandler<ManipulationDeltaEventArgs>(
+                    (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(ManipulationCompletedEvent,
+                new EventHandler<ManipulationCompletedEventArgs>(
+                    (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+
+            // 菜单/弹层在外部按下的一刻就开始收起，不再等抬起；用 handledEventsToo 保证
+            // 画布触摸已被 raw 接管（Handled）时也能触发。
+            AddHandler(PreviewMouseDownEvent,
+                new MouseButtonEventHandler((s, e) => DismissSubPanelsOnOutsidePress(e.OriginalSource)), true);
+            AddHandler(PreviewTouchDownEvent,
+                new EventHandler<TouchEventArgs>((s, e) => DismissSubPanelsOnOutsidePress(e.OriginalSource)), true);
+            AddHandler(PreviewStylusDownEvent,
+                new StylusDownEventHandler((s, e) => DismissSubPanelsOnOutsidePress(e.OriginalSource)), true);
+
+            // 接触结束是原生空闲信号：用它替代“繁忙时挂一个 120ms 重试定时器”。
+            Helpers.GlobalTouchInput.ContactsEnded += NotifyCanvasInputIdle;
 
             if (BorderTools.Child is FrameworkElement btChild) btChild.Visibility = Visibility.Collapsed;
             if (BorderDrawShape.Child is FrameworkElement bdsChild) bdsChild.Visibility = Visibility.Collapsed;
             if (BoardBorderToolsPopup.Child is FrameworkElement bbtpChild) bbtpChild.Visibility = Visibility.Collapsed;
             if (BoardBorderDrawShape.Child is FrameworkElement bbdsChild) bbdsChild.Visibility = Visibility.Collapsed;
+            BorderDrawShape.Closed += (_, _) => OnShapeDrawPopupClosed();
+            BoardBorderDrawShape.Closed += (_, _) => OnShapeDrawPopupClosed();
 
             WireUpToolsPopupContentEvents();
             WireUpShapeDrawPopupContentEvents();
@@ -572,28 +638,10 @@ namespace Ink_Canvas
                 };
 
             BorderTools.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BorderDrawShape.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BoardBorderDrawShape.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]
@@ -604,16 +652,7 @@ namespace Ink_Canvas
                 };
 
             PenPalette.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BoardPenPalette.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]
@@ -624,16 +663,7 @@ namespace Ink_Canvas
                 };
 
             EraserSizePanel.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BoardEraserSizePanel.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]
@@ -652,16 +682,7 @@ namespace Ink_Canvas
                 };
 
             TwoFingerGestureBorder.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    IsVerticalToolbar
-                        ? new CustomPopupPlacement(
-                            new Point(-popupSize.Width - 8, (targetSize.Height - popupSize.Height) / 2),
-                            PopupPrimaryAxis.Horizontal)
-                        : new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                };
+                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
 
             BoardTwoFingerGestureBorder.CustomPopupPlacementCallback =
                 (popupSize, targetSize, offset) => new[]
@@ -745,7 +766,7 @@ namespace Ink_Canvas
             }
             // 启动首帧直接定位：先清掉弹簧偏移，避免它与这次布局写入叠加
             FloatingBarSpring.SnapToLayout();
-            ViewboxFloatingBar.Margin = new Thickness(
+            FloatingBarTargetMargin = new Thickness(
                 (logicalScreenWidth - floatingBarWidth) / 2,
                 logicalScreenBottom - 60 - logicalScreenTop,
                 -2000, -200);
@@ -998,15 +1019,9 @@ namespace Ink_Canvas
                 drawingAttributes.Height = 2.5;
                 drawingAttributes.Width = 2.5;
                 drawingAttributes.IsHighlighter = false;
-                // 默认使用高级贝塞尔曲线平滑，如果未启用则使用原来的FitToCurve
-                if (Settings.Canvas.UseAdvancedBezierSmoothing)
-                {
-                    drawingAttributes.FitToCurve = false;
-                }
-                else
-                {
-                    drawingAttributes.FitToCurve = Settings.Canvas.FitToCurve;
-                }
+                // 平滑统一由 raw 实时模型器负责（设置 → 画布 → 启用平滑）；
+                // WPF 自带的 FitToCurve 会再叠一层曲线拟合，和实时平滑互相打架，固定关闭。
+                drawingAttributes.FitToCurve = false;
 
                 inkCanvas.Gesture += InkCanvas_Gesture;
             }
@@ -1470,13 +1485,14 @@ namespace Ink_Canvas
 
             if (inkCanvas1.EditingMode == InkCanvasEditingMode.Ink) forcePointEraser = !forcePointEraser;
 
-            // 处理橡皮擦覆盖层的启用/禁用
+            // 处理橡皮擦覆盖层的启用/禁用（面积擦与线擦都需要接管指针输入）
             var eraserOverlay = FindName("EraserOverlayCanvas") as Canvas;
             if (eraserOverlay != null)
             {
-                if (inkCanvas1.EditingMode == InkCanvasEditingMode.EraseByPoint)
+                if (inkCanvas1.EditingMode == InkCanvasEditingMode.EraseByPoint
+                    || (inkCanvas1.EditingMode == InkCanvasEditingMode.EraseByStroke && !_isVideoPresenterSpecialMode))
                 {
-                    // 橡皮擦模式下启用覆盖层
+                    // 橡皮擦模式下启用覆盖层（展台线擦保留原生触摸路径，避免阻断展台双指手势）
                     EnableEraserOverlay();
                     Trace.WriteLine("Eraser: Overlay enabled in eraser mode");
                 }
@@ -1567,6 +1583,10 @@ namespace Ink_Canvas
             // 先把工具栏窗口显示出来（不激活），再注入按钮：元素的 IsLoaded / 模板应用
             // 都要依赖窗口已呈现，否则首帧拿不到真实宽高。
             ShowFloatingToolbarWindow();
+            ShowScreenChromeWindow();
+            // 主窗口保留画布；在穿透态下仍可能可见的独立 chrome 控件搬到透明小窗，
+            // 触摸/笔第一下就能命中（与 EasiNote5 的 DesktopBoardToolbarWindow 同构）。
+            AdoptPassThroughChromeElements();
             // 工具栏插件化按钮先注入到容器，确保 LoadSettings 内部对 Cursor_Icon / Pen_Icon 等的访问非空。
             // Settings.Toolbar 此时尚为默认值（全部可见），与旧 XAML 行为一致。
             InitializeToolbarPlugins();
@@ -1578,6 +1598,17 @@ namespace Ink_Canvas
             // 加载设置
             LoadSettings(true);
             LogHelper.WriteLogToFile("[Startup] 设置加载完成", LogHelper.LogType.Info);
+            // 设置是在子元素 Loaded 之后才载入的，InkHostElement 首次 Loaded 时读不到真实开关；
+            // 这里补一次启动，避免“设置本来是开的，但墨水线程从未启动”。
+            try
+            {
+                if (Settings?.Advanced?.IsMultithreadedInkEnabled == true)
+                    MultithreadedInkLayer?.StartRenderThread();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Startup] 启动墨水线程失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
             // 启动性能监测（如果已启用）。最快模式下延迟到首帧之后。
             // 实时笔迹详细调试日志独立于性能监测，由 Debug 页开关控制，默认关闭。
             if (!App.IsFastestStartupMode)
@@ -1678,6 +1709,9 @@ namespace Ink_Canvas
             LogHelper.WriteLogToFile("Ink Canvas Loaded", LogHelper.LogType.Event);
 
             isLoaded = true;
+
+            // 启动共享库 RawInput 输入栈；任何一步失败都会自动回退 WPF 内置触摸。
+            InitializeRawInputStack();
 
             // 应用颜色主题，这将考虑自定义背景色
             CheckColorTheme(true);
@@ -2073,6 +2107,9 @@ namespace Ink_Canvas
         {
             LogHelper.WriteLogToFile("[Exit] 主窗口 Closed，开始释放资源", LogHelper.LogType.Info);
 
+            // 先停输入栈：后续清理会让 inkCanvas/页面陆续失效，输入线程不应再投递新触点。
+            ShutdownRawInputStack();
+
             // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。
             // 先等待保存，再启动退出保险丝，避免保险丝提前中断写入。
             if (!_uinkSaves.DrainAsync().Wait(TimeSpan.FromSeconds(30)))
@@ -2163,8 +2200,11 @@ namespace Ink_Canvas
                 _windowOverviewModel = null;
             }
 
-            // 停止置顶维护定时器
+            // 停止置顶维护
             StopTopmostMaintenance();
+
+            // 停输入线程并恢复被多鼠标模式隐藏的系统指针
+            ShutdownRawInputStack();
 
             // 清理统一窗口置顶管理器
             WindowTopmostManager.Shutdown();
@@ -2627,7 +2667,6 @@ namespace Ink_Canvas
                 // 触摸提升的 Stylus 事件留给 PreviewTouch，不能阻断触摸事件或重复平移。
                 if (IsTouchStylusDevice(e.StylusDevice)) return;
                 inkCanvas.CaptureStylus();
-                ViewboxFloatingBar.IsHitTestVisible = false;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = false;
                 BeginBoardRoamingContact(e.StylusDevice.Id, e.GetPosition(inkCanvas));
                 e.Handled = true;
@@ -2780,7 +2819,7 @@ namespace Ink_Canvas
             LogHelper.WriteLogToFile($"[Whiteboard] 已删除页面，当前共 {whiteboardPages.Count} 页", LogHelper.LogType.Info);
         }
         // 快速面板退出PPT放映按钮事件
-        private async void ExitPPTSlideShow_MouseUp(object sender, MouseButtonEventArgs e)
+        internal async void ExitPPTSlideShow_MouseUp(object sender, MouseButtonEventArgs e)
         {
             await ExitPPTPresentation();
         }
@@ -2836,6 +2875,9 @@ namespace Ink_Canvas
         {
             // WindowTopmostManager.Window_Activated 已负责重新强制 Z 序，无需重复调用 ApplyAlwaysOnTop()
             _popupManager?.OnOwnerActivated();
+            // 从浮动工具栏/设置窗口回到主窗口：同进程窗口可能把 0x0D 数字化器的 raw input
+            // 注册抢走了，重新注册抢回，避免 raw 栈静默后回退 WPF 单指墨迹。
+            RequestRawInputReRegister("主窗口激活");
         }
 
         private void InitializeNotificationAndAutomationForStartup()
@@ -3070,10 +3112,16 @@ namespace Ink_Canvas
             // 窗口失活时，触点若走 TouchLeave 而非 TouchUp，触摸活动集合会残留，
             // 导致 EndTouchInkInputIfIdle 永远不退出、IsManipulationEnabled 永远不恢复。
             // 调用 AbortAllActiveTouchInputs 兜底。
+            //
+            // 但 RawInput 栈自己接管画布输入时不能这样清：它的抬起报文由 RawInput 独立送达，
+            // 不依赖 WPF 捕获；此时清空 _activeTouchStrokeIds 会让 RawInput 的提交路径
+            // 误判为「这一笔不在采集中」而直接丢弃，表现为被其他窗口抢置顶（窗口失活）后，
+            // 写完抬笔的墨迹不再提交、凭空消失（要重启才恢复）。
             try
             {
                 ResetCanvasGestureInput();
-                AbortAllActiveTouchInputs();
+                if (!HasActiveRawInput && !HasActiveCanvasRawMouse())
+                    AbortAllActiveTouchInputs();
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
@@ -3610,6 +3658,12 @@ namespace Ink_Canvas
         /// <param name="additionalActions">可选的额外操作委托</param>
         internal bool SetCurrentToolMode(InkCanvasEditingMode newMode, Action additionalActions = null)
         {
+            TraceToolbarMode("SetCurrentToolMode(" + newMode + ") begin");
+            if (IsModeTransitionToolMutationBlocked)
+            {
+                TraceToolbarMode("SetCurrentToolMode(" + newMode + ") blocked by mode transition");
+                return false;
+            }
             try
             {
                 if (newMode == InkCanvasEditingMode.Select && TryEnterPresentationElementSelection())
@@ -3641,6 +3695,12 @@ namespace Ink_Canvas
 
                 // 执行模式切换
                 inkCanvas.EditingMode = IsExternalAnnotationActive ? InkCanvasEditingMode.None : newMode;
+                if (newMode == InkCanvasEditingMode.Ink && RawBoothWpfInkMustStayNone)
+                {
+                    // 展台笔工具由 raw 接管：WPF 侧保持 None，避免 DynamicRenderer
+                    // 在触摸线程先起湿墨后与 raw 自绘争用 InkPresenter（跨线程异常会退出进程）。
+                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                }
                 if (_isVideoPresenterSpecialMode)
                 {
                     // 用户主动切换工具，清除临时保存的触摸模式，防止后续抬手误覆盖用户的主动选择

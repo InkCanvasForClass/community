@@ -37,10 +37,13 @@ namespace Ink_Canvas
             {
                 HideSubPanels("color");
             }
+            int toolSlotBefore = CurrentToolStateSlot();
             if (GridTransparencyFakeBackground.Background == Brushes.Transparent)
             {
                 if (currentMode == 1)
                 {
+                    // 退出白板前先记下白板自己的工具/颜色，切到桌面后再恢复桌面槽。
+                    CaptureToolState(toolSlotBefore);
                     currentMode = 0;
                     AutomationBootstrap.Monitor?.NotifyInternalStateChanged();
                     GridBackgroundCover.Visibility = Visibility.Collapsed;
@@ -91,6 +94,10 @@ namespace Ink_Canvas
             }
 
             isLongPressSelected = false;
+
+            // 颜色/笔切换逻辑可能刚把模式切回桌面：收尾恢复桌面自己的工具状态。
+            if (CurrentToolStateSlot() != toolSlotBefore)
+                QueueToolStateRestore();
         }
 
         /// <summary>

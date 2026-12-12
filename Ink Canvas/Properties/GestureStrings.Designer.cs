@@ -56,6 +56,72 @@ namespace Ink_Canvas.Properties
 
         public static string Gesture_PalmSensitivityMedium => ResourceManager.GetString(nameof(Gesture_PalmSensitivityMedium), _resourceCulture);
 
+        public static string Gesture_PalmAreaDetection => ResourceManager.GetString(nameof(Gesture_PalmAreaDetection), _resourceCulture);
+
+        public static string Gesture_PalmAreaDetectionHint => ResourceManager.GetString(nameof(Gesture_PalmAreaDetectionHint), _resourceCulture);
+
+        public static string Gesture_PalmMultiTouch => ResourceManager.GetString(nameof(Gesture_PalmMultiTouch), _resourceCulture);
+
+        public static string Gesture_PalmMultiTouchHint => ResourceManager.GetString(nameof(Gesture_PalmMultiTouchHint), _resourceCulture);
+
+        public static string Gesture_PalmMultiTouchMinimum => ResourceManager.GetString(nameof(Gesture_PalmMultiTouchMinimum), _resourceCulture);
+
+        public static string Gesture_PalmMultiTouchWindow => ResourceManager.GetString(nameof(Gesture_PalmMultiTouchWindow), _resourceCulture);
+
+        public static string Gesture_PalmMultiTouchTolerance => ResourceManager.GetString(nameof(Gesture_PalmMultiTouchTolerance), _resourceCulture);
+
+        public static string Gesture_PalmMultiTouchToleranceHint => ResourceManager.GetString(nameof(Gesture_PalmMultiTouchToleranceHint), _resourceCulture);
+
+        public static string Gesture_PalmDetectionMode => ResourceManager.GetString(nameof(Gesture_PalmDetectionMode), _resourceCulture);
+
+        public static string Gesture_PalmThreshold => ResourceManager.GetString(nameof(Gesture_PalmThreshold), _resourceCulture);
+
+        public static string Gesture_PalmThresholdHint => ResourceManager.GetString(nameof(Gesture_PalmThresholdHint), _resourceCulture);
+
+        public static string Gesture_PalmThresholdAuto => ResourceManager.GetString(nameof(Gesture_PalmThresholdAuto), _resourceCulture);
+
+        public static string Gesture_PalmEraseArea => ResourceManager.GetString(nameof(Gesture_PalmEraseArea), _resourceCulture);
+
+        public static string Gesture_PalmFollowSize => ResourceManager.GetString(nameof(Gesture_PalmFollowSize), _resourceCulture);
+
+        public static string Gesture_PalmFollowSizeHint => ResourceManager.GetString(nameof(Gesture_PalmFollowSizeHint), _resourceCulture);
+
+        public static string Gesture_PalmSizeLimit => ResourceManager.GetString(nameof(Gesture_PalmSizeLimit), _resourceCulture);
+
+        public static string Gesture_PalmSizeLimitHint => ResourceManager.GetString(nameof(Gesture_PalmSizeLimitHint), _resourceCulture);
+
+        public static string Gesture_PalmSizeLimitNone => ResourceManager.GetString(nameof(Gesture_PalmSizeLimitNone), _resourceCulture);
+
+        public static string Gesture_PalmSizeLimitFloor => ResourceManager.GetString(nameof(Gesture_PalmSizeLimitFloor), _resourceCulture);
+
+        public static string Gesture_PalmSizeLimitCap => ResourceManager.GetString(nameof(Gesture_PalmSizeLimitCap), _resourceCulture);
+
+        public static string Gesture_PalmPressureEnabled => ResourceManager.GetString(nameof(Gesture_PalmPressureEnabled), _resourceCulture);
+
+        public static string Gesture_PalmPressureThreshold => ResourceManager.GetString(nameof(Gesture_PalmPressureThreshold), _resourceCulture);
+
+        public static string Gesture_PalmPressureMaxGain => ResourceManager.GetString(nameof(Gesture_PalmPressureMaxGain), _resourceCulture);
+
+        public static string Gesture_PalmLockSize => ResourceManager.GetString(nameof(Gesture_PalmLockSize), _resourceCulture);
+
+        public static string Gesture_PalmLockSizeHint => ResourceManager.GetString(nameof(Gesture_PalmLockSizeHint), _resourceCulture);
+
+        public static string Gesture_PalmSizeMultiplier => ResourceManager.GetString(nameof(Gesture_PalmSizeMultiplier), _resourceCulture);
+
+        public static string Gesture_PalmSizeMultiplierHint => ResourceManager.GetString(nameof(Gesture_PalmSizeMultiplierHint), _resourceCulture);
+
+        public static string Gesture_PalmThresholdReset => ResourceManager.GetString(nameof(Gesture_PalmThresholdReset), _resourceCulture);
+
+        public static string Gesture_PalmThresholdInfo => ResourceManager.GetString(nameof(Gesture_PalmThresholdInfo), _resourceCulture);
+
+        public static string Gesture_PalmThresholdUncalibrated => ResourceManager.GetString(nameof(Gesture_PalmThresholdUncalibrated), _resourceCulture);
+
+        public static string Gesture_PalmPreview => ResourceManager.GetString(nameof(Gesture_PalmPreview), _resourceCulture);
+
+        public static string Gesture_PalmPreviewHint => ResourceManager.GetString(nameof(Gesture_PalmPreviewHint), _resourceCulture);
+
+        public static string Gesture_PalmPreviewOpen => ResourceManager.GetString(nameof(Gesture_PalmPreviewOpen), _resourceCulture);
+
         public static string Gesture_Title => ResourceManager.GetString(nameof(Gesture_Title), _resourceCulture);
     }
 }

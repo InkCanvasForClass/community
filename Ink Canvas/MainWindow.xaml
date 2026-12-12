@@ -20,6 +20,8 @@
         Background="Transparent"
         ShowInTaskbar="False"
         PreviewMouseDown="Window_PreviewMouseDown"
+        PreviewTouchDown="Window_PreviewTouchDown"
+        PreviewStylusDown="Window_PreviewStylusDown"
         Title="InkCanvasforClass"
         Topmost="True"
         Closing="Window_Closing"
@@ -245,6 +247,24 @@
                        StrokeCollected="inkCanvas_StrokeCollected" 
                        ClipToBounds="False" 
                        Background="Transparent" />
+
+            <!-- 实时墨迹覆盖层：自绘笔画放在 InkCanvas 之上的独立层，
+                 不再作为 inkCanvas 的子元素参与它的布局/渲染路径。 -->
+            <Grid x:Name="RealtimeInkLayer" Panel.ZIndex="900" IsHitTestVisible="False" />
+
+            <!-- 独立墨水线程渲染层：HostVisual 挂在这里，实时墨迹的合成不再占用 UI 线程。
+                 由设置项「高级 → 多线程墨迹渲染」控制，关闭时不创建渲染线程。 -->
+            <helpers:InkHostElement x:Name="MultithreadedInkLayer" Panel.ZIndex="901" IsHitTestVisible="False" />
+
+            <!-- 已提交笔画的自绘层：raw 书写期间 InkPresenter 隐藏，由这一层显示历史墨迹，
+                 避免两指远距离时脏区并集把整屏笔画重新软件光栅化。 -->
+            <helpers:VisualCanvas x:Name="CommittedInkLayer" Panel.ZIndex="800"
+                                  IsHitTestVisible="False" Visibility="Collapsed" />
+
+            <!-- 线擦预览层：划过的整条笔迹先以半透明显示，抬手后统一删除。 -->
+            <helpers:VisualCanvas x:Name="StrokeErasePreviewLayer" Panel.ZIndex="802"
+                                  IsHitTestVisible="False" Visibility="Collapsed"
+                                  Opacity="0.42" />
 
             <Canvas x:Name="EraserOverlayCanvas" d:Visibility="Collapsed"
                     Background="Transparent"
@@ -1427,57 +1447,10 @@
                 </ikw:SimpleStackPanel>
             </Border>
         </Grid>
-        <!--侧边栏//左-->
-        <localControls:SidePanelToggle x:Name="LeftSidePanel" Click="LeftUnFoldButtonDisplayQuickPanel_MouseUp"
-                                       Visibility="Visible" Margin="-60,0,0,-150"
-                                       HorizontalAlignment="Left" VerticalAlignment="Center" />
-        <!--收纳下的快捷面板//左-->
-        <Viewbox Width="50" Visibility="Collapsed"  d:Visibility="Visible" Name="LeftUnFoldButtonQuickPanel" Margin="-60,0,0,-150" d:Margin="-60,0,0,500"
-                 HorizontalAlignment="Left" VerticalAlignment="Center">
-            <Border x:Name="LeftQuickPanelBorder" ClipToBounds="False" Visibility="Visible" CornerRadius="6" Background="{DynamicResource FloatingBarBackgroundBrush}" Opacity="1"
-                    BorderThickness="1" BorderBrush="{DynamicResource FloatingBarBorderBrush}" d:BorderBrush="Red" d:Background="Green" Width="32">
-                <Border.Effect>
-                    <DropShadowEffect x:Name="LeftQuickPanelShadow" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.3" Color="#000000" />
-                </Border.Effect>
-                <ikw:SimpleStackPanel Orientation="Vertical" Margin="0,5">
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPersonMoneyIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_SingleDraw}" ButtonMouseUp="SymbolIconRandOne_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPeopleMoneyIcon}" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" ButtonMouseUp="SymbolIconRand_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelTimerIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" ButtonMouseUp="ImageCountdownTimer_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelBlackboardIcon}" Label="{x:Static props:FloatingBarStrings.FloatingBar_Whiteboard}" ButtonMouseUp="ImageBlackboard_MouseUp" />
-                    <controls:QuickPanelButton x:Name="BtnExitPPTFromSidebarLeft" IconSource="{DynamicResource QuickPanelEndSlideshowIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_ExitShow}" LabelFontSize="7" Visibility="Collapsed"  d:Visibility="Visible" ButtonMouseUp="ExitPPTSlideShow_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelEyeIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Show}" ButtonMouseUp="UnFoldFloatingBar_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelChevronLeftIcon}" ButtonMouseUp="HideQuickPanel_MouseUp" />
-                </ikw:SimpleStackPanel>
-            </Border>
-        </Viewbox>
-        <!--侧边栏//右-->
-        <localControls:SidePanelToggle x:Name="RightSidePanel" Click="RightUnFoldButtonDisplayQuickPanel_MouseUp"
-                                       Visibility="{Binding ElementName=LeftSidePanel, Path=Visibility}"
-                                       Margin="0,0,-60,-150" IsRightSide="True"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
-        <!--收纳下的快捷面板//右-->
-        <Viewbox Width="50" Visibility="Collapsed"  d:Visibility="Visible" Name="RightUnFoldButtonQuickPanel" Margin="0,0,-60,-150" d:Margin="0,0,-60,500"
-                 HorizontalAlignment="Right" VerticalAlignment="Center">
-            <Border x:Name="RightQuickPanelBorder" ClipToBounds="False" Visibility="Visible" CornerRadius="6" Background="{DynamicResource FloatingBarBackgroundBrush}" Opacity="1"
-                    BorderThickness="1" BorderBrush="{DynamicResource FloatingBarBorderBrush}" d:BorderBrush="Red" d:Background="Green" Width="32">
-                <Border.Effect>
-                    <DropShadowEffect x:Name="RightQuickPanelShadow" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.3" Color="#000000" />
-                </Border.Effect>
-                <ikw:SimpleStackPanel Orientation="Vertical" Margin="0,5">
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPersonMoneyIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_SingleDraw}" ButtonMouseUp="SymbolIconRandOne_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPeopleMoneyIcon}" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" ButtonMouseUp="SymbolIconRand_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelTimerIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" ButtonMouseUp="ImageCountdownTimer_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelBlackboardIcon}" Label="{x:Static props:FloatingBarStrings.FloatingBar_Whiteboard}" ButtonMouseUp="ImageBlackboard_MouseUp" />
-                    <controls:QuickPanelButton x:Name="BtnExitPPTFromSidebarRight" IconSource="{DynamicResource QuickPanelEndSlideshowIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_ExitShow}" LabelFontSize="7" Visibility="Collapsed"  d:Visibility="Visible" ButtonMouseUp="ExitPPTSlideShow_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelEyeIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Show}" ButtonMouseUp="UnFoldFloatingBar_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelChevronLeftIcon}" ButtonMouseUp="HideQuickPanel_MouseUp" RenderTransformOrigin="0.5,0.5">
-                        <controls:QuickPanelButton.RenderTransform>
-                            <RotateTransform Angle="180" />
-                        </controls:QuickPanelButton.RenderTransform>
-                    </controls:QuickPanelButton>
-                </ikw:SimpleStackPanel>
-            </Border>
-        </Viewbox>
+        <!-- 侧边栏把手与快捷面板已迁到独立的 ScreenChromeWindow：
+             主窗口在光标模式下整窗穿透，触摸第一下会被系统路由走，只有独立分层窗才能第一下命中。
+             代码通过 MainWindow 的 LeftSidePanel / RightSidePanel / LeftUnFoldButtonQuickPanel
+             / RightUnFoldButtonQuickPanel 同名属性访问那些元素。 -->
         <!-- 视频展台侧栏（VideoPresenterSidebar）已移除：设备选择/按钮迁移到 BoothPopupContent 弹窗菜单，
              照片预览迁移到白板右下角页码列表（RefreshBoothPageListView）。 -->
         <!-- 包装层：PPT 时间胶囊容器，承载 ScaleTransform 与屏幕四角定位，非死代码 -->
@@ -1628,5 +1601,11 @@
                 </Border>
             </Border>
         </Grid>
+        <!-- 多鼠标软件光标层：仅多鼠标模式显示，不吃输入事件 -->
+        <Canvas x:Name="RawCursorLayer" Panel.ZIndex="10000"
+                IsHitTestVisible="False" Visibility="Collapsed" />
+        <!-- 触摸调试框：显示每个触点的接触框、尺寸、压感；笔的倾角/压感 -->
+        <Canvas x:Name="TouchDebugOverlayLayer" Panel.ZIndex="10001"
+                IsHitTestVisible="False" Visibility="Collapsed" />
     </Grid>
 </helpers:PerformanceTransparentWin>

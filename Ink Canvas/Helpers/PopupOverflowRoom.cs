@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers.Motion;
 
 namespace Ink_Canvas.Helpers
@@ -54,6 +55,7 @@ namespace Ink_Canvas.Helpers
         /// <returns>需要施加变换与动画的元素（内容本身，不是包装容器）。</returns>
         public static FrameworkElement Ensure(Popup popup, out PopupCurveShape shape)
         {
+            TapClickHelper.ConfigurePopupForTouch(popup);
             // 拿不到内容时也给一条可用的曲线（起点取上限），
             // 免得调用方拿到 default(0) 再去做除法。
             shape = PopupCurveShape.ForStartScale(PopupCurve.MaxStartScale);

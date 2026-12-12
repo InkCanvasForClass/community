@@ -45,6 +45,13 @@ mc:Ignorable="d"
                     IsOn="False"
                     Toggled="ToggleSwitchRealtimeInkDebugLog_Toggled"/>
 
+                <controls:LabeledSettingsCard x:Name="ToggleSwitchFloatingBarWindowDebugOverlay"
+                    Header="工具栏窗口调试描边"
+                    Description="在工具栏窗口四周画一条细线、中心画一个圆点，用于核对窗口范围与把手锚点（不参与命中）"
+                    Icon="{x:Static handy:SettingsIcons.FullScreen}"
+                    IsOn="False"
+                    Toggled="ToggleSwitchFloatingBarWindowDebugOverlay_Toggled"/>
+
                 <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                     Text="{x:Static props:AdvancedStrings.Debug_PerfSection}" />
 
@@ -54,6 +61,16 @@ mc:Ignorable="d"
                     Icon="{x:Static handy:SettingsIcons.SpeedHigh}"
                     IsOn="False"
                     Toggled="ToggleSwitchRenderFpsOverlay_Toggled"/>
+
+                <handy:SettingsCard Header="HUD 显示内容"
+                    Description="选择右上角 HUD 显示哪些帧率、输入路径、画布后端、识别引擎与运行状态。"
+                    IsClickEnabled="True"
+                    Click="QuickNavCard_Click"
+                    Tag="HudPage">
+                    <handy:SettingsCard.HeaderIcon>
+                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.View}" />
+                    </handy:SettingsCard.HeaderIcon>
+                </handy:SettingsCard>
 
                 <handy:SettingsCard x:Name="CardAnimationSpeed"
                         Header="{x:Static props:AdvancedStrings.Debug_AnimationSpeed_Header}"

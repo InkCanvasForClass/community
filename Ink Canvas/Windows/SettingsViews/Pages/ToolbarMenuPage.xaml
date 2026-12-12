@@ -70,7 +70,7 @@
                           Fill="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <StackPanel Grid.Column="2">
                         <TextBlock Text="{Binding DisplayName}" FontWeight="Medium" FontSize="13"/>
-                        <TextBlock Text="{Binding Description}" Opacity="0.65" FontSize="12"
+                        <TextBlock Text="{Binding Description}" Opacity="0.9" FontSize="12"
                                    TextWrapping="Wrap" Margin="0,2,0,0"/>
                     </StackPanel>
                     <Button Grid.Column="3" Click="AddLibraryItem_Click" x:Name="BtnAddItem" Content="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12"
@@ -96,7 +96,7 @@
         <StackPanel Grid.Row="0" Margin="0,36,0,6">
             <TextBlock Text="{x:Static props:NavStrings.Nav_ToolbarMenu}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <TextBlock Text="{x:Static props:NavStrings.Menu_ToolbarDesc}"
-                       Opacity="0.65" FontSize="13" TextWrapping="Wrap"/>
+                       Opacity="0.9" FontSize="13" TextWrapping="Wrap"/>
         </StackPanel>
 
         <!-- ===== Section 2: 已添加的菜单项 ===== -->
@@ -154,7 +154,7 @@
                                    DockPanel.Dock="Left"/>
                         <TextBlock x:Name="LibraryLimitHint"
                                    Text="{x:Static props:NavStrings.Menu_LimitReached}"
-                                   FontSize="13" Opacity="0.65"
+                                   FontSize="13" Opacity="0.9"
                                    VerticalAlignment="Center" Margin="12,0,0,0"
                                    Visibility="Collapsed"
                                    DockPanel.Dock="Left"/>

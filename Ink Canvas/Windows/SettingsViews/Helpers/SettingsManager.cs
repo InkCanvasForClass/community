@@ -281,8 +281,30 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             return true;
         }
 
-        public static bool MigrateUInkDefaultSaveFormat()
+        /// <summary>
+        /// 一次性把墨迹性能相关的推荐档打开：多线程墨迹、实时平滑、笔迹预测、
+        /// WindowChrome 渲染与 RawInput 输入。只执行一次，之后用户的修改不会被覆盖。
+        /// </summary>
+        public static bool MigrateInkPerformanceDefaults()
         {
+            if (Settings == null) return false;
+            if (Settings.InkPerformanceDefaultsMigrated) return false;
+
+            Settings.Advanced ??= new Advanced();
+            Settings.Input ??= new InputSettings();
+            Settings.Startup ??= new Startup();
+
+            Settings.Advanced.IsMultithreadedInkEnabled = true;
+            Settings.Input.RawInputRealtimeSmoothing = true;
+            Settings.Input.RawInputRealtimePrediction = true;
+            Settings.Input.UseRawInputStack = true;
+            Settings.Startup.EnableWindowChromeRendering = true;
+
+            Settings.InkPerformanceDefaultsMigrated = true;
+            return true;
+        }
+
+        public static bool MigrateUInkDefaultSaveFormat()        {
             if (Settings == null || Settings.UInkDefaultMigrated) return false;
 
             var automation = Settings.Automation ??= new Automation();

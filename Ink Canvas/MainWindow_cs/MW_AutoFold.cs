@@ -1,6 +1,7 @@
 ﻿using Ink_Canvas.Helpers;
 using iNKORE.UI.WPF.Modern;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -56,6 +57,15 @@ namespace Ink_Canvas
         /// 自动收起侧栏计时器
         /// </summary>
         private DispatcherTimer _autoCollapseTimer;
+
+        /// <summary>
+        /// 快捷面板/侧栏外的全局鼠标按下钩子：面板可见期间点击任意外部位置（桌面、任务栏、托盘、
+        /// 其它应用、其它显示器）都收起面板，且不吞掉这次点击。
+        /// </summary>
+        private TrayMenuDismissHook _quickPanelDismissHook;
+
+        /// <summary>面板/侧栏的指针活动监听是否已挂上（元素随 chrome 窗口创建，挂一次即可）。</summary>
+        private bool _quickPanelPointerHandlersAttached;
 
         /// <summary>
         /// 立即关闭白板模式，恢复到批注模式。
@@ -254,6 +264,9 @@ namespace Ink_Canvas
                 ViewboxFloatingBarMarginAnimationCore(foldEdge);
             });
 
+            // 折叠过程可能顺带隐藏了快捷面板：让计时器/钩子跟随实际可见性收敛。
+            SyncAutoCollapseState();
+
             if (Settings.Automation.ThoroughlyHideWhenFolded)
             {
                 await Dispatcher.InvokeAsync(() => { this.Visibility = Visibility.Hidden; });
@@ -314,7 +327,7 @@ namespace Ink_Canvas
         /// 2. 如果显示快捷面板，则隐藏右侧快捷面板，显示左侧快捷面板并执行动画
         /// 3. 否则，调用展开浮动栏的方法
         /// </remarks>
-        private async void LeftUnFoldButtonDisplayQuickPanel_MouseUp(object sender, RoutedEventArgs e)
+        internal async void LeftUnFoldButtonDisplayQuickPanel_MouseUp(object sender, RoutedEventArgs e)
         {
             if (Settings.Appearance.IsShowQuickPanel)
             {
@@ -339,7 +352,7 @@ namespace Ink_Canvas
         /// 2. 如果显示快捷面板，则隐藏左侧快捷面板，显示右侧快捷面板并执行动画
         /// 3. 否则，调用展开浮动栏的方法
         /// </remarks>
-        private async void RightUnFoldButtonDisplayQuickPanel_MouseUp(object sender, RoutedEventArgs e)
+        internal async void RightUnFoldButtonDisplayQuickPanel_MouseUp(object sender, RoutedEventArgs e)
         {
             if (Settings.Appearance.IsShowQuickPanel)
             {
@@ -369,6 +382,18 @@ namespace Ink_Canvas
             {
                 StopAutoCollapseQuickPanelTimer();
                 panel.Visibility = Visibility.Visible;
+
+                // 面板可能仍停在展开位：工具栏折叠时若面板已不可见，收起动画会直接跳过，
+                // Margin 就留在了展开值。此时再展开，起止位置相同、弹簧没有行程，看起来
+                // 就是"动画没了"。先把布局退回收起位，保证这次仍有从屏幕边缘滑入的动画。
+                double currentEdge = right ? panel.Margin.Right : panel.Margin.Left;
+                if (Math.Abs(currentEdge - QuickPanelUnfoldedMargin) < 0.5)
+                {
+                    panel.BeginAnimation(MarginProperty, null);
+                    panel.Margin = right
+                        ? new Thickness(0, 0, QuickPanelFoldedMargin, Settings.Appearance.QuickPanelBottomOffset)
+                        : new Thickness(QuickPanelFoldedMargin, 0, 0, Settings.Appearance.QuickPanelBottomOffset);
+                }
             }
 
             await MoveQuickPanelTo(panel, show ? QuickPanelUnfoldedMargin : QuickPanelFoldedMargin, right);
@@ -376,7 +401,8 @@ namespace Ink_Canvas
             // 弹簧被新请求接管时旧任务也会完成；只有最后一次请求能收尾。
             if (version != (right ? _rightQuickPanelMotionVersion : _leftQuickPanelMotionVersion)) return;
             if (!show) panel.Visibility = Visibility.Collapsed;
-            else if (panel.Visibility == Visibility.Visible) StartAutoCollapseQuickPanelTimer();
+            // 显隐落定后统一收敛：可见则启动计时器并装上外部点击钩子，不可见则全部停止。
+            SyncAutoCollapseState();
         }
 
         /// <summary>
@@ -389,7 +415,7 @@ namespace Ink_Canvas
         /// 1. 隐藏左侧快捷面板
         /// 2. 隐藏右侧快捷面板
         /// </remarks>
-        private void HideQuickPanel_MouseUp(object sender, MouseButtonEventArgs e)
+        internal void HideQuickPanel_MouseUp(object sender, MouseButtonEventArgs e)
         {
             StopAutoCollapseQuickPanelTimer();
             HideLeftQuickPanel();
@@ -455,6 +481,7 @@ namespace Ink_Canvas
                 LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
                 RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             });
+            SyncAutoCollapseState();
 
             await Dispatcher.InvokeAsync(() =>
             {
@@ -534,6 +561,100 @@ namespace Ink_Canvas
             => _ = AnimateSidePanelsAsync(MarginFromEdge, isNoAnimation);
 
         /// <summary>
+        /// 自动收起的总状态机：计时器只受「闲置自动收起」开关控制，
+        /// 外部点击钩子只受「点击侧栏外自动收起」开关控制；面板不可见时两者全部停止。
+        /// 面板显隐、两个开关切换、延迟变化都走这里，保证状态不脱节。
+        /// </summary>
+        internal void SyncAutoCollapseState()
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(SyncAutoCollapseState), DispatcherPriority.Loaded);
+                return;
+            }
+
+            EnsureQuickPanelPointerHandlers();
+
+            bool isVisible = IsQuickPanelVisible();
+
+            if (!Settings.Appearance.IsAutoCollapseQuickPanel || !isVisible)
+                StopAutoCollapseQuickPanelTimer();
+            else
+                StartAutoCollapseQuickPanelTimer();
+
+            if (!Settings.Appearance.IsAutoCollapseQuickPanelOnOutsideClick || !isVisible)
+                UninstallQuickPanelDismissHook();
+            else
+                InstallQuickPanelDismissHook();
+        }
+
+        /// <summary>快捷面板当前是否可见（左右任一）。</summary>
+        internal bool IsQuickPanelVisible()
+            => LeftUnFoldButtonQuickPanel?.Visibility == Visibility.Visible ||
+               RightUnFoldButtonQuickPanel?.Visibility == Visibility.Visible;
+
+        /// <summary>
+        /// 安装面板外部点击钩子。命中区域用实时矩形提供者：窗口移动、缩放、面板弹簧动画
+        /// 都不需要手工刷新，下一次鼠标按下时按最新屏幕位置判定。
+        /// </summary>
+        private void InstallQuickPanelDismissHook()
+        {
+            _quickPanelDismissHook ??= new TrayMenuDismissHook(Dispatcher, OnQuickPanelOutsideMouseDown, GetQuickPanelScreenRects);
+            _quickPanelDismissHook.Install();
+        }
+
+        private void UninstallQuickPanelDismissHook() => _quickPanelDismissHook?.Uninstall();
+
+        /// <summary>
+        /// 面板及两侧把手/侧栏的屏幕物理像素矩形（哪个可见算哪个）。矩形全部未知时返回空表，
+        /// 钩子据此跳过外部判定，避免误关。
+        /// </summary>
+        private IReadOnlyList<Rect> GetQuickPanelScreenRects()
+        {
+            var rects = new List<Rect>(4);
+            AddVisibleScreenRect(rects, LeftUnFoldButtonQuickPanel);
+            AddVisibleScreenRect(rects, RightUnFoldButtonQuickPanel);
+            AddVisibleScreenRect(rects, LeftSidePanel);
+            AddVisibleScreenRect(rects, RightSidePanel);
+            return rects;
+        }
+
+        private static void AddVisibleScreenRect(List<Rect> rects, FrameworkElement element)
+        {
+            if (element == null || element.Visibility != Visibility.Visible || !element.IsVisible) return;
+
+            double width = element.ActualWidth;
+            double height = element.ActualHeight;
+            if (width <= 0 || height <= 0) return;
+
+            try
+            {
+                // PointToScreen 返回的就是屏幕物理像素（已按元素所在窗口的 DPI 换算），
+                // 与低级鼠标钩子 MSLLHOOKSTRUCT.pt 同尺度，可跨显示器/跨 DPI 直接比较。
+                Point topLeft = element.PointToScreen(new Point(0, 0));
+                Point bottomRight = element.PointToScreen(new Point(width, height));
+                rects.Add(new Rect(topLeft, bottomRight));
+            }
+            catch (InvalidOperationException)
+            {
+                // 元素尚未连接到 PresentationSource：视为矩形未知
+            }
+        }
+
+        /// <summary>低级钩子派发：面板及把手之外按下时收起快捷面板（派发时再复核一次状态）。</summary>
+        private void OnQuickPanelOutsideMouseDown()
+        {
+            if (!Settings.Appearance.IsAutoCollapseQuickPanelOnOutsideClick || !isFloatingBarFolded || !IsQuickPanelVisible())
+            {
+                SyncAutoCollapseState();
+                return;
+            }
+
+            StopAutoCollapseQuickPanelTimer();
+            HideQuickPanelAndResetMargin();
+        }
+
+        /// <summary>
         /// 启动自动收起侧栏计时器
         /// </summary>
         internal void StartAutoCollapseQuickPanelTimer()
@@ -547,6 +668,23 @@ namespace Ink_Canvas
                 Interval = TimeSpan.FromSeconds(Settings.Appearance.AutoCollapseQuickPanelDelay)
             };
             _autoCollapseTimer.Tick += AutoCollapseTimer_Tick;
+            _autoCollapseTimer.Start();
+        }
+
+        /// <summary>
+        /// 廉价重置倒计时（面板内按下/移动用）：复用现有计时器，不重建、不重挂事件。
+        /// </summary>
+        internal void RestartAutoCollapseQuickPanelTimer()
+        {
+            if (!Settings.Appearance.IsAutoCollapseQuickPanel || !IsQuickPanelVisible()) return;
+
+            if (_autoCollapseTimer == null)
+            {
+                StartAutoCollapseQuickPanelTimer();
+                return;
+            }
+
+            _autoCollapseTimer.Stop();
             _autoCollapseTimer.Start();
         }
 
@@ -569,27 +707,28 @@ namespace Ink_Canvas
         private void AutoCollapseTimer_Tick(object sender, EventArgs e)
         {
             StopAutoCollapseQuickPanelTimer();
+
+            if (!IsQuickPanelVisible())
+            {
+                // 面板已被其它路径隐藏：顺手收敛钩子，避免继续挂在外面
+                SyncAutoCollapseState();
+                return;
+            }
+
             HideQuickPanelAndResetMargin();
         }
 
         /// <summary>
-        /// 更新自动收起侧栏计时器（根据当前设置）
+        /// 更新自动收起状态（根据当前设置与面板可见性）。保留旧入口名，行为等同 SyncAutoCollapseState。
         /// </summary>
-        internal void UpdateAutoCollapseQuickPanelTimer()
-        {
-            if (!Settings.Appearance.IsAutoCollapseQuickPanel)
-            {
-                StopAutoCollapseQuickPanelTimer();
-            }
-        }
+        internal void UpdateAutoCollapseQuickPanelTimer() => SyncAutoCollapseState();
 
         /// <summary>
         /// 隐藏快捷面板并重置侧边栏边距
         /// </summary>
         private void HideQuickPanelAndResetMargin()
         {
-            if (LeftUnFoldButtonQuickPanel.Visibility == Visibility.Visible ||
-                RightUnFoldButtonQuickPanel.Visibility == Visibility.Visible)
+            if (IsQuickPanelVisible())
             {
                 HideLeftQuickPanel();
                 HideRightQuickPanel();
@@ -598,38 +737,90 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 处理主窗口上的鼠标按下事件，用于检测点击其他区域时自动收起侧栏
+        /// 主窗口/独立 chrome 窗口上的鼠标按下：面板内重置倒计时，面板外立即收起。
         /// </summary>
         internal void HandleAutoCollapseOnMouseDown(MouseButtonEventArgs e)
+            => HandleAutoCollapseOnPointerDown(e.OriginalSource as DependencyObject);
+
+        /// <summary>主窗口触摸按下：与鼠标同一口径（外部触摸会被系统提升为鼠标消息，低级钩子同样覆盖）。</summary>
+        private void Window_PreviewTouchDown(object sender, TouchEventArgs e)
+            => HandleAutoCollapseOnPointerDown(e.OriginalSource as DependencyObject);
+
+        /// <summary>主窗口笔按下：与鼠标同一口径。</summary>
+        private void Window_PreviewStylusDown(object sender, StylusDownEventArgs e)
+            => HandleAutoCollapseOnPointerDown(e.OriginalSource as DependencyObject);
+
+        private void HandleAutoCollapseOnPointerDown(DependencyObject hitTarget)
         {
-            if (!Settings.Appearance.IsAutoCollapseQuickPanel) return;
             if (!isFloatingBarFolded) return;
+            if (!IsQuickPanelVisible()) return;
 
-            bool isQuickPanelVisible = LeftUnFoldButtonQuickPanel.Visibility == Visibility.Visible ||
-                                       RightUnFoldButtonQuickPanel.Visibility == Visibility.Visible;
-
-            if (!isQuickPanelVisible) return;
-
-            // 检查点击目标是否在快捷面板或侧边栏按钮内
-            var hitTarget = e.OriginalSource as DependencyObject;
-            if (hitTarget != null)
+            if (IsInsideQuickPanelArea(hitTarget))
             {
-                // 如果点击在快捷面板或侧边栏按钮内，不收起
-                if (IsDescendantOf(hitTarget, LeftUnFoldButtonQuickPanel) ||
-                    IsDescendantOf(hitTarget, RightUnFoldButtonQuickPanel) ||
-                    IsDescendantOf(hitTarget, LeftSidePanel) ||
-                    IsDescendantOf(hitTarget, RightSidePanel))
-                {
-                    // 重置计时器
-                    StartAutoCollapseQuickPanelTimer();
-                    return;
-                }
+                // 面板内按下：重置倒计时，别把拖滑块之类的长操作打断
+                RestartAutoCollapseQuickPanelTimer();
+                return;
             }
 
-            // 点击了其他区域，立即收起
+            // 点击了其他区域：仅在「点击侧栏外自动收起」开启时立即收起
+            if (!Settings.Appearance.IsAutoCollapseQuickPanelOnOutsideClick) return;
+
             StopAutoCollapseQuickPanelTimer();
             HideQuickPanelAndResetMargin();
         }
+
+        private bool IsInsideQuickPanelArea(DependencyObject hitTarget)
+        {
+            return hitTarget != null &&
+                   (IsDescendantOf(hitTarget, LeftUnFoldButtonQuickPanel) ||
+                    IsDescendantOf(hitTarget, RightUnFoldButtonQuickPanel) ||
+                    IsDescendantOf(hitTarget, LeftSidePanel) ||
+                    IsDescendantOf(hitTarget, RightSidePanel));
+        }
+
+        /// <summary>
+        /// 面板/把手上的按下与移动都算"用户仍在操作"：廉价重启倒计时，
+        /// 避免拖动滑块等长操作中途被自动收起。高频移动只做 Stop/Start，不重建计时器。
+        /// </summary>
+        private void EnsureQuickPanelPointerHandlers()
+        {
+            if (_quickPanelPointerHandlersAttached) return;
+
+            var panels = new UIElement[]
+            {
+                LeftUnFoldButtonQuickPanel, RightUnFoldButtonQuickPanel, LeftSidePanel, RightSidePanel
+            };
+            if (panels[0] == null || panels[1] == null) return;
+
+            _quickPanelPointerHandlersAttached = true;
+            foreach (var panel in panels)
+            {
+                if (panel == null) continue;
+                panel.PreviewMouseDown += QuickPanelArea_MouseActivity;
+                panel.PreviewMouseMove += QuickPanelArea_MouseActivity;
+                panel.PreviewTouchDown += QuickPanelArea_TouchActivity;
+                panel.PreviewTouchMove += QuickPanelArea_TouchActivity;
+                panel.PreviewStylusDown += QuickPanelArea_StylusActivity;
+                panel.PreviewStylusMove += QuickPanelArea_StylusActivity;
+            }
+
+            // 主窗口关闭（含切换语言重建）时释放全局钩子，避免旧窗口的回调继续挂在系统里
+            Closed += (s, e) =>
+            {
+                StopAutoCollapseQuickPanelTimer();
+                _quickPanelDismissHook?.Dispose();
+                _quickPanelDismissHook = null;
+            };
+        }
+
+        private void QuickPanelArea_MouseActivity(object sender, MouseEventArgs e)
+            => RestartAutoCollapseQuickPanelTimer();
+
+        private void QuickPanelArea_TouchActivity(object sender, TouchEventArgs e)
+            => RestartAutoCollapseQuickPanelTimer();
+
+        private void QuickPanelArea_StylusActivity(object sender, StylusEventArgs e)
+            => RestartAutoCollapseQuickPanelTimer();
 
         /// <summary>
         /// 检查一个元素是否是另一个元素的子元素

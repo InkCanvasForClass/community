@@ -250,6 +250,38 @@ namespace Ink_Canvas.Controls
             InitializeComponent();
             ButtonPanel.Background = Brushes.Transparent;
             IsEnabledChanged += ToolbarImageButton_IsEnabledChanged;
+            TapClickHelper.AttachTap(
+                this,
+                onTap: e =>
+                {
+                    if (!IsEnabled) return;
+                    if (_lastPressedButton == this)
+                    {
+                        PressedBackground.Background = Brushes.Transparent;
+                        _lastPressedButton = null;
+                    }
+                    ButtonMouseUp?.Invoke(this, e);
+                },
+                onPress: e =>
+                {
+                    if (!IsEnabled) return;
+                    if (_lastPressedButton != null && _lastPressedButton != this)
+                    {
+                        _lastPressedButton.PressedBackground.Background = Brushes.Transparent;
+                    }
+                    _lastPressedButton = this;
+                    PressedBackground.Background = new SolidColorBrush(Color.FromArgb(28, 24, 24, 27));
+                    ButtonMouseDown?.Invoke(this, e);
+                },
+                onCancel: () =>
+                {
+                    if (_lastPressedButton == this)
+                    {
+                        PressedBackground.Background = Brushes.Transparent;
+                        _lastPressedButton = null;
+                    }
+                    ButtonMouseLeave?.Invoke(this, new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount));
+                });
         }
 
         private void ToolbarImageButton_IsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -262,36 +294,14 @@ namespace Ink_Canvas.Controls
 
         private void ButtonPanel_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (!IsEnabled) return;
-            if (_lastPressedButton != null && _lastPressedButton != this)
-            {
-                _lastPressedButton.PressedBackground.Background = Brushes.Transparent;
-            }
-            _lastPressedButton = this;
-            PressedBackground.Background = new SolidColorBrush(Color.FromArgb(28, 24, 24, 27));
-            ButtonMouseDown?.Invoke(this, e);
         }
 
         private void ButtonPanel_MouseLeave(object sender, MouseEventArgs e)
         {
-            if (!IsEnabled) return;
-            if (_lastPressedButton == this)
-            {
-                PressedBackground.Background = Brushes.Transparent;
-                _lastPressedButton = null;
-            }
-            ButtonMouseLeave?.Invoke(this, e);
         }
 
         private void ButtonPanel_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (!IsEnabled) return;
-            if (_lastPressedButton == this)
-            {
-                PressedBackground.Background = Brushes.Transparent;
-                _lastPressedButton = null;
-            }
-            ButtonMouseUp?.Invoke(this, e);
         }
     }
 }

@@ -427,10 +427,10 @@
     <value>Dark</value>
   </data>
   <data name="Canvas_UseWinRTInk" xml:space="preserve">
-    <value>Use WinRT ink engine (experimental)</value>
+    <value>Enable WinRT ink engine (WinRT only / experimental)</value>
   </data>
   <data name="Canvas_UseWinRTInkHint" xml:space="preserve">
-    <value>Uses the system Wet Ink rendering and a dedicated ink thread; takes effect in pen tool. When off, falls back to WPF native ink. Experimental: may be incompatible with some devices.</value>
+    <value>Uses system Wet Ink rendering and a dedicated ink thread; takes effect in pen tool. RawInput and WinRT wet ink are mutually exclusive, so enabling this stops RawInput and lets the WinRT overlay receive system Pointer input directly, without WPF touch. When off, falls back to WPF native ink. Experimental: may be incompatible with some devices.</value>
   </data>
   <data name="Canvas_WetInkRendererFailed" xml:space="preserve">
     <value>Ink rendering failed to initialize; reverted to default ink mode</value>

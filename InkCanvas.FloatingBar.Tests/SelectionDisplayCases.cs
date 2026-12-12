@@ -15,10 +15,11 @@ namespace InkCanvas.FloatingBar.Tests
             foreach (var position in Enum.GetValues<ToolbarPosition>())
                 await Case($"indicator display: tool clicks in {position} layout", () => SelectionToolClicks(position));
 
-            foreach (var position in new[] { ToolbarPosition.Right, ToolbarPosition.Top })
+            foreach (var position in Enum.GetValues<ToolbarPosition>())
             {
                 await Case($"indicator display: PPT layout moves the selected tool in {position}", () => SelectionFollowsPptLayout(position));
                 await Case($"indicator display: collapse hides and expansion restores the selected tool in {position}", () => SelectionAcrossHeadToggle(position));
+                await Case($"indicator display: cursor-to-pen animation tracks live moving button in {position}", () => SelectionTracksMovingButtonDuringModeSwitch(position));
                 await Case($"indicator display: repeating a selection during travel in {position}", () => InterruptIndicatorDisplay(position, repeat: true));
                 await Case($"indicator display: reversing from the current frame in {position}", () => InterruptIndicatorDisplay(position, repeat: false));
             }
@@ -227,6 +228,58 @@ namespace InkCanvas.FloatingBar.Tests
             Near(Axis(before), Axis(first), "indicator leading edge is continuous", 12);
             Near(Axis(before) + Span(before), Axis(first) + Span(first), "indicator trailing edge is continuous", 12);
             await Hold("last indicator request remains selected", () => VerifySelection(tool));
+        }
+
+        private async Task SelectionTracksMovingButtonDuringModeSwitch(ToolbarPosition position)
+        {
+            await Prepare(position, animated: true, scale: 0.85);
+            await VerifySettledSelection("cursor");
+
+            double beforePenCenter = Center(ButtonBounds("pen"));
+            var frames = await Record(
+                $"switch cursor to pen in {position}",
+                () => Do(() => _window.SetAnnotationModeFromAutomation(true)),
+                () => (
+                    idle: Idle && _window.IndicatorBarFloatingBar.RenderTransform?.Value.IsIdentity != false,
+                    penBounds: ButtonBounds("pen"),
+                    selectionVisible: _window.SelectionBGFloatingBar.IsVisible,
+                    selectionBounds: Bounds(_window.SelectionBGFloatingBar, _window.GridFloatingBarContainer),
+                    indicatorVisible: _window.IndicatorBarFloatingBar.IsVisible,
+                    indicator: Indicator),
+                () => Idle && AtSelection("pen"));
+
+            // 在 Left / Top 方向下，进入批注后 Pen 按钮会整体让位移动；在动画途中的每一帧
+            // SelectionBGFloatingBar 必须跟随 Pen 按钮，绝不允许滞留在旧位置。
+            // 采样是异步的（帧回调 + Dispatcher 排队），与按钮位移帧存在 1~2 帧相位差，
+            // 因此容差按本用例实际的让位距离按比例给出，而不是固定几个 DIP。
+            bool vertical = position == ToolbarPosition.Top || position == ToolbarPosition.Bottom;
+            double afterPenCenter = Center(ButtonBounds("pen"));
+            double travel = Math.Abs(afterPenCenter - beforePenCenter);
+            double alongTolerance = Math.Max(14.0, travel * 0.10);
+
+            foreach (var f in frames.Skip(1).Where(x => x.selectionVisible && x.penBounds.Width >= 8 && x.penBounds.Height >= 8))
+            {
+                // 沿排布轴是让位移动的方向；垂直轴只存在 2 DIP 的内缩偏移。
+                double along = vertical
+                    ? Math.Abs((f.selectionBounds.Top + f.selectionBounds.Height / 2) - (f.penBounds.Top + f.penBounds.Height / 2))
+                    : Math.Abs((f.selectionBounds.Left + f.selectionBounds.Width / 2) - (f.penBounds.Left + f.penBounds.Width / 2));
+                double cross = vertical
+                    ? Math.Abs((f.selectionBounds.Left + f.selectionBounds.Width / 2) - (f.penBounds.Left + f.penBounds.Width / 2))
+                    : Math.Abs((f.selectionBounds.Top + f.selectionBounds.Height / 2) - (f.penBounds.Top + f.penBounds.Height / 2));
+                Check(along <= alongTolerance,
+                    $"{position}: selection BG stranded on the layout axis (along={along:F2} > {alongTolerance:F1}, pen={f.penBounds}, bg={f.selectionBounds})");
+                Check(cross <= 3.0, $"{position}: selection BG drifted on the cross axis (cross={cross:F2})");
+                Check(double.IsNaN(System.Windows.Controls.Canvas.GetBottom(_window.IndicatorBarFloatingBar)),
+                    $"{position}: IndicatorBarFloatingBar retained Canvas.Bottom");
+            }
+
+            if (position == ToolbarPosition.Left || position == ToolbarPosition.Top)
+            {
+                Check(travel > 40,
+                    $"{position}: expected reversed pen button to shift significantly ({beforePenCenter:F1} -> {afterPenCenter:F1})");
+            }
+
+            await VerifySettledSelection("pen");
         }
     }
 }

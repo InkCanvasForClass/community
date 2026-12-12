@@ -38,13 +38,49 @@ namespace Ink_Canvas.Helpers
         private static long PendingEarliestRequestedAt;
 
         private static readonly Action GlobalDispatcherProbeAction = CompleteGlobalDispatcherProbe;
+
         private static DispatcherOperation GlobalDispatcherProbeOperation;
+
         private static long GlobalProbeStartedAt;
         private static double GlobalProbeDelayMs;
 
         private static bool IsRenderingSubscribed;
         private static long LastRenderingAt;
         private static long LastKickAt;
+
+        // ---- 帧率诊断（按秒聚合） ----
+        private static int _diagFrameCount;
+        private static double _diagIntervalSumMs;
+        private static double _diagIntervalMaxMs;
+        private static double _diagWorkSumMs;
+        private static long _diagWindowStartAt;
+
+        private static void AccumulateFrameDiagnostics(double intervalMs, double workMs)
+        {
+            // intervalMs == 0 表示距上一帧超过 100ms（中间空闲/断流），不计入连续帧统计。
+            if (intervalMs <= 0) return;
+
+            long now = Stopwatch.GetTimestamp();
+            if (_diagWindowStartAt == 0L) _diagWindowStartAt = now;
+
+            _diagFrameCount++;
+            _diagIntervalSumMs += intervalMs;
+            if (intervalMs > _diagIntervalMaxMs) _diagIntervalMaxMs = intervalMs;
+            _diagWorkSumMs += workMs;
+
+            if (now - _diagWindowStartAt < Stopwatch.Frequency) return;
+
+            LogHelper.WriteLogToFile(
+                $"[诊断] 墨迹帧 1秒 {_diagFrameCount} 帧 平均间隔={_diagIntervalSumMs / Math.Max(1, _diagFrameCount):F1}ms "
+                + $"最大={_diagIntervalMaxMs:F1}ms 平均自绘={_diagWorkSumMs / Math.Max(1, _diagFrameCount):F2}ms",
+                LogHelper.LogType.Trace);
+
+            _diagFrameCount = 0;
+            _diagIntervalSumMs = 0;
+            _diagIntervalMaxMs = 0;
+            _diagWorkSumMs = 0;
+            _diagWindowStartAt = now;
+        }
         private static int ActiveStrokeSessions;
         private static int IdleEmptyFrameCount;
         private static bool FrameKickPending;
@@ -130,6 +166,15 @@ namespace Ink_Canvas.Helpers
             Request(strokeVisual, RedrawRequestKind.Force);
         }
 
+        public static void Flush()
+        {
+            if (PendingRedraws.Count == 0)
+                return;
+
+            DrainPendingBatchNow();
+            UnsubscribeIfIdle();
+        }
+
         public static void Flush(StrokeVisual strokeVisual, bool forceRedraw = false)
         {
             if (strokeVisual == null)
@@ -183,6 +228,7 @@ namespace Ink_Canvas.Helpers
             ActiveStrokeSessions = 0;
             IdleEmptyFrameCount = 0;
             FrameKickPending = false;
+            StopPump();
             GlobalProbeDelayMs = 0;
             GlobalProbeStartedAt = 0;
             if (GlobalDispatcherProbeOperation?.Status == DispatcherOperationStatus.Pending)
@@ -199,6 +245,21 @@ namespace Ink_Canvas.Helpers
         {
             if (strokeVisual == null)
                 return;
+
+            if (InkLiveRender.Enabled && InkLiveRender.IsReady)
+            {
+                if (PendingRedraws.TryGetValue(strokeVisual, out var existing))
+                {
+                    if (existing.Kind == RedrawRequestKind.Force)
+                        requestKind = RedrawRequestKind.Force;
+                    PendingRedraws.Remove(strokeVisual);
+                    if (ReferenceEquals(PendingEarliestVisual, strokeVisual))
+                        RecalculatePendingEarliest();
+                }
+
+                ExecuteRedraw(strokeVisual, requestKind);
+                return;
+            }
 
             var now = Stopwatch.GetTimestamp();
 
@@ -272,12 +333,86 @@ namespace Ink_Canvas.Helpers
         private static void KickRender(StrokeVisual strokeVisual, long nowTicks)
         {
             EnsureRenderingSubscribed();
+            EnsurePumpRunning(strokeVisual.Dispatcher);
             FrameKickPending = true;
             IdleEmptyFrameCount = 0;
             LastKickAt = nowTicks;
             strokeVisual.InvalidateVisual();
             if (RealtimeInkPerformanceMonitor.IsDebugLoggingEnabled)
                 BeginGlobalDispatcherProbe(strokeVisual.Dispatcher, nowTicks);
+        }
+
+        // CompositionTarget.Rendering 只在 WPF 真的出帧时回调。若某一帧的 Redraw 没有新点，
+        // 没有制造真实脏区，渲染回调就再也不会来（Subscription 还在），墨迹会一直停住，
+        // 直到抬笔 Flush 之类的外部脏区把它救回来。这里用一个与渲染事件解耦的定时泵，
+        // 直接把待重绘批次画出来：AddVisual 本身就是真实脏区，会重新带动渲染。
+        private static DispatcherTimer _inkPumpTimer;
+        private static bool _inkPumpBusy;
+        private const int InkPumpIntervalMs = 4;
+
+        private static void EnsurePumpRunning(Dispatcher dispatcher)
+        {
+            if (dispatcher == null || _inkPumpTimer != null)
+                return;
+
+            _inkPumpTimer = new DispatcherTimer(
+                TimeSpan.FromMilliseconds(InkPumpIntervalMs),
+                DispatcherPriority.Render,
+                PumpTick,
+                dispatcher);
+            _inkPumpTimer.Start();
+        }
+
+        private static void StopPump()
+        {
+            if (_inkPumpTimer == null)
+                return;
+
+            _inkPumpTimer.Stop();
+            _inkPumpTimer = null;
+        }
+
+        private static void DrainPendingBatchNow()
+        {
+            if (_inkPumpBusy || PendingRedraws.Count == 0)
+                return;
+
+            _inkPumpBusy = true;
+            try
+            {
+                var completedBatch = PendingRedraws;
+                PendingRedraws = PendingSnapshot;
+                PendingSnapshot = completedBatch;
+                PendingRedraws.Clear();
+                PendingEarliestVisual = null;
+                PendingEarliestRequestedAt = 0L;
+
+                foreach (var pair in PendingSnapshot)
+                    ExecuteRedraw(pair.Key, pair.Value.Kind);
+
+                PendingSnapshot.Clear();
+                LastRenderingAt = Stopwatch.GetTimestamp();
+                FrameKickPending = false;
+            }
+            finally
+            {
+                _inkPumpBusy = false;
+            }
+        }
+
+        private static void PumpTick(object sender, EventArgs e)
+        {
+            if (_inkPumpBusy)
+                return;
+
+            if (PendingRedraws.Count == 0)
+            {
+                if (ActiveStrokeSessions == 0)
+                    StopPump();
+                return;
+            }
+
+            DrainPendingBatchNow();
         }
 
         private static void BeginGlobalDispatcherProbe(Dispatcher dispatcher, long startedAt)
@@ -390,8 +525,14 @@ namespace Ink_Canvas.Helpers
                     renderingIntervalMs);
             }
 
+            var frameWorkStart = Stopwatch.GetTimestamp();
             foreach (var pair in PendingSnapshot)
                 ExecuteRedraw(pair.Key, pair.Value.Kind);
+            var frameWorkMs = ToMilliseconds(Stopwatch.GetTimestamp() - frameWorkStart);
+
+            // 诊断：按秒聚合帧率与自绘耗时。单帧 60ms 可能只是空闲间隙，
+            // 「一秒内多少帧」才能区分「持续低帧率」和「偶发卡顿」。
+            AccumulateFrameDiagnostics(renderingIntervalMs, frameWorkMs);
 
             // 保留原有事件广播供其他模块使用
             RaiseRenderingSample(renderedAt, frameWaitSampleMs);

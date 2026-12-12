@@ -167,9 +167,13 @@
     <PackageReference Include="Vortice.DirectComposition" Version="3.8.3" />
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
     <!-- 视频展台：DirectShow + VMR9 Renderless + D3DImage 零拷贝 GPU 渲染 -->
-    <PackageReference Include="WPFMediaKit" Version="3.0.1" />
+    <PackageReference Include="DirectShowLib.Net" Version="3.0.0" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 共享触摸输入栈：RawInput 报文解析 + 稳定触点跟踪。
+         跨仓库直接引用源码，便于两边同步调试；稳定后可替换为 NuGet 包。 -->
+    <ProjectReference Include="..\touchsuite\src\TouchSuite.RawInput\TouchSuite.RawInput.csproj" />
+    <ProjectReference Include="..\vendor\WPFMediaKit\Source\WPF MediaKit.csproj" />
     <ProjectReference Include="..\InkCanvas.PluginSdk\InkCanvas.PluginSdk.csproj" />
     <ProjectReference Include="..\InkCanvas.Controls\InkCanvas.Controls.csproj" />
     <ProjectReference Include="..\InkCanvas.PPTAgent.Contracts\InkCanvas.PPTAgent.Contracts.csproj" />

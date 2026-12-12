@@ -2,6 +2,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:p="clr-namespace:Ink_Canvas.Properties"
+      xmlns:helpers="clr-namespace:Ink_Canvas.Windows.SettingsViews.Helpers"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
     Title="{x:Static p:AdvancedStrings.CalibrationTitle}"
     Foreground="{DynamicResource PrimaryTextBrush}">
@@ -68,12 +69,136 @@
                         <TextBlock x:Name="GroupToleranceLabel" Margin="0,12,0,4"/>
                         <Slider x:Name="GroupTolerance" Minimum="1" Maximum="2" Value="1" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="GroupOptionsChanged"/>
                         <TextBlock Text="{Binding ElementName=GroupTolerance, Path=Value, StringFormat=×{0:F2}}"/>
+
+                        <!-- 校准调整项：与主程序手掌擦运行时设置保持一致，可直接在此微调。 -->
+                        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Margin="0,16,0,0"
+                                Text="{x:Static p:GestureStrings.Gesture_PalmDetectionMode}" />
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmAreaDetection}"
+                                Description="{x:Static p:GestureStrings.Gesture_PalmAreaDetectionHint}">
+                            <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmAreaDetectionEnabled" />
+                        </handy:SettingsCard>
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmThreshold}"
+                                Description="{x:Static p:GestureStrings.Gesture_PalmThresholdHint}">
+                            <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="CalibrationPalmThresholdText" Width="42" VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                <Slider Width="160" Minimum="0" Maximum="1" TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                        helpers:SettingsBinder.PropertyPath="Canvas.PalmAreaThresholdRatio"
+                                        helpers:SettingsBinder.ValueRounding="2"
+                                        helpers:SettingsBinder.FormatString="{}{0:F2}"
+                                        helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=CalibrationPalmThresholdText}" />
+                            </handy:SimpleStackPanel>
+                        </handy:SettingsCard>
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmMultiTouch}"
+                                Description="{x:Static p:GestureStrings.Gesture_PalmMultiTouchHint}">
+                            <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmMultiTouchEnabled" />
+                        </handy:SettingsCard>
+
+                        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Margin="0,16,0,0"
+                                Text="{x:Static p:GestureStrings.Gesture_PalmEraseArea}" />
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmFollowSize}"
+                                Description="{x:Static p:GestureStrings.Gesture_PalmFollowSizeHint}">
+                            <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmFollowSize" />
+                        </handy:SettingsCard>
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmSizeLimit}"
+                                Description="{x:Static p:GestureStrings.Gesture_PalmSizeLimitHint}">
+                            <ComboBox helpers:SettingsBinder.PropertyPath="Canvas.PalmSizeLimit">
+                                <ComboBoxItem Content="{x:Static p:GestureStrings.Gesture_PalmSizeLimitNone}" />
+                                <ComboBoxItem Content="{x:Static p:GestureStrings.Gesture_PalmSizeLimitFloor}" />
+                                <ComboBoxItem Content="{x:Static p:GestureStrings.Gesture_PalmSizeLimitCap}" />
+                            </ComboBox>
+                        </handy:SettingsCard>
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmPressureEnabled}">
+                            <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmPressureEnabled" />
+                        </handy:SettingsCard>
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmPressureThreshold}">
+                            <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="CalibrationPalmPressureThresholdText" Width="42" VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                <Slider Width="160" Minimum="0" Maximum="1" TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                        helpers:SettingsBinder.PropertyPath="Canvas.PalmPressureThreshold"
+                                        helpers:SettingsBinder.ValueRounding="2"
+                                        helpers:SettingsBinder.FormatString="{}{0:F2}"
+                                        helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=CalibrationPalmPressureThresholdText}" />
+                            </handy:SimpleStackPanel>
+                        </handy:SettingsCard>
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmPressureMaxGain}">
+                            <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="CalibrationPalmPressureMaxGainText" Width="42" VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                <Slider Width="160" Minimum="1" Maximum="3" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                        helpers:SettingsBinder.PropertyPath="Canvas.PalmPressureMaxGain"
+                                        helpers:SettingsBinder.ValueRounding="2"
+                                        helpers:SettingsBinder.FormatString="×{0:F2}"
+                                        helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=CalibrationPalmPressureMaxGainText}" />
+                            </handy:SimpleStackPanel>
+                        </handy:SettingsCard>
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmLockSize}"
+                                Description="{x:Static p:GestureStrings.Gesture_PalmLockSizeHint}">
+                            <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.PalmLockSize" />
+                        </handy:SettingsCard>
+                        <handy:SettingsCard Header="{x:Static p:GestureStrings.Gesture_PalmSizeMultiplier}"
+                                Description="{x:Static p:GestureStrings.Gesture_PalmSizeMultiplierHint}">
+                            <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="CalibrationPalmSizeMultiplierText" Width="42" VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
+                                <Slider Width="160" Minimum="0.5" Maximum="2" TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                        helpers:SettingsBinder.PropertyPath="Canvas.PalmSizeMultiplier"
+                                        helpers:SettingsBinder.ValueRounding="2"
+                                        helpers:SettingsBinder.FormatString="×{0:F2}"
+                                        helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=CalibrationPalmSizeMultiplierText}" />
+                            </handy:SimpleStackPanel>
+                        </handy:SettingsCard>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+        <Border x:Name="RoutePanel" Grid.Row="1" Visibility="Collapsed"
+                Background="{DynamicResource RegionBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1" CornerRadius="8">
+            <StackPanel Margin="32" VerticalAlignment="Center">
+                <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationChooseRoute}" FontSize="22" FontWeight="SemiBold"/>
+                <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationChooseRouteHint}" Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.9"/>
+                <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
+                    <Button x:Name="RouteTraceButton" Click="ChooseTraceRoute" Width="320" Height="140"
+                            HorizontalContentAlignment="Left" VerticalContentAlignment="Top" Padding="16">
+                        <StackPanel>
+                            <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationRouteTrace}" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationRouteTraceHint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="RouteScreenButton" Click="ChooseScreenRoute" Width="320" Height="140" Margin="16,0,0,0"
+                            HorizontalContentAlignment="Left" VerticalContentAlignment="Top" Padding="16">
+                        <StackPanel>
+                            <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationRouteScreen}" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationRouteScreenHint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <Border x:Name="ScreenCalibrationPanel" Grid.Row="1" Visibility="Collapsed"
+                Background="{DynamicResource RegionBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1" CornerRadius="8">
+            <StackPanel Margin="32" VerticalAlignment="Center" MaxWidth="720" HorizontalAlignment="Left">
+                <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationScreenTitle}" FontSize="22" FontWeight="SemiBold"/>
+                <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationScreenHint}" Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.9"/>
+                <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
+                    <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationScreenDiagonal}" VerticalAlignment="Center"/>
+                    <TextBox x:Name="ScreenDiagonalInput" Width="80" Margin="8,0,0,0" Text="15.6" VerticalContentAlignment="Center"/>
+                    <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationScreenInch}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationPalmWidthCm}" VerticalAlignment="Center"/>
+                    <TextBox x:Name="PalmWidthCmInput" Width="80" Margin="8,0,0,0" Text="12" VerticalContentAlignment="Center"/>
+                    <TextBlock Text="cm" VerticalAlignment="Center" Margin="6,0,16,0"/>
+                    <TextBlock Text="{x:Static p:AdvancedStrings.CalibrationPalmHeightCm}" VerticalAlignment="Center"/>
+                    <TextBox x:Name="PalmHeightCmInput" Width="80" Margin="8,0,0,0" Text="18" VerticalContentAlignment="Center"/>
+                    <TextBlock Text="cm" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                </StackPanel>
+                <Button Content="{x:Static p:AdvancedStrings.CalibrationApplyScreen}" Click="ApplyScreenCalibration"
+                        Margin="0,20,0,0" Padding="14,4" HorizontalAlignment="Left"/>
+                <TextBlock x:Name="ScreenCalibrationInfo" Margin="0,12,0,0" TextWrapping="Wrap" Opacity="0.9"/>
+            </StackPanel>
+        </Border>
         <TextBlock x:Name="Status" Grid.Row="2" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryBrush}"/>
-        <WrapPanel Grid.Row="3" HorizontalAlignment="Right" Margin="0,16,0,0">
+        <WrapPanel x:Name="ActionPanel" Grid.Row="3" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button Content="{x:Static p:AdvancedStrings.CalibrationRetry}" Click="Retry" Margin="0,0,8,8"/>
             <Button x:Name="BackButton" Content="{x:Static p:AdvancedStrings.CalibrationBack}" Click="Back" Margin="0,0,8,8"/>
             <Button x:Name="SkipButton" Content="{x:Static p:AdvancedStrings.CalibrationSkip}" Click="Skip" Margin="0,0,8,8"/>

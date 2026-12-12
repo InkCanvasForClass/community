@@ -18,8 +18,8 @@ namespace Ink_Canvas.Controls
         public WhiteboardModeSelectionPopupContent()
         {
             InitializeComponent();
-            FullWhiteboardMenuItem.MouseLeftButtonUp += (s, e) => FullWhiteboardClick?.Invoke(s, e);
-            MiniWhiteboardMenuItem.MouseLeftButtonUp += (s, e) => MiniWhiteboardClick?.Invoke(s, e);
+            TapClickHelper.AttachTap(FullWhiteboardMenuItem, e => FullWhiteboardClick?.Invoke(FullWhiteboardMenuItem, e));
+            TapClickHelper.AttachTap(MiniWhiteboardMenuItem, e => MiniWhiteboardClick?.Invoke(MiniWhiteboardMenuItem, e));
         }
     }
 }

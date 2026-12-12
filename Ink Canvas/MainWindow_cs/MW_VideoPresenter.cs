@@ -54,6 +54,9 @@ namespace Ink_Canvas
         private bool _boothMirrorVertical;
         // 进入特殊模式前 inkCanvas 的 EditingMode，退出时恢复
         private InkCanvasEditingMode _inkEditingModeBeforeSpecialMode = InkCanvasEditingMode.Ink;
+        // 进入特殊模式前的逻辑工具模式（cursor/pen/select/...），退出时恢复，
+        // 避免展台内部根据 EditingMode 推导出的 pen 状态带回白板，导致浮动工具栏误入批注形态。
+        private string _toolModeBeforeSpecialMode = "cursor";
         // 特殊模式 + 非笔模式下，触摸期间临时切到 None 避免 InkCanvas 内部框选；手指抬起后恢复
         // （不能改用 e.Handled=true 抑制 PreviewTouchDown，否则 WPF 不会把触摸提升为 Manipulation，
         //  导致 VideoPresenterSpecialMode_ManipulationDelta 收不到拖动/缩放事件）
@@ -71,6 +74,14 @@ namespace Ink_Canvas
         private double _boothPreviewScale = 1.0;
         private double _boothPreviewTranslateX = 0;
         private double _boothPreviewTranslateY = 0;
+        private bool _boothInkPreviewActive;
+        private UIElement _boothInkPreviewTarget;
+        private Transform _boothInkPreviewOriginalTransform;
+        private CacheMode _boothInkPreviewOriginalCacheMode;
+        private Matrix _boothInkPreviewMatrix = Matrix.Identity;
+        private double _boothInkPreviewStartScale = 1.0;
+        private double _boothInkPreviewStartTranslateX;
+        private double _boothInkPreviewStartTranslateY;
         // 直播页独立的缩放与平移状态记忆（切页或退出展台后保留）
         private double _boothLiveScale = 1.0;
         private double _boothLiveTranslateX = 0;
@@ -283,6 +294,10 @@ namespace Ink_Canvas
                 return;
             }
 
+            // 此入口（浮动栏、展台菜单、URL 等）一律显示「最小化」；
+            // 只有白板工具栏的视频展台组件打开时才显示「返回白板」。
+            _boothOpenedFromWhiteboardToolbar = false;
+
             AnimationsHelper.ShowPopupWithSlideAndFade(BoothPopup);
             _popupManager?.BringToFront(BoothPopup);
             EnsureCameraService();
@@ -458,19 +473,13 @@ namespace Ink_Canvas
         /// 普通模式与视频展台模式共用：开启时每个触点独立成笔，双指手势让位给书写。
         /// </summary>
         private bool MultiTouchWritingEnabled => isInMultiTouchMode
-            || (currentMode == 1
-                ? Settings?.Gesture?.IsEnableMultiTouchModeBoard == true
-                : Settings?.Gesture?.IsEnableMultiTouchMode == true);
+            || GestureMultiTouchEnabledForCurrentContext;
 
-        /// <summary>展台模式：是否允许双指移动预览。</summary>
-        private bool BoothTwoFingerTranslateEnabled => currentMode == 1
-            ? Settings?.Gesture?.IsEnableTwoFingerTranslateBoard == true
-            : Settings?.Gesture?.IsEnableTwoFingerTranslate == true;
+        /// <summary>展台模式：是否允许双指移动预览（展台有独立的一套手势设置）。</summary>
+        private bool BoothTwoFingerTranslateEnabled => GestureTwoFingerTranslateEnabledForCurrentContext;
 
-        /// <summary>展台模式：是否允许双指缩放预览。</summary>
-        private bool BoothTwoFingerZoomEnabled => currentMode == 1
-            ? Settings?.Gesture?.IsEnableTwoFingerZoomBoard == true
-            : Settings?.Gesture?.IsEnableTwoFingerZoom == true;
+        /// <summary>展台模式：是否允许双指缩放预览（展台有独立的一套手势设置）。</summary>
+        private bool BoothTwoFingerZoomEnabled => GestureTwoFingerZoomEnabledForCurrentContext;
 
         /// <summary>
         /// 展台手势判定用的"当前手指数量"。
@@ -549,7 +558,18 @@ namespace Ink_Canvas
         private void EnterVideoPresenterSpecialMode()
         {
             if (_isVideoPresenterSpecialMode) return;
+            // 进入展台前保存桌面/白板自己的工具状态；展台使用独立槽。
+            CaptureToolState(CurrentToolStateSlot());
             _isVideoPresenterSpecialMode = true;
+            // 首次进入展台没有历史状态，保持现有默认（红色笔）；再次进入恢复展台上次的工具。
+            QueueToolStateRestore();
+            _toolModeBeforeSpecialMode = string.IsNullOrWhiteSpace(_currentToolMode)
+                ? "cursor"
+                : _currentToolMode;
+            // 任何入口进入展台时，先移除任务栏占位窗口
+            CloseBoothTaskbarPlaceholder();
+            // 进入展台即开始新的展台会话，清除「返回白板后待最小化」的状态
+            _boothReturnedToWhiteboard = false;
             // 清空触点记账，避免上一次展台会话残留影响手势判定
             _boothDownTouchIds.Clear();
             // 展台不支持双指旋转手势，置灰对应开关
@@ -614,6 +634,13 @@ namespace Ink_Canvas
                 if (inkCanvas != null)
                 {
                     inkCanvas.IsManipulationEnabled = true;
+                }
+
+                // 展台笔工具书写已经交给 raw：立即关掉 WPF 内建墨迹采集，
+                // 避免 DynamicRenderer 在触摸线程起湿墨后与 raw 自绘争用 InkPresenter（会崩进程）。
+                if (RawBoothInkKeepsWpfEditingNone && inkCanvas != null)
+                {
+                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
                 }
 
                 // 展台批注默认使用红色笔：只改笔色与颜色指示器，不强制切到笔模式，
@@ -703,33 +730,22 @@ namespace Ink_Canvas
 
                 // 同步逻辑工具与工具栏高亮。必须放在 RebuildBoardToolbar() 之后：
                 // 重建会生成全新的按钮实例，之前套用的选中背景会丢失。
-                // 另外进入展台时物理 EditingMode 可能已是 Ink，但 _currentToolMode 仍是初始值
-                // "cursor"，会导致笔按钮没有蓝色背景（点一次"选择"再点回"笔"才恢复）。
+                // 进入展台默认使用选择/鼠标工具：先同步落定，避免先用白板笔高亮、
+                // 再被模式默认切换，出现“工具已是选择但蓝色高光仍在笔上”。
                 if (inkCanvas != null)
                 {
-                    string logicalMode;
-                    switch (inkCanvas.EditingMode)
-                    {
-                        case InkCanvasEditingMode.Ink:
-                            logicalMode = drawingAttributes?.IsHighlighter == true ? "color" : "pen";
-                            break;
-                        case InkCanvasEditingMode.Select:
-                            logicalMode = "select";
-                            break;
-                        case InkCanvasEditingMode.EraseByPoint:
-                            logicalMode = "eraser";
-                            break;
-                        case InkCanvasEditingMode.EraseByStroke:
-                            logicalMode = "eraserByStrokes";
-                            break;
-                        default:
-                            logicalMode = _currentToolMode;
-                            break;
-                    }
-                    UpdateCurrentToolMode(logicalMode);
-                    // HideSubPanels 同时负责浮动栏和板工具栏按钮的高亮（含 pen 的蓝色背景）
-                    HideSubPanels(logicalMode, true);
+                    drawingShapeMode = 0;
+                    forceEraser = false;
+                    SetCurrentToolMode(InkCanvasEditingMode.Select);
+                    UpdateCurrentToolMode("select");
+                    SetFloatingBarHighlightPosition("select");
+                    // HideSubPanels 同时负责浮动栏和板工具栏按钮的高亮
+                    HideSubPanels("select", true);
                 }
+
+                // 展台沿用进入前模式的手势设置；进入后按当前模式重建多指书写运行时，
+                // 避免“开关显示开着但手势不生效、要手动关开一次”。
+                SyncMultiTouchModeWithCurrentMode();
             }
             catch (Exception ex)
             {
@@ -741,9 +757,13 @@ namespace Ink_Canvas
         private void ExitVideoPresenterSpecialMode()
         {
             if (!_isVideoPresenterSpecialMode) return;
+            CommitBoothInkPreview();
             // 保存方法依赖展台模式标志，必须在退出模式前调用。
             SaveCurrentBoothState();
+            // 记录展台自己的工具状态，退出后恢复桌面/白板的独立槽。
+            CaptureToolState(CurrentToolStateSlot());
             _isVideoPresenterSpecialMode = false;
+            QueueToolStateRestore();
             // 退出展台后恢复双指旋转开关
             SetBoothGestureRotationUiEnabled(true);
             _boothMediaOpened = false;
@@ -796,6 +816,12 @@ namespace Ink_Canvas
 
                 // 退出展台：重建白板工具栏，移除展台专用组件
                 RebuildBoardToolbar();
+
+                // 展台内部可能把逻辑工具改成 pen；回到白板时恢复进入展台前的工具，
+                // 否则浮动工具栏会保持批注形态（按钮高亮与 IsAnnotating 都以 _currentToolMode 为准）。
+                UpdateCurrentToolMode(_toolModeBeforeSpecialMode);
+                SetFloatingBarHighlightPosition(_toolModeBeforeSpecialMode);
+                TraceToolbarMode("booth exit restore tool mode");
 
                 // 停止 VideoCaptureElement 预览，释放 DirectShow 图
                 try { VideoPresenterFullCanvasImage?.Stop(); }
@@ -863,6 +889,9 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile($"[Booth] 退出展台后恢复白板墨迹失败: {ex.Message}", LogHelper.LogType.Warning);
                 }
             }
+
+            // 退出展台后把多指书写运行时对齐到当前（白板/桌面）模式自己的设置。
+            SyncMultiTouchModeWithCurrentMode();
         }
 
         /// <summary>隐藏所有选择框（墨迹选择框、图片选择框、图片缩放手柄）。</summary>
@@ -933,12 +962,160 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 展台捏合时只对墨迹层做一次缓存后的 RenderTransform 预览。真实 Stroke 点位、笔宽
+        /// 和历史统一在本次手势结束时提交，避免每个触摸帧重算整页墨迹。
+        /// </summary>
+        private bool EnsureBoothInkPreview()
+        {
+            if (_boothInkPreviewActive) return true;
+            if (!_isVideoPresenterSpecialMode || inkCanvas == null
+                || inkCanvas.Strokes.Count == 0 || InkCanvasGridForInkReplay == null)
+                return false;
+
+            var target = InkCanvasGridForInkReplay;
+            var originalTransform = target.RenderTransform;
+            if (originalTransform != null && !originalTransform.Value.IsIdentity)
+                return false;
+
+            _boothInkPreviewTarget = target;
+            _boothInkPreviewOriginalTransform = originalTransform;
+            _boothInkPreviewOriginalCacheMode = target.CacheMode;
+            _boothInkPreviewMatrix = Matrix.Identity;
+            _boothInkPreviewStartScale = _boothPreviewScale > 0 ? _boothPreviewScale : 1;
+            _boothInkPreviewStartTranslateX = _boothPreviewTranslateX;
+            _boothInkPreviewStartTranslateY = _boothPreviewTranslateY;
+            _committedGestureMatrix = Matrix.Identity;
+            if (CommittedInkLayer != null)
+                CommittedInkLayer.RenderTransform = Transform.Identity;
+            target.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(Matrix.Identity));
+            target.SetCurrentValue(UIElement.CacheModeProperty, new BitmapCache
+            {
+                RenderAtScale = 1,
+                SnapsToDevicePixels = false,
+                EnableClearType = false
+            });
+            _boothInkPreviewActive = true;
+            return true;
+        }
+
+        private void UpdateBoothInkPreviewFromState()
+        {
+            if (!_boothInkPreviewActive) return;
+
+            double scaleRatio = _boothInkPreviewStartScale > 0
+                ? _boothPreviewScale / _boothInkPreviewStartScale
+                : 1;
+            double translateX = _boothPreviewTranslateX
+                - _boothInkPreviewStartTranslateX * scaleRatio;
+            double translateY = _boothPreviewTranslateY
+                - _boothInkPreviewStartTranslateY * scaleRatio;
+            _boothInkPreviewMatrix = new Matrix(
+                scaleRatio, 0, 0, scaleRatio, translateX, translateY);
+
+            var transform = new MatrixTransform(_boothInkPreviewMatrix);
+            if (transform.CanFreeze) transform.Freeze();
+            _boothInkPreviewTarget?.SetCurrentValue(
+                UIElement.RenderTransformProperty, transform);
+        }
+
+        private void CommitBoothInkPreview()
+        {
+            if (!_boothInkPreviewActive) return;
+
+            var target = _boothInkPreviewTarget;
+            var originalTransform = _boothInkPreviewOriginalTransform;
+            var originalCacheMode = _boothInkPreviewOriginalCacheMode;
+            var matrix = _boothInkPreviewMatrix;
+            double scaleRatio = _boothInkPreviewStartScale > 0
+                ? _boothPreviewScale / _boothInkPreviewStartScale
+                : 1;
+            bool changed = !matrix.IsIdentity;
+            bool wasSelfRendering = _committedInkSelfRender;
+            bool previousApplying = _isApplyingCanvasGesture;
+
+            _boothInkPreviewActive = false;
+            _boothInkPreviewTarget = null;
+            _boothInkPreviewOriginalTransform = null;
+            _boothInkPreviewOriginalCacheMode = null;
+            _boothInkPreviewMatrix = Matrix.Identity;
+
+            _isApplyingCanvasGesture = true;
+            try
+            {
+                if (changed && inkCanvas != null && inkCanvas.Strokes.Count > 0)
+                {
+                    if (wasSelfRendering) _committedInkSelfRender = false;
+                    inkCanvas.Strokes.Transform(matrix, false);
+
+                    if (Math.Abs(scaleRatio - 1) >= 0.0001)
+                    {
+                        foreach (var stroke in inkCanvas.Strokes)
+                        {
+                            var attributes = stroke.DrawingAttributes;
+                            if (attributes == null) continue;
+                            attributes.Width = Math.Max(0.5,
+                                Math.Min(100.0, attributes.Width * scaleRatio));
+                            attributes.Height = Math.Max(0.5,
+                                Math.Min(100.0, attributes.Height * scaleRatio));
+                        }
+                    }
+
+                    timeMachine?.TransformStrokesInHistory(matrix, inkCanvas.Strokes);
+                    UpdateGestureCircleGeometry();
+                    ResetRotationBaseline();
+                    _committedGestureMatrix = Matrix.Identity;
+                    _committedRebuildNeeded = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[Booth] 提交展台墨迹缩放失败: {ex}", LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                _isApplyingCanvasGesture = previousApplying;
+                _committedInkSelfRender = wasSelfRendering;
+                if (target != null)
+                {
+                    target.SetCurrentValue(UIElement.RenderTransformProperty, originalTransform);
+                    target.SetCurrentValue(UIElement.CacheModeProperty, originalCacheMode);
+                }
+                if (CommittedInkLayer != null && changed)
+                {
+                    CommittedInkLayer.RenderTransform = Transform.Identity;
+                    if (wasSelfRendering && CommittedInkLayer.Visibility == Visibility.Visible)
+                    {
+                        RebuildCommittedStrokeVisuals();
+                        _committedRebuildNeeded = false;
+                    }
+                }
+            }
+        }
+
+        private System.Windows.Point MapBoothInkPreviewInputPoint(System.Windows.Point point)
+            => _boothInkPreviewActive
+                ? _boothInkPreviewMatrix.Transform(point)
+                : point;
+
+        private System.Windows.Point MapBoothInkPreviewPointToTransformedLocal(
+            System.Windows.Point point)
+        {
+            if (!_boothInkPreviewActive || !_boothInkPreviewMatrix.HasInverse)
+                return point;
+            var inverse = _boothInkPreviewMatrix;
+            inverse.Invert();
+            return inverse.Transform(point);
+        }
+
+        /// <summary>
         /// 保存当前展台页面的全部状态（墨迹、缩放、位移、旋转及最后阅读页码）。
         /// 在切换页面（照片之间切换、照片与直播切换）或退出展台前调用。
         /// </summary>
         private void SaveCurrentBoothState()
         {
             if (!_isVideoPresenterSpecialMode) return;
+            CommitBoothInkPreview();
             try
             {
                 // 1. 保存当前画布墨迹
@@ -1276,13 +1453,16 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 底部"关闭"按钮：完全退出视频展台模式（退出特殊模式 + 关闭菜单 + 停止预览）。
-        /// 调用后 _isVideoPresenterSpecialMode = false，白板恢复正常模式。
+        /// 底部"关闭"按钮：彻底退出视频展台模式（退出特殊模式 + 关闭菜单 + 停止预览 + 清空照片/墨迹）。
+        /// 白板工具栏进入的展台退出后留在白板，其余入口回到桌面。调用后 _isVideoPresenterSpecialMode = false。
         /// </summary>
         private void BtnExitVideoPresenter_Click(object sender, RoutedEventArgs e)
         {
-            ExitVideoPresenterSpecialMode();
-            CloseVideoPresenterSidebarAndReleaseResources();
+            // 展台菜单「关闭」= 彻底退出：清空照片与墨迹、释放资源；是否退出白板由入口来源决定
+            if (IsVideoBoothActive)
+                ExitVideoBoothAndClear();
+            else
+                CloseVideoPresenterSidebarAndReleaseResources();
         }
 
         private void CloseVideoPresenterSidebarAndReleaseResources()
@@ -1497,7 +1677,9 @@ namespace Ink_Canvas
                 _boothMediaOpened = true;
                 _boothPreviewRestartRetryCount = 0;
                 LogHelper.WriteLogToFile(
-                    "[VideoPresenter] MediaOpened: 摄像头已打开，隐藏占位文字",
+                    "[VideoPresenter] MediaOpened: 摄像头已打开，"
+                    + $"subtype={VideoPresenterFullCanvasImage.ActiveVideoSubType} "
+                    + $"decoder={VideoPresenterFullCanvasImage.ActiveDecoderName}",
                     LogHelper.LogType.Info);
 
                 // 首帧就绪后按画面亮度校正水印文字颜色
@@ -2055,6 +2237,7 @@ namespace Ink_Canvas
         /// - 双指旋转：Rotation（暂不处理，丢弃避免误操作）</summary>
         private void VideoPresenterSpecialMode_ManipulationStarting(object sender, ManipulationStartingEventArgs e)
         {
+            CommitBoothInkPreview();
             int manipulatorCount = ResolveBoothGestureFingerCount(e.Manipulators?.Count() ?? 0);
             // 这里只配置"允许哪些手势"，不做单指禁用。
             // 原因：ManipulationStarting 每个手势会话只在第一根手指落下时触发一次，
@@ -2116,6 +2299,7 @@ namespace Ink_Canvas
                 // - 单指时是手指位置
                 // - 双指时是 2 指线段中心
                 System.Windows.Point origin = e.ManipulationOrigin;
+                bool deferInk = EnsureBoothInkPreview();
 
                 // === 1. 处理平移（单指拖动 或 双指平移）===
                 double dx = delta.Translation.X;
@@ -2126,23 +2310,26 @@ namespace Ink_Canvas
                     _boothPreviewTranslateY += dy;
                     ApplyBoothPreviewTransform();
 
-                    // 同步平移 inkCanvas 上的墨迹
-                    var translateMatrix = new Matrix();
-                    translateMatrix.Translate(dx, dy);
-                    try
+                    if (!deferInk)
                     {
-                        foreach (var stroke in inkCanvas.Strokes)
+                        // 同步平移 inkCanvas 上的墨迹
+                        var translateMatrix = new Matrix();
+                        translateMatrix.Translate(dx, dy);
+                        try
                         {
-                            stroke.Transform(translateMatrix, false);
+                            foreach (var stroke in inkCanvas.Strokes)
+                            {
+                                stroke.Transform(translateMatrix, false);
+                            }
+                            // 同步变换历史中不在画布上的笔画（如形状识别的 ReplacedStroke）
+                            timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
+                            // 墨迹位置已改变，旋转基准过期，重置以便下次旋转重新保存
+                            ResetRotationBaseline();
                         }
-                        // 同步变换历史中不在画布上的笔画（如形状识别的 ReplacedStroke）
-                        timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
-                        // 墨迹位置已改变，旋转基准过期，重置以便下次旋转重新保存
-                        ResetRotationBaseline();
-                    }
-                    catch (Exception ex)
-                    {
-                        LogBoothCallbackException("展台触摸拖动平移后同步变换画布墨迹与历史", ex);
+                        catch (Exception ex)
+                        {
+                            LogBoothCallbackException("展台触摸拖动平移后同步变换画布墨迹与历史", ex);
+                        }
                     }
                 }
 
@@ -2166,9 +2353,14 @@ namespace Ink_Canvas
                     _boothPreviewTranslateY = newTranslateY;
                     ApplyBoothPreviewTransform();
 
-                    // 同步缩放 inkCanvas 上的墨迹（在像素坐标系下对每条 Stroke 做矩阵变换）
-                    ScaleInkCanvasStrokes(origin, ratio);
+                    if (!deferInk)
+                    {
+                        // 同步缩放 inkCanvas 上的墨迹（在像素坐标系下对每条 Stroke 做矩阵变换）
+                        ScaleInkCanvasStrokes(origin, ratio);
+                    }
                 }
+
+                if (deferInk) UpdateBoothInkPreviewFromState();
             }
             catch (Exception ex)
             {
@@ -2185,6 +2377,7 @@ namespace Ink_Canvas
         private void VideoPresenterSpecialMode_MouseWheel(object sender, MouseWheelEventArgs e)
         {
             if (!_isVideoPresenterSpecialMode) return;
+            CommitBoothInkPreview();
 
             try
             {
@@ -2235,6 +2428,7 @@ namespace Ink_Canvas
             if (!AllowBoothSingleFingerPreview()) return false;
 
             // 选择/漫游工具：阻止 InkCanvas 框选，启动鼠标拖动
+            CommitBoothInkPreview();
             _isBoothMouseDragging = true;
             _boothMouseDragStartOrigin = e.GetPosition(VideoPresenterSpecialModeContainer);
             _boothMouseDragStartTranslateX = _boothPreviewTranslateX;
@@ -2270,6 +2464,7 @@ namespace Ink_Canvas
                 double deltaX = newTranslateX - _boothMouseLastTranslateX;
                 double deltaY = newTranslateY - _boothMouseLastTranslateY;
 
+                bool deferInk = EnsureBoothInkPreview();
                 _boothPreviewTranslateX = newTranslateX;
                 _boothPreviewTranslateY = newTranslateY;
                 _boothMouseLastTranslateX = newTranslateX;
@@ -2277,7 +2472,7 @@ namespace Ink_Canvas
                 ApplyBoothPreviewTransform();
 
                 // 同步平移 inkCanvas 上的墨迹（增量方式）
-                if (Math.Abs(deltaX) > 0.001 || Math.Abs(deltaY) > 0.001)
+                if (!deferInk && (Math.Abs(deltaX) > 0.001 || Math.Abs(deltaY) > 0.001))
                 {
                     var translateMatrix = new Matrix();
                     translateMatrix.Translate(deltaX, deltaY);
@@ -2297,6 +2492,7 @@ namespace Ink_Canvas
                         LogBoothCallbackException("展台鼠标拖动平移预览后同步变换画布墨迹与历史", ex);
                     }
                 }
+                if (deferInk) UpdateBoothInkPreviewFromState();
             }
             catch (Exception ex)
             {
@@ -2318,6 +2514,9 @@ namespace Ink_Canvas
         private void RestoreBoothInkEditingMode(string source)
         {
             if (inkCanvas == null) return;
+            // 展台笔工具已经交给 raw 书写：任何“兜底恢复 Ink”都会重新启动 WPF DynamicRenderer，
+            // 与 raw 自绘争用 InkPresenter 导致进程崩溃。保持 None。
+            if (RawBoothInkKeepsWpfEditingNone) return;
 
             InkCanvasEditingMode targetMode;
             if (_boothTouchSavedInkEditingMode.HasValue)
@@ -2368,6 +2567,7 @@ namespace Ink_Canvas
             if (!_isBoothMouseDragging) return;
 
             _isBoothMouseDragging = false;
+            CommitBoothInkPreview();
             inkCanvas?.ReleaseMouseCapture();
 
             // 恢复用户选择的 EditingMode（失败时保证不会把画布留在 None）
@@ -2414,6 +2614,82 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"ScaleInkCanvasStrokes 异常: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 视频展台下的 raw 双指手势：作用于摄像头预览画面（平移/缩放），并同步变换画布墨迹。
+        /// <para>与 <see cref="VideoPresenterSpecialMode_ManipulationDelta"/> 保持同一套数学，
+        /// 只是数据源从 WPF Manipulation 换成 raw 触点；展台旋转按约定禁用。</para>
+        /// </summary>
+        /// <param name="originX">两指中点（inkCanvas 坐标）。</param>
+        /// <param name="originY">两指中点（inkCanvas 坐标）。</param>
+        /// <param name="deltaX">本帧中点位移。</param>
+        /// <param name="deltaY">本帧中点位移。</param>
+        /// <param name="scale">本帧两指距离比。</param>
+        private void UpdateRawBoothGesture(double originX, double originY,
+            double deltaX, double deltaY, double scale)
+        {
+            if (!_isVideoPresenterSpecialMode) return;
+
+            bool translateEnabled = BoothTwoFingerTranslateEnabled;
+            bool zoomEnabled = BoothTwoFingerZoomEnabled;
+            if (!translateEnabled && !zoomEnabled) return;
+
+            try
+            {
+                bool deferInk = EnsureBoothInkPreview();
+                if (translateEnabled && (Math.Abs(deltaX) > 0.01 || Math.Abs(deltaY) > 0.01))
+                {
+                    _boothPreviewTranslateX += deltaX;
+                    _boothPreviewTranslateY += deltaY;
+                    ApplyBoothPreviewTransform();
+
+                    if (!deferInk)
+                    {
+                        var translateMatrix = new System.Windows.Media.Matrix();
+                        translateMatrix.Translate(deltaX, deltaY);
+                        foreach (var stroke in inkCanvas.Strokes)
+                            stroke.Transform(translateMatrix, false);
+                        timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
+                        ResetRotationBaseline();
+                    }
+                }
+
+                if (zoomEnabled && Math.Abs(scale - 1.0) > 0.0001)
+                {
+                    double newScale = Math.Max(0.1, Math.Min(10.0, _boothPreviewScale * scale));
+                    double ratio = _boothPreviewScale > 0 ? newScale / _boothPreviewScale : 1.0;
+                    if (Math.Abs(ratio - 1.0) >= 0.0001)
+                    {
+                        // 预览变换与墨迹缩放都用容器坐标；raw 给的是 inkCanvas 坐标，先换算一次。
+                        System.Windows.Point origin;
+                        try
+                        {
+                            var localInkPoint = MapBoothInkPreviewPointToTransformedLocal(
+                                new System.Windows.Point(originX, originY));
+                            origin = VideoPresenterSpecialModeContainer.PointFromScreen(
+                                inkCanvas.PointToScreen(localInkPoint));
+                        }
+                        catch
+                        {
+                            origin = new System.Windows.Point(originX, originY);
+                        }
+
+                        _boothPreviewTranslateX = origin.X - (origin.X - _boothPreviewTranslateX) * ratio;
+                        _boothPreviewTranslateY = origin.Y - (origin.Y - _boothPreviewTranslateY) * ratio;
+                        _boothPreviewScale = newScale;
+                        ApplyBoothPreviewTransform();
+                        if (!deferInk)
+                            ScaleInkCanvasStrokes(origin, ratio);
+                    }
+                }
+
+                if (deferInk) UpdateBoothInkPreviewFromState();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"UpdateRawBoothGesture 异常: {ex.Message}", LogHelper.LogType.Error);
             }
         }
 
@@ -2612,6 +2888,11 @@ namespace Ink_Canvas
                             //  拍照路径改用 CaptureCurrentFrame() 从 D3DImage.CopyBackBuffer 直接拿帧。
                             VideoPresenterFullCanvasImage.EnableSampleGrabbing = false;
                             VideoPresenterFullCanvasImage.UseYuv = false;
+                            // 对齐 EasiCamera：优先让摄像头输出压缩帧（MJPG/H264），
+                            // 再手工插入 LAV Video Decoder 接 VMR9，避免 4K YUY2 的
+                            // 高 USB 带宽和系统解码/色彩转换开销。
+                            VideoPresenterFullCanvasImage.DisableMjpegAsDefault = false;
+                            VideoPresenterFullCanvasImage.EnableLavDecoder = true;
                             VideoPresenterFullCanvasImage.LoadedBehavior = WpfMediaKitMediaState.Manual;
 
                             // 应用当前选中的 native capability（W,H,FPS 组合）
@@ -2623,6 +2904,8 @@ namespace Ink_Canvas
                                 VideoPresenterFullCanvasImage.DesiredPixelWidth = r.Width;
                                 VideoPresenterFullCanvasImage.DesiredPixelHeight = r.Height;
                                 VideoPresenterFullCanvasImage.FPS = r.FrameRate > 0 ? r.FrameRate : 30;
+                                VideoPresenterFullCanvasImage.PreferH264 =
+                                    (long)r.Width * r.Height >= 2560L * 1440L;
                             }
                             else
                             {
@@ -2630,6 +2913,7 @@ namespace Ink_Canvas
                                 VideoPresenterFullCanvasImage.DesiredPixelWidth = 1280;
                                 VideoPresenterFullCanvasImage.DesiredPixelHeight = 720;
                                 VideoPresenterFullCanvasImage.FPS = 30;
+                                VideoPresenterFullCanvasImage.PreferH264 = false;
                             }
 
                             // 同步旋转（LayoutTransform）—— 旋转角度跟随 _cameraService.RotationAngle
@@ -4737,8 +5021,32 @@ namespace Ink_Canvas
                 //  - VideoPresenterSpecialModeContainer / GridBackgroundCover 仍可见（白板背景持续显示 #333333）
                 //  - 重新打开白板时 ToggleVideoPresenterSidebar 会以为"已在特殊模式"，
                 //    只展开侧栏而不重新启动预览，导致用户进入"空黑屏 + 占位文字"状态
-                ExitVideoPresenterSpecialMode();
-                CloseVideoPresenterSidebarAndReleaseResources();
+                // 若先从白板进入展台、点「返回白板」保留了照片，则退出白板时保留展台会话，
+                // 并创建一个「视频展台」任务栏占位窗口；主窗口本身不最小化。
+                // 只要是从展台「返回白板」保留的会话，无论有没有照片，都应视为展台仍独立存在。
+                if (_boothReturnedToWhiteboard)
+                {
+                    _boothReturnedToWhiteboard = false;
+                    LogHelper.WriteLogToFile(
+                        $"[BoothTaskbar] 白板退出，保留展台会话: photos={_capturedPhotos.Count}, currentMode={currentMode}",
+                        LogHelper.LogType.Info);
+                    ExitVideoPresenterSpecialMode();
+                    CloseVideoPresenterSidebarAndReleaseResources();
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                        new Action(ShowRetainedBoothTaskbarPlaceholder));
+                }
+                else if (IsVideoBoothActive)
+                {
+                    // 展台仍在：离开白板即离开展台，清空本次照片与墨迹；
+                    // 此处白板已经在退出流程中，不再回退去调用 ImageBlackboard_MouseUp
+                    ExitVideoBoothAndClear(exitWhiteboard: false);
+                }
+                else
+                {
+                    // 没开过展台/展台已退出：保持原有白板退出清理，不触碰展台数据
+                    ExitVideoPresenterSpecialMode();
+                    CloseVideoPresenterSidebarAndReleaseResources();
+                }
 
                 if (inkCanvas != null)
                 {
@@ -4967,34 +5275,31 @@ namespace Ink_Canvas
         /// <summary>当前展台预览缩放倍率（未激活时为 1.0）。供 IVideoBoothService 读取。</summary>
         public double VideoBoothZoomScale => _isVideoPresenterSpecialMode ? _boothPreviewScale : 1.0;
 
-        /// <summary>记录 P 打开展台前是否已处于白板模式：退出展台时据此决定是否连白板一起退出（从哪里来回哪去）。</summary>
-        private bool _boothToggleCameFromWhiteboard = true;
+        /// <summary>记录展台是否由白板工具栏的「视频展台」组件打开：只有该入口显示「返回白板」，其余入口显示「最小化」。</summary>
+        private bool _boothOpenedFromWhiteboardToolbar;
 
         /// <summary>
         /// 开关视频展台：未激活时进入白板并打开展台（不弹菜单，直接进全屏预览）；
-        /// 已激活时完全退出（等同展台菜单「关闭」按钮），
-        /// 且「从哪里来回哪去」——若进入展台前不在白板，退出展台后连白板一起退出回到桌面。
+        /// 已激活时完全退出（等同展台菜单「关闭」按钮）：白板工具栏进入的留在白板，其余入口回到桌面。
         /// 供 IVideoBoothService 调用，须在 UI 线程。
         /// </summary>
         public void ToggleVideoBooth()
         {
+            ToggleVideoBoothCore(openedFromWhiteboardToolbar: false);
+        }
+
+        /// <summary>实际开关逻辑；只有白板工具栏的「视频展台」组件入口传 true。</summary>
+        private void ToggleVideoBoothCore(bool openedFromWhiteboardToolbar)
+        {
             if (_isVideoPresenterSpecialMode)
             {
-                var cameFromWhiteboard = _boothToggleCameFromWhiteboard;
-                _boothToggleCameFromWhiteboard = true;
-
-                BtnExitVideoPresenter_Click(null, null);
-
-                // 从哪里来回哪去：进入展台前不在白板 → 退出展台后也退出白板
-                if (!cameFromWhiteboard && currentMode == 1)
-                {
-                    ImageBlackboard_MouseUp(null, null);
-                }
+                // 再次调用 = 彻底退出展台：清空本次照片与墨迹、释放资源并回到入口位置
+                ExitVideoBoothAndClear();
                 return;
             }
 
-            // 打开展台前记录当前是否已在白板
-            _boothToggleCameFromWhiteboard = currentMode == 1;
+            // 记录入口来源：只有白板工具栏的视频展台组件会显示「返回白板」
+            _boothOpenedFromWhiteboardToolbar = openedFromWhiteboardToolbar;
             if (currentMode != 1)
             {
                 // ImageBlackboard_MouseUp 是切换语义：只在非白板时调用一次进入白板
@@ -5159,6 +5464,7 @@ namespace Ink_Canvas
         public void VideoBoothZoom(double scaleFactor)
         {
             if (!_isVideoPresenterSpecialMode) return;
+            CommitBoothInkPreview();
             try
             {
                 double newScale = Math.Max(0.1, Math.Min(10.0, _boothPreviewScale * scaleFactor));
@@ -5187,6 +5493,7 @@ namespace Ink_Canvas
         public void VideoBoothResetZoom()
         {
             if (!_isVideoPresenterSpecialMode) return;
+            CommitBoothInkPreview();
             try
             {
                 double oldScale = _boothPreviewScale;

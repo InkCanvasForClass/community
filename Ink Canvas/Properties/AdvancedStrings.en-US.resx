@@ -16,6 +16,10 @@
   <data name="CalibrationDescription" xml:space="preserve"><value>Trace your palm, collect repeated presses, and try writing and erasing on a separate canvas. Settings change only when applied.</value></data>
   <data name="CalibrationStart" xml:space="preserve"><value>Start / recalibrate</value></data>
   <data name="CalibrationClear" xml:space="preserve"><value>Clear calibration</value></data>
+  <data name="CalibrationAdjust" xml:space="preserve"><value>Adjust settings</value></data>
+  <data name="CalibrationAdjustHint" xml:space="preserve"><value>Existing calibration loaded; no resampling needed. Adjust the size factor, detection, and eraser area options below, then save to apply.</value></data>
+  <data name="CalibrationRawRecorded" xml:space="preserve"><value>Raw input size also recorded</value></data>
+  <data name="CalibrationRawLive" xml:space="preserve"><value>Raw {0} / 3</value></data>
   <data name="CalibrationClearConfirm" xml:space="preserve"><value>Clear calibration and restore the legacy touch policy?</value></data>
   <data name="CalibrationNone" xml:space="preserve"><value>Not calibrated. Using the legacy touch policy.</value></data>
   <data name="CalibrationSaved" xml:space="preserve"><value>Calibrated. Applied only to the matching display, DPI, and input source.</value></data>
@@ -45,7 +49,7 @@
   <data name="CalibrationNoArea" xml:space="preserve"><value>No valid contact dimensions. Pressure alone cannot calibrate area. Check hardware support, or skip the optional nib step.</value></data>
   <data name="CalibrationLive" xml:space="preserve"><value>{0:F1} × {1:F1} DIP · {2:F1} DIP² · {3} / 3 presses · Source: {4}</value></data>
   <data name="CalibrationRecorded" xml:space="preserve"><value>{0} / 3 presses completed · Median peak: {1:F1} DIP²</value></data>
-  <data name="CalibrationPolicy" xml:space="preserve"><value>Area threshold: {0:F1} DIP² · Area scale: {1:F2} · Current sensitivity: {2} (0 low / 1 medium / 2 high)</value></data>
+  <data name="CalibrationPolicy" xml:space="preserve"><value>Area threshold: {0:F1} DIP² · Area scale: {1:F2}</value></data>
   <data name="CalibrationLift" xml:space="preserve"><value>Lift all contacts before changing steps.</value></data>
   <data name="CalibrationInvalidOutline" xml:space="preserve"><value>Enter valid dimensions greater than 0 and no larger than 4096 DIPs.</value></data>
   <data name="CalibrationNeedThree" xml:space="preserve"><value>Complete at least three valid presses to continue.</value></data>
@@ -140,6 +144,12 @@
   </data>
   <data name="LogByDate" xml:space="preserve">
     <value>Save logs by date</value>
+  </data>
+  <data name="MultithreadedInk" xml:space="preserve">
+    <value>Multithreaded ink rendering (WPF/RawInput only)</value>
+  </data>
+  <data name="MultithreadedInkHint" xml:space="preserve">
+    <value>Controls only the WPF/RawInput self-rendered layer by moving live ink to a dedicated render thread. WinRT InkPresenter already uses the system ink thread and is unaffected, so this setting is disabled in WinRT mode.</value>
   </data>
   <data name="Logging" xml:space="preserve">
     <value>Enable logging</value>
@@ -287,10 +297,10 @@
     <value>Performance diagnostics</value>
   </data>
   <data name="Debug_RenderFpsOverlay_Header" xml:space="preserve">
-    <value>Show live frame rate</value>
+    <value>Show diagnostic HUD</value>
   </data>
   <data name="Debug_RenderFpsOverlay_Desc" xml:space="preserve">
-    <value>Shows WPF's actual render frame rate and worst frame time in the top-right corner, measured against your display refresh rate. Use it to diagnose UI stutter and animation drops.</value>
+    <value>Shows frame rates for the canvas, toolbar, menus, and settings window, plus input path, canvas backend, recognition engine, and render environment in the top-right corner. Open HUD settings below to choose each section.</value>
   </data>
   <data name="Debug_UnlimitedFrameRate_Header" xml:space="preserve">
     <value>Use refresh rate as frame budget</value>
@@ -304,4 +314,19 @@
   <data name="Debug_AnimationSpeed_Desc" xml:space="preserve">
     <value>Debug aid: scales the playback speed of all UI animations from 0.1 to 10. The value is the speed itself: 10 is fastest, 0.1 is slowest, 1 is the original. Press Reset to return to 1 after debugging.</value>
   </data>
+  <data name="CalibrationChooseRoute" xml:space="preserve"><value>Choose calibration route</value></data>
+  <data name="CalibrationChooseRouteHint" xml:space="preserve"><value>Pick either route; both produce the palm size in pixels.</value></data>
+  <data name="CalibrationRouteTrace" xml:space="preserve"><value>Route 1 · Trace the palm</value></data>
+  <data name="CalibrationRouteTraceHint" xml:space="preserve"><value>Trace around the palm on screen; width and height are derived automatically. Recommended.</value></data>
+  <data name="CalibrationRouteScreen" xml:space="preserve"><value>Route 2 · Screen calibration</value></data>
+  <data name="CalibrationRouteScreenHint" xml:space="preserve"><value>Enter the screen diagonal and palm size in cm; convert to pixels from the resolution.</value></data>
+  <data name="CalibrationScreenTitle" xml:space="preserve"><value>Screen calibration → Palm size</value></data>
+  <data name="CalibrationScreenHint" xml:space="preserve"><value>Enter the screen diagonal in inches (physical size from the resolution), then the palm width/height in cm.</value></data>
+  <data name="CalibrationScreenDiagonal" xml:space="preserve"><value>Diagonal</value></data>
+  <data name="CalibrationScreenInch" xml:space="preserve"><value>inch</value></data>
+  <data name="CalibrationPalmWidthCm" xml:space="preserve"><value>Palm width</value></data>
+  <data name="CalibrationPalmHeightCm" xml:space="preserve"><value>Palm height</value></data>
+  <data name="CalibrationApplyScreen" xml:space="preserve"><value>Apply and continue</value></data>
+  <data name="CalibrationScreenInvalid" xml:space="preserve"><value>Enter a valid diagonal in inches and palm width/height.</value></data>
+  <data name="CalibrationScreenReady" xml:space="preserve"><value>Converted: {0:F1} × {1:F1} DIP</value></data>
 </root>

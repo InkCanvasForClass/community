@@ -102,19 +102,6 @@ namespace Ink_Canvas.Ink
 
     internal static class PalmEraserCalculator
     {
-        public static double GetSensitivityMultiplier(int sensitivity)
-        {
-            switch (sensitivity)
-            {
-                case 0:
-                    return 3;
-                case 1:
-                    return 2.5;
-                default:
-                    return 2;
-            }
-        }
-
         public static PalmEraserEvaluation Evaluate(
             double contactWidthDip,
             double contactHeightDip,

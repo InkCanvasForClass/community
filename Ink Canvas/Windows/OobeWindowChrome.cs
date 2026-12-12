@@ -11,7 +11,6 @@ namespace Ink_Canvas.Windows
     /// <summary>OOBE 窗口统一使用 HandyControls 的 WindowWin10 外观，并去掉系统标题栏颜色。</summary>
     internal static class OobeWindowChrome
     {
-        private const int DwmwaUseImmersiveDarkMode = 20;
         private const int DwmwaCaptionColor = 35;
         private const int DwmwaColorNone = unchecked((int)0xFFFFFFFE);
 
@@ -78,33 +77,40 @@ namespace Ink_Canvas.Windows
         {
             if (window == null) return;
 
-            BackdropType type;
-            switch ((backdropName ?? string.Empty).Trim().ToLowerInvariant())
-            {
-                case "mica": type = BackdropType.Mica; break;
-                case "acrylic":
-                case "acrylic10":
-                case "acrylic11":
-                case "transient": type = BackdropType.Acrylic; break;
-                case "tabbed": type = BackdropType.Tabbed; break;
-                default: type = BackdropType.Disable; break;
-            }
-
+            var isDark = ResolveIsDark();
+            bool applied;
+            bool usesLegacyAccent = false;
             try
             {
-                MicaHelper.Apply(window, type, true);
+                // 与设置窗口共用同一套解析：亚克力（自动）优先原生，亚克力 10/模糊强制传统。
+                var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(window, backdropName, isDark);
+                applied = result.Applied;
+                usesLegacyAccent = result.UsesLegacyAccent;
             }
             catch
             {
-                // 系统不支持时退回纯色背景。
+                applied = false;
             }
 
-            var regionBrush = window.TryFindResource("RegionBrush") as Brush;
-            bool transparent = type != BackdropType.Disable;
-            window.Background = transparent ? Brushes.Transparent : regionBrush;
-            window.NonClientAreaBackground = transparent ? Brushes.Transparent : regionBrush;
+            // 先同步表面画刷：背景未生效（无背景/系统不支持）时回退到 hc 主题的不透明色，
+            // 再取 RegionBrush 作为窗口底色，避免拿到旧的半透明覆盖值。
+            Ink_Canvas.Windows.SettingsViews.Handy.SettingsSurfaceResources.ReapplyAll(isDark, applied);
 
-            ApplyDwmDarkMode(window, ResolveIsDark());
+            var regionBrush = window.TryFindResource("RegionBrush") as Brush;
+            window.Background = applied ? Brushes.Transparent : regionBrush;
+            window.NonClientAreaBackground = applied ? Brushes.Transparent : regionBrush;
+
+            // Mica 需要 DWM 扩展玻璃框（-1）；Win10 的 AccentPolicy 亚克力必须归零，
+            // 否则可调整大小的窗口会被 DWM 画上一层不透明系统边框底色，亚克力不可见。
+            var chrome = WindowChrome.GetWindowChrome(window);
+            if (chrome != null)
+            {
+                chrome.GlassFrameThickness = applied && usesLegacyAccent
+                    ? default(Thickness)
+                    : new Thickness(-1);
+            }
+
+            ApplyDwmDarkMode(window, isDark);
             ApplyCaptionColor(window);
         }
 
@@ -135,13 +141,9 @@ namespace Ink_Canvas.Windows
 
         private static void ApplyDwmDarkMode(Window window, bool isDark)
         {
-            var handle = new WindowInteropHelper(window).EnsureHandle();
-            if (handle == IntPtr.Zero) return;
-
-            int value = isDark ? 1 : 0;
             try
             {
-                DwmSetWindowAttribute(handle, DwmwaUseImmersiveDarkMode, ref value, sizeof(int));
+                Ink_Canvas.Helpers.WindowBackdropHelper.ApplyImmersiveDarkMode(window, isDark);
             }
             catch
             {

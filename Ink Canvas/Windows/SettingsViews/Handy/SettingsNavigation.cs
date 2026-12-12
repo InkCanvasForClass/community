@@ -70,6 +70,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
                 new SettingsNavGroup(NavStrings.Nav_CanvasSection, SettingsIcons.Edit)
                     .Add("CanvasPage", SettingsIcons.Edit)
+                    .Add("InputPage", SettingsIcons.PointerHand)
                     .Add("InkRecognitionPage", SettingsIcons.Library),
 
                 new SettingsNavEntry("PowerPointPage", SettingsIcons.Slideshow),

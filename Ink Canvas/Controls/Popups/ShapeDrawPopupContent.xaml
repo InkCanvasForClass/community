@@ -8,7 +8,10 @@
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
 mc:Ignorable="d">
     <Grid>
-        <controls:PopupShellContent x:Name="Shell" Title="{x:Static props:FloatingBarStrings.Board_Shape}" d:Visibility="Collapsed" />
+        <controls:PopupShellContent x:Name="Shell"
+                                    Title="{x:Static props:FloatingBarStrings.Board_Shape}"
+                                    TitleHint="{x:Static props:GeometryStrings.LongPressToPin}"
+                                    d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
             <ikw:SimpleStackPanel Margin="2" Spacing="12">
                 <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="6">

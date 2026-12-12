@@ -29,6 +29,10 @@ namespace Ink_Canvas.Windows
         private int _currentStep = WelcomeIndex;
         private bool _suppressNavSelection;
 
+        // 当前已应用的背景选项：亚克力（自动）/亚克力 10/11 在部分系统上是同一底层效果，
+        // 名称变化时不需要重新应用，否则窗口会闪一下。
+        private string _appliedBackdropName;
+
         private FrameworkElement[] _stepPanels;
         private SettingsNavItem[] _navItems;
 
@@ -327,6 +331,53 @@ namespace Ink_Canvas.Windows
         private void ComboBoxWindowBackdrop_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ComboBoxWindowBackdrop == null) return;
+
+            var backdropName = GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None");
+            var isDark = OobeWindowChrome.ResolveIsDark();
+            // 亚克力（自动）与亚克力 11（Win11）/ 亚克力 10（Win10）底层是同一个 DWM 效果，
+            // 只是选项名不同，直接同步名称即可，不必重新走一遍应用流程。
+            if (!string.IsNullOrEmpty(_appliedBackdropName) &&
+                string.Equals(
+                    WindowBackdropHelper.GetEffectiveBackdropKey(_appliedBackdropName, isDark),
+                    WindowBackdropHelper.GetEffectiveBackdropKey(backdropName, isDark),
+                    StringComparison.Ordinal))
+            {
+                _appliedBackdropName = backdropName;
+                return;
+            }
+
+            OobeWindowChrome.ApplyBackdrop(this, backdropName);
+            _appliedBackdropName = backdropName;
+            // 按当前 Windows 版本把系统不支持的效果置灰，并同步选中项的提示。
+            Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
+        }
+
+        private void ComboBoxTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // 初始化时 InitializeFromSettings 会设置 SelectedIndex，此时窗口尚未加载，
+            // 统一交给构造函数应用，避免半成品窗口重复换肤。
+            if (!IsLoaded || ComboBoxTheme == null || _settings?.Appearance == null) return;
+
+            int themeIndex = ComboBoxTheme.SelectedIndex;
+            if (themeIndex < 0) themeIndex = 2;
+            _settings.Appearance.Theme = themeIndex;
+
+            var isDark = OobeWindowChrome.ResolveIsDark();
+            OobeWindowChrome.ApplyApplicationTheme();
+            try
+            {
+                HandyControl.Themes.ThemeManager.SetRequestedTheme(
+                    this,
+                    isDark ? HandyControl.Themes.ElementTheme.Dark : HandyControl.Themes.ElementTheme.Light);
+            }
+            catch
+            {
+                // 主题服务尚未就绪时忽略。
+            }
+
+            // 窗口背景是上次按旧主题算好的静态快照，换肤后必须重新应用，
+            // 否则深色模式下仍保留浅色底板（窗口看起来依然是白色）。
+            // ApplyBackdrop 内部会按“是否生效”同步表面画刷（无背景时回退不透明色）。
             OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
         }
 
@@ -570,6 +621,20 @@ namespace Ink_Canvas.Windows
             {
                 SetMaxSizeOnly();
             }
+
+            // 最小化/最大化后 DWM 可能丢掉 AccentPolicy 亚克力或系统背景，
+            // 状态恢复后重新应用一次。
+            if (this.WindowState != WindowState.Minimized && IsLoaded)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (this.WindowState != WindowState.Minimized)
+                    {
+                        OobeWindowChrome.ApplyBackdrop(
+                            this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
+                    }
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+            }
         }
 
         private void RegisterDpiChangedListener()
@@ -604,6 +669,9 @@ namespace Ink_Canvas.Windows
 
         private void OobeWindow_OnLoaded(object sender, RoutedEventArgs e)
         {
+            // 按当前 Windows 版本把系统不支持的效果置灰（悬停提示所需的最低版本号）。
+            Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
+
             try
             {
                 var animation = new DoubleAnimation
@@ -612,6 +680,18 @@ namespace Ink_Canvas.Windows
                     To = 1,
                     Duration = TimeSpan.FromMilliseconds(260),
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                // 淡入期间窗口是分层窗口，Win10 亚克力不会绘制；动画结束后重新应用一次。
+                animation.Completed += (_, __) =>
+                {
+                    try
+                    {
+                        OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
+                    }
+                    catch
+                    {
+                        // 背景重应用失败时保持当前效果。
+                    }
                 };
                 BeginAnimation(OpacityProperty, animation);
             }

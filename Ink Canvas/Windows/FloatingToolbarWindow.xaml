@@ -18,31 +18,43 @@
         SnapsToDevicePixels="True"
         Title="FloatingToolbar">
     <!--
-        工具栏独立窗口。
+        工具栏独立小窗。
 
-        坐标约定（务必保持不变）：
-        - ViewboxFloatingBar.Margin 仍然是**唯一**逻辑位置真值，取值与拆分前完全一致
-          （相对 MainWindow 客户区的 DIP）。
-        - 窗口的客户区与 MainWindow 客户区**逐像素重合**，所以窗口内坐标就是主窗口客户区坐标，
-          Margin 不需要任何换算。
-        - 为什么必须整块覆盖而不是只开一个小窗：WPF 在元素的实际尺寸小于期望尺寸时
-          会给它加 layout clip，凡是布局位置落在窗口之外的内容都会被整块裁掉
-          （实测：同一窗口内，布局在窗口内的元素能上屏，布局越界再用 RenderTransform
-          拉回来的一律不显示）。因此工具栏必须始终布局在窗口内。
-        - 空白像素由 WM_NCHITTEST 返回 HTTRANSPARENT，点击直接穿透到画布。
+        坐标约定：
+        - 位置真值是主窗口的 FloatingBarTargetMargin（主窗口客户区 DIP）；
+          本窗口的位置/尺寸由它换算，窗口内 Viewbox 的 Margin 是固定锚点，
+          让可视树始终完整落在窗口内，避免 WPF 的 layout clip 把动画中途的内容裁掉。
+        - 窗口长边 = 2 倍工具栏长边（垂直工具栏宽高互换），以拖动把手为中心；
+          展开动作先有足够空间再动画，菜单走独立 Popup，不受窗口高度限制。
+        - 空白像素由分层窗口的逐像素 alpha 判定：alpha=0 处系统直接把点击/触摸让给下层窗口。
     -->
-    <Grid x:Name="RootGrid" Background="{x:Null}">
+    <!--
+        根元素必须是 Canvas：WPF 给窗口内容分配的布局槽只有「最大化屏幕宽度 + 边框」左右
+        （本机 3840px@250% 约 1550 DIP），Grid/Border 这类元素的 DesiredSize 超过槽会被
+        布局裁剪，窗口申请 2 倍宽时工具栏右半截就整段消失。Canvas 不裁剪子元素，
+        内容可以画到窗口布局宽度之外（仍在 HWND 表面内）。
+    -->
+    <!-- 左上对齐：窗口先撑大、内容尺寸后写入的那一帧，显式宽高 + Stretch 会把内容居中到新窗口里（整条栏横闪半个增量） -->
+    <Canvas x:Name="RootGrid" Background="{x:Null}" HorizontalAlignment="Left" VerticalAlignment="Top">
         <Grid x:Name="ContentHost">
+            <!-- 关闭工具栏自身及内部容器的布局取整与像素吸附：
+                 1) 左侧/上方布局（把手在末端）动画期间，分段跨度与前导占位经 LayoutRounding 逐帧取整
+                    后会与连续浮点 RenderTransform 互相抵消产生 ±0.5~1.5px 锯齿抖动；
+                 2) 动画落定将浮点 shift 原子提交进 ViewboxFloatingBar.Margin 时，若 Viewbox 开启
+                    LayoutRounding 会在 .5px 处因奇偶舍入跳变 1px；
+                 静止态组件尺寸本就是整数 DIP，关闭取整后动画与落定全程零锯齿、零跳变。 -->
             <Viewbox Name="ViewboxFloatingBar" Margin="0,0,0,0" Cursor="Arrow"
                      Visibility="Collapsed"  d:Visibility="Visible"
                      HorizontalAlignment="Left" VerticalAlignment="Top"
                      Stretch="None"
-                     UseLayoutRounding="True" SnapsToDevicePixels="True"
+                     UseLayoutRounding="False" SnapsToDevicePixels="False"
                      RenderTransformOrigin="0.5,0.5">
                 <Viewbox.LayoutTransform>
                     <ScaleTransform x:Name="ViewboxFloatingBarScaleTransform" ScaleX="1" ScaleY="1" />
                 </Viewbox.LayoutTransform>
-                <Grid Name="GridFloatingBarContainer">
+                <Grid Name="GridFloatingBarContainer"
+                      UseLayoutRounding="False"
+                      SnapsToDevicePixels="False">
                     <ikw:SimpleStackPanel Name="StackPanelFloatingBarRoot" Orientation="Horizontal" >
                         <Border Name="BorderFloatingBarMoveControls" Margin="0" Padding="0"
                                 Width="58" Height="58"
@@ -73,6 +85,19 @@
                     </Canvas>
                 </Grid>
             </Viewbox>
+            <!-- 调试描边：窗口四周细线 + 锚点圆点（不参与命中和布局，位置由代码设置）。
+                 放在 ContentHost 里才能拿到完整窗口尺寸，不受 Canvas 内容尺寸影响。 -->
+            <Border x:Name="DebugWindowBorder"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    BorderBrush="#FF00E5FF"
+                    BorderThickness="1" />
+            <Ellipse x:Name="DebugCenterMarker"
+                     Width="24" Height="24"
+                     HorizontalAlignment="Left" VerticalAlignment="Top"
+                     Stroke="#FFFF00AA" StrokeThickness="2" Fill="#40FF00AA"
+                     Visibility="Collapsed"
+                     IsHitTestVisible="False" />
         </Grid>
-    </Grid>
+    </Canvas>
 </helpers:PerformanceTransparentWin>

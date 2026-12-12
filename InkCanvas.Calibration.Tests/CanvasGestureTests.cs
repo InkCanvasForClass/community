@@ -21,7 +21,7 @@ using WpfInkCanvas = System.Windows.Controls.InkCanvas;
 
 namespace InkCanvas.Calibration.Tests
 {
-    internal static class CanvasGestureTests
+    internal static partial class CanvasGestureTests
     {
         private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
@@ -57,8 +57,25 @@ namespace InkCanvas.Calibration.Tests
                     PointGroupingAllowsNormalTwoFingerGesture, GestureHistoryIncludesInkAndImages,
                     PointGroupingRetainsRealPalmInput, DeactivationCancelsTheGesture,
                     TouchMoveSamplesUseOnlyReportedPoints,
+                    RealtimeTouchVelocityPreservesRawCoordinates,
+                    WpfTouchFallbackRestoresCoalescedSamples,
+                    WpfRealtimeTouchFallbackRestoresCoalescedSamples,
                     AdditionalContactsDoNotJump, DisabledGesturesPreserveMultiTouchWriting,
-                    FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart })
+                    FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart,
+                    CommittedInkLayerFollowsGestureAndDoesNotFlashBack,
+                    LineErasePreviewsUntilRelease,
+                    AbortRawContactsAllowsNextStroke,
+                    StaleRawGestureFlagDoesNotSwallowFirstStroke,
+                    StaleRawPalmFlagDoesNotSwallowFirstStroke,
+                    ExternalGestureHistoryCommitsOnce,
+                    RealtimeStrokeModelerPredictsAndSchedulerFlushes,
+                    RawInputSharedRingRoundTripsTouchAndMouse,
+                    RawInputHelperPolicySkipsElevatedParent,
+                    RawInputHelperModeStartsAndStops,
+                    RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar,
+                    MultiMouseHandBackNotStolenByOtherCanvasMouse,
+                    DesktopGestureDefersStrokeMutationUntilRelease,
+                    BoothZoomDefersInkMutationUntilRelease })
                 {
                     try { test(); Console.WriteLine("PASS Gesture " + test.Method.Name); }
                     catch (Exception ex)
@@ -252,7 +269,16 @@ namespace InkCanvas.Calibration.Tests
             fixture.Begin(new Point(300, 200), new Point(500, 200));
             fixture.MovePair(new Point(250, 200), new Point(550, 200));
             Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(100, 125), "Pinch did not use the fingers' center");
-            Check(Math.Abs(fixture.Ink.DrawingAttributes.Width - 6) < 0.01, "Pinch did not scale ink thickness");
+            // 手势期间笔宽用笔尖变换做预览（避免逐帧改 Width/Height 导致 InkPresenter 全量重绘），
+            // 有效粗细 = Width × 笔尖缩放；抬手后再一次性写回真实笔宽。
+            var previewAttributes = fixture.Ink.DrawingAttributes;
+            Check(Math.Abs(previewAttributes.Width * previewAttributes.StylusTipTransform.M11 - 6) < 0.01,
+                "Pinch did not preview ink thickness");
+            fixture.End();
+            Check(Math.Abs(fixture.Ink.DrawingAttributes.Width - 6) < 0.01,
+                "Pinch did not commit ink thickness");
+            Check(fixture.Ink.DrawingAttributes.StylusTipTransform.IsIdentity,
+                "Pinch left a temporary tip transform on the stroke");
         }
 
         private static void RotationUsesFingerCenter()
@@ -442,6 +468,143 @@ namespace InkCanvas.Calibration.Tests
             Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(240, 170), "Deactivation blocked the next gesture");
         }
 
+        private static void RealtimeTouchVelocityPreservesRawCoordinates()
+        {
+            var points = new[]
+            {
+                new Point(10, 12),
+                new Point(20, 25),
+                new Point(28, 40),
+                new Point(35, 55)
+            };
+            var settings = TranslationSettings();
+            settings.Canvas.InkStyle = 3;
+            using var fixture = new Fixture(settings);
+            const int touchId = 703;
+            var visual = Call(fixture.Window, "GetStrokeVisual", touchId);
+            Field<HashSet<int>>(fixture.Window, "_activeRealtimeTouchStrokeIds").Add(touchId);
+            Call(fixture.Window, "InitializeRealtimeBrushTipStateFromPoint", touchId, points[0]);
+
+            foreach (var point in points)
+                Call(fixture.Window, "TryAppendRealtimeVelocityBrushTipInterpolatedPoints",
+                    visual, touchId, point, 0.5f, null);
+
+            var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+            Check(stroke.StylusPoints.Count == points.Length,
+                "Realtime touch-velocity collector generated points beyond the reported samples");
+            for (var i = 0; i < points.Length; i++)
+                Near(stroke.StylusPoints[i].ToPoint(), points[i],
+                    $"Realtime touch-velocity collector changed the coordinates of sample {i}");
+        }
+
+        private static void WpfTouchFallbackRestoresCoalescedSamples()
+        {
+            using var fixture = new Fixture(TranslationSettings());
+            const int touchId = 704;
+            var start = new Point(10, 12);
+            var moveSamples = new[]
+            {
+                new Point(20, 24),
+                new Point(30, 38),
+                new Point(40, 52)
+            };
+            var upSamples = new[]
+            {
+                new Point(45, 57),
+                new Point(50, 62),
+                new Point(60, 74)
+            };
+            var contact = new Contact(touchId, fixture.Canvas, start);
+            try
+            {
+                contact.Down();
+                Pump();
+
+                var visual = Call(fixture.Window, "GetStrokeVisual", touchId);
+                Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Add(touchId);
+                fixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+                Call(fixture.Window, "AppendDirectTouchPoint", visual, touchId, start, 0.5f);
+
+                // Include the current point in the fake intermediate collection to verify that
+                // the event's current position is not appended twice.
+                contact.Move(moveSamples[moveSamples.Length - 1], moveSamples);
+                Pump();
+
+                var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+                Check(stroke.StylusPoints.Count == 1 + moveSamples.Length,
+                    "WPF multi-touch fallback discarded coalesced TouchMove samples or duplicated the current point");
+                Near(stroke.StylusPoints[0].ToPoint(), start, "WPF multi-touch fallback changed the down point");
+                for (var i = 0; i < moveSamples.Length; i++)
+                    Near(stroke.StylusPoints[i + 1].ToPoint(), moveSamples[i],
+                        $"WPF multi-touch fallback lost or changed move sample {i}");
+
+                contact.Up(upSamples[upSamples.Length - 1], upSamples);
+                Pump();
+
+                Check(stroke.StylusPoints.Count == 1 + moveSamples.Length + upSamples.Length,
+                    "WPF multi-touch fallback did not flush the final TouchUp samples before committing");
+                for (var i = 0; i < upSamples.Length; i++)
+                    Near(stroke.StylusPoints[1 + moveSamples.Length + i].ToPoint(), upSamples[i],
+                        $"WPF multi-touch fallback lost or changed TouchUp sample {i}");
+                Check(fixture.Canvas.Strokes.Contains(stroke),
+                    "WPF multi-touch fallback did not commit the stroke containing intermediate samples");
+            }
+            finally
+            {
+                contact.Up();
+                Pump();
+            }
+        }
+
+        private static void WpfRealtimeTouchFallbackRestoresCoalescedSamples()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.InkStyle = 3;
+            using var fixture = new Fixture(settings);
+            const int touchId = 705;
+            var start = new Point(12, 15);
+            var moveSamples = new[]
+            {
+                new Point(22, 28),
+                new Point(32, 43),
+                new Point(44, 59)
+            };
+            var contact = new Contact(touchId, fixture.Canvas, start);
+            try
+            {
+                contact.Down();
+                Pump();
+
+                Check(Field<HashSet<int>>(fixture.Window, "_activeRealtimeTouchStrokeIds").Contains(touchId),
+                    "WPF realtime touch fallback did not start its manual touch stroke");
+                var visual = Call(fixture.Window, "GetStrokeVisual", touchId);
+
+                contact.Move(moveSamples[moveSamples.Length - 1], moveSamples);
+                Pump();
+
+                var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+                Check(stroke.StylusPoints.Count == 1 + moveSamples.Length,
+                    "WPF realtime touch fallback discarded coalesced TouchMove samples or duplicated the current point");
+                Near(stroke.StylusPoints[0].ToPoint(), start, "WPF realtime touch fallback changed the down point");
+                for (var i = 0; i < moveSamples.Length; i++)
+                    Near(stroke.StylusPoints[i + 1].ToPoint(), moveSamples[i],
+                        $"WPF realtime touch fallback lost or changed move sample {i}");
+
+                // A stationary TouchUp must not append the same endpoint a second time.
+                contact.Up(moveSamples[moveSamples.Length - 1]);
+                Pump();
+                Check(stroke.StylusPoints.Count == 1 + moveSamples.Length,
+                    "WPF realtime touch fallback duplicated a stationary TouchUp endpoint");
+                Check(fixture.Canvas.Strokes.Contains(stroke),
+                    "WPF realtime touch fallback did not commit the recovered samples");
+            }
+            finally
+            {
+                contact.Up();
+                Pump();
+            }
+        }
+
         private static void AdditionalContactsDoNotJump()
         {
             using var fixture = new Fixture(TranslationSettings());
@@ -517,6 +680,457 @@ namespace InkCanvas.Calibration.Tests
             finally { next.Up(); Pump(); }
         }
 
+        private static void CommittedInkLayerFollowsGestureAndDoesNotFlashBack()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            var committedLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "CommittedInkLayer", committedLayer);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            Set(fixture.Window, "_committedInkSelfRender", true);
+            committedLayer.Visibility = Visibility.Visible;
+            Call(fixture.Window, "RebuildCommittedStrokeVisuals");
+            Check(committedLayer.Visuals.Count == 1, "CommittedInkLayer did not build initial stroke visual");
+
+            // Drive actual RawInput two-finger contacts through HandleRawContactDown/Move/Up.
+            var evType = typeof(TouchSuite.RawInput.ContactTracker.ContactEvent);
+            var kindType = typeof(TouchSuite.RawInput.ContactTracker.Kind);
+            var kindDown = Enum.Parse(kindType, "Down");
+            var kindMove = Enum.Parse(kindType, "Move");
+            var kindUp = Enum.Parse(kindType, "Up");
+            object MakeContact(int id, object kind, float x, float y) =>
+                Activator.CreateInstance(evType, new object[] { id, kind, x, y, 4f, 4f, 0.5f, 4, 4 });
+
+            var downMethod = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+            var moveMethod = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
+            var upMethod = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+
+            downMethod.Invoke(fixture.Window, new[] { MakeContact(1, kindDown, 300, 220), 0L });
+            downMethod.Invoke(fixture.Window, new[] { MakeContact(2, kindDown, 500, 220), 0L });
+            moveMethod.Invoke(fixture.Window, new[] { MakeContact(1, kindMove, 300, 220), 0L });
+            moveMethod.Invoke(fixture.Window, new[] { MakeContact(2, kindMove, 500, 220), 0L });
+            moveMethod.Invoke(fixture.Window, new[] { MakeContact(1, kindMove, 340, 240), 0L });
+            moveMethod.Invoke(fixture.Window, new[] { MakeContact(2, kindMove, 540, 240), 0L });
+
+            Matrix liveTransform = committedLayer.RenderTransform.Value;
+            Check(Math.Abs(liveTransform.OffsetX - 40) < 0.1 && Math.Abs(liveTransform.OffsetY - 20) < 0.1,
+                $"CommittedInkLayer RenderTransform did not track gesture delta: {liveTransform}");
+            Check(Field<bool>(fixture.Window, "_committedRebuildNeeded"),
+                "Gesture did not invalidate CommittedInkLayer for future touch-down rebuild");
+
+            upMethod.Invoke(fixture.Window, new[] { MakeContact(1, kindUp, 340, 240) });
+            upMethod.Invoke(fixture.Window, new[] { MakeContact(2, kindUp, 540, 240) });
+
+            Check(committedLayer.Visibility == Visibility.Collapsed,
+                "CommittedInkLayer stayed visible after all raw contacts lifted");
+            Check(committedLayer.RenderTransform.Value.IsIdentity,
+                "CommittedInkLayer RenderTransform did not reset on lift");
+
+            // On the next touch down, CommittedInkLayer must rebuild from updated Ink.StylusPoints instead of flashing back.
+            Set(fixture.Window, "_committedInkSelfRender", false);
+            var fakeContact = Activator.CreateInstance(typeof(MainWindow).GetNestedType("RawContactState", Members), true);
+            Field<System.Collections.IDictionary>(fixture.Window, "_rawContacts")[99] = fakeContact;
+            Call(fixture.Window, "UpdateCommittedInkRendering");
+            Check(!Field<bool>(fixture.Window, "_committedRebuildNeeded") && committedLayer.Visuals.Count == 1,
+                "CommittedInkLayer did not rebuild at new position on next touch");
+        }
+
+        private static void DesktopGestureDefersStrokeMutationUntilRelease()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Gesture.IsEnableTwoFingerTranslate = true;
+            settings.Gesture.IsEnableTwoFingerZoom = true;
+            settings.Gesture.IsEnableTwoFingerRotation = true;
+            using var fixture = new Fixture(settings);
+            Set(fixture.Window, "_currentMode", 0);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+
+            var originalPoints = fixture.Ink.StylusPoints.Clone();
+            var originalImageTransform = fixture.Image.RenderTransform;
+            int pointChanges = 0;
+            fixture.Ink.StylusPointsChanged += (_, _) => pointChanges++;
+            var downMethod = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+            var moveMethod = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
+            var upMethod = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+
+            downMethod.Invoke(fixture.Window, new[] { RawContactEvent(61, "Down", 300, 220), 0L });
+            downMethod.Invoke(fixture.Window, new[] { RawContactEvent(62, "Down", 500, 220), 0L });
+            moveMethod.Invoke(fixture.Window, new[] { RawContactEvent(61, "Move", 320, 230), 0L });
+            moveMethod.Invoke(fixture.Window, new[] { RawContactEvent(62, "Move", 560, 260), 0L });
+
+            Check(Field<bool>(fixture.Window, "_canvasGestureDeferredActive"),
+                "Desktop annotation gesture did not enter deferred preview mode");
+            Check(pointChanges == 0, "Desktop annotation gesture mutated stroke points during movement");
+            Check(fixture.Ink.StylusPoints.SequenceEqual(originalPoints),
+                "Desktop annotation gesture changed real stroke coordinates before release");
+            var previewTarget = Field<Grid>(fixture.Window, "InkCanvasGridForInkReplay");
+            Check(previewTarget.CacheMode is BitmapCache,
+                "Desktop annotation gesture did not enable the retained bitmap preview");
+            Check(!previewTarget.RenderTransform.Value.IsIdentity,
+                "Desktop annotation gesture did not apply the visual preview transform");
+            var stableTouchPoint = new Point(430, 260);
+            var transformedLocal = (Point)Call(fixture.Window,
+                "MapCanvasGesturePointToTransformedLocal", stableTouchPoint);
+            var stableTouchPointAgain = (Point)Call(fixture.Window,
+                "MapCanvasGestureInputPoint", transformedLocal);
+            Near(stableTouchPointAgain, stableTouchPoint,
+                "Deferred visual transform fed back into the next raw touch coordinate", 0.001);
+            var expectedFirstPoint = previewTarget.RenderTransform.Value
+                .Transform(originalPoints[0].ToPoint());
+            Check(fixture.Image.RenderTransform == originalImageTransform,
+                "Desktop annotation gesture eagerly rewrote image transforms during movement");
+
+            upMethod.Invoke(fixture.Window, new[] { RawContactEvent(61, "Up", 320, 230) });
+            upMethod.Invoke(fixture.Window, new[] { RawContactEvent(62, "Up", 560, 260) });
+
+            Check(!Field<bool>(fixture.Window, "_canvasGestureDeferredActive"),
+                "Desktop annotation gesture left deferred preview mode active after release");
+            Check(previewTarget.CacheMode == null,
+                "Desktop annotation gesture left the retained bitmap cache enabled");
+            Check(previewTarget.RenderTransform == null
+                || previewTarget.RenderTransform.Value.IsIdentity,
+                "Desktop annotation gesture left its preview transform on the canvas root");
+            Check(pointChanges > 0 && !fixture.Ink.StylusPoints.SequenceEqual(originalPoints),
+                "Desktop annotation gesture did not commit stroke points on release");
+            Near(fixture.Ink.StylusPoints[0].ToPoint(), expectedFirstPoint,
+                "Desktop annotation release did not commit the same transform shown by the preview");
+            Check(fixture.Image.RenderTransform != null
+                && fixture.Image.RenderTransform != originalImageTransform
+                && !fixture.Image.RenderTransform.Value.IsIdentity,
+                "Desktop annotation gesture did not commit the image transform on release");
+        }
+
+        private static void BoothZoomDefersInkMutationUntilRelease()
+        {
+            var settings = TranslationSettings();
+            using var fixture = new Fixture(settings);
+            Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+            Set(fixture.Window, "_boothPreviewScale", 2.0);
+            Set(fixture.Window, "_boothPreviewTranslateX", 10.0);
+            Set(fixture.Window, "_boothPreviewTranslateY", 20.0);
+
+            var originalPoints = fixture.Ink.StylusPoints.Clone();
+            double originalWidth = fixture.Ink.DrawingAttributes.Width;
+            int pointChanges = 0;
+            fixture.Ink.StylusPointsChanged += (_, _) => pointChanges++;
+
+            Check((bool)Call(fixture.Window, "EnsureBoothInkPreview"),
+                "Booth zoom did not enter retained ink preview mode");
+            Set(fixture.Window, "_boothPreviewScale", 3.0);
+            Set(fixture.Window, "_boothPreviewTranslateX", 30.0);
+            Set(fixture.Window, "_boothPreviewTranslateY", 10.0);
+            Call(fixture.Window, "UpdateBoothInkPreviewFromState");
+
+            var previewTarget = Field<Grid>(fixture.Window, "InkCanvasGridForInkReplay");
+            Check(previewTarget.CacheMode is BitmapCache,
+                "Booth zoom did not cache the ink layer during pinch");
+            Check(pointChanges == 0 && fixture.Ink.StylusPoints.SequenceEqual(originalPoints),
+                "Booth zoom mutated real stroke points during pinch");
+            var previewMatrix = previewTarget.RenderTransform.Value;
+            Check(Math.Abs(previewMatrix.M11 - 1.5) < 0.001
+                && Math.Abs(previewMatrix.OffsetX - 15) < 0.001
+                && Math.Abs(previewMatrix.OffsetY + 20) < 0.001,
+                $"Booth preview matrix did not preserve the pre-gesture camera transform: {previewMatrix}");
+            var stableTouchPoint = new Point(420, 260);
+            var transformedLocal = (Point)Call(fixture.Window,
+                "MapBoothInkPreviewPointToTransformedLocal", stableTouchPoint);
+            var stableTouchPointAgain = (Point)Call(fixture.Window,
+                "MapBoothInkPreviewInputPoint", transformedLocal);
+            Near(stableTouchPointAgain, stableTouchPoint,
+                "Booth retained preview fed back into raw touch coordinates", 0.001);
+            var expectedPoint = previewMatrix.Transform(originalPoints[0].ToPoint());
+
+            Call(fixture.Window, "CommitBoothInkPreview");
+
+            Check(!Field<bool>(fixture.Window, "_boothInkPreviewActive"),
+                "Booth zoom left retained preview mode active after release");
+            Check(previewTarget.CacheMode == null,
+                "Booth zoom left the retained bitmap cache enabled");
+            Check(previewTarget.RenderTransform == null
+                || previewTarget.RenderTransform.Value.IsIdentity,
+                "Booth zoom left a preview transform on the canvas root");
+            Check(pointChanges > 0, "Booth zoom did not commit stroke points on release");
+            Near(fixture.Ink.StylusPoints[0].ToPoint(), expectedPoint,
+                "Booth zoom commit did not match the retained preview transform");
+            Check(Math.Abs(fixture.Ink.DrawingAttributes.Width - originalWidth * 1.5) < 0.01,
+                "Booth zoom did not commit the previewed stroke width");
+        }
+
+        private static object RawContactEvent(int id, string kind, float x, float y)
+        {
+            var evType = typeof(TouchSuite.RawInput.ContactTracker.ContactEvent);
+            var kindType = typeof(TouchSuite.RawInput.ContactTracker.Kind);
+            return Activator.CreateInstance(evType, new object[]
+            {
+                id, Enum.Parse(kindType, kind), x, y, 4f, 4f, 0.5f, 4, 4
+            });
+        }
+
+        private static void StaleRawGestureFlagDoesNotSwallowFirstStroke()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            // 模拟任何漏清理路径留下的过期“手势已完成”抑制标记。
+            Set(fixture.Window, "_rawGestureCompleted", true);
+
+            var downMethod = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+            var upMethod = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+            var before = fixture.Canvas.Strokes.Count;
+            downMethod.Invoke(fixture.Window, new[] { RawContactEvent(31, "Down", 300, 220), 0L });
+            upMethod.Invoke(fixture.Window, new[] { RawContactEvent(31, "Up", 300, 220) });
+            Check(fixture.Canvas.Strokes.Count == before + 1,
+                "A stale completed-gesture flag swallowed the first stroke");
+        }
+
+        private static void StaleRawPalmFlagDoesNotSwallowFirstStroke()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            // 手掌触点已经不在了，但状态仍标记为手掌擦进行中。
+            Set(fixture.Window, "_rawPalmActive", true);
+            Set(fixture.Window, "_rawPalmStableId", 99);
+
+            var downMethod = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+            var upMethod = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+            var before = fixture.Canvas.Strokes.Count;
+            downMethod.Invoke(fixture.Window, new[] { RawContactEvent(41, "Down", 300, 220), 0L });
+            upMethod.Invoke(fixture.Window, new[] { RawContactEvent(41, "Up", 300, 220) });
+            Check(fixture.Canvas.Strokes.Count == before + 1,
+                "A stale palm flag swallowed the first stroke");
+        }
+
+        private static void AbortRawContactsAllowsNextStroke()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+
+            var evType = typeof(TouchSuite.RawInput.ContactTracker.ContactEvent);
+            var kindType = typeof(TouchSuite.RawInput.ContactTracker.Kind);
+            object Contact(int id, string kind, float x, float y) => Activator.CreateInstance(evType, new object[]
+            {
+                id, Enum.Parse(kindType, kind), x, y, 4f, 4f, 0.5f, 4, 4
+            });
+            var downMethod = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+            var upMethod = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+
+            // 工具切换/失活会调用 AbortAllActiveTouchInputs；之后第一笔必须能正常落墨。
+            Call(fixture.Window, "AbortAllActiveTouchInputs");
+            var before = fixture.Canvas.Strokes.Count;
+            downMethod.Invoke(fixture.Window, new[] { Contact(21, "Down", 300, 220), 0L });
+            upMethod.Invoke(fixture.Window, new[] { Contact(21, "Up", 300, 220) });
+            Check(fixture.Canvas.Strokes.Count == before + 1,
+                "Aborting raw contacts swallowed the next stroke");
+        }
+
+        private static void LineErasePreviewsUntilRelease()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            var victim = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(300, 300), new StylusPoint(340, 300)
+            });
+            var untouched = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(300, 360), new StylusPoint(340, 360)
+            });
+            fixture.Canvas.Strokes.Add(victim);
+            fixture.Canvas.Strokes.Add(untouched);
+
+            Call(fixture.Window, "MarkStrokesForLineErase", new StrokeCollection { victim });
+            Check(!fixture.Canvas.Strokes.Contains(victim),
+                "Line erase left the hit stroke in the canvas during preview");
+            Check(fixture.Canvas.Strokes.Contains(untouched),
+                "Line erase removed an unrelated stroke");
+            Check(Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Contains(victim),
+                "Line erase did not queue the hit stroke for release");
+            Check(Field<List<DrawingVisual>>(fixture.Window, "_pendingLineEraseVisuals").Count == 1,
+                "Line erase did not build a semi-transparent preview visual");
+
+            Call(fixture.Window, "FinalizePendingLineErase");
+            Check(Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Count == 0,
+                "Line erase preview was not finalized on release");
+
+            var machine = Field<TimeMachine>(fixture.Window, "timeMachine");
+            var history = machine.Undo();
+            Check(history != null, "Line erase did not commit an undo entry");
+            Call(fixture.Window, "ApplyHistoryToCanvas", history, null, null);
+            Check(fixture.Canvas.Strokes.Contains(victim),
+                "Undo did not restore the line-erased stroke");
+        }
+
+        private static void ExternalGestureHistoryCommitsOnce()
+        {
+            var settings = TranslationSettings();
+            settings.Gesture.IsEnableTwoFingerZoomBoard = true;
+            using var fixture = new Fixture(settings);
+            fixture.TrackHistory();
+
+            Call(fixture.Window, "BeginExternalCanvasGestureHistory");
+            var matrix = Matrix.Identity;
+            matrix.ScaleAt(1.5, 1.5, 200, 150);
+            // RawInput/WinRT 手势在应用矩阵期间会屏蔽逐帧历史记录。
+            Set(fixture.Window, "_isApplyingCanvasGesture", true);
+            try
+            {
+                Call(fixture.Window, "ApplyCanvasGestureTransformation", matrix, new Vector(1.5, 1.5), true, null);
+            }
+            finally
+            {
+                Set(fixture.Window, "_isApplyingCanvasGesture", false);
+            }
+
+            Check(Math.Abs(fixture.Ink.DrawingAttributes.Width * fixture.Ink.DrawingAttributes.StylusTipTransform.M11 - 6) < 0.01,
+                "Raw/WinRT gesture did not preview the scaled ink thickness");
+
+            Call(fixture.Window, "CommitExternalCanvasGestureHistory");
+            Check(Math.Abs(fixture.Ink.DrawingAttributes.Width - 6) < 0.01,
+                "Raw/WinRT gesture did not commit the scaled ink thickness");
+            Check(fixture.Ink.DrawingAttributes.StylusTipTransform.IsIdentity,
+                "Raw/WinRT gesture left a temporary tip transform on the stroke");
+
+            var machine = Field<TimeMachine>(fixture.Window, "timeMachine");
+            var history = machine.Undo();
+            Check(history != null, "Raw/WinRT gesture did not commit an undo entry");
+            Call(fixture.Window, "ApplyHistoryToCanvas", history, null, null);
+            Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(200, 150),
+                "Raw/WinRT gesture undo did not restore ink points");
+            Check(Math.Abs(fixture.Ink.DrawingAttributes.Width - 4) < 0.01,
+                "Raw/WinRT gesture undo did not restore ink thickness");
+            Check(!machine.CanUndo, "Raw/WinRT gesture created more than one undo step");
+        }
+
+        private static void RealtimeStrokeModelerPredictsAndSchedulerFlushes()
+        {
+            var modeler = new RealtimeStrokeModeler();
+            var modelerOut = new List<Point>();
+            var predOut = new List<Point>();
+            long freq = Stopwatch.Frequency;
+            long step = Math.Max(1, freq / 120);
+            long t0 = Stopwatch.GetTimestamp();
+            modeler.Reset(100, 100, t0);
+            for (int i = 1; i <= 6; i++)
+            {
+                modelerOut.Clear();
+                modeler.Update(100 + i * 24, 100 + i * 6, t0 + step * i, modelerOut);
+            }
+            Check(modelerOut.Count > 0, "RealtimeStrokeModeler produced no smoothed points");
+            int predCount = modeler.BuildPrediction(0.0, predOut);
+            Check(predCount >= 2 && predOut[predOut.Count - 1].X > modelerOut[modelerOut.Count - 1].X,
+                $"Prediction tail did not lead ahead of smoothed tip (predCount={predCount})");
+
+            var sv = new StrokeVisual(new DrawingAttributes { Color = Colors.Red, Width = 4, Height = 4 });
+            var canvas = new VisualCanvas();
+            sv.SetVisualCanvas(canvas);
+            sv.Stroke = new Stroke(new StylusPointCollection { new StylusPoint(100, 100), new StylusPoint(140, 110) });
+            sv.SetPredictionPoints(predOut);
+            RealtimeInkFrameScheduler.RequestRedraw(sv);
+            RealtimeInkFrameScheduler.Flush();
+            Check(canvas.Visuals.Count >= 2,
+                $"RealtimeInkFrameScheduler.Flush did not immediately render stroke+prediction visuals (count={canvas.Visuals.Count})");
+            sv.ClearPrediction();
+            Check(sv.Stroke.StylusPoints.Count == 2,
+                "Prediction visualization polluted committed Stroke.StylusPoints");
+        }
+
+        private static void RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.UseRawInputMouse = true;
+            settings.Input.RawInputRealtimeSmoothing = false;
+            settings.Input.ContinuousCanvasInput = false;
+            using var fixture = new Fixture(settings);
+            var bar = ((Ink_Canvas.Windows.FloatingToolbarWindow)Field<object>(fixture.Window, "_floatingToolbarWindow")).ViewboxFloatingBar;
+            bar.Child = new Border { Width = 20, Height = 20, Background = Brushes.Black };
+            fixture.Window.UpdateLayout();
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+
+            Point barScreen = fixture.Window.PointToScreen(new Point(790, 440));
+            Point canvasScreen = fixture.Window.PointToScreen(new Point(150, 150));
+            var evType = typeof(TouchSuite.RawInput.RawMouseInput.Event);
+            var handleMouse = typeof(MainWindow).GetMethod("HandleRawMouseEvent", Members);
+
+            object MakeEv(int pointerId, int x, int y, bool down, bool up, bool move, bool leftDown) =>
+                Activator.CreateInstance(evType, new object[]
+                {
+                    IntPtr.Zero, pointerId, x, y, down, up, move, (ushort)0, 0u, leftDown, (ushort)0, 0, 0, false, false
+                });
+
+            // 1. Pressing on non-canvas toolbar area must be suppressed and not write even if dragged onto canvas,
+            //    nor switch CommittedInkLayer into self-render mode while interacting with toolbar chrome.
+            handleMouse.Invoke(fixture.Window, new[] { MakeEv(0, (int)Math.Round(barScreen.X), (int)Math.Round(barScreen.Y), true, false, false, true), 0L });
+            Call(fixture.Window, "UpdateCommittedInkRendering");
+            Check(!Field<bool>(fixture.Window, "_committedInkSelfRender"),
+                "Toolbar-suppressed mouse press erroneously activated CommittedInkLayer self-render");
+            handleMouse.Invoke(fixture.Window, new[] { MakeEv(0, (int)Math.Round(canvasScreen.X), (int)Math.Round(canvasScreen.Y), false, false, true, true), 0L });
+            handleMouse.Invoke(fixture.Window, new[] { MakeEv(0, (int)Math.Round(canvasScreen.X), (int)Math.Round(canvasScreen.Y), false, true, false, false), 0L });
+            Check(fixture.Canvas.Strokes.Count == 1,
+                "Mouse press over toolbar started a stroke when dragging onto canvas");
+
+            // 2. Pressing on canvas and dragging right onto/over toolbar area must continue writing through Up.
+            Point overBarEnd = fixture.Window.PointToScreen(new Point(795, 445));
+            handleMouse.Invoke(fixture.Window, new[] { MakeEv(0, (int)Math.Round(canvasScreen.X), (int)Math.Round(canvasScreen.Y), true, false, false, true), 0L });
+            handleMouse.Invoke(fixture.Window, new[] { MakeEv(0, (int)Math.Round(barScreen.X), (int)Math.Round(barScreen.Y), false, false, true, true), 0L });
+            handleMouse.Invoke(fixture.Window, new[] { MakeEv(0, (int)Math.Round(overBarEnd.X), (int)Math.Round(overBarEnd.Y), false, false, true, true), 0L });
+            handleMouse.Invoke(fixture.Window, new[] { MakeEv(0, (int)Math.Round(overBarEnd.X), (int)Math.Round(overBarEnd.Y), false, true, false, false), 0L });
+            Check(fixture.Canvas.Strokes.Count == 2,
+                $"Canvas-initiated stroke did not commit after dragging over toolbar (count={fixture.Canvas.Strokes.Count})");
+            var lastPoint = fixture.Canvas.Strokes[1].StylusPoints[fixture.Canvas.Strokes[1].StylusPoints.Count - 1];
+            Check(lastPoint.X > 700,
+                $"Canvas stroke stopped updating while dragging over toolbar (lastX={lastPoint.X:F1})");
+        }
+
+        private static void MultiMouseHandBackNotStolenByOtherCanvasMouse()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.UseRawInputMouse = true;
+            settings.Input.MultiMouseWriting = true;
+            using var fixture = new Fixture(settings);
+            var bar = ((Ink_Canvas.Windows.FloatingToolbarWindow)Field<object>(fixture.Window, "_floatingToolbarWindow")).ViewboxFloatingBar;
+            bar.Child = new Border { Width = 20, Height = 20, Background = Brushes.Black };
+            fixture.Window.UpdateLayout();
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            Set(fixture.Window, "_rawMultiMouseActive", true);
+            Set(fixture.Window, "_rawMultiMouseLatched", true);
+            Set(fixture.Window, "_rawSystemCursorHandedBack", true);
+            Set(fixture.Window, "_rawHandBackPointerId", -1);
+            Set(fixture.Window, "_rawLastMouseModeTick", Environment.TickCount64);
+
+            Point canvasScreen = fixture.Window.PointToScreen(new Point(200, 200));
+            var ev = new TouchSuite.RawInput.RawMouseInput.Event(
+                IntPtr.Zero, 0, (int)Math.Round(canvasScreen.X), (int)Math.Round(canvasScreen.Y),
+                Down: false, Up: false, Move: true, ButtonFlags: 0, Extra: 0, LeftDown: false);
+            Call(fixture.Window, "HandleRawMouseEvent", ev, 0L);
+
+            Check(Field<bool>(fixture.Window, "_rawSystemCursorHandedBack"),
+                "Canvas mouse jitter stole the handed-back OS cursor away from the toolbar mouse");
+            Check(Equals(Field<int?>(fixture.Window, "_rawHandBackPointerId"), -1),
+                "Handed-back pointer ownership changed unexpectedly when another canvas mouse moved");
+        }
+
         // Initialize the WPF base only, without starting the app's hardware, plugins or background services.
         private sealed class Fixture : IDisposable
         {
@@ -548,6 +1162,8 @@ namespace InkCanvas.Calibration.Tests
                 }
                 var tracker = typeof(MainWindow).GetField("_palmGroupTracker", Members);
                 tracker.SetValue(Window, Activator.CreateInstance(tracker.FieldType, true));
+                var rawTracker = typeof(MainWindow).GetField("_rawPalmGroupTracker", Members);
+                rawTracker.SetValue(Window, Activator.CreateInstance(rawTracker.FieldType, true));
                 var root = new Grid();
                 Canvas = new WpfInkCanvas { Width = 800, Height = 450, Background = Brushes.Transparent,
                     EditingMode = editingMode, IsManipulationEnabled = true, ClipToBounds = false };
@@ -564,7 +1180,14 @@ namespace InkCanvas.Calibration.Tests
                 Window.ShowActivated = false;
                 Window.Content = root;
                 Set(Window, "inkCanvas", Canvas);
-                Set(Window, "ViewboxFloatingBar", bar);
+                var springField = typeof(MainWindow).GetField("_floatingBarWindowSpring", Members);
+                springField.SetValue(Window, Activator.CreateInstance(springField.FieldType, true));
+                var floatingToolbarWindow = FormatterServices.GetUninitializedObject(
+                    typeof(Ink_Canvas.Windows.FloatingToolbarWindow));
+                Set(floatingToolbarWindow, "ViewboxFloatingBar", bar);
+                Set(Window, "_floatingToolbarWindow", floatingToolbarWindow);
+                typeof(MainWindow).GetProperty("FloatingBarTargetMargin", Members)
+                    .SetValue(Window, new Thickness(780, 430, 0, 0));
                 Set(Window, "BlackboardUIGridForInkReplay", new Grid());
                 Set(Window, "InkCanvasGridForInkReplay", root);
                 Set(Window, "GridInkCanvasSelectionCover", new Grid { Visibility = Visibility.Collapsed });
@@ -674,6 +1297,7 @@ namespace InkCanvas.Calibration.Tests
             private readonly WpfInkCanvas _canvas;
             private TouchAction _action;
             private bool _active;
+            private Point[] _intermediatePoints = Array.Empty<Point>();
             public Point Position { get; set; }
             public Contact(int id, WpfInkCanvas canvas, Point point) : base(id) { _canvas = canvas; Position = point; }
             public void Down()
@@ -684,23 +1308,43 @@ namespace InkCanvas.Calibration.Tests
                 _action = TouchAction.Down;
                 ReportDown();
             }
-            public void Move(Point point) { Position = point; ReportPosition(); }
+            public void Move(Point point, params Point[] intermediatePoints)
+            {
+                Position = point;
+                _intermediatePoints = intermediatePoints ?? Array.Empty<Point>();
+                try { ReportPosition(); }
+                finally { _intermediatePoints = Array.Empty<Point>(); }
+            }
             public void ReportPosition() { _action = TouchAction.Move; ReportMove(); }
-            public void Up()
+            public void Up() => Up(Position);
+            public void Up(Point finalPoint, params Point[] intermediatePoints)
             {
                 if (!_active) return;
+                Position = finalPoint;
+                _intermediatePoints = intermediatePoints ?? Array.Empty<Point>();
                 _action = TouchAction.Up;
-                ReportUp();
-                Deactivate();
-                _active = false;
+                try { ReportUp(); }
+                finally
+                {
+                    _intermediatePoints = Array.Empty<Point>();
+                    Deactivate();
+                    _active = false;
+                }
             }
-            public override TouchPoint GetTouchPoint(IInputElement relativeTo)
+            private TouchPoint CreateTouchPoint(IInputElement relativeTo, Point position)
             {
-                var point = relativeTo is UIElement element ? _canvas.TranslatePoint(Position, element) : Position;
+                var point = relativeTo is UIElement element ? _canvas.TranslatePoint(position, element) : position;
                 return new TouchPoint(this, point, new Rect(point, new Size(8, 8)), _action);
             }
-            public override TouchPointCollection GetIntermediateTouchPoints(IInputElement relativeTo) =>
-                new TouchPointCollection { GetTouchPoint(relativeTo) };
+            public override TouchPoint GetTouchPoint(IInputElement relativeTo) =>
+                CreateTouchPoint(relativeTo, Position);
+            public override TouchPointCollection GetIntermediateTouchPoints(IInputElement relativeTo)
+            {
+                var points = new TouchPointCollection();
+                foreach (var sample in _intermediatePoints)
+                    points.Add(CreateTouchPoint(relativeTo, sample));
+                return points;
+            }
         }
     }
 }

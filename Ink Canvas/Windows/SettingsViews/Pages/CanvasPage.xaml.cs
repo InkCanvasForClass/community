@@ -38,11 +38,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     CardEnablePressureTouchMode.IsOn = settings.Canvas.EnablePressureTouchMode;
                     CardDisablePressure.IsOn = settings.Canvas.DisablePressure;
                     CardUseWinRTInk.IsOn = settings.Canvas.UseWinRTInk;
-
-                    int curveMode = 0;
-                    if (settings.Canvas.UseAdvancedBezierSmoothing) curveMode = 2;
-                    else if (settings.Canvas.FitToCurve) curveMode = 1;
-                    ComboBoxCurveSmoothingMode.SelectedIndex = curveMode;
+                    UpdateInkBackendDependentControls(settings.Canvas.UseWinRTInk);
 
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
                     LoadBrushAutoRestoreColor(settings.Canvas.BrushAutoRestoreColor);
@@ -82,6 +78,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                     // 更新触发区域预览
                     UpdateAnnotationDotHintPreview(settings.Canvas.AnnotationDotHintClusterRadius);
+
+                    // 手掌判定阈值：滑块 = 手指面积~手掌面积之间的位置。
+                    UpdatePalmThresholdText(settings.Canvas.PalmAreaThresholdRatio);
                 }
             }
             catch (Exception ex)
@@ -91,6 +90,74 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             _isLoaded = true;
             SliderTouchHelper.AddTouchSupportToAllSliders(this);
+        }
+
+        private void ToggleSwitchMultithreadedInk_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+
+            bool isOn = ToggleSwitchMultithreadedInk.IsOn;
+            SettingsManager.Settings.Advanced.IsMultithreadedInkEnabled = isOn;
+            SettingsManager.SaveSettingsToFile();
+
+            if (isOn)
+                (Application.Current.MainWindow as MainWindow)?.MultithreadedInkLayer?.StartRenderThread();
+        }
+
+        private void PalmThresholdSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            UpdatePalmThresholdText(e.NewValue);
+        }
+
+        private void OpenPalmEraserPreview_Click(object sender, RoutedEventArgs e)
+        {
+            var owner = Window.GetWindow(this);
+            var window = new PalmEraserPreviewWindow();
+            if (owner != null && !ReferenceEquals(owner, window))
+                window.Owner = owner;
+            window.Show();
+        }
+
+        private void PalmThresholdReset_Click(object sender, RoutedEventArgs e)
+        {
+            if (PalmThresholdSlider != null)
+                PalmThresholdSlider.Value = 0.5;
+        }
+
+        private void UpdatePalmThresholdText(double ratio)
+        {
+            if (PalmThresholdValueText == null) return;
+            ratio = Math.Clamp(ratio, 0, 1);
+
+            var settings = SettingsManager.Settings;
+            var record = settings?.Advanced?.TouchCalibration;
+            double finger = record?.FingerArea ?? 0;
+            double palm = record?.PalmArea ?? 0;
+
+            if (finger > 0 && palm > finger)
+            {
+                double area = finger + (palm - finger) * ratio;
+                PalmThresholdValueText.Text = $"{area:F0} DIP²";
+                if (PalmThresholdInfoText != null)
+                {
+                    PalmThresholdInfoText.Text = string.Format(
+                        GestureStrings.Gesture_PalmThresholdInfo,
+                        (finger + palm) / 2.0, finger, palm);
+                }
+                return;
+            }
+
+            bool nib = settings?.Startup?.IsEnableNibMode == true;
+            double factor = nib
+                ? settings?.Advanced?.NibModeBoundsWidthThresholdValue ?? 2.5
+                : settings?.Advanced?.FingerModeBoundsWidthThresholdValue ?? 2.5;
+            double bounds = nib
+                ? settings?.Advanced?.NibModeBoundsWidth ?? 5
+                : settings?.Advanced?.FingerModeBoundsWidth ?? 20;
+            double width = Math.Max(bounds, bounds * factor * (2 + ratio));
+            PalmThresholdValueText.Text = $"{width * width:F0} DIP²";
+            if (PalmThresholdInfoText != null)
+                PalmThresholdInfoText.Text = GestureStrings.Gesture_PalmThresholdUncalibrated;
         }
 
         private void LoadBrushAutoRestoreColor(string hex)
@@ -137,37 +204,71 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void ToggleSwitchUseWinRTInk_Toggled(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded) return;
-            SettingsManager.Settings.Canvas.UseWinRTInk = CardUseWinRTInk.IsOn;
-            SettingsManager.SaveSettingsToFile();
-            // 切换实验性墨迹管线：让 MainWindow 按当前逻辑工具挂载/卸载系统湿墨。
-            (Application.Current.MainWindow as MainWindow)?.SyncWinRTInkPipelineWithLogicalTool();
-        }
+            bool enabled = CardUseWinRTInk.IsOn;
+            SettingsManager.Settings.Canvas.UseWinRTInk = enabled;
+            UpdateInkBackendDependentControls(enabled);
 
-        private void ComboBoxCurveSmoothingMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!_isLoaded) return;
-            var item = ComboBoxCurveSmoothingMode?.SelectedItem as ComboBoxItem;
-            if (item == null) return;
-            var tag = item.Tag?.ToString() ?? "0";
-            switch (tag)
+            bool switchedFromRawInput = false;
+            bool restoredRawInput = false;
+            if (enabled && SettingsManager.Settings.Input?.UseRawInputStack == true)
             {
-                case "1":
-                    SettingsManager.Settings.Canvas.FitToCurve = true;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = false;
-                    break;
-                case "2":
-                    SettingsManager.Settings.Canvas.FitToCurve = false;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = true;
-                    break;
-                default:
-                    SettingsManager.Settings.Canvas.FitToCurve = false;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = false;
-                    break;
+                // WinRT 湿墨覆盖层和 RawInput 自绘会同时出墨，必须二选一。
+                SettingsManager.Settings.Input.UseRawInputStack = false;
+                SettingsManager.Settings.Input.RawInputSuspendedForWinRTInk = true;
+                switchedFromRawInput = true;
+            }
+            else if (!enabled
+                && SettingsManager.Settings.Input?.RawInputSuspendedForWinRTInk == true)
+            {
+                SettingsManager.Settings.Input.UseRawInputStack = true;
+                SettingsManager.Settings.Input.RawInputSuspendedForWinRTInk = false;
+                restoredRawInput = true;
             }
             SettingsManager.SaveSettingsToFile();
-            SettingsActionHub.OnCurveSmoothingModeChanged(
-                SettingsManager.Settings.Canvas.FitToCurve,
-                SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing);
+
+            var mainWindow = Application.Current.MainWindow as MainWindow;
+            if (mainWindow == null) return;
+
+            if (enabled)
+                mainWindow.ResetWinRTInkFailure();
+            if (switchedFromRawInput || restoredRawInput)
+                mainWindow.ApplyRawInputModeChange();
+
+            mainWindow.SyncWinRTInkPipelineWithLogicalTool();
+            if (switchedFromRawInput)
+            {
+                mainWindow.ShowNotification(
+                    "已启用 WinRT 墨迹，RawInput 已停止；墨迹由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。");
+            }
+            else if (restoredRawInput)
+            {
+                mainWindow.ShowNotification(
+                    "已关闭 WinRT 墨迹，并恢复启用前的 RawInput 输入栈。");
+            }
+        }
+
+        private void UpdateInkBackendDependentControls(bool winRtInkEnabled)
+        {
+            bool enabled = !winRtInkEnabled;
+            string tip = winRtInkEnabled
+                ? "此选项只控制 WPF/RawInput 墨迹；WinRT InkPresenter 的平滑、预测和渲染线程由系统管理。"
+                : null;
+
+            if (CardRawInputSmoothing != null)
+            {
+                CardRawInputSmoothing.IsEnabled = enabled;
+                CardRawInputSmoothing.ToolTip = tip;
+            }
+            if (CardRawInputPrediction != null)
+            {
+                CardRawInputPrediction.IsEnabled = enabled;
+                CardRawInputPrediction.ToolTip = tip;
+            }
+            if (ToggleSwitchMultithreadedInk != null)
+            {
+                ToggleSwitchMultithreadedInk.IsEnabled = enabled;
+                ToggleSwitchMultithreadedInk.ToolTip = tip;
+            }
         }
 
         private void BrushAutoRestoreTimesTextBox_TextChanged(object sender, TextChangedEventArgs e)

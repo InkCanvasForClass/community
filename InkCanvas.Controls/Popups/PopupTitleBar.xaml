@@ -9,9 +9,16 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="20" d:Text="test"
-                   Text="{Binding Title, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                   Foreground="{DynamicResource FloatingBarPopupTitleForegroundBrush}" FontWeight="Bold"/>
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock VerticalAlignment="Center" FontSize="20" d:Text="test"
+                       Text="{Binding Title, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                       Foreground="{DynamicResource FloatingBarPopupTitleForegroundBrush}" FontWeight="Bold"/>
+            <TextBlock Margin="10,3,0,0" VerticalAlignment="Center" FontSize="11"
+                       Text="{Binding TitleHint, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                       Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                       Opacity="0.68" TextWrapping="NoWrap"
+                       IsHitTestVisible="False"/>
+        </StackPanel>
         <Button x:Name="CloseButton" Grid.Column="1"
                 Cursor="Hand" VerticalAlignment="Center"
                 Padding="4" MinWidth="28" MinHeight="28"

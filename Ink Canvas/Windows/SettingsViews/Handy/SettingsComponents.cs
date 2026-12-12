@@ -50,6 +50,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         public static readonly DependencyProperty DescriptionProperty = DependencyProperty.Register(
             nameof(Description), typeof(object), typeof(SettingsPage), new PropertyMetadata(null));
 
+        public static readonly DependencyProperty FillViewportProperty = DependencyProperty.Register(
+            nameof(FillViewport), typeof(bool), typeof(SettingsPage), new PropertyMetadata(false));
+
         static SettingsPage()
         {
             DefaultStyleKeyProperty.OverrideMetadata(typeof(SettingsPage), new FrameworkPropertyMetadata(typeof(SettingsPage)));
@@ -68,6 +71,17 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         {
             get => GetValue(DescriptionProperty);
             set => SetValue(DescriptionProperty, value);
+        }
+
+        /// <summary>
+        /// 视口模式：为 true 时页面高度固定为视口高度（外层不再整体滚动），
+        /// 标题/描述下方的内容区占满剩余高度，供依赖 * 行/列的布局（分栏、内部滚动、底部固定按钮）使用。
+        /// 默认 false，保持「自然高度 + 整页滚动」。
+        /// </summary>
+        public bool FillViewport
+        {
+            get => (bool)GetValue(FillViewportProperty);
+            set => SetValue(FillViewportProperty, value);
         }
 
         /// <summary>
@@ -106,6 +120,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
             // 下拉框磨砂玻璃：打开时模糊页面，下拉层用半透明画刷透出模糊内容。
             SettingsComboBoxDropDown.Attach(this);
+
+            // 首下触摸由 GlobalTouchInput 统一处理，不再给每种控件单独挂触摸适配。
 
             foreach (var pair in ThemedControlStyles)
             {
@@ -162,6 +178,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         public static readonly DependencyProperty ShowBottomSeparatorProperty = DependencyProperty.Register(
             nameof(ShowBottomSeparator), typeof(bool), typeof(SettingsCard), new PropertyMetadata(false));
 
+        private static readonly DependencyPropertyKey IsCompactPropertyKey = DependencyProperty.RegisterReadOnly(
+            nameof(IsCompact), typeof(bool), typeof(SettingsCard), new PropertyMetadata(false));
+
+        public static readonly DependencyProperty IsCompactProperty = IsCompactPropertyKey.DependencyProperty;
+
+        /// <summary>卡片宽度低于该值时自动把内容换到标题下方（避免标题/描述被压扁）。</summary>
+        public static double CompactThreshold { get; set; } = 360;
+
         static SettingsCard()
         {
             DefaultStyleKeyProperty.OverrideMetadata(typeof(SettingsCard), new FrameworkPropertyMetadata(typeof(SettingsCard)));
@@ -179,7 +203,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             set => SetValue(DescriptionProperty, value);
         }
 
-        /// <summary>Segoe Fluent Icons 字形，例如 `&#xE917;`；由 <see cref="SettingsIcons"/> 提供常用常量。</summary>
+        /// <summary>Segoe Fluent Icons 字形，例如 `&#xE823;`；由 <see cref="SettingsIcons"/> 提供常用常量。</summary>
         public string Icon
         {
             get => (string)GetValue(IconProperty);
@@ -228,6 +252,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         {
             get => (bool)GetValue(ShowBottomSeparatorProperty);
             set => SetValue(ShowBottomSeparatorProperty, value);
+        }
+
+        /// <summary>卡片当前是否因过窄而使用上下布局（由实际宽度自动计算）。</summary>
+        public bool IsCompact => (bool)GetValue(IsCompactProperty);
+
+        protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+        {
+            base.OnRenderSizeChanged(sizeInfo);
+
+            bool compact = ActualWidth > 0 && ActualWidth < CompactThreshold;
+            if (compact != IsCompact)
+            {
+                SetValue(IsCompactPropertyKey, compact);
+            }
         }
 
         /// <summary>整卡片点击事件（兼容旧 ui:SettingsCard 的 Click 写法）。</summary>
