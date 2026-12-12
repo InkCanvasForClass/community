@@ -76,6 +76,11 @@ namespace Ink_Canvas
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (Settings?.Input?.UseRawInputMouse != true) return;
             if (ev.Injected || ev.Promoted) return;
+            if (_modeTransitionInputGuardActive)
+            {
+                DiscardRawMouseStroke(ev.PointerId);
+                return;
+            }
 
             if (_rawInputUsesHelper)
                 RawMouseInput.ObserveExternalEvent(ev, ticks);

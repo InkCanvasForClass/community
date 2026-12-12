@@ -1318,6 +1318,27 @@ namespace Ink_Canvas
         private void HandleRawContactDown(ContactTracker.ContactEvent ev, long ticks)
         {
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
+
+            // 模式切换期间仍要记账，但整次接触都不进入画布；Up 到来时按抑制状态移除。
+            if (_modeTransitionInputGuardActive)
+            {
+                if (!_rawContacts.TryGetValue(ev.StableId, out var shieldedState))
+                {
+                    shieldedState = new RawContactState();
+                    _rawContacts[ev.StableId] = shieldedState;
+                }
+                shieldedState.SuppressedByUi = true;
+                shieldedState.LastSeenTick = Environment.TickCount64;
+                shieldedState.LastX = ev.X;
+                shieldedState.LastY = ev.Y;
+                shieldedState.LastW = ev.W;
+                shieldedState.LastH = ev.H;
+                shieldedState.LastPressure = ev.Pressure01;
+                shieldedState.LastRawW = ev.RawW;
+                shieldedState.LastRawH = ev.RawH;
+                return;
+            }
+
             // raw 只接管笔工具下的画布书写/画布手势（含视频展台的笔工具书写）。
             // 选择、橡皮、形状、黑板漫游、冻结页等一律交回 WPF 原生触摸与 Manipulation，
             // 否则会吞掉翻页按钮的点击和展台的双指缩放/旋转。

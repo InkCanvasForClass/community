@@ -57,6 +57,9 @@ namespace Ink_Canvas.Helpers
 
         #region 接触状态
 
+        /// <summary>供模式切换收尾判断是否仍有物理接触，包含已被上层吞掉的事件。</summary>
+        internal static bool HasAnyActiveContact() => HasActiveContact();
+
         private static bool HasActiveContact()
         {
             long now = Environment.TickCount64;

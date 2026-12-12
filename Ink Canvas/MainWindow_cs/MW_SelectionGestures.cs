@@ -759,6 +759,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void BtnSelect_Click(object sender, RoutedEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryEnterPresentationElementSelection()) return;
 
             forceEraser = true;
