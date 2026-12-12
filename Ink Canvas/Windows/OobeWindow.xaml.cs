@@ -29,6 +29,10 @@ namespace Ink_Canvas.Windows
         private int _currentStep = WelcomeIndex;
         private bool _suppressNavSelection;
 
+        // 当前已应用的背景选项：亚克力（自动）/亚克力 10/11 在部分系统上是同一底层效果，
+        // 名称变化时不需要重新应用，否则窗口会闪一下。
+        private string _appliedBackdropName;
+
         private FrameworkElement[] _stepPanels;
         private SettingsNavItem[] _navItems;
 
@@ -327,7 +331,23 @@ namespace Ink_Canvas.Windows
         private void ComboBoxWindowBackdrop_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ComboBoxWindowBackdrop == null) return;
-            OobeWindowChrome.ApplyBackdrop(this, GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None"));
+
+            var backdropName = GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None");
+            var isDark = OobeWindowChrome.ResolveIsDark();
+            // 亚克力（自动）与亚克力 11（Win11）/ 亚克力 10（Win10）底层是同一个 DWM 效果，
+            // 只是选项名不同，直接同步名称即可，不必重新走一遍应用流程。
+            if (!string.IsNullOrEmpty(_appliedBackdropName) &&
+                string.Equals(
+                    WindowBackdropHelper.GetEffectiveBackdropKey(_appliedBackdropName, isDark),
+                    WindowBackdropHelper.GetEffectiveBackdropKey(backdropName, isDark),
+                    StringComparison.Ordinal))
+            {
+                _appliedBackdropName = backdropName;
+                return;
+            }
+
+            OobeWindowChrome.ApplyBackdrop(this, backdropName);
+            _appliedBackdropName = backdropName;
             // 按当前 Windows 版本把系统不支持的效果置灰，并同步选中项的提示。
             Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
         }

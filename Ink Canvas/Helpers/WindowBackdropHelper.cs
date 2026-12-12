@@ -170,6 +170,51 @@ namespace Ink_Canvas.Helpers
             return result;
         }
 
+        /// <summary>
+        /// 返回某个背景名在当前系统/主题下实际生效的底层效果标识。
+        /// 亚克力（自动）在 Win11 上就是原生亚克力（等同于亚克力 11），在 Win10 上就是传统亚克力
+        /// （等同于亚克力 10）。标识相同说明两个选项对应同一套 DWM 状态，
+        /// 调用方可以跳过重新应用，避免重建 WindowChrome / 重铺过渡层造成的闪黑。
+        /// </summary>
+        public static string GetEffectiveBackdropKey(string backdropName, bool isDark)
+        {
+            var mode = ParseBackdropMode(backdropName);
+            var version = Environment.OSVersion.Version;
+            var themeSuffix = isDark ? ":dark" : ":light";
+
+            if (mode == WindowBackdropMode.None)
+            {
+                return "none";
+            }
+
+            if (mode == WindowBackdropMode.Acrylic10 || mode == WindowBackdropMode.Blur)
+            {
+                if (version < Windows10AcrylicMinVersion)
+                {
+                    return "none";
+                }
+
+                return mode == WindowBackdropMode.Blur
+                    ? "legacy:blur" + themeSuffix
+                    : "legacy:acrylic" + themeSuffix;
+            }
+
+            var nativeSupported = version >= Windows11SystemBackdropMinVersion
+                || (mode == WindowBackdropMode.Mica && version >= Windows11MicaMinVersion);
+
+            if (nativeSupported)
+            {
+                var nativeType = mode == WindowBackdropMode.Mica
+                    ? HandyControl.Tools.BackdropType.Mica
+                    : mode == WindowBackdropMode.Tabbed
+                        ? HandyControl.Tools.BackdropType.Tabbed
+                        : HandyControl.Tools.BackdropType.Acrylic;
+                return "native:" + (int)nativeType + themeSuffix;
+            }
+
+            return version >= Windows10AcrylicMinVersion ? "legacy:acrylic" + themeSuffix : "none";
+        }
+
         private static WindowBackdropResult ApplyBackdropCore(Window window, string backdropName, bool isDark)
         {
             var mode = ParseBackdropMode(backdropName);
@@ -216,6 +261,12 @@ namespace Ink_Canvas.Helpers
 
             if (nativeSupported)
             {
+                // 从亚克力 10 / 模糊切到系统背景时，必须先撤掉传统 AccentPolicy。
+                // 残留的 blur-behind 会与 DWM 系统背景叠加：窗口取得焦点时整窗会被系统强调色
+                // 填满（ColorPrevalence=1 的机器上尤其明显），失焦后又恢复正常。
+                // MicaHelper.Apply 只写 DWMWA_SYSTEMBACKDROP_TYPE，不会替我们清理这一步。
+                RemoveLegacyAcrylic(window);
+
                 try
                 {
                     if (HandyControl.Tools.MicaHelper.Apply(window, nativeType, true))
@@ -573,17 +624,25 @@ namespace Ink_Canvas.Helpers
                 : $"{name} {release} · Build {build}";
         }
 
+        private const string BackdropGroupHeaderTagPrefix = "__backdrop-group__:";
+
         /// <summary>
         /// 按当前系统版本把 ComboBox 里不支持的效果项置灰，并给出精确到版本号的悬停提示。
+        /// Windows 11 上还会把「系统级效果」与「传统兼容效果」分成两组，弱化旧效果并引导用户改用系统效果。
         /// </summary>
         public static void ApplyBackdropSupportStates(ItemsControl comboBox)
         {
             if (comboBox == null) return;
 
+            // 云母 / 亚克力 11 / 云母 Alt 都是 Windows 11 的系统级背景，只有这类系统才值得分组。
+            var groupModernEffects = Environment.OSVersion.Version >= Windows11MicaMinVersion;
+
             ComboBoxItem selectedItem = null;
             foreach (var item in comboBox.Items)
             {
                 if (item is not ComboBoxItem comboBoxItem) continue;
+                // 分组标题只负责视觉分隔，不参与可选状态与置灰逻辑，否则会被当成普通选项选中。
+                if (IsBackdropGroupHeader(comboBoxItem)) continue;
                 if (comboBoxItem.IsSelected) selectedItem = comboBoxItem;
 
                 var supported = IsBackdropSupported(comboBoxItem.Tag as string);
@@ -601,6 +660,18 @@ namespace Ink_Canvas.Helpers
                         TextWrapping = TextWrapping.Wrap,
                         MaxWidth = 360
                     };
+
+                // Windows 11 上传统效果仍然可用，但只是兼容项：变淡并用悬停提示引导改用系统效果。
+                if (supported && groupModernEffects && IsLegacyBackdropMode(comboBoxItem.Tag as string))
+                {
+                    comboBoxItem.Opacity = 0.72;
+                    comboBoxItem.ToolTip = new TextBlock
+                    {
+                        Text = Properties.ThemeStrings.Theme_WindowBackdrop_LegacyTip,
+                        TextWrapping = TextWrapping.Wrap,
+                        MaxWidth = 360
+                    };
+                }
             }
 
             // 已保存但不被当前系统支持时，选中项是灰的，用 ComboBox 自身的提示说明会降级成什么。
@@ -611,6 +682,86 @@ namespace Ink_Canvas.Helpers
                     ? null
                     : GetBackdropUnsupportedTip(current.Tag as string);
             }
+
+            // 标题项只插一次：重复调用时按 Tag 识别，避免反复增删导致选中项抖动。
+            // 另外延后到当前消息处理结束再插入：OOBE 初始化时会在 SelectionChanged 里直接走到本方法，
+            // 此时改动 Items 会触发选中项重算，可能把下拉框的选中状态冲掉。
+            if (groupModernEffects && !HasBackdropGroupHeaders(comboBox))
+            {
+                var target = comboBox;
+                target.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (groupModernEffects && !HasBackdropGroupHeaders(target))
+                    {
+                        InsertBackdropGroupHeaders(target);
+                    }
+                }));
+            }
+        }
+
+        private static bool IsBackdropGroupHeader(ComboBoxItem item)
+        {
+            return item?.Tag is string tag &&
+                   tag.StartsWith(BackdropGroupHeaderTagPrefix, StringComparison.Ordinal);
+        }
+
+        private static bool HasBackdropGroupHeaders(ItemsControl comboBox)
+        {
+            return comboBox.Items.OfType<ComboBoxItem>().Any(IsBackdropGroupHeader);
+        }
+
+        /// <summary>亚克力 10 / 模糊是传统 AccentPolicy 效果，Windows 11 上仅作为兼容项保留。</summary>
+        private static bool IsLegacyBackdropMode(string backdropName)
+        {
+            var mode = ParseBackdropMode(backdropName);
+            return mode == WindowBackdropMode.Blur || mode == WindowBackdropMode.Acrylic10;
+        }
+
+        private static void InsertBackdropGroupHeaders(ItemsControl comboBox)
+        {
+            var modernIndex = FindBackdropItemIndex(comboBox, "Mica");
+            if (modernIndex >= 0)
+            {
+                comboBox.Items.Insert(modernIndex, CreateBackdropGroupHeader("modern",
+                    Properties.ThemeStrings.Theme_WindowBackdrop_GroupModern));
+            }
+
+            // 插入后索引会右移，这里重新查找一次，避免位置算错。
+            var legacyIndex = FindBackdropItemIndex(comboBox, "Blur");
+            if (legacyIndex >= 0)
+            {
+                comboBox.Items.Insert(legacyIndex, CreateBackdropGroupHeader("legacy",
+                    Properties.ThemeStrings.Theme_WindowBackdrop_GroupLegacy));
+            }
+        }
+
+        private static int FindBackdropItemIndex(ItemsControl comboBox, string tag)
+        {
+            for (var i = 0; i < comboBox.Items.Count; i++)
+            {
+                if (comboBox.Items[i] is ComboBoxItem item &&
+                    string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private static ComboBoxItem CreateBackdropGroupHeader(string group, string text)
+        {
+            return new ComboBoxItem
+            {
+                Content = text,
+                Tag = BackdropGroupHeaderTagPrefix + group,
+                IsEnabled = false,
+                Focusable = false,
+                FontSize = 11,
+                Opacity = 0.7,
+                Margin = new Thickness(0, 6, 0, 2),
+                HorizontalContentAlignment = HorizontalAlignment.Left
+            };
         }
 
         /// <summary>不支持时的悬停提示：所需版本 + 当前系统。</summary>

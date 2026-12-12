@@ -324,6 +324,12 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_WindowBackdrop_Description => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Description), _resourceCulture);
 
+        public static string Theme_WindowBackdrop_GroupLegacy => ResourceManager.GetString(nameof(Theme_WindowBackdrop_GroupLegacy), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_GroupModern => ResourceManager.GetString(nameof(Theme_WindowBackdrop_GroupModern), _resourceCulture);
+
+        public static string Theme_WindowBackdrop_LegacyTip => ResourceManager.GetString(nameof(Theme_WindowBackdrop_LegacyTip), _resourceCulture);
+
         public static string Theme_WindowBackdrop_Mica => ResourceManager.GetString(nameof(Theme_WindowBackdrop_Mica), _resourceCulture);
 
         public static string Theme_WindowBackdrop_None => ResourceManager.GetString(nameof(Theme_WindowBackdrop_None), _resourceCulture);

@@ -437,6 +437,15 @@
   <data name="Theme_WindowBackdrop_Blur" xml:space="preserve">
     <value>糊成一团</value>
   </data>
+  <data name="Theme_WindowBackdrop_GroupLegacy" xml:space="preserve">
+    <value>老古董兼容区</value>
+  </data>
+  <data name="Theme_WindowBackdrop_GroupModern" xml:space="preserve">
+    <value>高端的系统级效果（Win11 才配）</value>
+  </data>
+  <data name="Theme_WindowBackdrop_LegacyTip" xml:space="preserve">
+    <value>都 Win11 了就别糊了，换「Win11 味」或「高级感拉满」吧。</value>
+  </data>
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>贴膜师傅上线</value>
   </data>

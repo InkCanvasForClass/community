@@ -437,6 +437,15 @@
   <data name="Theme_WindowBackdrop_Blur" xml:space="preserve">
     <value>Blur (legacy)</value>
   </data>
+  <data name="Theme_WindowBackdrop_GroupLegacy" xml:space="preserve">
+    <value>Legacy compatibility effects</value>
+  </data>
+  <data name="Theme_WindowBackdrop_GroupModern" xml:space="preserve">
+    <value>System background effects (recommended on Windows 11)</value>
+  </data>
+  <data name="Theme_WindowBackdrop_LegacyTip" xml:space="preserve">
+    <value>Windows 11 provides native background effects. Prefer "Acrylic 11" or "Mica"; this option is kept only for compatibility with older systems.</value>
+  </data>
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>Controls Mica, Acrylic, and other background effects for modern windows such as Settings and OOBE.</value>
   </data>

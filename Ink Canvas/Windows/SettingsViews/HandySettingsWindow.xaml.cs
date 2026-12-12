@@ -427,6 +427,21 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             var normalizedName = string.IsNullOrWhiteSpace(backdropName) ? "None" : backdropName;
 
+            // 亚克力（自动）在 Win11 实际就是原生亚克力（= 亚克力 11），在 Win10 实际是传统亚克力
+            // （= 亚克力 10）。底层效果完全一样时只同步选项名，不重铺过渡层、不重建 WindowChrome，
+            // 否则每次切换都会闪一下黑帧。
+            if (_backdropAppliedOnce &&
+                !string.IsNullOrEmpty(_backdropName) &&
+                string.Equals(
+                    Ink_Canvas.Helpers.WindowBackdropHelper.GetEffectiveBackdropKey(_backdropName, _isDarkTheme),
+                    Ink_Canvas.Helpers.WindowBackdropHelper.GetEffectiveBackdropKey(normalizedName, _isDarkTheme),
+                    StringComparison.Ordinal))
+            {
+                _backdropName = normalizedName;
+                _lastBackdropName = normalizedName;
+                return;
+            }
+
             // 背景样式涉及 DWM 背景、窗口底色、页面表面画刷三层同时变化，不同步时会出现硬切。
             // 只有用户主动切换样式时才铺一层旧底色淡出；构造、状态变化的重应用不做动画。
             if (_backdropAppliedOnce &&
