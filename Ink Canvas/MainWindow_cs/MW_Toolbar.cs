@@ -46,12 +46,40 @@ namespace Ink_Canvas
         internal GeometryButton ImageDrawDotLine => ShapeDrawPopupContent?.DrawDotLineBtn;
         internal GeometryButton ImageDrawArrow => ShapeDrawPopupContent?.DrawArrowBtn;
         internal GeometryButton ImageDrawParallelLine => ShapeDrawPopupContent?.DrawParallelLineBtn;
+        internal GeometryButton ImageDrawRectangleCenter => ShapeDrawPopupContent?.DrawRectangleCenterBtn;
+        internal GeometryButton ImageDrawCircle => ShapeDrawPopupContent?.DrawCircleBtn;
+        internal GeometryButton ImageDrawDashedCircle => ShapeDrawPopupContent?.DrawDashedCircleBtn;
+        internal GeometryButton ImageDrawEllipseCenter => ShapeDrawPopupContent?.DrawEllipseCenterBtn;
+        internal GeometryButton ImageDrawEllipseCenterWithFocalPoint => ShapeDrawPopupContent?.DrawEllipseCenterWithFocalPointBtn;
+        internal GeometryButton ImageDrawCuboid => ShapeDrawPopupContent?.DrawCuboidBtn;
+        internal GeometryButton ImageDrawRectangle => ShapeDrawPopupContent?.DrawRectangleBtn;
+        internal GeometryButton ImageDrawCylinder => ShapeDrawPopupContent?.DrawCylinderBtn;
+        internal GeometryButton ImageDrawCone => ShapeDrawPopupContent?.DrawConeBtn;
+        internal GeometryButton ImageDrawCoordinate1 => ShapeDrawPopupContent?.DrawCoordinate1Btn;
+        internal GeometryButton ImageDrawCoordinate2 => ShapeDrawPopupContent?.DrawCoordinate2Btn;
+        internal GeometryButton ImageDrawCoordinate3 => ShapeDrawPopupContent?.DrawCoordinate3Btn;
+        internal GeometryButton ImageDrawCoordinate4 => ShapeDrawPopupContent?.DrawCoordinate4Btn;
+        internal GeometryButton ImageDrawCoordinate5 => ShapeDrawPopupContent?.DrawCoordinate5Btn;
+        internal GeometryButton ImageDrawHyperbola => ShapeDrawPopupContent?.DrawHyperbolaBtn;
+        internal GeometryButton ImageDrawHyperbolaWithFocalPoint => ShapeDrawPopupContent?.DrawHyperbolaWithFocalPointBtn;
+        internal GeometryButton ImageDrawParabola1 => ShapeDrawPopupContent?.DrawParabola1Btn;
+        internal GeometryButton ImageDrawParabolaWithFocalPoint => ShapeDrawPopupContent?.DrawParabolaWithFocalPointBtn;
+        internal GeometryButton ImageDrawParabola2 => ShapeDrawPopupContent?.DrawParabola2Btn;
 
         internal GeometryButton BoardImageDrawLine => BoardShapeDrawPopupContent?.DrawLineBtn;
         internal GeometryButton BoardImageDrawDashedLine => BoardShapeDrawPopupContent?.DrawDashedLineBtn;
         internal GeometryButton BoardImageDrawDotLine => BoardShapeDrawPopupContent?.DrawDotLineBtn;
         internal GeometryButton BoardImageDrawArrow => BoardShapeDrawPopupContent?.DrawArrowBtn;
         internal GeometryButton BoardImageDrawParallelLine => BoardShapeDrawPopupContent?.DrawParallelLineBtn;
+        internal GeometryButton BoardImageDrawRectangleCenter => BoardShapeDrawPopupContent?.DrawRectangleCenterBtn;
+        internal GeometryButton BoardImageDrawCircle => BoardShapeDrawPopupContent?.DrawCircleBtn;
+        internal GeometryButton BoardImageDrawDashedCircle => BoardShapeDrawPopupContent?.DrawDashedCircleBtn;
+        internal GeometryButton BoardImageDrawEllipseCenter => BoardShapeDrawPopupContent?.DrawEllipseCenterBtn;
+        internal GeometryButton BoardImageDrawEllipseCenterWithFocalPoint => BoardShapeDrawPopupContent?.DrawEllipseCenterWithFocalPointBtn;
+        internal GeometryButton BoardImageDrawCuboid => BoardShapeDrawPopupContent?.DrawCuboidBtn;
+        internal GeometryButton BoardImageDrawRectangle => BoardShapeDrawPopupContent?.DrawRectangleBtn;
+        internal GeometryButton BoardImageDrawCylinder => BoardShapeDrawPopupContent?.DrawCylinderBtn;
+        internal GeometryButton BoardImageDrawCone => BoardShapeDrawPopupContent?.DrawConeBtn;
 
         internal void AttachCursorIconView(ToolbarImageButton btn) => Cursor_Icon = btn;
         internal void AttachPenIconView(ToolbarImageButton btn) { Pen_Icon = btn; PenPalette.PlacementTarget = btn; }

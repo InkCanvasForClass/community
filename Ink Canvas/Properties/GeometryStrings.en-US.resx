@@ -45,6 +45,9 @@
   <data name="DrawArrow" xml:space="preserve">
     <value>Arrow</value>
   </data>
+  <data name="LongPressToPin" xml:space="preserve">
+    <value>Hold a shape to pin it</value>
+  </data>
   <data name="DrawCenteredCircle" xml:space="preserve">
     <value>Centered circle</value>
   </data>

@@ -257,37 +257,42 @@ namespace Ink_Canvas
             var content = BoardShapeDrawPopupContent;
             if (content == null) return;
 
-            content.DrawLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawLineBtn.ButtonMouseUp += BtnDrawLine_Click;
-            content.DrawDashedLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawDashedLineBtn.ButtonMouseUp += BtnDrawDashedLine_Click;
-            content.DrawDotLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawDotLineBtn.ButtonMouseUp += BtnDrawDotLine_Click;
-            content.DrawArrowBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawArrowBtn.ButtonMouseUp += BtnDrawArrow_Click;
-            content.DrawParallelLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawParallelLineBtn.ButtonMouseUp += BtnDrawParallelLine_Click;
-            content.DrawRectangleCenterBtn.ButtonMouseUp += BtnDrawRectangleCenter_Click;
-            content.DrawCircleBtn.ButtonMouseUp += BtnDrawCircle_Click;
-            content.DrawDashedCircleBtn.ButtonMouseUp += BtnDrawDashedCircle_Click;
-            content.DrawEllipseCenterBtn.ButtonMouseUp += BtnDrawCenterEllipse_Click;
-            content.DrawEllipseCenterWithFocalPointBtn.ButtonMouseUp += BtnDrawCenterEllipseWithFocalPoint_Click;
-            content.DrawCuboidBtn.ButtonMouseUp += BtnDrawCuboid_Click;
-            content.DrawRectangleBtn.ButtonMouseUp += BtnDrawRectangle_Click;
-            content.DrawCylinderBtn.ButtonMouseUp += BtnDrawCylinder_Click;
-            content.DrawConeBtn.ButtonMouseUp += BtnDrawCone_Click;
-            content.DrawCoordinate1Btn.ButtonMouseUp += BtnDrawCoordinate1_Click;
-            content.DrawCoordinate2Btn.ButtonMouseUp += BtnDrawCoordinate2_Click;
-            content.DrawCoordinate3Btn.ButtonMouseUp += BtnDrawCoordinate3_Click;
-            content.DrawCoordinate4Btn.ButtonMouseUp += BtnDrawCoordinate4_Click;
-            content.DrawCoordinate5Btn.ButtonMouseUp += BtnDrawCoordinate5_Click;
-            content.DrawHyperbolaBtn.ButtonMouseUp += BtnDrawHyperbola_Click;
-            content.DrawHyperbolaWithFocalPointBtn.ButtonMouseUp += BtnDrawHyperbolaWithFocalPoint_Click;
-            content.DrawParabola1Btn.ButtonMouseUp += BtnDrawParabola1_Click;
-            content.DrawParabolaWithFocalPointBtn.ButtonMouseUp += BtnDrawParabolaWithFocalPoint_Click;
-            content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
+            WireShapeButtonEvents(content.DrawLineBtn, BtnDrawLine_Click);
+            WireShapeButtonEvents(content.DrawDashedLineBtn, BtnDrawDashedLine_Click);
+            WireShapeButtonEvents(content.DrawDotLineBtn, BtnDrawDotLine_Click);
+            WireShapeButtonEvents(content.DrawArrowBtn, BtnDrawArrow_Click);
+            WireShapeButtonEvents(content.DrawParallelLineBtn, BtnDrawParallelLine_Click);
+            WireShapeButtonEvents(content.DrawRectangleCenterBtn, BtnDrawRectangleCenter_Click);
+            WireShapeButtonEvents(content.DrawCircleBtn, BtnDrawCircle_Click);
+            WireShapeButtonEvents(content.DrawDashedCircleBtn, BtnDrawDashedCircle_Click);
+            WireShapeButtonEvents(content.DrawEllipseCenterBtn, BtnDrawCenterEllipse_Click);
+            WireShapeButtonEvents(content.DrawEllipseCenterWithFocalPointBtn, BtnDrawCenterEllipseWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawCuboidBtn, BtnDrawCuboid_Click);
+            WireShapeButtonEvents(content.DrawRectangleBtn, BtnDrawRectangle_Click);
+            WireShapeButtonEvents(content.DrawCylinderBtn, BtnDrawCylinder_Click);
+            WireShapeButtonEvents(content.DrawConeBtn, BtnDrawCone_Click);
+            WireShapeButtonEvents(content.DrawCoordinate1Btn, BtnDrawCoordinate1_Click);
+            WireShapeButtonEvents(content.DrawCoordinate2Btn, BtnDrawCoordinate2_Click);
+            WireShapeButtonEvents(content.DrawCoordinate3Btn, BtnDrawCoordinate3_Click);
+            WireShapeButtonEvents(content.DrawCoordinate4Btn, BtnDrawCoordinate4_Click);
+            WireShapeButtonEvents(content.DrawCoordinate5Btn, BtnDrawCoordinate5_Click);
+            WireShapeButtonEvents(content.DrawHyperbolaBtn, BtnDrawHyperbola_Click);
+            WireShapeButtonEvents(content.DrawHyperbolaWithFocalPointBtn, BtnDrawHyperbolaWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawParabola1Btn, BtnDrawParabola1_Click);
+            WireShapeButtonEvents(content.DrawParabolaWithFocalPointBtn, BtnDrawParabolaWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawParabola2Btn, BtnDrawParabola2_Click);
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
+        }
+
+        private void WireShapeButtonEvents(
+            GeometryButton button,
+            MouseButtonEventHandler clickHandler)
+        {
+            if (button == null || clickHandler == null) return;
+            button.ButtonMouseDown += Image_MouseDown;
+            button.ButtonMouseUp += ShapeButton_ButtonMouseUp;
+            button.ButtonMouseUp += clickHandler;
         }
 
         private CustomPopupPlacement[] CreateFloatingBarSubPopupPlacements(Size popupSize, Size targetSize)
@@ -446,35 +451,30 @@ namespace Ink_Canvas
             var content = ShapeDrawPopupContent;
             if (content == null) return;
 
-            content.DrawLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawLineBtn.ButtonMouseUp += BtnDrawLine_Click;
-            content.DrawDashedLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawDashedLineBtn.ButtonMouseUp += BtnDrawDashedLine_Click;
-            content.DrawDotLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawDotLineBtn.ButtonMouseUp += BtnDrawDotLine_Click;
-            content.DrawArrowBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawArrowBtn.ButtonMouseUp += BtnDrawArrow_Click;
-            content.DrawParallelLineBtn.ButtonMouseDown += Image_MouseDown;
-            content.DrawParallelLineBtn.ButtonMouseUp += BtnDrawParallelLine_Click;
-            content.DrawRectangleCenterBtn.ButtonMouseUp += BtnDrawRectangleCenter_Click;
-            content.DrawCircleBtn.ButtonMouseUp += BtnDrawCircle_Click;
-            content.DrawDashedCircleBtn.ButtonMouseUp += BtnDrawDashedCircle_Click;
-            content.DrawEllipseCenterBtn.ButtonMouseUp += BtnDrawCenterEllipse_Click;
-            content.DrawEllipseCenterWithFocalPointBtn.ButtonMouseUp += BtnDrawCenterEllipseWithFocalPoint_Click;
-            content.DrawCuboidBtn.ButtonMouseUp += BtnDrawCuboid_Click;
-            content.DrawRectangleBtn.ButtonMouseUp += BtnDrawRectangle_Click;
-            content.DrawCylinderBtn.ButtonMouseUp += BtnDrawCylinder_Click;
-            content.DrawConeBtn.ButtonMouseUp += BtnDrawCone_Click;
-            content.DrawCoordinate1Btn.ButtonMouseUp += BtnDrawCoordinate1_Click;
-            content.DrawCoordinate2Btn.ButtonMouseUp += BtnDrawCoordinate2_Click;
-            content.DrawCoordinate3Btn.ButtonMouseUp += BtnDrawCoordinate3_Click;
-            content.DrawCoordinate4Btn.ButtonMouseUp += BtnDrawCoordinate4_Click;
-            content.DrawCoordinate5Btn.ButtonMouseUp += BtnDrawCoordinate5_Click;
-            content.DrawHyperbolaBtn.ButtonMouseUp += BtnDrawHyperbola_Click;
-            content.DrawHyperbolaWithFocalPointBtn.ButtonMouseUp += BtnDrawHyperbolaWithFocalPoint_Click;
-            content.DrawParabola1Btn.ButtonMouseUp += BtnDrawParabola1_Click;
-            content.DrawParabolaWithFocalPointBtn.ButtonMouseUp += BtnDrawParabolaWithFocalPoint_Click;
-            content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
+            WireShapeButtonEvents(content.DrawLineBtn, BtnDrawLine_Click);
+            WireShapeButtonEvents(content.DrawDashedLineBtn, BtnDrawDashedLine_Click);
+            WireShapeButtonEvents(content.DrawDotLineBtn, BtnDrawDotLine_Click);
+            WireShapeButtonEvents(content.DrawArrowBtn, BtnDrawArrow_Click);
+            WireShapeButtonEvents(content.DrawParallelLineBtn, BtnDrawParallelLine_Click);
+            WireShapeButtonEvents(content.DrawRectangleCenterBtn, BtnDrawRectangleCenter_Click);
+            WireShapeButtonEvents(content.DrawCircleBtn, BtnDrawCircle_Click);
+            WireShapeButtonEvents(content.DrawDashedCircleBtn, BtnDrawDashedCircle_Click);
+            WireShapeButtonEvents(content.DrawEllipseCenterBtn, BtnDrawCenterEllipse_Click);
+            WireShapeButtonEvents(content.DrawEllipseCenterWithFocalPointBtn, BtnDrawCenterEllipseWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawCuboidBtn, BtnDrawCuboid_Click);
+            WireShapeButtonEvents(content.DrawRectangleBtn, BtnDrawRectangle_Click);
+            WireShapeButtonEvents(content.DrawCylinderBtn, BtnDrawCylinder_Click);
+            WireShapeButtonEvents(content.DrawConeBtn, BtnDrawCone_Click);
+            WireShapeButtonEvents(content.DrawCoordinate1Btn, BtnDrawCoordinate1_Click);
+            WireShapeButtonEvents(content.DrawCoordinate2Btn, BtnDrawCoordinate2_Click);
+            WireShapeButtonEvents(content.DrawCoordinate3Btn, BtnDrawCoordinate3_Click);
+            WireShapeButtonEvents(content.DrawCoordinate4Btn, BtnDrawCoordinate4_Click);
+            WireShapeButtonEvents(content.DrawCoordinate5Btn, BtnDrawCoordinate5_Click);
+            WireShapeButtonEvents(content.DrawHyperbolaBtn, BtnDrawHyperbola_Click);
+            WireShapeButtonEvents(content.DrawHyperbolaWithFocalPointBtn, BtnDrawHyperbolaWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawParabola1Btn, BtnDrawParabola1_Click);
+            WireShapeButtonEvents(content.DrawParabolaWithFocalPointBtn, BtnDrawParabolaWithFocalPoint_Click);
+            WireShapeButtonEvents(content.DrawParabola2Btn, BtnDrawParabola2_Click);
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
         }
@@ -569,6 +569,36 @@ namespace Ink_Canvas
             // 侧边栏把手/快捷面板同样在独立分层窗里，构造阶段就要建好（后续初始化会直接访问）。
             EnsureScreenChromeWindow();
 
+            // 白板/桌面切换期间先截断主窗口输入，避免退出后旧 select 捕获又把工具写回来。
+            AddHandler(PreviewMouseDownEvent,
+                new MouseButtonEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewMouseMoveEvent,
+                new System.Windows.Input.MouseEventHandler(
+                    (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewMouseUpEvent,
+                new MouseButtonEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewTouchDownEvent,
+                new EventHandler<TouchEventArgs>((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewTouchMoveEvent,
+                new EventHandler<TouchEventArgs>((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewTouchUpEvent,
+                new EventHandler<TouchEventArgs>((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewStylusDownEvent,
+                new StylusDownEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewStylusMoveEvent,
+                new StylusEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(PreviewStylusUpEvent,
+                new StylusEventHandler((s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(ManipulationStartingEvent,
+                new EventHandler<ManipulationStartingEventArgs>(
+                    (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(ManipulationDeltaEvent,
+                new EventHandler<ManipulationDeltaEventArgs>(
+                    (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+            AddHandler(ManipulationCompletedEvent,
+                new EventHandler<ManipulationCompletedEventArgs>(
+                    (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+
             // 菜单/弹层在外部按下的一刻就开始收起，不再等抬起；用 handledEventsToo 保证
             // 画布触摸已被 raw 接管（Handled）时也能触发。
             AddHandler(PreviewMouseDownEvent,
@@ -585,6 +615,8 @@ namespace Ink_Canvas
             if (BorderDrawShape.Child is FrameworkElement bdsChild) bdsChild.Visibility = Visibility.Collapsed;
             if (BoardBorderToolsPopup.Child is FrameworkElement bbtpChild) bbtpChild.Visibility = Visibility.Collapsed;
             if (BoardBorderDrawShape.Child is FrameworkElement bbdsChild) bbdsChild.Visibility = Visibility.Collapsed;
+            BorderDrawShape.Closed += (_, _) => OnShapeDrawPopupClosed();
+            BoardBorderDrawShape.Closed += (_, _) => OnShapeDrawPopupClosed();
 
             WireUpToolsPopupContentEvents();
             WireUpShapeDrawPopupContentEvents();
@@ -3627,6 +3659,11 @@ namespace Ink_Canvas
         internal bool SetCurrentToolMode(InkCanvasEditingMode newMode, Action additionalActions = null)
         {
             TraceToolbarMode("SetCurrentToolMode(" + newMode + ") begin");
+            if (IsModeTransitionToolMutationBlocked)
+            {
+                TraceToolbarMode("SetCurrentToolMode(" + newMode + ") blocked by mode transition");
+                return false;
+            }
             try
             {
                 if (newMode == InkCanvasEditingMode.Select && TryEnterPresentationElementSelection())
