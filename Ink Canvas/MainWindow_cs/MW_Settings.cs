@@ -864,17 +864,35 @@ namespace Ink_Canvas
             ? Settings.Gesture.IsEnableMultiTouchModeBooth
             : IsBoardGestureContext ? Settings.Gesture.IsEnableMultiTouchModeBoard : Settings.Gesture.IsEnableMultiTouchMode;
 
-        private bool GestureTwoFingerTranslateEnabledForCurrentContext => IsBoothGestureContext
+        private bool GestureTwoFingerTranslateConfiguredForCurrentContext => IsBoothGestureContext
             ? Settings.Gesture.IsEnableTwoFingerTranslateBooth
             : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerTranslateBoard : Settings.Gesture.IsEnableTwoFingerTranslate;
 
-        private bool GestureTwoFingerZoomEnabledForCurrentContext => IsBoothGestureContext
+        private bool GestureTwoFingerZoomConfiguredForCurrentContext => IsBoothGestureContext
             ? Settings.Gesture.IsEnableTwoFingerZoomBooth
             : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerZoomBoard : Settings.Gesture.IsEnableTwoFingerZoom;
 
-        private bool GestureTwoFingerRotationEnabledForCurrentContext => IsBoothGestureContext
+        private bool GestureTwoFingerRotationConfiguredForCurrentContext => IsBoothGestureContext
             ? Settings.Gesture.IsEnableTwoFingerRotationBooth
             : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerRotationBoard : Settings.Gesture.IsEnableTwoFingerRotation;
+
+        /// <summary>
+        /// 三个双指开关的持久化值保持不变；多指书写开启期间只临时抑制它们生效。
+        /// </summary>
+        private bool TwoFingerGesturesSuppressedByMultiTouchWriting =>
+            GestureMultiTouchEnabledForCurrentContext || isInMultiTouchMode;
+
+        private bool GestureTwoFingerTranslateEnabledForCurrentContext =>
+            !TwoFingerGesturesSuppressedByMultiTouchWriting
+            && GestureTwoFingerTranslateConfiguredForCurrentContext;
+
+        private bool GestureTwoFingerZoomEnabledForCurrentContext =>
+            !TwoFingerGesturesSuppressedByMultiTouchWriting
+            && GestureTwoFingerZoomConfiguredForCurrentContext;
+
+        private bool GestureTwoFingerRotationEnabledForCurrentContext =>
+            !TwoFingerGesturesSuppressedByMultiTouchWriting
+            && GestureTwoFingerRotationConfiguredForCurrentContext;
 
         private void SetGestureMultiTouchEnabledForCurrentContext(bool value)
         {
@@ -919,10 +937,23 @@ namespace Ink_Canvas
             _isApplyingGestureToggles = true;
             try
             {
-                content.MultiTouchToggle.IsOn = GestureMultiTouchEnabledForCurrentContext;
-                content.TwoFingerTranslateToggle.IsOn = GestureTwoFingerTranslateEnabledForCurrentContext;
-                content.TwoFingerZoomToggle.IsOn = GestureTwoFingerZoomEnabledForCurrentContext;
-                content.TwoFingerRotationToggle.IsOn = GestureTwoFingerRotationEnabledForCurrentContext;
+                bool multiTouch = GestureMultiTouchEnabledForCurrentContext;
+                content.MultiTouchToggle.IsOn = multiTouch;
+                content.TwoFingerTranslateToggle.IsOn =
+                    GestureTwoFingerTranslateConfiguredForCurrentContext;
+                content.TwoFingerZoomToggle.IsOn =
+                    GestureTwoFingerZoomConfiguredForCurrentContext;
+                content.TwoFingerRotationToggle.IsOn =
+                    GestureTwoFingerRotationConfiguredForCurrentContext;
+                content.TwoFingerTranslateToggle.IsEnabled = !multiTouch;
+                content.TwoFingerZoomToggle.IsEnabled = !multiTouch;
+                content.TwoFingerRotationToggle.IsEnabled = !multiTouch;
+                string suppressedTip = multiTouch
+                    ? "多指书写开启期间暂时停用；关闭多指书写后恢复原设置。"
+                    : null;
+                content.TwoFingerTranslateToggle.ToolTip = suppressedTip;
+                content.TwoFingerZoomToggle.ToolTip = suppressedTip;
+                content.TwoFingerRotationToggle.ToolTip = suppressedTip;
             }
             finally
             {
@@ -969,29 +1000,8 @@ namespace Ink_Canvas
 
             EnsureRealtimeStylusPipelineBinding();
 
-            // 如果启用多指书写模式，强制禁用同一上下文下的所有双指手势
-            if (isOn)
-            {
-                SetGestureTwoFingerTranslateEnabledForCurrentContext(false);
-                SetGestureTwoFingerZoomEnabledForCurrentContext(false);
-                SetGestureTwoFingerRotationEnabledForCurrentContext(false);
-
-                var content = GesturePopupForCurrentContext;
-                _isApplyingGestureToggles = true;
-                try
-                {
-                    if (content?.TwoFingerTranslateToggle != null)
-                        content.TwoFingerTranslateToggle.IsOn = false;
-                    if (content?.TwoFingerZoomToggle != null)
-                        content.TwoFingerZoomToggle.IsOn = false;
-                    if (content?.TwoFingerRotationToggle != null)
-                        content.TwoFingerRotationToggle.IsOn = false;
-                }
-                finally
-                {
-                    _isApplyingGestureToggles = false;
-                }
-            }
+            // 多指书写期间只临时抑制双指手势，不能覆盖用户原来的三个持久化开关。
+            RefreshGestureTogglesForCurrentContext();
 
             CheckEnableTwoFingerGestureBtnColorPrompt();
             PushWinRTInkGateSnapshots();
