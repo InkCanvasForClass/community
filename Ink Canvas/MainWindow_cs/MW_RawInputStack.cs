@@ -202,8 +202,10 @@ namespace Ink_Canvas
 
                 bool hasTouchDevice = false;
                 List<RawHidTouch.HidDeviceInfo> devices = null;
-                bool preferHelper = Settings?.Input?.UseRawInputHelper == true
-                    && !_rawInputForceLocal;
+                bool preferHelper = RawInputHelperClient.ShouldUseElevatedHelper(
+                    Settings?.Input?.UseRawInputHelper == true,
+                    AppRestartHelper.IsRunningAsAdmin(),
+                    _rawInputForceLocal);
 
                 if (preferHelper)
                 {
@@ -1671,6 +1673,7 @@ namespace Ink_Canvas
         /// </summary>
         private void EnterRawGesture()
         {
+            CommitBoothInkPreview();
             CancelAllRawStrokes();
 
             if (_rawPalmActive || isPalmEraserActive)
@@ -1723,6 +1726,7 @@ namespace Ink_Canvas
         /// </summary>
         private void EndRawGesture(bool commitHistory = true, bool markCompleted = true)
         {
+            CommitBoothInkPreview();
             if (commitHistory && _rawGestureActive)
                 CommitExternalCanvasGestureHistory();
             _rawGestureActive = false;
@@ -2052,8 +2056,11 @@ namespace Ink_Canvas
 
             try
             {
+                var canvasPoint = MapCanvasGesturePointToTransformedLocal(
+                    new Point(canvasX, canvasY));
+                canvasPoint = MapBoothInkPreviewPointToTransformedLocal(canvasPoint);
                 var windowPoint = inkCanvas.TransformToAncestor(this)
-                    .Transform(new Point(canvasX, canvasY));
+                    .Transform(canvasPoint);
                 return TryWindowPointToScreenPixel(windowPoint, out screenX, out screenY);
             }
             catch (Exception ex)
@@ -2132,6 +2139,8 @@ namespace Ink_Canvas
                 var transform = this.TransformToDescendant(inkCanvas);
                 if (transform == null) return false;
                 canvasPoint = transform.Transform(windowPoint);
+                canvasPoint = MapCanvasGestureInputPoint(canvasPoint);
+                canvasPoint = MapBoothInkPreviewInputPoint(canvasPoint);
             }
             catch { return false; }
 
@@ -2693,11 +2702,12 @@ namespace Ink_Canvas
 
             string gesture = _rawGestureActive ? "手势中" : (_rawGestureCompleted ? "手势收尾" : "—");
             string mouseMode = _rawMultiMouseActive ? "多鼠标" : "单鼠标";
+            bool parentElevated = AppRestartHelper.IsRunningAsAdmin();
             string source = _rawInputUsesHelper
                 ? $"独立 helper PID={_rawInputHelperClient?.HelperPid ?? 0} "
                   + $"权限={(_rawInputHelperClient?.HelperElevated == true ? "管理员" : "普通")} "
                   + $"丢弃={_rawInputHelperClient?.DroppedItems ?? 0}"
-                : "进程内线程";
+                : (parentElevated ? "进程内线程（管理员权限）" : "进程内线程");
             int touchDeviceCount = _rawInputUsesHelper
                 ? Math.Max(_rawTouchDeviceHandles.Count,
                     _rawInputHelperClient?.TouchDeviceCount ?? 0)

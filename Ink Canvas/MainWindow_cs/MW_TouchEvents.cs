@@ -2714,6 +2714,17 @@ namespace Ink_Canvas
                 return;
             }
 
+            // Booth ink is previewed with a RenderTransform on the InkCanvas root. Keep
+            // manipulation coordinates in the untransformed camera container so the preview
+            // transform cannot feed back into the next anchor/delta.
+            if (_isVideoPresenterSpecialMode && VideoPresenterSpecialModeContainer != null)
+            {
+                e.ManipulationContainer = VideoPresenterSpecialModeContainer;
+                e.Mode = ManipulationModes.All;
+                e.Handled = true;
+                return;
+            }
+
             if (IsCanvasGestureManipulationSuppressed)
             {
                 e.Handled = true;
@@ -2770,6 +2781,7 @@ namespace Ink_Canvas
             // 绝不允许由于 WPF Manipulation 截断 TouchUp 导致 EditingMode 永久锁死在 None。
             if (_isVideoPresenterSpecialMode)
             {
+                CommitBoothInkPreview();
                 _boothDownTouchIds.Clear();
                 if (dec.Count > 0)
                 {
@@ -2957,6 +2969,15 @@ namespace Ink_Canvas
             StrokeCollection selectedStrokes = null)
         {
             var selection = selectedStrokes ?? inkCanvas.GetSelectedStrokes();
+            if (selection.Count == 0
+                && (_canvasGestureDeferredActive || TryBeginDeferredCanvasGesturePreview()))
+            {
+                UpdateDeferredCanvasGesturePreview(matrix, scale, enableZoom);
+                return;
+            }
+            if (_canvasGestureDeferredActive)
+                CommitDeferredCanvasGesturePreview();
+
             var strokes = selection.Count > 0 ? selection : inkCanvas.Strokes;
             foreach (var stroke in strokes)
                 stroke.Transform(matrix, false);
@@ -2984,15 +3005,7 @@ namespace Ink_Canvas
             }
             if (selection.Count == 0) TransformCanvasImages(matrix);
             SyncCommittedInkLayerForGesture(matrix, selection.Count == 0);
-            foreach (var circle in circles)
-            {
-                if (!strokes.Contains(circle.Stroke)) continue;
-                circle.R = GetDistance(circle.Stroke.StylusPoints[0].ToPoint(),
-                    circle.Stroke.StylusPoints[circle.Stroke.StylusPoints.Count / 2].ToPoint()) / 2;
-                circle.Centroid = new Point(
-                    (circle.Stroke.StylusPoints[0].X + circle.Stroke.StylusPoints[circle.Stroke.StylusPoints.Count / 2].X) / 2,
-                    (circle.Stroke.StylusPoints[0].Y + circle.Stroke.StylusPoints[circle.Stroke.StylusPoints.Count / 2].Y) / 2);
-            }
+            UpdateGestureCircleGeometry(strokes);
         }
 
         /// <summary>

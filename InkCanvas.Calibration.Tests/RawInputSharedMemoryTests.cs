@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using Ink_Canvas.Helpers;
 using TouchSuite.RawInput;
 
 namespace InkCanvas.Calibration.Tests
@@ -14,6 +15,22 @@ namespace InkCanvas.Calibration.Tests
         private const string RawInputWakeArg = "--rawinput-wake=";
         private const string RawInputStopArg = "--rawinput-stop=";
         private const string RawInputParentArg = "--rawinput-parent=";
+
+        private static void RawInputHelperPolicySkipsElevatedParent()
+        {
+            Check(RawInputHelperClient.ShouldUseElevatedHelper(
+                    configured: true, parentElevated: false, forceLocal: false),
+                "Non-admin RawInput helper was disabled unexpectedly");
+            Check(!RawInputHelperClient.ShouldUseElevatedHelper(
+                    configured: true, parentElevated: true, forceLocal: false),
+                "Elevated parent should not start a redundant RawInput helper");
+            Check(!RawInputHelperClient.ShouldUseElevatedHelper(
+                    configured: false, parentElevated: false, forceLocal: false),
+                "Disabled RawInput helper setting was ignored");
+            Check(!RawInputHelperClient.ShouldUseElevatedHelper(
+                    configured: true, parentElevated: false, forceLocal: true),
+                "RawInput helper force-local fallback was ignored");
+        }
 
         private static void RawInputSharedRingRoundTripsTouchAndMouse()
         {

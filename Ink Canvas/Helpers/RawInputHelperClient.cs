@@ -59,8 +59,21 @@ namespace Ink_Canvas.Helpers
         internal long DroppedItems => _buffer?.DroppedItems ?? 0;
         internal string HelperLogPath => _helperLogPath;
 
+        internal static bool ShouldUseElevatedHelper(
+            bool configured, bool parentElevated, bool forceLocal)
+        {
+            return configured && !parentElevated && !forceLocal;
+        }
+
         internal bool TryStart(out string detail)
         {
+            bool parentElevated = AppRestartHelper.IsRunningAsAdmin();
+            if (parentElevated)
+            {
+                detail = "主进程已具有管理员权限，无需启动 helper";
+                return false;
+            }
+
             try
             {
                 _buffer = RawInputSharedRingBuffer.CreateHost(_sharedMemoryName);
@@ -74,7 +87,6 @@ namespace Ink_Canvas.Helpers
                 if (string.IsNullOrWhiteSpace(exePath))
                     exePath = Process.GetCurrentProcess().MainModule.FileName;
 
-                bool parentElevated = AppRestartHelper.IsRunningAsAdmin();
                 string arguments =
                     $"{HelperSwitch} "
                     + $"{SharedMemoryArg}\"{_sharedMemoryName}\" "

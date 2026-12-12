@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
@@ -14,6 +15,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private bool _isLoaded;
         private static Ink_Canvas.Windows.RawSizeOverrideWindow _rawSizeOverrideWindow;
         private bool _syncingRawSizeSwitch;
+        private bool _isAdministrator;
 
         public InputPage()
         {
@@ -69,6 +71,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void InputPage_Loaded(object sender, RoutedEventArgs e)
         {
             _isLoaded = false;
+            _isAdministrator = AppRestartHelper.IsRunningAsAdmin();
+            CardUseRawInputHelper.Visibility =
+                _isAdministrator ? Visibility.Collapsed : Visibility.Visible;
 
             var input = SettingsManager.Settings?.Input;
             ComboBoxInputMode.SelectedIndex = input == null || input.UseRawInputStack ? 1 : 0;
@@ -113,7 +118,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var input = SettingsManager.Settings?.Input;
             bool raw = input?.UseRawInputStack != false;
             TextBlockInputSummary.Text = raw
-                ? (input?.UseRawInputHelper == true
+                ? (_isAdministrator
+                    ? "当前：RawInput 输入栈（管理员权限，进程内线程）"
+                    : input?.UseRawInputHelper == true
                     ? "当前：RawInput 输入栈（高权限 helper + 共享内存；启动失败自动回退进程内）"
                     : "当前：RawInput 输入栈（进程内线程）")
                 : "当前：WPF 原生触摸（已生效）";

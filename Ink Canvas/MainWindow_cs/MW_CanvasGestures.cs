@@ -46,6 +46,11 @@ namespace Ink_Canvas
         private double _gestureTipScaleY = 1;
         private bool _gestureTipPreviewActive;
         private bool _externalCanvasGestureHistoryActive;
+        private UIElement _canvasGestureDeferredTarget;
+        private Transform _canvasGestureDeferredOriginalTransform;
+        private CacheMode _canvasGestureDeferredOriginalCacheMode;
+        private Matrix _canvasGestureDeferredMatrix = Matrix.Identity;
+        private bool _canvasGestureDeferredActive;
 
         private bool IsCanvasGestureManipulationSuppressed
             => !_isVideoPresenterSpecialMode && _pluginCanvasGestureHandler == null
@@ -201,7 +206,7 @@ namespace Ink_Canvas
                 _gestureTipBaselines[stroke] = stroke.DrawingAttributes.StylusTipTransform;
         }
 
-        private void PreviewGestureTipScale(double scaleX, double scaleY)
+        private void PreviewGestureTipScale(double scaleX, double scaleY, bool applyToStrokes = true)
         {
             if (_gestureTipBaselines == null || _gestureTipBaselines.Count == 0) return;
             if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0) return;
@@ -210,6 +215,12 @@ namespace Ink_Canvas
             _gestureTipScaleY *= scaleY;
             var previewScale = Math.Sqrt(_gestureTipScaleX * _gestureTipScaleY);
             if (!double.IsFinite(previewScale) || previewScale <= 0) return;
+
+            if (!applyToStrokes)
+            {
+                _gestureTipPreviewActive = true;
+                return;
+            }
 
             foreach (var pair in _gestureTipBaselines)
             {
@@ -265,6 +276,150 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// Desktop annotation uses a transparent, layered window. Mutating every stroke on every
+        /// touch frame forces InkPresenter to rebuild the whole ink geometry in that window, which
+        /// becomes very expensive for a large stroke or a dense page. Preview the full canvas with
+        /// one cached render transform, then write the accumulated matrix into the real strokes once
+        /// when the gesture ends.
+        /// </summary>
+        private bool TryBeginDeferredCanvasGesturePreview()
+        {
+            if (_canvasGestureDeferredActive || currentMode != 0 || IsBoardRoamingMode
+                || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
+                || _canvasGestureStrokePoints == null || InkCanvasGridForInkReplay == null)
+                return false;
+
+            var target = InkCanvasGridForInkReplay;
+            var originalTransform = target.RenderTransform;
+            if (originalTransform != null && !originalTransform.Value.IsIdentity)
+                return false;
+
+            _canvasGestureDeferredTarget = target;
+            _canvasGestureDeferredOriginalTransform = originalTransform;
+            _canvasGestureDeferredOriginalCacheMode = target.CacheMode;
+            _canvasGestureDeferredMatrix = Matrix.Identity;
+            _committedGestureMatrix = Matrix.Identity;
+            if (CommittedInkLayer != null)
+                CommittedInkLayer.RenderTransform = Transform.Identity;
+            target.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(Matrix.Identity));
+            target.SetCurrentValue(UIElement.CacheModeProperty, new BitmapCache
+            {
+                RenderAtScale = 1,
+                SnapsToDevicePixels = false,
+                EnableClearType = false
+            });
+            _canvasGestureDeferredActive = true;
+            return true;
+        }
+
+        private void UpdateDeferredCanvasGesturePreview(Matrix deltaMatrix, Vector scale, bool enableZoom)
+        {
+            if (!_canvasGestureDeferredActive) return;
+
+            _canvasGestureDeferredMatrix = Matrix.Multiply(_canvasGestureDeferredMatrix, deltaMatrix);
+            var transform = new MatrixTransform(_canvasGestureDeferredMatrix);
+            if (transform.CanFreeze) transform.Freeze();
+            _canvasGestureDeferredTarget?.SetCurrentValue(UIElement.RenderTransformProperty, transform);
+
+            if (enableZoom && (Math.Abs(scale.X - 1) > 1e-9 || Math.Abs(scale.Y - 1) > 1e-9))
+                PreviewGestureTipScale(scale.X, scale.Y, applyToStrokes: false);
+        }
+
+        /// <summary>
+        /// The preview transform is attached above InkCanvas so all ink/overlay layers move
+        /// together. Touch APIs report coordinates in that transformed local space; map them back
+        /// to stable window-space gesture coordinates so the transform does not feed back into the
+        /// next touch delta.
+        /// </summary>
+        private Point MapCanvasGestureInputPoint(Point point)
+            => _canvasGestureDeferredActive
+                ? _canvasGestureDeferredMatrix.Transform(point)
+                : point;
+
+        private Point MapCanvasGesturePointToTransformedLocal(Point point)
+        {
+            if (!_canvasGestureDeferredActive || !_canvasGestureDeferredMatrix.HasInverse)
+                return point;
+            var inverse = _canvasGestureDeferredMatrix;
+            inverse.Invert();
+            return inverse.Transform(point);
+        }
+
+        private void CommitDeferredCanvasGesturePreview()
+        {
+            if (!_canvasGestureDeferredActive) return;
+
+            var target = _canvasGestureDeferredTarget;
+            var originalTransform = _canvasGestureDeferredOriginalTransform;
+            var originalCacheMode = _canvasGestureDeferredOriginalCacheMode;
+            var matrix = _canvasGestureDeferredMatrix;
+            bool changed = !matrix.IsIdentity;
+            bool wasSelfRendering = _committedInkSelfRender;
+            bool previousApplying = _isApplyingCanvasGesture;
+            _canvasGestureDeferredActive = false;
+            _canvasGestureDeferredTarget = null;
+            _canvasGestureDeferredOriginalTransform = null;
+            _canvasGestureDeferredOriginalCacheMode = null;
+            _canvasGestureDeferredMatrix = Matrix.Identity;
+
+            _isApplyingCanvasGesture = true;
+            try
+            {
+                if (changed && inkCanvas != null)
+                {
+                    // Avoid rebuilding every committed DrawingVisual from item notifications while
+                    // committing the model. One rebuild below is enough for the cached ink layer.
+                    if (wasSelfRendering) _committedInkSelfRender = false;
+                    foreach (Stroke stroke in inkCanvas.Strokes)
+                        stroke.Transform(matrix, false);
+                    TransformCanvasImages(matrix);
+                    UpdateGestureCircleGeometry();
+                    _committedGestureMatrix = Matrix.Identity;
+                    _committedRebuildNeeded = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"Deferred canvas gesture commit failed: {ex}", LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                _isApplyingCanvasGesture = previousApplying;
+                _committedInkSelfRender = wasSelfRendering;
+                if (target != null)
+                {
+                    target.SetCurrentValue(UIElement.RenderTransformProperty, originalTransform);
+                    target.SetCurrentValue(UIElement.CacheModeProperty, originalCacheMode);
+                }
+                if (CommittedInkLayer != null && changed)
+                {
+                    CommittedInkLayer.RenderTransform = Transform.Identity;
+                    if (wasSelfRendering && CommittedInkLayer.Visibility == Visibility.Visible)
+                    {
+                        RebuildCommittedStrokeVisuals();
+                        _committedRebuildNeeded = false;
+                    }
+                }
+            }
+        }
+
+        private void UpdateGestureCircleGeometry(StrokeCollection strokes = null)
+        {
+            foreach (var circle in circles)
+            {
+                if (circle.Stroke == null || circle.Stroke.StylusPoints.Count < 2) continue;
+                if (strokes != null && !strokes.Contains(circle.Stroke)) continue;
+                int midpoint = circle.Stroke.StylusPoints.Count / 2;
+                circle.R = GetDistance(
+                    circle.Stroke.StylusPoints[0].ToPoint(),
+                    circle.Stroke.StylusPoints[midpoint].ToPoint()) / 2;
+                circle.Centroid = new Point(
+                    (circle.Stroke.StylusPoints[0].X + circle.Stroke.StylusPoints[midpoint].X) / 2,
+                    (circle.Stroke.StylusPoints[0].Y + circle.Stroke.StylusPoints[midpoint].Y) / 2);
+            }
+        }
+
+        /// <summary>
         /// RawInput / WinRT 手势没有自己的历史快照，借用画布手势的历史字段：
         /// 手势期间关闭逐帧历史记录，结束时统一提交一条撤销记录。
         /// </summary>
@@ -283,6 +438,7 @@ namespace Ink_Canvas
             _externalCanvasGestureHistoryActive = false;
             try
             {
+                CommitDeferredCanvasGesturePreview();
                 CommitGestureTipPreview();
                 CommitCanvasGestureHistory();
             }
@@ -310,8 +466,10 @@ namespace Ink_Canvas
             }
             if (_canvasGestureSecondContactId != -1)
             {
-                _canvasGestureFirstPoint = _canvasGestureContacts[_canvasGestureFirstContactId].GetTouchPoint(inkCanvas).Position;
-                _canvasGestureSecondPoint = _canvasGestureContacts[_canvasGestureSecondContactId].GetTouchPoint(inkCanvas).Position;
+                _canvasGestureFirstPoint = _canvasGestureContacts[_canvasGestureFirstContactId]
+                    .GetTouchPoint(inkCanvas).Position;
+                _canvasGestureSecondPoint = _canvasGestureContacts[_canvasGestureSecondContactId]
+                    .GetTouchPoint(inkCanvas).Position;
             }
             _canvasGestureAppliedMatrix = Matrix.Identity;
             _canvasGestureAppliedScale = 1;
@@ -344,8 +502,10 @@ namespace Ink_Canvas
             if (_canvasGestureContacts.Count < 2 || (e.TouchDevice.Id != _canvasGestureFirstContactId
                 && e.TouchDevice.Id != _canvasGestureSecondContactId)) return true;
 
-            var firstPoint = _canvasGestureContacts[_canvasGestureFirstContactId].GetTouchPoint(inkCanvas).Position;
-            var secondPoint = _canvasGestureContacts[_canvasGestureSecondContactId].GetTouchPoint(inkCanvas).Position;
+            var firstPoint = _canvasGestureContacts[_canvasGestureFirstContactId]
+                .GetTouchPoint(inkCanvas).Position;
+            var secondPoint = _canvasGestureContacts[_canvasGestureSecondContactId]
+                .GetTouchPoint(inkCanvas).Position;
             var initialVector = _canvasGestureSecondPoint - _canvasGestureFirstPoint;
             var vector = secondPoint - firstPoint;
             var initialCenter = _canvasGestureFirstPoint + initialVector / 2;
@@ -439,6 +599,7 @@ namespace Ink_Canvas
             {
                 try
                 {
+                    CommitDeferredCanvasGesturePreview();
                     CommitGestureTipPreview();
                     CommitCanvasGestureHistory();
                 }
@@ -488,6 +649,7 @@ namespace Ink_Canvas
 
         private void CommitCanvasGestureHistory()
         {
+            CommitDeferredCanvasGesturePreview();
             if (_canvasGestureStrokePoints == null) return;
             var points = new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
             var attributes = new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();

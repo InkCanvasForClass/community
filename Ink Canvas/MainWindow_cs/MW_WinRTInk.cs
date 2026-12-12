@@ -448,6 +448,7 @@ namespace Ink_Canvas
 
         private void OnWinRTInkTwoFingerGestureStarted(WinRTInkGestureSnapshot snapshot)
         {
+            CommitBoothInkPreview();
             _winRTInkTwoFingerGestureActive = true;
             // The input gate has already marked the old wet contacts handled. Stop every
             // pause timer here; no dry batch should be created for the gesture.
@@ -506,6 +507,7 @@ namespace Ink_Canvas
         private void OnWinRTInkTwoFingerGestureCompleted()
         {
             _winRTInkTwoFingerGestureActive = false;
+            CommitBoothInkPreview();
             CommitExternalCanvasGestureHistory();
             if (IsBoardRoamingMode)
                 CompletePluginCanvasViewportTransform();
@@ -524,6 +526,7 @@ namespace Ink_Canvas
                 (currentFirst.X + currentSecond.X) / 2,
                 (currentFirst.Y + currentSecond.Y) / 2);
             var translation = currentMidpoint - previousMidpoint;
+            bool deferInk = EnsureBoothInkPreview();
 
             if (Math.Abs(translation.X) > 0.001 || Math.Abs(translation.Y) > 0.001)
             {
@@ -531,19 +534,23 @@ namespace Ink_Canvas
                 _boothPreviewTranslateY += translation.Y;
                 ApplyBoothPreviewTransform();
 
-                var translateMatrix = Matrix.Identity;
-                translateMatrix.Translate(translation.X, translation.Y);
-                try
+                if (!deferInk)
                 {
-                    foreach (var stroke in inkCanvas.Strokes)
-                        stroke.Transform(translateMatrix, false);
-                    timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
-                    ResetRotationBaseline();
+                    var translateMatrix = Matrix.Identity;
+                    translateMatrix.Translate(translation.X, translation.Y);
+                    try
+                    {
+                        foreach (var stroke in inkCanvas.Strokes)
+                            stroke.Transform(translateMatrix, false);
+                        timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
+                        ResetRotationBaseline();
+                    }
+                    catch (Exception ex)
+                    {
+                        LogWinRTInkCallbackException("双指手势平移后同步变换画布墨迹与历史", ex);
+                    }
                 }
-                catch (Exception ex)
-                {
-                    LogWinRTInkCallbackException("双指手势平移后同步变换画布墨迹与历史", ex);
-                }
+                if (deferInk) UpdateBoothInkPreviewFromState();
             }
 
             var previousDistance = GetDistance(previousFirst, previousSecond);
@@ -566,7 +573,8 @@ namespace Ink_Canvas
             _boothPreviewTranslateX = newTranslateX;
             _boothPreviewTranslateY = newTranslateY;
             ApplyBoothPreviewTransform();
-            ScaleInkCanvasStrokes(currentMidpoint, ratio);
+            if (deferInk) UpdateBoothInkPreviewFromState();
+            else ScaleInkCanvasStrokes(currentMidpoint, ratio);
         }
 
         private void ApplyWinRTCanvasTwoFingerGesture(
@@ -627,6 +635,13 @@ namespace Ink_Canvas
                 return;
 
             var strokes = inkCanvas.GetSelectedStrokes();
+            if (strokes.Count == 0
+                && (_canvasGestureDeferredActive || TryBeginDeferredCanvasGesturePreview()))
+            {
+                UpdateDeferredCanvasGesturePreview(
+                    matrix, new Vector(scaleX, scaleY), scaleStrokeAttributes);
+                return;
+            }
             if (strokes.Count != 0)
             {
                 foreach (var stroke in strokes)

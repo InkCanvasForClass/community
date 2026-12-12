@@ -70,9 +70,12 @@ namespace InkCanvas.Calibration.Tests
                     ExternalGestureHistoryCommitsOnce,
                     RealtimeStrokeModelerPredictsAndSchedulerFlushes,
                     RawInputSharedRingRoundTripsTouchAndMouse,
+                    RawInputHelperPolicySkipsElevatedParent,
                     RawInputHelperModeStartsAndStops,
                     RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar,
-                    MultiMouseHandBackNotStolenByOtherCanvasMouse })
+                    MultiMouseHandBackNotStolenByOtherCanvasMouse,
+                    DesktopGestureDefersStrokeMutationUntilRelease,
+                    BoothZoomDefersInkMutationUntilRelease })
                 {
                     try { test(); Console.WriteLine("PASS Gesture " + test.Method.Name); }
                     catch (Exception ex)
@@ -733,6 +736,130 @@ namespace InkCanvas.Calibration.Tests
             Call(fixture.Window, "UpdateCommittedInkRendering");
             Check(!Field<bool>(fixture.Window, "_committedRebuildNeeded") && committedLayer.Visuals.Count == 1,
                 "CommittedInkLayer did not rebuild at new position on next touch");
+        }
+
+        private static void DesktopGestureDefersStrokeMutationUntilRelease()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Gesture.IsEnableTwoFingerTranslate = true;
+            settings.Gesture.IsEnableTwoFingerZoom = true;
+            settings.Gesture.IsEnableTwoFingerRotation = true;
+            using var fixture = new Fixture(settings);
+            Set(fixture.Window, "_currentMode", 0);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+
+            var originalPoints = fixture.Ink.StylusPoints.Clone();
+            var originalImageTransform = fixture.Image.RenderTransform;
+            int pointChanges = 0;
+            fixture.Ink.StylusPointsChanged += (_, _) => pointChanges++;
+            var downMethod = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+            var moveMethod = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
+            var upMethod = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+
+            downMethod.Invoke(fixture.Window, new[] { RawContactEvent(61, "Down", 300, 220), 0L });
+            downMethod.Invoke(fixture.Window, new[] { RawContactEvent(62, "Down", 500, 220), 0L });
+            moveMethod.Invoke(fixture.Window, new[] { RawContactEvent(61, "Move", 320, 230), 0L });
+            moveMethod.Invoke(fixture.Window, new[] { RawContactEvent(62, "Move", 560, 260), 0L });
+
+            Check(Field<bool>(fixture.Window, "_canvasGestureDeferredActive"),
+                "Desktop annotation gesture did not enter deferred preview mode");
+            Check(pointChanges == 0, "Desktop annotation gesture mutated stroke points during movement");
+            Check(fixture.Ink.StylusPoints.SequenceEqual(originalPoints),
+                "Desktop annotation gesture changed real stroke coordinates before release");
+            var previewTarget = Field<Grid>(fixture.Window, "InkCanvasGridForInkReplay");
+            Check(previewTarget.CacheMode is BitmapCache,
+                "Desktop annotation gesture did not enable the retained bitmap preview");
+            Check(!previewTarget.RenderTransform.Value.IsIdentity,
+                "Desktop annotation gesture did not apply the visual preview transform");
+            var stableTouchPoint = new Point(430, 260);
+            var transformedLocal = (Point)Call(fixture.Window,
+                "MapCanvasGesturePointToTransformedLocal", stableTouchPoint);
+            var stableTouchPointAgain = (Point)Call(fixture.Window,
+                "MapCanvasGestureInputPoint", transformedLocal);
+            Near(stableTouchPointAgain, stableTouchPoint,
+                "Deferred visual transform fed back into the next raw touch coordinate", 0.001);
+            var expectedFirstPoint = previewTarget.RenderTransform.Value
+                .Transform(originalPoints[0].ToPoint());
+            Check(fixture.Image.RenderTransform == originalImageTransform,
+                "Desktop annotation gesture eagerly rewrote image transforms during movement");
+
+            upMethod.Invoke(fixture.Window, new[] { RawContactEvent(61, "Up", 320, 230) });
+            upMethod.Invoke(fixture.Window, new[] { RawContactEvent(62, "Up", 560, 260) });
+
+            Check(!Field<bool>(fixture.Window, "_canvasGestureDeferredActive"),
+                "Desktop annotation gesture left deferred preview mode active after release");
+            Check(previewTarget.CacheMode == null,
+                "Desktop annotation gesture left the retained bitmap cache enabled");
+            Check(previewTarget.RenderTransform == null
+                || previewTarget.RenderTransform.Value.IsIdentity,
+                "Desktop annotation gesture left its preview transform on the canvas root");
+            Check(pointChanges > 0 && !fixture.Ink.StylusPoints.SequenceEqual(originalPoints),
+                "Desktop annotation gesture did not commit stroke points on release");
+            Near(fixture.Ink.StylusPoints[0].ToPoint(), expectedFirstPoint,
+                "Desktop annotation release did not commit the same transform shown by the preview");
+            Check(fixture.Image.RenderTransform != null
+                && fixture.Image.RenderTransform != originalImageTransform
+                && !fixture.Image.RenderTransform.Value.IsIdentity,
+                "Desktop annotation gesture did not commit the image transform on release");
+        }
+
+        private static void BoothZoomDefersInkMutationUntilRelease()
+        {
+            var settings = TranslationSettings();
+            using var fixture = new Fixture(settings);
+            Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+            Set(fixture.Window, "_boothPreviewScale", 2.0);
+            Set(fixture.Window, "_boothPreviewTranslateX", 10.0);
+            Set(fixture.Window, "_boothPreviewTranslateY", 20.0);
+
+            var originalPoints = fixture.Ink.StylusPoints.Clone();
+            double originalWidth = fixture.Ink.DrawingAttributes.Width;
+            int pointChanges = 0;
+            fixture.Ink.StylusPointsChanged += (_, _) => pointChanges++;
+
+            Check((bool)Call(fixture.Window, "EnsureBoothInkPreview"),
+                "Booth zoom did not enter retained ink preview mode");
+            Set(fixture.Window, "_boothPreviewScale", 3.0);
+            Set(fixture.Window, "_boothPreviewTranslateX", 30.0);
+            Set(fixture.Window, "_boothPreviewTranslateY", 10.0);
+            Call(fixture.Window, "UpdateBoothInkPreviewFromState");
+
+            var previewTarget = Field<Grid>(fixture.Window, "InkCanvasGridForInkReplay");
+            Check(previewTarget.CacheMode is BitmapCache,
+                "Booth zoom did not cache the ink layer during pinch");
+            Check(pointChanges == 0 && fixture.Ink.StylusPoints.SequenceEqual(originalPoints),
+                "Booth zoom mutated real stroke points during pinch");
+            var previewMatrix = previewTarget.RenderTransform.Value;
+            Check(Math.Abs(previewMatrix.M11 - 1.5) < 0.001
+                && Math.Abs(previewMatrix.OffsetX - 15) < 0.001
+                && Math.Abs(previewMatrix.OffsetY + 20) < 0.001,
+                $"Booth preview matrix did not preserve the pre-gesture camera transform: {previewMatrix}");
+            var stableTouchPoint = new Point(420, 260);
+            var transformedLocal = (Point)Call(fixture.Window,
+                "MapBoothInkPreviewPointToTransformedLocal", stableTouchPoint);
+            var stableTouchPointAgain = (Point)Call(fixture.Window,
+                "MapBoothInkPreviewInputPoint", transformedLocal);
+            Near(stableTouchPointAgain, stableTouchPoint,
+                "Booth retained preview fed back into raw touch coordinates", 0.001);
+            var expectedPoint = previewMatrix.Transform(originalPoints[0].ToPoint());
+
+            Call(fixture.Window, "CommitBoothInkPreview");
+
+            Check(!Field<bool>(fixture.Window, "_boothInkPreviewActive"),
+                "Booth zoom left retained preview mode active after release");
+            Check(previewTarget.CacheMode == null,
+                "Booth zoom left the retained bitmap cache enabled");
+            Check(previewTarget.RenderTransform == null
+                || previewTarget.RenderTransform.Value.IsIdentity,
+                "Booth zoom left a preview transform on the canvas root");
+            Check(pointChanges > 0, "Booth zoom did not commit stroke points on release");
+            Near(fixture.Ink.StylusPoints[0].ToPoint(), expectedPoint,
+                "Booth zoom commit did not match the retained preview transform");
+            Check(Math.Abs(fixture.Ink.DrawingAttributes.Width - originalWidth * 1.5) < 0.01,
+                "Booth zoom did not commit the previewed stroke width");
         }
 
         private static object RawContactEvent(int id, string kind, float x, float y)
