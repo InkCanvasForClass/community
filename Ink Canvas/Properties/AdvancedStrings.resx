@@ -146,10 +146,10 @@
     <value>日志以日期保存</value>
   </data>
   <data name="MultithreadedInk" xml:space="preserve">
-    <value>多线程墨迹渲染</value>
+    <value>多线程墨迹渲染（WPF/RawInput 专属）</value>
   </data>
   <data name="MultithreadedInkHint" xml:space="preserve">
-    <value>实时笔迹改由独立墨水线程绘制，主界面卡顿时墨迹也不会停住。打开后立即生效；若出现笔迹不显示或重影，请关闭。</value>
+    <value>仅控制 WPF/RawInput 自绘层：实时笔迹改由独立墨水线程绘制。WinRT InkPresenter 本身使用系统墨迹线程，不受此开关影响，因此 WinRT 模式下该设置会禁用。</value>
   </data>
   <data name="Logging" xml:space="preserve">
     <value>记录日志</value>

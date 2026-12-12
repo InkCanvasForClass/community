@@ -77,6 +77,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             var input = SettingsManager.Settings?.Input;
             ComboBoxInputMode.SelectedIndex = input == null || input.UseRawInputStack ? 1 : 0;
+            bool winRtInk = SettingsManager.Settings?.Canvas?.UseWinRTInk == true;
+            if (ComboBoxInputMode.Items.Count > 0
+                && ComboBoxInputMode.Items[0] is ComboBoxItem pointerItem)
+            {
+                pointerItem.Content = winRtInk
+                    ? "系统 Pointer（WinRT 墨迹）"
+                    : "WPF 原生输入";
+            }
             ToggleUseRawInputHelper.IsOn = input?.UseRawInputHelper == true;
             UpdateSummary();
 
@@ -102,8 +110,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (input == null) return;
 
             input.Mode = ComboBoxInputMode.SelectedIndex;
+            input.RawInputSuspendedForWinRTInk = false;
+            var mainWindow = Application.Current?.MainWindow as MainWindow;
+            if (input.UseRawInputStack && SettingsManager.Settings.Canvas?.UseWinRTInk == true)
+            {
+                // 输入模式选择 RawInput 时同步关闭 WinRT 湿墨，避免下一次工具切换又自动关掉 RawInput。
+                SettingsManager.Settings.Canvas.UseWinRTInk = false;
+            }
             SettingsManager.SaveSettingsToFile();
-            (Application.Current?.MainWindow as MainWindow)?.ApplyRawInputModeChange();
+            mainWindow?.SyncWinRTInkPipelineWithLogicalTool();
+            mainWindow?.ApplyRawInputModeChange();
             UpdateSummary();
         }
 
@@ -117,13 +133,24 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             var input = SettingsManager.Settings?.Input;
             bool raw = input?.UseRawInputStack != false;
-            TextBlockInputSummary.Text = raw
-                ? (_isAdministrator
+            bool winRtInk = SettingsManager.Settings?.Canvas?.UseWinRTInk == true;
+            if (raw)
+            {
+                TextBlockInputSummary.Text = _isAdministrator
                     ? "当前：RawInput 输入栈（管理员权限，进程内线程）"
                     : input?.UseRawInputHelper == true
-                    ? "当前：RawInput 输入栈（高权限 helper + 共享内存；启动失败自动回退进程内）"
-                    : "当前：RawInput 输入栈（进程内线程）")
-                : "当前：WPF 原生触摸（已生效）";
+                        ? "当前：RawInput 输入栈（高权限 helper + 共享内存；启动失败自动回退进程内）"
+                        : "当前：RawInput 输入栈（进程内线程）";
+            }
+            else if (winRtInk)
+            {
+                TextBlockInputSummary.Text =
+                    "当前：系统 Pointer → WinRT InkPresenter 覆盖层（不走 WPF 触摸）";
+            }
+            else
+            {
+                TextBlockInputSummary.Text = "当前：WPF 原生触摸（已生效）";
+            }
         }
     }
 }

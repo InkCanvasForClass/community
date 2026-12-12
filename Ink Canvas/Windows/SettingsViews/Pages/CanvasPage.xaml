@@ -340,9 +340,24 @@
                             SwitchName="ToggleSwitchShowCoordinateUnitMarks"
                             helpers:SettingsBinder.PropertyPath="Canvas.ShowCoordinateUnitMarks" />
 
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                               Text="几何 / 图形工具" />
+
+                    <handy:SettingsCard Header="点击几何后立即进入图形状态"
+                            Description="点击几何/图形工具时立即切换到 shape 状态并打开图形菜单。未选择具体图形就关闭菜单会回到原工具；选择图形后保持图形状态，无需长按固定。">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.AreaChart}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.ShapeButtonClickEntersShapeMode" />
+                    </handy:SettingsCard>
+
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                               Text="WPF / RawInput 专属墨迹选项" />
+
                     <!-- 实时墨迹平滑：滑动平均 + 弹簧阻尼 + 固定率重采样（TouchSuite.Ink 同款） -->
-                    <handy:SettingsCard Header="启用平滑"
-                            Description="书写过程中实时平滑：滑动平均抑制抖动 + 弹簧阻尼跟随 + 固定率重采样；抬手提交的就是平滑轨迹，收笔后不再整笔替换。关闭则按设备原始采样点落墨。">
+                    <handy:SettingsCard x:Name="CardRawInputSmoothing"
+                            Header="启用平滑（WPF/RawInput）"
+                            Description="仅用于 WPF/RawInput 实时墨迹：滑动平均 + 弹簧阻尼 + 固定率重采样。WinRT InkPresenter 使用系统内部平滑，不受此设置影响。">
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
                         </handy:SettingsCard.HeaderIcon>
@@ -350,8 +365,9 @@
                     </handy:SettingsCard>
 
                     <!-- 曲率感知前向预测：只画在独立预测层，不写入提交点 -->
-                    <handy:SettingsCard Header="启用笔迹预测"
-                            Description="在实时平滑的基础上按运动趋势向前补一小段预测笔迹，进一步降低跟手延迟；预测只画在独立预测层，不写入提交点，关闭后只显示设备已上报的采样点。">
+                    <handy:SettingsCard x:Name="CardRawInputPrediction"
+                            Header="启用笔迹预测（WPF/RawInput）"
+                            Description="仅用于 RawInput 自绘层：按运动趋势向前补一小段预测轨迹。WinRT Pointer 的内部预测由系统管理，此开关不会改变 WinRT 行为。">
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
                         </handy:SettingsCard.HeaderIcon>

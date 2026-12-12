@@ -146,10 +146,10 @@
     <value>Save logs by date</value>
   </data>
   <data name="MultithreadedInk" xml:space="preserve">
-    <value>Multithreaded ink rendering</value>
+    <value>Multithreaded ink rendering (WPF/RawInput only)</value>
   </data>
   <data name="MultithreadedInkHint" xml:space="preserve">
-    <value>Live ink is drawn on a dedicated render thread, so a stalled UI no longer freezes the stroke. Takes effect immediately; turn off if strokes vanish or ghost.</value>
+    <value>Controls only the WPF/RawInput self-rendered layer by moving live ink to a dedicated render thread. WinRT InkPresenter already uses the system ink thread and is unaffected, so this setting is disabled in WinRT mode.</value>
   </data>
   <data name="Logging" xml:space="preserve">
     <value>Enable logging</value>

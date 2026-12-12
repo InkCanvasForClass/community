@@ -38,6 +38,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     CardEnablePressureTouchMode.IsOn = settings.Canvas.EnablePressureTouchMode;
                     CardDisablePressure.IsOn = settings.Canvas.DisablePressure;
                     CardUseWinRTInk.IsOn = settings.Canvas.UseWinRTInk;
+                    UpdateInkBackendDependentControls(settings.Canvas.UseWinRTInk);
 
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
                     LoadBrushAutoRestoreColor(settings.Canvas.BrushAutoRestoreColor);
@@ -203,10 +204,71 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void ToggleSwitchUseWinRTInk_Toggled(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded) return;
-            SettingsManager.Settings.Canvas.UseWinRTInk = CardUseWinRTInk.IsOn;
+            bool enabled = CardUseWinRTInk.IsOn;
+            SettingsManager.Settings.Canvas.UseWinRTInk = enabled;
+            UpdateInkBackendDependentControls(enabled);
+
+            bool switchedFromRawInput = false;
+            bool restoredRawInput = false;
+            if (enabled && SettingsManager.Settings.Input?.UseRawInputStack == true)
+            {
+                // WinRT 湿墨覆盖层和 RawInput 自绘会同时出墨，必须二选一。
+                SettingsManager.Settings.Input.UseRawInputStack = false;
+                SettingsManager.Settings.Input.RawInputSuspendedForWinRTInk = true;
+                switchedFromRawInput = true;
+            }
+            else if (!enabled
+                && SettingsManager.Settings.Input?.RawInputSuspendedForWinRTInk == true)
+            {
+                SettingsManager.Settings.Input.UseRawInputStack = true;
+                SettingsManager.Settings.Input.RawInputSuspendedForWinRTInk = false;
+                restoredRawInput = true;
+            }
             SettingsManager.SaveSettingsToFile();
-            // 切换实验性墨迹管线：让 MainWindow 按当前逻辑工具挂载/卸载系统湿墨。
-            (Application.Current.MainWindow as MainWindow)?.SyncWinRTInkPipelineWithLogicalTool();
+
+            var mainWindow = Application.Current.MainWindow as MainWindow;
+            if (mainWindow == null) return;
+
+            if (enabled)
+                mainWindow.ResetWinRTInkFailure();
+            if (switchedFromRawInput || restoredRawInput)
+                mainWindow.ApplyRawInputModeChange();
+
+            mainWindow.SyncWinRTInkPipelineWithLogicalTool();
+            if (switchedFromRawInput)
+            {
+                mainWindow.ShowNotification(
+                    "已启用 WinRT 墨迹，RawInput 已停止；墨迹由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。");
+            }
+            else if (restoredRawInput)
+            {
+                mainWindow.ShowNotification(
+                    "已关闭 WinRT 墨迹，并恢复启用前的 RawInput 输入栈。");
+            }
+        }
+
+        private void UpdateInkBackendDependentControls(bool winRtInkEnabled)
+        {
+            bool enabled = !winRtInkEnabled;
+            string tip = winRtInkEnabled
+                ? "此选项只控制 WPF/RawInput 墨迹；WinRT InkPresenter 的平滑、预测和渲染线程由系统管理。"
+                : null;
+
+            if (CardRawInputSmoothing != null)
+            {
+                CardRawInputSmoothing.IsEnabled = enabled;
+                CardRawInputSmoothing.ToolTip = tip;
+            }
+            if (CardRawInputPrediction != null)
+            {
+                CardRawInputPrediction.IsEnabled = enabled;
+                CardRawInputPrediction.ToolTip = tip;
+            }
+            if (ToggleSwitchMultithreadedInk != null)
+            {
+                ToggleSwitchMultithreadedInk.IsEnabled = enabled;
+                ToggleSwitchMultithreadedInk.ToolTip = tip;
+            }
         }
 
         private void BrushAutoRestoreTimesTextBox_TextChanged(object sender, TextChangedEventArgs e)

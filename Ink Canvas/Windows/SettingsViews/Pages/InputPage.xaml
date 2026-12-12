@@ -15,14 +15,14 @@
 
         <handy:SettingsExpander x:Name="ExpanderInputMode"
                 Header="触摸输入来源"
-                Description="二选一：WPF 原生触摸，或直接解析 HID 报文的 RawInput 输入栈。切换后立即生效，两种模式不会同时工作。"
+                Description="二选一：系统 Pointer/WPF 触摸，或直接解析 HID 报文的 RawInput 输入栈。启用 WinRT 墨迹时，非 RawInput 路径由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。"
                 IsExpanded="True">
             <handy:SettingsExpander.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}" />
             </handy:SettingsExpander.HeaderIcon>
             <ComboBox x:Name="ComboBoxInputMode" MinWidth="220"
                       SelectionChanged="ComboBoxInputMode_SelectionChanged">
-                <ComboBoxItem Content="WPF 原生输入" />
+                <ComboBoxItem Content="系统 Pointer / WPF 输入" />
                 <ComboBoxItem Content="RawInput 输入栈" />
             </ComboBox>
             <handy:SettingsExpander.Items>
