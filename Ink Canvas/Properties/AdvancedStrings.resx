@@ -214,6 +214,12 @@
   <data name="Debug_PopupAnimationLog_Desc" xml:space="preserve">
     <value>开启后菜单弹出/收起/打断/完成这几个状态切换会各写一条 [PopupAnim] 日志（含进度与方向），用于排查菜单动画。只在状态变化点记录，同一菜单每秒最多 8 条，不写逐帧数据。默认关闭。</value>
   </data>
+  <data name="Debug_UInkSaveDiagnostics_Header" xml:space="preserve">
+    <value>输出 UInk 保存诊断日志</value>
+  </data>
+  <data name="Debug_UInkSaveDiagnostics_Desc" xml:space="preserve">
+    <value>开启后每次保存 UInk 墨迹会在日志中额外记录另存副本路径、被跳过的媒体对象数量和按页码绑定幻灯片的页数等诊断信息。关闭时保存只写一行「保存完成」日志，界面不再弹出保存提示。默认关闭。</value>
+  </data>
   <data name="Debug_IconSettings" xml:space="preserve">
     <value>图标设置</value>
   </data>

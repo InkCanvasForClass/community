@@ -21,6 +21,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 ToggleSwitchPPTComDebugProbe.IsOn = SettingsManager.Settings.Advanced.IsPPTComDebugProbeEnabled;
                 ToggleSwitchPPTPageFlipPreview.IsOn = SettingsManager.Settings.Advanced.IsPPTPageFlipPreviewVisible;
                 ToggleSwitchRealtimeInkDebugLog.IsOn = SettingsManager.Settings.Advanced.IsRealtimeInkDebugLogEnabled;
+                ToggleSwitchUInkSaveDiagnostics.IsOn = SettingsManager.Settings.Advanced.IsUInkSaveDiagnosticsEnabled;
                 ToggleSwitchRenderFpsOverlay.IsOn = SettingsManager.Settings.Advanced.IsRenderFpsOverlayEnabled;
                 ToggleSwitchUnlimitedFrameRate.IsOn = SettingsManager.Settings.Advanced.IsUnlimitedFrameRateEnabled;
                 ToggleSwitchPopupAnimationLog.IsOn = SettingsManager.Settings.Advanced.IsPopupAnimationLogEnabled;
@@ -82,6 +83,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 isOn
                     ? "[Debug] 实时笔迹详细调试日志已开启（落笔后查看 Configs/RealtimeInkDebugLive.json / PerformanceHistory.json）"
                     : "[Debug] 实时笔迹详细调试日志已关闭并尝试保存历史",
+                LogHelper.LogType.Info);
+        }
+
+        private void ToggleSwitchUInkSaveDiagnostics_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            bool isOn = ToggleSwitchUInkSaveDiagnostics.IsOn;
+            SettingsManager.Settings.Advanced.IsUInkSaveDiagnosticsEnabled = isOn;
+            if (MainWindow.Settings?.Advanced != null)
+                MainWindow.Settings.Advanced.IsUInkSaveDiagnosticsEnabled = isOn;
+            SettingsManager.SaveSettingsToFile();
+
+            LogHelper.WriteLogToFile(
+                isOn ? "[Debug] UInk 保存诊断日志已开启" : "[Debug] UInk 保存诊断日志已关闭",
                 LogHelper.LogType.Info);
         }
 

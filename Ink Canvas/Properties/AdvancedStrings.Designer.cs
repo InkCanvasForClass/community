@@ -135,6 +135,10 @@ namespace Ink_Canvas.Properties
 
         public static string Debug_PopupAnimationLog_Desc => ResourceManager.GetString(nameof(Debug_PopupAnimationLog_Desc), _resourceCulture);
 
+        public static string Debug_UInkSaveDiagnostics_Header => ResourceManager.GetString(nameof(Debug_UInkSaveDiagnostics_Header), _resourceCulture);
+
+        public static string Debug_UInkSaveDiagnostics_Desc => ResourceManager.GetString(nameof(Debug_UInkSaveDiagnostics_Desc), _resourceCulture);
+
         public static string Debug_IconSettings => ResourceManager.GetString(nameof(Debug_IconSettings), _resourceCulture);
 
         public static string Debug_SettingsExpanderExample => ResourceManager.GetString(nameof(Debug_SettingsExpanderExample), _resourceCulture);

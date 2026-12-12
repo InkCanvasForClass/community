@@ -213,6 +213,12 @@
   <data name="Debug_PopupAnimationLog_Desc" xml:space="preserve">
     <value>開啟後選單彈出/收起/打斷/完成這幾個狀態切換會各寫一條 [PopupAnim] 日誌（含進度與方向），用於排查選單動畫。只在狀態變化點記錄，同一選單每秒最多 8 條，不寫逐幀資料。預設關閉。</value>
   </data>
+  <data name="Debug_UInkSaveDiagnostics_Header" xml:space="preserve">
+    <value>輸出 UInk 儲存診斷日誌</value>
+  </data>
+  <data name="Debug_UInkSaveDiagnostics_Desc" xml:space="preserve">
+    <value>開啟後每次儲存 UInk 墨跡會在日誌中額外記錄另存副本路徑、被略過的媒體物件數量和按頁碼綁定投影片的頁數等診斷資訊。關閉時儲存只寫一行「儲存完成」日誌，介面不再彈出儲存提示。預設關閉。</value>
+  </data>
   <data name="Debug_IconSettings" xml:space="preserve">
     <value>换装间</value>
   </data>

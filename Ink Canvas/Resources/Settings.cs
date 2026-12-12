@@ -1878,6 +1878,13 @@ namespace Ink_Canvas
         [JsonProperty("isPopupAnimationLogEnabled")]
         public bool IsPopupAnimationLogEnabled { get; set; } = false;
 
+        /// <summary>
+        /// UInk 保存诊断日志：开启后每次保存 UInk 墨迹会在日志中额外记录另存副本路径、
+        /// 被跳过的媒体对象数量、按页码绑定幻灯片的页数等明细，默认关闭。
+        /// </summary>
+        [JsonProperty("isUInkSaveDiagnosticsEnabled")]
+        public bool IsUInkSaveDiagnosticsEnabled { get; set; } = false;
+
         [JsonProperty("isEnableFullScreenHelper")]
         public bool IsEnableFullScreenHelper { get; set; }
 
