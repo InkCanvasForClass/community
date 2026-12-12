@@ -196,15 +196,16 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile($"[UInk] 保存完成: {actual}, {context.Pages.Count} 页", LogHelper.LogType.Info);
                 int byPosition = context.Workspace.WorkspaceType == (int)UInkWorkspaceType.Presentation
                     ? context.Pages.Count(page => page.Canvas.Binding == 1 && page.Canvas.PageKind != 1 && page.Canvas.PageState != 1) : 0;
-                if (actual != null && (byPosition > 0 || newNotice || (!timed && context.DroppedMediaCount != 0) ||
+                if (actual != null && Settings?.Advanced?.IsUInkSaveDiagnosticsEnabled == true &&
+                    (byPosition > 0 || newNotice || (!timed && context.DroppedMediaCount != 0) ||
                     !string.Equals(actual, path, StringComparison.OrdinalIgnoreCase)))
                 {
                     string message = string.Format(archiving && !string.Equals(actual, path, StringComparison.OrdinalIgnoreCase)
                         ? UInkText("PptArchiveCopy") : MainWindowStrings.Main_Strokes_SaveUInkSuccess, actual);
                     if (context.DroppedMediaCount != 0)
-                        message += Environment.NewLine + string.Format(UInkText("MediaDropped"), context.DroppedMediaCount);
-                    if (byPosition > 0) message += Environment.NewLine + string.Format(UInkText("PptByPosition"), byPosition);
-                    ShowNotification(message);
+                        message += "; " + string.Format(UInkText("MediaDropped"), context.DroppedMediaCount);
+                    if (byPosition > 0) message += "; " + string.Format(UInkText("PptByPosition"), byPosition);
+                    LogHelper.WriteLogToFile("[UInk] " + message, LogHelper.LogType.Info);
                 }
             }
             catch (Exception ex) { ReportUInkSaveFailure(ex); }
@@ -212,8 +213,7 @@ namespace Ink_Canvas
 
         private void ReportUInkSaveFailure(Exception ex)
         {
-            ShowNotification(MainWindowStrings.Main_Strokes_SaveUInkFailed);
-            LogHelper.WriteLogToFile($"UInk 保存失败 | {ex}", LogHelper.LogType.Error);
+            LogHelper.WriteLogToFile($"{MainWindowStrings.Main_Strokes_SaveUInkFailed} | {ex}", LogHelper.LogType.Error);
         }
 
         internal bool HasSavableDocumentContent()
@@ -692,8 +692,25 @@ namespace Ink_Canvas
             int generation = _uinkOpenRequest;
             string notice = await opening;
             if (generation != _uinkOpenRequest) return false;
-            if (notice != null) ShowNotification(notice);
+            ReportUInkOpenNotice(notice);
             return true;
+        }
+
+        // 打开类提示写入日志；打开失败/文件无效/页面冻结这类必须让用户看见的结果仍走通知。
+        private static bool IsUInkOpenFailureNotice(string notice) =>
+            string.Equals(notice, MainWindowStrings.Main_Strokes_UInkInvalid, StringComparison.Ordinal) ||
+            string.Equals(notice, MainWindowStrings.Main_Strokes_OpenFailed, StringComparison.Ordinal) ||
+            string.Equals(notice, MainWindowStrings.Main_Freeze_PageFrozen, StringComparison.Ordinal);
+
+        private void ReportUInkOpenNotice(string notice)
+        {
+            if (string.IsNullOrEmpty(notice)) return;
+            if (IsUInkOpenFailureNotice(notice))
+            {
+                ShowNotification(notice);
+                return;
+            }
+            LogHelper.WriteLogToFile("[UInk] " + notice.Replace(Environment.NewLine, "; "), LogHelper.LogType.Info);
         }
 
         private void WatchUInkResourcesOnClose()
@@ -946,7 +963,7 @@ namespace Ink_Canvas
             RestoreMultiTouchModeState(index);
             SyncPdfPageSidebarWithCanvas();
             if (firstVisit && page.HasLayerOrderFallback)
-                ShowNotification(UInkText("LayerOrder") + Environment.NewLine + UInkText("SaveAs"));
+                ReportUInkOpenNotice(UInkText("LayerOrder") + Environment.NewLine + UInkText("SaveAs"));
             return true;
         }
 
@@ -1349,7 +1366,7 @@ namespace Ink_Canvas
         private void ReportUInkMediaNotice(UInkPageData page, UInkMediaRestoreCache resources)
         {
             string notice = TakeUInkMediaNotice(page.ReadResult, resources);
-            if (notice != null) ShowNotification(notice);
+            ReportUInkOpenNotice(notice);
         }
 
         internal static async Task NavigateRestoredPdfAsync(PdfEmbeddedView view, bool previous)

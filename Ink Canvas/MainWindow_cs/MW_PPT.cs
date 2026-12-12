@@ -1698,7 +1698,7 @@ namespace Ink_Canvas
                         WatchUInkResourcesOnClose();
                         string notice = await RestorePptShowUInkAsync(uinkArchivePath, totalSlides);
                         if (openingShow != _showGeneration || isEnteredSlideShowEndEvent) return;
-                        if (notice != null) ShowNotification(notice);
+                        ReportUInkOpenNotice(notice);
                     }
 
                     SetFloatingBarContentVisibility(true);

@@ -438,6 +438,7 @@ FodyWeavers.xsd
 telemetry_dsn.txt
 **/telemetry_token.txt
 /Ink Canvas/.trae
+/.trae
 /ClassIsland-1.7.0.1
 /.idea
 SKILL_FloatingToolbarRefactoring.md

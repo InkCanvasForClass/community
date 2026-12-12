@@ -213,6 +213,12 @@
   <data name="Debug_PopupAnimationLog_Desc" xml:space="preserve">
     <value>When enabled, each menu popup state change (open/close/interrupt/finish) writes one [PopupAnim] log line with progress and direction, for diagnosing menu animations. Only state changes are logged, at most 8 lines per menu per second; no per-frame data. Off by default.</value>
   </data>
+  <data name="Debug_UInkSaveDiagnostics_Header" xml:space="preserve">
+    <value>Log UInk save diagnostics</value>
+  </data>
+  <data name="Debug_UInkSaveDiagnostics_Desc" xml:space="preserve">
+    <value>When enabled, every UInk ink save also logs diagnostic details such as the copied file path, the number of skipped media items, and pages matched by slide number. When disabled, only a single save-completed line is logged and no save notification is shown. Off by default.</value>
+  </data>
   <data name="Debug_IconSettings" xml:space="preserve">
     <value>Icon Settings</value>
   </data>
