@@ -413,6 +413,13 @@ namespace Ink_Canvas
         [JsonProperty("useRawInputHelper")]
         public bool UseRawInputHelper { get; set; } = true;
 
+        /// <summary>
+        /// 因启用 WinRT InkPresenter 而临时停用了 RawInput。
+        /// 关闭 WinRT 墨迹时据此恢复用户原来的 RawInput 选择。
+        /// </summary>
+        [JsonProperty("rawInputSuspendedForWinRTInk")]
+        public bool RawInputSuspendedForWinRTInk { get; set; } = false;
+
         /// <summary>输入模式（0=WPF 原生，1=RawInput）。仅用于设置页下拉框，持久化仍走 UseRawInputStack。</summary>
         [JsonIgnore]
         public int Mode
@@ -600,6 +607,12 @@ namespace Ink_Canvas
         /// <summary>实验性：启用 WinRT 系统墨迹管线（CoreInkIndependentInputSource + 系统 Wet Ink），关闭时回退 WPF 原生墨迹。</summary>
         [JsonProperty("useWinRTInk")]
         public bool UseWinRTInk { get; set; } = false;
+        /// <summary>
+        /// 点击几何/图形工具时立即进入 shape 状态并打开图形菜单。
+        /// 未选择具体图形就关闭菜单时恢复原工具；选择图形后保持 shape 状态。
+        /// </summary>
+        [JsonProperty("shapeButtonClickEntersShapeMode")]
+        public bool ShapeButtonClickEntersShapeMode { get; set; } = false;
         [JsonProperty("palmEraserSensitivity")]
         public int PalmEraserSensitivity { get; set; } = 0; // 已废弃：仅用于兼容旧配置，运行时不再读取
 

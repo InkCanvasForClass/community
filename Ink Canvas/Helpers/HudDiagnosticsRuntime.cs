@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls.Primitives;
@@ -58,7 +59,8 @@ namespace Ink_Canvas.Helpers
             string wpfSurface,
             string recognitionEngine,
             string environment,
-            string inkRuntime)
+            string inkRuntime,
+            IntPtr winRtInkOverlayHandle)
         {
             WinRtInkActive = winRtInkActive;
             InputPath = inputPath;
@@ -68,6 +70,7 @@ namespace Ink_Canvas.Helpers
             RecognitionEngine = recognitionEngine;
             Environment = environment;
             InkRuntime = inkRuntime;
+            WinRtInkOverlayHandle = winRtInkOverlayHandle;
         }
 
         public bool WinRtInkActive { get; }
@@ -78,6 +81,24 @@ namespace Ink_Canvas.Helpers
         public string RecognitionEngine { get; }
         public string Environment { get; }
         public string InkRuntime { get; }
+        public IntPtr WinRtInkOverlayHandle { get; }
+    }
+
+    internal readonly struct HudWinRtCanvasSnapshot
+    {
+        public HudWinRtCanvasSnapshot(
+            HudFrameSnapshot commit,
+            bool hasPresentedFps,
+            double presentedFps)
+        {
+            Commit = commit;
+            HasPresentedFps = hasPresentedFps;
+            PresentedFps = presentedFps;
+        }
+
+        public HudFrameSnapshot Commit { get; }
+        public bool HasPresentedFps { get; }
+        public double PresentedFps { get; }
     }
 
     /// <summary>
@@ -108,6 +129,8 @@ namespace Ink_Canvas.Helpers
         private readonly Dictionary<UIElement, HudFrameTarget> _activityTargets =
             new Dictionary<UIElement, HudFrameTarget>();
         private readonly List<ActivityBinding> _activityBindings = new List<ActivityBinding>();
+        private readonly DwmWindowPresentSampler _winRtPresentSampler =
+            new DwmWindowPresentSampler();
 
         private long _lastRenderingTimeTicks = long.MinValue;
         private long _canvasActiveUntilTicks;
@@ -331,6 +354,22 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        internal HudWinRtCanvasSnapshot TakeWinRtCanvasSnapshot(IntPtr overlayHwnd)
+        {
+            long now = Stopwatch.GetTimestamp();
+            HudFrameSnapshot commit;
+            lock (_gate)
+            {
+                commit = TakeTimelineSnapshot(_winRtCanvas, now, true, true);
+            }
+
+            var presented = _winRtPresentSampler.Sample(overlayHwnd, now);
+            return new HudWinRtCanvasSnapshot(
+                commit,
+                presented.HasValue,
+                presented.Fps);
+        }
+
         private static HudFrameSnapshot TakeTimelineSnapshot(
             FrameTimeline timeline,
             long now,
@@ -464,6 +503,154 @@ namespace Ink_Canvas.Helpers
                 return new List<long>(_ticks);
             }
         }
+
+        /// <summary>
+        /// DComp commit 不等于 DWM 实际显示的 unique frame。这里按 WinRT 覆盖层 HWND
+        /// 查询 DWM 的 cFramesDisplayed 增量，给 HUD 一个真实的上屏 FPS。
+        /// </summary>
+        private sealed class DwmWindowPresentSampler
+        {
+            private IntPtr _hwnd;
+            private ulong _lastFrameCount;
+            private long _lastSampleTick;
+            private bool _seenFrameAdvance;
+
+            internal PresentSample Sample(IntPtr hwnd, long now)
+            {
+                if (hwnd == IntPtr.Zero)
+                {
+                    Reset();
+                    return default;
+                }
+
+                if (hwnd != _hwnd)
+                {
+                    Reset();
+                    _hwnd = hwnd;
+                }
+
+                try
+                {
+                    var timing = new DwmTimingInfo
+                    {
+                        cbSize = (uint)Marshal.SizeOf<DwmTimingInfo>()
+                    };
+                    int hr = DwmGetCompositionTimingInfo(hwnd, out timing);
+                    if (hr < 0)
+                    {
+                        Reset();
+                        _hwnd = hwnd;
+                        return default;
+                    }
+
+                    ulong frameCount = timing.cFramesDisplayed;
+                    if (_lastSampleTick == 0)
+                    {
+                        _lastFrameCount = frameCount;
+                        _lastSampleTick = now;
+                        return default;
+                    }
+
+                    if (frameCount > _lastFrameCount)
+                        _seenFrameAdvance = true;
+
+                    double elapsedMs = ToMilliseconds(now - _lastSampleTick);
+                    ulong frameDelta = frameCount >= _lastFrameCount
+                        ? frameCount - _lastFrameCount
+                        : 0;
+                    _lastFrameCount = frameCount;
+                    _lastSampleTick = now;
+
+                    if (!_seenFrameAdvance || elapsedMs <= 0)
+                        return default;
+
+                    return new PresentSample(true, frameDelta * 1000.0 / elapsedMs);
+                }
+                catch
+                {
+                    Reset();
+                    _hwnd = hwnd;
+                    return default;
+                }
+            }
+
+            private void Reset()
+            {
+                _hwnd = IntPtr.Zero;
+                _lastFrameCount = 0;
+                _lastSampleTick = 0;
+                _seenFrameAdvance = false;
+            }
+
+            internal readonly struct PresentSample
+            {
+                internal PresentSample(bool hasValue, double fps)
+                {
+                    HasValue = hasValue;
+                    Fps = fps;
+                }
+
+                internal bool HasValue { get; }
+                internal double Fps { get; }
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DwmTimingInfo
+        {
+            internal uint cbSize;
+            internal UnsignedRatio rateRefresh;
+            internal ulong qpcRefreshPeriod;
+            internal UnsignedRatio rateCompose;
+            internal ulong qpcVBlank;
+            internal ulong cRefresh;
+            internal uint cDXRefresh;
+            internal ulong qpcCompose;
+            internal ulong cFrame;
+            internal uint cDXPresent;
+            internal ulong cRefreshFrame;
+            internal ulong cFrameSubmitted;
+            internal uint cDXPresentSubmitted;
+            internal ulong cFrameConfirmed;
+            internal uint cDXPresentConfirmed;
+            internal ulong cRefreshConfirmed;
+            internal uint cDXRefreshConfirmed;
+            internal ulong cFramesLate;
+            internal uint cFramesOutstanding;
+            internal ulong cFrameDisplayed;
+            internal ulong qpcFrameDisplayed;
+            internal ulong cRefreshFrameDisplayed;
+            internal ulong cFrameComplete;
+            internal ulong qpcFrameComplete;
+            internal ulong cFramePending;
+            internal ulong qpcFramePending;
+            internal ulong cFramesDisplayed;
+            internal ulong cFramesComplete;
+            internal ulong cFramesPending;
+            internal ulong cFramesAvailable;
+            internal ulong cFramesDropped;
+            internal ulong cFramesMissed;
+            internal ulong cRefreshNextDisplayed;
+            internal ulong cRefreshNextPresented;
+            internal ulong cRefreshesDisplayed;
+            internal ulong cRefreshesPresented;
+            internal ulong cRefreshStarted;
+            internal ulong cPixelsReceived;
+            internal ulong cPixelsDrawn;
+            internal ulong cBuffersEmpty;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct UnsignedRatio
+        {
+            internal uint uiNumerator;
+            internal uint uiDenominator;
+        }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetCompositionTimingInfo(
+            IntPtr hwnd,
+            out DwmTimingInfo timingInfo);
 
         private sealed class ActivityBinding
         {

@@ -224,19 +224,25 @@ namespace Ink_Canvas.Helpers
                 reference);
 
             bool winRtCanvas = runtime?.WinRtInkActive == true;
-            var canvas = _diagnostics.TakeSnapshot(HudFrameTarget.Canvas, winRtCanvas);
-            bool canvasActive = !winRtCanvas || canvas.SinceLastFrameMs <= IdleThresholdMs;
-            if (winRtCanvas && canvas.FrameCount == 0)
-                canvasActive = false;
-            UpdateFrameRow(
-                _canvasRow,
-                canvas.Fps,
-                canvas.WorstFrameMs,
-                canvas.FrameCount,
-                canvas.SinceLastFrameMs,
-                canvas.IsAvailable,
-                canvasActive,
-                reference);
+            if (winRtCanvas)
+            {
+                var winRtCanvasSnapshot = _diagnostics.TakeWinRtCanvasSnapshot(
+                    runtime?.WinRtInkOverlayHandle ?? IntPtr.Zero);
+                UpdateWinRtCanvasFrameRow(_canvasRow, winRtCanvasSnapshot, reference);
+            }
+            else
+            {
+                var canvas = _diagnostics.TakeSnapshot(HudFrameTarget.Canvas);
+                UpdateFrameRow(
+                    _canvasRow,
+                    canvas.Fps,
+                    canvas.WorstFrameMs,
+                    canvas.FrameCount,
+                    canvas.SinceLastFrameMs,
+                    canvas.IsAvailable,
+                    canvas.IsActive,
+                    reference);
+            }
 
             UpdateWindowFrameRow(_toolbarRow, HudFrameTarget.Toolbar, reference, "未显示");
             UpdateWindowFrameRow(_menuRow, HudFrameTarget.Menu, reference, "未打开");
@@ -257,9 +263,9 @@ namespace Ink_Canvas.Helpers
             }
 
             SetContextValue(_inputRow, runtime.InputPath);
-            SetContextValue(_canvasBackendRow, runtime.CanvasInkBackend);
+            SetBackendValue(_canvasBackendRow, runtime.CanvasInkBackend);
             SetContextValue(_wpfSurfaceRow, runtime.WpfSurface);
-            SetContextValue(_recognitionRow, runtime.RecognitionEngine);
+            SetBackendValue(_recognitionRow, runtime.RecognitionEngine);
             SetContextValue(_environmentRow, runtime.Environment);
             SetContextValue(_inkRuntimeRow, runtime.InkRuntime);
 
@@ -289,6 +295,46 @@ namespace Ink_Canvas.Helpers
                 snapshot.IsActive,
                 reference,
                 unavailableText);
+        }
+
+        private static void UpdateWinRtCanvasFrameRow(
+            HudRow row,
+            HudWinRtCanvasSnapshot snapshot,
+            double reference)
+        {
+            var commit = snapshot.Commit;
+            bool idle = commit.SinceLastFrameMs > IdleThresholdMs;
+            if (idle)
+            {
+                row.Value.Text = "空闲";
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+
+            if (commit.FrameCount < 2 || commit.Fps <= 0)
+            {
+                row.Value.Text = "采样中";
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+
+            if (snapshot.HasPresentedFps)
+            {
+                row.Value.Text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "上屏 {0:F1} FPS · 提交 {1:F0}/s",
+                    snapshot.PresentedFps,
+                    commit.Fps);
+                row.Value.Foreground = GetRateBrush(snapshot.PresentedFps, reference);
+            }
+            else
+            {
+                row.Value.Text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "提交 {0:F0}/s · 上屏 --",
+                    commit.Fps);
+                row.Value.Foreground = ValueBrush;
+            }
         }
 
         private static void UpdateFrameRow(
@@ -397,6 +443,34 @@ namespace Ink_Canvas.Helpers
         {
             row.Value.Text = string.IsNullOrWhiteSpace(value) ? "--" : value;
             row.Value.Foreground = ValueBrush;
+        }
+
+        private static void SetBackendValue(HudRow row, string value)
+        {
+            row.Value.Text = string.IsNullOrWhiteSpace(value) ? "--" : value;
+            if (value == null)
+            {
+                row.Value.Foreground = IdleBrush;
+                return;
+            }
+            if (value.Contains("失败") || value.Contains("缺失")
+                || value.Contains("占用") || value.Contains("故障"))
+            {
+                row.Value.Foreground = ActiveRed;
+            }
+            else if (value.Contains("已连接") || value.Contains("已启动"))
+            {
+                row.Value.Foreground = ActiveGreen;
+            }
+            else if (value.Contains("等待") || value.Contains("未启动")
+                || value.Contains("待命") || value.Contains("准备启动"))
+            {
+                row.Value.Foreground = ActiveAmber;
+            }
+            else
+            {
+                row.Value.Foreground = ValueBrush;
+            }
         }
 
         private static TextBlock CreateSectionHeader(string text)

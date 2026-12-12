@@ -1,6 +1,7 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
 using Ink_Canvas.Ink.WinRT;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -41,6 +42,7 @@ namespace Ink_Canvas
         private bool _winRTInkStarted;
         private bool _winRTInkDisabled;
         private bool _winRTInkDeviceFailureNotified;
+        private string _winRTInkLastFailure;
 
         private WinRTInkConfig _winRTInkConfig;
         private readonly Queue<Action> _winRTInkPendingDry = new Queue<Action>();
@@ -56,6 +58,58 @@ namespace Ink_Canvas
 
         internal bool IsWinRTInkPipelineAvailable =>
             _winRTInkStarted && !_winRTInkDisabled;
+
+        internal IntPtr WinRtInkOverlayHandle =>
+            IsWinRTInkPipelineAvailable
+                ? _winRTInkOverlay?.OverlayHandle ?? IntPtr.Zero
+                : IntPtr.Zero;
+
+        /// <summary>
+        /// HUD / 设置页使用的 WinRT 湿墨实时状态，区分真正不可用的原因，而不是只显示“待命”。
+        /// </summary>
+        internal string DescribeWinRTInkPipelineState()
+        {
+            if (Settings?.Canvas?.UseWinRTInk != true)
+                return "未启用";
+            if (_winRTInkDisabled)
+            {
+                return string.IsNullOrWhiteSpace(_winRTInkLastFailure)
+                    ? "启动失败 · 已回退 WPF"
+                    : "启动失败 · " + _winRTInkLastFailure;
+            }
+            if (IsWinRTInkPipelineAvailable)
+                return "已启动 · InkPresenter/DComp";
+            if (Settings.Input?.UseRawInputStack == true)
+                return "被 RawInput 占用 · 无法启动";
+
+            switch (ResolveLogicalInkTool())
+            {
+                case LogicalInkTool.Pen:
+                    break;
+                case LogicalInkTool.Cursor:
+                    return "等待画笔工具 · 当前为光标/漫游";
+                case LogicalInkTool.PointEraser:
+                case LogicalInkTool.StrokeEraser:
+                    return "等待画笔工具 · 当前为橡皮";
+                case LogicalInkTool.Select:
+                    return "等待画笔工具 · 当前为选择";
+                case LogicalInkTool.Shape:
+                    return "等待画笔工具 · 当前为形状";
+                default:
+                    return "等待画笔工具";
+            }
+
+            if (new WindowInteropHelper(this).Handle == IntPtr.Zero)
+                return "等待窗口句柄";
+            return "准备启动";
+        }
+
+        internal void ResetWinRTInkFailure()
+        {
+            _winRTInkDisabled = false;
+            _winRTInkDeviceFailureNotified = false;
+            _winRTInkLastFailure = null;
+        }
 
         /// <summary>
         /// 逐指针 / 逐手势增量热路径的异常计数。坏设备下这些回调可能每帧抛异常，
@@ -77,8 +131,38 @@ namespace Ink_Canvas
         {
             if (inkCanvas == null)
                 return;
-            if (Settings?.Canvas?.UseWinRTInk == true
-                && ResolveLogicalInkTool() == LogicalInkTool.Pen)
+
+            if (Settings?.Canvas?.UseWinRTInk != true)
+            {
+                bool restoreRawInput =
+                    Settings.Input?.RawInputSuspendedForWinRTInk == true;
+                if (restoreRawInput)
+                {
+                    Settings.Input.UseRawInputStack = true;
+                    Settings.Input.RawInputSuspendedForWinRTInk = false;
+                    SettingsManager.SaveSettingsToFile();
+                }
+
+                ResetWinRTInkFailure();
+                ShutdownWinRTInkPipeline();
+                if (restoreRawInput)
+                    ApplyRawInputModeChange();
+                return;
+            }
+
+            if (Settings.Input?.UseRawInputStack == true)
+            {
+                // 兼容旧配置和“先开 RawInput、后开 WinRT”的路径：
+                // WinRT 湿墨由覆盖层接收系统 Pointer；RawInput 栈必须先停掉，
+                // 否则两套输入会争用同一批触点，且这里的 Pointer 路径不经过 WPF 触摸。
+                Settings.Input.UseRawInputStack = false;
+                Settings.Input.RawInputSuspendedForWinRTInk = true;
+                SettingsManager.SaveSettingsToFile();
+                ApplyRawInputModeChange();
+                return;
+            }
+
+            if (ResolveLogicalInkTool() == LogicalInkTool.Pen)
             {
                 if (_winRTInkStarted && !_winRTInkDisabled)
                 {
@@ -1837,6 +1921,10 @@ namespace Ink_Canvas
         private void DisableWinRTInkAfterFailure(Exception ex, bool notify)
         {
             _winRTInkDisabled = true;
+            var rootCause = ex?.GetBaseException();
+            _winRTInkLastFailure = string.IsNullOrWhiteSpace(rootCause?.Message)
+                ? "未知启动错误"
+                : rootCause.Message;
             try
             {
                 _winRTInkInputGate.CanvasInputEnabled = false;

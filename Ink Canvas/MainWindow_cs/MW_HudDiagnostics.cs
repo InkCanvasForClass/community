@@ -13,7 +13,9 @@ namespace Ink_Canvas
 
             if (!IsRawInputStackEnabled)
             {
-                inputPath = "WPF 原生";
+                inputPath = Settings?.Canvas?.UseWinRTInk == true
+                    ? "系统 Pointer · WinRT 覆盖层"
+                    : "WPF 原生";
             }
             else if (!_rawInputInitialized)
             {
@@ -46,9 +48,7 @@ namespace Ink_Canvas
             }
             else if (Settings?.Canvas?.UseWinRTInk == true)
             {
-                canvasInkBackend = _winRTInkDisabled
-                    ? "WinRT 故障 · 已回退 WPF"
-                    : "WinRT 待命 · 当前为 WPF";
+                canvasInkBackend = "WinRT · " + DescribeWinRTInkPipelineState();
             }
             else if (_rawInputInitialized && IsRawInputStackEnabled)
             {
@@ -71,7 +71,8 @@ namespace Ink_Canvas
             switch (recognitionMode)
             {
                 case ShapeRecognitionEngineMode.IACore:
-                    recognitionEngine = "IACore";
+                    recognitionEngine =
+                        "IACore · " + IpcIACoreClient.Instance.DescribeStatus();
                     break;
                 case ShapeRecognitionEngineMode.WinRT:
                     recognitionEngine = "WinRT";
@@ -80,6 +81,11 @@ namespace Ink_Canvas
                     recognitionEngine = useWinRtRecognition
                         ? "Auto → WinRT"
                         : "Auto → IACore";
+                    if (!useWinRtRecognition)
+                    {
+                        recognitionEngine +=
+                            " · " + IpcIACoreClient.Instance.DescribeStatus();
+                    }
                     break;
             }
             if (Settings?.InkToShape?.IsInkToShapeEnabled != true)
@@ -93,7 +99,13 @@ namespace Ink_Canvas
                 pieces += " · 无限帧率";
 
             string inkRuntime;
-            if (InkLiveRender.Enabled)
+            if (Settings?.Canvas?.UseWinRTInk == true)
+            {
+                inkRuntime = winRtActive
+                    ? "WinRT 系统墨迹线程 · OS InkPresenter（WPF 多线程墨迹开关不适用）"
+                    : "WinRT 未运行 · WPF 多线程墨迹开关仅在 WPF/RawInput 自绘时生效";
+            }
+            else if (InkLiveRender.Enabled)
             {
                 inkRuntime = "墨迹线程 " + InkLiveRender.DescribeState();
                 string latency = InkLatencyStats.Describe(InkLiveRender.IsReady);
@@ -113,7 +125,8 @@ namespace Ink_Canvas
                 wpfSurface,
                 recognitionEngine,
                 pieces,
-                inkRuntime);
+                inkRuntime,
+                WinRtInkOverlayHandle);
         }
     }
 }

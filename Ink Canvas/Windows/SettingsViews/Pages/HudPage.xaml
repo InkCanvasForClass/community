@@ -23,7 +23,7 @@
         </handy:SettingsCard>
 
         <handy:SettingsCard Header="画布"
-                            Description="画布活动期间的 WPF 帧率；WinRT 湿墨管线开启时直接读取 DComp commit 帧。">
+                            Description="画布活动期间的 WPF 帧率；WinRT 湿墨开启时同时显示 DComp 提交频率，并在 DWM 提供数据时显示覆盖层真实上屏 FPS。">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
             </handy:SettingsCard.HeaderIcon>
@@ -74,7 +74,7 @@
         </handy:SettingsCard>
 
         <handy:SettingsCard Header="画布墨迹后端"
-                            Description="显示当前实际走 WPF InkCanvas、RawInput 湿墨还是 WinRT InkPresenter。">
+                            Description="显示当前实际走 WPF InkCanvas、RawInput 湿墨还是 WinRT InkPresenter，并标出 WinRT 被 RawInput、工具或启动故障阻塞的原因。">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Draw}" />
             </handy:SettingsCard.HeaderIcon>
@@ -90,7 +90,7 @@
         </handy:SettingsCard>
 
         <handy:SettingsCard Header="识别引擎"
-                            Description="显示形状识别当前解析到 IACore、WinRT 或 Auto 的实际落点。">
+                            Description="显示形状识别当前解析到 IACore、WinRT 或 Auto 的实际落点；IACore 同时显示 IPC helper 是否连接成功、PID 或失败原因。">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Library}" />
             </handy:SettingsCard.HeaderIcon>
