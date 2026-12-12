@@ -10,13 +10,16 @@ namespace InkCanvas.PPT.Tests
 {
     public class AgentLinkTests
     {
-        [Fact]
-        public async Task JoiningAnAlreadyRunningShowSynchronizesWithoutAnotherOfficeEvent()
+        [Theory]
+        [InlineData(0)]
+        [InlineData(12345)]
+        public async Task JoiningAnAlreadyRunningShowSynchronizesWithoutAnotherOfficeEvent(int showWindowHandle)
         {
             using var workspace = new TestWorkspace();
             using var peer = new AgentPeer(new PPTState
             {
-                PresentationName = "地理.pptx", SlideIndex = 7, TotalSlides = 12, IsRunning = true
+                PresentationName = "地理.pptx", SlideIndex = 7, TotalSlides = 12, IsRunning = true,
+                SlideShowWindowHandle = showWindowHandle
             });
             using var manager = new PPTAgentLinkManager(peer.PipeName);
             var begin = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -29,6 +32,7 @@ namespace InkCanvas.PPT.Tests
             Assert.Equal("地理.pptx", manager.GetPresentationName());
             Assert.Equal(7, manager.GetCurrentSlideNumber());
             Assert.Equal(12, manager.SlidesCount);
+            Assert.Equal(showWindowHandle, manager.CurrentState.SlideShowWindowHandle);
         }
 
         [Fact]

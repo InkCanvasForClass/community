@@ -1611,6 +1611,9 @@ namespace Ink_Canvas
         [JsonProperty("isAutoFoldInPPTSlideShow")]
         public bool IsAutoFoldInPPTSlideShow { get; set; }
 
+        [JsonProperty("ignoreBackgroundAutoFoldDuringPpt")]
+        public bool IgnoreBackgroundAutoFoldDuringPpt { get; set; } = true;
+
         // 旧版布尔开关，仅用于迁移到 ExitPPTFoldMode，迁移后置 null 不再写回。
         [JsonProperty("isAutoFoldAfterPPTSlideShow")]
         public bool? IsAutoFoldAfterPPTSlideShow { get; set; }

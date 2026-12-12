@@ -135,6 +135,12 @@
   <data name="Automation_AutoFoldTitle" xml:space="preserve">
     <value>自动收纳术</value>
   </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPpt" xml:space="preserve">
+    <value>PPT 在放，后台别来收我的栏</value>
+  </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPptHint" xml:space="preserve">
+    <value>后台全屏的展台和白板收不走批注栏。切过去自动收了栏？回到刚才的放映，它就回来啦。</value>
+  </data>
   <data name="Automation_KeepFoldAfterExit" xml:space="preserve">
     <value>软件退了也别想跑</value>
   </data>

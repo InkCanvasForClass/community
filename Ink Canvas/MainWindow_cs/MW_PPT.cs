@@ -22,6 +22,7 @@ using System.Windows.Threading;
 using Windows.Win32;
 using Application = System.Windows.Application;
 using File = System.IO.File;
+using HWND = Windows.Win32.Foundation.HWND;
 using MouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 
@@ -192,6 +193,16 @@ namespace Ink_Canvas
         private volatile PptSlideMap _showSlides = new(null);
         private PptPageKey _canvasSlide;
         private int _showGeneration;
+        private IntPtr _pptSlideShowHwnd;
+
+        private bool IsCurrentPptShowInForeground()
+        {
+            if (_pptSlideShowHwnd == IntPtr.Zero || _pptSlideShowHwnd != ForegroundWindowInfo.GetForegroundWindowHandle())
+                return false;
+
+            var window = new HWND(_pptSlideShowHwnd);
+            return PInvoke.IsWindowVisible(window) && !PInvoke.IsIconic(window);
+        }
         private PPTState _lastFlipWithSlideIds;
         private Task<StrokeCollection> _pendingSlideDecode;
 
@@ -1476,6 +1487,7 @@ namespace Ink_Canvas
 
                     if (!isInSlideShow)
                     {
+                        CancelPptAutoFoldRestore();
                         CollapseAllPPTNavBarPreviews();
                     }
 
@@ -1602,6 +1614,20 @@ namespace Ink_Canvas
                 _presentationSlideCountSnapshot = totalSlides;
                 _currentSlideShowPosition = currentSlide;
                 _showGeneration++;
+                CancelPptAutoFoldRestore();
+                _pptSlideShowHwnd = IntPtr.Zero;
+                try
+                {
+                    _pptSlideShowHwnd = wn != null ? new IntPtr(wn.HWND) : new IntPtr(agentState?.SlideShowWindowHandle ?? 0);
+                }
+                catch (COMException ex)
+                {
+                    LogHelper.WriteLogToFile($"[PPT] 无法取得放映窗口句柄: {ex.Message}", LogHelper.LogType.Info);
+                }
+                catch (InvalidComObjectException ex)
+                {
+                    LogHelper.WriteLogToFile($"[PPT] 放映窗口已失效: {ex.Message}", LogHelper.LogType.Info);
+                }
                 ResetShowMaps();
                 ReadShowSlides(wn, agentState);
                 _canvasSlide = CurrentShowKey(currentSlide, wn, agentState);
@@ -2151,6 +2177,8 @@ namespace Ink_Canvas
                 if (DifferentShow(payload) || isEnteredSlideShowEndEvent) return;
                 int endingShow = _showGeneration;
                 isEnteredSlideShowEndEvent = true;
+                CancelPptAutoFoldRestore();
+                _pptSlideShowHwnd = IntPtr.Zero;
                 // 获取当前播放页码，优先使用跟踪的页码，否则尝试从PPT管理器获取
                 int currentPage = _currentSlideShowPosition;
                 if (currentPage <= 0)
@@ -2699,6 +2727,8 @@ namespace Ink_Canvas
                 // 重置当前播放页码跟踪
                 _currentSlideShowPosition = 0;
                 _showGeneration++;
+                CancelPptAutoFoldRestore();
+                _pptSlideShowHwnd = IntPtr.Zero;
                 ResetShowMaps();
                 ResetPptUInkPages();
                 _memoryStreams.Clear();
@@ -3948,6 +3978,8 @@ namespace Ink_Canvas
         /// </summary>
         private async Task HandleManualSlideShowEnd()
         {
+            CancelPptAutoFoldRestore();
+            _pptSlideShowHwnd = IntPtr.Zero;
             try
             {
                 await Application.Current.Dispatcher.InvokeAsync(() => CollapseAllPPTNavBarPreviews());

@@ -260,6 +260,7 @@ namespace Ink_Canvas.Helpers
                     SlideIds = _lastState.SlideIds,
                     TotalSlides = _lastState.TotalSlides,
                     IsRunning = _lastState.IsRunning,
+                    SlideShowWindowHandle = _lastState.SlideShowWindowHandle,
                     PresentationName = _lastState.PresentationName,
                     PresentationFullName = _lastState.PresentationFullName,
                     HasHiddenSlides = _lastState.HasHiddenSlides,

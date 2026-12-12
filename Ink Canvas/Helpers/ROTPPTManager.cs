@@ -1301,6 +1301,9 @@ namespace Ink_Canvas.Helpers
             try
             {
                 dynamic window = payload;
+                try { state.SlideShowWindowHandle = (int)window.HWND; }
+                catch (COMException) { }
+                catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
                 dynamic view = window.View;
                 dynamic presentation = window.Presentation;
                 state.SlideIndex = (int)view.CurrentShowPosition;

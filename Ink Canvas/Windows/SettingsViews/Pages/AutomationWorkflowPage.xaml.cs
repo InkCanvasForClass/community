@@ -139,6 +139,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             CardAutoFoldInYiYunVisualPresenter.IsOn = auto.IsAutoFoldInYiYunVisualPresenter;
             CardAutoFoldInMaxHubWhiteboard.IsOn = auto.IsAutoFoldInMaxHubWhiteboard;
             CardAutoFoldInPPTSlideShow.IsOn = auto.IsAutoFoldInPPTSlideShow;
+            CardIgnoreBackgroundAutoFoldDuringPpt.IsOn = auto.IgnoreBackgroundAutoFoldDuringPpt;
 
             CardAutoKillPPTService.IsOn = auto.IsAutoKillPPTService;
             CardAutoKillEasiNote.IsOn = auto.IsAutoKillEasiNote;
@@ -258,10 +259,21 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var auto = SettingsManager.Settings.Automation;
             bool previousState = auto.IsAutoFoldInPPTSlideShow;
             auto.IsAutoFoldInPPTSlideShow = CardAutoFoldInPPTSlideShow.IsOn;
+            if (auto.IsAutoFoldInPPTSlideShow)
+                GetMainWindow()?.CancelPptAutoFoldRestore();
             if (previousState != auto.IsAutoFoldInPPTSlideShow)
                 LogHelper.WriteLogToFile($"PPT自动收纳设置已变更: {auto.IsAutoFoldInPPTSlideShow}", LogHelper.LogType.Trace);
             SettingsManager.SaveSettingsToFile();
             SettingsActionHub.OnAutoFoldChanged();
+        }
+
+        private void ToggleSwitchIgnoreBackgroundAutoFoldDuringPpt_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            SettingsManager.Settings.Automation.IgnoreBackgroundAutoFoldDuringPpt = CardIgnoreBackgroundAutoFoldDuringPpt.IsOn;
+            if (!CardIgnoreBackgroundAutoFoldDuringPpt.IsOn)
+                GetMainWindow()?.CancelPptAutoFoldRestore();
+            SettingsManager.SaveSettingsToFile();
         }
 
         #endregion
