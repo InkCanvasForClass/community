@@ -1094,6 +1094,103 @@ namespace Ink_Canvas
         /// 是否正在显示或隐藏黑板
         /// </summary>
         private bool isDisplayingOrHidingBlackboard;
+        private bool _modeTransitionInputGuardActive;
+        private long _modeTransitionInputGuardStartedTick;
+        private DispatcherTimer _modeTransitionInputGuardTimer;
+        private bool _modeTransitionToolStateRestorePending;
+        private int _modeTransitionToolMutationDepth;
+
+        private bool IsModeTransitionToolMutationBlocked =>
+            _modeTransitionInputGuardActive && _modeTransitionToolMutationDepth == 0;
+
+        private sealed class ModeTransitionToolMutationScope : IDisposable
+        {
+            private MainWindow _owner;
+
+            public ModeTransitionToolMutationScope(MainWindow owner)
+            {
+                _owner = owner;
+                _owner._modeTransitionToolMutationDepth++;
+            }
+
+            public void Dispose()
+            {
+                var owner = _owner;
+                if (owner == null) return;
+                _owner = null;
+                owner._modeTransitionToolMutationDepth = Math.Max(
+                    0, owner._modeTransitionToolMutationDepth - 1);
+            }
+        }
+
+        private IDisposable BeginModeTransitionToolMutationScope()
+            => new ModeTransitionToolMutationScope(this);
+
+        /// <summary>
+        /// 白板/桌面切换时阻止旧模式残留的按下事件继续进入画布。
+        /// 切换期间 WPF 与 RawInput 两套输入都必须被截断；收尾时按目标模式槽做最终工具恢复。
+        /// </summary>
+        private void BeginModeTransitionInputGuard()
+        {
+            if (_modeTransitionInputGuardActive) return;
+
+            _modeTransitionInputGuardActive = true;
+            _modeTransitionInputGuardStartedTick = Environment.TickCount64;
+            _modeTransitionToolStateRestorePending = true;
+
+            try { AbortAllActiveTouchInputs(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { CancelAllRawMouseStrokes(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { TouchSuite.RawInput.RawMouseInput.ResetButtons(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { inkCanvas?.ReleaseAllTouchCaptures(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { inkCanvas?.ReleaseStylusCapture(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { inkCanvas?.ReleaseMouseCapture(); } catch (Exception ex) { Debug.WriteLine(ex); }
+
+            if (_modeTransitionInputGuardTimer == null)
+            {
+                _modeTransitionInputGuardTimer = new DispatcherTimer(DispatcherPriority.Input)
+                {
+                    Interval = TimeSpan.FromMilliseconds(120)
+                };
+                _modeTransitionInputGuardTimer.Tick += (_, _) =>
+                    TryCompleteModeTransitionInputGuard(force: false);
+            }
+
+            _modeTransitionInputGuardTimer.Start();
+        }
+
+        private void SuppressCanvasInputDuringModeTransition(RoutedEventArgs e)
+        {
+            if (!_modeTransitionInputGuardActive) return;
+            e.Handled = true;
+        }
+
+        private void TryCompleteModeTransitionInputGuard(bool force)
+        {
+            if (!_modeTransitionInputGuardActive)
+            {
+                _modeTransitionInputGuardTimer?.Stop();
+                return;
+            }
+
+            bool busy = CountActiveCanvasRawContacts() > 0
+                        || _rawGestureActive
+                        || (inkCanvas?.IsStylusCaptured ?? false)
+                        || Helpers.GlobalTouchInput.HasAnyActiveContact()
+                        || dec.Count > 0;
+            long ageMs = Environment.TickCount64 - _modeTransitionInputGuardStartedTick;
+            if (!force && ageMs < 300) return;
+            if (!force && busy && ageMs < 1200) return;
+
+            _modeTransitionInputGuardActive = false;
+            _modeTransitionInputGuardTimer?.Stop();
+
+            if (_modeTransitionToolStateRestorePending)
+            {
+                _modeTransitionToolStateRestorePending = false;
+                _toolStateRestoreWaitingForIdle = false;
+                QueueToolStateRestore();
+            }
+        }
 
         /// <summary>
         /// 进入白板后的程序性切笔是否需要抑制一次笔设置弹窗。
@@ -1147,8 +1244,10 @@ namespace Ink_Canvas
 
             LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
-            if (isDisplayingOrHidingBlackboard) return;
+            if (isDisplayingOrHidingBlackboard || _modeTransitionInputGuardActive) return;
             isDisplayingOrHidingBlackboard = true;
+            BeginModeTransitionInputGuard();
+            using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
             TraceToolbarMode("ImageBlackboard begin");
 
             // 退出白板时整段切换都关闭工具栏显隐动画：工具会从白板笔切回桌面工具，
@@ -1370,7 +1469,11 @@ namespace Ink_Canvas
             new Thread(() =>
             {
                 Thread.Sleep(200);
-                Application.Current.Dispatcher.Invoke(() => { isDisplayingOrHidingBlackboard = false; });
+                Application.Current.Dispatcher.Invoke(() =>
+                {
+                    isDisplayingOrHidingBlackboard = false;
+                    TryCompleteModeTransitionInputGuard(force: false);
+                });
             }).Start();
 
             SwitchToDefaultPen(null, null);
@@ -1533,6 +1636,8 @@ namespace Ink_Canvas
         /// <param name="e">鼠标按钮事件参数</param>
         internal void SymbolIconSelect_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
+
             if (IsExternalAnnotationActive)
             {
                 if (SetCurrentToolMode(InkCanvasEditingMode.Select))
@@ -3835,6 +3940,8 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal async void CursorIcon_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
+
             // 用户显式切到鼠标，缩略图导航的自动恢复不再需要（也不该覆盖用户的选择）
             StopPPTNavStatePolling();
             IsCommentMode = false;
@@ -3992,6 +4099,8 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void PenIcon_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
+
             TraceToolbarMode("PenIcon_Click begin");
             if (TryBlockFrozenPageMutation("切换到画笔")) return;
 
@@ -4269,6 +4378,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void EraserIcon_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
 
             bool isAlreadyEraser = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
@@ -4347,6 +4457,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         private void BoardEraserIcon_Click(object sender, RoutedEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
 
             bool isAlreadyEraser = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
@@ -4407,6 +4518,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void EraserIconByStrokes_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到线擦")) return;
 
             // 如果当前不在批注模式，先切换到批注模式
@@ -4447,6 +4559,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void BoardEraserIconByStrokes_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到线擦")) return;
 
             // 禁用高级橡皮擦系统
@@ -4760,18 +4873,9 @@ namespace Ink_Canvas
         /// </summary>
         private void DrawShapePromptToPen()
         {
-            if (isLongPressSelected)
-            {
-                // 如果是长按选中的状态，只隐藏面板，不切换到笔模式
-                HideSubPanels("shape");
-            }
-            else
-            {
-                if (IsAnnotating)
-                    HideSubPanels("pen");
-                else
-                    HideSubPanels("cursor");
-            }
+            // 图形现在是独立的逻辑工具：无论临时选择还是长按固定，
+            // 绘制期间都必须保持 shape 高亮，完成后由状态机决定恢复到哪里。
+            HideSubPanels("shape");
         }
 
         /// <summary>
@@ -4992,7 +5096,6 @@ namespace Ink_Canvas
             GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 
             if (isSingleFingerDragMode) ToggleFingerDragMode(null, null);
-            isLongPressSelected = false;
         }
 
         /// <summary>
@@ -5195,6 +5298,14 @@ namespace Ink_Canvas
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    // 模式切换的残留事件仍可能在这几帧内到达；等输入守卫结束再由这里做最终恢复。
+                    if (_modeTransitionInputGuardActive)
+                    {
+                        _toolStateRestoreQueued = false;
+                        _toolStateRestoreWaitingForIdle = true;
+                        return;
+                    }
+
                     // 仍在书写/手势中时不要切模式：WPF DynamicRenderer 可能正在触摸线程出墨，
                     // 此时改 EditingMode 会触发跨线程异常（后台线程未处理异常会直接退出进程）。
                     if (CountActiveCanvasRawContacts() > 0 || _rawGestureActive
@@ -5234,6 +5345,7 @@ namespace Ink_Canvas
         /// <summary>输入已空闲（接触全部结束）时重试挂起的工具状态恢复。</summary>
         internal void NotifyCanvasInputIdle()
         {
+            TryCompleteModeTransitionInputGuard(force: false);
             if (!_toolStateRestoreWaitingForIdle) return;
             if (CountActiveCanvasRawContacts() > 0 || _rawGestureActive
                 || (inkCanvas != null && inkCanvas.IsStylusCaptured))
@@ -5246,6 +5358,8 @@ namespace Ink_Canvas
         private void SwitchBackground(object sender, RoutedEventArgs e)
         {
             TraceToolbarMode("SwitchBackground begin");
+            BeginModeTransitionInputGuard();
+            using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
             int toolSlotBefore = CurrentToolStateSlot();
             CaptureToolState(toolSlotBefore);
             if (IsExternalAnnotationActive)
@@ -6601,6 +6715,16 @@ namespace Ink_Canvas
         private void UpdateCurrentToolMode(string mode)
         {
             TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") begin");
+            if (IsModeTransitionToolMutationBlocked)
+            {
+                TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") blocked by mode transition");
+                return;
+            }
+            if (!string.Equals(mode, "shape", StringComparison.OrdinalIgnoreCase))
+            {
+                isLongPressSelected = false;
+                DiscardPendingShapeSelectionForToolChange();
+            }
             if (_canvasGestureOwnsTouchInput && !string.Equals(_currentToolMode, mode, StringComparison.Ordinal))
                 ResetCanvasGestureInput(false);
             if (mode != "select") LeavePresentationElementSelection();
