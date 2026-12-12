@@ -103,6 +103,30 @@
   <data name="AvoidFullScreenHelperHint" xml:space="preserve">
     <value>Avoid canvas fullscreen; may fix taskbar not on top and Win11 taskbar unclickable. Can cause floating bar offset with AppBar on left/top. Restart ICC to apply.</value>
   </data>
+  <data name="AvoidFullScreenPolicy" xml:space="preserve">
+    <value>Avoid fullscreen policy</value>
+  </data>
+  <data name="AvoidFullScreenPolicyHint" xml:space="preserve">
+    <value>Choose disabled, work area, or leave one physical pixel on the selected edge.</value>
+  </data>
+  <data name="AvoidFullScreenPolicy_Disabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="AvoidFullScreenPolicy_WorkArea" xml:space="preserve">
+    <value>Work area</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Top" xml:space="preserve">
+    <value>Top</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Bottom" xml:space="preserve">
+    <value>Bottom</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Left" xml:space="preserve">
+    <value>Left</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Right" xml:space="preserve">
+    <value>Right</value>
+  </data>
   <data name="ConfirmExit" xml:space="preserve">
     <value>Confirm before exiting</value>
   </data>

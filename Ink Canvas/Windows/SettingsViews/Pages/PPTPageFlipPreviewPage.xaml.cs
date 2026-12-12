@@ -134,7 +134,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                 // Restore AvoidFullScreenHelper based directly on the user's active setting
                 AvoidFullScreenHelper.SetBoardMode(false);
-                if (SettingsManager.Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                if (SettingsManager.Settings.Advanced.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled)
                 {
                     AvoidFullScreenHelper.StartAvoidFullScreen(mw);
                 }

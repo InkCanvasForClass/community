@@ -162,15 +162,13 @@ namespace Ink_Canvas.Helpers
                                 _mainWindow.ShowPPTModePromptNotification();
                             }), DispatcherPriority.ContextIdle);
                         }
-                        if (MainWindow.Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                        if (MainWindow.Settings.Advanced.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled)
                         {
                             // 设置为画板模式，允许全屏操作
                             AvoidFullScreenHelper.SetBoardMode(true);
                             _dispatcher.BeginInvoke(new Action(() =>
                             {
-                                MainWindow.MoveWindow(new WindowInteropHelper(_mainWindow).Handle, 0, 0,
-                                    System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
-                                    System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, true);
+                                AvoidFullScreenHelper.ApplyBoardBounds(_mainWindow);
 
                                 // MoveWindow 触发的 WM_WINDOWPOSCHANGING + 重绘会打断面板的 ShowWithFadeIn 动画，
                                 // 在窗口尺寸最终确定后重新评估一次翻页面板的可见性。
@@ -190,18 +188,14 @@ namespace Ink_Canvas.Helpers
                         HideAllNavigationPanels();
                         _mainWindow.UpdatePPTTimeCapsuleVisibility();
                         _mainWindow.UpdatePPTQuickPanelVisibility();
-                        if (MainWindow.Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                        if (MainWindow.Settings.Advanced.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled)
                         {
                             // 恢复为非画板模式，重新启用全屏限制
                             AvoidFullScreenHelper.SetBoardMode(false);
 
                             _dispatcher.BeginInvoke(new Action(() =>
                             {
-                                // 退出PPT放映模式，恢复到工作区域大小
-                                var workingArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
-                                MainWindow.MoveWindow(new WindowInteropHelper(_mainWindow).Handle,
-                                    workingArea.X, workingArea.Y,
-                                    workingArea.Width, workingArea.Height, true);
+                                AvoidFullScreenHelper.ApplyIdleBounds(_mainWindow);
                             }), DispatcherPriority.ApplicationIdle);
 
                             _mainWindow.isFullScreenApplied = false; // 标记全屏处理已还原

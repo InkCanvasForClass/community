@@ -151,6 +151,11 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile(ex.ToString(), LogHelper.LogType.Error);
             }
 
+            if (SettingsManager.MigrateAvoidFullScreenPolicyDerivedState() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Window] 迁移避免画布全屏策略后保存失败", LogHelper.LogType.Warning);
+            }
+
             // Migrate legacy chicken soup source setting to new multi-source format
             if (SettingsManager.MigrateChickenSoupSettings() && !SettingsManager.TrySaveSettingsToFile())
             {
@@ -576,21 +581,12 @@ namespace Ink_Canvas
             // Advanced - UI initialization (settings loading moved to AdvancedPage)
             if (Settings.Advanced != null)
             {
-                if (Settings.Advanced.IsEnableFullScreenHelper)
-                {
-                    FullScreenHelper.MarkFullscreenWindowTaskbarList(new WindowInteropHelper(this).Handle, true);
-                }
-                if (Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                // 启动时先撤销旧版本留下的全屏标记；真正覆盖整屏时由 AvoidFullScreenHelper 重新标记。
+                FullScreenHelper.MarkFullscreenWindowTaskbarList(new WindowInteropHelper(this).Handle, false);
+                if (IsAvoidFullScreenEnabled)
                 {
                     AvoidFullScreenHelper.StartAvoidFullScreen(this);
-                    Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (isLoaded)
-                        {
-                            MoveWindow(new WindowInteropHelper(this).Handle, 0, 0,
-                                WinForms.Screen.PrimaryScreen.Bounds.Width, WinForms.Screen.PrimaryScreen.Bounds.Height, true);
-                        }
-                    }), DispatcherPriority.ApplicationIdle);
+                    AvoidFullScreenHelper.ApplyIdleBounds(this);
                 }
                 if (Settings.Advanced.IsEnableEdgeGestureUtil)
                 {
@@ -780,6 +776,7 @@ namespace Ink_Canvas
                 // 记录是否有清理或迁移操作
                 bool hasChanges = false;
                 MigrateLegacyStartupMode(userConfigObj, ref hasChanges);
+                MigrateLegacyAvoidFullScreenPolicy(userConfigObj, ref hasChanges);
 
                 // 递归比较并删除用户配置中多余的键
                 RemoveObsoleteProperties(userConfigObj, defaultConfigObj, ref hasChanges);
@@ -845,6 +842,29 @@ namespace Ink_Canvas
             {
                 hasChanges = true;
             }
+        }
+
+        private static void MigrateLegacyAvoidFullScreenPolicy(JObject userConfigObj, ref bool hasChanges)
+        {
+            if (!(userConfigObj?["advanced"] is JObject advanced)) return;
+            if (advanced["avoidFullScreenPolicy"] != null) return;
+            if (advanced["isEnableAvoidFullScreenHelper"]?.Type != JTokenType.Boolean) return;
+
+            bool enabled = advanced["isEnableAvoidFullScreenHelper"].Value<bool>();
+            var policy = enabled
+                ? (int)AvoidFullScreenPolicy.WorkArea
+                : (int)AvoidFullScreenPolicy.Disabled;
+            advanced["avoidFullScreenPolicy"] = policy;
+
+            // 即使清理后的 JSON 写盘失败，内存中的旧值也要完成迁移，
+            // 否则派生布尔值会把旧版 false 覆盖成默认 policy 的开启状态。
+            if (Settings?.Advanced != null)
+            {
+                Settings.Advanced.AvoidFullScreenPolicy = (AvoidFullScreenPolicy)policy;
+                Settings.Advanced.IsEnableAvoidFullScreenHelper = enabled;
+            }
+
+            hasChanges = true;
         }
 
         private static void EnsureDefaultConfigSchemaIncludesIgnoredNullKeys(JObject defaultConfigObj)

@@ -312,7 +312,8 @@ namespace Ink_Canvas.Helpers
 
                 if (w.IsMainWindow)
                 {
-                    if (_mainWindowTopmostEnabled && !IsTopmostApplied(w.Handle))
+                    if (_mainWindowTopmostEnabled &&
+                        (!IsTopmostApplied(w.Handle) || NativeWindowHelper.IsTaskbarAboveWindow(w.Handle)))
                         return true;
                 }
                 else if (w.AppliedTopmost && !IsTopmostApplied(w.Handle))
@@ -491,7 +492,9 @@ namespace Ink_Canvas.Helpers
                 // 1) 主窗口先设为 TOPMOST
                 if (mainWindow != null && NativeWindowHelper.IsWindowReady(mainWindow.Handle))
                 {
-                    if (!mainWindow.AppliedTopmost || !IsTopmostApplied(mainWindow.Handle))
+                    if (!mainWindow.AppliedTopmost
+                        || !IsTopmostApplied(mainWindow.Handle)
+                        || NativeWindowHelper.IsTaskbarAboveWindow(mainWindow.Handle))
                     {
                         mainWindow.Window.Topmost = true;
                         NativeWindowHelper.SetTopmost(mainWindow.Handle);

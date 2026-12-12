@@ -1369,6 +1369,16 @@ namespace Ink_Canvas
         ProcessToken = 1
     }
 
+    public enum AvoidFullScreenPolicy
+    {
+        WorkArea = 0,
+        TopGap = 1,
+        BottomGap = 2,
+        LeftGap = 3,
+        RightGap = 4,
+        Disabled = 5
+    }
+
     public class PowerPointSettings
     {
         [JsonProperty("showPPTButton")]
@@ -2169,6 +2179,12 @@ namespace Ink_Canvas
 
         [JsonProperty("isEnableAvoidFullScreenHelper")]
         public bool IsEnableAvoidFullScreenHelper { get; set; } = OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows11;
+
+        [JsonProperty("avoidFullScreenPolicy")]
+        public AvoidFullScreenPolicy AvoidFullScreenPolicy { get; set; }
+            = OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows11
+                ? AvoidFullScreenPolicy.WorkArea
+                : AvoidFullScreenPolicy.Disabled;
 
         [JsonProperty("isAutoBackupBeforeUpdate")]
         public bool IsAutoBackupBeforeUpdate { get; set; } = true;

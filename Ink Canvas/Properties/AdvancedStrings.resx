@@ -103,6 +103,30 @@
   <data name="AvoidFullScreenHelperHint" xml:space="preserve">
     <value>避免画布全屏，应该可以解决任务栏非置顶和 Win11 任务栏无法点击的问题，会导致左侧或顶部有 AppBar（Dock栏软件）时导致浮动工具栏偏移，重启icc后生效。</value>
   </data>
+  <data name="AvoidFullScreenPolicy" xml:space="preserve">
+    <value>避免全屏策略</value>
+  </data>
+  <data name="AvoidFullScreenPolicyHint" xml:space="preserve">
+    <value>选择关闭、工作区，或在指定边缘留出 1 像素。</value>
+  </data>
+  <data name="AvoidFullScreenPolicy_Disabled" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="AvoidFullScreenPolicy_WorkArea" xml:space="preserve">
+    <value>工作区</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Top" xml:space="preserve">
+    <value>上</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Bottom" xml:space="preserve">
+    <value>下</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Left" xml:space="preserve">
+    <value>左</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Right" xml:space="preserve">
+    <value>右</value>
+  </data>
   <data name="ConfirmExit" xml:space="preserve">
     <value>关闭软件时二次弹窗确认</value>
   </data>

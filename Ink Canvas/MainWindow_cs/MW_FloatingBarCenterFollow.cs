@@ -558,8 +558,8 @@ namespace Ink_Canvas
                 double barExtent = vertical ? GetFloatingBarScaledHeight() : GetFloatingBarScaledWidth();
                 if (!(barExtent > 0) || !double.IsFinite(barExtent)) return;
 
-                double screenWidth = GetFloatingBarScreenWidth(Settings.Advanced.IsEnableAvoidFullScreenHelper);
-                double screenHeight = GetFloatingBarScreenHeight(Settings.Advanced.IsEnableAvoidFullScreenHelper);
+                double screenWidth = GetFloatingBarScreenWidth(UseWorkingAreaForFloatingBar);
+                double screenHeight = GetFloatingBarScreenHeight(UseWorkingAreaForFloatingBar);
                 double screenExtent = vertical ? screenHeight : screenWidth;
 
                 // 自动翻转后仍处于非预设方向时：

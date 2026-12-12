@@ -80,7 +80,7 @@ foreach ($xamlFile in $pageFiles) {
         $pushed = $false
         $localName = $node.LocalName
 
-        if ($localName -eq 'SettingsCard' -or $localName -eq 'SettingsExpander') {
+        if ($localName -eq 'SettingsCard' -or $localName -eq 'LabeledSettingsCard' -or $localName -eq 'SettingsExpander') {
             $header = Resolve-XamlText -Element $node -RawValue $node.GetAttribute('Header')
             if ($null -ne $header) {
                 $key = if ($header.Literal) {

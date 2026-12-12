@@ -7,6 +7,7 @@ using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.WindowsAndMessaging;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 
 // 由衷感謝 lindexi 提供的 《WPF 稳定的全屏化窗口方法》
 // 文章鏈接：https://blog.lindexi.com/post/WPF-%E7%A8%B3%E5%AE%9A%E7%9A%84%E5%85%A8%E5%B1%8F%E5%8C%96%E7%AA%97%E5%8F%A3%E6%96%B9%E6%B3%95.html
@@ -96,13 +97,20 @@ namespace Ink_Canvas.Helpers
                 //添加Hook，在窗口尺寸位置等要发生变化时，确保全屏
                 hwndSource.AddHook(KeepFullScreenHook);
 
+                bool topmost = SettingsManager.Settings?.Advanced?.IsAlwaysOnTop ?? window.Topmost;
+                window.Topmost = topmost;
+                if (SettingsManager.Settings?.Advanced?.IsEnableFullScreenHelper == true)
+                    MarkFullscreenWindowTaskbarList(hwnd, true);
                 if (PInvoke.GetWindowRect(new HWND(hwnd), out var rect))
                 {
                     //不能用 placement 的坐标，placement是工作区坐标，不是屏幕坐标。
 
                     //使用窗口当前的矩形调用下设置窗口位置和尺寸的方法，让Hook来进行调整窗口位置和尺寸到全屏模式
-                    PInvoke.SetWindowPos(new HWND(hwnd), new HWND((IntPtr)HwndZOrder.HWND_TOPMOST), rect.left, rect.top, rect.Width,
-                        rect.Height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER);
+                    var insertAfter = topmost
+                        ? new HWND(NativeWindowHelper.HWND_TOPMOST)
+                        : new HWND(NativeWindowHelper.HWND_NOTOPMOST);
+                    PInvoke.SetWindowPos(new HWND(hwnd), insertAfter, rect.left, rect.top, rect.Width,
+                        rect.Height, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
                 }
 
                 LogHelper.WriteLogToFile($"[Window] 已进入全屏: {window.GetType().Name}, hwnd=0x{hwnd.ToInt64():X}", LogHelper.LogType.Info);
@@ -139,6 +147,7 @@ namespace Ink_Canvas.Helpers
 
 
                 var hwndSource = HwndSource.FromHwnd(hwnd);
+                MarkFullscreenWindowTaskbarList(hwnd, false);
 
                 //去除hook
                 hwndSource.RemoveHook(KeepFullScreenHook);

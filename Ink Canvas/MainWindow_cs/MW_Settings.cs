@@ -1182,7 +1182,12 @@ namespace Ink_Canvas
             Settings.Advanced.IsEnableEdgeGestureUtil = false;
             Settings.Advanced.EdgeGestureUtilOnlyAffectBlackboardMode = false;
             Settings.Advanced.IsEnableFullScreenHelper = false;
-            Settings.Advanced.IsEnableAvoidFullScreenHelper = OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows11;
+            bool avoidFullScreenRecommended =
+                OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows11;
+            Settings.Advanced.IsEnableAvoidFullScreenHelper = avoidFullScreenRecommended;
+            Settings.Advanced.AvoidFullScreenPolicy = avoidFullScreenRecommended
+                ? AvoidFullScreenPolicy.WorkArea
+                : AvoidFullScreenPolicy.Disabled;
             Settings.Advanced.IsEnableForceFullScreen = false;
             Settings.Advanced.IsEnableDPIChangeDetection = false;
             Settings.Advanced.IsEnableResolutionChangeDetection = false;

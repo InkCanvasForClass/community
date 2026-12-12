@@ -36,10 +36,12 @@ namespace Ink_Canvas.Controls
             double width = 0;
             double height = 0;
             bool vertical = Orientation == Orientation.Vertical;
+            bool hasVisibleChild = false;
 
             for (int i = 0; i < InternalChildren.Count; i++)
             {
                 UIElement child = InternalChildren[i];
+                if (child == null || child.Visibility == Visibility.Collapsed) continue;
                 if (vertical)
                 {
                     child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
@@ -53,11 +55,13 @@ namespace Ink_Canvas.Controls
                     height = Math.Max(height, child.DesiredSize.Height);
                 }
 
-                if (i > 0)
+                if (hasVisibleChild)
                 {
                     if (vertical) height += spacing;
                     else width += spacing;
                 }
+
+                hasVisibleChild = true;
             }
 
             return new Size(width, height);
@@ -72,6 +76,7 @@ namespace Ink_Canvas.Controls
             for (int i = 0; i < InternalChildren.Count; i++)
             {
                 UIElement child = InternalChildren[i];
+                if (child == null || child.Visibility == Visibility.Collapsed) continue;
                 if (vertical)
                 {
                     double childHeight = child.DesiredSize.Height;

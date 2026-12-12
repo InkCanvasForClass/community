@@ -103,6 +103,30 @@
   <data name="AvoidFullScreenHelperHint" xml:space="preserve">
     <value>阻止画布霸占全屏，任务栏终于能喘口气！不过左侧或顶部有 AppBar（Dock 栏软件）的话浮动工具栏会迷路跑偏，重启 icc 后才生效哦～</value>
   </data>
+  <data name="AvoidFullScreenPolicy" xml:space="preserve">
+    <value>避免全屏策略</value>
+  </data>
+  <data name="AvoidFullScreenPolicyHint" xml:space="preserve">
+    <value>选择关闭、工作区，或在指定边缘留出 1 像素。</value>
+  </data>
+  <data name="AvoidFullScreenPolicy_Disabled" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="AvoidFullScreenPolicy_WorkArea" xml:space="preserve">
+    <value>工作区</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Top" xml:space="preserve">
+    <value>上</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Bottom" xml:space="preserve">
+    <value>下</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Left" xml:space="preserve">
+    <value>左</value>
+  </data>
+  <data name="AvoidFullScreenEdge_Right" xml:space="preserve">
+    <value>右</value>
+  </data>
   <data name="ConfirmExit" xml:space="preserve">
     <value>关软件前再确认防手滑寄了</value>
   </data>

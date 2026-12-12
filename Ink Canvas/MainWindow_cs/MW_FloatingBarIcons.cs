@@ -254,11 +254,11 @@ namespace Ink_Canvas
             _cachedFloatingBarWidth = GetElementWidthForFloatingBar(ViewboxFloatingBar, 200) * scale;
             var dragElement = FindDragHandleInRoot();
             _cachedFloatingBarHeadWidth = GetElementWidthForFloatingBar(dragElement, 50) * scale;
-            _cachedScreenWidth = GetFloatingBarScreenWidth(Settings.Advanced.IsEnableAvoidFullScreenHelper);
+            _cachedScreenWidth = GetFloatingBarScreenWidth(UseWorkingAreaForFloatingBar);
             var scaleY = GetFloatingBarScaleY();
             _cachedFloatingBarHeight = GetElementHeightForFloatingBar(ViewboxFloatingBar, 58) * scaleY;
             _cachedFloatingBarHeadHeight = GetElementHeightForFloatingBar(dragElement, 50) * scaleY;
-            _cachedScreenHeight = GetFloatingBarScreenHeight(Settings.Advanced.IsEnableAvoidFullScreenHelper);
+            _cachedScreenHeight = GetFloatingBarScreenHeight(UseWorkingAreaForFloatingBar);
             _lastFloatingBarSizeCacheTime = now;
         }
 
@@ -1250,6 +1250,17 @@ namespace Ink_Canvas
             using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
             TraceToolbarMode("ImageBlackboard begin");
 
+            // 必须在进入白板的副作用之前记录来源。从桌面首次进白板时，
+            // BtnHideInkCanvas_Click 会先把画布切成可见批注态；退出时再看当前状态会误判。
+            bool wasAnnotationCanvasActiveBeforeBoard = currentMode == 0
+                ? IsAnnotationCanvasActive
+                : _wasAnnotationCanvasActiveBeforeBoard;
+            if (currentMode == 0)
+            {
+                _wasAnnotationCanvasActiveBeforeBoard = wasAnnotationCanvasActiveBeforeBoard;
+                _hasAnnotationStateBeforeBoard = true;
+            }
+
             // 退出白板时整段切换都关闭工具栏显隐动画：工具会从白板笔切回桌面工具，
             // 不关闭的话用户会看到“批注布局→鼠标布局”的组件收起动画。
             bool exitingBoard = currentMode != 0;
@@ -1463,7 +1474,10 @@ namespace Ink_Canvas
                 }
             }
 
-            if (currentMode == 0 && inkCanvas.Strokes.Count == 0 && !IsInPPTPresentationMode)
+            if (currentMode == 0 &&
+                !wasAnnotationCanvasActiveBeforeBoard &&
+                inkCanvas.Strokes.Count == 0 &&
+                !IsInPPTPresentationMode)
                 CursorIcon_Click(null, null);
 
             new Thread(() =>
@@ -1524,6 +1538,9 @@ namespace Ink_Canvas
             SyncMultiTouchModeWithCurrentMode();
 
             TraceToolbarMode("ImageBlackboard end");
+
+            if (currentMode == 0)
+                ClearAnnotationStateBeforeBoard();
         }
 
         #endregion
@@ -3204,7 +3221,7 @@ namespace Ink_Canvas
             double screenBoundsWidth = screen.Bounds.Width / dpiScaleX;
             double screenBoundsHeight = screen.Bounds.Height / dpiScaleY;
             double topInset = 0, leftInset = 0;
-            if (Settings.Advanced.IsEnableAvoidFullScreenHelper && PosXCaculatedWithTaskbarHeight)
+            if (UseWorkingAreaForFloatingBar && PosXCaculatedWithTaskbarHeight)
             {
                 screenWidth = screen.WorkingArea.Width / dpiScaleX;
                 screenHeight = screen.WorkingArea.Height / dpiScaleY;
@@ -3218,7 +3235,7 @@ namespace Ink_Canvas
                 topInset = Math.Max(0, (screen.WorkingArea.Top - screen.Bounds.Top) / dpiScaleY);
                 leftInset = Math.Max(0, (screen.WorkingArea.Left - screen.Bounds.Left) / dpiScaleX);
             }
-            double rightDockScreenWidth = Settings.Advanced.IsEnableAvoidFullScreenHelper && PosXCaculatedWithTaskbarHeight
+            double rightDockScreenWidth = UseWorkingAreaForFloatingBar && PosXCaculatedWithTaskbarHeight
                 ? screenWidth
                 : screenBoundsWidth;
 
@@ -3450,7 +3467,7 @@ namespace Ink_Canvas
                 double toolbarHeight;
                 double screenBoundsWidth = screen.Bounds.Width / dpiScaleX;
                 double topInset = 0, leftInset = 0;
-                if (Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                if (UseWorkingAreaForFloatingBar)
                 {
                     screenWidth = screen.WorkingArea.Width / dpiScaleX;
                     screenHeight = screen.WorkingArea.Height / dpiScaleY;
@@ -3464,7 +3481,7 @@ namespace Ink_Canvas
                     topInset = Math.Max(0, (screen.WorkingArea.Top - screen.Bounds.Top) / dpiScaleY);
                     leftInset = Math.Max(0, (screen.WorkingArea.Left - screen.Bounds.Left) / dpiScaleX);
                 }
-                double rightDockScreenWidth = Settings.Advanced.IsEnableAvoidFullScreenHelper ? screenWidth : screenBoundsWidth;
+                double rightDockScreenWidth = UseWorkingAreaForFloatingBar ? screenWidth : screenBoundsWidth;
 
                 double baseWidth = GetElementWidthForFloatingBar(ViewboxFloatingBar, 200);
                 if (baseWidth <= 0)
@@ -4160,16 +4177,13 @@ namespace Ink_Canvas
                     BtnColorRed_Click(sender, null);*/
 
                 // 进入批注模式时的全屏处理（仅当未应用过全屏处理时）
-                if (Settings.Advanced.IsEnableAvoidFullScreenHelper && !isFullScreenApplied)
+                if (IsAvoidFullScreenEnabled && !isFullScreenApplied)
                 {
                     // 设置为画板模式，允许全屏操作
                     AvoidFullScreenHelper.SetBoardMode(true);
                     Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        MainWindow.MoveWindow(new WindowInteropHelper(this).Handle, 0, 0,
-                            System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
-                            System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, true);
-                    }), DispatcherPriority.ApplicationIdle);
+                        AvoidFullScreenHelper.ApplyBoardBounds(this)),
+                        DispatcherPriority.ApplicationIdle);
 
                     isFullScreenApplied = true; // 标记已应用全屏处理
                 }
@@ -5134,7 +5148,7 @@ namespace Ink_Canvas
         // 退出批注模式时的全屏还原处理
         private void RestoreFullScreenOnExitAnnotationMode()
         {
-            if (Settings.Advanced.IsEnableAvoidFullScreenHelper &&
+            if (IsAvoidFullScreenEnabled &&
                 isFullScreenApplied &&
                 currentMode == 0 && // 不在白板模式
                 !IsInPPTPresentationMode) // 不在PPT放映模式
@@ -5143,13 +5157,8 @@ namespace Ink_Canvas
                 AvoidFullScreenHelper.SetBoardMode(false);
 
                 Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    // 退出批注模式，恢复到工作区域大小
-                    var workingArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
-                    MainWindow.MoveWindow(new WindowInteropHelper(this).Handle,
-                        workingArea.Left, workingArea.Top,
-                        workingArea.Width, workingArea.Height, true);
-                }), DispatcherPriority.ApplicationIdle);
+                    AvoidFullScreenHelper.ApplyIdleBounds(this)),
+                    DispatcherPriority.ApplicationIdle);
 
                 isFullScreenApplied = false; // 标记全屏处理已还原
             }
@@ -5358,6 +5367,7 @@ namespace Ink_Canvas
         private void SwitchBackground(object sender, RoutedEventArgs e)
         {
             TraceToolbarMode("SwitchBackground begin");
+            CaptureAnnotationStateBeforeBoard();
             BeginModeTransitionInputGuard();
             using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
             int toolSlotBefore = CurrentToolStateSlot();
@@ -5426,23 +5436,27 @@ namespace Ink_Canvas
                         ClearStrokes(true);
                         RestoreStrokes(true);
 
-                        // 退出白板模式时取消全屏（仅在非PPT模式下）
-                        if (Settings.Advanced.IsEnableAvoidFullScreenHelper &&
+                        // 退出白板时按进入前画布状态恢复：从批注来继续批注全屏，从桌面来才回 rcWork。
+                        if (IsAvoidFullScreenEnabled &&
                             !IsInPPTPresentationMode) // 不在PPT放映模式
                         {
-                            // 恢复为非画板模式，重新启用全屏限制
-                            AvoidFullScreenHelper.SetBoardMode(false);
-
-                            Dispatcher.BeginInvoke(new Action(() =>
+                            if (_wasAnnotationCanvasActiveBeforeBoard)
                             {
-                                // 退出白板模式，恢复到工作区域大小
-                                var workingArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
-                                MainWindow.MoveWindow(new WindowInteropHelper(this).Handle,
-                                    workingArea.Left, workingArea.Top,
-                                    workingArea.Width, workingArea.Height, true);
-                            }), DispatcherPriority.ApplicationIdle);
-
-                            isFullScreenApplied = false; // 标记全屏处理已还原
+                                AvoidFullScreenHelper.SetBoardMode(true);
+                                Dispatcher.BeginInvoke(new Action(() =>
+                                    AvoidFullScreenHelper.ApplyBoardBounds(this)),
+                                    DispatcherPriority.ApplicationIdle);
+                                isFullScreenApplied = true;
+                            }
+                            else
+                            {
+                                // 恢复为非画板模式，重新启用全屏限制
+                                AvoidFullScreenHelper.SetBoardMode(false);
+                                Dispatcher.BeginInvoke(new Action(() =>
+                                    AvoidFullScreenHelper.ApplyIdleBounds(this)),
+                                    DispatcherPriority.ApplicationIdle);
+                                isFullScreenApplied = false;
+                            }
                         }
 
                         // 退出白板：按用户选定的策略恢复，且一步到位。
@@ -5500,17 +5514,14 @@ namespace Ink_Canvas
                         RestoreStrokes();
 
                         // 进入白板模式时全屏（仅在非PPT模式下）
-                        if (Settings.Advanced.IsEnableAvoidFullScreenHelper &&
+                        if (IsAvoidFullScreenEnabled &&
                             !IsInPPTPresentationMode) // 不在PPT放映模式
                         {
                             // 设置为画板模式，允许全屏操作
                             AvoidFullScreenHelper.SetBoardMode(true);
                             Dispatcher.BeginInvoke(new Action(() =>
-                            {
-                                MainWindow.MoveWindow(new WindowInteropHelper(this).Handle, 0, 0,
-                                    System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
-                                    System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, true);
-                            }), DispatcherPriority.ApplicationIdle);
+                                AvoidFullScreenHelper.ApplyBoardBounds(this)),
+                                DispatcherPriority.ApplicationIdle);
 
                             isFullScreenApplied = true; // 标记已应用全屏处理
                         }
@@ -5532,14 +5543,7 @@ namespace Ink_Canvas
                             ColorSwitchCheck();
                         }
 
-                        if (Settings.Advanced.EnableUIAccessTopMost)
-                        {
-                            Topmost = true;
-                        }
-                        else
-                        {
-                            Topmost = false;
-                        }
+                        Topmost = Settings.Advanced.IsAlwaysOnTop;
 
                         CheckClipboardImageAndShowPasteNotificationWhenEnteringBoard();
                         break;
@@ -5551,6 +5555,9 @@ namespace Ink_Canvas
             // 真正发生了模式切换才恢复目标槽；未切换时保持当前状态不动。
             if (CurrentToolStateSlot() != toolSlotBefore)
                 QueueToolStateRestore();
+
+            if (currentMode == 0)
+                ClearAnnotationStateBeforeBoard();
         }
 
         public int BoundsWidth = 5;
@@ -5558,6 +5565,21 @@ namespace Ink_Canvas
         // 进入白板前的浮动栏形态：退出白板时按它原样恢复（收纳的还收纳，展开的还展开）
         private bool _floatingBarFoldedBeforeBoard;
         private bool _hasFloatingBarStateBeforeBoard;
+        private bool _wasAnnotationCanvasActiveBeforeBoard;
+        private bool _hasAnnotationStateBeforeBoard;
+
+        private void CaptureAnnotationStateBeforeBoard()
+        {
+            if (currentMode != 0 || _hasAnnotationStateBeforeBoard) return;
+            _wasAnnotationCanvasActiveBeforeBoard = IsAnnotationCanvasActive;
+            _hasAnnotationStateBeforeBoard = true;
+        }
+
+        private void ClearAnnotationStateBeforeBoard()
+        {
+            _wasAnnotationCanvasActiveBeforeBoard = false;
+            _hasAnnotationStateBeforeBoard = false;
+        }
 
         private void BtnHideInkCanvas_Click(object sender, RoutedEventArgs e)
         {
@@ -5575,16 +5597,13 @@ namespace Ink_Canvas
                 GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 
                 // 进入批注模式时的全屏处理（仅当未应用过全屏处理时）
-                if (Settings.Advanced.IsEnableAvoidFullScreenHelper && !isFullScreenApplied)
+                if (IsAvoidFullScreenEnabled && !isFullScreenApplied)
                 {
                     // 设置为画板模式，允许全屏操作
                     AvoidFullScreenHelper.SetBoardMode(true);
                     Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        MainWindow.MoveWindow(new WindowInteropHelper(this).Handle, 0, 0,
-                            System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
-                            System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, true);
-                    }), DispatcherPriority.ApplicationIdle);
+                        AvoidFullScreenHelper.ApplyBoardBounds(this)),
+                        DispatcherPriority.ApplicationIdle);
 
                     isFullScreenApplied = true; // 标记已应用全屏处理
                 }

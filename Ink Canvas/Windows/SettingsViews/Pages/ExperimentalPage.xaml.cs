@@ -56,6 +56,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 SettingsManager.Settings.Advanced.IsEnableFullScreenHelper = CardFullScreenHelper.IsOn;
                 SettingsManager.SaveSettingsToFile();
+
+                if (!CardFullScreenHelper.IsOn && Application.Current?.MainWindow is Window window)
+                {
+                    var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                    FullScreenHelper.MarkFullscreenWindowTaskbarList(handle, false);
+                }
             }
             catch (Exception ex)
             {

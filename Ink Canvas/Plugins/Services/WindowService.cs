@@ -25,7 +25,7 @@ namespace Ink_Canvas.Plugins
         {
             get
             {
-                try { return _mainWindow?.isFullScreenApplied ?? false; }
+                try { return _mainWindow?.IsPluginFullScreenApplied ?? false; }
                 catch { return false; }
             }
         }

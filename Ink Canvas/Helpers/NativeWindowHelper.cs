@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -27,6 +28,9 @@ namespace Ink_Canvas.Helpers
         #endregion
 
         #region P/Invoke
+
+        [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindowW(string lpClassName, string lpWindowName);
 
         //[DllImport("user32.dll")]
         //public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
@@ -115,6 +119,28 @@ namespace Ink_Canvas.Helpers
         public static bool IsWindowReady(IntPtr handle)
         {
             return handle != IntPtr.Zero && PInvoke.IsWindow(new HWND(handle)) && PInvoke.IsWindowVisible(new HWND(handle)) && !PInvoke.IsIconic(new HWND(handle));
+        }
+
+        /// <summary>
+        /// 任务栏与目标窗口同处 TOPMOST 带时，仍可能被 Shell 排到目标窗口之上。
+        /// 只检查 WS_EX_TOPMOST 无法发现这种带内压制，因此沿 Z 序向上找任务栏。
+        /// </summary>
+        public static bool IsTaskbarAboveWindow(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return false;
+            var taskbar = FindWindowW("Shell_TrayWnd", null);
+            if (taskbar == IntPtr.Zero) return false;
+
+            var current = new HWND(handle);
+            for (int i = 0; i < 4096; i++)
+            {
+                var above = PInvoke.GetWindow(current, GET_WINDOW_CMD.GW_HWNDPREV);
+                if (above == IntPtr.Zero) return false;
+                if (above == new HWND(taskbar)) return true;
+                current = above;
+            }
+
+            return false;
         }
 
         #endregion

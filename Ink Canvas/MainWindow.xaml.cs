@@ -76,6 +76,16 @@ namespace Ink_Canvas
 
         // 全屏处理状态标志
         public bool isFullScreenApplied = false;
+        private bool _isPluginFullScreenApplied;
+
+        internal bool IsPluginFullScreenApplied => _isPluginFullScreenApplied;
+        private bool IsAnnotationCanvasActive =>
+            GridTransparencyFakeBackground?.Background != null &&
+            GridTransparencyFakeBackground.Background != Brushes.Transparent;
+        private bool IsAvoidFullScreenEnabled =>
+            Settings?.Advanced?.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled;
+        private bool UseWorkingAreaForFloatingBar =>
+            Settings?.Advanced?.AvoidFullScreenPolicy == AvoidFullScreenPolicy.WorkArea;
 
         private int _boothResolutionWidth = 1920;
         private int _boothResolutionHeight = 1080;
@@ -1551,10 +1561,10 @@ namespace Ink_Canvas
         {
             try
             {
-                if (isFullScreen == isFullScreenApplied) return;
+                if (isFullScreen == _isPluginFullScreenApplied) return;
                 if (isFullScreen) Helpers.FullScreenHelper.StartFullScreen(this);
                 else Helpers.FullScreenHelper.EndFullScreen(this);
-                isFullScreenApplied = isFullScreen;
+                _isPluginFullScreenApplied = isFullScreen;
             }
             catch (Exception ex)
             {

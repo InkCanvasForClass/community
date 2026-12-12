@@ -4,6 +4,7 @@ using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
@@ -47,7 +48,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     CardNoFocusMode.IsOn = settings.Advanced.IsNoFocusMode;
                     CardWindowMode.IsOn = settings.Advanced.WindowMode;
                     CardWindowChromeRendering.IsOn = settings.Startup?.EnableWindowChromeRendering ?? false;
-                    CardAvoidFullScreen.IsOn = settings.Advanced.IsEnableAvoidFullScreenHelper;
+                    InitializeAvoidFullScreenPolicyControls(settings.Advanced);
                     CardMultiScreenSupport.IsOn = settings.Advanced.EnableMultiScreenSupport;
                     CardFollowMouseScreen.IsOn = settings.Advanced.FollowMouseForScreenSelection;
                     ToggleSwitchAlwaysOnTop.IsOn = settings.Advanced.IsAlwaysOnTop;
@@ -184,33 +185,69 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void ToggleSwitchAvoidFullScreen_Toggled(object sender, RoutedEventArgs e)
+        private void InitializeAvoidFullScreenPolicyControls(Advanced settings)
         {
-            if (!_isLoaded) return;
+            SelectAvoidFullScreenPolicyItem(settings.AvoidFullScreenPolicy);
+        }
 
-            try
+        private static string GetAvoidFullScreenPolicyText(AvoidFullScreenPolicy policy)
+        {
+            switch (policy)
             {
-                bool newState = CardAvoidFullScreen.IsOn;
-                SettingsManager.Settings.Advanced.IsEnableAvoidFullScreenHelper = newState;
-                SettingsManager.SaveSettingsToFile();
+                case AvoidFullScreenPolicy.Disabled:
+                    return AdvancedStrings.AvoidFullScreenPolicy_Disabled;
+                case AvoidFullScreenPolicy.TopGap:
+                    return AdvancedStrings.AvoidFullScreenEdge_Top;
+                case AvoidFullScreenPolicy.LeftGap:
+                    return AdvancedStrings.AvoidFullScreenEdge_Left;
+                case AvoidFullScreenPolicy.RightGap:
+                    return AdvancedStrings.AvoidFullScreenEdge_Right;
+                case AvoidFullScreenPolicy.BottomGap:
+                    return AdvancedStrings.AvoidFullScreenEdge_Bottom;
+                default:
+                    return AdvancedStrings.AvoidFullScreenPolicy_WorkArea;
+            }
+        }
 
-                var window = Application.Current.MainWindow;
-                if (window != null)
-                {
-                    if (newState)
-                    {
-                        AvoidFullScreenHelper.StartAvoidFullScreen(window);
-                    }
-                    else
-                    {
-                        AvoidFullScreenHelper.StopAvoidFullScreen(window);
-                    }
-                }
-            }
-            catch (Exception ex)
+        private void SelectAvoidFullScreenPolicyItem(AvoidFullScreenPolicy policy)
+        {
+            var tag = policy.ToString();
+            ComboBoxAvoidFullScreenPolicy.SelectedItem = ComboBoxAvoidFullScreenPolicy.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(item => (string)item.Tag == tag);
+        }
+
+        private void ComboBoxAvoidFullScreenPolicy_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || ComboBoxAvoidFullScreenPolicy.SelectedItem is not ComboBoxItem item) return;
+            if (!Enum.TryParse<AvoidFullScreenPolicy>((string)item.Tag, out var policy)) return;
+
+            SettingsManager.Settings.Advanced.AvoidFullScreenPolicy = policy;
+            SettingsManager.Settings.Advanced.IsEnableAvoidFullScreenHelper =
+                policy != AvoidFullScreenPolicy.Disabled;
+            SettingsManager.SaveSettingsToFile();
+
+            var window = Application.Current?.MainWindow;
+            if (window != null)
             {
-                Debug.WriteLine($"设置避免全屏时出错: {ex.Message}");
+                if (policy == AvoidFullScreenPolicy.Disabled)
+                    AvoidFullScreenHelper.StopAvoidFullScreen(window);
+                else
+                    AvoidFullScreenHelper.StartAvoidFullScreen(window);
             }
+
+            ApplyCurrentAvoidFullScreenBounds();
+        }
+
+        private static void ApplyCurrentAvoidFullScreenBounds()
+        {
+            var window = Application.Current?.MainWindow;
+            if (window == null) return;
+
+            if (window is MainWindow mainWindow && mainWindow.isFullScreenApplied)
+                AvoidFullScreenHelper.ApplyBoardBounds(window);
+            else
+                AvoidFullScreenHelper.ApplyIdleBounds(window);
         }
 
         private void ToggleSwitchWindowChromeRendering_Toggled(object sender, RoutedEventArgs e)

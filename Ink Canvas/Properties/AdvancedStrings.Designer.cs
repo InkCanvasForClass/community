@@ -75,6 +75,22 @@ namespace Ink_Canvas.Properties
 
         public static string AvoidFullScreenHelperHint => ResourceManager.GetString(nameof(AvoidFullScreenHelperHint), _resourceCulture);
 
+        public static string AvoidFullScreenPolicy => ResourceManager.GetString(nameof(AvoidFullScreenPolicy), _resourceCulture);
+
+        public static string AvoidFullScreenPolicyHint => ResourceManager.GetString(nameof(AvoidFullScreenPolicyHint), _resourceCulture);
+
+        public static string AvoidFullScreenPolicy_Disabled => ResourceManager.GetString(nameof(AvoidFullScreenPolicy_Disabled), _resourceCulture);
+
+        public static string AvoidFullScreenPolicy_WorkArea => ResourceManager.GetString(nameof(AvoidFullScreenPolicy_WorkArea), _resourceCulture);
+
+        public static string AvoidFullScreenEdge_Top => ResourceManager.GetString(nameof(AvoidFullScreenEdge_Top), _resourceCulture);
+
+        public static string AvoidFullScreenEdge_Bottom => ResourceManager.GetString(nameof(AvoidFullScreenEdge_Bottom), _resourceCulture);
+
+        public static string AvoidFullScreenEdge_Left => ResourceManager.GetString(nameof(AvoidFullScreenEdge_Left), _resourceCulture);
+
+        public static string AvoidFullScreenEdge_Right => ResourceManager.GetString(nameof(AvoidFullScreenEdge_Right), _resourceCulture);
+
         public static string ConfirmExit => ResourceManager.GetString(nameof(ConfirmExit), _resourceCulture);
 
         public static string DPIChangeDetection => ResourceManager.GetString(nameof(DPIChangeDetection), _resourceCulture);

@@ -392,5 +392,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
             return changed;
         }
+
+        // 旧版“避免画布全屏”只有 true/false；true 迁移为 rcWork，false 迁移为关闭。
+        public static bool MigrateAvoidFullScreenPolicyDerivedState()
+        {
+            var advanced = Settings?.Advanced;
+            if (advanced == null) return false;
+
+            bool enabled = advanced.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled;
+            if (advanced.IsEnableAvoidFullScreenHelper == enabled) return false;
+
+            advanced.IsEnableAvoidFullScreenHelper = enabled;
+            return true;
+        }
     }
 }
