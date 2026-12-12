@@ -406,6 +406,13 @@ namespace Ink_Canvas
         [JsonProperty("useRawInputStack")]
         public bool UseRawInputStack { get; set; } = true;
 
+        /// <summary>
+        /// 使用独立 UAC helper 读取 RawInput，并通过共享内存把报文交给主进程。
+        /// 关闭后回退到当前进程内 RawInput 线程。
+        /// </summary>
+        [JsonProperty("useRawInputHelper")]
+        public bool UseRawInputHelper { get; set; } = true;
+
         /// <summary>输入模式（0=WPF 原生，1=RawInput）。仅用于设置页下拉框，持久化仍走 UseRawInputStack。</summary>
         [JsonIgnore]
         public int Mode

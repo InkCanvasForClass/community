@@ -72,6 +72,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             var input = SettingsManager.Settings?.Input;
             ComboBoxInputMode.SelectedIndex = input == null || input.UseRawInputStack ? 1 : 0;
+            ToggleUseRawInputHelper.IsOn = input?.UseRawInputHelper == true;
             UpdateSummary();
 
             _syncingRawSizeSwitch = true;
@@ -101,11 +102,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             UpdateSummary();
         }
 
+        private void ToggleUseRawInputHelper_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_isLoaded)
+                UpdateSummary();
+        }
+
         private void UpdateSummary()
         {
-            bool raw = SettingsManager.Settings?.Input?.UseRawInputStack != false;
+            var input = SettingsManager.Settings?.Input;
+            bool raw = input?.UseRawInputStack != false;
             TextBlockInputSummary.Text = raw
-                ? "当前：RawInput 输入栈（已生效）"
+                ? (input?.UseRawInputHelper == true
+                    ? "当前：RawInput 输入栈（高权限 helper + 共享内存；启动失败自动回退进程内）"
+                    : "当前：RawInput 输入栈（进程内线程）")
                 : "当前：WPF 原生触摸（已生效）";
         }
     }

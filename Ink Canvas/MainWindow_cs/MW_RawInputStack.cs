@@ -56,6 +56,10 @@ namespace Ink_Canvas
         private HwndSource _rawInputHwndSource;
         private ContactTracker _rawContactTracker;
         private DispatcherTimer _rawInputFlushTimer;
+        private RawInputHelperClient _rawInputHelperClient;
+        private bool _rawInputUsesHelper;
+        private bool _rawInputForceLocal;
+        private bool _rawInputHelperFaultHandling;
 
         private readonly List<InputItem> _rawInputItems = new List<InputItem>();
         private readonly List<ContactTracker.TrackIn> _rawTrackInputs = new List<ContactTracker.TrackIn>();
@@ -196,37 +200,77 @@ namespace Ink_Canvas
                     RawGetSystemMetrics(SM_CXVIRTUALSCREEN),
                     RawGetSystemMetrics(SM_CYVIRTUALSCREEN));
 
-                // 触摸与鼠标共用同一个输入线程：同一台机器的触摸提升副本要靠到达顺序判重，
-                // 拆成两条线程会失去先后关系。单鼠标时鼠标报文只用于设备计数，落笔仍交给 WPF。
-                if (!InputThread.Start(hwnd, registerMouse: true, out string detail, out var devices))
+                bool hasTouchDevice = false;
+                List<RawHidTouch.HidDeviceInfo> devices = null;
+                bool preferHelper = Settings?.Input?.UseRawInputHelper == true
+                    && !_rawInputForceLocal;
+
+                if (preferHelper)
                 {
-                    _rawInputInitStatus = "输入线程启动失败：" + detail;
-                    LogHelper.WriteLogToFile($"[Raw输入] 输入线程启动失败，回退 WPF：{detail}",
-                        LogHelper.LogType.Warning);
-                    try { InputThread.Stop(); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-                    DisposeRawInputWindowHook();
-                    _rawContactTracker = null;
-                    _rawMainWindowHandle = IntPtr.Zero;
-                    return;
+                    _rawInputHelperClient = new RawInputHelperClient(
+                        Dispatcher,
+                        QueueRawInputDrainFromHelper,
+                        OnRawInputHelperFaulted);
+                    if (_rawInputHelperClient.TryStart(out string helperDetail))
+                    {
+                        _rawInputUsesHelper = true;
+                        hasTouchDevice = _rawInputHelperClient.TouchDeviceCount > 0;
+                        LogHelper.WriteLogToFile(
+                            $"[Raw输入] 已启动独立 RawInput helper：{helperDetail}",
+                            LogHelper.LogType.Info);
+                    }
+                    else
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"[Raw输入] helper 启动失败，回退进程内 RawInput：{helperDetail}",
+                            LogHelper.LogType.Warning);
+                        _rawInputHelperClient.Dispose();
+                        _rawInputHelperClient = null;
+                    }
                 }
 
-                foreach (var device in devices)
+                // helper 不可用（关闭开关、UAC 取消、启动失败）时保持原路径。
+                if (!_rawInputUsesHelper)
                 {
-                    if (device.UsagePage != 0x0D) continue;
-                    if (device.Usage == 0x04 || device.Usage == 0x22 || device.Usage == 0x05)
-                        _rawTouchDeviceHandles.Add(device.Handle);
+                    // 触摸与鼠标共用同一个输入线程：同一台机器的触摸提升副本要靠到达顺序判重，
+                    // 拆成两条线程会失去先后关系。单鼠标时报文只用于设备计数，落笔仍交给 WPF。
+                    if (!InputThread.Start(hwnd, registerMouse: true,
+                            out string detail, out devices))
+                    {
+                        _rawInputInitStatus = "输入线程启动失败：" + detail;
+                        LogHelper.WriteLogToFile($"[Raw输入] 输入线程启动失败，回退 WPF：{detail}",
+                            LogHelper.LogType.Warning);
+                        try { InputThread.Stop(); }
+                        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                        DisposeRawInputWindowHook();
+                        _rawContactTracker = null;
+                        _rawMainWindowHandle = IntPtr.Zero;
+                        return;
+                    }
+
+                    foreach (var device in devices)
+                    {
+                        if (device.UsagePage != 0x0D) continue;
+                        if (device.Usage == 0x04 || device.Usage == 0x22 || device.Usage == 0x05)
+                            _rawTouchDeviceHandles.Add(device.Handle);
+                    }
+
+                    // 触摸设备缺失时不再整栈退出：鼠标 RawInput 是独立开关，桌面/无触摸设备上
+                    // 仍应能只用鼠标接管画布，否则用户看到的就是「设置开了却显示未启动」。
+                    hasTouchDevice = _rawTouchDeviceHandles.Count > 0;
                 }
 
-                // 触摸设备缺失时不再整栈退出：鼠标 RawInput 是独立开关，桌面/无触摸设备上
-                // 仍应能只用鼠标接管画布，否则用户看到的就是「设置开了却显示未启动」。
-                bool hasTouchDevice = _rawTouchDeviceHandles.Count > 0;
                 if (!hasTouchDevice && Settings?.Input?.UseRawInputMouse != true)
                 {
                     _rawInputInitStatus = "未发现触摸数字化器（鼠标 RawInput 也已关闭）";
                     LogHelper.WriteLogToFile("[Raw输入] 未发现触摸数字化器，保持 WPF 输入",
                         LogHelper.LogType.Info);
-                    InputThread.Stop();
+                    if (_rawInputUsesHelper)
+                        _rawInputHelperClient?.Dispose();
+                    else
+                        InputThread.Stop();
+                    _rawInputHelperClient = null;
+                    _rawInputUsesHelper = false;
                     DisposeRawInputWindowHook();
                     _rawContactTracker = null;
                     _rawMainWindowHandle = IntPtr.Zero;
@@ -317,6 +361,11 @@ namespace Ink_Canvas
         private void RequestRawInputReRegister(string reason)
         {
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
+            if (_rawInputUsesHelper)
+            {
+                // helper 进程没有其它 WPF 窗口争用 0x0D 设备类，不需要重注册。
+                return;
+            }
             try
             {
                 if (InputThread.RequestReRegister())
@@ -748,6 +797,7 @@ namespace Ink_Canvas
         private void MaybeDetectRawInputStall()
         {
             if (!_rawInputInitialized) return;
+            if (_rawInputUsesHelper) return;
 
             long now = Environment.TickCount64;
             if (_rawLastInputTick == 0)
@@ -859,6 +909,11 @@ namespace Ink_Canvas
 
             DisposeRawInputWindowHook();
 
+            try { _rawInputHelperClient?.Dispose(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            _rawInputHelperClient = null;
+            _rawInputUsesHelper = false;
+
             try { InputThread.Stop(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
@@ -887,18 +942,63 @@ namespace Ink_Canvas
 
         // ================= 输入线程唤醒 =================
 
+        private void QueueRawInputDrainFromHelper()
+        {
+            if (!_rawInputInitialized || !_rawInputUsesHelper)
+                return;
+            QueueRawInputDrain();
+        }
+
+        private void QueueRawInputDrain()
+        {
+            if (_rawDrainPending || Dispatcher.HasShutdownStarted)
+                return;
+            _rawDrainPending = true;
+            Dispatcher.BeginInvoke(new Action(DrainRawInput), DispatcherPriority.Render);
+        }
+
+        private void OnRawInputHelperFaulted(string reason)
+        {
+            if (!_rawInputInitialized || !_rawInputUsesHelper
+                || _rawInputHelperFaultHandling || Dispatcher.HasShutdownStarted)
+                return;
+
+            _rawInputHelperFaultHandling = true;
+            _rawInputForceLocal = true;
+            _rawInputUsesHelper = false;
+            LogHelper.WriteLogToFile(
+                $"[Raw输入] {reason}；本次运行回退到进程内 RawInput",
+                LogHelper.LogType.Warning);
+
+            var failedClient = _rawInputHelperClient;
+            _rawInputHelperClient = null;
+            try { failedClient?.Dispose(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+
+            try { ShutdownRawInputStack(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                try
+                {
+                    _rawInputForceLocal = true;
+                    if (IsRawInputStackEnabled && !_rawInputInitialized)
+                        InitializeRawInputStack();
+                }
+                finally
+                {
+                    _rawInputHelperFaultHandling = false;
+                }
+            }));
+        }
+
         private IntPtr RawInputStackWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (_rawInputInitialized && InputThread.WakeMessage != 0 && msg == InputThread.WakeMessage)
+            if (_rawInputInitialized && !_rawInputUsesHelper
+                && InputThread.WakeMessage != 0 && msg == InputThread.WakeMessage)
             {
-                // 消息钩子里不做布局/命中测试，统一排到 Render 优先级处理，多个唤醒合并成一次。
-                // 用 Render 而不是 Input：Render 高于 Input，能在本帧合成之前把点落到墨迹层，
-                // 否则触点要等下一帧才上屏，多指书写时延迟会叠加得很明显。
-                if (!_rawDrainPending)
-                {
-                    _rawDrainPending = true;
-                    Dispatcher.BeginInvoke(new Action(DrainRawInput), DispatcherPriority.Render);
-                }
+                QueueRawInputDrain();
             }
             return IntPtr.Zero;
         }
@@ -909,7 +1009,10 @@ namespace Ink_Canvas
             if (!_rawInputInitialized || _rawContactTracker == null) return;
 
             _rawInputItems.Clear();
-            if (!InputThread.Drain(_rawInputItems))
+            bool hasItems = _rawInputUsesHelper
+                ? _rawInputHelperClient?.Drain(_rawInputItems) > 0
+                : InputThread.Drain(_rawInputItems);
+            if (!hasItems)
                 return;
 
             try
@@ -1030,7 +1133,15 @@ namespace Ink_Canvas
 
         private void ProcessRawFrame(RawHidTouch.RawFrame frame, long ticks)
         {
-            if (!IsRawTouchDevice(frame.DeviceHandle)) return;
+            if (_rawInputUsesHelper)
+            {
+                if (frame.DeviceHandle != IntPtr.Zero)
+                    _rawTouchDeviceHandles.Add(frame.DeviceHandle);
+            }
+            else if (!IsRawTouchDevice(frame.DeviceHandle))
+            {
+                return;
+            }
             _rawFrameCount++;
             _rawLastInputTick = Environment.TickCount64;
             _rawLastTouchTick = _rawLastInputTick;
@@ -2572,15 +2683,32 @@ namespace Ink_Canvas
 
             string gesture = _rawGestureActive ? "手势中" : (_rawGestureCompleted ? "手势收尾" : "—");
             string mouseMode = _rawMultiMouseActive ? "多鼠标" : "单鼠标";
+            string source = _rawInputUsesHelper
+                ? $"独立 helper PID={_rawInputHelperClient?.HelperPid ?? 0} "
+                  + $"权限={(_rawInputHelperClient?.HelperElevated == true ? "管理员" : "普通")} "
+                  + $"丢弃={_rawInputHelperClient?.DroppedItems ?? 0}"
+                : "进程内线程";
+            int touchDeviceCount = _rawInputUsesHelper
+                ? Math.Max(_rawTouchDeviceHandles.Count,
+                    _rawInputHelperClient?.TouchDeviceCount ?? 0)
+                : _rawTouchDeviceHandles.Count;
 
-            RawMouseInput.GetPromotedCounts(_rawPromotedCounts);
-            string promotedLine =
-                $"鼠标过滤 签名{_rawPromotedCounts[0]} 消息{_rawPromotedCounts[1]} "
-                + $"设备{_rawPromotedCounts[2]} 驱动位{_rawPromotedCounts[3]} 影子{_rawPromotedCounts[4]} 定型{_rawPromotedCounts[5]}";
-            if (_rawPromotedCounts[5] > 0)
-                promotedLine += "（零句柄流已定型屏蔽）";
-            else if (_rawPromotedCounts[2] == 0 && RawMouseInput.ZeroHandleMouseReports > 0)
-                promotedLine += "（设备判据不可用：hDevice=0，确认数条后整流定型）";
+            string promotedLine;
+            if (_rawInputUsesHelper)
+            {
+                promotedLine = "鼠标过滤 由高权限 helper 完成";
+            }
+            else
+            {
+                RawMouseInput.GetPromotedCounts(_rawPromotedCounts);
+                promotedLine =
+                    $"鼠标过滤 签名{_rawPromotedCounts[0]} 消息{_rawPromotedCounts[1]} "
+                    + $"设备{_rawPromotedCounts[2]} 驱动位{_rawPromotedCounts[3]} 影子{_rawPromotedCounts[4]} 定型{_rawPromotedCounts[5]}";
+                if (_rawPromotedCounts[5] > 0)
+                    promotedLine += "（零句柄流已定型屏蔽）";
+                else if (_rawPromotedCounts[2] == 0 && RawMouseInput.ZeroHandleMouseReports > 0)
+                    promotedLine += "（设备判据不可用：hDevice=0，确认数条后整流定型）";
+            }
 
             string continuous = Settings?.Input?.ContinuousCanvasInput == true ? " | 持续输入" : "";
             string latency = Helpers.InkLatencyStats.Describe(
@@ -2588,7 +2716,7 @@ namespace Ink_Canvas
             string inkThread = Helpers.InkLiveRender.Enabled
                 ? "墨迹线程 " + Helpers.InkLiveRender.DescribeState()
                 : "墨迹线程 关闭";
-            return $"输入 RawInput{continuous} | 触摸设备 {_rawTouchDeviceHandles.Count} | 触点 {_rawContacts.Count} | 笔 {activeStrokes}\n"
+            return $"输入 RawInput（{source}）{continuous} | 触摸设备 {touchDeviceCount} | 触点 {_rawContacts.Count} | 笔 {activeStrokes}\n"
                  + $"鼠标 {RawMouseInput.DeviceCount} 只（{mouseMode}）| 鼠标笔 {activeMouseStrokes} | 同时活动 {RawMouseInput.ConcurrentActiveCount(RawMouseConcurrentSeconds)}\n"
                  + promotedLine + "\n"
                  + $"帧 {_rawFrameCount} | 事件 {_rawEventCount} | WPF拦截 {_rawWpfSuppressedCount} | {_rawLastEvent} | {gesture} | {_rawLastDevice}\n"

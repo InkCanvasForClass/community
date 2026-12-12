@@ -21,7 +21,7 @@ using WpfInkCanvas = System.Windows.Controls.InkCanvas;
 
 namespace InkCanvas.Calibration.Tests
 {
-    internal static class CanvasGestureTests
+    internal static partial class CanvasGestureTests
     {
         private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
@@ -69,6 +69,8 @@ namespace InkCanvas.Calibration.Tests
                     StaleRawPalmFlagDoesNotSwallowFirstStroke,
                     ExternalGestureHistoryCommitsOnce,
                     RealtimeStrokeModelerPredictsAndSchedulerFlushes,
+                    RawInputSharedRingRoundTripsTouchAndMouse,
+                    RawInputHelperModeStartsAndStops,
                     RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar,
                     MultiMouseHandBackNotStolenByOtherCanvasMouse })
                 {

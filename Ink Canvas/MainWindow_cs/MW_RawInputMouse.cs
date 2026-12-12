@@ -53,6 +53,7 @@ namespace Ink_Canvas
         private BitmapSource _rawMouseCursorBitmap;
         /// <summary>系统指针已临时交还给 WPF（= TouchSuite.Ink 的 _systemCursor）。</summary>
         private bool _rawSystemCursorHandedBack;
+        private int? _rawHandBackPointerId;
 
         // 弹层开关做短时缓存：多鼠标软件光标模式对每条鼠标报文都要判定一次，
         // 连续扫描 PresentationSource 会拖慢光标跟随。
@@ -75,6 +76,9 @@ namespace Ink_Canvas
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (Settings?.Input?.UseRawInputMouse != true) return;
             if (ev.Injected || ev.Promoted) return;
+
+            if (_rawInputUsesHelper)
+                RawMouseInput.ObserveExternalEvent(ev, ticks);
 
             // 触摸屏会把接触提升成一份「鼠标」并混进真实鼠标通路。它的特征是绝对坐标
             // （usFlags & MOUSE_MOVE_ABSOLUTE），而真鼠标只报相对坐标（flags=0）。
@@ -158,7 +162,7 @@ namespace Ink_Canvas
             // 2. 与 TouchSuite.UpdateHoverCursor 对齐：每条鼠标报文都判一次是否该把系统指针
             // 交还 WPF（只查缓存的工具栏矩形和弹层缓存，不做命中和窗口遍历）。
             bool pointerDown = ev.Down || (ev.LeftDown && !ev.Up);
-            UpdateRawHoverCursor(ev.X, ev.Y, pointerDown);
+            UpdateRawHoverCursor(ev.PointerId, ev.X, ev.Y, pointerDown);
 
             // 3. 与 TouchSuite 的 SystemCursorActive 分支一致：交还期间 raw 不落笔/不移动，
             // 物理事件全部由 WPF 原生处理（工具栏、滑块、下拉都属于这种情况）。
@@ -265,8 +269,10 @@ namespace Ink_Canvas
             if (active)
             {
                 RawMouseInput.UseSystemPointerPosition = false;
+                _rawInputHelperClient?.SetUseSystemPointerPosition(false);
                 RawMouseInput.ReseedPositionsFromSystem();
                 _rawSystemCursorHandedBack = false;
+                _rawHandBackPointerId = null;
                 EnsureRawMouseCursorBitmap();
                 PinRawMouseCursor();
                 if (!_rawSystemCursorHandedBack)
@@ -279,6 +285,7 @@ namespace Ink_Canvas
             else
             {
                 RawMouseInput.UseSystemPointerPosition = true;
+                _rawInputHelperClient?.SetUseSystemPointerPosition(true);
                 _rawSystemCursorHandedBack = false;
                 ClearRawMouseCursors();
                 UnpinRawMouseCursor();
@@ -626,18 +633,21 @@ namespace Ink_Canvas
         /// 多鼠标软件光标模式下，按当前指针位置决定系统指针的归属（对齐 TouchSuite.UpdateHoverCursor）：
         /// 进入工具栏/菜单/弹层 → 交还系统指针；离开 → 收回并恢复软件光标。
         /// </summary>
-        private void UpdateRawHoverCursor(int screenX, int screenY, bool pointerDown)
+        private void UpdateRawHoverCursor(int pointerId, int screenX, int screenY,
+            bool pointerDown)
         {
             if (!_rawMultiMouseActive) return;
 
             if (IsRawScreenOverInteractiveChrome(screenX, screenY))
             {
                 if (!_rawSystemCursorHandedBack)
-                    EnterRawSystemCursor(screenX, screenY, injectLeftDown: pointerDown);
+                    EnterRawSystemCursor(pointerId, screenX, screenY,
+                        injectLeftDown: pointerDown);
                 return;
             }
 
-            if (_rawSystemCursorHandedBack)
+            if (_rawSystemCursorHandedBack
+                && _rawHandBackPointerId == pointerId)
                 ExitRawSystemCursorIfIdle();
         }
 
@@ -645,7 +655,8 @@ namespace Ink_Canvas
         /// 把系统光标临时还给 WPF（对齐 TouchSuite.EnterSystemCursor）：松开裁剪、移到事件位置、
         /// 显示系统指针、收起软件光标层。物理按下已被 raw 消费时补一次真实左键按下。
         /// </summary>
-        private void EnterRawSystemCursor(int x, int y, bool injectLeftDown)
+        private void EnterRawSystemCursor(int pointerId, int x, int y,
+            bool injectLeftDown)
         {
             // 已经是"交还"状态就只把指针重新露出来（防止上一次异常收尾后卡在隐藏状态）。
             if (_rawSystemCursorHandedBack)
@@ -655,6 +666,7 @@ namespace Ink_Canvas
             }
 
             _rawSystemCursorHandedBack = true;
+            _rawHandBackPointerId = pointerId;
             _rawWpfMouseDownOnCanvas = false;
             ReleaseRawClip();
             ShowRawMouseCursor();
@@ -676,6 +688,7 @@ namespace Ink_Canvas
         {
             if (!_rawSystemCursorHandedBack) return;
             _rawSystemCursorHandedBack = false;
+            _rawHandBackPointerId = null;
 
             LogHelper.WriteLogToFile("[Raw输入] 收回系统光标", LogHelper.LogType.Trace);
 

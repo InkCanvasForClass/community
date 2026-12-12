@@ -243,6 +243,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.InkRecognitionPage", "", "Ink_Canvas.Properties.CanvasStrings", "InkRecog_SnappingDistance", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.InputPage", "触摸输入来源", "", "", new string[] { "WPF 原生输入", "RawInput 输入栈" }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.InputPage", "输入调试信息", "", "", new string[] {  }, new KeywordRef[] {  }),
+            new Entry("Ink_Canvas.Windows.SettingsViews.Pages.InputPage", "独立 RawInput 子进程", "", "", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.InputPage", "Raw 尺寸覆盖窗口", "", "", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.InputPage", "鼠标也由 RawInput 驱动", "", "", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.InputPage", "多鼠标同时书写", "", "", new string[] {  }, new KeywordRef[] {  }),

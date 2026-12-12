@@ -30,6 +30,12 @@
                         Description="在右上角帧率 HUD 中显示输入模式、设备数、活动触点和最近事件。">
                     <handy:Switch helpers:SettingsBinder.PropertyPath="Input.ShowInputDebug" />
                 </handy:SettingsCard>
+                <handy:SettingsCard Header="独立 RawInput 子进程"
+                        Description="使用 UAC 高权限 helper 读取 RawInput，再通过共享内存交给主程序；主程序权限保持不变。关闭或取消 UAC 时回退到进程内读取，重启生效。">
+                    <handy:Switch x:Name="ToggleUseRawInputHelper"
+                                  helpers:SettingsBinder.PropertyPath="Input.UseRawInputHelper"
+                                  Toggled="ToggleUseRawInputHelper_Toggled" />
+                </handy:SettingsCard>
                 <handy:SettingsCard Header="Raw 尺寸覆盖窗口"
                         Description="独立置顶调试窗，强制替换 raw 触摸宽/高，用于验证手掌判定。">
                     <handy:Switch x:Name="ToggleRawSizeOverrideWindow"
