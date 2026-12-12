@@ -574,10 +574,12 @@ namespace Ink_Canvas
                     double headExtent = vertical ? GetFloatingBarHeadScaledHeight() : GetFloatingBarHeadScaledWidth();
                     if (screenExtent > 0 && double.IsFinite(screenExtent) && double.IsFinite(headPos) && headExtent > 0)
                     {
-                        bool wouldFitPreferred = FloatingBarEdgeGeometry.ChooseHeadAtEnd(
-                            headPos, barExtent, headExtent, screenExtent,
-                            FloatingBarHeadAtEnd, PreferredFloatingBarHeadAtEnd,
-                            flipBackWhenSpaceSufficient: true) == PreferredFloatingBarHeadAtEnd;
+                        // 居中吸附是用户显式落位，不借用换边动画的 20px 防抖。
+                        // 只要求翻回预设把手方向的一侧能容纳工具内容；贴边放不下时仍拒绝误吸。
+                        double oppositeSpace = FloatingBarHeadAtEnd
+                            ? screenExtent - headPos - headExtent
+                            : headPos;
+                        bool wouldFitPreferred = oppositeSpace >= Math.Max(0, barExtent - headExtent);
                         if (!wouldFitPreferred) return;
                     }
                 }
