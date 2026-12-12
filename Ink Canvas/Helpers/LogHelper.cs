@@ -12,6 +12,12 @@ namespace Ink_Canvas.Helpers
         private static string AppStartTime = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
         private static readonly long MaxLogsFolderSizeBytes = 5 * 1024 * 1024; // 5MB
         private static int _isWritingLog = 0;
+        private static readonly object _logWriterLock = new object();
+        private static StreamWriter _logWriter;
+        private static string _logWriterPath;
+        private static long _lastLogsFolderCheckTicks;
+        private static bool _logWriteNeedsProtection;
+        private const long LogsFolderCheckIntervalMs = 30_000;
 
         /// <summary>
         /// 启动阶段设为 true 可跳过昂贵的 StackTrace 采集，减少启动耗时。
@@ -106,8 +112,13 @@ namespace Ink_Canvas.Helpers
                         Directory.CreateDirectory(logsPath);
                     }
 
-                    // 检查Logs文件夹大小，如果超过5MB则清空
-                    CheckAndCleanLogsFolder(logsPath);
+                    // 检查Logs文件夹大小，如果超过5MB则清空（节流到最多每30秒一次，避免每条日志都枚举目录）
+                    long nowTicks = Environment.TickCount64;
+                    if (nowTicks - _lastLogsFolderCheckTicks >= LogsFolderCheckIntervalMs)
+                    {
+                        _lastLogsFolderCheckTicks = nowTicks;
+                        CheckAndCleanLogsFolder(logsPath);
+                    }
 
                     // 使用软件启动时间作为日志文件名
                     file = Path.Combine(logsPath, $"Log_{AppStartTime}.txt");
@@ -126,7 +137,7 @@ namespace Ink_Canvas.Helpers
                 string callerInfo = "<startup>";
                 if (!SuppressCallerInfo)
                 {
-                    var callingMethod = new StackTrace(2, true).GetFrame(0);
+                    var callingMethod = new StackTrace(2, false).GetFrame(0);
                     if (callingMethod != null)
                     {
                         var method = callingMethod.GetMethod();
@@ -139,18 +150,78 @@ namespace Ink_Canvas.Helpers
                 }
                 string logLine = string.Format("{0} [T{1}] [{2}] [{3}] {4}", DateTime.Now.ToString("O"), threadId, strLogType, callerInfo, str);
                 DebugConsoleManager.WriteLine(logLine, GetConsoleColor(logType));
-                ProcessProtectionManager.WithWriteAccess(file, () =>
+                // 日志目录（Logs）在进程保护的排除列表中，正常情况下可以直接写。
+                // 每条日志都走 WithWriteAccess 会抢写入门闩、释放并重建整条路径的目录锁，
+                // 高频日志（拖动时每秒上百条 Trace）会把 UI 线程拖死，因此这里走快速路径，
+                // 只有直接写失败时才回退到带写权限的慢路径。
+                if (_logWriteNeedsProtection)
                 {
-                    using (StreamWriter sw = new StreamWriter(file, true))
+                    ProcessProtectionManager.WithWriteAccess(file, () => AppendLogLine(file, logLine));
+                }
+                else
+                {
+                    try
                     {
-                        sw.WriteLine(logLine);
+                        AppendLogLine(file, logLine);
                     }
-                });
+                    catch (Exception)
+                    {
+                        _logWriteNeedsProtection = true;
+                        ProcessProtectionManager.WithWriteAccess(file, () => AppendLogLine(file, logLine));
+                    }
+                }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[LogHelper] WriteLogToFile failed: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// 追加一行日志到文件。复用同一个 StreamWriter，避免每条日志都开关文件句柄
+        /// （高频日志下反复开关句柄会让文件系统与实时防护成为 UI 线程瓶颈）。
+        /// </summary>
+        private static void AppendLogLine(string file, string line)
+        {
+            lock (_logWriterLock)
+            {
+                if (_logWriter == null || !string.Equals(_logWriterPath, file, StringComparison.OrdinalIgnoreCase))
+                {
+                    CloseLogWriterNoLock();
+                    var directory = Path.GetDirectoryName(file);
+                    if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                    {
+                        Directory.CreateDirectory(directory);
+                    }
+                    var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                    _logWriter = new StreamWriter(stream) { AutoFlush = true };
+                    _logWriterPath = file;
+                }
+                _logWriter.WriteLine(line);
+            }
+        }
+
+        /// <summary>关闭当前日志文件句柄（删除日志文件前调用，避免句柄占用）。</summary>
+        internal static void CloseLogWriter()
+        {
+            lock (_logWriterLock)
+            {
+                CloseLogWriterNoLock();
+            }
+        }
+
+        private static void CloseLogWriterNoLock()
+        {
+            try
+            {
+                _logWriter?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[LogHelper] CloseLogWriter failed: {ex.Message}");
+            }
+            _logWriter = null;
+            _logWriterPath = null;
         }
 
         /// <summary>
@@ -182,6 +253,7 @@ namespace Ink_Canvas.Helpers
                 // 如果超过5MB，清空文件夹
                 if (totalSize > MaxLogsFolderSizeBytes)
                 {
+                    CloseLogWriter();
                     foreach (FileInfo file in dirInfo.GetFiles())
                     {
                         try
@@ -197,13 +269,7 @@ namespace Ink_Canvas.Helpers
                     // 记录清理操作
                     string cleanupMessage = $"Logs folder exceeded size limit ({totalSize / 1024.0 / 1024.0:F2} MB > {MaxLogsFolderSizeBytes / 1024.0 / 1024.0:F2} MB). Folder cleaned.";
                     var logFile = Path.Combine(logsPath, $"Log_{AppStartTime}.txt");
-                    ProcessProtectionManager.WithWriteAccess(logFile, () =>
-                    {
-                        using (StreamWriter sw = new StreamWriter(logFile, true))
-                        {
-                            sw.WriteLine($"{DateTime.Now:O} [Cleanup] {cleanupMessage}");
-                        }
-                    });
+                    ProcessProtectionManager.WithWriteAccess(logFile, () => AppendLogLine(logFile, $"{DateTime.Now:O} [Cleanup] {cleanupMessage}"));
                 }
             }
             catch (Exception ex)
