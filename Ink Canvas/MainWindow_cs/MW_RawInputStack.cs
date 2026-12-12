@@ -1155,6 +1155,7 @@ namespace Ink_Canvas
                 return;
             }
             _rawFrameCount++;
+            Helpers.HudDiagnosticsRuntime.NotifyCanvasActivity();
             _rawLastInputTick = Environment.TickCount64;
             _rawLastTouchTick = _rawLastInputTick;
             _rawLastDevice = frame.Device ?? "-";
@@ -2680,9 +2681,9 @@ namespace Ink_Canvas
         // ================= 调试信息 =================
 
         /// <summary>右上角 HUD 的输入调试行。返回 null 表示用户关闭了输入调试。</summary>
-        internal string DescribeRawInputDebugSnapshot()
+        internal string DescribeRawInputDebugSnapshot(bool respectSettings = true)
         {
-            if (Settings?.Input?.ShowInputDebug != true) return null;
+            if (respectSettings && Settings?.Input?.ShowInputDebug != true) return null;
 
             if (!IsRawInputStackEnabled)
                 return "输入  WPF 原生（设置已关闭 RawInput）";

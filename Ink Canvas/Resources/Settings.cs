@@ -481,6 +481,42 @@ namespace Ink_Canvas
         public string Display => $"{(string.IsNullOrWhiteSpace(Name) ? "未命名" : Name)}  {Width:0.#}×{Height:0.#} {(Mode == 1 ? "raw" : "DIP")}";
     }
 
+    public class HudDisplaySettings
+    {
+        [JsonProperty("showProcessFrameRate")]
+        public bool ShowProcessFrameRate { get; set; } = true;
+
+        [JsonProperty("showCanvasFrameRate")]
+        public bool ShowCanvasFrameRate { get; set; } = true;
+
+        [JsonProperty("showToolbarFrameRate")]
+        public bool ShowToolbarFrameRate { get; set; } = true;
+
+        [JsonProperty("showMenuFrameRate")]
+        public bool ShowMenuFrameRate { get; set; } = true;
+
+        [JsonProperty("showSettingsFrameRate")]
+        public bool ShowSettingsFrameRate { get; set; } = true;
+
+        [JsonProperty("showInputPath")]
+        public bool ShowInputPath { get; set; } = true;
+
+        [JsonProperty("showCanvasBackend")]
+        public bool ShowCanvasBackend { get; set; } = true;
+
+        [JsonProperty("showWpfSurface")]
+        public bool ShowWpfSurface { get; set; } = true;
+
+        [JsonProperty("showRecognitionEngine")]
+        public bool ShowRecognitionEngine { get; set; } = true;
+
+        [JsonProperty("showEnvironment")]
+        public bool ShowEnvironment { get; set; } = true;
+
+        [JsonProperty("showInkRuntime")]
+        public bool ShowInkRuntime { get; set; } = true;
+    }
+
     public class Canvas
     {
         [JsonProperty("inkWidth")]
@@ -2041,6 +2077,12 @@ namespace Ink_Canvas
         /// </summary>
         [JsonProperty("isRenderFpsOverlayEnabled")]
         public bool IsRenderFpsOverlayEnabled { get; set; } = false;
+
+        /// <summary>
+        /// 右上角诊断 HUD 的分区显示选项。HUD 总开关仍在 Debug 页。
+        /// </summary>
+        [JsonProperty("hud")]
+        public HudDisplaySettings Hud { get; set; } = new HudDisplaySettings();
 
         /// <summary>
         /// 无限帧率：取消应用侧的帧率自限速（动画不被量化到 60fps、渲染优先级不降级）。

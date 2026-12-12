@@ -298,10 +298,10 @@
     <value>性能诊断</value>
   </data>
   <data name="Debug_RenderFpsOverlay_Header" xml:space="preserve">
-    <value>显示实时帧率</value>
+    <value>显示诊断 HUD</value>
   </data>
   <data name="Debug_RenderFpsOverlay_Desc" xml:space="preserve">
-    <value>在屏幕右上角显示 WPF 真实出帧率、最差帧耗时，并以显示器刷新率作为判读基准。用于排查界面卡顿与动画掉帧。</value>
+    <value>在屏幕右上角显示画布、工具栏、菜单、设置窗口的帧率，以及输入路径、画布后端、识别引擎和运行环境。可在下方进入 HUD 设置逐项选择显示内容。</value>
   </data>
   <data name="Debug_UnlimitedFrameRate_Header" xml:space="preserve">
     <value>按刷新率给足帧预算</value>

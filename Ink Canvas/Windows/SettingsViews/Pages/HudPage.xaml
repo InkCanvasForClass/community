@@ -1,0 +1,120 @@
+<handy:SettingsPage x:Class="Ink_Canvas.Windows.SettingsViews.Pages.HudPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+      xmlns:helpers="clr-namespace:Ink_Canvas.Windows.SettingsViews.Helpers"
+      mc:Ignorable="d"
+      Title="HUD 设置">
+    <handy:SimpleStackPanel MaxWidth="1000"
+                            HorizontalAlignment="Stretch"
+                            Spacing="4">
+
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="帧率" />
+
+        <handy:SettingsCard Header="进程 WPF"
+                            Description="整个 UI 线程最近一秒的实际 WPF 出帧率与最差帧间隔。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.SpeedHigh}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowProcessFrameRate" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="画布"
+                            Description="画布活动期间的 WPF 帧率；WinRT 湿墨管线开启时直接读取 DComp commit 帧。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowCanvasFrameRate" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="工具栏"
+                            Description="独立工具栏窗口在交互或动画期间的帧率；静止时显示空闲。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Toolbar}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowToolbarFrameRate" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="菜单"
+                            Description="Popup 菜单打开期间的帧率；全部收起后显示未打开。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.More}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowMenuFrameRate" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="设置窗口"
+                            Description="设置窗口交互与页面动画期间的帧率；窗口关闭后显示未打开。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Settings}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowSettingsFrameRate" />
+        </handy:SettingsCard>
+
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="路径与引擎" />
+
+        <handy:SettingsCard Header="输入路径"
+                            Description="WPF 原生、RawInput 进程内线程或独立 helper，以及当前初始化状态。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowInputPath" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="输入详细状态"
+                            Description="追加设备数、触点、事件计数、延迟和墨迹线程队列。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Bug}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Input.ShowInputDebug" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="画布墨迹后端"
+                            Description="显示当前实际走 WPF InkCanvas、RawInput 湿墨还是 WinRT InkPresenter。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Draw}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowCanvasBackend" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="WPF 呈现方式"
+                            Description="显示主窗口当前使用分层窗口还是 WindowChrome / DWM 合成。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Window}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowWpfSurface" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="识别引擎"
+                            Description="显示形状识别当前解析到 IACore、WinRT 或 Auto 的实际落点。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Library}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowRecognitionEngine" />
+        </handy:SettingsCard>
+
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="运行状态" />
+
+        <handy:SettingsCard Header="刷新率与渲染环境"
+                            Description="显示器刷新率、硬件/软件渲染与当前帧预算。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Monitor}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowEnvironment" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="墨迹线程与延迟"
+                            Description="多线程湿墨是否就绪、待处理批次、活动槽和输入延迟分段。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Speed}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowInkRuntime" />
+        </handy:SettingsCard>
+
+    </handy:SimpleStackPanel>
+</handy:SettingsPage>

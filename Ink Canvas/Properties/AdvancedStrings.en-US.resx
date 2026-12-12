@@ -297,10 +297,10 @@
     <value>Performance diagnostics</value>
   </data>
   <data name="Debug_RenderFpsOverlay_Header" xml:space="preserve">
-    <value>Show live frame rate</value>
+    <value>Show diagnostic HUD</value>
   </data>
   <data name="Debug_RenderFpsOverlay_Desc" xml:space="preserve">
-    <value>Shows WPF's actual render frame rate and worst frame time in the top-right corner, measured against your display refresh rate. Use it to diagnose UI stutter and animation drops.</value>
+    <value>Shows frame rates for the canvas, toolbar, menus, and settings window, plus input path, canvas backend, recognition engine, and render environment in the top-right corner. Open HUD settings below to choose each section.</value>
   </data>
   <data name="Debug_UnlimitedFrameRate_Header" xml:space="preserve">
     <value>Use refresh rate as frame budget</value>

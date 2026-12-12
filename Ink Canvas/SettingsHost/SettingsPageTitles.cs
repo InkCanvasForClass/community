@@ -44,6 +44,7 @@ namespace Ink_Canvas.SettingsHost
                 ["BoardMenuPage"] = () => NavStrings.Nav_BoardMenu,
                 ["AutomationWorkflowPage"] = () => AutomationStrings.Automation_Title,
                 ["RandomDrawPage"] = () => RandomStrings.Random_Title,
+                ["HudPage"] = () => "HUD 设置",
                 ["DebugPage"] = () => "Debug",
                 ["FloatingBarThemePage"] = () => ThemeStrings.Theme_FloatingBarThemesTitle,
                 ["FloatingBarThemeMarketPage"] = () => ThemeStrings.Theme_FloatingBarThemeMarketTitle,

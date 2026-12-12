@@ -62,6 +62,16 @@ mc:Ignorable="d"
                     IsOn="False"
                     Toggled="ToggleSwitchRenderFpsOverlay_Toggled"/>
 
+                <handy:SettingsCard Header="HUD 显示内容"
+                    Description="选择右上角 HUD 显示哪些帧率、输入路径、画布后端、识别引擎与运行状态。"
+                    IsClickEnabled="True"
+                    Click="QuickNavCard_Click"
+                    Tag="HudPage">
+                    <handy:SettingsCard.HeaderIcon>
+                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.View}" />
+                    </handy:SettingsCard.HeaderIcon>
+                </handy:SettingsCard>
+
                 <handy:SettingsCard x:Name="CardAnimationSpeed"
                         Header="{x:Static props:AdvancedStrings.Debug_AnimationSpeed_Header}"
                         Description="{x:Static props:AdvancedStrings.Debug_AnimationSpeed_Desc}">

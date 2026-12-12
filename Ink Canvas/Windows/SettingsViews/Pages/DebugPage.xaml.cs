@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Threading.Tasks;
@@ -192,6 +193,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             else if (isOn)
             {
                 LogHelper.WriteLogToFile("[Debug] 主窗口尚未就绪，帧率显示将在下次启动时生效", LogHelper.LogType.Warning);
+            }
+        }
+
+        private void QuickNavCard_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement element && element.Tag is string pageTag)
+            {
+                (Window.GetWindow(this) as ISettingsPageHost)?.NavigateToPage(pageTag);
             }
         }
 

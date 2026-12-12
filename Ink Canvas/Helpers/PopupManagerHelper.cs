@@ -94,7 +94,8 @@ namespace Ink_Canvas.Helpers
             popup.Closed -= OnPopupClosed;
             _registeredPopups.Remove(popup);
             _hwndCache.Remove(popup);
-            _openPopups.Remove(popup);
+            if (_openPopups.Remove(popup))
+                HudDiagnosticsRuntime.NotifyPopupClosed(popup);
         }
 
         private void OnPopupOpened(object sender, EventArgs e)
@@ -111,6 +112,7 @@ namespace Ink_Canvas.Helpers
 
             _openPopups.Add(popup);
             _hwndCache.Remove(popup);
+            HudDiagnosticsRuntime.NotifyPopupOpened(popup);
 
             FixPopupZOrder(popup);
 
@@ -134,6 +136,7 @@ namespace Ink_Canvas.Helpers
 
             _openPopups.Remove(popup);
             _hwndCache.Remove(popup);
+            HudDiagnosticsRuntime.NotifyPopupClosed(popup);
         }
 
         #endregion
@@ -397,6 +400,8 @@ namespace Ink_Canvas.Helpers
                     _activeInstances.Remove(this);
                 }
                 _hwndCache.Clear();
+                foreach (var popup in _openPopups)
+                    HudDiagnosticsRuntime.NotifyPopupClosed(popup);
                 _openPopups.Clear();
                 _activeInstances.Remove(this);
                 _isInitialized = false;

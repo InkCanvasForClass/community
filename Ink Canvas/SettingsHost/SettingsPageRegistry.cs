@@ -45,6 +45,7 @@ namespace Ink_Canvas.SettingsHost
             new SettingsPageDescriptor("InputPage", typeof(InputPage)),
             new SettingsPageDescriptor("InkRecognitionPage", typeof(InkRecognitionPage)),
             new SettingsPageDescriptor("PerformancePage", typeof(PerformancePage)),
+            new SettingsPageDescriptor("HudPage", typeof(HudPage)),
             new SettingsPageDescriptor("DebugPage", typeof(DebugPage)),
             new SettingsPageDescriptor("FriendlyLinksPage", typeof(FriendlyLinksPage)),
             new SettingsPageDescriptor("AboutPage", typeof(AboutPage)),
