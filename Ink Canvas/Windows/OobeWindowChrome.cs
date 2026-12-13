@@ -55,7 +55,9 @@ namespace Ink_Canvas.Windows
                 window.Style = style;
             }
 
-            window.WindowStyle = WindowStyle.None;
+            // Keep a native caption so DWM can animate minimize/restore. WindowChrome still
+            // gives the client area to HandyControls, and the helper hides DWM's visible chrome.
+            window.WindowStyle = WindowStyle.SingleBorderWindow;
 
             var chrome = WindowChrome.GetWindowChrome(window);
             if (chrome == null)
@@ -69,7 +71,7 @@ namespace Ink_Canvas.Windows
             chrome.ResizeBorderThickness = new Thickness(6);
 
             ApplyDwmDarkMode(window, isDark);
-            ApplyCaptionColor(window);
+            HandyWindowChromeHelper.EnableTaskbarAnimation(window);
             ApplyBackdrop(window, "None");
         }
 

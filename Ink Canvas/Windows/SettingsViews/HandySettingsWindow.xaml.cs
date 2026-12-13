@@ -103,7 +103,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             Closed += OnClosed;
             PreviewKeyDown += OnPreviewKeyDown;
 
-            // 彻底无边框：去掉系统标题栏样式，最小化/最大化/关闭全部由 hc 模板自绘。
+            // 系统标题样式保留给 DWM 做任务栏动画，可见标题/边框仍全部由 hc 模板自绘。
             // 同时接管最大化尺寸：没有 WS_CAPTION 的窗口默认会铺满整屏，连任务栏一起盖住。
             StateChanged += OnWindowStateChanged;
 
@@ -498,7 +498,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                     Background = Brushes.Transparent;
                 }
 
-                RemoveSystemCaption();
+                HandyWindowChromeHelper.EnableTaskbarAnimation(this);
                 UpdateNavigationBackdrop();
                 // 无背景时必须让表面画刷回退到 hc 主题的不透明色，
                 // 否则深色主题会叠在半透明层上，窗口颜色发灰。
@@ -547,7 +547,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                 ? default(Thickness)
                 : new Thickness(-1);
             chrome.ResizeBorderThickness = new Thickness(6);
-            // 系统标题栏已经去掉（RemoveSystemCaption），但 DWM 默认仍会在扩展框顶部画一层
+            // 系统标题栏已经交给自绘模板，但 DWM 默认仍会在扩展框顶部画一层
             // 标题栏颜色（激活态就是系统强调色 #2475D1，半透明画刷叠上去得到 #225FA4）。
             // 把 DWMWA_CAPTION_COLOR 设成 DWMWA_COLOR_NONE 后 DWM 不再画这层颜色，
             // 标题栏区域就能和正文一样透出 Mica；此时背景画刷必须透明，否则会把 Mica 盖住。
@@ -657,25 +657,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                 : FreezeBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
         }
 
-        #region 无系统标题栏
-
-        private const int GWL_STYLE = -16;
-        private const int WS_CAPTION = 0x00C00000;
-        private const uint SWP_NOSIZE = 0x0001;
-        private const uint SWP_NOMOVE = 0x0002;
-        private const uint SWP_NOZORDER = 0x0004;
-        private const uint SWP_NOACTIVATE = 0x0010;
-        private const uint SWP_FRAMECHANGED = 0x0020;
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+        #region DWM 窗口属性
 
         private const int DWMWA_CAPTION_COLOR = 35;
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
@@ -736,7 +718,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         private bool _windowHooksApplied;
 
         /// <summary>
-        /// 句柄就绪后挂上最大化尺寸钩子并去掉系统标题栏样式。
+        /// 句柄就绪后挂上最大化尺寸钩子并保留 DWM 动画所需的系统样式。
         /// 不依赖 SourceInitialized：传统亚克力在构造函数里就会 EnsureHandle，事件早已过去。
         /// </summary>
         private void EnsureWindowHooksApplied()
@@ -761,7 +743,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                 LogHelper.WriteLogToFile($"[Settings/Handy] 挂接最大化尺寸钩子失败: {ex.Message}", LogHelper.LogType.Info);
             }
 
-            RemoveSystemCaption();
+            HandyWindowChromeHelper.EnableTaskbarAnimation(this);
         }
 
         private bool _maximizeHookLogged;
@@ -819,32 +801,6 @@ namespace Ink_Canvas.Windows.SettingsViews
         }
 
         #endregion
-
-        /// <summary>
-        /// 去掉 WS_CAPTION：DWM 不再绘制系统标题栏（激活态是强调色），窗口只剩自绘边框与标题栏。
-        /// 窗口状态变化（最大化/还原）时 WPF 可能把样式加回来，所以状态变化时再执行一次。
-        /// </summary>
-        private void RemoveSystemCaption()
-        {
-            try
-            {
-                var hwnd = new WindowInteropHelper(this).Handle;
-                if (hwnd == IntPtr.Zero) return;
-
-                int style = GetWindowLong(hwnd, GWL_STYLE);
-                if ((style & WS_CAPTION) == 0) return;
-
-                int newStyle = style & ~WS_CAPTION;
-                SetWindowLong(hwnd, GWL_STYLE, newStyle);
-                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-                LogHelper.WriteLogToFile($"[Settings/Handy] 已去掉系统标题栏样式: 0x{style:X8} -> 0x{newStyle:X8}", LogHelper.LogType.Info);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 去掉系统标题栏失败: {ex.Message}", LogHelper.LogType.Info);
-            }
-        }
 
         #endregion
 

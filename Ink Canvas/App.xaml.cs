@@ -1447,6 +1447,13 @@ namespace Ink_Canvas
             AppVersion = versionString;
             LogHelper.NewLog(string.Format("Ink Canvas Starting (Version: {0})", versionString));
 
+            // 在创建任何 WPF 主窗口前检查执行目录。QQ/微信接收目录可能被同步、
+            // 安全软件或受控文件夹策略持续拦截，已出现启动后整机卡死的案例。
+            if (!EnforceInstallationPathSafety(e.Args))
+            {
+                return;
+            }
+
             // 检查是否为最终应用启动（更新后的应用）
             bool isFinalApp = e.Args.Contains("--final-app");
             bool skipMutexCheck = e.Args.Contains("--skip-mutex-check");
@@ -2047,6 +2054,87 @@ namespace Ink_Canvas
             }
 
             _ = RunDeferredStartupTasksAsync();
+        }
+
+        private static bool EnforceInstallationPathSafety(string[] args)
+        {
+            if (args.Contains("--skip-installation-path-check", StringComparer.OrdinalIgnoreCase))
+            {
+                LogHelper.WriteLogToFile(
+                    "[StartupPath] 已通过命令行跳过启动目录安全检查",
+                    LogHelper.LogType.Warning);
+                return true;
+            }
+
+            InstallationPathCheckResult check;
+            try
+            {
+                check = InstallationPathGuard.Check(RootPath);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[StartupPath] 启动目录检查异常，继续启动: {ex}",
+                    LogHelper.LogType.Warning);
+                return true;
+            }
+
+            LogHelper.WriteLogToFile(
+                "[StartupPath] " + check.Describe(),
+                check.HasWarning ? LogHelper.LogType.Warning : LogHelper.LogType.Trace);
+
+            if (check.ShouldBlockStartup)
+            {
+                string reason;
+                if (check.IsKnownTransferPath)
+                {
+                    reason =
+                        "检测到程序正在 QQ/微信的文件接收目录中运行。\r\n\r\n"
+                        + $"路径：{check.RootPath}\r\n"
+                        + $"命中目录：{check.MatchedTransferPathSegment}\r\n\r\n"
+                        + "这些目录可能被同步客户端或安全软件持续扫描，"
+                        + "已出现启动后整机卡死的情况。\r\n\r\n"
+                        + "请将整个程序文件夹完整移动到桌面或其他本地目录，"
+                        + "然后运行 InkCanvasForClass.exe。";
+                }
+                else
+                {
+                    reason =
+                        "Windows 受控文件夹访问已开启，当前目录写入检查失败。\r\n\r\n"
+                        + $"路径：{check.RootPath}\r\n"
+                        + $"受保护目录：{check.MatchedProtectedFolder}\r\n\r\n"
+                        + "请将程序移动到桌面或其他可写目录后再启动。";
+                }
+
+                LogHelper.WriteLogToFile(
+                    $"[StartupPath] 已阻止高风险启动目录: {check.Describe()}",
+                    LogHelper.LogType.Error);
+                MessageBox.Show(
+                    reason,
+                    "Ink Canvas 启动位置不安全",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                Environment.Exit(2);
+                return false;
+            }
+
+            if (!check.WriteProbeSucceeded || check.AclAllowsWrite == false)
+            {
+                string warning =
+                    "检测到程序目录无法可靠写入。\r\n\r\n"
+                    + $"路径：{check.RootPath}\r\n\r\n"
+                    + "设置和日志可能无法保存。建议将程序移动到桌面或其他可写目录。";
+                LogHelper.WriteLogToFile(
+                    $"[StartupPath] 目录写入检查失败，继续启动: {check.Describe()}",
+                    LogHelper.LogType.Warning);
+                MessageBox.Show(
+                    warning,
+                    "Ink Canvas 目录权限警告",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+
+            return true;
         }
 
         private async Task RunFastestStartupPostRenderTasksAsync(MainWindow mainWindow)
