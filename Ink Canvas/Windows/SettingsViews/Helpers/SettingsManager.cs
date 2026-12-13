@@ -22,7 +22,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
                 var json = File.ReadAllText(path);
                 var obj = JObject.Parse(json);
-                return obj.SelectToken("startup.enableWindowChromeRendering")?.Value<bool>() ?? false;
+                return obj.SelectToken("startup.enableWindowChromeRendering")?.Value<bool>()
+                    ?? Settings?.Startup?.EnableWindowChromeRendering
+                    ?? true;
             }
             catch (Exception ex)
             {
