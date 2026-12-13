@@ -48,7 +48,9 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
-                ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll, FloatingBarEdgeFlip, StrokeFileOpenTests.RunAll };
+                ChickenSoupMigrationMigratesLegacySourceToNewFormat,
+                HandyWindowChromeKeepsNativeAnimationStyles, InstallationPathGuardRejectsTransferFolders,
+                InkResourceCacheTests.RunAll, FloatingBarEdgeFlip, StrokeFileOpenTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
@@ -58,6 +60,10 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
+            if (Array.IndexOf(args, "--window-chrome-only") >= 0)
+                tests = new Action[] { HandyWindowChromeKeepsNativeAnimationStyles };
+            if (Array.IndexOf(args, "--path-guard-only") >= 0)
+                tests = new Action[] { InstallationPathGuardRejectsTransferFolders };
             if (Array.IndexOf(args, "--winrt-ink-only") >= 0) tests = new Action[] { WinRTInkHostTests.StartSystemPresenter };
             int gestureConfigIndex = Array.IndexOf(args, "--gesture-config");
             if (gestureConfigIndex >= 0)
@@ -874,6 +880,53 @@ namespace InkCanvas.Calibration.Tests
             {
                 SettingsManager.Settings = previous;
             }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        private static void HandyWindowChromeKeepsNativeAnimationStyles()
+        {
+            const int GWL_STYLE = -16;
+            const int WS_SYSMENU = 0x00080000;
+            const int WS_MINIMIZEBOX = 0x00020000;
+            const int WS_CAPTION = 0x00C00000;
+
+            var window = new Window();
+            try
+            {
+                Ink_Canvas.Windows.HandyWindowChromeHelper.EnableTaskbarAnimation(window);
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                Check(hwnd != IntPtr.Zero, "Handy window did not create an HWND");
+
+                int style = GetWindowLong(hwnd, GWL_STYLE);
+                Check((style & WS_CAPTION) != 0, "native caption style was removed");
+                Check((style & WS_MINIMIZEBOX) != 0, "native minimize style was removed");
+                Check((style & WS_SYSMENU) != 0, "native system-menu style was removed");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        private static void InstallationPathGuardRejectsTransferFolders()
+        {
+            Check(InstallationPathGuard.FindKnownTransferSegment(
+                    @"C:\Users\A\Documents\TencentFiles\123\FileRecv") != null,
+                "TencentFiles/FileRecv path was not detected");
+            Check(InstallationPathGuard.FindKnownTransferSegment(
+                    @"C:\Users\A\Documents\WeChat Files\wxid\FileStorage") != null,
+                "WeChat Files path was not detected");
+            Check(InstallationPathGuard.FindKnownTransferSegment(
+                    @"C:\Users\A\Documents\xwechat_files\wxid\msg\file") != null,
+                "xwechat_files path was not detected");
+            Check(InstallationPathGuard.FindKnownTransferSegment(
+                    @"C:\Users\A\Desktop\InkCanvasForClass") == null,
+                "Desktop path was incorrectly rejected");
+            Check(InstallationPathGuard.FindKnownTransferSegment(
+                    @"C:\Users\A\Documents\TencentFilesBackup") == null,
+                "partial segment match was incorrectly rejected");
         }
     }
 }
