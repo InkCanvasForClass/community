@@ -22,14 +22,14 @@ namespace Ink_Canvas.Helpers
         public bool IsNetworkPath { get; init; }
         public string CheckError { get; init; }
 
-        public bool ShouldBlockStartup =>
+        public bool NeedsStartupAcknowledgement =>
             IsKnownTransferPath
             || (ControlledFolderAccess == ControlledFolderAccessState.Enabled
                 && IsUnderCfaProtectedKnownFolder
                 && !WriteProbeSucceeded);
 
         public bool HasWarning =>
-            ShouldBlockStartup
+            NeedsStartupAcknowledgement
             || AclAllowsWrite == false
             || !WriteProbeSucceeded
             || IsReparsePointPath

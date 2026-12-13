@@ -2,6 +2,7 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using iNKORE.UI.WPF.Modern.Controls;
 using Microsoft.Win32;
 using Newtonsoft.Json;
@@ -2083,7 +2084,10 @@ namespace Ink_Canvas
                 "[StartupPath] " + check.Describe(),
                 check.HasWarning ? LogHelper.LogType.Warning : LogHelper.LogType.Trace);
 
-            if (check.ShouldBlockStartup)
+            bool isAutoStart = IsAutoStartLaunch(args);
+            bool acknowledged = InstallationPathAcknowledgementStore.IsAcknowledged(check.RootPath);
+
+            if (check.NeedsStartupAcknowledgement)
             {
                 string reason;
                 if (check.IsKnownTransferPath)
@@ -2094,8 +2098,10 @@ namespace Ink_Canvas
                         + $"命中目录：{check.MatchedTransferPathSegment}\r\n\r\n"
                         + "这些目录可能被同步客户端或安全软件持续扫描，"
                         + "已出现启动后整机卡死的情况。\r\n\r\n"
-                        + "请将整个程序文件夹完整移动到桌面或其他本地目录，"
-                        + "然后运行 InkCanvasForClass.exe。";
+                        + "选择“是”：本次继续启动，并记住该路径，"
+                        + "以后手动启动和开机自启都不再提示。\r\n"
+                        + "选择“否”：退出程序，将整个文件夹移动到桌面或其他本地目录后再运行。\r\n\r\n"
+                        + "是否继续启动？";
                 }
                 else
                 {
@@ -2103,27 +2109,55 @@ namespace Ink_Canvas
                         "Windows 受控文件夹访问已开启，当前目录写入检查失败。\r\n\r\n"
                         + $"路径：{check.RootPath}\r\n"
                         + $"受保护目录：{check.MatchedProtectedFolder}\r\n\r\n"
-                        + "请将程序移动到桌面或其他可写目录后再启动。";
+                        + "选择“是”：本次继续启动并记住该路径。\r\n"
+                        + "选择“否”：退出程序并更换目录。\r\n\r\n"
+                        + "是否继续启动？";
                 }
 
-                LogHelper.WriteLogToFile(
-                    $"[StartupPath] 已阻止高风险启动目录: {check.Describe()}",
-                    LogHelper.LogType.Error);
-                MessageBox.Show(
+                if (isAutoStart || acknowledged)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[StartupPath] {(isAutoStart ? "自启" : "已确认")}模式静默继续: {check.Describe()}",
+                        LogHelper.LogType.Warning);
+                    return true;
+                }
+
+                var result = MessageBox.Show(
                     reason,
-                    "Ink Canvas 启动位置不安全",
-                    MessageBoxButton.OK,
+                    "Ink Canvas 启动位置提醒",
+                    MessageBoxButton.YesNo,
                     MessageBoxImage.Warning);
-                Environment.Exit(2);
-                return false;
+                if (result != MessageBoxResult.Yes)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[StartupPath] 用户选择退出高风险启动目录: {check.Describe()}",
+                        LogHelper.LogType.Warning);
+                    Environment.Exit(2);
+                    return false;
+                }
+
+                InstallationPathAcknowledgementStore.Acknowledge(check.RootPath);
+                LogHelper.WriteLogToFile(
+                    $"[StartupPath] 用户确认继续高风险启动目录，已记录一次性提示: {check.Describe()}",
+                    LogHelper.LogType.Warning);
+                return true;
             }
 
             if (!check.WriteProbeSucceeded || check.AclAllowsWrite == false)
             {
+                if (isAutoStart || acknowledged)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[StartupPath] 自启或已确认目录写入异常，静默继续: {check.Describe()}",
+                        LogHelper.LogType.Warning);
+                    return true;
+                }
+
                 string warning =
                     "检测到程序目录无法可靠写入。\r\n\r\n"
                     + $"路径：{check.RootPath}\r\n\r\n"
-                    + "设置和日志可能无法保存。建议将程序移动到桌面或其他可写目录。";
+                    + "设置和日志可能无法保存。建议将程序移动到桌面或其他可写目录。\r\n"
+                    + "该提示每个路径只显示一次。";
                 LogHelper.WriteLogToFile(
                     $"[StartupPath] 目录写入检查失败，继续启动: {check.Describe()}",
                     LogHelper.LogType.Warning);
@@ -2132,9 +2166,28 @@ namespace Ink_Canvas
                     "Ink Canvas 目录权限警告",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
+                InstallationPathAcknowledgementStore.Acknowledge(check.RootPath);
             }
 
             return true;
+        }
+
+        private static bool IsAutoStartLaunch(string[] args)
+        {
+            if (args.Contains(AutoStartHelper.AutoStartArgument,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            try
+            {
+                return AutoStartHelper.HasValidRegistrationForCurrentExecutable();
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private async Task RunFastestStartupPostRenderTasksAsync(MainWindow mainWindow)

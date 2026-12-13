@@ -12,6 +12,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
     public static class AutoStartHelper
     {
         public const string ShortcutName = "Ink Canvas Annotation";
+        internal const string AutoStartArgument = "--autostart";
 
         private const string LegacyShortcutName = "InkCanvas";
         private const int OperationRetryCount = 3;
@@ -132,6 +133,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             return false;
         }
 
+        internal static bool HasValidRegistrationForCurrentExecutable()
+        {
+            string executablePath = GetCurrentExecutablePath();
+            if (string.IsNullOrWhiteSpace(executablePath)) return false;
+
+            foreach (string shortcutName in ManagedShortcutNames)
+            {
+                if (IsShortcutValid(GetShortcutPath(shortcutName), executablePath))
+                    return true;
+            }
+
+            return false;
+        }
+
         public static bool TrySetEnabled(bool enabled)
         {
             if (!enabled)
@@ -178,6 +193,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                 shortcut = (IWshShortcut)shell.CreateShortcut(shortcutPath);
                 shortcut.TargetPath = executablePath;
                 shortcut.WorkingDirectory = Path.GetDirectoryName(executablePath) ?? string.Empty;
+                shortcut.Arguments = AutoStartArgument;
                 shortcut.WindowStyle = 1;
                 shortcut.Description = exeName + "_Ink";
                 shortcut.IconLocation = executablePath + ",0";

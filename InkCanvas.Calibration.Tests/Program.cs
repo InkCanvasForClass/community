@@ -927,6 +927,29 @@ namespace InkCanvas.Calibration.Tests
             Check(InstallationPathGuard.FindKnownTransferSegment(
                     @"C:\Users\A\Documents\TencentFilesBackup") == null,
                 "partial segment match was incorrectly rejected");
+
+            string acknowledgementFile = Path.Combine(Path.GetTempPath(),
+                $"icc-path-ack-{Guid.NewGuid():N}.txt");
+            try
+            {
+                const string riskyPath =
+                    @"C:\Users\A\Documents\TencentFiles\123\FileRecv\ICC";
+                Check(!InstallationPathAcknowledgementStore.IsAcknowledged(
+                        riskyPath, acknowledgementFile),
+                    "path was acknowledged before the user confirmed it");
+                InstallationPathAcknowledgementStore.Acknowledge(
+                    riskyPath, acknowledgementFile);
+                Check(InstallationPathAcknowledgementStore.IsAcknowledged(
+                        riskyPath, acknowledgementFile),
+                    "confirmed path acknowledgement was not persisted");
+                Check(InstallationPathAcknowledgementStore.IsAcknowledged(
+                        riskyPath.ToUpperInvariant(), acknowledgementFile),
+                    "path acknowledgement should be case-insensitive");
+            }
+            finally
+            {
+                try { File.Delete(acknowledgementFile); } catch { }
+            }
         }
     }
 }
