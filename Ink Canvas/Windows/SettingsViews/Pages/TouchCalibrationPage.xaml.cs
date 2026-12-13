@@ -1,5 +1,6 @@
 using Ink_Canvas.Ink;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Collections.Generic;
@@ -9,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Linq;
 using System.Windows.Threading;
 using Ink_Canvas.SettingsHost;
@@ -72,6 +74,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private bool UsesPointGrouping => _step == 4 && (_pointOnly || SimulateErase.IsChecked == true);
         private double _simulationWidth;
         private double _simulationHeight;
+        private bool _drawingTenCm;
+        private Point _tenCmStart;
+        private Point _tenCmEnd;
+        private double? _tenCmMmPerDipX;
+        private double? _tenCmMmPerDipY;
 
         public TouchCalibrationPage()
         {
@@ -84,9 +91,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SimulateButton.Content = Text("CalibrationSimulate");
             SimulationHint.Text = Text("CalibrationSimulateHint");
             SimulateErase.Content = Text("CalibrationSimulateErase");
-            GroupCountLabel.Text = Text("CalibrationGroupCount");
-            GroupWindowLabel.Text = Text("CalibrationGroupWindow");
-            GroupToleranceLabel.Text = Text("CalibrationGroupTolerance");
             _groupTimer.Tick += (_, _) => EvaluatePointGroup();
         }
 
@@ -98,8 +102,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _host.LocationChanged += HostEnvironmentChanged;
             _host.DpiChanged += HostDpiChanged;
             _host.Deactivated += HostDeactivated;
-            if (_host is ISettingsPageHost host)
-                host.CompactNavigationEnabled = true;
             RawTouchCalibrationBridge.FrameReceived += OnRawCalibrationFrame;
             _step = -1;
             _pointOnly = false;
@@ -111,9 +113,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _rawHasGeometry = false;
             _rawMeasurementAdded = false;
             OutlineWidth.Clear(); OutlineHeight.Clear();
+            TenCmCalibrationPanel.Visibility = Visibility.Collapsed;
+            TenCmLine.Visibility = Visibility.Collapsed;
+            _tenCmMmPerDipX = _tenCmMmPerDipY = null;
             SimulateErase.IsChecked = false;
             SizeAdjustment.Value = 1;
-            LoadGroupOptionsFromSettings();
             if (StartInAdjustMode)
             {
                 StartInAdjustMode = false;
@@ -132,8 +136,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _host.LocationChanged -= HostEnvironmentChanged;
             _host.DpiChanged -= HostDpiChanged;
             _host.Deactivated -= HostDeactivated;
-            if (_host is ISettingsPageHost host)
-                host.CompactNavigationEnabled = false;
             _host = null;
         }
 
@@ -183,6 +185,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void BeginRawSampler()
         {
             if (_step != 1 && _step != 2) return;
+            // Raw frames already contain the RawInput stack's converted DIP size,
+            // including any RawSizeOverride applied before publishing.
             var sampler = _step == 1 ? _palmRaw : _fingerRaw;
             sampler.BeginPress(RawSampleFresh, Math.Max(1, _rawContactCount), "Raw");
         }
@@ -221,25 +225,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private int RawRecordedPresses => _step == 1 ? _palmRaw.CompletedPresses
             : _step == 2 ? _fingerRaw.CompletedPresses : 0;
 
-        // ---- 选项 -------------------------------------------------------------
-
-        private void LoadGroupOptionsFromSettings()
-        {
-            var canvas = SettingsManager.Settings.Canvas;
-            GroupCount.SelectedIndex = Math.Clamp(canvas.PalmMultiTouchMinimumContacts, 2, 5) - 2;
-            GroupWindow.Value = Math.Clamp(canvas.PalmMultiTouchWindowMs, 0, 1000);
-            GroupTolerance.Value = Math.Clamp(canvas.PalmMultiTouchTolerance, 1, 2);
-        }
-
-        private void SaveGroupOptionsToSettings()
-        {
-            var canvas = SettingsManager.Settings.Canvas;
-            canvas.PalmMultiTouchMinimumContacts = GroupCount.SelectedIndex + 2;
-            canvas.PalmMultiTouchWindowMs = (int)Math.Clamp(GroupWindow.Value, 0, 1000);
-            canvas.PalmMultiTouchTolerance = Math.Clamp(GroupTolerance.Value, 1, 2);
-            SettingsManager.SaveSettingsToFile();
-        }
-
         /// <summary>从设置页"调整参数"进入：载入现有校准，直接展示预览与调整项。</summary>
         private void TryEnterAdjustMode()
         {
@@ -266,7 +251,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             OutlineWidth.Text = record.OutlineWidth.ToString("F1", CultureInfo.CurrentCulture);
             OutlineHeight.Text = record.OutlineHeight.ToString("F1", CultureInfo.CurrentCulture);
             SizeAdjustment.Value = Math.Clamp(record.SizeAdjustment, 0.5, 2);
-            LoadGroupOptionsFromSettings();
             SimulateErase.IsChecked = record.UsePointGrouping;
             _step = 4;
             ShowStep();
@@ -277,7 +261,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             StartInAdjustMode = false;
             CancelPress();
-            if (Window.GetWindow(this) is ISettingsPageHost host) host.NavigateToPage("AdvancedPage");
+            if (Window.GetWindow(this) is not ISettingsPageHost host) return;
+            if (!host.TryGoBack())
+                host.NavigateToPage("PalmEraserPage");
+        }
+
+        private void OpenRawSizeOverride(object sender, RoutedEventArgs e)
+        {
+            RawSizeOverrideWindow.ShowOrActivate();
         }
 
         private void ContentSizeChanged(object sender, SizeChangedEventArgs e)
@@ -353,6 +344,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SimulateErase.IsChecked = false;
             OutlineWidth.Clear();
             OutlineHeight.Clear();
+            TenCmCalibrationPanel.Visibility = Visibility.Collapsed;
+            TenCmLine.Visibility = Visibility.Collapsed;
+            _tenCmMmPerDipX = _tenCmMmPerDipY = null;
             ShowStep();
             Status.Text = Text("CalibrationEnvironmentChanged");
             return false;
@@ -369,23 +363,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private bool Inside(Point position) => position.X >= 0 && position.Y >= 0
             && position.X <= Surface.ActualWidth && position.Y <= Surface.ActualHeight;
 
-        /// <summary>校准采样同样支持 Raw 尺寸覆盖：DIP 直接替换，raw 计数按 DPI 折算成 DIP。</summary>
         private void ApplyRawSizeOverride(ref double width, ref double height)
         {
-            if (!RawSizeOverride.Enabled) return;
-            if (!(RawSizeOverride.Width > 0) || !(RawSizeOverride.Height > 0)) return;
-
-            if (RawSizeOverride.Mode == RawSizeOverrideMode.Dip)
-            {
-                width = RawSizeOverride.Width;
-                height = RawSizeOverride.Height;
-                return;
-            }
-
-            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            if (!(scale > 0)) scale = 1;
-            width = RawSizeOverride.Width / scale;
-            height = RawSizeOverride.Height / scale;
+            RawSizeOverride.TryApplyCalibrationSize(
+                ref width, ref height, RawSampleFresh, _rawWidth, _rawHeight);
         }
 
         private bool AcceptSource(string source)
@@ -414,8 +395,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             _lastErase = null;
             _previewPoints = new StylusPointCollection();
             _previewStroke = null;
-            if (_step != 4) Sampler.BeginPress(true, 1, source);
-            if (_step == 1 || _step == 2) BeginRawSampler();
+            bool waitingForConvertedRaw = RawSizeOverride.Enabled
+                && RawSizeOverride.Mode == RawSizeOverrideMode.Raw
+                && !RawSampleFresh;
+            if (!waitingForConvertedRaw && _step != 4) Sampler.BeginPress(true, 1, source);
+            if (!waitingForConvertedRaw && (_step == 1 || _step == 2)) BeginRawSampler();
+            if (waitingForConvertedRaw) return;
             Move(id, source, position, width, height);
         }
 
@@ -434,6 +419,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 _invalidPress = true;
                 Sampler.CancelPress();
                 return;
+            }
+            if (_step != 4 && !Sampler.IsPressActive)
+            {
+                if (RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Raw
+                    && !RawSampleFresh)
+                {
+                    return;
+                }
+                Sampler.BeginPress(true, 1, source);
+                if (_step == 1 || _step == 2) BeginRawSampler();
             }
             bool valid = double.IsFinite(width) && width >= 0.5 && double.IsFinite(height) && height >= 0.5;
             if (valid)
@@ -569,12 +564,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void ApplyScreenCalibration(object sender, RoutedEventArgs e)
         {
             if (_host == null) return;
-            double diagonal = 0, palmCmWidth = 0, palmCmHeight = 0;
-            bool ok = double.TryParse(ScreenDiagonalInput.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out diagonal)
-                && double.TryParse(PalmWidthCmInput.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out palmCmWidth)
-                && double.TryParse(PalmHeightCmInput.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out palmCmHeight)
-                && diagonal > 0 && palmCmWidth > 0 && palmCmHeight > 0;
-            if (!ok)
+            if (!double.TryParse(ScreenDiagonalInput.Text, NumberStyles.Float,
+                    CultureInfo.CurrentCulture, out double diagonal) || diagonal <= 0)
             {
                 Status.Text = Text("CalibrationScreenInvalid");
                 return;
@@ -598,8 +589,120 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 return;
             }
 
-            double width = palmCmWidth * 10 / mmPerDip;
-            double height = palmCmHeight * 10 / mmPerDip;
+            ApplyScreenSize(mmPerDip, mmPerDip, "对角线");
+        }
+
+        private void ApplyEdidScreenCalibration(object sender, RoutedEventArgs e)
+        {
+            if (_host == null) return;
+
+            var screen = System.Windows.Forms.Screen.FromHandle(
+                new System.Windows.Interop.WindowInteropHelper(_host).Handle);
+            var edid = EdidReader.PickBest(
+                EdidReader.ReadAll(), screen.Bounds.Width, screen.Bounds.Height);
+            if (edid == null)
+            {
+                Status.Text = "未读取到当前显示器的 EDID，请改用画 10cm 或手填对角线。";
+                return;
+            }
+
+            var dpi = VisualTreeHelper.GetDpi(_host);
+            double mmPerDipX = edid.WidthMm / (double)screen.Bounds.Width * dpi.DpiScaleX;
+            double mmPerDipY = edid.HeightMm / (double)screen.Bounds.Height * dpi.DpiScaleY;
+            ApplyScreenSize(mmPerDipX, mmPerDipY,
+                $"EDID {edid.WidthMm}×{edid.HeightMm} mm");
+        }
+
+        private void ToggleTenCmCalibration(object sender, RoutedEventArgs e)
+        {
+            bool show = TenCmCalibrationPanel.Visibility != Visibility.Visible;
+            TenCmCalibrationPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void TenCmCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            _drawingTenCm = true;
+            _tenCmStart = _tenCmEnd = e.GetPosition(TenCmCanvas);
+            TenCmCanvas.CaptureMouse();
+            TenCmLine.X1 = _tenCmStart.X;
+            TenCmLine.Y1 = _tenCmStart.Y;
+            TenCmLine.X2 = _tenCmStart.X;
+            TenCmLine.Y2 = _tenCmStart.Y;
+            TenCmLine.Visibility = Visibility.Visible;
+            TenCmInfo.Text = "正在画线……";
+            e.Handled = true;
+        }
+
+        private void TenCmCanvas_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_drawingTenCm || e.LeftButton != MouseButtonState.Pressed) return;
+            _tenCmEnd = e.GetPosition(TenCmCanvas);
+            TenCmLine.X2 = _tenCmEnd.X;
+            TenCmLine.Y2 = _tenCmEnd.Y;
+            e.Handled = true;
+        }
+
+        private void TenCmCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_drawingTenCm) return;
+            _drawingTenCm = false;
+            _tenCmEnd = e.GetPosition(TenCmCanvas);
+            TenCmLine.X2 = _tenCmEnd.X;
+            TenCmLine.Y2 = _tenCmEnd.Y;
+            TenCmCanvas.ReleaseMouseCapture();
+            UpdateTenCmMeasurement();
+            e.Handled = true;
+        }
+
+        private void UpdateTenCmMeasurement()
+        {
+            if (_host == null) return;
+            var dpi = VisualTreeHelper.GetDpi(_host);
+            double dxPx = (_tenCmEnd.X - _tenCmStart.X) * dpi.DpiScaleX;
+            double dyPx = (_tenCmEnd.Y - _tenCmStart.Y) * dpi.DpiScaleY;
+            double lengthPx = Math.Sqrt(dxPx * dxPx + dyPx * dyPx);
+            if (!(lengthPx >= 20))
+            {
+                _tenCmMmPerDipX = _tenCmMmPerDipY = null;
+                TenCmInfo.Text = "线太短，请重新拖一条接近 10cm 的线。";
+                return;
+            }
+
+            double mmPerPx = 100.0 / lengthPx;
+            _tenCmMmPerDipX = mmPerPx * dpi.DpiScaleX;
+            _tenCmMmPerDipY = mmPerPx * dpi.DpiScaleY;
+            TenCmInfo.Text =
+                $"已量得：10 cm = {lengthPx:0.#} 物理像素，"
+                + $"每 DIP = {_tenCmMmPerDipX:0.####} × {_tenCmMmPerDipY:0.####} mm。";
+        }
+
+        private void ApplyDrawnTenCmCalibration(object sender, RoutedEventArgs e)
+        {
+            if (_tenCmMmPerDipX is not double mmPerDipX
+                || _tenCmMmPerDipY is not double mmPerDipY
+                || !(mmPerDipX > 0) || !(mmPerDipY > 0))
+            {
+                Status.Text = "请先在灰框中拖一条 10cm 线。";
+                return;
+            }
+            ApplyScreenSize(mmPerDipX, mmPerDipY, "10cm 标尺");
+        }
+
+        private void ApplyScreenSize(double mmPerDipX, double mmPerDipY, string source)
+        {
+            if (!double.TryParse(PalmWidthCmInput.Text, NumberStyles.Float,
+                    CultureInfo.CurrentCulture, out double palmCmWidth)
+                || !double.TryParse(PalmHeightCmInput.Text, NumberStyles.Float,
+                    CultureInfo.CurrentCulture, out double palmCmHeight)
+                || !(palmCmWidth > 0) || !(palmCmHeight > 0)
+                || !(mmPerDipX > 0) || !(mmPerDipY > 0))
+            {
+                Status.Text = Text("CalibrationScreenInvalid");
+                return;
+            }
+
+            double width = palmCmWidth * 10 / mmPerDipX;
+            double height = palmCmHeight * 10 / mmPerDipY;
             if (!TouchCalibrationRecord.Positive(width) || width > 4096
                 || !TouchCalibrationRecord.Positive(height) || height > 4096)
             {
@@ -609,7 +712,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             OutlineWidth.Text = width.ToString("F1", CultureInfo.CurrentCulture);
             OutlineHeight.Text = height.ToString("F1", CultureInfo.CurrentCulture);
-            ScreenCalibrationInfo.Text = string.Format(Text("CalibrationScreenReady"), width, height);
+            ScreenCalibrationInfo.Text =
+                string.Format(Text("CalibrationScreenReady"), width, height)
+                + $"（{source}）";
             _step = 1;
             ShowStep();
         }
@@ -645,19 +750,17 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     ? InkCanvasEditingMode.None : InkCanvasEditingMode.Ink;
         }
 
-        private void GroupOptionsChanged(object sender, RoutedEventArgs e)
-        {
-            if (!_initialized) return;
-            CancelPress();
-        }
-
         private void BeginPointGroup(long id, Point position)
         {
             // 触摸由分组预览手动采集，不能同时启用 InkCanvas 的内建采墨。
             UpdateSimulationMode();
-            _groupTracker.MinimumContacts = GroupCount.SelectedIndex + 2;
-            _groupTracker.WindowMilliseconds = (int)GroupWindow.Value;
-            _groupTracker.Tolerance = GroupTolerance.Value;
+            var canvas = SettingsManager.Settings.Canvas;
+            _groupTracker.MinimumContacts =
+                Math.Clamp(canvas.PalmMultiTouchMinimumContacts, 2, 5);
+            _groupTracker.WindowMilliseconds =
+                Math.Clamp(canvas.PalmMultiTouchWindowMs, 0, 1000);
+            _groupTracker.Tolerance =
+                Math.Clamp(canvas.PalmMultiTouchTolerance, 1, 2);
             _groupTracker.Width = _pointOnly ? _simulationWidth : _draft?.OutlineWidth ?? 0;
             _groupTracker.Height = _pointOnly ? _simulationHeight : _draft?.OutlineHeight ?? 0;
             _groupTracker.Down(id, position.X, position.Y, Environment.TickCount64);
@@ -824,13 +927,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (_contacts.Count != 0) { Status.Text = Text("CalibrationLift"); return; }
             if (!CheckEnvironment()) return;
             if (_draft == null) { Status.Text = Text("CalibrationOverlap"); return; }
+            var canvas = SettingsManager.Settings.Canvas;
             _draft.UsePointGrouping = UsesPointGrouping;
-            _draft.MinimumContacts = GroupCount.SelectedIndex + 2;
-            _draft.WindowMilliseconds = (int)GroupWindow.Value;
-            _draft.GroupTolerance = GroupTolerance.Value;
+            _draft.MinimumContacts =
+                Math.Clamp(canvas.PalmMultiTouchMinimumContacts, 2, 5);
+            _draft.WindowMilliseconds =
+                Math.Clamp(canvas.PalmMultiTouchWindowMs, 0, 1000);
+            _draft.GroupTolerance =
+                Math.Clamp(canvas.PalmMultiTouchTolerance, 1, 2);
             _draft.SizeAdjustment = SizeAdjustment.Value;
             if (!_draft.IsValid()) { Status.Text = Text("CalibrationOverlap"); return; }
-            SaveGroupOptionsToSettings();
             int? nib = !_pointOnly && _nib.IsComplete
                 ? (int)Math.Clamp(Math.Round(Math.Sqrt(_nib.MedianPeak()) * 1.5), 1, 50) : null;
             if (!SettingsManager.TrySaveCalibration(_draft, nib))

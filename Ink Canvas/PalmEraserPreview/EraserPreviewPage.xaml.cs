@@ -4,11 +4,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Ink_Canvas.Ink;
 
 namespace Ink_Canvas.PalmEraserPreview;
 
@@ -70,8 +70,6 @@ public partial class EraserPreviewPage : UserControl
         Engine.SizeLimit = CurrentPalmLimit();
         Engine.PalmPressureEnabled = PalmPressureCheck.IsChecked == true;
         Engine.AreaThresholdEnabled = AreaThresholdCheck.IsChecked == true;
-        Engine.WritingUsesPressure = WritingPressureCheck.IsChecked == true;
-        Engine.WritingFollowSize = WritingFollowSizeCheck.IsChecked == true;
         Engine.Shape = ShapeCircle.IsChecked == true ? EraserShape.Circle : EraserShape.Rectangle;
         Engine.Aspect = AspectCustom.IsChecked == true ? AspectSource.Custom
             : AspectTrace.IsChecked == true ? AspectSource.Trace
@@ -80,8 +78,6 @@ public partial class EraserPreviewPage : UserControl
         Engine.KTrim = KTrimSlider.Value;
         Engine.PalmPressureThreshold = PalmThrSlider.Value;
         Engine.PalmNormMax = PalmMaxSlider.Value;
-        Engine.WritingPressureThreshold = WritingThrSlider.Value;
-        Engine.WritingNormMax = WritingMaxSlider.Value;
         Engine.AreaThresholdPx2 = AreaThresholdSlider.Value;
         ParseAspect();
         SyncEnableStates();
@@ -94,7 +90,8 @@ public partial class EraserPreviewPage : UserControl
     /// </summary>
     public void Setup(double pxPerDiuX, double pxPerDiuY,
         double palmWidthPx, double palmHeightPx,
-        double palmContactAreaPx2, double fingerContactAreaPx2,
+        double palmContactAreaWpfPx2, double fingerContactAreaWpfPx2,
+        double palmContactAreaRawPx2, double fingerContactAreaRawPx2,
         double? palmPressure, double? fingerPressure,
         int resX, int resY)
     {
@@ -102,8 +99,10 @@ public partial class EraserPreviewPage : UserControl
         Engine.PxPerDiuY = pxPerDiuY > 0 ? pxPerDiuY : 1;
         Engine.PalmWidthPx = palmWidthPx;
         Engine.PalmHeightPx = palmHeightPx;
-        Engine.PalmContactAreaPx2 = palmContactAreaPx2;
-        Engine.FingerContactAreaPx2 = fingerContactAreaPx2;
+        Engine.SetCalibrationAreas(ContactSource.Wpf,
+            palmContactAreaWpfPx2, fingerContactAreaWpfPx2);
+        Engine.SetCalibrationAreas(ContactSource.RawHid,
+            palmContactAreaRawPx2, fingerContactAreaRawPx2);
         _resX = resX;
         _resY = resY;
 
@@ -111,7 +110,7 @@ public partial class EraserPreviewPage : UserControl
         //    下限放到 0：允许把阈值压到手指按压面积以下（那样指按大小的接触也算手掌擦，面积仍按标定手掌算）
         if (Engine.HasThresholdRange)
         {
-            double hi = Math.Max(palmContactAreaPx2, fingerContactAreaPx2);
+            double hi = Math.Max(Engine.PalmContactAreaPx2, Engine.FingerContactAreaPx2);
             _suppressSlider = true;   // 改 Minimum/Maximum 会把当前值钳进新范围并触发事件，这里要静默
             AreaThresholdSlider.Minimum = 0;
             AreaThresholdSlider.Maximum = hi;
@@ -135,11 +134,8 @@ public partial class EraserPreviewPage : UserControl
 
         // ② 压感阈值默认值 = 标定压感 b3 / c3（无压感设备退回 512/1024 = 0.5）
         _defPalmThr = palmPressure is double pp ? Math.Clamp(pp, 0, 1) : EraserEngine.SimulatedPressure01;
-        _defWritingThr = fingerPressure is double fp ? Math.Clamp(fp, 0, 1) : EraserEngine.SimulatedPressure01;
         if (!_palmThrTouched) SetSliderSuppress(PalmThrSlider, _defPalmThr);
-        if (!_writingThrTouched) SetSliderSuppress(WritingThrSlider, _defWritingThr);
         Engine.PalmPressureThreshold = PalmThrSlider.Value;
-        Engine.WritingPressureThreshold = WritingThrSlider.Value;
 
         SyncEnableStates();
         UpdateValueTexts();
@@ -149,8 +145,8 @@ public partial class EraserPreviewPage : UserControl
     private int _resX, _resY;
 
     // 各滑块的"自动默认值"与"用户是否动过"标记（动过后 Setup 不再覆盖，只做范围夹取）
-    private double _defAreaThr, _defPalmThr = EraserEngine.SimulatedPressure01, _defWritingThr = EraserEngine.SimulatedPressure01;
-    private bool _areaTouched, _palmThrTouched, _writingThrTouched;
+    private double _defAreaThr, _defPalmThr = EraserEngine.SimulatedPressure01;
+    private bool _areaTouched, _palmThrTouched;
     private bool _suppressSlider;
 
     private void SetSliderSuppress(Slider s, double value)
@@ -176,14 +172,10 @@ public partial class EraserPreviewPage : UserControl
         else limit = PalmLimit.Floor;
         SetPalmLimitRadios(limit);
         if (r.AreaThresholdEnabled is bool at) AreaThresholdCheck.IsChecked = at;
-        if (r.WritingFollowSize is bool wf) WritingFollowSizeCheck.IsChecked = wf;
         if (r.PalmPressureEnabled is bool pp) PalmPressureCheck.IsChecked = pp;
-        if (r.WritingUsesPressure is bool wp) WritingPressureCheck.IsChecked = wp;
         if (r.KTrim is double kt) KTrimSlider.Value = Math.Clamp(kt, KTrimSlider.Minimum, KTrimSlider.Maximum);
         if (r.PalmPressureThreshold is double pt) PalmThrSlider.Value = Math.Clamp(pt, 0, 1);
         if (r.PalmNormMax is double pm) PalmMaxSlider.Value = Math.Clamp(pm, 1, 3);
-        if (r.WritingPressureThreshold is double wt) WritingThrSlider.Value = Math.Clamp(wt, 0, 1);
-        if (r.WritingNormMax is double wm) WritingMaxSlider.Value = Math.Clamp(wm, 1, 3);
         if (r.ThresholdAreaPx2 is double ta && AreaThresholdSlider.IsEnabled)
             AreaThresholdSlider.Value = Math.Clamp(ta, AreaThresholdSlider.Minimum, AreaThresholdSlider.Maximum);
 
@@ -227,10 +219,10 @@ public partial class EraserPreviewPage : UserControl
             return new EraserSettings(
                 Engine.FollowSize, Engine.LockPalmSize, Engine.SmoothJitter, Engine.SizeLimit,
                 Engine.PalmPressureEnabled, Engine.AreaThresholdEnabled,
-                Engine.WritingUsesPressure, Engine.WritingFollowSize,
+                false, false,
                 Engine.KTrim, Engine.AreaThresholdPx2,
                 Engine.PalmPressureThreshold, Engine.PalmNormMax,
-                Engine.WritingPressureThreshold, Engine.WritingNormMax,
+                0.5, 2,
                 Engine.Shape, Engine.Aspect, aw, ah, Engine.SizeScale, Engine.MultiTouchAsPalm, Engine.MultiTouchPalmMin,
                 Engine.PalmGroupWindowMs, Engine.PalmGroupTol);
         }
@@ -455,6 +447,7 @@ public partial class EraserPreviewPage : UserControl
                     continue;
                 double w = c.WLogical * fw;
                 double h = c.HLogical * fh;
+                ApplyDipOverride(ref w, ref h, sx, sy);
                 if (w <= 0 || h <= 0)
                     continue;
 
@@ -472,6 +465,7 @@ public partial class EraserPreviewPage : UserControl
         (double? wPx, double? hPx) = HidScale.ContactPx(s, _resX, _resY, Engine.SizeScale);
         if (wPx is not double w1 || hPx is not double h1 || !(w1 > 0) || !(h1 > 0))
             return;
+        ApplyDipOverride(ref w1, ref h1, sx, sy);
 
         (double cx0, double cy0) = HidCenterToLocal(s.XNorm, s.YNorm, sx, sy, dpi, hostOrigin);
         Engine.Submit(ContactSource.RawHid, 0,
@@ -482,9 +476,24 @@ public partial class EraserPreviewPage : UserControl
             deviceKey: s.DeviceKey);
     }
 
+    private static void ApplyDipOverride(ref double widthPx, ref double heightPx,
+        double scaleX, double scaleY)
+    {
+        if (!(widthPx > 0) || !(heightPx > 0)
+            || !(scaleX > 0) || !(scaleY > 0))
+            return;
+
+        double widthDip = widthPx / scaleX;
+        double heightDip = heightPx / scaleY;
+        if (!RawSizeOverride.TryApplyDip(ref widthDip, ref heightDip))
+            return;
+        widthPx = widthDip * scaleX;
+        heightPx = heightDip * scaleY;
+    }
+
     /// <summary>HID 归一化坐标 → 预览区局部**物理像素**。**不夹取**：夹到预览区会把多点组的
     /// 跨度压到预览区大小以内（预览区通常比手掌还窄），导致"跨度永远 ≤ 手掌"而误判手掌。
-    /// 画到区外没关系，Overlay/Ink 都有 ClipToBounds。</summary>
+    /// 画到区外没关系，Overlay 有 ClipToBounds。</summary>
     private (double cx, double cy) HidCenterToLocal(double? xn, double? yn,
         double sx, double sy, DpiScale dpi, Point hostOrigin)
     {
@@ -515,11 +524,10 @@ public partial class EraserPreviewPage : UserControl
 
     private void UpdateValueTexts()
     {
-        KTrimValueText.Text = $"×{KTrimSlider.Value:0.00}";
+        KTrimValueText.Text = $"×{KTrimSlider.Value:0.00}（在标定倍率上再乘）";
         PalmThrValueText.Text = $"{PalmThrSlider.Value:0.00}";
-        PalmMaxValueText.Text = $"×{PalmMaxSlider.Value:0.00}";
-        WritingThrValueText.Text = $"{WritingThrSlider.Value:0.00}";
-        WritingMaxValueText.Text = $"×{WritingMaxSlider.Value:0.00}";
+        PalmMaxValueText.Text =
+            $"最低 ×{1 / Math.Max(1, PalmMaxSlider.Value):0.00} / 最高 ×{PalmMaxSlider.Value:0.00}";
         AreaThresholdValueText.Text = Engine.HasThresholdRange
             ? $"当前 {Precision.Fmt(AreaThresholdSlider.Value, 0)} px²"
             : "—（待标定）";
@@ -534,7 +542,6 @@ public partial class EraserPreviewPage : UserControl
     private void SyncEnableStates()
     {
         bool palmOn = PalmPressureCheck?.IsChecked == true;
-        bool writeOn = WritingPressureCheck?.IsChecked == true;
         bool areaThrOn = AreaThresholdCheck?.IsChecked == true;
         bool multiOn = MultiTouchPalmCheck?.IsChecked == true;
         bool followSize = FollowSizeCheck?.IsChecked == true;
@@ -545,13 +552,8 @@ public partial class EraserPreviewPage : UserControl
         if (PalmMaxSlider is not null) PalmMaxSlider.IsEnabled = palmOn;
         if (PalmPressureDetailPanel is not null) PalmPressureDetailPanel.Visibility = Vis(palmOn);
 
-        if (WritingThrSlider is not null) WritingThrSlider.IsEnabled = writeOn;
-        if (WritingMaxSlider is not null) WritingMaxSlider.IsEnabled = writeOn;
-        if (WritingPressureDetailPanel is not null) WritingPressureDetailPanel.Visibility = Vis(writeOn);
-
         if (AreaThresholdDetailPanel is not null) AreaThresholdDetailPanel.Visibility = Vis(areaThrOn);
         if (MultiTouchDetailPanel is not null) MultiTouchDetailPanel.Visibility = Vis(multiOn);
-        if (WritingSection is not null) WritingSection.Visibility = Vis(areaThrOn || multiOn);
 
         // 「擦时只增不减」要靠“面积在本次按压内会变”才有意义：随尺寸（接触）或手掌擦压感至少开一个
         if (LockPalmSizeCheck is not null) LockPalmSizeCheck.Visibility = Vis(followSize || palmOn);
@@ -582,7 +584,7 @@ public partial class EraserPreviewPage : UserControl
         if (_suppressSlider || KTrimValueText is null)
             return;
         Engine.KTrim = e.NewValue;
-        KTrimValueText.Text = $"×{e.NewValue:0.00}";
+        KTrimValueText.Text = $"×{e.NewValue:0.00}（在标定倍率上再乘）";
         Engine.NotifyChanged();
     }
 
@@ -650,7 +652,8 @@ public partial class EraserPreviewPage : UserControl
         if (_suppressSlider || PalmMaxValueText is null)
             return;
         Engine.PalmNormMax = e.NewValue;
-        PalmMaxValueText.Text = $"×{e.NewValue:0.00}";
+        PalmMaxValueText.Text =
+            $"最低 ×{1 / Math.Max(1, e.NewValue):0.00} / 最高 ×{e.NewValue:0.00}";
         Engine.NotifyChanged();
     }
 
@@ -658,52 +661,6 @@ public partial class EraserPreviewPage : UserControl
     {
         SetSliderSuppress(PalmMaxSlider, 2.0);
         Engine.PalmNormMax = 2.0;
-        UpdateValueTexts();
-        Engine.NotifyChanged();
-    }
-
-    private void OnWritingPressureChanged(object sender, RoutedEventArgs e)
-    {
-        // 守卫点选排行更靠后的滑块：XAML 解析期字段可能尚未赋值
-        if (WritingThrSlider is null)
-            return;
-        Engine.WritingUsesPressure = WritingPressureCheck.IsChecked == true;
-        SyncEnableStates();
-        Engine.NotifyChanged();
-    }
-
-    private void OnWritingThrChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_suppressSlider || WritingThrValueText is null)
-            return;
-        _writingThrTouched = true;
-        Engine.WritingPressureThreshold = e.NewValue;
-        WritingThrValueText.Text = $"{e.NewValue:0.00}";
-        Engine.NotifyChanged();
-    }
-
-    private void OnResetWritingThr(object sender, RoutedEventArgs e)
-    {
-        SetSliderSuppress(WritingThrSlider, Math.Clamp(_defWritingThr, 0, 1));
-        _writingThrTouched = false;
-        Engine.WritingPressureThreshold = WritingThrSlider.Value;
-        UpdateValueTexts();
-        Engine.NotifyChanged();
-    }
-
-    private void OnWritingMaxChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_suppressSlider || WritingMaxValueText is null)
-            return;
-        Engine.WritingNormMax = e.NewValue;
-        WritingMaxValueText.Text = $"×{e.NewValue:0.00}";
-        Engine.NotifyChanged();
-    }
-
-    private void OnResetWritingMax(object sender, RoutedEventArgs e)
-    {
-        SetSliderSuppress(WritingMaxSlider, 2.0);
-        Engine.WritingNormMax = 2.0;
         UpdateValueTexts();
         Engine.NotifyChanged();
     }
@@ -753,6 +710,9 @@ public partial class EraserPreviewPage : UserControl
 
     private void ParseAspect()
     {
+        if (AspectWInput is null || AspectHInput is null)
+            return;
+
         double.TryParse(AspectWInput.Text.Trim(), out double w);
         double.TryParse(AspectHInput.Text.Trim(), out double h);
         if (w > 0 && h > 0)
@@ -881,14 +841,6 @@ public partial class EraserPreviewPage : UserControl
         Engine.NotifyChanged();
     }
 
-    private void OnWritingFollowSizeChanged(object sender, RoutedEventArgs e)
-    {
-        if (WritingFollowSizeCheck is null)
-            return;
-        Engine.WritingFollowSize = WritingFollowSizeCheck.IsChecked == true;
-        Engine.NotifyChanged();
-    }
-
     private void OnClearPreview(object sender, RoutedEventArgs e)
     {
         Engine.Clear();
@@ -975,10 +927,8 @@ public partial class EraserPreviewPage : UserControl
             tb.Text = text;
     }
 
-    // ================= 简易画布（InkCanvas） =================
+    // ================= 擦除区预览 =================
 
-    private readonly Dictionary<int, List<Stroke>> _inkById = new();
-    private readonly Dictionary<int, (double X, double Y)> _lastInkPos = new();
     private long _lastDiagTicks;
     private long _lastHidDiagTicks;
 
@@ -992,78 +942,9 @@ public partial class EraserPreviewPage : UserControl
 
         var sb = new System.Text.StringBuilder();
         foreach ((int id, Rect c) in Engine.LastContacts)
-            sb.Append($" #{id}→{(Engine.IsWriting(id) ? "写" : "擦")}[多点={Engine.IsPalmMulti(id)},定夺={Engine.IsPalmDecided(id)}]"
+            sb.Append($" #{id}→{(Engine.IsWriting(id) ? "未判" : "擦")}[多点={Engine.IsPalmMulti(id)},定夺={Engine.IsPalmDecided(id)}]"
                     + $" {c.Width:0}×{c.Height:0}px@({c.X + c.Width / 2:0},{c.Y + c.Height / 2:0})");
-        Log.Info($"[画布判定] 墨 {Ink?.Strokes.Count ?? 0} 笔（手掌 {Engine.PalmWidthPx:0}×{Engine.PalmHeightPx:0}px）|{sb}");
-    }
-
-    private void OnClearInk(object sender, RoutedEventArgs e)
-    {
-        Ink?.Strokes.Clear();
-        _inkById.Clear();
-        _lastInkPos.Clear();
-    }
-
-    /// <summary>书写：在画布上落一个墨点，并记在「这根的」名下（以便日后被判手掌时撤销）。</summary>
-    private void AddInkDot(int id, double cx, double cy, double radiusDip)
-    {
-        if (Ink is null || radiusDip <= 0.5)
-            return;
-        if (_lastInkPos.TryGetValue(id, out var p) && Math.Abs(cx - p.X) < 3 && Math.Abs(cy - p.Y) < 3)
-            return;
-        _lastInkPos[id] = (cx, cy);
-
-        var points = new StylusPointCollection { new StylusPoint(cx, cy) };
-        var attrs = new DrawingAttributes
-        {
-            Color = Colors.White,
-            Width = radiusDip * 2,
-            Height = radiusDip * 2,
-            FitToCurve = false,
-            StylusTip = StylusTip.Ellipse,
-        };
-        var stroke = new Stroke(points, attrs);
-        Ink.Strokes.Add(stroke);
-        if (!_inkById.TryGetValue(id, out var list))
-        {
-            list = new List<Stroke>();
-            _inkById[id] = list;
-        }
-        list.Add(stroke);
-    }
-
-    /// <summary>某根接触被改判为手掌擦 → 撤销它当初写下的墨迹。</summary>
-    private void CancelInk(int id)
-    {
-        if (Ink is null)
-            return;
-        if (_inkById.TryGetValue(id, out var list))
-        {
-            foreach (Stroke st in list)
-                Ink.Strokes.Remove(st);
-            _inkById.Remove(id);
-            Log.Info($"[画布] 撤销 #{id} 的 {list.Count} 笔墨（改判手掌）");
-        }
-        _lastInkPos.Remove(id);
-    }
-
-    /// <summary>手掌擦：抹掉与擦除区相交的墨迹。</summary>
-    private void EraseInk(Rect r)
-    {
-        if (Ink is null || Ink.Strokes.Count == 0)
-            return;
-        var hit = new List<Stroke>();
-        foreach (Stroke st in Ink.Strokes)
-            if (st.GetBounds().IntersectsWith(r))
-                hit.Add(st);
-        foreach (Stroke st in hit)
-        {
-            Ink.Strokes.Remove(st);
-            foreach (var kv in _inkById)
-                kv.Value.Remove(st);
-        }
-        if (hit.Count > 0)
-            Log.Info($"[画布] 手掌扫掉 {hit.Count} 笔墨");
+        Log.Info($"[擦除判定] 手掌 {Engine.PalmWidthPx:0}×{Engine.PalmHeightPx:0}px |{sb}");
     }
 
     private void Redraw()
@@ -1072,6 +953,7 @@ public partial class EraserPreviewPage : UserControl
             return;
 
         Overlay.Children.Clear();
+        UpdateRuntimeStatus();
         SetText(SourceInfoText, Engine.SourceInfo());
         SetText(KText, Engine.KInfo());
         SetText(AreaThresholdText, Engine.AreaThresholdInfo());
@@ -1086,10 +968,7 @@ public partial class EraserPreviewPage : UserControl
 
         // 抬手（来源过期）后不再画：形状应消失，只保留文字留档
         if (!Engine.HasLiveContact)
-        {
-            _lastInkPos.Clear();
             return;
-        }
 
         double px2DiuX = Engine.PxPerDiuX > 0 ? Engine.PxPerDiuX : 1;
         double px2DiuY = Engine.PxPerDiuY > 0 ? Engine.PxPerDiuY : 1;
@@ -1104,25 +983,12 @@ public partial class EraserPreviewPage : UserControl
 
             if (Engine.IsWriting(id))
             {
-                // 书写：蓝点，直径 = 14px × 压感倍数（开启「书写随尺寸」时再按该指接触面积缩放）
-                double d = Engine.WritingDotDiameterOfPx(c) / px2DiuX;
-                var pen = new Ellipse
-                {
-                    Width = d,
-                    Height = d,
-                    Fill = Brushes.DodgerBlue,
-                    Stroke = Brushes.DeepSkyBlue,
-                    StrokeThickness = 1,
-                };
-                Overlay.Children.Add(pen);
-                System.Windows.Controls.Canvas.SetLeft(pen, cx - d / 2);
-                System.Windows.Controls.Canvas.SetTop(pen, cy - d / 2);
-                AddInkDot(id, cx, cy, d / 2);
+                // 高级预览只展示手掌擦，不绘制书写点和墨迹。
+                continue;
             }
             else if (Engine.IsPalmMulti(id))
             {
                 // 多点判手掌：这根不单独画擦除区，收集起来到重心处合画一个
-                CancelInk(id);
                 multiPalm.Add((cx, cy));
             }
             else
@@ -1139,8 +1005,6 @@ public partial class EraserPreviewPage : UserControl
                 Overlay.Children.Add(shape);
                 System.Windows.Controls.Canvas.SetLeft(shape, cx - w / 2);
                 System.Windows.Controls.Canvas.SetTop(shape, cy - h / 2);
-                CancelInk(id);
-                EraseInk(new Rect(cx - w / 2, cy - h / 2, w, h));
             }
 
             var dot = new Ellipse { Width = 6, Height = 6, Fill = Brushes.Yellow };
@@ -1173,8 +1037,24 @@ public partial class EraserPreviewPage : UserControl
                 Overlay.Children.Add(shape);
                 System.Windows.Controls.Canvas.SetLeft(shape, mx - w / 2);
                 System.Windows.Controls.Canvas.SetTop(shape, my - h / 2);
-                EraseInk(new Rect(mx - w / 2, my - h / 2, w, h));
             }
         }
+    }
+
+    private void UpdateRuntimeStatus()
+    {
+        if (RuntimeStatusText is null)
+            return;
+
+        if (Application.Current?.MainWindow is not MainWindow mainWindow)
+        {
+            SetText(RuntimeStatusText, "主画布手掌擦：未找到主窗口；调试区触摸只更新预览。");
+            return;
+        }
+
+        string reason = mainWindow.GetPalmEraserRuntimeBlockReason(RawSizeOverride.Enabled);
+        SetText(RuntimeStatusText, reason == null
+            ? "主画布手掌擦：可用；调试区触摸只更新预览，不会传给主画布。"
+            : "主画布手掌擦：不可用｜" + reason);
     }
 }

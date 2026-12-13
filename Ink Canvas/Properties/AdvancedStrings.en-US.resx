@@ -17,7 +17,7 @@
   <data name="CalibrationStart" xml:space="preserve"><value>Start / recalibrate</value></data>
   <data name="CalibrationClear" xml:space="preserve"><value>Clear calibration</value></data>
   <data name="CalibrationAdjust" xml:space="preserve"><value>Adjust settings</value></data>
-  <data name="CalibrationAdjustHint" xml:space="preserve"><value>Existing calibration loaded; no resampling needed. Adjust the size factor, detection, and eraser area options below, then save to apply.</value></data>
+  <data name="CalibrationAdjustHint" xml:space="preserve"><value>Existing calibration loaded; no resampling needed. Adjust the size factor here; detection and eraser area options are on the Palm eraser page.</value></data>
   <data name="CalibrationRawRecorded" xml:space="preserve"><value>Raw input size also recorded</value></data>
   <data name="CalibrationRawLive" xml:space="preserve"><value>Raw {0} / 3</value></data>
   <data name="CalibrationClearConfirm" xml:space="preserve"><value>Clear calibration and restore the legacy touch policy?</value></data>

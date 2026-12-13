@@ -572,6 +572,8 @@ namespace Ink_Canvas.Properties
             dict["Gesture_AllowRotateScale"] = ("GestureStrings", "Gesture_AllowRotateScale");
             dict["Gesture_AllowRotateScaleHint"] = ("GestureStrings", "Gesture_AllowRotateScaleHint");
             dict["Gesture_EnablePalmEraser"] = ("GestureStrings", "Gesture_EnablePalmEraser");
+            dict["Gesture_PalmEraserPageTitle"] = ("GestureStrings", "Gesture_PalmEraserPageTitle");
+            dict["Gesture_PalmAdvancedSettingsTitle"] = ("GestureStrings", "Gesture_PalmAdvancedSettingsTitle");
             dict["Gesture_PalmHint"] = ("GestureStrings", "Gesture_PalmHint");
             dict["Gesture_PalmSensitivity"] = ("GestureStrings", "Gesture_PalmSensitivity");
             dict["Gesture_PalmSensitivityHigh"] = ("GestureStrings", "Gesture_PalmSensitivityHigh");

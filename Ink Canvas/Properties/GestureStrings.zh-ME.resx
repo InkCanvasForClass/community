@@ -51,6 +51,12 @@
   <data name="Gesture_EnablePalmEraser" xml:space="preserve">
     <value>解锁手掌擦技能</value>
   </data>
+  <data name="Gesture_PalmEraserPageTitle" xml:space="preserve">
+    <value>手掌擦</value>
+  </data>
+  <data name="Gesture_PalmAdvancedSettingsTitle" xml:space="preserve">
+    <value>手掌擦進階設定</value>
+  </data>
   <data name="Gesture_PalmHint" xml:space="preserve">
     <value>手掌擦可用面積或多點判定，兩類可同時啟用；觸控螢幕不報接觸尺寸時請開啟多點判定。</value>
   </data>

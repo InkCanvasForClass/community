@@ -1,0 +1,67 @@
+<handy:SettingsPage x:Class="Ink_Canvas.Windows.SettingsViews.Pages.PalmEraserPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:props="clr-namespace:Ink_Canvas.Properties"
+      xmlns:helpers="clr-namespace:Ink_Canvas.Windows.SettingsViews.Helpers"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+      Title="{x:Static props:GestureStrings.Gesture_PalmEraserPageTitle}">
+    <handy:SimpleStackPanel MaxWidth="1200" HorizontalAlignment="Stretch" Spacing="4">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:GestureStrings.Gesture_PalmEraserPageTitle}" />
+        <TextBlock Text="{x:Static props:GestureStrings.Gesture_PalmHint}"
+                   Foreground="{DynamicResource SecondaryTextBrush}"
+                   TextWrapping="Wrap" Margin="1,0,0,4" />
+
+        <handy:SettingsExpander x:Name="PalmEraserExpander"
+                                Header="{x:Static props:GestureStrings.Gesture_EnablePalmEraser}"
+                                Description="{x:Static props:GestureStrings.Gesture_PalmHint}"
+                                IsExpanded="True">
+            <handy:SettingsExpander.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.EraseTool}" />
+            </handy:SettingsExpander.HeaderIcon>
+            <handy:Switch x:Name="ToggleSwitchEnablePalmEraser"
+                          helpers:SettingsBinder.PropertyPath="Canvas.EnablePalmEraser" />
+            <handy:SettingsExpander.Items>
+                <handy:SettingsCard Header="大小倍率"
+                                    Description="在标定换算结果上继续缩放擦除区；1.00 表示保持标定大小。">
+                    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock x:Name="PalmSizeMultiplierText"
+                                   VerticalAlignment="Center"
+                                   FontFamily="{StaticResource MonoUIFontFamily}"
+                                   TextAlignment="Right" />
+                        <Slider x:Name="PalmSizeMultiplierSlider" Width="230"
+                                Minimum="0.5" Maximum="2"
+                                TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                helpers:SettingsBinder.PropertyPath="Canvas.PalmSizeMultiplier"
+                                helpers:SettingsBinder.ValueRounding="2"
+                                helpers:SettingsBinder.FormatString="×{0:F2}"
+                                helpers:SettingsBinder.TargetTextBlock="{Binding ElementName=PalmSizeMultiplierText}"
+                                ValueChanged="PalmSizeMultiplierSlider_ValueChanged" />
+                    </handy:SimpleStackPanel>
+                </handy:SettingsCard>
+
+                <handy:SettingsCard x:Name="CalibrationCard"
+                                    Header="开始校准"
+                                    Description="校准手掌与手指的接触面积，并同时记录 Raw/WPF 两套尺寸。">
+                    <StackPanel>
+                        <TextBlock x:Name="TextCalibrateStatus" TextWrapping="Wrap"
+                                   MaxWidth="420" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <Button x:Name="CalibrationButton" Content="开始校准"
+                                    Click="CalibrationButton_Click" Margin="0,0,8,0" />
+                            <Button Content="{x:Static props:AdvancedStrings.CalibrationClear}"
+                                    Click="ClearCalibration_Click" />
+                        </WrapPanel>
+                    </StackPanel>
+                </handy:SettingsCard>
+
+                <handy:SettingsCard Header="高级设置"
+                                    Description="进入独立的实时预览页，调整手掌判定、大小限制、压感和形状参数。">
+                    <Button Content="打开高级设置"
+                            Click="OpenAdvancedSettings_Click"
+                            Padding="14,3" />
+                </handy:SettingsCard>
+            </handy:SettingsExpander.Items>
+        </handy:SettingsExpander>
+    </handy:SimpleStackPanel>
+</handy:SettingsPage>

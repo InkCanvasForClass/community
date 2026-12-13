@@ -196,11 +196,11 @@ public sealed record EraserSettings(
     /// <summary>设置齐全的默认值（引擎未标定/未载入时用）。</summary>
     public static EraserSettings Default { get; } = new(
         FollowSize: true, LockPalmSize: false, SmoothJitter: true, SizeLimit: PalmLimit.Floor,
-        PalmPressureEnabled: true, AreaThresholdEnabled: true,
+        PalmPressureEnabled: false, AreaThresholdEnabled: true,
         WritingUsesPressure: true, WritingFollowSize: false,
         KTrim: 1.0, AreaThresholdPx2: 0,
         PalmPressureThreshold: 0.5, PalmNormMax: 2,
         WritingPressureThreshold: 0.5, WritingNormMax: 2,
-        Shape: EraserShape.Rectangle, Aspect: AspectSource.Contact, CustomAspectW: 1, CustomAspectH: 1,
-        SizeScale: HidSizeScale.Stretch, MultiTouchAsPalm: true, MultiTouchPalmMin: 3, PalmGroupWindowMs: 200, PalmGroupTol: 1.0);
+        Shape: EraserShape.Rectangle, Aspect: AspectSource.Custom, CustomAspectW: 9, CustomAspectH: 14,
+        SizeScale: HidSizeScale.Stretch, MultiTouchAsPalm: false, MultiTouchPalmMin: 3, PalmGroupWindowMs: 200, PalmGroupTol: 1.0);
 }

@@ -631,9 +631,9 @@ namespace Ink_Canvas
         [JsonProperty("palmSizeLimit")]
         public int PalmSizeLimit { get; set; } = 1;
 
-        /// <summary>手掌擦启用压感：压感从阈值到 1 映射到 1×~最大放大。</summary>
+        /// <summary>手掌擦启用压感：低于 1× 压感缩小，高于它会放大到满压倍率。</summary>
         [JsonProperty("palmPressureEnabled")]
-        public bool PalmPressureEnabled { get; set; } = true;
+        public bool PalmPressureEnabled { get; set; } = false;
 
         [JsonProperty("palmPressureThreshold")]
         public double PalmPressureThreshold { get; set; } = 0.5;
@@ -656,6 +656,26 @@ namespace Ink_Canvas
         /// <summary>多点判定：触摸屏只报坐标、不报接触尺寸时，用同时落下的多个触点判手掌。</summary>
         [JsonProperty("palmMultiTouchEnabled")]
         public bool PalmMultiTouchEnabled { get; set; } = false;
+
+        /// <summary>高级设置：对压感和接触尺寸做平滑，减少擦除区闪动。</summary>
+        [JsonProperty("palmSmoothJitter")]
+        public bool PalmSmoothJitter { get; set; } = true;
+
+        /// <summary>手掌擦长宽比来源：Contact / Trace / Custom。</summary>
+        [JsonProperty("palmAspectSource")]
+        public string PalmAspectSource { get; set; } = "Custom";
+
+        /// <summary>自定义手掌擦长宽比 W。</summary>
+        [JsonProperty("palmAspectW")]
+        public double PalmAspectW { get; set; } = 9;
+
+        /// <summary>自定义手掌擦长宽比 H。</summary>
+        [JsonProperty("palmAspectH")]
+        public double PalmAspectH { get; set; } = 14;
+
+        /// <summary>Raw HID 宽高换算方式：Stretch（按屏幕拉伸）/ Isotropic（等比例 1:1）。</summary>
+        [JsonProperty("palmHidSizeScale")]
+        public string PalmHidSizeScale { get; set; } = "Stretch";
 
         /// <summary>多点判定的最少触点数（2~5）。</summary>
         [JsonProperty("palmMultiTouchMinimumContacts")]

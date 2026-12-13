@@ -15,7 +15,7 @@ namespace Ink_Canvas.Ink
     public static class RawSizeOverride
     {
         public static bool Enabled { get; set; }
-        public static RawSizeOverrideMode Mode { get; set; } = RawSizeOverrideMode.Dip;
+        public static RawSizeOverrideMode Mode { get; set; } = RawSizeOverrideMode.Raw;
         public static double Width { get; set; }
         public static double Height { get; set; }
 
@@ -39,6 +39,41 @@ namespace Ink_Canvas.Ink
             width = (int)Math.Round(Width);
             height = (int)Math.Round(Height);
             return width > 0 && height > 0;
+        }
+
+        /// <summary>
+        /// Applies the debug override to a calibration sample.
+        /// Raw mode reuses the RawInput stack's already converted size so the
+        /// calibration page and runtime never use different length formulas.
+        /// </summary>
+        public static bool TryApplyCalibrationSize(
+            ref double width,
+            ref double height,
+            bool hasFreshRawSample,
+            double convertedRawWidth,
+            double convertedRawHeight)
+        {
+            if (!Enabled) return false;
+
+            if (Mode == RawSizeOverrideMode.Dip)
+            {
+                if (!(Width > 0) || !double.IsFinite(Width)) return false;
+                if (!(Height > 0) || !double.IsFinite(Height)) return false;
+                width = Width;
+                height = Height;
+                return true;
+            }
+
+            if (!hasFreshRawSample
+                || !(convertedRawWidth > 0) || !double.IsFinite(convertedRawWidth)
+                || !(convertedRawHeight > 0) || !double.IsFinite(convertedRawHeight))
+            {
+                return false;
+            }
+
+            width = convertedRawWidth;
+            height = convertedRawHeight;
+            return true;
         }
     }
 }

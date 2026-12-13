@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Ink_Canvas;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Ink_Canvas.Ink;
+using Ink_Canvas.PalmEraserPreview;
 
 namespace InkCanvas.Calibration.Tests
 {
@@ -36,6 +37,135 @@ namespace InkCanvas.Calibration.Tests
         {
             CheckPalmSession(false);
             CheckPalmSession(true);
+            CheckPreviewMatchesSharedPalmSizePolicy();
+            CheckRawSizeOverrideModes();
+            CheckOverrideAllowsPalmInMultiTouchWriting();
+        }
+
+        private static void CheckRawSizeOverrideModes()
+        {
+            bool previousEnabled = RawSizeOverride.Enabled;
+            RawSizeOverrideMode previousMode = RawSizeOverride.Mode;
+            double previousWidth = RawSizeOverride.Width;
+            double previousHeight = RawSizeOverride.Height;
+            try
+            {
+                RawSizeOverride.Enabled = true;
+                RawSizeOverride.Mode = RawSizeOverrideMode.Raw;
+                RawSizeOverride.Width = 321;
+                RawSizeOverride.Height = 654;
+                Check(RawSizeOverride.TryGetRaw(out int rawWidth, out int rawHeight)
+                      && rawWidth == 321 && rawHeight == 654,
+                    "Raw size override did not expose raw counts");
+
+                RawSizeOverride.Mode = RawSizeOverrideMode.Dip;
+                RawSizeOverride.Width = 120;
+                RawSizeOverride.Height = 80;
+                double width = 1, height = 1;
+                Check(RawSizeOverride.TryApplyDip(ref width, ref height)
+                      && Math.Abs(width - 120) < 0.01 && Math.Abs(height - 80) < 0.01,
+                    "DIP size override was not applied");
+            }
+            finally
+            {
+                RawSizeOverride.Enabled = previousEnabled;
+                RawSizeOverride.Mode = previousMode;
+                RawSizeOverride.Width = previousWidth;
+                RawSizeOverride.Height = previousHeight;
+            }
+        }
+
+        private static void CheckOverrideAllowsPalmInMultiTouchWriting()
+        {
+            var previous = SettingsManager.Settings;
+            SettingsManager.Settings = new Settings();
+            SettingsManager.Settings.Canvas.EnablePalmEraser = true;
+            SettingsManager.Settings.Canvas.PalmAreaDetectionEnabled = true;
+            var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
+            Field("inkCanvas").SetValue(window, new System.Windows.Controls.InkCanvas
+            {
+                EditingMode = InkCanvasEditingMode.Ink
+            });
+            Field("_currentToolMode").SetValue(window, "pen");
+            Field("frozenPages").SetValue(window, new bool[101]);
+            Field("isInMultiTouchMode").SetValue(window, true);
+            try
+            {
+                string blocked = (string)Call(window, "GetPalmEraserRuntimeBlockReason", false);
+                Check(blocked != null && blocked.Contains("多指书写"),
+                    "Multi-touch writing should block normal palm erasing");
+                string overridden = (string)Call(window, "GetPalmEraserRuntimeBlockReason", true);
+                Check(overridden == null,
+                    "Raw size override should allow palm erasing while multi-touch writing is active");
+            }
+            finally
+            {
+                SettingsManager.Settings = previous;
+            }
+        }
+
+        private static void CheckPreviewMatchesSharedPalmSizePolicy()
+        {
+            const double contactWidth = 300;
+            const double contactHeight = 300;
+            const double palmWidth = 1080;
+            const double palmHeight = 1680;
+            const double palmContactArea = 400000;
+            const double trim = 1.25;
+            const double aspect = 0.7;
+
+            var engine = new EraserEngine
+            {
+                PxPerDiuX = 1,
+                PxPerDiuY = 1,
+                PalmWidthPx = palmWidth,
+                PalmHeightPx = palmHeight,
+                FollowSize = true,
+                SizeLimit = PalmLimit.Floor,
+                Aspect = AspectSource.Custom,
+                CustomAspect = aspect,
+                Shape = EraserShape.Rectangle,
+                KTrim = trim,
+                PalmPressureEnabled = false,
+                SmoothJitter = false
+            };
+            engine.SetCalibrationAreas(ContactSource.Wpf, palmContactArea, 40000);
+
+            double expectedArea = PalmEraserSizePolicy.ResolveArea(
+                contactWidth, contactHeight,
+                palmWidth, palmHeight,
+                palmContactArea,
+                true, 1, 1, trim);
+            (double expectedWidth, double expectedHeight) =
+                PalmEraserSizePolicy.ResolveDimensions(expectedArea, aspect, false);
+            (double actualWidth, double actualHeight) =
+                engine.SizePx(0, new Rect(0, 0, contactWidth, contactHeight));
+
+            Check(Math.Abs(actualWidth - expectedWidth) < 0.01
+                  && Math.Abs(actualHeight - expectedHeight) < 0.01,
+                $"Preview green box {actualWidth:0.##}×{actualHeight:0.##} diverged from runtime policy " +
+                $"{expectedWidth:0.##}×{expectedHeight:0.##}");
+
+            double groupArea = PalmEraserSizePolicy.ResolveArea(
+                1, 1, palmWidth, palmHeight, palmContactArea,
+                followSize: false, sizeLimit: 0, pressureGain: 1, sizeMultiplier: trim);
+            (double groupExpectedWidth, double groupExpectedHeight) =
+                PalmEraserSizePolicy.ResolveDimensions(groupArea, aspect, false);
+            (double groupActualWidth, double groupActualHeight) = engine.PalmSizeDiu();
+            Check(Math.Abs(groupActualWidth - groupExpectedWidth) < 0.01
+                  && Math.Abs(groupActualHeight - groupExpectedHeight) < 0.01,
+                "Multi-touch palm eraser did not use the calibrated palm-size policy");
+
+            engine.SetCalibrationAreas(ContactSource.RawHid, 160000, 20000);
+            engine.SetMode(SourceMode.RawHid);
+            Check(Math.Abs(engine.PalmContactAreaPx2 - 160000) < 0.01,
+                "Preview did not switch to the Raw source calibration area");
+
+            var rawOnly = new EraserEngine();
+            rawOnly.SetCalibrationAreas(ContactSource.Wpf, 0, 0);
+            rawOnly.SetCalibrationAreas(ContactSource.RawHid, 160000, 20000);
+            Check(Math.Abs(rawOnly.PalmContactAreaPx2 - 160000) < 0.01,
+                "Raw-only calibration was ignored by the preview");
         }
 
         private static void CheckPalmSession(bool fingerAlreadyPending)
@@ -43,6 +173,7 @@ namespace InkCanvas.Calibration.Tests
             var previous = SettingsManager.Settings;
             SettingsManager.Settings = new Settings();
             SettingsManager.Settings.Canvas.EnablePalmEraser = true;
+            SettingsManager.Settings.Canvas.PalmMultiTouchEnabled = true;
             SettingsManager.Settings.Canvas.IsShowCursor = false;
             SettingsManager.Settings.Gesture.IsEnableMultiTouchMode = false;
             var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
@@ -54,6 +185,7 @@ namespace InkCanvas.Calibration.Tests
             foreach (string name in new[] { "_palmGroupTracker", "_palmGroupStrokes", "_palmGroupDevices",
                 "_palmContacts", "_palmSuppressedTouches", "_activeRealtimeTouchStrokeIds", "_activeRealtimeStylusStrokeIds",
                 "_activeTouchStrokeIds", "_realtimeBrushTipStates", "_pauseStraightenTimers", "dec",
+                "_secAgentEraseInitialStates",
                 "<StrokeVisualList>k__BackingField", "<VisualCanvasList>k__BackingField", "<TouchDownPointsList>k__BackingField" })
             {
                 var field = Field(name);

@@ -106,8 +106,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 ? new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF))
                 : new SolidColorBrush(Color.FromArgb(0xE6, 0x21, 0x21, 0x21));
 
-            // 次要/三级文字：hc 默认是固定灰色（浅色深色都发灰），叠在 Mica/纯色上都显脏。
-            // 改成跟随主题的中性色：深色 = 90% 白，浅色 = 90% 黑；层级靠不透明度而不是灰调。
+            // 文字：主文字必须随底层表面一起切换；次要/三级文字再通过透明度拉开层级。
+            dictionary["PrimaryTextBrush"] = Brush(0xFF, isDark ? (byte)0xFF : (byte)0x00);
             dictionary["SecondaryTextBrush"] = Brush(0xE6, isDark ? (byte)0xFF : (byte)0x00);
             dictionary["ThirdlyTextBrush"] = Brush(0xE6, isDark ? (byte)0xFF : (byte)0x00);
 

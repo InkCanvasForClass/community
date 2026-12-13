@@ -13,59 +13,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
     public partial class InputPage : SettingsPageBase
     {
         private bool _isLoaded;
-        private static Ink_Canvas.Windows.RawSizeOverrideWindow _rawSizeOverrideWindow;
-        private bool _syncingRawSizeSwitch;
         private bool _isAdministrator;
 
         public InputPage()
         {
             InitializeComponent();
             Loaded += InputPage_Loaded;
-        }
-
-        private void ToggleRawSizeOverrideWindow_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (_syncingRawSizeSwitch) return;
-
-            if (ToggleRawSizeOverrideWindow.IsOn)
-                ShowRawSizeOverrideWindow();
-            else
-                CloseRawSizeOverrideWindow();
-        }
-
-        private void ShowRawSizeOverrideWindow()
-        {
-            if (_rawSizeOverrideWindow != null && _rawSizeOverrideWindow.IsVisible)
-            {
-                _rawSizeOverrideWindow.Activate();
-                return;
-            }
-
-            // 不设 Owner：窗口独立于设置窗口，设置窗口关闭后仍保持置顶。
-            _rawSizeOverrideWindow = new Ink_Canvas.Windows.RawSizeOverrideWindow();
-            _rawSizeOverrideWindow.Closed += (_, _) =>
-            {
-                _rawSizeOverrideWindow = null;
-                _syncingRawSizeSwitch = true;
-                try
-                {
-                    if (ToggleRawSizeOverrideWindow != null)
-                        ToggleRawSizeOverrideWindow.IsOn = false;
-                }
-                finally
-                {
-                    _syncingRawSizeSwitch = false;
-                }
-            };
-            _rawSizeOverrideWindow.Show();
-        }
-
-        private void CloseRawSizeOverrideWindow()
-        {
-            var window = _rawSizeOverrideWindow;
-            _rawSizeOverrideWindow = null;
-            if (window != null && window.IsVisible)
-                window.Close();
         }
 
         private void InputPage_Loaded(object sender, RoutedEventArgs e)
@@ -87,17 +40,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
             ToggleUseRawInputHelper.IsOn = input?.UseRawInputHelper == true;
             UpdateSummary();
-
-            _syncingRawSizeSwitch = true;
-            try
-            {
-                ToggleRawSizeOverrideWindow.IsOn =
-                    _rawSizeOverrideWindow != null && _rawSizeOverrideWindow.IsVisible;
-            }
-            finally
-            {
-                _syncingRawSizeSwitch = false;
-            }
 
             _isLoaded = true;
         }

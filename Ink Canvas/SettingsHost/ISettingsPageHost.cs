@@ -27,6 +27,12 @@ namespace Ink_Canvas.SettingsHost
         /// <summary>导航到指定 tag 的页面。</summary>
         void NavigateToPage(string pageTag);
 
+        /// <summary>
+        /// 沿设置窗口的真实导航历史返回一页。没有可返回页面时返回 false。
+        /// 页面返回按钮应优先使用该接口，避免重新导航破坏历史、选中项和导航栏状态。
+        /// </summary>
+        bool TryGoBack();
+
         /// <summary>在导航控件中选中指定 tag 的项（含展开父级、底部菜单）。</summary>
         void SelectNavigationItem(string pageTag);
 

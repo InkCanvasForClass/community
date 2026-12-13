@@ -254,7 +254,22 @@ namespace Ink_Canvas
                         uiDispatcher.BeginInvoke(new Action(OnWinRTInkTwoFingerGestureCompleted));
                     },
                     onStrokeEnded: OnWinRTInkStrokeEnded,
-                    onStrokeCanceled: OnWinRTInkStrokeCanceled);
+                    onStrokeCanceled: OnWinRTInkStrokeCanceled,
+                    onPalmPointerPress: (pointerId, p, width, height, pressure) =>
+                    {
+                        uiDispatcher.BeginInvoke(new Action(() =>
+                            OnWinRTInkPalmPointerPress(pointerId, p.X, p.Y, width, height, pressure)));
+                    },
+                    onPalmPointerMove: (pointerId, p, width, height, pressure) =>
+                    {
+                        uiDispatcher.BeginInvoke(new Action(() =>
+                            OnWinRTInkPalmPointerMove(pointerId, p.X, p.Y, width, height, pressure)));
+                    },
+                    onPalmPointerRelease: (pointerId, p) =>
+                    {
+                        uiDispatcher.BeginInvoke(new Action(() =>
+                            OnWinRTInkPalmPointerRelease(pointerId)));
+                    });
 
                 if (_winRTInkOverlay == null)
                     _winRTInkOverlay = new WetInkOverlayWindow(hwnd, IsCanvasPoint);
@@ -317,6 +332,7 @@ namespace Ink_Canvas
             UnwireWinRTInkGeometryListeners();
             ShutdownWinRTInkPauseStraighten();
             _winRTInkTwoFingerGestureActive = false;
+            EndWinRTPalmEraser();
             CommitExternalCanvasGestureHistory();
 
             if (_winRTInkAttributesChangedHandler != null)
@@ -494,6 +510,12 @@ namespace Ink_Canvas
         // ---- WinRT touch/gesture bridge ----------------------------------------------
 
         private bool _winRTInkTwoFingerGestureActive;
+        private readonly Dictionary<uint, PalmEraserContactTracker> _winRTPalmContacts =
+            new Dictionary<uint, PalmEraserContactTracker>();
+        private readonly Dictionary<uint, double> _winRTPalmLockedAreas =
+            new Dictionary<uint, double>();
+        private uint _winRTPalmPointerId;
+        private bool _winRTPalmActive;
 
         private Point WinRTInkPointToCanvasDip(double xPhysical, double yPhysical)
         {
@@ -528,6 +550,100 @@ namespace Ink_Canvas
                 return;
 
             EndBoardRoamingContact(unchecked((int)pointerId));
+        }
+
+        private void OnWinRTInkPalmPointerPress(
+            uint pointerId, double x, double y,
+            double width, double height, double pressure)
+        {
+            if (_winRTPalmActive || !TryApplyWinRTPalmSizeOverride(ref width, ref height))
+                return;
+            if (GetPalmEraserRuntimeBlockReason(
+                    RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip) != null)
+                return;
+
+            var tracker = new PalmEraserContactTracker();
+            _winRTPalmContacts[pointerId] = tracker;
+            double lockedArea = 0;
+            if (!UpdatePalmContact(tracker, width, height, pressure,
+                    ref lockedArea, out double eraserWidth, out double eraserHeight, "WPF"))
+                return;
+
+            _winRTPalmLockedAreas[pointerId] = lockedArea;
+            _winRTPalmPointerId = pointerId;
+            _winRTPalmActive = true;
+            _winRTInkInputGate.PalmEraserActive = true;
+
+            Point point = WinRTInkPointToCanvasDip(x, y);
+            BeginPalmEraser(point, eraserWidth, eraserHeight);
+        }
+
+        private void OnWinRTInkPalmPointerMove(
+            uint pointerId, double x, double y,
+            double width, double height, double pressure)
+        {
+            if ((_winRTPalmActive && pointerId != _winRTPalmPointerId)
+                || !_winRTPalmContacts.TryGetValue(pointerId, out var tracker)
+                || !TryApplyWinRTPalmSizeOverride(ref width, ref height))
+                return;
+
+            double lockedArea = _winRTPalmLockedAreas.TryGetValue(pointerId, out double locked)
+                ? locked
+                : 0;
+            if (!UpdatePalmContact(tracker, width, height, pressure,
+                    ref lockedArea, out double eraserWidth, out double eraserHeight, "WPF"))
+                return;
+
+            _winRTPalmLockedAreas[pointerId] = lockedArea;
+            Point point = WinRTInkPointToCanvasDip(x, y);
+            if (!_winRTPalmActive)
+            {
+                _winRTPalmPointerId = pointerId;
+                _winRTPalmActive = true;
+                _winRTInkInputGate.PalmEraserActive = true;
+                BeginPalmEraser(point, eraserWidth, eraserHeight);
+            }
+            else
+            {
+                MovePalmEraser(point, eraserWidth, eraserHeight);
+            }
+        }
+
+        private void OnWinRTInkPalmPointerRelease(uint pointerId)
+        {
+            if (!_winRTPalmContacts.ContainsKey(pointerId))
+                return;
+
+            if (_winRTPalmActive && pointerId == _winRTPalmPointerId)
+                EndWinRTPalmEraser();
+            else
+            {
+                _winRTPalmContacts.Remove(pointerId);
+                _winRTPalmLockedAreas.Remove(pointerId);
+            }
+        }
+
+        private static bool TryApplyWinRTPalmSizeOverride(ref double width, ref double height)
+        {
+            if (RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip)
+                RawSizeOverride.TryApplyDip(ref width, ref height);
+            return double.IsFinite(width) && width > 0
+                && double.IsFinite(height) && height > 0;
+        }
+
+        private void EndWinRTPalmEraser()
+        {
+            if (!_winRTPalmActive && !isPalmEraserActive)
+                return;
+
+            _winRTPalmActive = false;
+            _winRTPalmPointerId = 0;
+            _winRTPalmContacts.Clear();
+            _winRTPalmLockedAreas.Clear();
+            if (_winRTInkInputGate != null)
+                _winRTInkInputGate.PalmEraserActive = false;
+            try { EndPalmEraser(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
         private void OnWinRTInkTwoFingerGestureStarted(WinRTInkGestureSnapshot snapshot)
@@ -1128,10 +1244,18 @@ namespace Ink_Canvas
             _winRTInkInputGate.PageFrozen = IsCurrentPageFrozen;
             _winRTInkInputGate.MultiTouchWriting = GestureMultiTouchEnabledForCurrentContext || isInMultiTouchMode;
             _winRTInkInputGate.TwoFingerGestureAllowed = ResolveTwoFingerGestureAllowed();
-            _winRTInkInputGate.PalmEraserEnabled = Settings.Canvas.EnablePalmEraser;
+            bool winRTPalmAvailable = GetPalmEraserRuntimeBlockReason(
+                RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip) == null;
+            _winRTInkInputGate.PalmEraserEnabled = winRTPalmAvailable;
+            _winRTInkInputGate.PalmSizeOverrideEnabled =
+                RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip;
+            _winRTInkInputGate.PalmSizeOverrideWidthDip =
+                _winRTInkInputGate.PalmSizeOverrideEnabled ? RawSizeOverride.Width : 0;
+            _winRTInkInputGate.PalmSizeOverrideHeightDip =
+                _winRTInkInputGate.PalmSizeOverrideEnabled ? RawSizeOverride.Height : 0;
 
             var palm = BuildPalmEraserPolicy();
-            _winRTInkInputGate.PalmEraserThresholdDip = palm.Enabled
+            _winRTInkInputGate.PalmEraserThresholdDip = winRTPalmAvailable && palm.Enabled
                 ? PalmThresholdDip(palm)
                 : double.MaxValue;
         }
@@ -1408,6 +1532,7 @@ namespace Ink_Canvas
                             {
                                 try
                                 {
+                                    PushWinRTInkGateSnapshots();
                                     var windowPoint = PointFromScreen(new Point(screenX, screenY));
                                     zone = ResolveHitZone(windowPoint.X, windowPoint.Y, out _);
                                     classified = true;

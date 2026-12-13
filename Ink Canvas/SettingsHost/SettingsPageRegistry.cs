@@ -43,6 +43,8 @@ namespace Ink_Canvas.SettingsHost
             new SettingsPageDescriptor("RandomDrawPage", typeof(RandomDrawPage)),
             new SettingsPageDescriptor("CanvasPage", typeof(CanvasPage)),
             new SettingsPageDescriptor("InputPage", typeof(InputPage)),
+            new SettingsPageDescriptor("PalmEraserPage", typeof(PalmEraserPage)),
+            new SettingsPageDescriptor("PalmEraserAdvancedPage", typeof(PalmEraserAdvancedPage)),
             new SettingsPageDescriptor("InkRecognitionPage", typeof(InkRecognitionPage)),
             new SettingsPageDescriptor("PerformancePage", typeof(PerformancePage)),
             new SettingsPageDescriptor("HudPage", typeof(HudPage)),

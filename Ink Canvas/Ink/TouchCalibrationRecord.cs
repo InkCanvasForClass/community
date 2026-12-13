@@ -83,13 +83,15 @@ namespace Ink_Canvas.Ink
             return null;
         }
 
-        /// <summary>运行时解析测量：优先当前来源，缺失时回退 WPF（v1 记录也只可能是 WPF）。</summary>
+        /// <summary>
+        /// 运行时按来源解析测量。v2 的 Raw/WPF 接触比例不同，不能跨来源回退；
+        /// 只有 v1 旧记录允许把唯一一份测量作为历史兼容结果。
+        /// </summary>
         public TouchCalibrationMeasurement ResolveMeasurement(string source)
         {
             var measurement = GetMeasurement(source);
             if (measurement != null) return measurement;
-            if (source != "WPF" && source != null) measurement = GetMeasurement("WPF");
-            return measurement ?? (Version < 2 ? CreateLegacyMeasurement() : null);
+            return Version < 2 ? CreateLegacyMeasurement() : null;
         }
 
         private TouchCalibrationMeasurement CreateLegacyMeasurement()
@@ -112,7 +114,7 @@ namespace Ink_Canvas.Ink
                 foreach (var measurement in Measurements)
                     if (measurement?.IsValid(OutlineWidth, OutlineHeight) == true) return true;
             }
-            return CreateLegacyMeasurement() != null;
+            return Version < 2 && CreateLegacyMeasurement() != null;
         }
 
         public bool IsValid() => (Version == 1 || Version == 2) && Environment?.IsValid() == true

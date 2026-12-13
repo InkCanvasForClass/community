@@ -17,7 +17,7 @@
   <data name="CalibrationStart" xml:space="preserve"><value>开始 / 重新校准</value></data>
   <data name="CalibrationClear" xml:space="preserve"><value>清除校准</value></data>
   <data name="CalibrationAdjust" xml:space="preserve"><value>调整参数</value></data>
-  <data name="CalibrationAdjustHint" xml:space="preserve"><value>已载入现有校准，无需重新采样。可直接调整下方尺寸倍率、判定与擦除区设置，保存后立即生效。</value></data>
+  <data name="CalibrationAdjustHint" xml:space="preserve"><value>已载入现有校准，无需重新采样。这里可调整尺寸倍率；判定方式与擦除区设置请到“手掌擦”页修改。</value></data>
   <data name="CalibrationRawRecorded" xml:space="preserve"><value>已同时记录 RawInput 尺寸</value></data>
   <data name="CalibrationRawLive" xml:space="preserve"><value>Raw 记录 {0} / 3</value></data>
   <data name="CalibrationClearConfirm" xml:space="preserve"><value>清除校准并恢复旧触摸策略？</value></data>

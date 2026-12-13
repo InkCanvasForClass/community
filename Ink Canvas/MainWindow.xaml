@@ -275,6 +275,7 @@
                 <Image x:Name="EraserFeedback"
                        Canvas.Left="0"
                        Canvas.Top="0"
+                       Stretch="Fill"
                        RenderTransformOrigin="0,0"
                        Width="0"
                        Height="0"

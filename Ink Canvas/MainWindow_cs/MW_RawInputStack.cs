@@ -1219,21 +1219,32 @@ namespace Ink_Canvas
 
             var contacts = new List<ContactRect>(frame.Contacts.Count);
             RawHidTouch.RawContact first = null;
+            int firstWidthLogical = 0;
+            int firstHeightLogical = 0;
+            bool hasRawOverride = RawSizeOverride.TryGetRaw(
+                out int overrideRawWidth, out int overrideRawHeight);
             foreach (var contact in frame.Contacts)
             {
                 if (!contact.Down) continue;
                 first ??= contact;
+                int widthLogical = hasRawOverride ? overrideRawWidth : contact.WLogical;
+                int heightLogical = hasRawOverride ? overrideRawHeight : contact.HLogical;
+                if (firstWidthLogical <= 0)
+                {
+                    firstWidthLogical = widthLogical;
+                    firstHeightLogical = heightLogical;
+                }
                 contacts.Add(new ContactRect(
                     contact.ContactId, null, null, null,
                     contact.Nx, contact.Ny, contact.Pressure01,
-                    contact.WLogical, contact.HLogical));
+                    widthLogical, heightLogical));
             }
             if (contacts.Count == 0 || first == null) return;
 
             var sample = new TouchSample("RawHID", null, null,
                 contacts.Count == 1 ? contacts[0].P01 : null,
                 $"{contacts.Count} contacts",
-                WidthLogical: first.WLogical, HeightLogical: first.HLogical,
+                WidthLogical: firstWidthLogical, HeightLogical: firstHeightLogical,
                 XNorm: first.Nx, YNorm: first.Ny,
                 Contacts: contacts,
                 XLogMax: first.XLogMax, YLogMax: first.YLogMax,
@@ -1915,14 +1926,7 @@ namespace Ink_Canvas
         /// 会把本轮所有笔画取消，表现就是“多指书写有时候写不出来”。
         /// </summary>
         private bool CanStartRawPalmEraser()
-        {
-            return Settings.Canvas.EnablePalmEraser && !IsCurrentPageFrozen
-                && !_isVideoPresenterSpecialMode && !IsBoardRoamingMode
-                && !isSingleFingerDragMode && drawingShapeMode == 0
-                && (_currentToolMode == "pen" || _currentToolMode == "color"
-                    || GetPalmLogicalEditingMode() == InkCanvasEditingMode.Ink)
-                && !MultiTouchWritingEnabled;
-        }
+            => GetPalmEraserRuntimeBlockReason(RawSizeOverride.Enabled) == null;
 
         /// <summary>
         /// 多点判手掌是否可用。设置页可独立开关这条路线，给只报坐标、
@@ -2174,26 +2178,29 @@ namespace Ink_Canvas
             y = canvasPoint.Y;
 
             // 接触尺寸换算成 DIP（手掌阈值与 WPF TouchPoint.Bounds 同量纲）。
-            if (RawSizeOverride.TryGetRaw(out int overrideRawW, out int overrideRawH))
-            {
-                // raw 覆盖：按设备量程正常换算；设备没给量程时按像素处理。
-                width = contact.WLogMax > 0
-                    ? (double)overrideRawW / contact.WLogMax * virtualWidth / scaleX
-                    : overrideRawW / scaleX;
-                height = contact.HLogMax > 0
-                    ? (double)overrideRawH / contact.HLogMax * virtualHeight / scaleY
-                    : overrideRawH / scaleY;
-            }
-            else
-            {
-                if (contact.WLogMax > 0 && contact.WLogical > 0)
-                    width = (double)contact.WLogical / contact.WLogMax * virtualWidth / scaleX;
-                if (contact.HLogMax > 0 && contact.HLogical > 0)
-                    height = (double)contact.HLogical / contact.HLogMax * virtualHeight / scaleY;
+            // Raw 覆盖替换设备计数后必须继续走同一套量程换算，不能再按 DPI 直接除。
+            bool hasRawOverride = RawSizeOverride.TryGetRaw(
+                out int overrideRawW, out int overrideRawH);
+            double logicalWidth = hasRawOverride ? overrideRawW : contact.WLogical;
+            double logicalHeight = hasRawOverride ? overrideRawH : contact.HLogical;
+            bool isotropic = string.Equals(
+                Settings?.Canvas?.PalmHidSizeScale,
+                "Isotropic",
+                StringComparison.OrdinalIgnoreCase);
+            (width, height) = RawContactSizeConverter.ToDipPair(
+                logicalWidth,
+                logicalHeight,
+                contact.WLogMax,
+                contact.HLogMax,
+                virtualWidth,
+                virtualHeight,
+                scaleX,
+                scaleY,
+                isotropic);
 
-                // 调试：置顶覆盖窗可强制替换换算后的 DIP 宽高。
+            // DIP 覆盖直接替换最终结果；Raw 覆盖已在上面参与量程换算。
+            if (!hasRawOverride)
                 RawSizeOverride.TryApplyDip(ref width, ref height);
-            }
 
             return true;
         }

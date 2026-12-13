@@ -36,13 +36,16 @@ namespace Ink_Canvas
             _scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1;
 
             var record = settings.Advanced?.TouchCalibration;
-            double palmWidthDip = record?.OutlineWidth ?? 0;
-            double palmHeightDip = record?.OutlineHeight ?? 0;
+            double sizeAdjustment = Math.Sqrt(Math.Clamp(record?.SizeAdjustment ?? 1, 0.5, 2));
+            double palmWidthDip = (record?.OutlineWidth ?? 0) * sizeAdjustment;
+            double palmHeightDip = (record?.OutlineHeight ?? 0) * sizeAdjustment;
             if (palmWidthDip <= 0 || palmHeightDip <= 0)
             {
                 palmWidthDip = 120;
                 palmHeightDip = 120;
             }
+            var wpfMeasurement = record?.ResolveMeasurement("WPF");
+            var rawMeasurement = record?.ResolveMeasurement("Raw");
 
             int screenWidth = 0, screenHeight = 0;
             try
@@ -59,8 +62,10 @@ namespace Ink_Canvas
             PreviewPage.Setup(
                 _scaleX, _scaleY,
                 palmWidthDip * _scaleX, palmHeightDip * _scaleY,
-                (record?.PalmArea ?? 0) * _scaleX * _scaleY,
-                (record?.FingerArea ?? 0) * _scaleX * _scaleY,
+                (wpfMeasurement?.PalmArea ?? 0) * _scaleX * _scaleY,
+                (wpfMeasurement?.FingerArea ?? 0) * _scaleX * _scaleY,
+                (rawMeasurement?.PalmArea ?? 0) * _scaleX * _scaleY,
+                (rawMeasurement?.FingerArea ?? 0) * _scaleX * _scaleY,
                 0.5, 0.5,
                 screenWidth, screenHeight);
 

@@ -51,6 +51,12 @@
   <data name="Gesture_EnablePalmEraser" xml:space="preserve">
     <value>Enable palm eraser</value>
   </data>
+  <data name="Gesture_PalmEraserPageTitle" xml:space="preserve">
+    <value>Palm eraser</value>
+  </data>
+  <data name="Gesture_PalmAdvancedSettingsTitle" xml:space="preserve">
+    <value>Palm eraser advanced settings</value>
+  </data>
   <data name="Gesture_PalmHint" xml:space="preserve">
     <value>Palm erasing can use contact area or multiple contacts; both can be enabled. Enable multi-contact for touchscreens that do not report contact size.</value>
   </data>

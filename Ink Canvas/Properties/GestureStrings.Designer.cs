@@ -46,6 +46,10 @@ namespace Ink_Canvas.Properties
 
         public static string Gesture_EnablePalmEraser => ResourceManager.GetString(nameof(Gesture_EnablePalmEraser), _resourceCulture);
 
+        public static string Gesture_PalmEraserPageTitle => ResourceManager.GetString(nameof(Gesture_PalmEraserPageTitle), _resourceCulture);
+
+        public static string Gesture_PalmAdvancedSettingsTitle => ResourceManager.GetString(nameof(Gesture_PalmAdvancedSettingsTitle), _resourceCulture);
+
         public static string Gesture_PalmHint => ResourceManager.GetString(nameof(Gesture_PalmHint), _resourceCulture);
 
         public static string Gesture_PalmSensitivity => ResourceManager.GetString(nameof(Gesture_PalmSensitivity), _resourceCulture);

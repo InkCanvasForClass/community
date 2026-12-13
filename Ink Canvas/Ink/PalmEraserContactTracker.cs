@@ -36,19 +36,29 @@ namespace Ink_Canvas.Ink
         public bool Update(
             double contactWidth, double contactHeight,
             double thresholdWidth, double sizeFactor, bool ellipse,
-            out double width, out double height)
+            out double width, out double height, bool smooth = true)
         {
             width = _width;
             height = _height;
             if (!IsValid(contactWidth, contactHeight, thresholdWidth, sizeFactor))
                 return IsPalm;
 
-            _widths[_next] = contactWidth;
-            _heights[_next] = contactHeight;
-            _next = (_next + 1) % HistoryCapacity;
-            _count = Math.Min(_count + 1, HistoryCapacity);
-            var medianWidth = Median(_widths);
-            var medianHeight = Median(_heights);
+            double medianWidth;
+            double medianHeight;
+            if (smooth)
+            {
+                _widths[_next] = contactWidth;
+                _heights[_next] = contactHeight;
+                _next = (_next + 1) % HistoryCapacity;
+                _count = Math.Min(_count + 1, HistoryCapacity);
+                medianWidth = Median(_widths);
+                medianHeight = Median(_heights);
+            }
+            else
+            {
+                medianWidth = contactWidth;
+                medianHeight = contactHeight;
+            }
             MedianWidth = medianWidth;
             MedianHeight = medianHeight;
             if (!IsPalm && !ExceedsThreshold(medianWidth, medianHeight, thresholdWidth))

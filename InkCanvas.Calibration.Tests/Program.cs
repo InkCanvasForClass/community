@@ -12,9 +12,12 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Ink;
 using System.Windows.Input;
+using System.Windows.Media;
 using Ink_Canvas;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
+using Ink_Canvas.SettingsHost;
+using Ink_Canvas.Windows.SettingsViews;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Ink_Canvas.Windows.SettingsViews.Pages;
 using InkCanvasPPTAgent.Contracts;
@@ -31,7 +34,18 @@ namespace InkCanvas.Calibration.Tests
         private static int Main(string[] args)
         {
             var app = new Application();
+            app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri(
+                    "pack://application:,,,/InkCanvasForClass;component/Windows/SettingsViews/Handy/SettingsComponents.xaml",
+                    UriKind.Absolute)
+            });
             app.Resources[typeof(TextBlock)] = new Style(typeof(TextBlock));
+            app.Resources["SettingsSectionHeaderStyle"] = new Style(typeof(TextBlock));
+            app.Resources["MonoUIFontFamily"] = new FontFamily("Consolas");
+            app.Resources["SecondaryTextBrush"] = Brushes.Gray;
+            app.Resources["BorderBrush"] = Brushes.Gray;
             string testRoot = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
             App.RootPath = testRoot;
             SettingsManager.Settings = new Settings();
@@ -54,6 +68,19 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
+            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, SettingsWindowNavigationState };
+            if (Array.IndexOf(args, "--settings-window-ui") >= 0) return ShowSettingsWindow(app);
+            if (Array.IndexOf(args, "--settings-window-ui-light") >= 0)
+            {
+                SettingsManager.Settings.Appearance.Theme = 0;
+                return ShowSettingsWindow(app);
+            }
+            if (Array.IndexOf(args, "--settings-window-ui-dark") >= 0)
+            {
+                SettingsManager.Settings.Appearance.Theme = 1;
+                return ShowSettingsWindow(app);
+            }
+            if (Array.IndexOf(args, "--calibration-only") >= 0) tests = new Action[] { TouchCalibrationTests.RunAll };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
@@ -437,7 +464,95 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
-        private static void PageConstruction() => _ = new TouchCalibrationPage();
+        private static void PageConstruction()
+        {
+            _ = new TouchCalibrationPage();
+            _ = new PalmEraserPage();
+            _ = new PalmEraserAdvancedPage();
+        }
+
+        private static int ShowSettingsWindow(Application app)
+        {
+            var window = CreateSettingsWindow();
+            window.ShowInTaskbar = true;
+            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            window.Width = 1180;
+            window.Height = 800;
+            window.Loaded += (_, _) =>
+            {
+                window.NavigateToPage("PalmEraserPage");
+                window.Dispatcher.BeginInvoke(
+                    new Action(() => window.NavigateToPage("PalmEraserAdvancedPage")),
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            };
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            app.MainWindow = window;
+            window.Closed += (_, _) => app.Shutdown();
+            window.Show();
+            return app.Run();
+        }
+
+        private static HandySettingsWindow CreateSettingsWindow()
+        {
+            return new HandySettingsWindow
+            {
+                SuppressInitialNavigation = true,
+                ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.Manual
+            };
+        }
+
+        private static void SettingsWindowNavigationState()
+        {
+            var previousShutdown = Application.Current.ShutdownMode;
+            Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var window = CreateSettingsWindow();
+            window.Left = -16000;
+            window.Top = -16000;
+            window.ShowActivated = false;
+            try
+            {
+                window.Show();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                window.NavigateToPage("PalmEraserPage");
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                window.NavigateToPage("PalmEraserAdvancedPage");
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                var navPanel = (Border)window.FindName("NavPanel");
+                var navToggle = (Button)window.FindName("NavToggleButton");
+                var navColumn = (ColumnDefinition)window.FindName("NavColumn");
+                Check(window.CurrentPageTag == "PalmEraserAdvancedPage",
+                    "Advanced page navigation did not update CurrentPageTag");
+                Check(window.CompactNavigationEnabled && navPanel.Visibility == Visibility.Collapsed,
+                    "Advanced page did not hide the navigation panel");
+                Check(navToggle.Visibility == Visibility.Collapsed,
+                    "Advanced page left the navigation toggle visible");
+
+                Check(window.TryGoBack(), "Advanced page did not expose a real Frame back entry");
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                Check(window.CurrentPageTag == "PalmEraserPage",
+                    "Frame back did not restore the palm eraser page tag");
+                Check(!window.CompactNavigationEnabled && navPanel.Visibility == Visibility.Visible,
+                    "Frame back did not restore the navigation panel");
+                Check(navToggle.Visibility == Visibility.Visible && navColumn.Width.Value > 0,
+                    "Frame back did not restore the navigation toggle and column");
+
+                var navItems = (System.Collections.IDictionary)typeof(HandySettingsWindow)
+                    .GetField("_navItems", Members)
+                    .GetValue(window);
+                var palmItem = navItems["PalmEraserPage"];
+                var isSelected = (bool)palmItem.GetType().GetProperty("IsSelected", Members)
+                    .GetValue(palmItem);
+                Check(isSelected, "Frame back did not restore the selected navigation item");
+            }
+            finally
+            {
+                window.Close();
+                Application.Current.ShutdownMode = previousShutdown;
+            }
+        }
 
         private static TouchCalibrationPage PointPreviewPage()
         {

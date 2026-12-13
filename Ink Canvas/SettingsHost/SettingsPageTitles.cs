@@ -27,6 +27,8 @@ namespace Ink_Canvas.SettingsHost
                 ["HotkeyPage"] = () => NavStrings.Nav_Shortcuts,
                 ["CanvasPage"] = () => CanvasStrings.Canvas_GroupTitle,
                 ["InputPage"] = () => "输入",
+                ["PalmEraserPage"] = () => GestureStrings.Gesture_PalmEraserPageTitle,
+                ["PalmEraserAdvancedPage"] = () => GestureStrings.Gesture_PalmAdvancedSettingsTitle,
                 ["InkRecognitionPage"] = () => CanvasStrings.InkRecog_Title,
                 ["PowerPointPage"] = () => PPTStrings.GroupTitle,
                 ["UpdatePage"] = () => NotificationStrings.Type_Update,

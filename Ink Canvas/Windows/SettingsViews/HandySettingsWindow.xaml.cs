@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
+using System.Windows.Navigation;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using HandyControl.Controls;
@@ -84,6 +85,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             ApplyApplicationTheme();
             InitializeComponent();
+            RootFrame.Navigated += RootFrame_Navigated;
             ApplyHandyWindowStyle();
             ApplySkin();
             SourceInitialized += (_, __) => EnsureWindowHooksApplied();
@@ -194,6 +196,13 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             if (NavColumn == null || NavPanel == null) return;
 
+            if (NavToggleButton != null)
+            {
+                NavToggleButton.Visibility = _compactNavigationEnabled
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
+
             if (_compactNavigationEnabled)
             {
                 NavColumn.Width = new GridLength(0);
@@ -218,7 +227,8 @@ namespace Ink_Canvas.Windows.SettingsViews
             if (FriendlyLinksNavItem != null) FriendlyLinksNavItem.IsCompact = _isNavCollapsed;
             if (AboutNavItem != null) AboutNavItem.IsCompact = _isNavCollapsed;
 
-            NavToggleButton.ToolTip = _isNavCollapsed ? "展开导航栏" : "折叠导航栏";
+            if (NavToggleButton != null)
+                NavToggleButton.ToolTip = _isNavCollapsed ? "展开导航栏" : "折叠导航栏";
         }
 
         private void NavToggleButton_Click(object sender, RoutedEventArgs e)
@@ -231,16 +241,25 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         private void BackButton_Click(object sender, RoutedEventArgs e)
         {
-            if (RootFrame != null && RootFrame.CanGoBack)
-                RootFrame.GoBack();
-            else
+            if (!TryGoBack())
                 Close();
+        }
+
+        public bool TryGoBack()
+        {
+            if (RootFrame?.CanGoBack != true) return false;
+            RootFrame.GoBack();
+            return true;
         }
 
         public void NavigateToPage(string pageTag)
         {
             if (string.IsNullOrEmpty(pageTag)) return;
-            if (string.Equals(_currentPageTag, pageTag, StringComparison.OrdinalIgnoreCase)) return;
+            if (RootFrame?.Content != null &&
+                string.Equals(ResolvePageTag(RootFrame.Content), pageTag, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
 
             if (!TryGetPageType(pageTag, out var pageType))
             {
@@ -257,10 +276,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                     pluginSettingsPage.CurrentPlugin = pluginInfo;
                 }
 
-                _currentPageTag = pageTag;
                 RootFrame.Navigate(page);
-
-                SelectNavigationItem(pageTag);
 
                 if (string.Equals(pageTag, "UpdatePage", StringComparison.OrdinalIgnoreCase) && !_updateBadgeDismissed)
                 {
@@ -279,6 +295,36 @@ namespace Ink_Canvas.Windows.SettingsViews
             {
                 LogHelper.WriteLogToFile($"[Settings/Handy] 导航到 {pageTag} 失败: {ex}", LogHelper.LogType.Error);
             }
+        }
+
+        private void RootFrame_Navigated(object sender, NavigationEventArgs e)
+        {
+            var pageTag = ResolvePageTag(e.Content);
+            _currentPageTag = pageTag;
+
+            CompactNavigationEnabled = UsesCompactNavigation(pageTag);
+            if (!string.IsNullOrEmpty(pageTag))
+                SelectNavigationItem(pageTag);
+        }
+
+        private string ResolvePageTag(object content)
+        {
+            if (content == null) return null;
+
+            foreach (var pair in _dynamicPageTypes)
+            {
+                if (SettingsPageCache.TryGet(pair.Key, out var page) && ReferenceEquals(page, content))
+                    return pair.Key;
+            }
+
+            return SettingsPageRegistry.GetTag(content.GetType());
+        }
+
+        private static bool UsesCompactNavigation(string pageTag)
+        {
+            return string.Equals(pageTag, "PalmEraserAdvancedPage", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(pageTag, "TouchCalibrationPage", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(pageTag, "PPTPageFlipPreviewPage", StringComparison.OrdinalIgnoreCase);
         }
 
         public void SelectNavigationItem(string pageTag)
@@ -914,6 +960,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             Loaded -= OnLoaded;
             Closed -= OnClosed;
             PreviewKeyDown -= OnPreviewKeyDown;
+            RootFrame.Navigated -= RootFrame_Navigated;
 
             AnnouncementService.UnreadCountChanged -= UpdateAnnouncementUnreadBadge;
             PluginManager.Instance.PluginLoaded -= PluginManager_PluginsChanged;

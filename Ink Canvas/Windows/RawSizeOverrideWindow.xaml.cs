@@ -1,3 +1,4 @@
+using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
@@ -16,7 +17,28 @@ namespace Ink_Canvas.Windows
     /// </summary>
     public partial class RawSizeOverrideWindow : Window
     {
+        private static RawSizeOverrideWindow _activeInstance;
         private bool _applyingPreset;
+
+        public static bool IsOpen => _activeInstance?.IsVisible == true;
+
+        public static void ShowOrActivate()
+        {
+            if (_activeInstance?.IsVisible == true)
+            {
+                _activeInstance.Activate();
+                return;
+            }
+
+            var window = new RawSizeOverrideWindow();
+            _activeInstance = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_activeInstance, window))
+                    _activeInstance = null;
+            };
+            window.Show();
+        }
 
         public RawSizeOverrideWindow()
         {
@@ -27,6 +49,8 @@ namespace Ink_Canvas.Windows
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
+            ThemeHelper.ApplyTheme(this, SettingsManager.Settings);
+
             Left = Math.Max(SystemParameters.WorkArea.Left + 16,
                 SystemParameters.WorkArea.Right - ActualWidth - 24);
             Top = SystemParameters.WorkArea.Top + 72;
@@ -88,7 +112,10 @@ namespace Ink_Canvas.Windows
                 var presets = SettingsManager.Settings?.Input?.RawSizeOverridePresets;
                 if (presets == null) return;
                 foreach (var preset in presets)
+                {
+                    if (preset == null) continue;
                     PresetList.Items.Add(new ListBoxItem { Content = preset.Display, Tag = preset });
+                }
             }
             finally
             {
@@ -129,22 +156,32 @@ namespace Ink_Canvas.Windows
             if (input.RawSizeOverridePresets == null)
                 input.RawSizeOverridePresets = new List<RawSizeOverridePreset>();
 
-            bool exists = input.RawSizeOverridePresets.Any(p => p.Mode == mode
+            var existing = input.RawSizeOverridePresets.FirstOrDefault(p => p != null
+                && p.Mode == mode
                 && Math.Abs(p.Width - width) < 0.001
                 && Math.Abs(p.Height - height) < 0.001);
-            if (!exists)
+            if (existing != null)
             {
-                input.RawSizeOverridePresets.Add(new RawSizeOverridePreset
-                {
-                    Name = $"{width:0.#}×{height:0.#}",
-                    Mode = mode,
-                    Width = width,
-                    Height = height
-                });
-                SettingsManager.SaveSettingsToFile();
+                StatusText.Text = "该快捷值已存在";
+                return;
             }
 
+            var added = new RawSizeOverridePreset
+            {
+                Name = $"{width:0.#}×{height:0.#}",
+                Mode = mode,
+                Width = width,
+                Height = height
+            };
+            input.RawSizeOverridePresets.Add(added);
+            if (!SettingsManager.TrySaveSettingsToFile())
+            {
+                input.RawSizeOverridePresets.Remove(added);
+                StatusText.Text = "保存失败，快捷值未写入";
+                return;
+            }
             LoadPresets();
+            StatusText.Text = "快捷值已保存";
         }
 
         private void DeletePreset_Click(object sender, RoutedEventArgs e)
@@ -155,9 +192,17 @@ namespace Ink_Canvas.Windows
                 || item.Tag is not RawSizeOverridePreset preset)
                 return;
 
-            input.RawSizeOverridePresets.Remove(preset);
-            SettingsManager.SaveSettingsToFile();
+            int index = input.RawSizeOverridePresets.IndexOf(preset);
+            if (index < 0) return;
+            input.RawSizeOverridePresets.RemoveAt(index);
+            if (!SettingsManager.TrySaveSettingsToFile())
+            {
+                input.RawSizeOverridePresets.Insert(index, preset);
+                StatusText.Text = "删除保存失败，快捷值已恢复";
+                return;
+            }
             LoadPresets();
+            StatusText.Text = "快捷值已删除";
         }
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
