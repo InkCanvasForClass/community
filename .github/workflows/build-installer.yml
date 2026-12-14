@@ -1,0 +1,413 @@
+name: Build Installer (Inno Setup)
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: "Installer architecture"
+        required: true
+        default: "x64"
+        type: choice
+        options:
+          - x64
+          - x86
+      runtime:
+        description: "Runtime packaging mode"
+        required: true
+        default: "framework-dependent"
+        type: choice
+        options:
+          - framework-dependent
+          - self-contained
+      version:
+        description: "Optional installer version (default: version.json)"
+        required: false
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.architecture }}-${{ inputs.runtime }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build-installer:
+    name: Build ${{ inputs.architecture }} ${{ inputs.runtime }} installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+
+      - name: Resolve build variables
+        id: vars
+        shell: pwsh
+        env:
+          INPUT_ARCHITECTURE: ${{ inputs.architecture }}
+          INPUT_RUNTIME: ${{ inputs.runtime }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $architecture = $env:INPUT_ARCHITECTURE.Trim().ToLowerInvariant()
+          if ($architecture -notin @("x64", "x86")) {
+            throw "Unsupported architecture: $architecture"
+          }
+
+          $runtime = $env:INPUT_RUNTIME.Trim().ToLowerInvariant()
+          if ($runtime -notin @("framework-dependent", "self-contained")) {
+            throw "Unsupported runtime mode: $runtime"
+          }
+
+          $version = $env:INPUT_VERSION
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            $version = (Get-Content "version.json" -Raw | ConvertFrom-Json).version
+          }
+          $version = $version.Trim()
+          if ($version -notmatch '^[0-9A-Za-z][0-9A-Za-z._+-]*$') {
+            throw "Invalid version '$version'. Use letters, digits, dots, underscores, plus signs, or hyphens."
+          }
+
+          $isSelfContained = $runtime -eq "self-contained"
+          $rid = if ($isSelfContained) { "win-$architecture" } else { "" }
+          $mode = if ($isSelfContained) { "sc" } else { "fd" }
+          $suffix = if ($isSelfContained) {
+            "-$architecture-selfcontained"
+          } elseif ($architecture -eq "x64") {
+            "-x64"
+          } else {
+            ""
+          }
+
+          $setupBaseName = "InkCanvasForClass.CE.$version$suffix.Setup"
+          $setupName = "$setupBaseName.exe"
+          $setupPath = "artifacts/installer/$setupName"
+          $artifactVersion = $version -replace '[^A-Za-z0-9._-]', '-'
+
+          "architecture=$architecture" >> $env:GITHUB_OUTPUT
+          "runtime=$runtime" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "rid=$rid" >> $env:GITHUB_OUTPUT
+          "mode=$mode" >> $env:GITHUB_OUTPUT
+          "self_contained=$($isSelfContained.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "single_file=$($isSelfContained.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "setup_base_name=$setupBaseName" >> $env:GITHUB_OUTPUT
+          "setup_name=$setupName" >> $env:GITHUB_OUTPUT
+          "setup_path=$setupPath" >> $env:GITHUB_OUTPUT
+          "artifact_name=installer-$artifactVersion-$architecture-$mode" >> $env:GITHUB_OUTPUT
+
+      - name: Restore packages
+        run: dotnet restore "Ink Canvas.sln" --locked-mode
+
+      - name: Publish application
+        shell: pwsh
+        env:
+          DLASS_TELEMETRY_TOKEN: ${{ secrets.DLASS_TELEMETRY_TOKEN }}
+          PLATFORM: ${{ steps.vars.outputs.architecture }}
+          RID: ${{ steps.vars.outputs.rid }}
+          SELF_CONTAINED: ${{ steps.vars.outputs.self_contained }}
+          SINGLE_FILE: ${{ steps.vars.outputs.single_file }}
+          PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}
+        run: |
+          $publishArgs = @(
+            "Ink Canvas/InkCanvasForClass.csproj",
+            "--configuration", "Release",
+            "--no-restore",
+            "--self-contained", $env:SELF_CONTAINED,
+            "--output", $env:PUBLISH_DIR,
+            "-p:Platform=$env:PLATFORM",
+            "-p:GitFlow=GitHub Action",
+            "-p:PublishSingleFile=$env:SINGLE_FILE",
+            "-p:PublishTrimmed=false",
+            "-p:IncludeNativeLibrariesForSelfExtract=$env:SELF_CONTAINED",
+            "-p:UseMultiToolTask=true",
+            "-p:EnforceProcessCountAcrossBuilds=true",
+            "-p:RunAnalyzers=false"
+          )
+          if (-not [string]::IsNullOrWhiteSpace($env:RID)) {
+            $publishArgs += @("--runtime", $env:RID)
+          }
+
+          dotnet publish @publishArgs
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Install VSTO Runtime
+        shell: pwsh
+        run: |
+          $url = "https://go.microsoft.com/fwlink/?LinkId=158918"
+          $out = Join-Path $env:TEMP "VSTORuntime.exe"
+          Invoke-WebRequest -Uri $url -OutFile $out -MaximumRedirection 10
+          $process = Start-Process -FilePath $out -ArgumentList "/quiet /norestart" -Wait -PassThru
+          Write-Host "VSTO Runtime installer exit code: $($process.ExitCode)"
+
+      - name: Prepare VSTO signing certificate
+        shell: pwsh
+        env:
+          CERT_PFX_BASE64: ${{ secrets.CERT_PFX_BASE64 }}
+          CERT_PFX_PASSWORD: ${{ secrets.CERT_PFX_PASSWORD }}
+        run: |
+          $certificate = $null
+          if (-not [string]::IsNullOrWhiteSpace($env:CERT_PFX_BASE64)) {
+            try {
+              $pfxPath = Join-Path $env:RUNNER_TEMP "clickonce.pfx"
+              [IO.File]::WriteAllBytes(
+                $pfxPath,
+                [Convert]::FromBase64String($env:CERT_PFX_BASE64)
+              )
+              $securePassword = ConvertTo-SecureString $env:CERT_PFX_PASSWORD -AsPlainText -Force
+              $certificate = Import-PfxCertificate `
+                -FilePath $pfxPath `
+                -CertStoreLocation Cert:\CurrentUser\My `
+                -Password $securePassword
+              Remove-Item -LiteralPath $pfxPath -Force
+            } catch {
+              Write-Warning "Could not import the configured PFX certificate: $($_.Exception.Message)"
+              $certificate = $null
+            }
+          }
+
+          if ($null -eq $certificate) {
+            Write-Host "Using a self-signed certificate for the VSTO manifest."
+            $certificate = New-SelfSignedCertificate `
+              -Type CodeSigningCert `
+              -Subject "CN=ICC PowerPoint Agent Build" `
+              -CertStoreLocation Cert:\CurrentUser\My `
+              -KeyExportPolicy Exportable `
+              -NotAfter (Get-Date).AddYears(2)
+          }
+
+          "SIGN_THUMBPRINT=$($certificate.Thumbprint)" >> $env:GITHUB_ENV
+          Write-Host "VSTO signing certificate: $($certificate.Thumbprint)"
+
+      - name: Build and stage PowerPoint add-in
+        shell: pwsh
+        env:
+          PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}
+        run: |
+          msbuild "InkCanvas.PowerPointAddIn/InkCanvas.PowerPointAddIn.csproj" `
+            /p:Configuration=Release `
+            /p:Platform=AnyCPU `
+            /p:SignManifests=true `
+            /p:ManifestCertificateThumbprint=$env:SIGN_THUMBPRINT `
+            /verbosity:minimal `
+            -maxcpucount
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+          $pptAgentDir = Join-Path $env:PUBLISH_DIR "ppt-agent"
+          $contractsPath = "InkCanvas.PPTAgent.Contracts/bin/Release/netstandard2.0/InkCanvas.PPTAgent.Contracts.dll"
+          if (-not (Test-Path -LiteralPath $contractsPath)) {
+            throw "Missing PPT agent contracts: $contractsPath"
+          }
+
+          New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
+          Copy-Item "InkCanvas.PowerPointAddIn/bin/Release/*" $pptAgentDir -Recurse -Force
+          Copy-Item $contractsPath $pptAgentDir -Force
+
+          $requiredDll = Join-Path $pptAgentDir "Microsoft.Office.Tools.Common.v4.0.Utilities.dll"
+          if (-not (Test-Path -LiteralPath $requiredDll)) {
+            throw "The staged PowerPoint add-in is incomplete: $requiredDll"
+          }
+
+          Get-ChildItem -LiteralPath $pptAgentDir | Select-Object Name, Length
+
+      - name: Verify published application
+        shell: pwsh
+        env:
+          PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}
+        run: |
+          $exePath = Join-Path $env:PUBLISH_DIR "InkCanvasForClass.exe"
+          if (-not (Test-Path -LiteralPath $exePath)) {
+            throw "Published application is missing: $exePath"
+          }
+
+          $file = Get-Item -LiteralPath $exePath
+          Write-Host "Published executable: $($file.FullName) ($($file.Length) bytes)"
+
+      - name: Stage installer payload
+        shell: pwsh
+        env:
+          PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "release" | Out-Null
+          Copy-Item "$env:PUBLISH_DIR/*" "release/" -Recurse -Force
+
+          $requiredFiles = @(
+            "release/InkCanvasForClass.exe",
+            "release/ppt-agent/InkCanvas.PowerPointAddIn.dll"
+          )
+          foreach ($path in $requiredFiles) {
+            if (-not (Test-Path -LiteralPath $path)) {
+              throw "Installer payload is incomplete: $path"
+            }
+          }
+
+          Get-ChildItem -LiteralPath "release" | Select-Object Name, Length
+
+      - name: Download Inno Setup languages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "build/languages" | Out-Null
+          Invoke-WebRequest `
+            -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl" `
+            -OutFile "build/languages/ChineseSimplified.isl"
+          Invoke-WebRequest `
+            -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/EnglishBritish.isl" `
+            -OutFile "build/languages/EnglishBritish.isl"
+
+      - name: Prepare generated Inno Setup script
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.vars.outputs.version }}
+          ARCHITECTURE: ${{ steps.vars.outputs.architecture }}
+          RUNTIME: ${{ steps.vars.outputs.runtime }}
+          SETUP_BASE_NAME: ${{ steps.vars.outputs.setup_base_name }}
+        run: |
+          function Replace-Required {
+            param(
+              [string]$Text,
+              [string]$Pattern,
+              [string]$Replacement
+            )
+
+            $updated = [regex]::Replace($Text, $Pattern, $Replacement)
+            if ($updated -eq $Text) {
+              throw "Required Inno Setup pattern was not found: $Pattern"
+            }
+            return $updated
+          }
+
+          $sourceIssPath = "build/InkCanvasForClass CE.iss"
+          $generatedIssPath = "build/Inno.generated.iss"
+          $issContent = Get-Content -LiteralPath $sourceIssPath -Raw
+
+          $issContent = Replace-Required `
+            $issContent `
+            '(?m)^#define MyAppVersion ".*"\r?$' `
+            "#define MyAppVersion `"$env:VERSION`""
+          $issContent = Replace-Required `
+            $issContent `
+            '(?m)^#define MyAppRuntimeArch ".*"\r?$' `
+            "#define MyAppRuntimeArch `"$env:ARCHITECTURE`""
+          $issContent = Replace-Required `
+            $issContent `
+            '(?m)^Source: "release\\\*";' `
+            'Source: "..\release\*";'
+          $issContent = Replace-Required `
+            $issContent `
+            '(?m)^LicenseFile=.*\r?$' `
+            'LicenseFile=..\LICENSE'
+          $issContent = Replace-Required `
+            $issContent `
+            '(?m)^OutputDir=.*\r?$' `
+            'OutputDir=..\artifacts\installer'
+          $issContent = Replace-Required `
+            $issContent `
+            '(?m)^OutputBaseFilename=.*\r?$' `
+            "OutputBaseFilename=$env:SETUP_BASE_NAME"
+
+          $compilerLanguagePrefix = 'compiler:Languages\'
+          if (-not $issContent.Contains($compilerLanguagePrefix)) {
+            throw "Required Inno Setup language path was not found."
+          }
+          $issContent = $issContent.Replace($compilerLanguagePrefix, 'languages\')
+
+          if ($env:RUNTIME -eq "self-contained") {
+            $issBeforeTaskRemoval = $issContent
+            $issContent = [regex]::Replace(
+              $issContent,
+              '(?m)^Name: "dotnet10";[^\r\n]*(?:\r?\n)?',
+              ''
+            )
+            if ($issContent -eq $issBeforeTaskRemoval) {
+              throw "Could not remove the framework-dependent runtime task."
+            }
+          }
+
+          New-Item -ItemType Directory -Force -Path "artifacts/installer" | Out-Null
+          $utf8WithBom = [System.Text.UTF8Encoding]::new($true)
+          [IO.File]::WriteAllText($generatedIssPath, $issContent, $utf8WithBom)
+
+          Select-String -LiteralPath $generatedIssPath -Pattern `
+            "MyAppVersion", "MyAppRuntimeArch", "Source:", "LicenseFile=", "OutputDir=", "OutputBaseFilename=", "MessagesFile:"
+
+      - name: Compile Inno Setup installer
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.8
+        with:
+          path: build/Inno.generated.iss
+          install_latest: true
+
+      - name: Verify installer
+        id: verify
+        shell: pwsh
+        env:
+          SETUP_PATH: ${{ steps.vars.outputs.setup_path }}
+        run: |
+          if (-not (Test-Path -LiteralPath $env:SETUP_PATH)) {
+            throw "Installer was not generated: $env:SETUP_PATH"
+          }
+
+          $installer = Get-Item -LiteralPath $env:SETUP_PATH
+          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash
+          "size=$($installer.Length)" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+
+          Write-Host "Installer: $($installer.FullName)"
+          Write-Host "Size: $($installer.Length) bytes"
+          Write-Host "SHA256: $hash"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.vars.outputs.artifact_name }}
+          path: ${{ steps.vars.outputs.setup_path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Write job summary
+        if: always()
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.vars.outputs.version }}
+          ARCHITECTURE: ${{ steps.vars.outputs.architecture }}
+          RUNTIME: ${{ steps.vars.outputs.runtime }}
+          SETUP_NAME: ${{ steps.vars.outputs.setup_name }}
+          INSTALLER_SIZE: ${{ steps.verify.outputs.size }}
+          INSTALLER_SHA256: ${{ steps.verify.outputs.sha256 }}
+        run: |
+          $sizeText = if ($env:INSTALLER_SIZE) {
+            "{0:N2} MiB" -f ([double]$env:INSTALLER_SIZE / 1MB)
+          } else {
+            "N/A"
+          }
+
+          @"
+          ### Inno Setup installer build
+
+          - Version: `${{ env.VERSION }}`
+          - Architecture: `${{ env.ARCHITECTURE }}`
+          - Runtime mode: `${{ env.RUNTIME }}`
+          - Installer: `${{ env.SETUP_NAME }}`
+          - Size: $sizeText
+          - SHA256: `${{ env.INSTALLER_SHA256 }}`
+          "@ >> $env:GITHUB_STEP_SUMMARY
