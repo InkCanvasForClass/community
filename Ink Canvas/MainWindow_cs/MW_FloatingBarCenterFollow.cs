@@ -149,6 +149,8 @@ namespace Ink_Canvas
         {
             UpdateFloatingBarCenterFollow(commit: false);
             SyncFloatingBarSelectionOnLayoutFrame();
+            if (_floatingBarHighlightRefreshPending)
+                RefreshFloatingBarHighlightPosition();
             FloatingBarTraceSnapshot("extent-frame");
             CheckFloatingBarHeadJump("extent-frame");
             CheckFloatingBarGripDrift("extent-frame");

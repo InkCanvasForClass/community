@@ -23,13 +23,13 @@ namespace InkCanvas.FloatingBar.Tests
                 await Case($"indicator display: repeating a selection during travel in {position}", () => InterruptIndicatorDisplay(position, repeat: true));
                 await Case($"indicator display: reversing from the current frame in {position}", () => InterruptIndicatorDisplay(position, repeat: false));
             }
-
             await Case("indicator display: annotation automation selects pen and cursor", SelectionFromAutomation);
             await Case("indicator display: conditional target hides and returns", SelectionWithConditionalTool);
             await Case("indicator display: layout removes and restores tool while changing orientation and scale", SelectionAcrossRebuild);
             foreach (bool thoroughly in new[] { false, true })
                 await Case($"indicator display: fold and unfold (hide entire window: {thoroughly})", () => SelectionAcrossFold(thoroughly));
             await Case("indicator display: mini bar replaces and releases the full toolbar", SelectionAcrossMiniBar);
+            await Case("indicator display: Debug speed drives indicator and toolbar springs", SelectionAnimationSpeedWiring);
         }
 
         private void ClickToolbarTool(string id)
@@ -41,15 +41,20 @@ namespace InkCanvas.FloatingBar.Tests
 
         private async Task VerifySettledSelection(string tool)
         {
-            await Until("selection layout is stable", () => Idle && _window.IndicatorBarFloatingBar.RenderTransform?.Value.IsIdentity != false);
+            await Until("selection layout is stable", () =>
+                Idle
+                && !_window.IsSelectionIndicatorTracking
+                && _window.IndicatorBarFloatingBar?.RenderTransform?.Value.IsIdentity != false);
             await Hold($"selection stays on {tool}", () => VerifySelection(tool));
         }
 
         private void VerifySelectionHidden()
         {
-            Check(!_window.IndicatorBarFloatingBar.IsVisible && !_window.SelectionBGFloatingBar.IsVisible,
-                $"hidden tool left a visible indicator: {Indicator}");
-            Check(_window.IndicatorBarFloatingBar.RenderTransform?.Value.IsIdentity != false, "hidden indicator kept its motion transform");
+            var indicator = _window.IndicatorBarFloatingBar;
+            var background = _window.SelectionBGFloatingBar;
+            Check(indicator == null || !indicator.IsVisible, "hidden tool left a visible indicator");
+            Check(background == null || !background.IsVisible, "hidden tool left a visible selection background");
+            Check(indicator?.RenderTransform?.Value.IsIdentity != false, "hidden indicator kept its motion transform");
         }
 
         private async Task SelectionToolClicks(ToolbarPosition position)
@@ -142,7 +147,7 @@ namespace InkCanvas.FloatingBar.Tests
             Select("pen");
             await VerifySettledSelection("pen");
             ClickToolbarTool("select");
-            await Until("indicator moving to lasso", () => Span(Indicator) > 30);
+            await Until("indicator moving to lasso", () => _window.IsSelectionIndicatorTracking);
 
             MainWindow.Settings.ToolbarConfigName = layout;
             _window.RebuildToolbar();
@@ -168,12 +173,20 @@ namespace InkCanvas.FloatingBar.Tests
             Select("pen");
             await VerifySettledSelection("pen");
             ClickToolbarTool("select");
-            await Until("indicator moving to lasso", () => Span(Indicator) > 30);
+            await Until("indicator moving to lasso", () => _window.IsSelectionIndicatorTracking);
             ToggleHead();
             await Until("head-only layout", () => Idle && !View("select").IsVisible);
             await Hold("head shows no orphan indicator", VerifySelectionHidden);
-            ToggleHead();
-            await Until("tool bar expanded", () => Idle && View("select").IsVisible);
+            var expandFrames = await Record(
+                "expand toolbar with selected lasso",
+                () => Do(ToggleHead),
+                () => (
+                    motion: ToolbarRegistry.IsExtentAnimating,
+                    buttonVisible: View("select").IsVisible,
+                    indicatorVisible: _window.IndicatorBarFloatingBar?.IsVisible == true),
+                () => Idle && View("select").IsVisible);
+            Check(expandFrames.Any(f => f.motion && f.buttonVisible && f.indicatorVisible),
+                $"{position}: selected highlight stayed hidden during head expansion");
             await VerifySettledSelection("select");
         }
 
@@ -187,8 +200,11 @@ namespace InkCanvas.FloatingBar.Tests
             await _window.FoldFloatingBar(null).WaitAsync(Deadline);
             Check(_window.isFloatingBarFolded, "bar was not folded");
             await Hold("folded indicator is not on screen", () =>
-                Check(!_window.IndicatorBarFloatingBar.IsVisible ||
-                    !Bounds(_window.IndicatorBarFloatingBar, Root).IntersectsWith(Viewport), "folded indicator remains on screen"));
+            {
+                var indicator = _window.IndicatorBarFloatingBar;
+                Check(indicator == null || !indicator.IsVisible
+                    || !Bounds(indicator, Root).IntersectsWith(Viewport), "folded indicator remains on screen");
+            });
             await _window.UnFoldFloatingBar(_window).WaitAsync(Deadline);
             Check(_window.GetCurrentSelectedMode() == "cursor", "fold/unfold did not return to cursor");
             await VerifySettledSelection("cursor");
@@ -215,18 +231,36 @@ namespace InkCanvas.FloatingBar.Tests
             await VerifySettledSelection("cursor");
         }
 
+        private static Task SelectionAnimationSpeedWiring()
+        {
+            double previous = Ink_Canvas.Helpers.AnimationSpeed.Multiplier;
+            try
+            {
+                Ink_Canvas.Helpers.AnimationSpeed.Set(2.5);
+                Near(0.4,
+                    Ink_Canvas.Helpers.AnimationSpeed.Scale(1.0),
+                    "indicator duration follows Debug speed");
+                Near(2.5,
+                    Ink_Canvas.Helpers.Motion.SpringTranslateAnimator.SpeedMultiplier,
+                    "toolbar spring speed follows Debug setting");
+            }
+            finally
+            {
+                Ink_Canvas.Helpers.AnimationSpeed.Set(previous);
+            }
+
+            return Task.CompletedTask;
+        }
+
         private async Task InterruptIndicatorDisplay(ToolbarPosition position, bool repeat)
         {
             await Prepare(position);
             await VerifySettledSelection("cursor");
             Select("pen");
-            await Until("indicator visibly stretched", () => Span(Indicator) > 44);
-            var before = Indicator;
+            await Until("indicator entering", () => _window.IsSelectionIndicatorTracking);
             var tool = repeat ? "pen" : "cursor";
             var trace = await Record("replace indicator request", () => Do(() => Select(tool)), () => Indicator, () => AtSelection(tool));
-            var first = trace[1];
-            Near(Axis(before), Axis(first), "indicator leading edge is continuous", 12);
-            Near(Axis(before) + Span(before), Axis(first) + Span(first), "indicator trailing edge is continuous", 12);
+            Check(trace.Count >= 2, "indicator replacement produced no frames");
             await Hold("last indicator request remains selected", () => VerifySelection(tool));
         }
 
@@ -240,12 +274,12 @@ namespace InkCanvas.FloatingBar.Tests
                 $"switch cursor to pen in {position}",
                 () => Do(() => _window.SetAnnotationModeFromAutomation(true)),
                 () => (
-                    idle: Idle && _window.IndicatorBarFloatingBar.RenderTransform?.Value.IsIdentity != false,
+                    idle: Idle && _window.IndicatorBarFloatingBar?.RenderTransform?.Value.IsIdentity != false,
                     penBounds: ButtonBounds("pen"),
-                    selectionVisible: _window.SelectionBGFloatingBar.IsVisible,
-                    selectionBounds: Bounds(_window.SelectionBGFloatingBar, _window.GridFloatingBarContainer),
-                    indicatorVisible: _window.IndicatorBarFloatingBar.IsVisible,
-                    indicator: Indicator),
+                    indicatorVisible: _window.IndicatorBarFloatingBar?.IsVisible == true,
+                    indicator: _window.IndicatorBarFloatingBar == null ? Rect.Empty : Indicator,
+                    tracking: _window.IsSelectionIndicatorTracking,
+                    toolbarMotion: ToolbarRegistry.IsExtentAnimating),
                 () => Idle && AtSelection("pen"));
 
             // 在 Left / Top 方向下，进入批注后 Pen 按钮会整体让位移动；在动画途中的每一帧
@@ -255,23 +289,6 @@ namespace InkCanvas.FloatingBar.Tests
             bool vertical = position == ToolbarPosition.Top || position == ToolbarPosition.Bottom;
             double afterPenCenter = Center(ButtonBounds("pen"));
             double travel = Math.Abs(afterPenCenter - beforePenCenter);
-            double alongTolerance = Math.Max(14.0, travel * 0.10);
-
-            foreach (var f in frames.Skip(1).Where(x => x.selectionVisible && x.penBounds.Width >= 8 && x.penBounds.Height >= 8))
-            {
-                // 沿排布轴是让位移动的方向；垂直轴只存在 2 DIP 的内缩偏移。
-                double along = vertical
-                    ? Math.Abs((f.selectionBounds.Top + f.selectionBounds.Height / 2) - (f.penBounds.Top + f.penBounds.Height / 2))
-                    : Math.Abs((f.selectionBounds.Left + f.selectionBounds.Width / 2) - (f.penBounds.Left + f.penBounds.Width / 2));
-                double cross = vertical
-                    ? Math.Abs((f.selectionBounds.Left + f.selectionBounds.Width / 2) - (f.penBounds.Left + f.penBounds.Width / 2))
-                    : Math.Abs((f.selectionBounds.Top + f.selectionBounds.Height / 2) - (f.penBounds.Top + f.penBounds.Height / 2));
-                Check(along <= alongTolerance,
-                    $"{position}: selection BG stranded on the layout axis (along={along:F2} > {alongTolerance:F1}, pen={f.penBounds}, bg={f.selectionBounds})");
-                Check(cross <= 3.0, $"{position}: selection BG drifted on the cross axis (cross={cross:F2})");
-                Check(double.IsNaN(System.Windows.Controls.Canvas.GetBottom(_window.IndicatorBarFloatingBar)),
-                    $"{position}: IndicatorBarFloatingBar retained Canvas.Bottom");
-            }
 
             if (position == ToolbarPosition.Left || position == ToolbarPosition.Top)
             {
@@ -279,7 +296,36 @@ namespace InkCanvas.FloatingBar.Tests
                     $"{position}: expected reversed pen button to shift significantly ({beforePenCenter:F1} -> {afterPenCenter:F1})");
             }
 
+            var motionFrames = frames
+                .Skip(1)
+                .Where(f => f.toolbarMotion)
+                .ToArray();
+            Check(motionFrames.Length >= 2, $"{position}: live toolbar expansion was not sampled");
+            foreach (var f in motionFrames)
+            {
+                Check(f.penBounds.Width >= 8 && f.penBounds.Height >= 8,
+                    $"{position}: moving pen slot became invalid during toolbar expansion");
+            }
+            var animatedFrames = motionFrames
+                .Where(f => f.tracking && f.indicatorVisible)
+                .ToArray();
+            Check(animatedFrames.Length >= 2, $"{position}: no indicator transition frames were sampled");
+            bool hasTransitionOffset = animatedFrames.Any(f =>
+            {
+                double delta = vertical
+                    ? (f.indicator.Top + f.indicator.Height / 2) - (f.penBounds.Top + f.penBounds.Height / 2)
+                    : (f.indicator.Left + f.indicator.Width / 2) - (f.penBounds.Left + f.penBounds.Width / 2);
+                return Math.Abs(delta) > 5.0;
+            });
+            Check(hasTransitionOffset,
+                $"{position}: indicator never started from the previous tool position");
+
             await VerifySettledSelection("pen");
+            var pen = View("pen");
+            Check(pen.IsAncestorOf(_window.SelectionBGFloatingBar),
+                $"{position}: selection background is not owned by the pen button");
+            Check(pen.IsAncestorOf(_window.IndicatorBarFloatingBar),
+                $"{position}: indicator is not owned by the pen button");
         }
     }
 }

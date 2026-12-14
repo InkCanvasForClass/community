@@ -11,7 +11,7 @@ namespace InkCanvas.FloatingBar.Tests
     {
         private async Task SelectionCases()
         {
-            foreach (var position in new[] { ToolbarPosition.Right, ToolbarPosition.Top })
+            foreach (var position in Enum.GetValues<ToolbarPosition>())
             {
                 await Case($"{position}: tool selection stretches the indicator and moves button content", () => SelectionRoundTrip(position));
                 await Case($"{position}: clicking the lasso tool animates its selection indicator", () => SelectLasso(position));
@@ -28,6 +28,7 @@ namespace InkCanvas.FloatingBar.Tests
 
         private bool AtSelection(string id) => _window.IndicatorBarFloatingBar.IsVisible &&
             _window.IndicatorBarFloatingBar.RenderTransform?.Value.IsIdentity != false &&
+            !_window.IsSelectionIndicatorTracking &&
             Math.Abs(Center(Indicator) - Center(ButtonBounds(id))) < 1.1;
 
         private void VerifySelection(string id)
@@ -57,9 +58,16 @@ namespace InkCanvas.FloatingBar.Tests
             foreach (var pair in new[] { (from: "cursor", to: "pen"), (from: "pen", to: "cursor") })
             {
                 var trace = await Record("select tool", () => Do(() => Select(pair.to)), () =>
-                    (indicator: Indicator, oldOffset: SelectedOffset(pair.from), newOffset: SelectedOffset(pair.to)),
+                    (indicator: Indicator, tracking: _window.IsSelectionIndicatorTracking,
+                     backgroundOpacity: _window.SelectionBGFloatingBar?.Opacity ?? 0,
+                     backgroundScale: _window.SelectionBGFloatingBar?.RenderTransform.Value.M11 ?? 1,
+                     oldOffset: SelectedOffset(pair.from), newOffset: SelectedOffset(pair.to)),
                     () => AtSelection(pair.to) && SelectedOffset(pair.to) == 0 && SelectedOffset(pair.from) == unselected);
-                Check(trace.Any(frame => Span(frame.indicator) > 20), "indicator never stretched during transition");
+                Check(trace.Any(frame => frame.tracking), "per-button indicator animation never ran");
+                Check(trace.Any(frame => frame.backgroundOpacity > 0.01 && frame.backgroundOpacity < 0.99),
+                    "selection background opacity did not animate");
+                Check(trace.Any(frame => frame.backgroundScale > 0.9 && frame.backgroundScale < 0.999),
+                    "selection background scale did not animate");
                 Travel(trace.Select(frame => frame.oldOffset), 0, unselected, true, "previous button content settles back");
                 Travel(trace.Select(frame => frame.newOffset), unselected, 0, true, "new button content lifts");
                 await Hold("selection landed", () =>
@@ -77,7 +85,7 @@ namespace InkCanvas.FloatingBar.Tests
             Select("cursor");
             await Until("cursor selected", () => AtSelection("cursor") && SelectedOffset("cursor") == 0);
             Select("pen");
-            await Until("indicator stretching to pen", () => Span(Indicator) > 20);
+            await Until("indicator entering pen", () => _window.IsSelectionIndicatorTracking);
             Select("cursor");
             await Until("final cursor selection", () => AtSelection("cursor") && SelectedOffset("cursor") == 0 && SelectedOffset("pen") == 2);
             await Hold("old selection never overwrites new one", () => VerifySelection("cursor"));
@@ -94,8 +102,8 @@ namespace InkCanvas.FloatingBar.Tests
             var button = View("select");
             Check(CanHit(button, Root), "lasso tool cannot be clicked");
             var trace = await Record("pick the lasso tool", () => Do(() => MouseUp((FrameworkElement)button.FindName("ButtonPanel"))),
-                () => Span(Indicator), () => Idle && AtSelection("select") && SelectedOffset("select") == 0);
-            Check(trace.Any(span => span > 20), "indicator did not stretch toward the lasso tool");
+                () => _window.IsSelectionIndicatorTracking, () => Idle && AtSelection("select") && SelectedOffset("select") == 0);
+            Check(trace.Any(tracking => tracking), "lasso indicator did not animate");
             await Hold("lasso indicator settled", () =>
             {
                 Check(_window.GetCurrentSelectedMode() == "select", "click did not select the lasso tool");
@@ -109,8 +117,8 @@ namespace InkCanvas.FloatingBar.Tests
             await Prepare(animated: false);
             await Until("cursor selected", () => AtSelection("cursor"));
             var trace = await Record("switch tools with expansion animations disabled", () => Do(() => Select("pen")),
-                () => Span(Indicator), () => AtSelection("pen"));
-            Check(trace.Any(span => span > 20), "expansion setting incorrectly suppressed the selected-tool indicator animation");
+                () => _window.IsSelectionIndicatorTracking, () => AtSelection("pen"));
+            Check(trace.Any(tracking => tracking), "expansion setting incorrectly suppressed the selected-tool indicator animation");
             await Hold("indicator settled with expansion animations disabled", () => VerifySelection("pen"));
         }
     }

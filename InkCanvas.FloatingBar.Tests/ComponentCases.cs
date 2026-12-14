@@ -34,12 +34,19 @@ namespace InkCanvas.FloatingBar.Tests
                 await Case($"{position}: annotation group, sibling FLIP, separate capsule", () => VisibilityRoundTrip(position, true));
                 await Case($"{position}: PPT-only capsule", () => VisibilityRoundTrip(position, false));
             }
+            foreach (var position in new[] { ToolbarPosition.Left, ToolbarPosition.Top })
+            {
+                await Case($"{position}: every rapid head click toggles without moving the head", () => HeadRapidClicks(position));
+            }
             await Case("visibility changes interrupted in both directions", ReverseVisibility);
             await Case("animation disabled during visibility change", DisableVisibilityMotion);
             await Case("rebuild during motion releases old components", RebuildDuringMotion);
         }
 
-        private void ToggleHead() => _window.SymbolIconEmoji_MouseUp(_window.BorderFloatingBarMoveControls, null);
+        private void ToggleHead()
+        {
+            _window.SymbolIconEmoji_MouseUp(_window.BorderFloatingBarMoveControls, null);
+        }
 
         private async Task HeadToggle(ToolbarPosition position)
         {
@@ -75,6 +82,41 @@ namespace InkCanvas.FloatingBar.Tests
             }
             foreach (var sample in drift)
                 Near(0, sample.distance, sample.show ? "center drift while expanding" : "center drift while collapsing", 3);
+        }
+
+        private async Task HeadRapidClicks(ToolbarPosition position)
+        {
+            await Prepare(position);
+            var item = View("pen");
+            await Until("expanded before rapid clicks", () => Idle && item.IsVisible);
+
+            Point HeadCenter()
+            {
+                var head = ScreenHeadRectDip();
+                return new Point(head.Left + head.Width / 2.0, head.Top + head.Height / 2.0);
+            }
+
+            var before = HeadCenter();
+            bool collapsed = false;
+            for (int click = 1; click <= 6; click++)
+            {
+                _window.HandleFloatingBarHeadClick();
+                collapsed = !collapsed;
+                Check(ToolbarRegistry.IsContentCollapsedByUser == collapsed,
+                    $"click {click} was swallowed or applied more than once");
+                AtPoint(before, HeadCenter(), $"head center after rapid click {click}");
+
+                await Until($"render frame after rapid click {click}", () => true);
+                AtPoint(before, HeadCenter(), $"head center on the frame after rapid click {click}");
+            }
+
+            Check(!collapsed, "six rapid clicks should finish in the expanded state");
+            await Until("rapid click sequence settled", () => Idle && item.IsVisible);
+            await Hold("rapid clicks never moved the head", () =>
+            {
+                Check(!ToolbarRegistry.IsContentCollapsedByUser, "final rapid-click state is collapsed");
+                AtPoint(before, HeadCenter(), "head after rapid-click sequence");
+            });
         }
 
         private static double VisualOpacity(FrameworkElement item) => item.IsVisible ? item.Opacity : 0;

@@ -11,37 +11,55 @@
         尚未解析）的那几帧里，控件 DesiredSize 不会被量小，工具栏首帧就是最终尺寸，
         不会出现"先小一下再变大"。
     -->
-    <Border x:Name="ButtonBorder" CornerRadius="4" Background="Transparent" Margin="0,2,0,7">
-        <Grid Name="ButtonPanel" d:Background="Red"
-              MouseDown="ButtonPanel_MouseDown"
-              MouseLeave="ButtonPanel_MouseLeave"
-              MouseUp="ButtonPanel_MouseUp"
-              Background="Transparent"
-              Width="44" Height="43">
-            <Border x:Name="PressedBackground" CornerRadius="4" Background="Transparent" IsHitTestVisible="False" />
-            <Grid x:Name="ButtonContent" RenderTransformOrigin="0.5,0.5">
-                <Image x:Name="ButtonImage" HorizontalAlignment="Center" VerticalAlignment="Top"
-                       RenderOptions.BitmapScalingMode="HighQuality" Height="24" Width="24" Margin="0,1,0,0">
-                    <Image.Source>
-                        <DrawingImage>
-                            <DrawingImage.Drawing>
-                                <DrawingGroup ClipGeometry="M0,0 V24 H24 V0 H0 Z">
-                                    <DrawingGroup x:Name="IconClipGroup">
-                                        <GeometryDrawing x:Name="IconGeometryInternal" Brush="{DynamicResource IconForeground}" />
-                                    </DrawingGroup>
-                                    <GeometryDrawing x:Name="BadgeGeometryInternal" Brush="{DynamicResource IconForeground}" />
-                                </DrawingGroup>
-                            </DrawingImage.Drawing>
-                        </DrawingImage>
-                    </Image.Source>
-                </Image>
-                <TextBlock x:Name="LabelTextBlock" Margin="0,0,0,2"
-                           HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                           Foreground="{DynamicResource FloatBarForeground}"
-                           FontSize="13" d:Text="田田田"
-                           TextAlignment="Center"
-                           Style="{DynamicResource AutoFitMainToolbarLabel8}" />
-            </Grid>
+    <Grid>
+        <Grid x:Name="SelectionOverlay" IsHitTestVisible="False">
+            <Border x:Name="SelectionBackground"
+                    Visibility="Hidden"
+                    Width="44" Height="43"
+                    HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Margin="0,2,0,0"
+                    CornerRadius="4" />
+            <Border x:Name="SelectionIndicator"
+                    Visibility="Hidden"
+                    Width="16" Height="3"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="0,0,0,2"
+                    CornerRadius="2"
+                    RenderTransformOrigin="0.5,0.5" />
         </Grid>
-    </Border>
+
+        <Border x:Name="ButtonBorder" CornerRadius="4" Background="Transparent" Margin="0,2,0,7">
+            <Grid Name="ButtonPanel" d:Background="Red"
+                  MouseDown="ButtonPanel_MouseDown"
+                  MouseLeave="ButtonPanel_MouseLeave"
+                  MouseUp="ButtonPanel_MouseUp"
+                  Background="Transparent"
+                  Width="44" Height="43">
+                <Border x:Name="PressedBackground" CornerRadius="4" Background="Transparent" IsHitTestVisible="False" />
+                <Grid x:Name="ButtonContent" RenderTransformOrigin="0.5,0.5">
+                    <Image x:Name="ButtonImage" HorizontalAlignment="Center" VerticalAlignment="Top"
+                           RenderOptions.BitmapScalingMode="HighQuality" Height="24" Width="24" Margin="0,1,0,0">
+                        <Image.Source>
+                            <DrawingImage>
+                                <DrawingImage.Drawing>
+                                    <DrawingGroup ClipGeometry="M0,0 V24 H24 V0 H0 Z">
+                                        <DrawingGroup x:Name="IconClipGroup">
+                                            <GeometryDrawing x:Name="IconGeometryInternal" Brush="{DynamicResource IconForeground}" />
+                                        </DrawingGroup>
+                                        <GeometryDrawing x:Name="BadgeGeometryInternal" Brush="{DynamicResource IconForeground}" />
+                                    </DrawingGroup>
+                                </DrawingImage.Drawing>
+                            </DrawingImage>
+                        </Image.Source>
+                    </Image>
+                    <TextBlock x:Name="LabelTextBlock" Margin="0,0,0,2"
+                               HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                               Foreground="{DynamicResource FloatBarForeground}"
+                               FontSize="13" d:Text="田田田"
+                               TextAlignment="Center"
+                               Style="{DynamicResource AutoFitMainToolbarLabel8}" />
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
 </UserControl>

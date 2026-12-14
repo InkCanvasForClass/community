@@ -516,7 +516,15 @@ namespace Ink_Canvas
             {
                 var headPos = IsVerticalToolbar ? GetCurrentFloatingBarHeadTop() : GetCurrentFloatingBarHeadLeft();
                 double headExtent = IsVerticalToolbar ? GetFloatingBarHeadScaledHeight() : GetFloatingBarHeadScaledWidth();
-                SyncFloatingBarCenterFollowBaseline();
+                // 动画途中再次点击时，先把当前 RenderTransform 位移原子并入 Margin。
+                // 直接 SyncBaseline 会把尚未提交的居中补偿清零，整条工具栏会瞬移半段跨度。
+                FlushFloatingBarCenterFollow();
+                if (TryGetFloatingBarHeadOwnerAxis(IsVerticalToolbar, out double renderedHeadAxis))
+                    headPos = renderedHeadAxis;
+                ToolbarRegistry.MotionTrace(
+                    $"把手点击 head={headPos:F2} " +
+                    $"vertical={IsVerticalToolbar} contentVisible={IsFloatingBarContentVisible()} " +
+                    $"speed={Helpers.AnimationSpeed.Multiplier:0.##}x");
                 SetFloatingBarAnimationPinnedHead(headPos + headExtent / 2.0);
                 if (IsFloatingBarMotionEnabled)
                 {
@@ -1421,7 +1429,8 @@ namespace Ink_Canvas
                 // 这里不再延时把工具栏展开：展开动作由 SwitchBackground 收尾统一处理，
                 // 否则会出现"先显示工具栏、再收进侧边栏"的两段式。
 
-                if (GetSelectionBGLeft() != 28)
+                string currentMode = GetCurrentSelectedMode();
+                if (currentMode != "pen" && currentMode != "color")
                 {
                     // 退出白板是程序内部的状态同步，不应触发笔设置弹窗。
                     TraceToolbarMode("whiteboard exit before forced pen");
@@ -2431,33 +2440,6 @@ namespace Ink_Canvas
 
             var screen = GetFloatingBarTargetScreen();
             return (useWorkingArea ? screen.WorkingArea.Height : screen.Bounds.Height) / dpiScaleY;
-        }
-
-        private double GetSelectionBGLeft()
-        {
-            var (_, _, contentPanel) = GetFirstContentBorderElements();
-            if (contentPanel == null) return 0;
-            foreach (var border in FloatingBarRootPanel.Children.OfType<Border>())
-            {
-                if (border.Tag as string == ToolbarRegistry.ContentBorderTag && border.Child is Grid grid)
-                {
-                    foreach (var gridChild in grid.Children.OfType<System.Windows.Controls.Canvas>())
-                    {
-                        if (gridChild.Tag as string == ToolbarRegistry.SelectionCanvasTag)
-                        {
-                            foreach (var canvasChild in gridChild.Children.OfType<Border>())
-                            {
-                                if (canvasChild.Tag as string == ToolbarRegistry.SelectionBGTag)
-                                {
-                                    var left = System.Windows.Controls.Canvas.GetLeft(canvasChild);
-                                    return double.IsNaN(left) ? 0 : left;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            return 0;
         }
 
         private StackPanel GetFirstContentPanel()
@@ -6101,7 +6083,7 @@ namespace Ink_Canvas
 
         private void RefreshFloatingBarHighlightPosition()
         {
-            if (IndicatorBarFloatingBar == null) return;
+            if (GridFloatingBarContainer == null) return;
             _highlightLayoutRetryCount = 0;
             int version = ++_highlightPositionVersion;
             Dispatcher.BeginInvoke(new Action(() =>
@@ -6242,11 +6224,9 @@ namespace Ink_Canvas
         {
             try
             {
-                var selectionBG = SelectionBGFloatingBar;
-                var indicatorBar = IndicatorBarFloatingBar;
                 var container = GridFloatingBarContainer;
 
-                if (selectionBG == null || indicatorBar == null || container == null) return;
+                if (container == null) return;
 
                 // 宿主被迷你栏、白板、收纳或换边/把手折叠隐藏时不要留动画；恢复可见后会重新定位。
                 if (isFloatingBarFolded || ViewboxFloatingBar?.IsVisible != true
@@ -6289,6 +6269,12 @@ namespace Ink_Canvas
                 if (targetButton == null || !targetButton.IsVisible || !container.IsAncestorOf(targetButton)
                     || ToolbarRegistry.IsElementHiding(targetButton))
                 {
+                    if (ToolbarRegistry.IsExtentAnimating)
+                    {
+                        _floatingBarHighlightRefreshPending = true;
+                        return;
+                    }
+
                     HideAllSelectionHighlights();
                     return;
                 }
@@ -6299,23 +6285,6 @@ namespace Ink_Canvas
                 Size renderSize = targetButton.RenderSize;
                 if (!targetButton.IsMeasureValid || !targetButton.IsArrangeValid ||
                     renderSize.Width < 8 || renderSize.Height < 8)
-                {
-                    DeferFloatingBarHighlightIfLayoutPending(mode);
-                    return;
-                }
-
-                Point nextButtonOrigin;
-                try
-                {
-                    nextButtonOrigin = targetButton.TransformToAncestor(container).Transform(new Point(0, 0));
-                }
-                catch (InvalidOperationException)
-                {
-                    DeferFloatingBarHighlightIfLayoutPending(mode);
-                    return;
-                }
-
-                if (!double.IsFinite(nextButtonOrigin.X) || !double.IsFinite(nextButtonOrigin.Y))
                 {
                     DeferFloatingBarHighlightIfLayoutPending(mode);
                     return;
@@ -6354,8 +6323,8 @@ namespace Ink_Canvas
                 ApplyFloatingBarSelectionVisuals(
                     container,
                     targetButton,
-                    selectionBG,
-                    indicatorBar,
+                    targetButton.SelectionBackgroundElement,
+                    targetButton.SelectionIndicatorElement,
                     previousButton,
                     sameTool,
                     mode,

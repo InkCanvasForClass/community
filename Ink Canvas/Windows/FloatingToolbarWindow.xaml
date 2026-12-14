@@ -69,20 +69,6 @@
                                    RenderOptions.BitmapScalingMode="HighQuality" />
                         </Border>
                     </ikw:SimpleStackPanel>
-                    <Canvas Name="CanvasFloatingBarSelection" IsHitTestVisible="False">
-                        <Border Name="SelectionBGFloatingBar"
-                                Visibility="Hidden"
-                                Width="44" Height="43"
-                                CornerRadius="4"
-                                Background="#303B82F6"
-                                Canvas.Left="0" Canvas.Top="0" />
-                        <Border Name="IndicatorBarFloatingBar"
-                                Visibility="Hidden"
-                                Width="16" Height="3"
-                                CornerRadius="2"
-                                Background="#2563EB"
-                                Canvas.Left="14" Canvas.Bottom="2" />
-                    </Canvas>
                 </Grid>
             </Viewbox>
             <!-- 调试描边：窗口四周细线 + 锚点圆点（不参与命中和布局，位置由代码设置）。

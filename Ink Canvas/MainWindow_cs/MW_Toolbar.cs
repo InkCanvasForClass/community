@@ -29,12 +29,12 @@ namespace Ink_Canvas
 
         internal Panel FloatingBarRootPanel => StackPanelFloatingBarRoot;
 
-        internal double FloatingBarSelectionBGLeft => GetSelectionBGLeft();
+        internal double FloatingBarSelectionBGLeft => _currentToolMode == "cursor" ? 0 : 28;
         internal bool FloatingBarSelectionBGIsHidden
         {
             get
             {
-                var (selectionBG, _, _) = GetFirstContentBorderElements();
+                var selectionBG = _selectionTrackedButton?.SelectionBackgroundElement;
                 return selectionBG == null || selectionBG.Visibility != Visibility.Visible;
             }
         }

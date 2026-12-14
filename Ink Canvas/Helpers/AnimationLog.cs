@@ -83,5 +83,39 @@ namespace Ink_Canvas.Helpers
 
             LogHelper.WriteLogToFile(message, LogHelper.LogType.Info);
         }
+
+        /// <summary>
+        /// 工具栏动画轨迹。与菜单日志共用 Debug 页里的“动画日志”开关，
+        /// 只在状态变化点记录，并做同样的限流，避免逐帧写盘拖慢工具栏。
+        /// </summary>
+        public static void LogToolbar(string phase, string detail = null)
+        {
+            if (!Enabled) return;
+
+            const string key = "<toolbar>";
+            long nowSecond = Environment.TickCount64 / 1000;
+            if (RateGuard.TryGetValue(key, out var state))
+            {
+                if (state.Second == nowSecond)
+                {
+                    if (state.Count >= MaxLinesPerSecondPerPopup) return;
+                    state.Count++;
+                }
+                else
+                {
+                    state = (nowSecond, 1);
+                }
+            }
+            else
+            {
+                state = (nowSecond, 1);
+            }
+            RateGuard[key] = state;
+
+            var message = detail == null
+                ? $"[ToolbarAnim] {phase}"
+                : $"[ToolbarAnim] {phase} | {detail}";
+            LogHelper.WriteLogToFile(message, LogHelper.LogType.Info);
+        }
     }
 }

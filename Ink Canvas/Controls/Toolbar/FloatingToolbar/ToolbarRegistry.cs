@@ -102,6 +102,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
         internal static void MotionTrace(string message)
         {
+            AnimationLog.LogToolbar("motion", message);
             if (!MotionTraceEnabled()) return;
             _motionTracePending.Append(DateTime.Now.ToString("HH:mm:ss.fff")).Append(" [ToolbarMotion] ").Append(message).Append('\n');
             ScheduleMotionTraceFlush();

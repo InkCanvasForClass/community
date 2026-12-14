@@ -26,6 +26,12 @@ namespace Ink_Canvas.Helpers.Motion
     {
         private static readonly ConditionalWeakTable<FrameworkElement, SpringTranslateAnimator> Cache = new();
 
+        /// <summary>
+        /// 全局弹簧播放速度倍率。由主程序的 Debug 动画速度设置同步，语义与 AnimationSpeed 一致：
+        /// 2 = 两倍速，0.5 = 半速。数值只影响动画求值步长，不改变弹簧参数。
+        /// </summary>
+        public static double SpeedMultiplier { get; set; } = 1.0;
+
         // 每一维独立求解（X/Y 互不影响）
         private SpringSolver _solverX;
         private SpringSolver _solverY;
@@ -195,8 +201,12 @@ namespace Ink_Canvas.Helpers.Motion
             _clock.Restart();
             if (frameSeconds <= 0) return;
 
-            _solverX.Advance(_targetX, frameSeconds);
-            _solverY.Advance(_targetY, frameSeconds);
+            double speed = SpeedMultiplier;
+            if (double.IsNaN(speed) || double.IsInfinity(speed) || speed <= 0) speed = 1.0;
+            double scaledFrameSeconds = frameSeconds * speed;
+
+            _solverX.Advance(_targetX, scaledFrameSeconds);
+            _solverY.Advance(_targetY, scaledFrameSeconds);
 
             if (_solverX.IsDiverged() || _solverY.IsDiverged())
             {

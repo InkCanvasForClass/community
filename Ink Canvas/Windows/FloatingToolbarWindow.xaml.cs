@@ -38,6 +38,17 @@ namespace Ink_Canvas.Windows
 
         /// <summary>头部已按下、正在等 MouseUp 的拖动会话。</summary>
         private bool _dragSession;
+        private bool _headDragStarted;
+        private Point _headPointerDownOwner;
+        private bool _touchDragSession;
+        private bool _touchDragStarted;
+        private int _activeTouchId = -1;
+        private long _suppressPromotedMouseUntil;
+
+        private bool _pointerMoveDispatchQueued;
+        private bool _pointerMovePending;
+        private Point _pendingPointerOwner;
+        private Point? _pendingPointerScreen;
 
         /// <summary>Z 序丢失日志的节流，避免巡检每 400ms 刷一条。</summary>
         private const long ZOrderWarningIntervalMs = 5000;
@@ -62,6 +73,11 @@ namespace Ink_Canvas.Windows
             PreviewMouseMove += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
             PreviewMouseUp += (s, e) => _owner.NotifyRawChromeMouseIdleOrMoved();
             RootGrid.LostMouseCapture += RootGrid_LostMouseCapture;
+
+            BorderFloatingBarMoveControls.TouchDown += SymbolIconEmoji_TouchDown;
+            RootGrid.TouchMove += RootGrid_TouchMove;
+            RootGrid.TouchUp += RootGrid_TouchUp;
+            RootGrid.LostTouchCapture += RootGrid_LostTouchCapture;
 
             // 新的接触落在工具栏上时，先清掉别的窗口遗留的鼠标捕获。
             // 否则 WPF 的全局 MouseDevice 仍被旧捕获占着，触摸提升出来的鼠标事件
@@ -524,8 +540,18 @@ namespace Ink_Canvas.Windows
 
         private void SymbolIconEmoji_MouseDown(object sender, MouseButtonEventArgs e)
         {
+            if (_touchDragSession || Environment.TickCount64 < _suppressPromotedMouseUntil)
+            {
+                e.Handled = true;
+                return;
+            }
+
             _dragSession = true;
-            _owner.HandleFloatingBarHeadMouseDown(e);
+            _headDragStarted = false;
+            _headPointerDownOwner = _owner.ToOwnerPoint(e);
+            Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.MotionTrace(
+                $"把手按下 drag=false " +
+                $"speed={Ink_Canvas.Helpers.AnimationSpeed.Multiplier:0.##}x");
 
             // 捕获放在窗口根上：拖动到窗口外（甚至拖出画布）也能继续收到 MouseMove。
             Mouse.Capture(RootGrid);
@@ -534,8 +560,22 @@ namespace Ink_Canvas.Windows
 
         private void RootGrid_MouseMove(object sender, MouseEventArgs e)
         {
-            if (!_dragSession) return;
-            _owner.HandleFloatingBarHeadMouseMove(e);
+            if (!_dragSession || _touchDragSession
+                || Environment.TickCount64 < _suppressPromotedMouseUntil)
+            {
+                return;
+            }
+
+            if (!_headDragStarted)
+            {
+                Point currentOwner = _owner.ToOwnerPoint(e);
+                if (!ExceedsHeadDragThreshold(_headPointerDownOwner, currentOwner)) return;
+
+                _headDragStarted = true;
+                _owner.HandleFloatingBarHeadMouseDown(currentOwner, _owner.ToScreenPixels(e));
+            }
+
+            QueueHeadPointerMove(_owner.ToOwnerPoint(e), _owner.ToScreenPixels(e));
         }
 
         private void RootGrid_MouseUp(object sender, MouseButtonEventArgs e)
@@ -543,7 +583,13 @@ namespace Ink_Canvas.Windows
             if (!_dragSession) return;
 
             _dragSession = false;
-            _owner.HandleFloatingBarHeadMouseUp(e);
+            var pointer = _owner.ToOwnerPoint(e);
+            FlushQueuedHeadPointerMove();
+            if (_headDragStarted)
+                _owner.HandleFloatingBarHeadPointerUp(pointer);
+            else
+                _owner.HandleFloatingBarHeadClick();
+            _headDragStarted = false;
             Mouse.Capture(null);
             e.Handled = true;
         }
@@ -555,8 +601,114 @@ namespace Ink_Canvas.Windows
             // 捕获被系统抢走（比如切窗口）时也要收尾，但**不能**当成一次点击，
             // 否则会意外折叠/展开工具栏。
             _dragSession = false;
+            if (_headDragStarted)
+                _owner.CancelFloatingBarHeadDrag();
+            _headDragStarted = false;
+            ClearPendingHeadPointerMove();
+        }
+
+        private void SymbolIconEmoji_TouchDown(object sender, TouchEventArgs e)
+        {
+            if (_touchDragSession || e.TouchDevice.Id != _activeTouchId && _activeTouchId >= 0)
+                return;
+
+            _touchDragSession = true;
+            _touchDragStarted = false;
+            _activeTouchId = e.TouchDevice.Id;
+            _headPointerDownOwner = _owner.ToOwnerPoint(e);
+            _suppressPromotedMouseUntil = Environment.TickCount64 + 500;
+
+            Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.MotionTrace(
+                $"把手触摸按下 touch={_activeTouchId} drag=false " +
+                $"speed={Ink_Canvas.Helpers.AnimationSpeed.Multiplier:0.##}x");
+
+            RootGrid.CaptureTouch(e.TouchDevice);
+            e.Handled = true;
+        }
+
+        private void RootGrid_TouchMove(object sender, TouchEventArgs e)
+        {
+            if (!_touchDragSession || e.TouchDevice.Id != _activeTouchId) return;
+            e.Handled = true;
+
+            Point currentOwner = _owner.ToOwnerPoint(e);
+            if (!_touchDragStarted)
+            {
+                if (!ExceedsHeadDragThreshold(_headPointerDownOwner, currentOwner)) return;
+
+                _touchDragStarted = true;
+                _owner.HandleFloatingBarHeadMouseDown(currentOwner, _owner.ToScreenPixels(e));
+            }
+
+            QueueHeadPointerMove(currentOwner, _owner.ToScreenPixels(e));
+        }
+
+        private void RootGrid_TouchUp(object sender, TouchEventArgs e)
+        {
+            if (!_touchDragSession || e.TouchDevice.Id != _activeTouchId) return;
+
+            _touchDragSession = false;
+            var pointer = _owner.ToOwnerPoint(e);
+            FlushQueuedHeadPointerMove();
+            if (_touchDragStarted)
+                _owner.HandleFloatingBarHeadPointerUp(pointer);
+            else
+                _owner.HandleFloatingBarHeadClick();
+
+            _touchDragStarted = false;
+            _activeTouchId = -1;
+            _suppressPromotedMouseUntil = Environment.TickCount64 + 500;
+            RootGrid.ReleaseTouchCapture(e.TouchDevice);
+            e.Handled = true;
+        }
+
+        private void RootGrid_LostTouchCapture(object sender, TouchEventArgs e)
+        {
+            if (!_touchDragSession || e.TouchDevice.Id != _activeTouchId) return;
+
+            _touchDragSession = false;
+            _touchDragStarted = false;
+            _activeTouchId = -1;
+            ClearPendingHeadPointerMove();
             _owner.CancelFloatingBarHeadDrag();
         }
+
+        private void QueueHeadPointerMove(Point ownerPoint, Point? screenPoint)
+        {
+            _pendingPointerOwner = ownerPoint;
+            _pendingPointerScreen = screenPoint;
+            _pointerMovePending = true;
+            if (_pointerMoveDispatchQueued) return;
+
+            _pointerMoveDispatchQueued = true;
+            Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Render,
+                new Action(() =>
+                {
+                    _pointerMoveDispatchQueued = false;
+                    FlushQueuedHeadPointerMove();
+                }));
+        }
+
+        private void FlushQueuedHeadPointerMove()
+        {
+            if (!_pointerMovePending || (!_headDragStarted && !_touchDragStarted)) return;
+
+            _pointerMovePending = false;
+            _owner.HandleFloatingBarHeadPointerMove(
+                _pendingPointerOwner,
+                _pendingPointerScreen);
+        }
+
+        private void ClearPendingHeadPointerMove()
+        {
+            _pointerMovePending = false;
+            _pendingPointerScreen = null;
+        }
+
+        private static bool ExceedsHeadDragThreshold(Point start, Point current)
+            => Math.Abs(current.X - start.X) >= SystemParameters.MinimumHorizontalDragDistance
+               || Math.Abs(current.Y - start.Y) >= SystemParameters.MinimumVerticalDragDistance;
 
         /// <summary>
         /// 释放不属于本窗口的 WPF 鼠标捕获。

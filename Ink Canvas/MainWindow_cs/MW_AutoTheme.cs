@@ -125,46 +125,8 @@ namespace Ink_Canvas
         {
             try
             {
-                bool isDarkTheme = IsCurrentThemeDark();
-
-                Color highlightBackgroundColor;
-                Color highlightBarColor;
-
-                if (isDarkTheme)
-                {
-                    highlightBackgroundColor = Color.FromArgb(21, 102, 204, 255);
-                    highlightBarColor = Color.FromRgb(102, 204, 255);
-                }
-                else
-                {
-                    highlightBackgroundColor = Color.FromArgb(21, 59, 130, 246);
-                    highlightBarColor = Color.FromRgb(37, 99, 235);
-                }
-
                 if (FloatingBarRootPanel == null) return;
-                foreach (var border in FloatingBarRootPanel.Children.OfType<Border>())
-                {
-                    if (border.Tag as string == ToolbarRegistry.ContentBorderTag && border.Child is Grid grid)
-                    {
-                        foreach (var gridChild in grid.Children.OfType<System.Windows.Controls.Canvas>())
-                        {
-                            if (gridChild.Tag as string == ToolbarRegistry.SelectionCanvasTag)
-                            {
-                                foreach (var canvasChild in gridChild.Children.OfType<Border>())
-                                {
-                                    if (canvasChild.Tag as string == ToolbarRegistry.SelectionBGTag && canvasChild.Visibility == Visibility.Visible)
-                                    {
-                                        canvasChild.Background = new SolidColorBrush(highlightBackgroundColor);
-                                    }
-                                    else if (canvasChild.Tag as string == ToolbarRegistry.IndicatorBarTag && canvasChild.Visibility == Visibility.Visible)
-                                    {
-                                        canvasChild.Background = new SolidColorBrush(highlightBarColor);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                RefreshFloatingBarHighlightPosition();
             }
             catch (Exception ex)
             {

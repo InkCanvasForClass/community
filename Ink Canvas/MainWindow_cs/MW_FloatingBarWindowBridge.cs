@@ -63,11 +63,11 @@ namespace Ink_Canvas
 
         internal Image FloatingbarHeadIconImg => _floatingToolbarWindow?.FloatingbarHeadIconImg;
 
-        internal System.Windows.Controls.Canvas CanvasFloatingBarSelection => _floatingToolbarWindow?.CanvasFloatingBarSelection;
+        internal Border SelectionBGFloatingBar =>
+            _selectionTrackedButton?.SelectionBackgroundElement;
 
-        internal Border SelectionBGFloatingBar => _floatingToolbarWindow?.SelectionBGFloatingBar;
-
-        internal Border IndicatorBarFloatingBar => _floatingToolbarWindow?.IndicatorBarFloatingBar;
+        internal Border IndicatorBarFloatingBar =>
+            _selectionTrackedButton?.SelectionIndicatorElement;
 
         #endregion
 
@@ -389,7 +389,7 @@ namespace Ink_Canvas
         /// 工具栏窗口内的鼠标坐标 → 主窗口客户区坐标（DIP）。
         /// 小窗模式下两者不再重合，拖动/落位逻辑仍统一使用主窗口坐标系。
         /// </summary>
-        private Point ToOwnerPoint(MouseEventArgs e)
+        internal Point ToOwnerPoint(MouseEventArgs e)
         {
             var local = e.GetPosition(null);
             if (_floatingToolbarWindow == null) return local;
@@ -413,7 +413,7 @@ namespace Ink_Canvas
         /// 工具栏窗口内的指针位置 → 屏幕物理像素。
         /// 拖动只按这个坐标的增量平移窗口，和布局坐标系（DIP）彻底解耦，换 DPI/缩放都不会漂。
         /// </summary>
-        private Point? ToScreenPixels(MouseEventArgs e)
+        internal Point? ToScreenPixels(MouseEventArgs e)
         {
             if (_floatingToolbarWindow == null) return null;
 
@@ -421,14 +421,58 @@ namespace Ink_Canvas
             catch { return null; }
         }
 
-        internal void HandleFloatingBarHeadMouseDown(MouseButtonEventArgs e)
-            => BeginFloatingBarDrag(ToOwnerPoint(e), ToScreenPixels(e));
+        internal Point ToOwnerPoint(TouchEventArgs e)
+        {
+            var local = e.GetTouchPoint(null).Position;
+            if (_floatingToolbarWindow == null) return local;
+
+            try
+            {
+                var windowOrigin = _floatingToolbarWindow.PointToScreen(new Point(0, 0));
+                var ownerOrigin = PointToScreen(new Point(0, 0));
+                var dpi = VisualTreeHelper.GetDpi(this);
+                return new Point(
+                    local.X + (windowOrigin.X - ownerOrigin.X) / dpi.DpiScaleX,
+                    local.Y + (windowOrigin.Y - ownerOrigin.Y) / dpi.DpiScaleY);
+            }
+            catch
+            {
+                return local;
+            }
+        }
+
+        internal Point? ToScreenPixels(TouchEventArgs e)
+        {
+            if (_floatingToolbarWindow == null) return null;
+
+            try
+            {
+                var local = e.GetTouchPoint(_floatingToolbarWindow).Position;
+                return _floatingToolbarWindow.PointToScreen(local);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        internal void HandleFloatingBarHeadMouseDown(Point pointer, Point? screenPx)
+            => BeginFloatingBarDrag(pointer, screenPx);
 
         internal void HandleFloatingBarHeadMouseMove(MouseEventArgs e)
-            => DragFloatingBarTo(ToOwnerPoint(e), ToScreenPixels(e));
+            => HandleFloatingBarHeadPointerMove(ToOwnerPoint(e), ToScreenPixels(e));
+
+        internal void HandleFloatingBarHeadPointerMove(Point pointer, Point? screenPx)
+            => DragFloatingBarTo(pointer, screenPx);
 
         internal void HandleFloatingBarHeadMouseUp(MouseButtonEventArgs e)
-            => EndFloatingBarDrag(ToOwnerPoint(e));
+            => HandleFloatingBarHeadPointerUp(ToOwnerPoint(e));
+
+        internal void HandleFloatingBarHeadPointerUp(Point pointer)
+            => EndFloatingBarDrag(pointer);
+
+        internal void HandleFloatingBarHeadClick()
+            => EndFloatingBarDrag(null);
 
         /// <summary>拖动被系统打断时的收尾：只复位状态，不触发点击语义。</summary>
         internal void CancelFloatingBarHeadDrag()
