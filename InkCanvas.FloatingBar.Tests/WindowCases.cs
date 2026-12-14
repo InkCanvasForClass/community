@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Shell;
 using Ink_Canvas;
+using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows.SettingsViews;
 using static InkCanvas.FloatingBar.Tests.Frames;
 
@@ -50,6 +51,23 @@ namespace InkCanvas.FloatingBar.Tests
                 await _window.UnFoldFloatingBar(_window).WaitAsync(Deadline);
                 await Until("restore windows", () => Idle && _window.IsVisible && _window.FloatingToolbarWindowInstance.IsVisible);
                 await Hold("restored", Expanded);
+            });
+            await Case("PPT disconnect restores desktop toolbar opacity", async () =>
+            {
+                await Prepare();
+                MainWindow.Settings.Appearance.ViewboxFloatingBarOpacityValue = 0.82;
+                MainWindow.Settings.Appearance.ViewboxFloatingBarOpacityInPPTValue = 0.31;
+                _window.IsInPPTPresentationMode = true;
+                _window.ApplyFloatingBarOpacityForCurrentMode();
+                Near(0.31, _window.ViewboxFloatingBar.Opacity, "PPT toolbar opacity");
+
+                var pptUi = new PPTUIManager(_window);
+                pptUi.UpdateConnectionStatus(false);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                Check(!_window.IsInPPTPresentationMode, "PPT mode should be cleared on disconnect");
+                Near(0.82, _window.ViewboxFloatingBar.Opacity, "desktop toolbar opacity after PPT disconnect");
             });
         }
 

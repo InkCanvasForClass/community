@@ -118,6 +118,7 @@ namespace Ink_Canvas.Helpers
                         _mainWindow.ArePPTControlsVisible = false;
                         // Old UI removed:                         _mainWindow.BtnPPTSlideShow.Visibility = Visibility.Collapsed;
                         _mainWindow.IsInPPTPresentationMode = false;
+                        _mainWindow.ApplyFloatingBarOpacityForCurrentMode();
                         _mainWindow.RefreshPPTPageKeyHook();
                         _mainWindow.UpdateToolbarComponentVisibility();
                         HideAllNavigationPanels();
@@ -145,6 +146,7 @@ namespace Ink_Canvas.Helpers
 
                         // Old UI removed:                         _mainWindow.BtnPPTSlideShow.Visibility = Visibility.Collapsed;
                         _mainWindow.IsInPPTPresentationMode = true;
+                        _mainWindow.ApplyFloatingBarOpacityForCurrentMode();
                         _mainWindow.RefreshPPTPageKeyHook();
                         _mainWindow.UpdateToolbarComponentVisibility();
 
@@ -183,6 +185,7 @@ namespace Ink_Canvas.Helpers
                     {
                         // Old UI removed:                         _mainWindow.BtnPPTSlideShow.Visibility = Visibility.Visible;
                         _mainWindow.IsInPPTPresentationMode = false;
+                        _mainWindow.ApplyFloatingBarOpacityForCurrentMode();
                         _mainWindow.RefreshPPTPageKeyHook();
                         _mainWindow.UpdateToolbarComponentVisibility();
                         HideAllNavigationPanels();

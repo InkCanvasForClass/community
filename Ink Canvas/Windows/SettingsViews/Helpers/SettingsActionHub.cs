@@ -343,14 +343,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         public static void OnFloatingBarOpacityChanged(double value)
         {
             var mw = GetMainWindow();
-            if (mw != null) mw.ViewboxFloatingBar.Opacity = value;
+            if (mw != null && !mw.IsInPPTPresentationMode)
+                mw.ApplyFloatingBarOpacityForCurrentMode();
         }
 
         public static void OnFloatingBarOpacityInPPTChanged(double value)
         {
             var mw = GetMainWindow();
-            if (mw != null && mw.currentMode == 2)
-                mw.ViewboxFloatingBar.Opacity = value;
+            if (mw != null && mw.IsInPPTPresentationMode)
+                mw.ApplyFloatingBarOpacityForCurrentMode();
         }
 
         public static void OnToolbarPositionChanged(ToolbarPosition position)

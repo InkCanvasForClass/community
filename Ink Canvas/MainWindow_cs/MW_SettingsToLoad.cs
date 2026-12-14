@@ -981,6 +981,18 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 按当前是否处于 PPT 放映状态应用浮动栏透明度。
+        /// </summary>
+        internal void ApplyFloatingBarOpacityForCurrentMode()
+        {
+            if (ViewboxFloatingBar == null || Settings?.Appearance == null) return;
+
+            ViewboxFloatingBar.Opacity = IsInPPTPresentationMode
+                ? Settings.Appearance.ViewboxFloatingBarOpacityInPPTValue
+                : Settings.Appearance.ViewboxFloatingBarOpacityValue;
+        }
+
+        /// <summary>
         /// 应用浮动栏菜单透明度（根据当前是否在 PPT 模式下选择对应设置值）
         /// </summary>
         internal void ApplyFloatingBarMenuOpacity()

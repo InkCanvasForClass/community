@@ -1666,8 +1666,7 @@ namespace Ink_Canvas
                     // 更新UI状态
                     _pptUIManager?.UpdateSlideShowStatus(true, currentSlide, totalSlides);
 
-                    // 设置浮动栏透明度和边距
-                    _pptUIManager?.SetFloatingBarOpacity(Settings.Appearance.ViewboxFloatingBarOpacityInPPTValue);
+                    // 浮动栏透明度由 UpdateSlideShowStatus 按统一状态规则同步，这里只设置边距。
                     ApplyFloatingBarMenuOpacity();
                     _pptUIManager?.SetMainPanelMargin(new Thickness(10, 10, 10, 10));
 
@@ -2284,7 +2283,6 @@ namespace Ink_Canvas
                         HideFloatingBarExitPPTBtn();
 
                         _pptUIManager?.SetMainPanelMargin(new Thickness(10, 10, 10, 55));
-                        _pptUIManager?.SetFloatingBarOpacity(Settings.Appearance.ViewboxFloatingBarOpacityValue);
                         ApplyFloatingBarMenuOpacity();
 
                         if (currentMode != 0)
