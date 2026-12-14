@@ -292,13 +292,8 @@ namespace Ink_Canvas
                 _rawInputInitialized = true;
                 _rawInputInitStatus = null;
 
-                // 自绘已提交笔画：跟踪笔迹集合，并在编辑模式切换时标记重建。
+                // 自绘已提交笔画：跟踪笔迹集合，实际内容变化时增量刷新。
                 SubscribeCommittedStrokes();
-                if (inkCanvas != null)
-                {
-                    _lastInkEditingMode = inkCanvas.EditingMode;
-                    inkCanvas.EditingModeChanged += OnCommittedInkEditingModeChanged;
-                }
 
                 if (hasTouchDevice)
                 {
@@ -390,17 +385,20 @@ namespace Ink_Canvas
 
         /// <summary>
         /// raw 书写期间接管「已提交笔画」的显示：InkCanvas 的 InkPresenter 会被隐藏，
-        /// 历史墨迹由 CommittedInkLayer 里的逐笔 DrawingVisual 负责。
-        /// 这样两指远距离书写时，活跃笔画的脏区不会顺带把整屏已提交笔画重新软件光栅化。
+        /// 历史墨迹由 CommittedInkLayer 里的单个批量 DrawingVisual 负责。
+        /// 每条笔画保留独立 DrawingGroup，既维持 Z 序和单笔刷新能力，又避免为几千条笔画
+        /// 创建几千个 Visual 节点，显著降低 WPF 合成器与非托管内存压力。
         /// </summary>
-        private readonly Dictionary<Stroke, DrawingVisual> _committedStrokeVisuals =
-            new Dictionary<Stroke, DrawingVisual>();
+        private readonly Dictionary<Stroke, DrawingGroup> _committedStrokeVisuals =
+            new Dictionary<Stroke, DrawingGroup>();
+        private DrawingVisual _committedBatchVisual;
+        private DrawingGroup _committedBatchDrawing;
+        private VisualCanvas _committedBatchHost;
         private InkPresenter _rawInkPresenter;
         private StrokeCollection _subscribedCommittedStrokes;
         private bool _committedInkSelfRender;
         private bool _committedRebuildNeeded = true;
         private Matrix _committedGestureMatrix = Matrix.Identity;
-        private InkCanvasEditingMode _lastInkEditingMode = InkCanvasEditingMode.None;
 
         /// <summary>收藏当前笔迹集合，内容任何增删都同步到自绘层。</summary>
         private void SubscribeCommittedStrokes()
@@ -485,17 +483,6 @@ namespace Ink_Canvas
                 LogHelper.LogType.Trace);
         }
 
-        private void OnCommittedInkEditingModeChanged(object sender, RoutedEventArgs e)
-        {
-            // 选择/擦除期间 InkPresenter 是显示的；回到书写前重建一次，
-            // 把选择期间可能改过的颜色/粗细同步到自绘层。
-            if (_lastInkEditingMode == InkCanvasEditingMode.Select
-                || _lastInkEditingMode == InkCanvasEditingMode.EraseByPoint
-                || _lastInkEditingMode == InkCanvasEditingMode.EraseByStroke)
-                _committedRebuildNeeded = true;
-            _lastInkEditingMode = inkCanvas?.EditingMode ?? InkCanvasEditingMode.None;
-        }
-
         /// <summary>
         /// 每帧/定时同步：书写期间隐藏 InkPresenter、显示自绘层；结束书写后还原。
         /// 只在「有 raw 笔画正在写」时切换，物理笔/选择/橡皮等其它模式完全不受影响。
@@ -575,18 +562,37 @@ namespace Ink_Canvas
 
         private void RebuildCommittedStrokeVisuals()
         {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             ClearCommittedStrokeVisuals();
             if (inkCanvas?.Strokes == null) return;
+            EnsureCommittedBatchVisual();
+            int strokeCount = inkCanvas.Strokes.Count;
             foreach (Stroke stroke in inkCanvas.Strokes)
                 AddCommittedStrokeVisual(stroke);
+            stopwatch.Stop();
+
+            if (strokeCount >= 256)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[Raw输入] 批量重建已提交墨迹：笔画={strokeCount}，耗时={stopwatch.ElapsedMilliseconds}ms，"
+                    + $"Visual={(_committedBatchHost == null ? 0 : 1)}",
+                    stopwatch.ElapsedMilliseconds >= 50
+                        ? LogHelper.LogType.Warning
+                        : LogHelper.LogType.Info);
+            }
         }
 
         private void ClearCommittedStrokeVisuals()
         {
             foreach (Stroke stroke in _committedStrokeVisuals.Keys)
                 UnsubscribeCommittedStroke(stroke);
-            CommittedInkLayer?.Clear();
+            if (_committedBatchHost != null && _committedBatchVisual != null)
+                _committedBatchHost.RemoveVisual(_committedBatchVisual);
+            _committedBatchDrawing?.Children.Clear();
             _committedStrokeVisuals.Clear();
+            _committedBatchVisual = null;
+            _committedBatchDrawing = null;
+            _committedBatchHost = null;
         }
 
         private void AddCommittedStrokeVisual(Stroke stroke)
@@ -594,10 +600,13 @@ namespace Ink_Canvas
             if (stroke == null || CommittedInkLayer == null) return;
             if (_committedStrokeVisuals.ContainsKey(stroke)) return;
 
-            DrawingVisual visual = BuildCommittedStrokeVisual(stroke);
-            if (visual == null) return;
-            CommittedInkLayer.AddVisual(visual);
-            _committedStrokeVisuals[stroke] = visual;
+            EnsureCommittedBatchVisual();
+            if (_committedBatchDrawing == null) return;
+
+            DrawingGroup drawing = BuildCommittedStrokeVisual(stroke);
+            if (drawing == null) return;
+            _committedBatchDrawing.Children.Add(drawing);
+            _committedStrokeVisuals[stroke] = drawing;
 
             // 笔画加入集合后还会被干墨后处理（笔锋重算、拉直、手写美化等）改写点位/属性。
             // 自绘层必须跟着重画，否则书写期间显示的是后处理前的“硬笔”外观，抬笔切回
@@ -611,9 +620,9 @@ namespace Ink_Canvas
         {
             if (stroke == null) return;
             UnsubscribeCommittedStroke(stroke);
-            if (!_committedStrokeVisuals.TryGetValue(stroke, out var visual)) return;
+            if (!_committedStrokeVisuals.TryGetValue(stroke, out var drawing)) return;
             _committedStrokeVisuals.Remove(stroke);
-            CommittedInkLayer?.RemoveVisual(visual);
+            _committedBatchDrawing?.Children.Remove(drawing);
         }
 
         private void UnsubscribeCommittedStroke(Stroke stroke)
@@ -637,7 +646,7 @@ namespace Ink_Canvas
         private void RefreshCommittedStrokeVisual(Stroke stroke)
         {
             if (stroke == null) return;
-            if (!_committedStrokeVisuals.TryGetValue(stroke, out var visual)) return;
+            if (!_committedStrokeVisuals.TryGetValue(stroke, out var oldDrawing)) return;
 
             // 自绘层当前不可见（选择/手势等）：留到下次切回自绘层时整体重建，
             // 避免不可见期间为每次选区变换重复光栅化。
@@ -647,22 +656,40 @@ namespace Ink_Canvas
                 return;
             }
 
-            using (DrawingContext dc = visual.RenderOpen())
+            using (DrawingContext dc = oldDrawing.Open())
                 stroke.Draw(dc);
         }
 
         /// <summary>
-        /// 把一条已提交笔画画成独立的 DrawingVisual（静态内容，WPF 不会每帧重绘）。
-        /// 直接调用 <see cref="Stroke.Draw"/>，与 InkPresenter 使用同一套笔迹渲染算法，
-        /// 保证 raw 书写期间由自绘层显示的历史墨迹与抬笔后的外观完全一致（笔锋、透明度、荧光笔）。
+        /// 把一条已提交笔画画成独立的 DrawingGroup，并挂到单一批量 DrawingVisual 下。
+        /// 直接调用 <see cref="Stroke.Draw"/>，保证外观与 InkPresenter 一致，同时避免
+        /// 每条笔画各占一个 Visual 合成节点。
         /// </summary>
-        private DrawingVisual BuildCommittedStrokeVisual(Stroke stroke)
+        private DrawingGroup BuildCommittedStrokeVisual(Stroke stroke)
         {
             if (stroke == null) return null;
-            var visual = new DrawingVisual();
-            using (DrawingContext dc = visual.RenderOpen())
+            var drawing = new DrawingGroup();
+            using (DrawingContext dc = drawing.Open())
                 stroke.Draw(dc);
-            return visual;
+            return drawing;
+        }
+
+        private void EnsureCommittedBatchVisual()
+        {
+            if (CommittedInkLayer == null) return;
+
+            _committedBatchDrawing ??= new DrawingGroup();
+            if (_committedBatchVisual == null)
+            {
+                _committedBatchVisual = new DrawingVisual();
+                using (DrawingContext dc = _committedBatchVisual.RenderOpen())
+                    dc.DrawDrawing(_committedBatchDrawing);
+            }
+
+            if (ReferenceEquals(_committedBatchHost, CommittedInkLayer)) return;
+            _committedBatchHost?.RemoveVisual(_committedBatchVisual);
+            CommittedInkLayer.AddVisual(_committedBatchVisual);
+            _committedBatchHost = CommittedInkLayer;
         }
 
         /// <summary>停栈/关开关时还原：InkPresenter 重新显示，自绘层收起并清空缓存。</summary>
@@ -869,8 +896,6 @@ namespace Ink_Canvas
             // 停栈时还原：InkPresenter 重新显示、自绘层收起、事件解绑。
             RestoreCommittedInkSelfRender();
             UnsubscribeCommittedStrokes();
-            if (inkCanvas != null)
-                inkCanvas.EditingModeChanged -= OnCommittedInkEditingModeChanged;
 
             try
             {

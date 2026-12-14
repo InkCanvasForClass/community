@@ -63,6 +63,8 @@ namespace InkCanvas.Calibration.Tests
                     AdditionalContactsDoNotJump, DisabledGesturesPreserveMultiTouchWriting,
                     FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart,
                     CommittedInkLayerFollowsGestureAndDoesNotFlashBack,
+                    CommittedInkUsesSingleBatchVisual,
+                    EditingModeChangeDoesNotInvalidateUnchangedCommittedInk,
                     LineErasePreviewsUntilRelease,
                     AbortRawContactsAllowsNextStroke,
                     StaleRawGestureFlagDoesNotSwallowFirstStroke,
@@ -736,6 +738,63 @@ namespace InkCanvas.Calibration.Tests
             Call(fixture.Window, "UpdateCommittedInkRendering");
             Check(!Field<bool>(fixture.Window, "_committedRebuildNeeded") && committedLayer.Visuals.Count == 1,
                 "CommittedInkLayer did not rebuild at new position on next touch");
+        }
+
+        private static void CommittedInkUsesSingleBatchVisual()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            var committedLayer = new VisualCanvas { Visibility = Visibility.Visible };
+            Set(fixture.Window, "CommittedInkLayer", committedLayer);
+            Set(fixture.Window, "_committedInkSelfRender", true);
+
+            for (int i = 0; i < 512; i++)
+            {
+                fixture.Canvas.Strokes.Add(new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(20 + i % 500, 20 + i / 500),
+                    new StylusPoint(25 + i % 500, 22 + i / 500)
+                }));
+            }
+
+            Call(fixture.Window, "RebuildCommittedStrokeVisuals");
+            var drawings = Field<Dictionary<Stroke, DrawingGroup>>(
+                fixture.Window, "_committedStrokeVisuals");
+            Check(committedLayer.Visuals.Count == 1,
+                $"Committed ink used {committedLayer.Visuals.Count} visuals instead of one batch visual");
+            Check(drawings.Count == fixture.Canvas.Strokes.Count,
+                "Committed ink batch did not retain one drawing group per stroke");
+
+            fixture.Ink.StylusPoints.Add(new StylusPoint(260, 190));
+            Pump();
+            Check(committedLayer.Visuals.Count == 1 && drawings.Count == fixture.Canvas.Strokes.Count,
+                "Refreshing a committed stroke broke the single-visual batch");
+        }
+
+        private static void EditingModeChangeDoesNotInvalidateUnchangedCommittedInk()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            var committedLayer = new VisualCanvas { Visibility = Visibility.Visible };
+            Set(fixture.Window, "CommittedInkLayer", committedLayer);
+            Set(fixture.Window, "_committedInkSelfRender", false);
+            Set(fixture.Window, "_committedRebuildNeeded", false);
+            Call(fixture.Window, "RebuildCommittedStrokeVisuals");
+            Set(fixture.Window, "_committedRebuildNeeded", false);
+
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.Select;
+            Pump();
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.Ink;
+            Pump();
+            Check(!Field<bool>(fixture.Window, "_committedRebuildNeeded"),
+                "Switching tools invalidated an unchanged committed-ink cache");
+
+            fixture.Ink.StylusPoints.Add(new StylusPoint(260, 190));
+            Pump();
+            Check(Field<bool>(fixture.Window, "_committedRebuildNeeded"),
+                "Mutating a stroke while the cache is hidden did not invalidate it");
         }
 
         private static void DesktopGestureDefersStrokeMutationUntilRelease()
