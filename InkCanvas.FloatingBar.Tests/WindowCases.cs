@@ -1,8 +1,12 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Shell;
 using Ink_Canvas;
+using Ink_Canvas.Windows.SettingsViews;
 using static InkCanvas.FloatingBar.Tests.Frames;
 
 namespace InkCanvas.FloatingBar.Tests
@@ -47,6 +51,119 @@ namespace InkCanvas.FloatingBar.Tests
                 await Until("restore windows", () => Idle && _window.IsVisible && _window.FloatingToolbarWindowInstance.IsVisible);
                 await Hold("restored", Expanded);
             });
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ChromeRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ChromeMonitorInfo
+        {
+            public int Size;
+            public ChromeRect Monitor;
+            public ChromeRect Work;
+            public int Flags;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref ChromeMonitorInfo info);
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+        private async Task HandySettingsMaximizeAndRestore()
+        {
+            var settingsWindow = new HandySettingsWindow
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                Opacity = 0
+            };
+
+            try
+            {
+                settingsWindow.Show();
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                settingsWindow.WindowState = WindowState.Maximized;
+                await Until("settings window maximized",
+                    () => settingsWindow.WindowState == WindowState.Maximized && settingsWindow.IsLoaded);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.Loaded);
+
+                var hwnd = new WindowInteropHelper(settingsWindow).Handle;
+                Check(hwnd != IntPtr.Zero, "settings window has no HWND");
+
+                await Hold("maximized Handy window geometry", () =>
+                {
+                    var monitor = MonitorFromWindow(hwnd, 2);
+                    Check(monitor != IntPtr.Zero, "MonitorFromWindow failed");
+                    var info = new ChromeMonitorInfo { Size = Marshal.SizeOf<ChromeMonitorInfo>() };
+                    Check(GetMonitorInfo(monitor, ref info), "GetMonitorInfo failed");
+                    var expectedPadding = HandyControl.Tools.WindowHelper.WindowMaximizedPadding;
+                    Near(expectedPadding.Left, settingsWindow.Padding.Left, "maximized padding left");
+                    Near(expectedPadding.Top, settingsWindow.Padding.Top, "maximized padding top");
+                    Near(expectedPadding.Right, settingsWindow.Padding.Right, "maximized padding right");
+                    Near(expectedPadding.Bottom, settingsWindow.Padding.Bottom, "maximized padding bottom");
+
+                    var contentOrigin = settingsWindow.PointToScreen(
+                        new Point(settingsWindow.Padding.Left, settingsWindow.Padding.Top));
+                    var contentEnd = settingsWindow.PointToScreen(new Point(
+                        settingsWindow.ActualWidth - settingsWindow.Padding.Right,
+                        settingsWindow.ActualHeight - settingsWindow.Padding.Bottom));
+                    Near(info.Work.Left, contentOrigin.X, "maximized content left", 1);
+                    Near(info.Work.Top, contentOrigin.Y, "maximized content top", 1);
+                    Near(info.Work.Right, contentEnd.X, "maximized content right", 1);
+                    Near(info.Work.Bottom, contentEnd.Y, "maximized content bottom", 1);
+                    Near(56, settingsWindow.NonClientAreaHeight, "maximized caption height");
+
+                    var chrome = WindowChrome.GetWindowChrome(settingsWindow);
+                    Check(chrome != null, "settings window lost WindowChrome");
+                    Check(!chrome.UseAeroCaptionButtons,
+                        "WindowChrome still draws native Aero caption buttons");
+                    Check(chrome.NonClientFrameEdges == NonClientFrameEdges.None,
+                        "WindowChrome still reserves native frame edges");
+                    Near(0, chrome.CornerRadius.TopLeft + chrome.CornerRadius.TopRight +
+                        chrome.CornerRadius.BottomLeft + chrome.CornerRadius.BottomRight,
+                        "WindowChrome native corner radius");
+                    Near(56, chrome.CaptionHeight, "WindowChrome caption height");
+                    Near(0, chrome.ResizeBorderThickness.Left + chrome.ResizeBorderThickness.Top +
+                        chrome.ResizeBorderThickness.Right + chrome.ResizeBorderThickness.Bottom,
+                        "maximized resize border");
+                    Check(settingsWindow.WindowStyle == WindowStyle.SingleBorderWindow,
+                        "Handy window lost the native style needed by DWM");
+                    Check(settingsWindow.ShowNonClientArea,
+                        "HandyControls custom title bar was disabled");
+                    int style = GetWindowLong(hwnd, -16);
+                    Check((style & 0x00C00000) == 0x00C00000,
+                        $"native WS_CAPTION missing for DWM animation: 0x{style:X8}");
+                    Check((style & 0x00040000) == 0x00040000,
+                        $"native WS_THICKFRAME missing for DWM animation: 0x{style:X8}");
+                });
+
+                Check(Ink_Canvas.Helpers.WindowBackdropHelper.IsLegacyAccentApplied(settingsWindow),
+                    "legacy backdrop was not active before restore");
+                settingsWindow.WindowState = WindowState.Normal;
+                await Task.Delay(700);
+                Check(Ink_Canvas.Helpers.WindowBackdropHelper.IsLegacyAccentApplied(settingsWindow),
+                    "legacy backdrop was not restored after leaving maximized state");
+            }
+            finally
+            {
+                settingsWindow.Close();
+            }
         }
 
         private void Folded()

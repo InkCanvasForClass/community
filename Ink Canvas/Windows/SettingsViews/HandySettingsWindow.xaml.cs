@@ -123,48 +123,28 @@ namespace Ink_Canvas.Windows.SettingsViews
         /// </summary>
         private void OnWindowStateChanged(object sender, EventArgs e)
         {
-            if (WindowState == WindowState.Minimized || !_backdropActive) return;
+            if (WindowState == WindowState.Minimized) return;
 
-            if (WindowState == WindowState.Maximized)
-            {
-                Dispatcher.BeginInvoke(new Action(ResetMaximizedLayoutCompensation), DispatcherPriority.Send);
-            }
+            SyncWindowBackdropSurface();
+            if (!_backdropActive) return;
 
-            if (_backdropUsesLegacyAccent)
-            {
-                // 标准窗口样式下最大化/还原不会丢 AccentPolicy，这里不再重设：
-                // AccentPolicy 重设必须先清零，DWM 会顺势合成一帧黑底（表现为闪黑）。
-                return;
-            }
-
-            // 原生系统背景（Win11）不会随状态变化丢失，只轻量补写一次 DWM 属性。
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (WindowState != WindowState.Minimized && _backdropActive)
                 {
-                    Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyNativeEffect(this, _backdropName);
+                    if (_backdropUsesLegacyAccent)
+                    {
+                        Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyLegacyEffect(
+                            this, _backdropName, _isDarkTheme);
+                        EnsureWindowChromeCaption();
+                        SyncWindowBackdropSurface();
+                    }
+                    else
+                    {
+                        Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyNativeEffect(this, _backdropName);
+                    }
                 }
-            }), DispatcherPriority.Loaded);
-        }
-
-        /// <summary>
-        /// hc 在最大化时会把内容按系统不可见边框厚度内缩，并给标题栏加 8px；
-        /// 这里最大化矩形就是工作区本身，需要把这两项补偿还原。
-        /// </summary>
-        private void ResetMaximizedLayoutCompensation()
-        {
-            if (WindowState != WindowState.Maximized) return;
-
-            if (Padding != default(Thickness))
-            {
-                Padding = default(Thickness);
-            }
-
-            var normalCaptionHeight = 48.0;
-            if (!double.IsNaN(NonClientAreaHeight) && Math.Abs(NonClientAreaHeight - normalCaptionHeight) > 0.5)
-            {
-                NonClientAreaHeight = normalCaptionHeight;
-            }
+            }), DispatcherPriority.ContextIdle);
         }
 
         public Window HostWindow => this;
@@ -544,15 +524,33 @@ namespace Ink_Canvas.Windows.SettingsViews
                     Background = Brushes.Transparent;
                 }
 
-                HandyWindowChromeHelper.EnableTaskbarAnimation(this);
+                HandyWindowChromeHelper.Attach(this);
                 UpdateNavigationBackdrop();
                 // 无背景时必须让表面画刷回退到 hc 主题的不透明色，
                 // 否则深色主题会叠在半透明层上，窗口颜色发灰。
                 SettingsSurfaceResources.ReapplyAll(_isDarkTheme, _backdropActive);
+                SyncWindowBackdropSurface();
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[Settings/Handy] 应用窗口背景失败: {ex.Message}", LogHelper.LogType.Info);
+            }
+        }
+
+        /// <summary>
+        /// The backdrop material owns its own tint. Never layer RegionBrush under an
+        /// active Blur/Acrylic/Mica backdrop, otherwise normal and maximized windows
+        /// show different base colors.
+        /// </summary>
+        private void SyncWindowBackdropSurface()
+        {
+            if (_backdropActive)
+            {
+                Background = Brushes.Transparent;
+            }
+            else
+            {
+                SetResourceReference(BackgroundProperty, "RegionBrush");
             }
         }
 
@@ -585,19 +583,23 @@ namespace Ink_Canvas.Windows.SettingsViews
             if (Style == null) return;
             var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
             if (chrome == null) return;
+            HandyWindowChromeHelper.ApplyWindowChromeFlags(chrome);
             System.Windows.Data.BindingOperations.ClearBinding(chrome, System.Windows.Shell.WindowChrome.CaptionHeightProperty);
             chrome.CaptionHeight = NonClientAreaHeight;
             // Mica 需要 DWM 扩展玻璃框（-1），而 Win10 的 AccentPolicy 亚克力必须把玻璃框归零，
             // 否则 DWM 会为可调整大小的窗口画一层不透明系统边框底色，把亚克力整个盖住。
             chrome.GlassFrameThickness = _backdropActive && _backdropUsesLegacyAccent
                 ? default(Thickness)
-                : new Thickness(-1);
-            chrome.ResizeBorderThickness = new Thickness(6);
+                : _backdropActive ? new Thickness(-1) : default(Thickness);
+            chrome.ResizeBorderThickness = WindowState == WindowState.Maximized
+                ? default(Thickness)
+                : new Thickness(6);
             // 系统标题栏已经交给自绘模板，但 DWM 默认仍会在扩展框顶部画一层
             // 标题栏颜色（激活态就是系统强调色 #2475D1，半透明画刷叠上去得到 #225FA4）。
             // 把 DWMWA_CAPTION_COLOR 设成 DWMWA_COLOR_NONE 后 DWM 不再画这层颜色，
             // 标题栏区域就能和正文一样透出 Mica；此时背景画刷必须透明，否则会把 Mica 盖住。
             ApplyCaptionColor();
+            HandyWindowChromeHelper.EnableTaskbarAnimation(this);
             if (_backdropActive)
             {
                 NonClientAreaBackground = Brushes.Transparent;
@@ -713,58 +715,11 @@ namespace Ink_Canvas.Windows.SettingsViews
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-        #region 最大化工作区约束
-
-        private const int WM_GETMINMAXINFO = 0x0024;
-        private const int WM_WINDOWPOSCHANGED = 0x0047;
-        private const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct WorkAreaPoint
-        {
-            public int X;
-            public int Y;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct WorkAreaRect
-        {
-            public int Left;
-            public int Top;
-            public int Right;
-            public int Bottom;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MinMaxInfo
-        {
-            public WorkAreaPoint Reserved;
-            public WorkAreaPoint MaxSize;
-            public WorkAreaPoint MaxPosition;
-            public WorkAreaPoint MinTrackSize;
-            public WorkAreaPoint MaxTrackSize;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MonitorInfo
-        {
-            public int Size;
-            public WorkAreaRect Monitor;
-            public WorkAreaRect Work;
-            public int Flags;
-        }
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
-
         private bool _windowHooksApplied;
 
         /// <summary>
-        /// 句柄就绪后挂上最大化尺寸钩子并保留 DWM 动画所需的系统样式。
+        /// 句柄就绪后接入 HandyControls 的 WindowChrome 策略，并保留 DWM
+        /// 最小化/还原动画所需的原生窗口样式。
         /// 不依赖 SourceInitialized：传统亚克力在构造函数里就会 EnsureHandle，事件早已过去。
         /// </summary>
         private void EnsureWindowHooksApplied()
@@ -775,78 +730,8 @@ namespace Ink_Canvas.Windows.SettingsViews
             if (hwnd == IntPtr.Zero) return;
 
             _windowHooksApplied = true;
-
-            try
-            {
-                var source = HwndSource.FromHwnd(hwnd);
-                source?.AddHook(ClampMaximizeToWorkArea);
-                LogHelper.WriteLogToFile(
-                    $"[Settings/Handy] 最大化尺寸钩子 source={(source == null ? "null" : "ok")}",
-                    LogHelper.LogType.Trace);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 挂接最大化尺寸钩子失败: {ex.Message}", LogHelper.LogType.Info);
-            }
-
-            HandyWindowChromeHelper.EnableTaskbarAnimation(this);
+            HandyWindowChromeHelper.Attach(this);
         }
-
-        private bool _maximizeHookLogged;
-
-        /// <summary>
-        /// 设置窗口可能跟随主窗口置顶，最大化时窗口矩形会覆盖整块显示器并盖住任务栏。
-        /// 这里把最大化矩形收敛到当前显示器工作区（物理像素，和 MINMAXINFO 同单位）；
-        /// 不设置 handled，让 WPF 继续用 MinWidth/MinHeight 约束最小尺寸。
-        /// </summary>
-        private IntPtr ClampMaximizeToWorkArea(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-        {
-            if (msg == WM_WINDOWPOSCHANGED)
-            {
-                // hc 会在每次位置变化时重新套用最大化 Padding，这里在消息处理完后抵消。
-                if (WindowState == WindowState.Maximized)
-                {
-                    Dispatcher.BeginInvoke(new Action(ResetMaximizedLayoutCompensation), DispatcherPriority.Send);
-                }
-
-                return IntPtr.Zero;
-            }
-
-            if (msg != WM_GETMINMAXINFO) return IntPtr.Zero;
-
-            try
-            {
-                var monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-                if (monitor == IntPtr.Zero) return IntPtr.Zero;
-
-                var monitorInfo = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
-                if (!GetMonitorInfo(monitor, ref monitorInfo)) return IntPtr.Zero;
-
-                var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
-                info.MaxPosition.X = monitorInfo.Work.Left - monitorInfo.Monitor.Left;
-                info.MaxPosition.Y = monitorInfo.Work.Top - monitorInfo.Monitor.Top;
-                info.MaxSize.X = monitorInfo.Work.Right - monitorInfo.Work.Left;
-                info.MaxSize.Y = monitorInfo.Work.Bottom - monitorInfo.Work.Top;
-                Marshal.StructureToPtr(info, lParam, false);
-
-                if (!_maximizeHookLogged)
-                {
-                    _maximizeHookLogged = true;
-                    LogHelper.WriteLogToFile(
-                        $"[Settings/Handy] 已收敛最大化区域: monitor=({monitorInfo.Monitor.Left},{monitorInfo.Monitor.Top})-({monitorInfo.Monitor.Right},{monitorInfo.Monitor.Bottom}) " +
-                        $"work=({monitorInfo.Work.Left},{monitorInfo.Work.Top})-({monitorInfo.Work.Right},{monitorInfo.Work.Bottom})",
-                        LogHelper.LogType.Trace);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 计算最大化区域失败: {ex.Message}", LogHelper.LogType.Info);
-            }
-
-            return IntPtr.Zero;
-        }
-
-        #endregion
 
         #endregion
 

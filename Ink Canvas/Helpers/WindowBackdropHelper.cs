@@ -845,6 +845,30 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        /// <summary>
+        /// 最大化/还原会改变 HWND 区域与 WindowChrome；传统 AccentPolicy 在这种
+        /// 状态迁移后可能被 DWM 丢弃，需要显式重写。返回值表示本次是否仍为传统效果。
+        /// </summary>
+        public static bool ReapplyLegacyEffect(Window window, string backdropName, bool isDark)
+        {
+            if (window == null) return false;
+
+            var mode = ParseBackdropMode(backdropName);
+            bool applied;
+            if (mode == WindowBackdropMode.Blur)
+            {
+                applied = TryApplyLegacyBlur(window);
+            }
+            else
+            {
+                applied = TryApplyLegacyAcrylic(window, GetLegacyAcrylicTint(isDark));
+            }
+
+            ApplyFrameChrome(window, applied);
+            ApplyWindowCornerPreference(window);
+            return applied;
+        }
+
         private static bool TryApplyLegacyAccent(Window window, int accentState, Color tint)
         {
             if (window == null) throw new ArgumentNullException(nameof(window));
@@ -1022,6 +1046,14 @@ namespace Ink_Canvas.Helpers
                 session.AccentState = AccentStateDisabled;
                 session.Suspended = false;
             }
+        }
+
+        internal static bool IsLegacyAccentApplied(Window window)
+        {
+            if (window == null) return false;
+            return AccentDragSessions.TryGetValue(window, out var session)
+                && (session.AccentState == AccentStateAcrylicBlurBehind
+                    || session.AccentState == AccentStateBlurBehind);
         }
 
         /// <summary>

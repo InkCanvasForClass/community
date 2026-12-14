@@ -35,6 +35,8 @@ namespace InkCanvas.FloatingBar.Tests
             await SelectionCases();
             await SelectionDisplayCases();
             await MenuCases();
+            await Case("Handy settings maximize keeps content in the work area and restores backdrop",
+                HandySettingsMaximizeAndRestore);
             if (passed + failed == 0)
             {
                 Console.Error.WriteLine($"No test matches '{_filter}'.");

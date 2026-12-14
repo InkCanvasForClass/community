@@ -55,8 +55,8 @@ namespace Ink_Canvas.Windows
                 window.Style = style;
             }
 
-            // Keep a native caption so DWM can animate minimize/restore. WindowChrome still
-            // gives the client area to HandyControls, and the helper hides DWM's visible chrome.
+            // Keep the native caption style for taskbar minimize/restore animation.
+            // WindowChrome.UseAeroCaptionButtons=false suppresses the visible native buttons.
             window.WindowStyle = WindowStyle.SingleBorderWindow;
 
             var chrome = WindowChrome.GetWindowChrome(window);
@@ -65,13 +65,14 @@ namespace Ink_Canvas.Windows
                 chrome = new WindowChrome();
                 WindowChrome.SetWindowChrome(window, chrome);
             }
+            HandyWindowChromeHelper.ApplyWindowChromeFlags(chrome);
 
             chrome.CaptionHeight = window.NonClientAreaHeight;
             chrome.GlassFrameThickness = new Thickness(-1);
             chrome.ResizeBorderThickness = new Thickness(6);
 
             ApplyDwmDarkMode(window, isDark);
-            HandyWindowChromeHelper.EnableTaskbarAnimation(window);
+            HandyWindowChromeHelper.Attach(window);
             ApplyBackdrop(window, "None");
         }
 
@@ -107,13 +108,15 @@ namespace Ink_Canvas.Windows
             var chrome = WindowChrome.GetWindowChrome(window);
             if (chrome != null)
             {
-                chrome.GlassFrameThickness = applied && usesLegacyAccent
-                    ? default(Thickness)
-                    : new Thickness(-1);
+                HandyWindowChromeHelper.ApplyWindowChromeFlags(chrome);
+                chrome.GlassFrameThickness = applied && !usesLegacyAccent
+                    ? new Thickness(-1)
+                    : default(Thickness);
             }
 
             ApplyDwmDarkMode(window, isDark);
             ApplyCaptionColor(window);
+            HandyWindowChromeHelper.Attach(window);
         }
 
         /// <summary>与设置窗口保持同一套深浅色判定：0 浅色 / 1 深色 / 2 跟随系统。</summary>
