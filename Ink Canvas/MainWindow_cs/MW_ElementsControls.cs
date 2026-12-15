@@ -45,7 +45,7 @@ namespace Ink_Canvas
 
         private bool ShouldShowElementTransformControls(FrameworkElement element)
             => element != null && (IsBitmapLikeCanvasElement(element)
-                || _pluginCanvasElementsWithTransformControls.Contains(element));
+                || _pluginCanvasElementsWithTransformControls.TryGetValue(element, out _));
 
         #region Image
         /// <summary>
