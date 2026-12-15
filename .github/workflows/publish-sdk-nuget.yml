@@ -6,7 +6,7 @@ name: Publish SDK to NuGet
 #   - push tag `sdk-v<version>`（如 sdk-v1.7.19.9）：以 tag 内版本号强制发包（等价于 -p:NBGV_OverrideVersion）。
 #   - workflow_dispatch：可手动输入版本号（留空则使用 NBGV 依据 git 状态计算的版本）。
 #
-# 依赖仓库 Secrets：NUGET_API_KEY（nuget.org 发布 API Key）。
+# 依赖仓库 Secrets：NUGET_USER（nuget.org 用户名/个人资料名，不是邮箱）。
 
 on:
   workflow_dispatch:
@@ -27,8 +27,9 @@ on:
 
 permissions:
   contents: read
-  # GHCR NuGet 推送需要 packages: write（GITHUB_TOKEN 自带）。
+  # GitHub Packages 推送需要 packages: write；NuGet.org Trusted Publishing 需要 OIDC。
   packages: write
+  id-token: write
 
 concurrency:
   group: publish-sdk-nuget
@@ -82,20 +83,36 @@ jobs:
           dotnet @args
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Trusted Publishing 使用 GitHub OIDC 换取短期 API Key，不再依赖长期 NUGET_API_KEY。
+      - name: NuGet login (Trusted Publishing)
+        id: nuget-login
+        uses: NuGet/login@v1
+        continue-on-error: true
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Push to NuGet.org
+        id: push-nuget
+        continue-on-error: true
         shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          $files = Get-ChildItem "$env:GITHUB_WORKSPACE/dist" -Filter *.nupkg
-          if (-not $files) { throw "No .nupkg files found in dist" }
+          $ErrorActionPreference = "Stop"
+          $files = @(Get-ChildItem "$env:GITHUB_WORKSPACE/dist" -Filter "*.nupkg" -File |
+            Where-Object { $_.Name -notlike "*.snupkg" })
+          if ($files.Count -eq 0) { throw "No NuGet packages found in dist" }
           foreach ($file in $files) {
             Write-Host "Pushing $($file.Name) to nuget.org"
-            dotnet nuget push $file.FullName --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY --skip-duplicate
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet nuget push $file.FullName --source "https://api.nuget.org/v3/index.json" --api-key $env:NUGET_API_KEY --skip-duplicate
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to publish $($file.Name) to nuget.org (exit code $LASTEXITCODE)"
+            }
           }
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
 
       - name: Push to GitHub Packages
+        id: push-github-packages
+        continue-on-error: true
         # 同步推一份到 GitHub Packages NuGet 源，让仓库侧栏 Packages 区块亮起。
         # 默认私有；首次发布后到仓库 Packages 页 → Make public。
         # GitHub Packages NuGet 源 URL 只用 OWNER（组织或用户），不带仓库名；包归属由 nuspec 的 RepositoryUrl 决定。
@@ -111,3 +128,21 @@ jobs:
           }
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 两个发布目标分别执行；最后统一汇总，避免 NuGet.org 故障阻断 GitHub Packages。
+      - name: Verify publish results
+        if: always()
+        shell: pwsh
+        env:
+          NUGET_LOGIN_OUTCOME: ${{ steps.nuget-login.outcome }}
+          NUGET_PUSH_OUTCOME: ${{ steps.push-nuget.outcome }}
+          GITHUB_PACKAGES_OUTCOME: ${{ steps.push-github-packages.outcome }}
+        run: |
+          $failures = @()
+          if ($env:NUGET_LOGIN_OUTCOME -ne "success") { $failures += "NuGet Trusted Publishing login: $env:NUGET_LOGIN_OUTCOME" }
+          if ($env:NUGET_PUSH_OUTCOME -ne "success") { $failures += "NuGet.org push: $env:NUGET_PUSH_OUTCOME" }
+          if ($env:GITHUB_PACKAGES_OUTCOME -ne "success") { $failures += "GitHub Packages push: $env:GITHUB_PACKAGES_OUTCOME" }
+          if ($failures.Count -gt 0) {
+            $failures | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+          Write-Host "All package publishing targets completed successfully."
