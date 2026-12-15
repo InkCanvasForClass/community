@@ -48,10 +48,11 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
-                ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll, FloatingBarEdgeFlip, StrokeFileOpenTests.RunAll };
+                ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll, FloatingBarEdgeFlip, StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory };
+            if (Array.IndexOf(args, "--camera-provider-only") >= 0) tests = new Action[] { CameraProviderRegistryTests.RunAll };
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
