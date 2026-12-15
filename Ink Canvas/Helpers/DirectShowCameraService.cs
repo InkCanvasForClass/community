@@ -806,6 +806,9 @@ namespace Ink_Canvas.Helpers
                     return false;
                 }
 
+                // Stop/切换后，尚未进入插件回调的旧启动请求也必须失效。
+                int previewGeneration = System.Threading.Interlocked.Increment(ref _providerPreviewGeneration);
+
                 // 订阅必须在启动之前：插件可能在 StartCamera 内同步推第一帧
                 registry.FrameSubmitted += OnProviderCameraFrameSubmitted;
                 _isProviderPreview = true;

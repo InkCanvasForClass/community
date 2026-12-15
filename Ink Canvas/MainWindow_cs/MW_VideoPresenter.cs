@@ -2615,6 +2615,9 @@ namespace Ink_Canvas
                     frameRate = resolution.FrameRate;
                 }
 
+                // Stop/切换后，尚未进入插件回调的旧启动请求也必须失效。
+                int startGeneration = System.Threading.Interlocked.Increment(ref _boothProviderStartGeneration);
+
                 // 5) 订阅必须在 StartCamera 之前：插件可能在 StartCamera 内部就同步推出第一帧
                 registry.FrameSubmitted += CameraProviderRegistry_FrameSubmitted;
                 _boothProviderCameraActive = true;
