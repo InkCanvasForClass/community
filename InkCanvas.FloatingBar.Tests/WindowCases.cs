@@ -69,6 +69,27 @@ namespace InkCanvas.FloatingBar.Tests
                 Check(!_window.IsInPPTPresentationMode, "PPT mode should be cleared on disconnect");
                 Near(0.82, _window.ViewboxFloatingBar.Opacity, "desktop toolbar opacity after PPT disconnect");
             });
+            await Case("cursor recovery restores click-through after stale annotation state", async () =>
+            {
+                await Prepare();
+                _window.SetAnnotationModeFromAutomation(true);
+                _window.GridTransparencyFakeBackground.Visibility = Visibility.Visible;
+                _window.GridTransparencyFakeBackground.Opacity = 1;
+                _window.GridTransparencyFakeBackground.Background = System.Windows.Media.Brushes.White;
+                _window.SetTransparentNotHitThrough();
+
+                _window.SetAnnotationModeFromAutomation(false);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                Check(_window.TransparentHitTestState.Contains("passThrough=True"),
+                    "cursor recovery left the main window non-click-through");
+                Check(!_window.inkCanvas.IsHitTestVisible ||
+                      _window.inkCanvas.Visibility != Visibility.Visible,
+                    "cursor recovery left the ink canvas intercepting pointer input");
+                Check(_window.GridTransparencyFakeBackground.Background == System.Windows.Media.Brushes.Transparent,
+                    "cursor recovery left the annotation background visible");
+            });
         }
 
         [StructLayout(LayoutKind.Sequential)]

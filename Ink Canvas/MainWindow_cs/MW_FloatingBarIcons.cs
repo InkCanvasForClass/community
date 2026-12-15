@@ -6758,7 +6758,7 @@ namespace Ink_Canvas
             // WindowChrome 模式下窗口没有逐像素透明，点击穿透必须显式跟随工具模式：
             // 鼠标模式放开（WS_EX_TRANSPARENT），批注/选择等模式收回，否则要么一直吞点击，
             // 要么批注时点不到画布。
-            ApplyTransparentHitTestForCurrentMode("tool-mode");
+            ApplyInputRoutingForCurrentTool("tool-mode");
 
             SyncWinRTInkPipelineWithLogicalTool();
 

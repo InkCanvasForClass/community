@@ -42,5 +42,36 @@ namespace Ink_Canvas
             else
                 SetTransparentHitThrough();
         }
+
+        /// <summary>
+        /// 根据当前逻辑工具同步完整的输入路由，而不仅是 Win32 穿透样式。
+        /// 视频展台、白板等模式退出后恢复桌面鼠标时，批注背景和 InkCanvas 命中状态
+        /// 可能仍是旧值；这里复用鼠标工具按钮的标准收尾，避免只恢复工具文字却留下
+        /// “窗口仍不可穿透，必须再点一次鼠标按钮”的状态。
+        /// </summary>
+        private void ApplyInputRoutingForCurrentTool(string reason)
+        {
+            if (IsExternalAnnotationActive)
+            {
+                ApplyPresentationAnnotationRouting();
+                return;
+            }
+
+            if (_isVideoPresenterSpecialMode)
+            {
+                SetTransparentNotHitThrough();
+                return;
+            }
+
+            if (currentMode == 0 &&
+                inkCanvas != null &&
+                string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyCursorInputRouting();
+                return;
+            }
+
+            ApplyTransparentHitTestForCurrentMode(reason);
+        }
     }
 }
