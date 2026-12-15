@@ -268,7 +268,7 @@ namespace Ink_Canvas.Helpers
                 catch (Exception ex)
                 {
                     error = ex.Message;
-                    StopActiveCameraCore();
+                    StopActiveCameraCore(notifyProvider: false);
                     return false;
                 }
 
@@ -356,7 +356,7 @@ namespace Ink_Canvas.Helpers
                 return _activeStarted && _activeCamera != null && _activeSessionId == sessionId;
         }
 
-        private void StopActiveCameraCore()
+        private void StopActiveCameraCore(bool notifyProvider = true)
         {
             ProviderCameraRegistration camera;
             lock (_listLock)
@@ -376,7 +376,7 @@ namespace Ink_Canvas.Helpers
                 // Keep sequence monotonic across camera stop/start transitions.
             }
 
-            if (camera == null) return;
+            if (camera == null || !notifyProvider) return;
             try { camera.Provider.StopCamera(camera.Id); }
             catch (Exception ex) { LogHelper.WriteLogToFile($"[CameraProvider] 停止摄像头失败: {ex.Message}", LogHelper.LogType.Error); }
             LogHelper.WriteLogToFile($"[CameraProvider] 已停止插件摄像头 {camera.DisplayName}（{camera.Key}）", LogHelper.LogType.Info);

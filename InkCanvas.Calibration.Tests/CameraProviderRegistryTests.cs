@@ -136,6 +136,8 @@ namespace InkCanvas.Calibration.Tests
                 Check(!started, "a canceled start request must fail");
                 Check(!startCalled, "a canceled start request must not invoke plugin StartCamera");
                 Check(!registry.IsActive, "a canceled start request must clear the pending active session");
+                Check(provider.StopCount == 0,
+                    "a canceled request must not call StopCamera when StartCamera was never invoked");
             }
             finally { registry.UnregisterByProviderId(provider.ProviderId); }
         }

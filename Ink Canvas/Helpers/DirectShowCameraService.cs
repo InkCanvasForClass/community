@@ -967,7 +967,7 @@ namespace Ink_Canvas.Helpers
             const int preferredW = 1920;
             const int preferredH = 1080;
             int bestIndex = -1;
-            int bestDiff = int.MaxValue;
+            long bestDiff = long.MaxValue;
             var seen = new HashSet<string>();
 
             foreach (var capability in registration.Capabilities)
@@ -983,7 +983,7 @@ namespace Ink_Canvas.Helpers
                     FrameRate = fps,
                 });
 
-                int diff = Math.Abs(capability.Width - preferredW) + Math.Abs(capability.Height - preferredH);
+                long diff = Math.Abs((long)capability.Width - preferredW) + Math.Abs((long)capability.Height - preferredH);
                 if (diff < bestDiff)
                 {
                     bestDiff = diff;
