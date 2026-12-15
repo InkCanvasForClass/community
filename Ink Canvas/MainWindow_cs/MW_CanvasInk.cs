@@ -311,6 +311,8 @@ namespace Ink_Canvas
 
             if (showTransformControls)
                 _pluginCanvasElementsWithTransformControls.Add(element);
+            else
+                _pluginCanvasElementsWithTransformControls.Remove(element);
 
             try
             {
