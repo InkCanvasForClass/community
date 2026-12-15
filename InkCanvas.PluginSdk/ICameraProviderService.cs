@@ -139,8 +139,7 @@ namespace Ink_Canvas.Plugins
         /// <summary>
         /// 宿主请求切换采集格式（来自视频展台的分辨率下拉框）。实现可以：
         /// 调整采集/解码输出尺寸并继续推同一路帧（推荐，无需重启推流）；
-        /// 或返回 false 表示不支持运行时切换，此时宿主仍会重建推流（Stop→Start），
-        /// 并以实际推送的帧尺寸为准渲染（下拉框选择只是期望值）。
+        /// 或返回 false 表示插件不支持所请求的格式；宿主保留当前采集会话，并以实际推送的帧尺寸渲染（下拉框选择只是期望值）。
         /// </summary>
         /// <param name="cameraId">摄像头 Id。</param>
         /// <param name="width">期望宽度（像素），保证是 <see cref="GetCameras"/> 中声明过的能力组合之一。</param>

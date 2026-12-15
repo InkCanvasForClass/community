@@ -85,7 +85,7 @@ public sealed class MyCameraProvider : IPluginCameraProvider
 
     public bool SetCameraFormat(string cameraId, int width, int height, int frameRate)
     {
-        // 能即时切换就返回 true；不支持就返回 false（宿主会重建推流，并按实际帧尺寸渲染）
+        // 能即时切换就返回 true；不支持就返回 false（宿主保留当前采集会话，并按实际推送的帧尺寸渲染）
         return _session?.RequestFormat(width, height, frameRate) ?? false;
     }
 
@@ -162,7 +162,7 @@ Host.GetService<IVideoBoothService>()?.Toggle();
 | `IReadOnlyList<PluginCameraDescriptor> GetCameras()` | UI 线程 | 快速返回缓存的摄像头列表；可为空列表（设备未连接）。 |
 | `bool StartCamera(string cameraId, IPluginCameraFrameSink sink)` | 后台线程 | 启动采集并保存 `sink`。返回 `false` = 启动失败（宿主提示用户）。允许先返回 `true` 再异步连接。 |
 | `void StopCamera(string cameraId)` | 后台线程 | 停止采集、释放资源；返回后不得再调用 `Submit`。 |
-| `bool SetCameraFormat(string cameraId, int w, int h, int fps)` | 后台线程 | 分辨率下拉框切换时调用；返回 `false` 表示不支持运行时切换（宿主会重建推流，按实际帧尺寸渲染）。 |
+| `bool SetCameraFormat(string cameraId, int w, int h, int fps)` | 后台线程 | 分辨率下拉框切换时调用；返回 `false` 表示不支持运行时切换（宿主保留当前采集会话，按实际帧尺寸渲染）。 |
 
 生命周期：**同一时刻宿主最多向一路摄像头推流**。切换摄像头、切换分辨率、退出展台、
 卸载插件都会调用 `StopCamera`。

@@ -2704,7 +2704,7 @@ namespace Ink_Canvas
         {
             bool wasActive = _boothProviderCameraActive;
             _boothProviderCameraActive = false;
-            _boothProviderFrameRenderPending = false;
+            System.Threading.Interlocked.Exchange(ref _boothProviderFrameRenderPending, 0);
 
             try
             {
@@ -2754,13 +2754,13 @@ namespace Ink_Canvas
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    _boothProviderFrameRenderPending = false;
+                    System.Threading.Interlocked.Exchange(ref _boothProviderFrameRenderPending, 0);
                     RenderBoothProviderFrame();
                 }), DispatcherPriority.Render);
             }
             catch (Exception ex)
             {
-                _boothProviderFrameRenderPending = false;
+                System.Threading.Interlocked.Exchange(ref _boothProviderFrameRenderPending, 0);
                 LogHelper.WriteLogToFile($"[CameraProvider] 排队渲染插件帧失败: {ex.Message}", LogHelper.LogType.Info);
             }
         }
