@@ -43,6 +43,10 @@ namespace Ink_Canvas
         /// <summary>为 true 时，下一次成功算出 PDF 边界后的侧栏定位使用宿主 Visual 变换（仅用于刚插入/恢复 PDF 的首帧对齐）。</summary>
         private bool _pdfSidebarNextPositionUseHostTransform;
 
+        private bool ShouldShowElementTransformControls(FrameworkElement element)
+            => element != null && (IsBitmapLikeCanvasElement(element)
+                || _pluginCanvasElementsWithTransformControls.Contains(element));
+
         #region Image
         /// <summary>
         /// 处理图片插入按钮点击事件
@@ -326,13 +330,13 @@ namespace Ink_Canvas
                 ApplyMouseDragTransform(element, currentPoint, dragStartPoint);
 
                 // 如果是图片元素，更新工具栏位置
-                if (IsBitmapLikeCanvasElement(element) && BorderImageSelectionControl?.Visibility == Visibility.Visible)
+                if (ShouldShowElementTransformControls(element) && BorderImageSelectionControl?.Visibility == Visibility.Visible)
                 {
                     UpdateImageSelectionToolbarPosition(element);
                 }
 
                 // 如果是图片元素，更新选择点位置
-                if (IsBitmapLikeCanvasElement(element) && ImageSelectionOverlay?.Visibility == Visibility.Visible)
+                if (ShouldShowElementTransformControls(element) && ImageSelectionOverlay?.Visibility == Visibility.Visible)
                 {
                     UpdateImageResizeHandlesPosition(GetElementActualBounds(element));
                 }
@@ -367,13 +371,13 @@ namespace Ink_Canvas
                 ApplyWheelScaleTransform(element, e);
 
                 // 如果是图片元素，更新工具栏位置
-                if (IsBitmapLikeCanvasElement(element) && BorderImageSelectionControl?.Visibility == Visibility.Visible)
+                if (ShouldShowElementTransformControls(element) && BorderImageSelectionControl?.Visibility == Visibility.Visible)
                 {
                     UpdateImageSelectionToolbarPosition(element);
                 }
 
                 // 如果是图片元素，更新选择点位置
-                if (IsBitmapLikeCanvasElement(element) && ImageSelectionOverlay?.Visibility == Visibility.Visible)
+                if (ShouldShowElementTransformControls(element) && ImageSelectionOverlay?.Visibility == Visibility.Visible)
                 {
                     UpdateImageResizeHandlesPosition(GetElementActualBounds(element));
                 }
@@ -472,13 +476,13 @@ namespace Ink_Canvas
                 ApplyTouchManipulationTransform(element, e);
 
                 // 如果是图片元素，更新工具栏位置
-                if (IsBitmapLikeCanvasElement(element) && BorderImageSelectionControl?.Visibility == Visibility.Visible)
+                if (ShouldShowElementTransformControls(element) && BorderImageSelectionControl?.Visibility == Visibility.Visible)
                 {
                     UpdateImageSelectionToolbarPosition(element);
                 }
 
                 // 如果是图片元素，更新选择点位置
-                if (IsBitmapLikeCanvasElement(element) && ImageSelectionOverlay?.Visibility == Visibility.Visible)
+                if (ShouldShowElementTransformControls(element) && ImageSelectionOverlay?.Visibility == Visibility.Visible)
                 {
                     UpdateImageResizeHandlesPosition(GetElementActualBounds(element));
                 }
@@ -794,7 +798,7 @@ namespace Ink_Canvas
                 return;
             }
 
-            if (IsBitmapLikeCanvasElement(element))
+            if (ShouldShowElementTransformControls(element))
             {
                 if (BorderImageSelectionControl != null)
                 {
