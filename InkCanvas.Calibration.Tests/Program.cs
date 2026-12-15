@@ -37,17 +37,9 @@ namespace InkCanvas.Calibration.Tests
             SettingsManager.Settings = new Settings();
             if (UInk.UInkReaderTests.IsRequested(args)) return UInk.UInkReaderTests.Dispatch(args);
             int failed = 0;
-<<<<<<< net10 (ours)
             var tests = new Action[] { TouchCalibrationTests.RunAll, PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
                 SpringSolverTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
-                PalmGroupInputTests.RunAll, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
-||||||| net6 (base)
-            var tests = new Action[] { PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
-                PalmGroupInputTests.RunAll, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
-=======
-            var tests = new Action[] { PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
                 PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
->>>>>>> net6 (incoming)
                 TemporaryPalmModePreservesAnnotation, PendingPointGroupPreservesAnnotation, TemporaryPalmModeDoesNotNotifyPlugin,
                 EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller,
                 AutoStartMigrationPreservesOtherSettings, AutoStartMigrationKeepsExplicitValues,
@@ -58,14 +50,8 @@ namespace InkCanvas.Calibration.Tests
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll, FloatingBarEdgeFlip, StrokeFileOpenTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
-<<<<<<< net10 (ours)
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
-            if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
-||||||| net6 (base)
-            if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
-=======
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory };
->>>>>>> net6 (incoming)
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
