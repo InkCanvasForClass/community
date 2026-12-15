@@ -170,17 +170,24 @@ namespace Ink_Canvas.Helpers
 
         public void Unregister(IPluginCameraProvider provider)
         {
-            if (provider == null || string.IsNullOrWhiteSpace(provider.ProviderId)) return;
+            if (provider == null) return;
             lock (_lifecycleLock)
             {
-                bool owns;
+                string registeredProviderId = null;
                 lock (_listLock)
-                    owns = _registrations.Any(r => string.Equals(r.ProviderId, provider.ProviderId, StringComparison.OrdinalIgnoreCase)
-                        && ReferenceEquals(r.Provider, provider))
-                        || (_activeCamera != null
-                            && string.Equals(_activeCamera.ProviderId, provider.ProviderId, StringComparison.OrdinalIgnoreCase)
-                            && ReferenceEquals(_activeCamera.Provider, provider));
-                if (owns) UnregisterByProviderIdCore(provider.ProviderId);
+                {
+                    // Use the immutable registration identity, not a potentially mutable property
+                    // on the plugin object. Reference equality also protects a replacement instance
+                    // that happens to use the same manifest Id.
+                    var registration = _registrations.FirstOrDefault(r => ReferenceEquals(r.Provider, provider));
+                    if (registration != null)
+                        registeredProviderId = registration.ProviderId;
+                    else if (_activeCamera != null && ReferenceEquals(_activeCamera.Provider, provider))
+                        registeredProviderId = _activeCamera.ProviderId;
+                }
+
+                if (!string.IsNullOrWhiteSpace(registeredProviderId))
+                    UnregisterByProviderIdCore(registeredProviderId);
             }
         }
 
