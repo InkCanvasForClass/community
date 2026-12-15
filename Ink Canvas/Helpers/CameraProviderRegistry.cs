@@ -46,6 +46,8 @@ namespace Ink_Canvas.Helpers
 
         private ProviderCameraRegistration _activeCamera;
         private bool _activeStarted;
+        private long _nextSessionId;
+        private long _activeSessionId;
         private byte[] _frameFrontBuffer;
         private byte[] _frameBackBuffer;
         private int _frameWidth;
@@ -225,14 +227,21 @@ namespace Ink_Canvas.Helpers
                 StopActiveCameraCore();
 
                 // StartCamera 可以同步提交第一帧，因此必须在调用插件前启用 sink。
+                long sessionId;
                 lock (_listLock)
                 {
                     _activeCamera = current;
                     _activeStarted = true;
+                    if (_nextSessionId == long.MaxValue) _nextSessionId = 0;
+                    sessionId = ++_nextSessionId;
+                    _activeSessionId = sessionId;
                 }
 
+                // Give each StartCamera invocation a unique sink. A late callback from an older
+                // session cannot submit frames into a newer active camera after a switch/restart.
+                var sessionSink = new ProviderFrameSink(this, current.Key, sessionId);
                 bool started;
-                try { started = current.Provider.StartCamera(current.Id, this); }
+                try { started = current.Provider.StartCamera(current.Id, sessionSink); }
                 catch (Exception ex)
                 {
                     started = false;
@@ -297,6 +306,7 @@ namespace Ink_Canvas.Helpers
                 camera = _activeCamera;
                 _activeCamera = null;
                 _activeStarted = false;
+                _activeSessionId = 0;
             }
 
             lock (_frameLock)
@@ -316,6 +326,37 @@ namespace Ink_Canvas.Helpers
 
         public bool Submit(byte[] bgr24Buffer, int width, int height, int stride, long timestampMs = 0L)
         {
+            string cameraKey;
+            long sessionId;
+            lock (_listLock)
+            {
+                if (!_activeStarted || _activeCamera == null) return false;
+                cameraKey = _activeCamera.Key;
+                sessionId = _activeSessionId;
+            }
+            return SubmitForSession(cameraKey, sessionId, bgr24Buffer, width, height, stride, timestampMs);
+        }
+
+        private bool IsSessionActive(string cameraKey, long sessionId)
+        {
+            lock (_listLock)
+            {
+                return _activeStarted
+                    && _activeCamera != null
+                    && _activeSessionId == sessionId
+                    && string.Equals(_activeCamera.Key, cameraKey, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        private bool SubmitForSession(
+            string cameraKey,
+            long sessionId,
+            byte[] bgr24Buffer,
+            int width,
+            int height,
+            int stride,
+            long timestampMs)
+        {
             if (bgr24Buffer == null || width <= 0 || height <= 0 || width > int.MaxValue / 3) return false;
             int minimumStride = width * 3;
             if (stride < minimumStride || stride <= 0) return false;
@@ -325,7 +366,13 @@ namespace Ink_Canvas.Helpers
             lock (_frameLock)
             {
                 lock (_listLock)
-                    if (!_activeStarted || _activeCamera == null) return false;
+                {
+                    if (!_activeStarted
+                        || _activeCamera == null
+                        || _activeSessionId != sessionId
+                        || !string.Equals(_activeCamera.Key, cameraKey, StringComparison.OrdinalIgnoreCase))
+                        return false;
+                }
 
                 int count = (int)bytes;
                 if (_frameBackBuffer == null || _frameBackBuffer.Length < count) _frameBackBuffer = new byte[count];
@@ -341,6 +388,28 @@ namespace Ink_Canvas.Helpers
             }
             RaiseFrameSubmitted();
             return true;
+        }
+
+        private sealed class ProviderFrameSink : IPluginCameraFrameSink
+        {
+            private readonly CameraProviderRegistry _registry;
+            private readonly string _cameraKey;
+            private readonly long _sessionId;
+
+            public ProviderFrameSink(CameraProviderRegistry registry, string cameraKey, long sessionId)
+            {
+                _registry = registry;
+                _cameraKey = cameraKey;
+                _sessionId = sessionId;
+            }
+
+            public bool IsActive => _registry.IsSessionActive(_cameraKey, _sessionId);
+
+            public bool Submit(byte[] bgr24Buffer, int width, int height, int stride, long timestampMs = 0L)
+            {
+                return _registry.SubmitForSession(
+                    _cameraKey, _sessionId, bgr24Buffer, width, height, stride, timestampMs);
+            }
         }
 
         public bool TryGetLatestFrameInfo(out int width, out int height, out int stride, out long timestampMs)

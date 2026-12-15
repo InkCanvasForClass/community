@@ -101,8 +101,9 @@ namespace Ink_Canvas.Plugins
     /// <see cref="SetCameraFormat"/> 由宿主在后台线程调用，实现里不要做长耗时阻塞操作
     /// （启动网络连接之类的异步工作请在实现内部转后台进行，先返回 true 再异步连，首帧到达前
     /// 宿主显示"正在启动摄像头…"）。<see cref="GetCameras"/> 可能在 UI 线程调用，应快速返回缓存结果。</para>
-    /// <para>生命周期：同一时刻宿主最多只向一路摄像头推流；切换摄像头/分辨率、退出展台、
-    /// 卸载插件时会调用 <see cref="StopCamera"/>。插件必须保证 StopCamera 后不再调用 Submit。</para>
+    /// <para>生命周期：同一时刻宿主最多只向一路摄像头推流；每次 StartCamera 都会收到一个独立的
+    /// 会话 sink。切换摄像头/分辨率、退出展台、卸载插件时会调用 <see cref="StopCamera"/>；
+    /// StopCamera 后该会话 sink 永久失效，即使同一摄像头随后重新启动也不会复用旧 sink。</para>
     /// </summary>
     public interface IPluginCameraProvider
     {

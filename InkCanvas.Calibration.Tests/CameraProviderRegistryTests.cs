@@ -74,6 +74,10 @@ namespace InkCanvas.Calibration.Tests
             string providerId = "camera-provider-tests." + Guid.NewGuid().ToString("N");
             var oldProvider = new TestProvider(providerId);
             var replacement = new TestProvider(providerId);
+            IPluginCameraFrameSink oldSink = null;
+            IPluginCameraFrameSink replacementSink = null;
+            oldProvider.OnStart = (id, sink) => { oldSink = sink; return true; };
+            replacement.OnStart = (id, sink) => { replacementSink = sink; return true; };
             try
             {
                 registry.Register(oldProvider);
@@ -84,6 +88,16 @@ namespace InkCanvas.Calibration.Tests
                 Check(oldProvider.StopCount == 1, "old provider should be stopped once");
                 Check(ReferenceEquals(registry.Find(providerId, "camera").Provider, replacement),
                     "new provider instance should own the registration");
+
+                Check(registry.TryStartCamera(registry.Find(providerId, "camera"), 0, 0, 0, out error),
+                    "replacement provider should start: " + error);
+                Check(oldSink != null && !oldSink.IsActive,
+                    "the old session sink must become inactive when its camera is replaced");
+                Check(!oldSink.Submit(new byte[12], 2, 2, 6),
+                    "late frames from an old session must be rejected");
+                Check(replacementSink != null && replacementSink.Submit(new byte[12], 2, 2, 6),
+                    "the replacement session must still accept frames");
+
                 registry.Unregister(oldProvider);
                 Check(registry.Find(providerId, "camera") != null,
                     "unregistering a stale provider instance must not remove its replacement");
