@@ -111,6 +111,8 @@ jobs:
           }
 
       - name: Push to GitHub Packages
+        id: push-github-packages
+        continue-on-error: true
         # 同步推一份到 GitHub Packages NuGet 源，让仓库侧栏 Packages 区块亮起。
         # 默认私有；首次发布后到仓库 Packages 页 → Make public。
         # GitHub Packages NuGet 源 URL 只用 OWNER（组织或用户），不带仓库名；包归属由 nuspec 的 RepositoryUrl 决定。
