@@ -19,6 +19,10 @@ namespace Ink_Canvas
     /// </summary>
     public partial class MainWindow
     {
+        /// <summary>插件元素中主动请求显示宿主变换控制 UI 的元素。</summary>
+        private readonly HashSet<FrameworkElement> _pluginCanvasElementsWithTransformControls =
+            new HashSet<FrameworkElement>();
+
         /// <summary>当前页是否已冻结（墨迹锁定）。</summary>
         internal bool IsPluginPageFrozen => IsCurrentPageFrozen;
 
@@ -299,6 +303,61 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 选中插件插入的画布元素。首次布局尚未完成时，延迟到 Loaded/布局队列后执行。
+        /// </summary>
+        internal bool TrySelectPluginCanvasElement(FrameworkElement element, bool showTransformControls)
+        {
+            if (!ContainsPluginCanvasElement(element)) return false;
+
+            if (showTransformControls)
+                _pluginCanvasElementsWithTransformControls.Add(element);
+
+            try
+            {
+                Action selectWhenReady = () => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!ContainsPluginCanvasElement(element))
+                    {
+                        _pluginCanvasElementsWithTransformControls.Remove(element);
+                        return;
+                    }
+
+                    try
+                    {
+                        SelectElement(element);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"插件选中画布元素失败: {ex.Message}", LogHelper.LogType.Warning);
+                    }
+                }), DispatcherPriority.ContextIdle);
+
+                if (element.IsLoaded)
+                {
+                    selectWhenReady();
+                }
+                else
+                {
+                    RoutedEventHandler loadedHandler = null;
+                    loadedHandler = (sender, args) =>
+                    {
+                        element.Loaded -= loadedHandler;
+                        selectWhenReady();
+                    };
+                    element.Loaded += loadedHandler;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _pluginCanvasElementsWithTransformControls.Remove(element);
+                LogHelper.WriteLogToFile($"插件选中画布元素调度失败: {ex.Message}", LogHelper.LogType.Warning);
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 从当前画布移除插件插入的控件，写入撤销历史（可按 Ctrl+Z 恢复）。冻结页拒绝变更返回 false。
         /// </summary>
         internal bool RemovePluginCanvasElement(FrameworkElement element)
@@ -327,6 +386,7 @@ namespace Ink_Canvas
 
                 timeMachine.CommitElementRemoveHistory(element);
                 inkCanvas.Children.Remove(element);
+                _pluginCanvasElementsWithTransformControls.Remove(element);
                 SyncPdfPageSidebarWithCanvas();
                 return true;
             }
