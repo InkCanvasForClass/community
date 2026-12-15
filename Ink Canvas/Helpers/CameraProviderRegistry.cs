@@ -221,6 +221,21 @@ namespace Ink_Canvas.Helpers
 
         public bool TryStartCamera(ProviderCameraRegistration camera, int width, int height, int frameRate, out string error)
         {
+            return TryStartCamera(camera, width, height, frameRate, out error, null);
+        }
+
+        /// <summary>
+        /// 启动摄像头并在插件 StartCamera 回调前同步报告本次会话 ID。
+        /// 调用方可用该 ID 精确停止/识别自己启动的会话，不会误停后来启动的其他预览。
+        /// </summary>
+        public bool TryStartCamera(
+            ProviderCameraRegistration camera,
+            int width,
+            int height,
+            int frameRate,
+            out string error,
+            Action<long> onSessionStarting)
+        {
             error = null;
             if (camera == null) { error = "摄像头未注册或已被移除"; return false; }
 
@@ -246,6 +261,17 @@ namespace Ink_Canvas.Helpers
 
                 // Give each StartCamera invocation a unique sink. A late callback from an older
                 // session cannot submit frames into a newer active camera after a switch/restart.
+                try
+                {
+                    onSessionStarting?.Invoke(sessionId);
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                    StopActiveCameraCore();
+                    return false;
+                }
+
                 var sessionSink = new ProviderFrameSink(this, current.Key, sessionId);
                 bool started;
                 try { started = current.Provider.StartCamera(current.Id, sessionSink); }
@@ -303,6 +329,29 @@ namespace Ink_Canvas.Helpers
         public void StopActiveCamera()
         {
             lock (_lifecycleLock) StopActiveCameraCore();
+        }
+
+        /// <summary>仅停止调用方启动的摄像头会话；若活动会话已被其他调用方替换则不操作。</summary>
+        public void StopActiveCamera(long expectedSessionId)
+        {
+            if (expectedSessionId <= 0) return;
+            lock (_lifecycleLock)
+            {
+                lock (_listLock)
+                {
+                    if (!_activeStarted || _activeSessionId != expectedSessionId)
+                        return;
+                }
+                StopActiveCameraCore();
+            }
+        }
+
+        /// <summary>判断指定启动会话是否仍是当前活动会话。</summary>
+        public bool IsSessionActive(long sessionId)
+        {
+            if (sessionId <= 0) return false;
+            lock (_listLock)
+                return _activeStarted && _activeCamera != null && _activeSessionId == sessionId;
         }
 
         private void StopActiveCameraCore()

@@ -65,6 +65,7 @@ namespace Ink_Canvas.Helpers
         // true 表示当前预览由 CameraProviderRegistry 供帧（非 DirectShow），
         // StopPreview 时需要取消 FrameSubmitted 订阅并让插件停止推流。
         private volatile bool _isProviderPreview;
+        private long _providerPreviewSessionId;
 
         // === 复用缓冲区：避免每帧新建 BitmapSource 触发 WPF DUCE 纹理堆积 OOM ===
         // 复用的 WriteableBitmap（UI 线程访问，通过 WritePixels 更新内容；Image.Source 持续指向它，
@@ -817,7 +818,9 @@ namespace Ink_Canvas.Helpers
                     frameRate = cap.FrameRate;
                 }
 
-                if (!registry.TryStartCamera(registration, width, height, frameRate, out string error))
+                if (!registry.TryStartCamera(
+                    registration, width, height, frameRate, out string error,
+                    sessionId => System.Threading.Interlocked.Exchange(ref _providerPreviewSessionId, sessionId)))
                 {
                     StopProviderPreviewCore();
                     ErrorOccurred?.Invoke(this, $"启动插件摄像头失败: {error}");
@@ -855,7 +858,7 @@ namespace Ink_Canvas.Helpers
             }
             try
             {
-                CameraProviderRegistry.Instance.StopActiveCamera();
+                CameraProviderRegistry.Instance.StopActiveCamera(sessionId);
             }
             catch (Exception ex)
             {

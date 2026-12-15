@@ -43,6 +43,7 @@ namespace Ink_Canvas
         // 宿主在 VideoPresenterProviderImage 上渲染（与 VideoCaptureElement 共享变换实例），
         // 拍照直接取 CameraProviderRegistry 缓存的最近一帧。
         private volatile bool _boothProviderCameraActive;
+        private long _boothProviderSessionId;
         private WriteableBitmap _boothProviderWriteableBitmap;
         // 帧到达通知合并标志：插件推帧频率可能高于 UI 渲染，已有一次渲染排队时丢弃后续通知
         private int _boothProviderFrameRenderPending;
@@ -2632,7 +2633,9 @@ namespace Ink_Canvas
                 {
                     try
                     {
-                        started = registry.TryStartCamera(registration, width, height, frameRate, out startError);
+                        started = registry.TryStartCamera(
+                            registration, width, height, frameRate, out startError,
+                            sessionId => System.Threading.Interlocked.Exchange(ref _boothProviderSessionId, sessionId));
                     }
                     catch (Exception ex)
                     {
@@ -2719,7 +2722,7 @@ namespace Ink_Canvas
             {
                 try
                 {
-                    CameraProviderRegistry.Instance.StopActiveCamera();
+                    CameraProviderRegistry.Instance.StopActiveCamera(sessionId);
                 }
                 catch (Exception ex)
                 {
