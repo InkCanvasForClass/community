@@ -2714,6 +2714,7 @@ namespace Ink_Canvas
         {
             bool wasActive = _boothProviderCameraActive;
             _boothProviderCameraActive = false;
+            long sessionId = System.Threading.Interlocked.Exchange(ref _boothProviderSessionId, 0L);
             System.Threading.Interlocked.Exchange(ref _boothProviderFrameRenderPending, 0);
 
             try

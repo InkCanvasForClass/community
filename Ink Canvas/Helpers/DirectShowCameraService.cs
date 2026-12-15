@@ -848,6 +848,7 @@ namespace Ink_Canvas.Helpers
             if (!_isProviderPreview) return;
             _isProviderPreview = false;
             _isCapturing = false;
+            long sessionId = System.Threading.Interlocked.Exchange(ref _providerPreviewSessionId, 0L);
             try
             {
                 CameraProviderRegistry.Instance.FrameSubmitted -= OnProviderCameraFrameSubmitted;
