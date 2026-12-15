@@ -4,6 +4,7 @@ using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Ink;
@@ -19,9 +20,10 @@ namespace Ink_Canvas
     /// </summary>
     public partial class MainWindow
     {
-        /// <summary>插件元素中主动请求显示宿主变换控制 UI 的元素。</summary>
-        private readonly HashSet<FrameworkElement> _pluginCanvasElementsWithTransformControls =
-            new HashSet<FrameworkElement>();
+        /// <summary>插件元素变换控制 UI 标记；使用弱键，避免删除后被宿主标记长期持有。</summary>
+        private static readonly object PluginCanvasTransformControlsMarker = new object();
+        private readonly ConditionalWeakTable<FrameworkElement, object> _pluginCanvasElementsWithTransformControls =
+            new ConditionalWeakTable<FrameworkElement, object>();
 
         /// <summary>当前页是否已冻结（墨迹锁定）。</summary>
         internal bool IsPluginPageFrozen => IsCurrentPageFrozen;
@@ -310,7 +312,7 @@ namespace Ink_Canvas
             if (!ContainsPluginCanvasElement(element)) return false;
 
             if (showTransformControls)
-                _pluginCanvasElementsWithTransformControls.Add(element);
+                _pluginCanvasElementsWithTransformControls.GetValue(element, key => PluginCanvasTransformControlsMarker);
             else
                 _pluginCanvasElementsWithTransformControls.Remove(element);
 
