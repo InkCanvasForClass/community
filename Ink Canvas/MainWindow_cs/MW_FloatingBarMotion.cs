@@ -41,6 +41,21 @@ namespace Ink_Canvas
             public Point CurrentPosition => new Point(_solverX.Position, _solverY.Position);
             public Vector CurrentVelocity => new Vector(_solverX.Velocity, _solverY.Velocity);
 
+            /// <summary>
+            /// 平移弹簧坐标系但不移动窗口。布局原点改变而窗口应保持不动时，同步平移当前位置和目标，
+            /// 避免下一帧仍按旧目标把窗口拉回。
+            /// </summary>
+            public void Rebase(double deltaX, double deltaY)
+            {
+                if (!IsRunning) return;
+                if (!double.IsFinite(deltaX) || !double.IsFinite(deltaY)) return;
+
+                _solverX.Position += deltaX;
+                _solverY.Position += deltaY;
+                _targetX += deltaX;
+                _targetY += deltaY;
+            }
+
             public void Stop(bool snapToTarget = false)
             {
                 CompositionTarget.Rendering -= OnRendering;

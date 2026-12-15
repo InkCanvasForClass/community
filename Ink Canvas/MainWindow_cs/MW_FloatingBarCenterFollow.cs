@@ -131,6 +131,12 @@ namespace Ink_Canvas
                 : new Thickness(newMargin, margin.Top, margin.Right, margin.Bottom);
 
             // 同帧原子切换：Margin → bar.Margin (keepWindow 命中，零 HWND 挪动) → shift=0
+            if (_floatingBarWindowSpring.IsRunning)
+            {
+                _floatingBarWindowSpring.Rebase(
+                    midTarget.Left - margin.Left,
+                    midTarget.Top - margin.Top);
+            }
             FloatingBarTargetMargin = midTarget;
             UpdateFloatingBarWindowGeometry(force: true);
             SetFloatingBarCenterFollowShift(0.0);
@@ -361,6 +367,14 @@ namespace Ink_Canvas
                     : new Thickness(newMargin, currentTarget.Top, currentTarget.Right, currentTarget.Bottom);
 
                 ViewboxFloatingBar.BeginAnimation(FrameworkElement.MarginProperty, null);
+                // 最终居中把补偿并入布局 Margin。若窗口弹簧仍在飞，它的坐标也以旧 Margin 为基准；
+                // 同步平移坐标系，避免下一帧把窗口拉回旧宽度对应的位置。
+                if (_floatingBarWindowSpring.IsRunning)
+                {
+                    _floatingBarWindowSpring.Rebase(
+                        nextTarget.Left - currentTarget.Left,
+                        nextTarget.Top - currentTarget.Top);
+                }
                 FloatingBarTargetMargin = nextTarget;
                 // 先更新 bar.Margin（命中 keepWindow，不动 HWND），紧接着同帧清零 RenderTransform，
                 // 视觉位置 margin_0 + shift*scale == newMargin + 0 逐像素恒等。

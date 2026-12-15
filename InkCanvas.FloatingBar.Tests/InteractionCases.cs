@@ -32,7 +32,9 @@ namespace InkCanvas.FloatingBar.Tests
             await Case("idle mini bar snaps with animations disabled", MiniBarMotionDisabled);
         }
 
-        private Rect Head => Bounds(_window.BorderFloatingBarMoveControls, Root);
+        private Rect Head => OwnerBounds(_window.BorderFloatingBarMoveControls, _window);
+        private Rect OwnerBar => OwnerBounds(_window.GridFloatingBarContainer, _window);
+        private Rect OwnerViewport => new Rect(0, 0, _window.ActualWidth, _window.ActualHeight);
 
         private async Task PlacementRetarget()
         {
@@ -61,17 +63,17 @@ namespace InkCanvas.FloatingBar.Tests
         private async Task EnterPpt()
         {
             await Prepare();
+            MainWindow.Settings.Appearance.ToolbarMotionPreset = 0;
             _window.IsInPPTPresentationMode = true;
             _window.UpdateToolbarComponentVisibility();
-            await Until("PPT-only components settled", () => Idle && View("exit").IsVisible);
-            var trace = await Record("PPT centers the final toolbar", () => Do(() => _window.ShowFloatingBar(FloatingBarPlacement.PptExpanded)),
-                () => Bar.Y, () => Idle);
-            Travel(trace, trace[0], trace[^1], true, "PPT bottom placement", 0.2);
+            // 真实放映开始会同时启动组件跨度动画和窗口落位弹簧；最终居中必须在两者交叠时仍成立。
+            _window.ShowFloatingBar(FloatingBarPlacement.PptExpanded);
+            await Until("PPT entry motion settled", () => Idle);
             await Hold("settled PPT toolbar", () =>
             {
                 Expanded();
-                Near(ScreenCenter, Center(Bar), "PPT center after exit button appears", 1);
-                Near(Viewport.Bottom + 2, Bar.Bottom, "PPT bottom alignment", 1);
+                Near(OwnerViewport.Width / 2, Center(OwnerBar), "PPT center after exit button appears", 1);
+                Near(OwnerViewport.Bottom + 2, OwnerBar.Bottom, "PPT bottom alignment", 1);
                 Check(CanHit(View("exit"), Root), "PPT exit button does not receive input");
             });
         }
@@ -85,11 +87,15 @@ namespace InkCanvas.FloatingBar.Tests
             _window.ShowFloatingBar(FloatingBarPlacement.PptExpanded, skipAnimation: true);
             await Until("placed for slides", () => Idle && Math.Abs(Head.Y - 140) < 1);
             // 同步窗口期：放映结束回调可能先于 PPT 模式标志清除。
-            var frames = await Record("PPT exit", () => _window.SettleFloatingBarAfterExitAsync(fold, true, "animation tests"), () => Bar.Y, () => Idle);
-            Travel(frames, frames[0], frames[^1], true, "PPT exit position", 1);
+            var frames = await Record("PPT exit", () => _window.SettleFloatingBarAfterExitAsync(fold, true, "animation tests"), () => OwnerBar.Y, () => Idle);
+            EndpointChange(frames, frames[0], frames[^1], "PPT exit position", 1);
             await Hold("PPT exit end state", () =>
             {
-                if (fold) Folded();
+                if (fold)
+                {
+                    Check(_window.isFloatingBarFolded && !OwnerBar.IntersectsWith(OwnerViewport),
+                        "PPT exit did not leave the folded toolbar offscreen");
+                }
                 else { Expanded(); AtPoint(desktop, Head.TopLeft, "restored desktop head"); }
             });
         }
@@ -108,9 +114,13 @@ namespace InkCanvas.FloatingBar.Tests
             await _window.RestoreFloatingBarAfterBoardExitAsync(false).WaitAsync(Deadline);
             await Hold("expanded board exit", () => { Expanded(); AtPoint(dragged, Head.TopLeft, "board exit stays put"); });
             await _window.RestoreFloatingBarAfterBoardExitAsync(true).WaitAsync(Deadline);
-            await Hold("folded board exit", Folded);
-            var frames = await Record("expand on board exit", () => _window.RestoreFloatingBarAfterBoardExitAsync(false), () => Bar.Y, () => Idle);
-            Travel(frames, frames[0], dragged.Y, true, "board exit expand", 1);
+            await Hold("folded board exit", () =>
+            {
+                Check(_window.isFloatingBarFolded && !OwnerBar.IntersectsWith(OwnerViewport),
+                    "board exit did not leave the folded toolbar offscreen");
+            });
+            var frames = await Record("expand on board exit", () => _window.RestoreFloatingBarAfterBoardExitAsync(false), () => OwnerBar.Y, () => Idle);
+            EndpointChange(frames, frames[0], dragged.Y, "board exit expand", 1);
             await Hold("restored from fold on board exit", () => { Expanded(); AtPoint(dragged, Head.TopLeft, "board exit restored saved head"); });
         }
 

@@ -46,7 +46,7 @@ namespace Ink_Canvas.Plugins.Services
             if (descriptor.NavigateAsync == null)
                 throw new ArgumentException("NavigateAsync callback is required.", nameof(descriptor));
 
-            return _dispatcher.InvokeAsync(() =>
+            return _dispatcher.InvokeAsync(async () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -62,7 +62,7 @@ namespace Ink_Canvas.Plugins.Services
                 // 结束之前的外部演示源（若存在）
                 if (_activeSource != null)
                 {
-                    EndAsyncCore(_activeSource.Id);
+                    await EndAsyncCoreAsync(_activeSource.Id);
                 }
 
                 lock (_lock)
@@ -71,38 +71,48 @@ namespace Ink_Canvas.Plugins.Services
                     CurrentPage = Math.Max(1, Math.Min(descriptor.CurrentPage, descriptor.PageCount));
                 }
 
-                // 触发宿主放映模式：设置标志 + 显示翻页条 + 工具栏布局切换
-                _mainWindow.IsInPPTPresentationMode = true;
-                _mainWindow.ArePPTControlsVisible = true;
-                _mainWindow.AttachPresentationSelection(descriptor);
-                _mainWindow.UpdateToolbarComponentVisibility();
+                bool activated = _mainWindow.BeginExternalPresentationSession(
+                    descriptor.Id,
+                    CurrentPage,
+                    descriptor.PageCount,
+                    () =>
+                    {
+                        _mainWindow.AttachPresentationSelection(descriptor);
 
-                // 浮动栏像真实 PPT 放映一样重新定位（居中、缩进）。
-                _mainWindow.UpdateToolbarPosition();
+                        // 浮动栏像真实 PPT 放映一样重新定位（居中、缩进）。
+                        _mainWindow.UpdateToolbarPosition();
 
-                // 外部放映期间开启主窗口置顶维护，确保工具栏和翻页条始终悬浮于课件视窗上方
-                WindowTopmostManager.StartTopmostMaintenance(_mainWindow);
+                        // 外部放映期间开启主窗口置顶维护，确保工具栏和翻页条始终悬浮于课件视窗上方
+                        WindowTopmostManager.StartTopmostMaintenance(_mainWindow);
 
-                _mainWindow.PPTUIManager?.UpdateSlideShowStatus(
-                    isInSlideShow: true,
-                    currentSlide: CurrentPage,
-                    totalSlides: descriptor.PageCount);
-
-                // 抑制 PPT 时间胶囊与快捷面板（它们依赖 PPTManager 数据）
-                _mainWindow.UpdatePPTTimeCapsuleVisibility();
-                _mainWindow.UpdatePPTQuickPanelVisibility();
+                        // 抑制依赖真实 PPTManager 数据的悬浮组件。
+                        _mainWindow.UpdatePPTTimeCapsuleVisibility();
+                        _mainWindow.UpdatePPTQuickPanelVisibility();
+                    });
+                if (!activated)
+                {
+                    lock (_lock)
+                    {
+                        if (_activeSource?.Id == descriptor.Id)
+                        {
+                            _activeSource = null;
+                            CurrentPage = 0;
+                        }
+                    }
+                    return false;
+                }
 
                 LogHelper.WriteLogToFile(
                     $"外部演示源 [{descriptor.Id}] 已激活：{CurrentPage}/{descriptor.PageCount} 页。",
                     LogHelper.LogType.Info);
 
                 return true;
-            }).Task;
+            }).Task.Unwrap();
         }
 
         public Task EndAsync(string sourceId = null, CancellationToken cancellationToken = default)
         {
-            return _dispatcher.InvokeAsync(() =>
+            return _dispatcher.InvokeAsync(async () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -122,14 +132,13 @@ namespace Ink_Canvas.Plugins.Services
                     }
                 }
 
-                EndAsyncCore(activeId);
-            }).Task;
+                await EndAsyncCoreAsync(activeId);
+            }).Task.Unwrap();
         }
 
         /// <summary>内部结束逻辑，必须在 UI 线程调用。</summary>
-        private void EndAsyncCore(string activeId)
+        private async Task EndAsyncCoreAsync(string activeId)
         {
-            _mainWindow.DetachPresentationSelection();
             lock (_lock)
             {
                 if (_activeSource == null || _activeSource.Id != activeId) return;
@@ -137,22 +146,22 @@ namespace Ink_Canvas.Plugins.Services
                 CurrentPage = 0;
             }
 
-            _mainWindow.IsInPPTPresentationMode = false;
-            _mainWindow.ArePPTControlsVisible = false;
-            // 必须在清除放映标志后重走桌面鼠标命中策略，不能保留放映期间的画布快照。
-            if (!_mainWindow.IsAnnotating)
-                _mainWindow.ApplyCursorInputRouting();
-            _mainWindow.UpdateToolbarComponentVisibility();
-            _mainWindow.PPTUIManager?.UpdateSlideShowStatus(isInSlideShow: false);
-            _mainWindow.PPTUIManager?.HideAllNavigationPanels();
-            _mainWindow.UpdatePPTTimeCapsuleVisibility();
-            _mainWindow.UpdatePPTQuickPanelVisibility();
+            await _mainWindow.EndExternalPresentationSessionAsync(
+                activeId,
+                () =>
+                {
+                    _mainWindow.DetachPresentationSelection();
 
-            // 浮动栏恢复到桌面模式的定位。
-            _mainWindow.UpdateToolbarPosition();
+                    // 必须在清除放映标志后重走桌面鼠标命中策略，不能保留放映期间的画布快照。
+                    if (!_mainWindow.IsAnnotating)
+                        _mainWindow.ApplyCursorInputRouting();
 
-            // 退出外部放映，停止置顶维护
-            WindowTopmostManager.StopTopmostMaintenance();
+                    // 浮动栏恢复到桌面模式的定位。
+                    _mainWindow.UpdateToolbarPosition();
+
+                    // 退出外部放映，停止置顶维护。
+                    WindowTopmostManager.StopTopmostMaintenance();
+                });
 
             LogHelper.WriteLogToFile(
                 $"外部演示源 [{activeId}] 已结束。",
@@ -227,12 +236,12 @@ namespace Ink_Canvas.Plugins.Services
         /// <summary>
         /// 宿主需要强制结束外部演示源时调用（例如真实 PPT 开始放映、程序退出）。
         /// </summary>
-        internal void ForceEnd(string reason)
+        internal Task ForceEnd(string reason)
         {
             string activeId;
             lock (_lock)
             {
-                if (_activeSource == null) return;
+                if (_activeSource == null) return Task.CompletedTask;
                 activeId = _activeSource.Id;
             }
 
@@ -240,7 +249,7 @@ namespace Ink_Canvas.Plugins.Services
                 $"外部演示源 [{activeId}] 被强制结束：{reason}",
                 LogHelper.LogType.Warning);
 
-            EndAsyncCore(activeId);
+            return EndAsyncCoreAsync(activeId);
         }
 
         /// <summary>当前外部演示源是否禁用页码点击。</summary>

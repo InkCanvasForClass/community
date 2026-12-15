@@ -5398,11 +5398,6 @@ namespace Ink_Canvas
                         VideoPresenter_OnExitWhiteboardMode();
                         currentMode = 0;
 
-                        // 退出白板的公共兜底：所有入口（浮动栏按钮、白板工具栏、热键、自动收纳、IPC）
-                        // 都汇聚到这里，统一按当前放映状态重新评估翻页条可见性。
-                        // 真实 PPT 与外部演示源（插件注册的 PDF 等）都能恢复，非放映场景维持隐藏。
-                        _pptUIManager?.UpdateNavigationPanelsVisibility();
-
                         AutomationBootstrap.Monitor?.NotifyInternalStateChanged();
                         GridBackgroundCover.Visibility = Visibility.Collapsed;
                         AnimationsHelper.HideWithSlideAndFade(BlackboardLeftSide);
@@ -5531,6 +5526,11 @@ namespace Ink_Canvas
                         break;
                 }
             }
+
+            // 白板与 PPT 画布共用 MainWindow，而四条翻页条位于独立的 chrome 宿主窗口。
+            // 所有模式入口最终都经过这里：按切换后的状态重新广播一次层级意图，
+            // 压掉切换期间排队中的展开/淡入请求。
+            _pptUIManager?.UpdateNavigationPanelsVisibility();
 
             SyncPdfPageSidebarWithCanvas();
 

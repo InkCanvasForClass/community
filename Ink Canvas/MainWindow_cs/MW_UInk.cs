@@ -768,7 +768,7 @@ namespace Ink_Canvas
                     return index;
                 });
                 if (generation != _uinkOpenRequest ||
-                    (pptArchive && (showGeneration != _showGeneration || isEnteredSlideShowEndEvent || currentMode != 0))) return null;
+                    (pptArchive && (showGeneration != _showGeneration || _pptPresentationEndRequested || currentMode != 0))) return null;
                 if (TryBlockFrozenPageMutation("打开 UInk 文件")) return null;
                 if (projection?.Workspace == null || projection.Pages.Count + projection.RetainedPages.Count == 0 ||
                     (pptArchive && projection.Workspace.WorkspaceType != (int)UInkWorkspaceType.Presentation))

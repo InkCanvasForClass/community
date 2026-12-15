@@ -491,26 +491,9 @@ namespace Ink_Canvas
                     PenIcon_Click(null, null);
                 }
 
-                // 只有在PPT放映模式下且页数有效时才显示翻页按钮
-                if (ArePPTControlsVisible &&
-                    IsInPPTPresentationMode &&
-                    PPTManager?.IsInSlideShow == true &&
-                    PPTManager?.SlidesCount > 0)
-                {
-                    var dops = Settings.PowerPointSettings.PPTButtonsDisplayOption.ToString();
-                    var dopsc = dops.ToCharArray();
-                    if (dopsc[0] == '2' && !isDisplayingOrHidingBlackboard) AnimationsHelper.ShowWithFadeIn(LeftBottomPanelForPPTNavigation);
-                    if (dopsc[1] == '2' && !isDisplayingOrHidingBlackboard) AnimationsHelper.ShowWithFadeIn(RightBottomPanelForPPTNavigation);
-                    if (dopsc[2] == '2' && !isDisplayingOrHidingBlackboard) AnimationsHelper.ShowWithFadeIn(LeftSidePanelForPPTNavigation);
-                    if (dopsc[3] == '2' && !isDisplayingOrHidingBlackboard) AnimationsHelper.ShowWithFadeIn(RightSidePanelForPPTNavigation);
-                }
-                else
-                {
-                    LeftBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                    RightBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                    LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                    RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                }
+                // 翻页条显隐统一交给 PPTUIManager：它会在执行时重新检查白板状态，
+                // 避免较慢的展开动画在白板已经打开后又把翻页层弹回来。
+                _pptUIManager?.UpdateNavigationPanelsVisibility();
 
                 if (currentMode == 0)
                 {
@@ -526,8 +509,14 @@ namespace Ink_Canvas
                 // 还没跑：此刻工具栏还比最终形态窄，按它居中会偏右。如果在这里先摆一次、
                 // 应用段结束再按最终宽度摆第二次，用户看到的就是"工具栏先居中、随后左移"。
                 // 所以窗口期内不落位，由 OnPPTSlideShowBegin 在可见性应用完后统一落位一次。
-                bool isPptBeginWindow = _pptSlideShowBeginning && !IsInPPTPresentationMode;
-                if (!isPptBeginWindow)
+                bool isPptBeginWindow =
+                    PptLifecyclePhase == PptPresentationPhase.Starting &&
+                    !IsInPPTPresentationMode;
+                // 退出 PPT 时由结束收尾统一执行一次桌面落位，避免先按 PPT 场景展开、
+                // 再被最终桌面位置覆盖，出现两段式回弹。
+                bool deferToPresentationExit =
+                    PptLifecyclePhase == PptPresentationPhase.Ending;
+                if (!isPptBeginWindow && !deferToPresentationExit)
                 {
                     // 其余放映开始窗口期（例如外部演示源）仍走放映档：
                     // 只认 IsInPPTPresentationMode 会按桌面档算出任务栏上方的位置。

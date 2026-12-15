@@ -714,7 +714,10 @@ namespace Ink_Canvas
         private static double LocalAnchor(double clientExtent, double headOffset)
             => clientExtent / 2.0 - headOffset;
 
-        private bool IsPptPlacementScene => IsInPPTPresentationMode || _pptSlideShowBeginning;
+        private bool IsPptPlacementScene =>
+            PptLifecyclePhase == PptPresentationPhase.Starting ||
+            (IsInPPTPresentationMode &&
+             PptLifecyclePhase != PptPresentationPhase.Ending);
 
         internal FloatingBarPlacement CurrentFloatingBarPlacement
         {

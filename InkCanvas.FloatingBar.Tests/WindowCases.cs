@@ -69,6 +69,66 @@ namespace InkCanvas.FloatingBar.Tests
                 Check(!_window.IsInPPTPresentationMode, "PPT mode should be cleared on disconnect");
                 Near(0.82, _window.ViewboxFloatingBar.Opacity, "desktop toolbar opacity after PPT disconnect");
             });
+            await Case("whiteboard suppresses the PPT navigation layer", async () =>
+            {
+                await Prepare();
+                _window.IsInPPTPresentationMode = true;
+                _window.currentMode = 1;
+                _window.LeftBottomPanelForPPTNavigation.Visibility = Visibility.Visible;
+                _window.RightBottomPanelForPPTNavigation.Visibility = Visibility.Visible;
+                _window.LeftSidePanelForPPTNavigation.Visibility = Visibility.Visible;
+                _window.RightSidePanelForPPTNavigation.Visibility = Visibility.Visible;
+
+                var pptUi = new PPTUIManager(_window);
+                pptUi.UpdateNavigationPanelsVisibility();
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                Check(_window.LeftBottomPanelForPPTNavigation.Visibility == Visibility.Collapsed,
+                    "left-bottom PPT navigation leaked above the whiteboard");
+                Check(_window.RightBottomPanelForPPTNavigation.Visibility == Visibility.Collapsed,
+                    "right-bottom PPT navigation leaked above the whiteboard");
+                Check(_window.LeftSidePanelForPPTNavigation.Visibility == Visibility.Collapsed,
+                    "left-side PPT navigation leaked above the whiteboard");
+                Check(_window.RightSidePanelForPPTNavigation.Visibility == Visibility.Collapsed,
+                    "right-side PPT navigation leaked above the whiteboard");
+            });
+            await Case("external presentation session owns presentation UI state", async () =>
+            {
+                await Prepare();
+                int activated = 0;
+                int ended = 0;
+
+                bool began = _window.BeginExternalPresentationSession(
+                    "pdf:window-cases",
+                    2,
+                    5,
+                    () => activated++);
+                Check(began, "external presentation session was rejected");
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                Check(_window.PptLifecyclePhase == PptPresentationPhase.Active,
+                    "external presentation did not reach Active");
+                Check(_window.PptPresentationKind == PptPresentationKind.External,
+                    "external presentation used the wrong lifecycle kind");
+                Check(_window.IsInPPTPresentationMode, "external presentation did not enter PPT UI mode");
+                Check(activated == 1, "external presentation activation callback ran incorrectly");
+
+                await _window.EndExternalPresentationSessionAsync(
+                    "pdf:window-cases",
+                    () => ended++);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                Check(_window.PptLifecyclePhase == PptPresentationPhase.Idle,
+                    "external presentation did not return to Idle");
+                Check(_window.PptPresentationKind == PptPresentationKind.None,
+                    "external presentation kind leaked after exit");
+                Check(!_window.IsInPPTPresentationMode,
+                    "external presentation left PPT UI mode enabled");
+                Check(ended == 1, "external presentation cleanup callback ran incorrectly");
+            });
             await Case("cursor recovery restores click-through after stale annotation state", async () =>
             {
                 await Prepare();
