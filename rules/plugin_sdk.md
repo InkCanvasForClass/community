@@ -142,6 +142,21 @@ SecurityVerdict verdict = host.EvaluateTrust(packagePath, expectedSha256, declar
 |------|------|
 | `ICanvasInkService` | 画布墨迹与工具状态：读取 `CurrentTool`/`CanvasSize`，切换工具、读写墨迹 |
 | `ICanvasElementService` | 画布元素：插入/移除/查询/选中任意 WPF 控件；可请求宿主旋转/删除工具栏与缩放控制点 |
+
+示例：插件无需访问 `MainWindow`/`InkCanvas` 私有成员，即可读取当前工具、画布尺寸，并插入后选中交互控件：
+
+```csharp
+var ink = host.GetService<ICanvasInkService>();
+var elements = host.GetService<ICanvasElementService>();
+
+PluginInkTool currentTool = ink?.CurrentTool ?? PluginInkTool.Pen;
+Size canvasSize = ink?.CanvasSize ?? Size.Empty;
+
+if (elements?.InsertElement(myControl) == true)
+    elements.TrySelectElement(myControl, showTransformControls: true);
+```
+
+`TrySelectElement(..., showTransformControls: true)` 由宿主绑定选择/拖动/触摸事件，并管理旋转/删除工具栏与缩放控制点；插件不应自行反射获取 `inkCanvas`、`MainWindow` 或私有事件处理器。
 | `IRecognitionService` | 墨迹识别（`PluginRecognitionEngine`，中文/英文/数学 等） |
 | `IInkEffectService` | 墨迹特效（笔迹发光等） |
 | `ICanvasCompositionService` | 画布合成：导出 PNG / 插入图片 / 粘贴剪贴板图 |
