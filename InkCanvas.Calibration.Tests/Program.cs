@@ -38,7 +38,7 @@ namespace InkCanvas.Calibration.Tests
             if (UInk.UInkReaderTests.IsRequested(args)) return UInk.UInkReaderTests.Dispatch(args);
             int failed = 0;
             var tests = new Action[] { PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
-                PalmGroupInputTests.RunAll, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
+                PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
                 TemporaryPalmModePreservesAnnotation, PendingPointGroupPreservesAnnotation, TemporaryPalmModeDoesNotNotifyPlugin,
                 EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller,
                 AutoStartMigrationPreservesOtherSettings, AutoStartMigrationKeepsExplicitValues,
@@ -84,6 +84,16 @@ namespace InkCanvas.Calibration.Tests
         private static void Check(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
+        }
+
+        private static void PalmEraserUsesBatchedEraseHistory()
+        {
+            Check(!MainWindow.ShouldBatchStrokeEraseHistory(InkCanvasEditingMode.None, false),
+                "ordinary input must not be classified as an erase batch");
+            Check(MainWindow.ShouldBatchStrokeEraseHistory(InkCanvasEditingMode.EraseByPoint, false),
+                "area/point erasing must retain grouped history");
+            Check(MainWindow.ShouldBatchStrokeEraseHistory(InkCanvasEditingMode.None, true),
+                "palm erasing must retain grouped history while InkCanvas is temporarily disabled");
         }
 
         private static void DeleteDirectoryWithRetry(string path)
