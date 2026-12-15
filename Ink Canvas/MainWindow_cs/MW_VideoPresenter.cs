@@ -2703,6 +2703,13 @@ namespace Ink_Canvas
         }
 
         /// <summary>停止插件摄像头预览并清理 UI/订阅（幂等）。</summary>
+        private bool IsBoothProviderSessionActive()
+        {
+            return _boothProviderCameraActive
+                && CameraProviderRegistry.Instance.IsSessionActive(
+                    System.Threading.Interlocked.Read(ref _boothProviderSessionId));
+        }
+
         private void StopBoothProviderCamera()
         {
             bool wasActive = _boothProviderCameraActive;
@@ -2751,7 +2758,7 @@ namespace Ink_Canvas
         /// </summary>
         private void CameraProviderRegistry_FrameSubmitted(object sender, EventArgs e)
         {
-            if (!_boothProviderCameraActive) return;
+            if (!IsBoothProviderSessionActive()) return;
             if (System.Threading.Interlocked.Exchange(ref _boothProviderFrameRenderPending, 1) != 0) return;
             try
             {
@@ -2774,7 +2781,7 @@ namespace Ink_Canvas
         /// </summary>
         private void RenderBoothProviderFrame()
         {
-            if (!_boothProviderCameraActive) return;
+            if (!IsBoothProviderSessionActive()) return;
             if (VideoPresenterProviderImage == null) return;
             // 照片预览页不渲染直播帧（与 VideoCaptureElement 在照片页被 Collapsed 的行为一致）
             if (_boothCurrentPhotoIndex >= 0) return;
@@ -3239,10 +3246,11 @@ namespace Ink_Canvas
                 //   2. CaptureCurrentFrame()：从 D3DImage.CopyBackBuffer 拿 BitmapSource（GPU 内存拷贝）
                 // 优先用 _lastFrame（System.Drawing.Bitmap，已应用旋转）；
                 // 若为 null（NewVideoSample 未触发），用 CaptureCurrentFrame 直接拿 BitmapSource。
+                bool providerSessionActive = IsBoothProviderSessionActive();
                 Bitmap frame = null;
                 // 插件摄像头：始终走第二条路径（取最近帧），避免复用其它路径留下的 _lastFrame
                 // 而漏掉下面的旋转/镜像处理（路径1 假定帧内容已由采样回调旋转好）。
-                if (!_boothProviderCameraActive)
+                if (!providerSessionActive)
                 {
                     lock (_videoPresenterFrameLock)
                     {
@@ -3257,7 +3265,7 @@ namespace Ink_Canvas
                     // SampleGrabber 路径未填充 _lastFrame，走第二条路径拿帧：
                     //   - 插件摄像头（camera provider）：直接取宿主缓存的最近一帧（不依赖 D3DImage）
                     //   - DirectShow 摄像头：从 D3DImage.CopyBackBuffer 回读
-                    if (_boothProviderCameraActive)
+                    if (providerSessionActive)
                     {
                         fallbackBitmapSource = CameraProviderRegistry.Instance.GetLatestFrameBitmapSource();
                     }
@@ -3269,7 +3277,7 @@ namespace Ink_Canvas
                     {
                         LogHelper.WriteLogToFile(
                             "视频展台拍照: _lastFrame 为 null 且第二条路径拿不到帧，无法拍照"
-                            + $"（插件摄像头={_boothProviderCameraActive}）",
+                            + $"（插件摄像头={providerSessionActive}）",
                             LogHelper.LogType.Warning);
                         // 给用户可见反馈（按钮可能被过早点击，或预览未真正就绪）
                         ShowBoothTransientMessage("预览未就绪，请稍后再试");
@@ -3277,7 +3285,7 @@ namespace Ink_Canvas
                     }
                     LogHelper.WriteLogToFile(
                         $"视频展台拍照: 走路径2 BitmapSource={fallbackBitmapSource.PixelWidth}x{fallbackBitmapSource.PixelHeight}"
-                        + $"（插件摄像头={_boothProviderCameraActive}）",
+                        + $"（插件摄像头={providerSessionActive}）",
                         LogHelper.LogType.Trace);
                 }
                 else if (frame == null)
@@ -5124,7 +5132,7 @@ namespace Ink_Canvas
             }
 
             // 拍照按钮恢复可用（MediaOpened 事件会再次设置 IsEnabled=true，这里先恢复）
-            if (BtnCapturePhoto != null && _cameraService != null && !_boothProviderCameraActive)
+            if (BtnCapturePhoto != null && _cameraService != null && !IsBoothProviderSessionActive())
             {
                 BtnCapturePhoto.IsEnabled = true;
             }

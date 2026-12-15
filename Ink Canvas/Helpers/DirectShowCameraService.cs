@@ -870,9 +870,12 @@ namespace Ink_Canvas.Helpers
         private void OnProviderCameraFrameSubmitted(object sender, EventArgs e)
         {
             if (!_isProviderPreview) return;
+            var registry = CameraProviderRegistry.Instance;
+            long sessionId = System.Threading.Interlocked.Read(ref _providerPreviewSessionId);
+            if (!registry.IsSessionActive(sessionId)) return;
             try
             {
-                var frame = CameraProviderRegistry.Instance.GetLatestFrameBitmapSource();
+                var frame = registry.GetLatestFrameBitmapSource();
                 if (frame != null) FrameReceived?.Invoke(this, new FrameEventArgs { Frame = frame });
             }
             catch (Exception ex)

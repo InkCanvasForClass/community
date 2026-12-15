@@ -76,12 +76,16 @@ namespace InkCanvas.Calibration.Tests
             var replacement = new TestProvider(providerId);
             IPluginCameraFrameSink oldSink = null;
             IPluginCameraFrameSink replacementSink = null;
+            long oldSessionId = 0;
+            long replacementSessionId = 0;
             oldProvider.OnStart = (id, sink) => { oldSink = sink; return true; };
             replacement.OnStart = (id, sink) => { replacementSink = sink; return true; };
             try
             {
                 registry.Register(oldProvider);
-                Check(registry.TryStartCamera(registry.Find(providerId, "camera"), 0, 0, 0, out string error),
+                Check(registry.TryStartCamera(
+                    registry.Find(providerId, "camera"), 0, 0, 0, out string error,
+                    sessionId => oldSessionId = sessionId),
                     "old provider should start: " + error);
                 registry.Register(replacement);
                 Check(!registry.IsActive, "replacing a running provider must stop its old stream");
@@ -89,8 +93,15 @@ namespace InkCanvas.Calibration.Tests
                 Check(ReferenceEquals(registry.Find(providerId, "camera").Provider, replacement),
                     "new provider instance should own the registration");
 
-                Check(registry.TryStartCamera(registry.Find(providerId, "camera"), 0, 0, 0, out error),
+                Check(registry.TryStartCamera(
+                    registry.Find(providerId, "camera"), 0, 0, 0, out error,
+                    sessionId => replacementSessionId = sessionId),
                     "replacement provider should start: " + error);
+                Check(oldSessionId > 0 && replacementSessionId > oldSessionId,
+                    "each start must receive a distinct monotonic session id");
+                registry.StopActiveCamera(oldSessionId);
+                Check(registry.IsSessionActive(replacementSessionId),
+                    "stopping an old session id must not stop the replacement session");
                 Check(oldSink != null && !oldSink.IsActive,
                     "the old session sink must become inactive when its camera is replaced");
                 Check(!oldSink.Submit(new byte[12], 2, 2, 6),
