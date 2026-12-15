@@ -27,6 +27,9 @@ namespace Ink_Canvas.Plugins
         public bool InsertElement(FrameworkElement element, Point position)
             => RunOnUi(() => _mainWindow.InsertPluginCanvasElement(element, position));
 
+        public bool TrySelectElement(FrameworkElement element, bool showTransformControls = false)
+            => RunOnUi(() => _mainWindow.TrySelectPluginCanvasElement(element, showTransformControls));
+
         public bool TryRemoveElement(FrameworkElement element)
             => RunOnUi(() => _mainWindow.RemovePluginCanvasElement(element));
 

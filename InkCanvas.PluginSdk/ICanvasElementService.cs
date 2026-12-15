@@ -38,6 +38,16 @@ namespace Ink_Canvas.Plugins
         bool InsertElement(FrameworkElement element, Point position);
 
         /// <summary>
+        /// 选中当前画布中的元素。可选显示宿主的旋转/删除工具栏与缩放控制点，
+        /// 并在元素拖动、滚轮缩放或触摸变换时自动更新控制点位置。
+        /// 元素尚未完成首次布局时，宿主会在布局完成后执行选中。
+        /// </summary>
+        /// <param name="element">当前画布中的元素。</param>
+        /// <param name="showTransformControls">是否显示宿主变换控制 UI。</param>
+        /// <returns>元素属于当前画布且选中请求已接受时返回 true。</returns>
+        bool TrySelectElement(FrameworkElement element, bool showTransformControls = false);
+
+        /// <summary>
         /// 从当前画布移除指定控件，并写入撤销历史（可按 Ctrl+Z 恢复）。
         /// 控件不在画布上时返回 <c>false</c>。
         /// </summary>
