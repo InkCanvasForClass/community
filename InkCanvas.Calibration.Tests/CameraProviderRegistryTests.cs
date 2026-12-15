@@ -13,6 +13,7 @@ namespace InkCanvas.Calibration.Tests
             UnregisteringAnotherProviderDoesNotStopTheActiveCamera();
             ReplacingProviderStopsOnlyTheOldInstance();
             InvalidFramesAreRejectedAndEventHandlersAreIsolated();
+            CanceledStartDoesNotInvokePlugin();
         }
 
         private static void SynchronousFirstFrameIsAccepted()
@@ -114,6 +115,29 @@ namespace InkCanvas.Calibration.Tests
                     "unregistering a stale provider instance must not remove its replacement");
             }
             finally { registry.UnregisterByProviderId(providerId); }
+        }
+
+        private static void CanceledStartDoesNotInvokePlugin()
+        {
+            var registry = CameraProviderRegistry.Instance;
+            var provider = new TestProvider();
+            bool startCalled = false;
+            provider.OnStart = (id, sink) =>
+            {
+                startCalled = true;
+                return true;
+            };
+            try
+            {
+                registry.Register(provider);
+                bool started = registry.TryStartCamera(
+                    registry.Find(provider.ProviderId, "camera"), 0, 0, 0, out string error,
+                    sessionId => throw new OperationCanceledException("test cancellation"));
+                Check(!started, "a canceled start request must fail");
+                Check(!startCalled, "a canceled start request must not invoke plugin StartCamera");
+                Check(!registry.IsActive, "a canceled start request must clear the pending active session");
+            }
+            finally { registry.UnregisterByProviderId(provider.ProviderId); }
         }
 
         private static void InvalidFramesAreRejectedAndEventHandlersAreIsolated()

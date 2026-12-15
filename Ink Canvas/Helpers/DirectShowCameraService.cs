@@ -66,6 +66,7 @@ namespace Ink_Canvas.Helpers
         // StopPreview 时需要取消 FrameSubmitted 订阅并让插件停止推流。
         private volatile bool _isProviderPreview;
         private long _providerPreviewSessionId;
+        private int _providerPreviewGeneration;
 
         // === 复用缓冲区：避免每帧新建 BitmapSource 触发 WPF DUCE 纹理堆积 OOM ===
         // 复用的 WriteableBitmap（UI 线程访问，通过 WritePixels 更新内容；Image.Source 持续指向它，
@@ -820,7 +821,20 @@ namespace Ink_Canvas.Helpers
 
                 if (!registry.TryStartCamera(
                     registration, width, height, frameRate, out string error,
-                    sessionId => System.Threading.Interlocked.Exchange(ref _providerPreviewSessionId, sessionId)))
+                    sessionId =>
+                    {
+                        if (!_isProviderPreview
+                            || System.Threading.Volatile.Read(ref _providerPreviewGeneration) != previewGeneration)
+                            throw new OperationCanceledException("摄像头预览启动已取消。");
+
+                        System.Threading.Interlocked.Exchange(ref _providerPreviewSessionId, sessionId);
+                        if (!_isProviderPreview
+                            || System.Threading.Volatile.Read(ref _providerPreviewGeneration) != previewGeneration)
+                        {
+                            System.Threading.Interlocked.CompareExchange(ref _providerPreviewSessionId, 0L, sessionId);
+                            throw new OperationCanceledException("摄像头预览启动已取消。");
+                        }
+                    }))
                 {
                     StopProviderPreviewCore();
                     ErrorOccurred?.Invoke(this, $"启动插件摄像头失败: {error}");
@@ -845,10 +859,12 @@ namespace Ink_Canvas.Helpers
         /// <summary>停止插件摄像头预览（幂等）：取消帧订阅并让插件停止推流。</summary>
         private void StopProviderPreviewCore()
         {
-            if (!_isProviderPreview) return;
+            System.Threading.Interlocked.Increment(ref _providerPreviewGeneration);
+            bool wasActive = _isProviderPreview;
             _isProviderPreview = false;
             _isCapturing = false;
             long sessionId = System.Threading.Interlocked.Exchange(ref _providerPreviewSessionId, 0L);
+            if (!wasActive && sessionId <= 0) return;
             try
             {
                 CameraProviderRegistry.Instance.FrameSubmitted -= OnProviderCameraFrameSubmitted;

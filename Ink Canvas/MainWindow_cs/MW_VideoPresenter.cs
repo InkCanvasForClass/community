@@ -44,6 +44,7 @@ namespace Ink_Canvas
         // 拍照直接取 CameraProviderRegistry 缓存的最近一帧。
         private volatile bool _boothProviderCameraActive;
         private long _boothProviderSessionId;
+        private int _boothProviderStartGeneration;
         private WriteableBitmap _boothProviderWriteableBitmap;
         // 帧到达通知合并标志：插件推帧频率可能高于 UI 渲染，已有一次渲染排队时丢弃后续通知
         private int _boothProviderFrameRenderPending;
@@ -2635,7 +2636,20 @@ namespace Ink_Canvas
                     {
                         started = registry.TryStartCamera(
                             registration, width, height, frameRate, out startError,
-                            sessionId => System.Threading.Interlocked.Exchange(ref _boothProviderSessionId, sessionId));
+                            sessionId =>
+                            {
+                                if (!_boothProviderCameraActive
+                                    || System.Threading.Volatile.Read(ref _boothProviderStartGeneration) != startGeneration)
+                                    throw new OperationCanceledException("视频展台预览启动已取消。");
+
+                                System.Threading.Interlocked.Exchange(ref _boothProviderSessionId, sessionId);
+                                if (!_boothProviderCameraActive
+                                    || System.Threading.Volatile.Read(ref _boothProviderStartGeneration) != startGeneration)
+                                {
+                                    System.Threading.Interlocked.CompareExchange(ref _boothProviderSessionId, 0L, sessionId);
+                                    throw new OperationCanceledException("视频展台预览启动已取消。");
+                                }
+                            });
                     }
                     catch (Exception ex)
                     {
@@ -2712,6 +2726,7 @@ namespace Ink_Canvas
 
         private void StopBoothProviderCamera()
         {
+            System.Threading.Interlocked.Increment(ref _boothProviderStartGeneration);
             bool wasActive = _boothProviderCameraActive;
             _boothProviderCameraActive = false;
             long sessionId = System.Threading.Interlocked.Exchange(ref _boothProviderSessionId, 0L);

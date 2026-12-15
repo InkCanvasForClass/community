@@ -291,7 +291,9 @@ namespace Ink_Canvas.Helpers
 
                 lock (_listLock)
                 {
-                    if (_activeCamera == null || !string.Equals(_activeCamera.Key, current.Key, StringComparison.OrdinalIgnoreCase))
+                    if (_activeCamera == null
+                        || _activeSessionId != sessionId
+                        || !string.Equals(_activeCamera.Key, current.Key, StringComparison.OrdinalIgnoreCase))
                     {
                         error = "摄像头在启动过程中已被注销或停止";
                         return false;
