@@ -53,7 +53,7 @@ namespace InkCanvas.Calibration.Tests
             Field("_palmGroupTimer").SetValue(window, new DispatcherTimer());
             foreach (string name in new[] { "_palmGroupTracker", "_palmGroupStrokes", "_palmGroupDevices",
                 "_palmContacts", "_palmSuppressedTouches", "_activeRealtimeTouchStrokeIds", "_activeRealtimeStylusStrokeIds",
-                "_activeTouchStrokeIds", "_realtimeBrushTipStates", "_pauseStraightenTimers", "dec",
+                "_activeTouchStrokeIds", "_realtimeBrushTipStates", "_pauseStraightenTimers", "_secAgentEraseInitialStates", "dec",
                 "<StrokeVisualList>k__BackingField", "<VisualCanvasList>k__BackingField", "<TouchDownPointsList>k__BackingField" })
             {
                 var field = Field(name);
