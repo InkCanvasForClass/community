@@ -36,6 +36,9 @@ namespace Ink_Canvas.Plugins
         /// <summary>当前是否处于画笔/墨迹模式。</summary>
         bool IsPenMode { get; }
 
+        /// <summary>当前画布工具；读取的是宿主当前实际工具状态。</summary>
+        PluginInkTool CurrentTool { get; }
+
         /// <summary>当前页是否已冻结（墨迹锁定，禁止变更）。</summary>
         bool IsPageFrozen { get; }
 
