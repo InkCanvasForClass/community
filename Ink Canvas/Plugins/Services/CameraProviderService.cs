@@ -15,6 +15,18 @@ namespace Ink_Canvas.Plugins
         {
             try
             {
+                if (provider == null) throw new ArgumentNullException(nameof(provider));
+
+                // PluginManager uses manifest.Id as the unload cleanup key. Enforce the same
+                // identity at registration so a provider cannot keep a collectible plugin ALC alive.
+                string pluginId = PluginManager.Instance.CurrentLoadingPluginId;
+                if (string.IsNullOrWhiteSpace(pluginId))
+                    throw new InvalidOperationException("RegisterProvider 必须在插件 Initialize 阶段调用。");
+                if (!string.Equals(provider.ProviderId, pluginId, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException(
+                        $"ProviderId 必须与插件 manifest.Id 一致（当前插件：{pluginId}）。",
+                        nameof(provider));
+
                 Helpers.CameraProviderRegistry.Instance.Register(provider);
             }
             catch (Exception ex)

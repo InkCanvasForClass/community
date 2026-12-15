@@ -68,6 +68,8 @@ namespace Ink_Canvas.Plugins
     {
         /// <summary>
         /// 注册一个摄像头提供者。必须在插件 <c>Initialize</c> 阶段调用（与工具栏/服务等注册动作一致）。
+        /// <see cref="IPluginCameraProvider.ProviderId"/> 必须与当前插件 manifest 的 <c>Id</c> 完全一致；
+        /// 宿主会校验此约束，并使用 manifest Id 在卸载时清理提供者，确保插件程序集可卸载。
         /// <para>重复注册同一 <see cref="IPluginCameraProvider.ProviderId"/> 会覆盖旧的摄像头列表并刷新视频展台下拉框。</para>
         /// </summary>
         /// <param name="provider">摄像头提供者实现，不可为 null。</param>
@@ -105,8 +107,8 @@ namespace Ink_Canvas.Plugins
     public interface IPluginCameraProvider
     {
         /// <summary>
-        /// 提供者唯一标识。建议直接用插件 manifest 的 <c>Id</c>（如 <c>com.example.boothcam</c>），
-        /// 宿主会在卸载插件时按它自动清理该提供者注册的摄像头。
+        /// 提供者唯一标识。必须与插件 manifest 的 <c>Id</c> 完全一致（如 <c>com.example.boothcam</c>）。
+        /// 宿主会校验该值，并在卸载插件时按 manifest Id 自动清理提供者注册的摄像头。
         /// </summary>
         string ProviderId { get; }
 

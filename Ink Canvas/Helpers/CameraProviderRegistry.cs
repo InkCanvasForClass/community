@@ -10,17 +10,18 @@ namespace Ink_Canvas.Helpers
 {
     public sealed class ProviderCameraRegistration
     {
-        internal ProviderCameraRegistration(IPluginCameraProvider provider, PluginCameraDescriptor descriptor)
+        internal ProviderCameraRegistration(IPluginCameraProvider provider, string providerId, PluginCameraDescriptor descriptor)
         {
             Provider = provider;
+            ProviderId = providerId;
             Descriptor = descriptor;
             Id = descriptor.Id;
-            Key = BuildKey(provider.ProviderId, descriptor.Id);
+            Key = BuildKey(providerId, descriptor.Id);
         }
 
         public IPluginCameraProvider Provider { get; }
         public PluginCameraDescriptor Descriptor { get; }
-        public string ProviderId => Provider?.ProviderId ?? "";
+        public string ProviderId { get; }
         public string Id { get; }
         public string Key { get; }
         public string DisplayName => string.IsNullOrWhiteSpace(Descriptor?.DisplayName) ? Id : Descriptor.DisplayName;
@@ -127,7 +128,7 @@ namespace Ink_Canvas.Helpers
                 {
                     _registrations.RemoveAll(r => string.Equals(r.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
                     foreach (var descriptor in descriptors)
-                        _registrations.Add(new ProviderCameraRegistration(provider, descriptor));
+                        _registrations.Add(new ProviderCameraRegistration(provider, providerId, descriptor));
                     if (keepActive)
                         _activeCamera = _registrations.FirstOrDefault(r =>
                             string.Equals(r.ProviderId, providerId, StringComparison.OrdinalIgnoreCase)

@@ -212,7 +212,7 @@ cameraProvider?.RegisterProvider(new MyCameraProvider());   // 实现 IPluginCam
 
 要点：
 
-- `IPluginCameraProvider.ProviderId` 建议直接用插件 `manifest.Id`：宿主卸载插件时按它兜底清理。
+- `IPluginCameraProvider.ProviderId` 必须与插件 `manifest.Id` 一致：宿主卸载插件时按它兜底清理。
 - `GetCameras()` 返回 `PluginCameraDescriptor[]`（Id / DisplayName / Capabilities），
   宿主据此填下拉框与分辨率下拉框；`DisplayName` 建议带「（插件）」后缀以便与 USB 摄像头区分。
 - `StartCamera(cameraId, sink)` 启动采集并保存 `sink`；采集线程调用
