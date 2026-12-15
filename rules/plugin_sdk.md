@@ -219,8 +219,7 @@ cameraProvider?.RegisterProvider(new MyCameraProvider());   // 实现 IPluginCam
   `sink.Submit(byte[] bgr24, width, height, stride, timestampMs)` 推帧。
   像素格式固定 **BGR24 / top-down**，`stride = (w*3+3)&~3`。
 - `StopCamera` 应尽快返回；返回后不得再 `Submit`（`Submit` 返回 false 也意味着应停采集）。
-- 分辨率下拉框由 `Capabilities` 填充；`SetCameraFormat` 返回 false 时宿主会重建推流，
-  并按实际帧尺寸渲染。
+- 分辨率下拉框由 `Capabilities` 填充；`SetCameraFormat` 返回 false 时表示不支持所请求格式，宿主保留当前采集会话，并按实际推送的帧尺寸渲染。
 - 属性调节（亮度/对比度等）当前对插件摄像头不生效，展台属性滑块自动置灰。
 - 与 DirectShow 虚拟摄像头路线互不冲突，可长期共存：本接口只对宿主可见，随插件安装/卸载。
 
