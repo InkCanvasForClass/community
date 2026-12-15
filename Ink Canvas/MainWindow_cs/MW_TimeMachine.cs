@@ -576,19 +576,13 @@ namespace Ink_Canvas
             if (e.Added.Count != 0 || e.Removed.Count != 0)
                 MarkCurrentPageInkChanged();
 
-<<<<<<< net10 (ours)
             // 长按撤销清屏：清空前已显式提交可撤销历史，这里吞掉事件路径的自动重复提交
             // （含点擦分支的批量收集），避免产生重复历史或污染橡皮擦批处理。
             if (_suppressClearHistoryCommit && _currentCommitType == CommitReason.ClearingCanvas)
                 return;
 
-            if ((e.Added.Count != 0 || e.Removed.Count != 0) && IsEraseByPoint)
-||||||| net6 (base)
-            if ((e.Added.Count != 0 || e.Removed.Count != 0) && IsEraseByPoint)
-=======
             bool batchEraseHistory = IsEraseHistoryBatchingActive;
             if ((e.Added.Count != 0 || e.Removed.Count != 0) && batchEraseHistory)
->>>>>>> net6 (incoming)
             {
                 if (AddedStroke == null) AddedStroke = new StrokeCollection();
                 if (ReplacedStroke == null) ReplacedStroke = new StrokeCollection();
