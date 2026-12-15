@@ -43,7 +43,13 @@ namespace Ink_Canvas
         /// <summary>
         /// 是否为点橡皮擦模式
         /// </summary>
-        private bool IsEraseByPoint => inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
+        private bool IsEraseHistoryBatchingActive =>
+            ShouldBatchStrokeEraseHistory(inkCanvas.EditingMode, isPalmEraserActive);
+
+        // Palm erasing temporarily switches InkCanvas to None to suppress its built-in eraser.
+        // It must nevertheless use the same grouped undo history as point/area erasing.
+        internal static bool ShouldBatchStrokeEraseHistory(InkCanvasEditingMode editingMode, bool palmEraserActive) =>
+            palmEraserActive || editingMode == InkCanvasEditingMode.EraseByPoint;
 
         /// <summary>
         /// 替换的笔画集合
@@ -570,12 +576,19 @@ namespace Ink_Canvas
             if (e.Added.Count != 0 || e.Removed.Count != 0)
                 MarkCurrentPageInkChanged();
 
+<<<<<<< net10 (ours)
             // 长按撤销清屏：清空前已显式提交可撤销历史，这里吞掉事件路径的自动重复提交
             // （含点擦分支的批量收集），避免产生重复历史或污染橡皮擦批处理。
             if (_suppressClearHistoryCommit && _currentCommitType == CommitReason.ClearingCanvas)
                 return;
 
             if ((e.Added.Count != 0 || e.Removed.Count != 0) && IsEraseByPoint)
+||||||| net6 (base)
+            if ((e.Added.Count != 0 || e.Removed.Count != 0) && IsEraseByPoint)
+=======
+            bool batchEraseHistory = IsEraseHistoryBatchingActive;
+            if ((e.Added.Count != 0 || e.Removed.Count != 0) && batchEraseHistory)
+>>>>>>> net6 (incoming)
             {
                 if (AddedStroke == null) AddedStroke = new StrokeCollection();
                 if (ReplacedStroke == null) ReplacedStroke = new StrokeCollection();
@@ -603,7 +616,7 @@ namespace Ink_Canvas
                 {
                     ReplacedStroke = e.Removed;
                 }
-                else if (!IsEraseByPoint || _currentCommitType == CommitReason.ClearingCanvas)
+                else if (!batchEraseHistory || _currentCommitType == CommitReason.ClearingCanvas)
                 {
                     timeMachine.CommitStrokeEraseHistory(e.Removed);
                 }
