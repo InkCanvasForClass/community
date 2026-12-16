@@ -41,6 +41,7 @@ namespace InkCanvas.Calibration.Tests
                 PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
                 TemporaryPalmModePreservesAnnotation, PendingPointGroupPreservesAnnotation, TemporaryPalmModeDoesNotNotifyPlugin,
                 EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller,
+                PptOpacityUpdateWaitsForDispatcher,
                 AutoStartMigrationPreservesOtherSettings, AutoStartMigrationKeepsExplicitValues,
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
@@ -51,7 +52,7 @@ namespace InkCanvas.Calibration.Tests
                 InkGeometrySemanticTests.RunAll, HandDrawnGeometryDatasetTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory };
-            if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
+            if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, PptOpacityUpdateWaitsForDispatcher };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
@@ -649,6 +650,39 @@ namespace InkCanvas.Calibration.Tests
             Check(savedIndices.Count == 5, $"Five eraser size choices saved only {savedIndices.Count} distinct index value(s)");
             Check(eventWidths.Count == 5,
                 $"Five eraser size choices produced only {eventWidths.Count} actual hit-test width(s): {string.Join(", ", eventWidths)}");
+        }
+
+        private static void PptOpacityUpdateWaitsForDispatcher()
+        {
+            var previousSettings = SettingsManager.Settings;
+            var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
+            typeof(Window).GetConstructor(Type.EmptyTypes).Invoke(window, Array.Empty<object>());
+            Window toolbar = null;
+
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                toolbar = (Window)Activator.CreateInstance(typeof(Ink_Canvas.Windows.FloatingToolbarWindow),
+                    Members, null, new object[] { window }, null);
+                Set(window, "_floatingToolbarWindow", toolbar);
+
+                var manager = new PPTUIManager(window);
+                var viewbox = (Viewbox)toolbar.FindName("ViewboxFloatingBar");
+                Check(viewbox != null, "Floating toolbar viewbox was not initialized");
+
+                // 调用来自工作线程，必须等 UI Dispatcher 真正写入后才完成。
+                Task update = Task.Run(() => manager.SetFloatingBarOpacityAsync(0.37));
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Check(update.Wait(TimeSpan.FromSeconds(2)), "Awaited opacity update did not complete");
+                Check(Math.Abs(viewbox.Opacity - 0.37) < 0.001,
+                    $"Expected opacity 0.37 after awaited update, got {viewbox.Opacity:F3}");
+            }
+            finally
+            {
+                toolbar?.Close();
+                window.Close();
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void PptEndRequestDoesNotBlockCaller()
