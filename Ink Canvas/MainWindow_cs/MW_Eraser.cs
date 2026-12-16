@@ -97,6 +97,10 @@ namespace Ink_Canvas
 
             // 设置橡皮擦样式
             UpdateEraserStyle();
+
+            // 启动/恢复会话可能已经先进入擦除模式；Loaded 时再按当前真实模式
+            // 校准一次，避免覆盖层保持 Collapsed 后输入落到 WPF 原生直接删除。
+            SyncEraserOverlayForCurrentEditingMode();
         }
 
         /// <summary>
@@ -235,6 +239,29 @@ namespace Ink_Canvas
                 return false;
             return inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint
                 || inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke;
+        }
+
+        /// <summary>
+        /// 兜底：橡皮模式下若触摸已落到 InkCanvas（覆盖层意外失活），仍由覆盖层接管，
+        /// 避免 WPF 原生 EraseByStroke 抢先直接删除而绕过半透明预览。
+        /// </summary>
+        private bool TryTakeOverEraserTouchFromInkCanvas(TouchEventArgs e)
+        {
+            if (_isVideoPresenterSpecialMode || IsExternalAnnotationActive || IsCurrentPageFrozen)
+                return false;
+            if (isPalmEraserActive || inkCanvas == null || eraserOverlayCanvas == null) return false;
+            if (inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
+                && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke)
+                return false;
+
+            SyncEraserOverlayForCurrentEditingMode();
+            if (!eraserOverlayCanvas.IsHitTestVisible) return false;
+            if (!eraserOverlayCanvas.CaptureTouch(e.TouchDevice)) return false;
+
+            StartEraserPointer(EraserKeyTouchBase + e.TouchDevice.Id,
+                e.GetTouchPoint(inkCanvas).Position, false);
+            e.Handled = true;
+            return true;
         }
 
         private void EraserOverlay_StylusDown(object sender, StylusDownEventArgs e)
@@ -389,7 +416,9 @@ namespace Ink_Canvas
             var state = new EraserPointerState
             {
                 Key = key,
-                LineMode = isUsingStrokesEraser && !forceAreaMode,
+                // 以画布当前真实模式为准：笔尾/手掌擦会临时改写或恢复模式，
+                // 单独的 isUsingStrokesEraser 缓存可能滞后并让后续线擦走错分支。
+                LineMode = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke && !forceAreaMode,
                 LastPoint = point,
                 HasLastPoint = true
             };
@@ -632,6 +661,7 @@ namespace Ink_Canvas
                 if (!_strokeErasePreviewLayer.Visuals.Contains(visual))
                     _strokeErasePreviewLayer.AddVisual(visual);
             _strokeErasePreviewLayer.Visibility = Visibility.Visible;
+            SetLiveInkLayersOccludedByLinePreview(true);
         }
 
         /// <summary>抬手/手势接管后真正删除线擦预览，并合并成一条撤销记录。</summary>
@@ -656,9 +686,24 @@ namespace Ink_Canvas
         private void ClearLineErasePreview()
         {
             _pendingLineEraseVisuals?.Clear();
-            if (_strokeErasePreviewLayer == null) return;
-            _strokeErasePreviewLayer.Clear();
-            _strokeErasePreviewLayer.Visibility = Visibility.Collapsed;
+            SetLiveInkLayersOccludedByLinePreview(false);
+            if (_strokeErasePreviewLayer != null)
+            {
+                _strokeErasePreviewLayer.Clear();
+                _strokeErasePreviewLayer.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        /// <summary>
+        /// 普通手写笔迹可能经过实时墨迹层或多线程墨迹层（Z=900/901），
+        /// 这些层若残留同位置的完整副本，会盖住或叠实半透明预览，使墨迹看起来直接消失。
+        /// 线擦预览期间临时隐藏这两层，结束后恢复。
+        /// </summary>
+        private void SetLiveInkLayersOccludedByLinePreview(bool occluded)
+        {
+            var visibility = occluded ? Visibility.Collapsed : Visibility.Visible;
+            if (RealtimeInkLayer != null) RealtimeInkLayer.Visibility = visibility;
+            if (MultithreadedInkLayer != null) MultithreadedInkLayer.Visibility = visibility;
         }
 
         /// <summary>
@@ -1114,6 +1159,26 @@ namespace Ink_Canvas
                 eraserOverlayCanvas.IsHitTestVisible = true;
                 eraserOverlayCanvas.Visibility = Visibility.Visible;
             }
+        }
+
+        /// <summary>
+        /// 在绕过 EditingModeChanged 的保护性恢复路径后，按最终编辑模式重新同步橡皮覆盖层。
+        /// 线擦/面积擦必须由覆盖层接管，否则触摸会落到 WPF 原生线擦并绕过半透明预览。
+        /// </summary>
+        private void SyncEraserOverlayForCurrentEditingMode()
+        {
+            if (inkCanvas == null || eraserOverlayCanvas == null) return;
+
+            bool shouldEnable = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint
+                || (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke
+                    && !_isVideoPresenterSpecialMode);
+            if (shouldEnable)
+            {
+                EnableEraserOverlay();
+                return;
+            }
+
+            DisableEraserOverlay();
         }
 
         /// <summary>

@@ -3619,14 +3619,17 @@ namespace Ink_Canvas
                     // 用户主动切换工具，清除临时保存的触摸模式，防止后续抬手误覆盖用户的主动选择
                     _boothTouchSavedInkEditingMode = null;
                 }
+                // 显式工具切换后由当前工具接管 Manipulation；旧的触摸书写快照
+                // 不能在后续抬手时把状态又恢复回来（尤其是展台套索切到 Select 后）。
+                _hasStoredInkCanvasManipulationStateForTouchInk = false;
                 if (newMode == InkCanvasEditingMode.Select)
                 {
-                    if (!_isVideoPresenterSpecialMode)
-                    {
-                        inkCanvas.IsManipulationEnabled = false;
-                    }
+                    // 单指套索必须由 InkCanvas 原生选择状态机接管；开启 Manipulation 会
+                    // 先把触点提升为手势，导致套索既不画路径也选不中墨迹。
+                    // 展台双指手势会在第二指落下时再显式打开 Manipulation。
+                    inkCanvas.IsManipulationEnabled = false;
                 }
-                else if (newMode == InkCanvasEditingMode.Ink)
+                else if (newMode == InkCanvasEditingMode.Ink || _isVideoPresenterSpecialMode)
                 {
                     inkCanvas.IsManipulationEnabled = true;
                 }

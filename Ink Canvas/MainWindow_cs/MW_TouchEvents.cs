@@ -2152,13 +2152,15 @@ namespace Ink_Canvas
                             _hasStoredInkCanvasManipulationStateForTouchInk = false;
                         }
                     }
-                    else if (inkCanvas != null
-                        && boothTool == LogicalInkTool.Select
-                        && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
+                    else if (inkCanvas != null && boothTool == LogicalInkTool.Select)
                     {
                         // 第一指 + 套索选择：保持 Select，让 InkCanvas 原生套索状态机完整运行。
-                        // 第二个触点落下时才临时切 None，让双指手势操作展台预览。
-                        inkCanvas.EditingMode = InkCanvasEditingMode.Select;
+                        // 必须关闭单指 Manipulation，否则第一指会被当作展台预览手势吞掉，
+                        // InkCanvas 收不到可形成原生套索的 Stylus 输入。
+                        // 第二个触点落下时再临时切 None 并打开 Manipulation，让双指手势操作预览。
+                        if (inkCanvas.EditingMode != InkCanvasEditingMode.Select)
+                            inkCanvas.EditingMode = InkCanvasEditingMode.Select;
+                        inkCanvas.IsManipulationEnabled = false;
                     }
                     else if (inkCanvas != null
                         && (boothTool == LogicalInkTool.BoardRoam || boothTool == LogicalInkTool.Cursor)
@@ -2193,6 +2195,8 @@ namespace Ink_Canvas
                 e.Handled = true;
                 return;
             }
+
+            if (TryTakeOverEraserTouchFromInkCanvas(e)) return;
 
             if (TrackCanvasGestureTouchDown(e)) return;
 

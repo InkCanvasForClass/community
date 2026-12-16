@@ -537,6 +537,7 @@ namespace Ink_Canvas
             _palmGroupSavedMode = null;
             if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
             if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+            SyncEraserOverlayForCurrentEditingMode();
             SetCursorBasedOnEditingMode(inkCanvas);
         }
 
@@ -707,7 +708,10 @@ namespace Ink_Canvas
                 if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
                 if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
             }
-            if (eraserOverlayCanvas != null) eraserOverlayCanvas.IsHitTestVisible = false;
+            // 手掌擦期间借用了橡皮覆盖层的命中控制并调用过 DisableEraserOverlay。
+            // 恢复工具模式时 _changingPalmMode 让 EditingModeChanged 提前返回，因此这里必须
+            // 主动按最终模式重新同步覆盖层；否则后续线擦会绕过预览直接交给 WPF 原生擦除。
+            SyncEraserOverlayForCurrentEditingMode();
             SetCursorBasedOnEditingMode(inkCanvas);
         }
 

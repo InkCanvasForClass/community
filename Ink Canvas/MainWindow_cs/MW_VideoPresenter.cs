@@ -2573,6 +2573,8 @@ namespace Ink_Canvas
             try
             {
                 inkCanvas.EditingMode = targetMode;
+                if (targetMode == InkCanvasEditingMode.Select)
+                    inkCanvas.IsManipulationEnabled = false;
                 return;
             }
             catch (Exception ex)
