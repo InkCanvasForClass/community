@@ -207,10 +207,10 @@
     <value>Quick access to commonly used tools like timer and roll call.</value>
   </data>
   <data name="Oobe_EnableGlobalHotkeys" xml:space="preserve">
-    <value>Enable global hotkeys in mouse mode</value>
+    <value>Enable global hotkeys</value>
   </data>
   <data name="Oobe_EnableGlobalHotkeysDesc" xml:space="preserve">
-    <value>Specific hotkeys can be adjusted in Settings → Personalization.</value>
+    <value>Off by default. When enabled, hotkeys follow the current mode. Customize them in Settings → Shortcuts.</value>
   </data>
   <data name="Oobe_Step5Title" xml:space="preserve">
     <value>PowerPoint Integration</value>

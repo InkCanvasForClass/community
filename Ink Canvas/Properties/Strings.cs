@@ -227,6 +227,7 @@ namespace Ink_Canvas.Properties
             dict["Board_TwoFingerMove"] = ("FloatingBarStrings", "Board_TwoFingerMove");
             dict["Board_Undo"] = ("FloatingBarStrings", "Board_Undo");
             dict["Board_VideoBooth"] = ("FloatingBarStrings", "Board_VideoBooth");
+            dict["FloatingBar_VideoBoothShort"] = ("FloatingBarStrings", "FloatingBar_VideoBoothShort");
             dict["Booth_CameraDevices"] = ("BoothStrings", "CameraDevices");
             dict["Booth_Capture"] = ("BoothStrings", "Capture");
             dict["Booth_BackToCapture"] = ("BoothStrings", "BackToCapture");
@@ -610,6 +611,14 @@ namespace Ink_Canvas.Properties
             dict["Hotkey_NotSet"] = ("CommonStrings", "Hotkey_NotSet");
             dict["Hotkey_InfoBarTitle"] = ("HotkeyStrings", "Hotkey_InfoBarTitle");
             dict["Hotkey_InfoBarMessage"] = ("HotkeyStrings", "Hotkey_InfoBarMessage");
+            dict["Hotkey_EnableGlobalHotkeys"] = ("HotkeyStrings", "Hotkey_EnableGlobalHotkeys");
+            dict["Hotkey_EnableGlobalHotkeysHint"] = ("HotkeyStrings", "Hotkey_EnableGlobalHotkeysHint");
+            dict["Hotkey_StatusOff"] = ("HotkeyStrings", "Hotkey_StatusOff");
+            dict["Hotkey_StatusOnActive"] = ("HotkeyStrings", "Hotkey_StatusOnActive");
+            dict["Hotkey_StatusOnInactive"] = ("HotkeyStrings", "Hotkey_StatusOnInactive");
+            dict["Hotkey_StateOn"] = ("HotkeyStrings", "Hotkey_StateOn");
+            dict["Hotkey_StateOff"] = ("HotkeyStrings", "Hotkey_StateOff");
+            dict["Hotkey_OtherInputBehavior"] = ("HotkeyStrings", "Hotkey_OtherInputBehavior");
             dict["Hotkey_MouseMode"] = ("HotkeyStrings", "Hotkey_MouseMode");
             dict["Hotkey_EnableHotkeysInMouseMode"] = ("HotkeyStrings", "Hotkey_EnableHotkeysInMouseMode");
             dict["Hotkey_EnableHotkeysInMouseModeHint"] = ("HotkeyStrings", "Hotkey_EnableHotkeysInMouseModeHint");
@@ -1185,6 +1194,11 @@ namespace Ink_Canvas.Properties
             dict["Theme_AutoCollapseQuickPanelOnOutsideClick"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanelOnOutsideClick");
             dict["Theme_Upload"] = ("ThemeStrings", "Theme_Upload");
             dict["Theme_UseLegacyFloatingBarUI"] = ("ThemeStrings", "Theme_UseLegacyFloatingBarUI");
+            dict["Theme_ToolbarIconStyle"] = ("ThemeStrings", "Theme_ToolbarIconStyle");
+            dict["Theme_ToolbarIconStyleHint"] = ("ThemeStrings", "Theme_ToolbarIconStyleHint");
+            dict["Theme_ToolbarIconStyle_Outline"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Outline");
+            dict["Theme_ToolbarIconStyle_Solid"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Solid");
+            dict["Theme_ToolbarIconStyle_Original"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Original");
             dict["Theme_WindowBackdrop"] = ("ThemeStrings", "Theme_WindowBackdrop");
             dict["Theme_WindowBackdrop_Acrylic"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic");
             dict["Theme_WindowBackdrop_Acrylic10"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic10");
@@ -1408,6 +1422,7 @@ namespace Ink_Canvas.Properties
             dict["ToolbarItem_Desc_Exit"] = ("FloatingBarStrings", "ToolbarItem_Desc_Exit");
             dict["ToolbarItem_Desc_QuickColorPalette"] = ("FloatingBarStrings", "ToolbarItem_Desc_QuickColorPalette");
             dict["ToolbarItem_Desc_Group"] = ("FloatingBarStrings", "ToolbarItem_Desc_Group");
+            dict["ToolbarItem_Name_Group"] = ("FloatingBarStrings", "ToolbarItem_Name_Group");
             dict["ToolbarItem_Desc_Separator"] = ("FloatingBarStrings", "ToolbarItem_Desc_Separator");
             dict["ToolbarCondition_Annotating"] = ("FloatingBarStrings", "ToolbarCondition_Annotating");
             dict["ToolbarCondition_PPTMode"] = ("FloatingBarStrings", "ToolbarCondition_PPTMode");

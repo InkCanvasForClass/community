@@ -213,4 +213,31 @@
   <data name="ScanModeGrayscale" xml:space="preserve">
     <value>Grayscale</value>
   </data>
+  <data name="PhotoCorrection" xml:space="preserve">
+    <value>Photo correction</value>
+  </data>
+  <data name="EnablePhotoCorrection" xml:space="preserve">
+    <value>Correct photos after capture</value>
+  </data>
+  <data name="PhotoCorrectionDesc" xml:space="preserve">
+    <value>Detects paper edges, fixes perspective and improves text clarity after capture.</value>
+  </data>
+  <data name="ScanEnhance" xml:space="preserve">
+    <value>Document scan enhancement</value>
+  </data>
+  <data name="ScanEnhanceDesc" xml:space="preserve">
+    <value>Cleans the paper background and boosts text contrast when capturing.</value>
+  </data>
+  <data name="MenuOpacity" xml:space="preserve">
+    <value>Menu opacity</value>
+  </data>
+  <data name="MenuOpacityDesc" xml:space="preserve">
+    <value>Adjust the opacity of the visual presenter popup menu.</value>
+  </data>
+  <data name="ToolbarAppearance" xml:space="preserve">
+    <value>Toolbar appearance</value>
+  </data>
+  <data name="ToolbarAppearanceDesc" xml:space="preserve">
+    <value>The visual presenter follows the whiteboard toolbar opacity and scale settings.</value>
+  </data>
 </root>

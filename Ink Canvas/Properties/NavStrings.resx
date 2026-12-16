@@ -303,4 +303,70 @@
   <data name="Nav_FloatingBarSection" xml:space="preserve">
     <value>浮动栏</value>
   </data>
+  <data name="Nav_InterfaceAndTools" xml:space="preserve">
+    <value>界面与工具栏</value>
+  </data>
+  <data name="Nav_WhiteboardAndInput" xml:space="preserve">
+    <value>白板与输入</value>
+  </data>
+  <data name="Nav_TeachAndAutomation" xml:space="preserve">
+    <value>教学与自动化</value>
+  </data>
+  <data name="Nav_NotificationsAndUpdate" xml:space="preserve">
+    <value>通知与更新</value>
+  </data>
+  <data name="Nav_SystemAndData" xml:space="preserve">
+    <value>系统与数据</value>
+  </data>
+  <data name="Nav_ToolbarComponentsHub" xml:space="preserve">
+    <value>工具栏组件</value>
+  </data>
+  <data name="Nav_ToolbarAppearanceHub" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Nav_ToolbarTab_Floating" xml:space="preserve">
+    <value>浮动工具栏</value>
+  </data>
+  <data name="Nav_ToolbarTab_Board" xml:space="preserve">
+    <value>白板工具栏</value>
+  </data>
+  <data name="Nav_ToolbarTab_Themes" xml:space="preserve">
+    <value>主题</value>
+  </data>
+  <data name="Nav_ToolbarTab_Market" xml:space="preserve">
+    <value>主题市场</value>
+  </data>
+  <data name="Nav_VideoBooth" xml:space="preserve">
+    <value>视频展台</value>
+  </data>
+  <data name="Nav_VideoBooth_Menu" xml:space="preserve">
+    <value>菜单</value>
+  </data>
+  <data name="Nav_VideoBooth_Appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Nav_ToolbarComponentsHub_Tooltip" xml:space="preserve">
+    <value>白板与浮动工具栏的组件及更多菜单</value>
+  </data>
+  <data name="Nav_ToolbarAppearanceHub_Tooltip" xml:space="preserve">
+    <value>浮动、白板与视频展台工具栏外观</value>
+  </data>
+  <data name="Nav_VideoBooth_Tooltip" xml:space="preserve">
+    <value>视频展台组件、菜单与外观</value>
+  </data>
+  <data name="Nav_Input_Tooltip" xml:space="preserve">
+    <value>输入模式与实时墨迹路径</value>
+  </data>
+  <data name="Nav_PalmEraser_Tooltip" xml:space="preserve">
+    <value>手掌擦识别与标定</value>
+  </data>
+  <data name="Nav_ToolbarTab_VideoBooth" xml:space="preserve">
+    <value>视频展台工具栏</value>
+  </data>
+  <data name="Nav_Theme" xml:space="preserve">
+    <value>主题</value>
+  </data>
+  <data name="Nav_Theme_Tooltip" xml:space="preserve">
+    <value>浮动栏主题与主题市场</value>
+  </data>
 </root>

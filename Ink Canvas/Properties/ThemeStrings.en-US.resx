@@ -309,6 +309,21 @@
   <data name="Theme_UseLegacyFloatingBarUI" xml:space="preserve">
     <value>Use legacy floating bar UI</value>
   </data>
+  <data name="Theme_ToolbarIconStyle" xml:space="preserve">
+    <value>Toolbar icon style</value>
+  </data>
+  <data name="Theme_ToolbarIconStyleHint" xml:space="preserve">
+    <value>Applies one icon style to the floating, whiteboard, and video booth toolbars</value>
+  </data>
+  <data name="Theme_ToolbarIconStyle_Outline" xml:space="preserve">
+    <value>Outline</value>
+  </data>
+  <data name="Theme_ToolbarIconStyle_Solid" xml:space="preserve">
+    <value>Solid</value>
+  </data>
+  <data name="Theme_ToolbarIconStyle_Original" xml:space="preserve">
+    <value>Original icons</value>
+  </data>
   <data name="Theme_ShowPenColorOnFloatingBarIcon" xml:space="preserve">
     <value>Pen icon shows current ink color</value>
   </data>

@@ -213,4 +213,31 @@
   <data name="ScanModeGrayscale" xml:space="preserve">
     <value>灰度模式</value>
   </data>
+  <data name="PhotoCorrection" xml:space="preserve">
+    <value>照片矫正</value>
+  </data>
+  <data name="EnablePhotoCorrection" xml:space="preserve">
+    <value>拍照后自动矫正</value>
+  </data>
+  <data name="PhotoCorrectionDesc" xml:space="preserve">
+    <value>拍照后自动检测纸张边缘、拉正透视并增强文字清晰度。</value>
+  </data>
+  <data name="ScanEnhance" xml:space="preserve">
+    <value>文档扫描增强</value>
+  </data>
+  <data name="ScanEnhanceDesc" xml:space="preserve">
+    <value>拍照时自动净化纸张背景并增强文字对比度。</value>
+  </data>
+  <data name="MenuOpacity" xml:space="preserve">
+    <value>菜单不透明度</value>
+  </data>
+  <data name="MenuOpacityDesc" xml:space="preserve">
+    <value>调整视频展台弹出菜单的不透明度。</value>
+  </data>
+  <data name="ToolbarAppearance" xml:space="preserve">
+    <value>工具栏外观</value>
+  </data>
+  <data name="ToolbarAppearanceDesc" xml:space="preserve">
+    <value>视频展台沿用白板工具栏的透明度与缩放设置。</value>
+  </data>
 </root>

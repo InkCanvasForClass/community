@@ -207,10 +207,10 @@
     <value>计时器、点名等常用工具的快速入口。</value>
   </data>
   <data name="Oobe_EnableGlobalHotkeys" xml:space="preserve">
-    <value>鼠标模式下启用全局快捷键</value>
+    <value>启用全局快捷键</value>
   </data>
   <data name="Oobe_EnableGlobalHotkeysDesc" xml:space="preserve">
-    <value>具体快捷键可在 设置 → 个性化 中调整。</value>
+    <value>默认关闭。开启后按当前模式生效，具体快捷键可在 设置 → 快捷键 中调整。</value>
   </data>
   <data name="Oobe_Step5Title" xml:space="preserve">
     <value>PowerPoint 联动</value>

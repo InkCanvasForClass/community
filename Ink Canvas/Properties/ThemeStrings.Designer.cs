@@ -208,6 +208,16 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_UseLegacyFloatingBarUI => ResourceManager.GetString(nameof(Theme_UseLegacyFloatingBarUI), _resourceCulture);
 
+        public static string Theme_ToolbarIconStyle => ResourceManager.GetString(nameof(Theme_ToolbarIconStyle), _resourceCulture);
+
+        public static string Theme_ToolbarIconStyleHint => ResourceManager.GetString(nameof(Theme_ToolbarIconStyleHint), _resourceCulture);
+
+        public static string Theme_ToolbarIconStyle_Outline => ResourceManager.GetString(nameof(Theme_ToolbarIconStyle_Outline), _resourceCulture);
+
+        public static string Theme_ToolbarIconStyle_Solid => ResourceManager.GetString(nameof(Theme_ToolbarIconStyle_Solid), _resourceCulture);
+
+        public static string Theme_ToolbarIconStyle_Original => ResourceManager.GetString(nameof(Theme_ToolbarIconStyle_Original), _resourceCulture);
+
         public static string Theme_ShowPenColorOnFloatingBarIcon => ResourceManager.GetString(nameof(Theme_ShowPenColorOnFloatingBarIcon), _resourceCulture);
 
         public static string Theme_ShowPenColorOnBoardToolbarIcon => ResourceManager.GetString(nameof(Theme_ShowPenColorOnBoardToolbarIcon), _resourceCulture);

@@ -140,6 +140,8 @@ namespace Ink_Canvas.Properties
 
         public static string FloatingBar_Whiteboard => ResourceManager.GetString(nameof(FloatingBar_Whiteboard), _resourceCulture);
 
+        public static string FloatingBar_VideoBoothShort => ResourceManager.GetString(nameof(FloatingBar_VideoBoothShort), _resourceCulture);
+
         public static string OldUI_Dark => ResourceManager.GetString(nameof(OldUI_Dark), _resourceCulture);
 
         public static string OldUI_Exit => ResourceManager.GetString(nameof(OldUI_Exit), _resourceCulture);
@@ -189,6 +191,8 @@ namespace Ink_Canvas.Properties
         public static string ToolbarItem_Desc_Gesture => ResourceManager.GetString(nameof(ToolbarItem_Desc_Gesture), _resourceCulture);
 
         public static string ToolbarItem_Desc_Group => ResourceManager.GetString(nameof(ToolbarItem_Desc_Group), _resourceCulture);
+
+        public static string ToolbarItem_Name_Group => ResourceManager.GetString(nameof(ToolbarItem_Name_Group), _resourceCulture);
 
         public static string ToolbarItem_Desc_InkFreeze => ResourceManager.GetString(nameof(ToolbarItem_Desc_InkFreeze), _resourceCulture);
 
