@@ -91,6 +91,16 @@ namespace Ink_Canvas
         [JsonProperty("boardToolbarConfigName")]
         public string BoardToolbarConfigName { get; set; } = "default";
 
+        [JsonProperty("videoBoothToolbarConfigName")]
+        public string VideoBoothToolbarConfigName { get; set; } = "default";
+
+        /// <summary>
+        /// 是否已把视频展台的基础书写工具（套索、漫游、笔、橡皮、撤销、重做）
+        /// 补齐到视频展台工具栏配置中。只迁移一次，用户之后删除组件不会再次补回。
+        /// </summary>
+        [JsonProperty("videoBoothAnnotationToolsMigrated")]
+        public bool VideoBoothAnnotationToolsMigrated { get; set; } = false;
+
         /// <summary>
         /// 是否已把视频展台专用组件（拍照/旋转/矫正/展台菜单）播种到白板工具栏右侧分组。
         /// 只播种一次：用户之后手动删除这些组件，不会再次自动加回。
@@ -812,6 +822,10 @@ namespace Ink_Canvas
         [JsonProperty("videoPresenterMirrorVertical")]
         public bool VideoPresenterMirrorVertical { get; set; } = false;
 
+        /// <summary>视频展台弹窗菜单不透明度，范围 0.5..1.0。</summary>
+        [JsonProperty("videoPresenterMenuOpacity")]
+        public double VideoPresenterMenuOpacity { get; set; } = 1.0;
+
         /// <summary>
         /// 视频展台旋转角度，0/1/2/3 分别对应 0°/90°/180°/270°，0 为摄像头默认方向。
         /// 与 <see cref="CameraSettings.RotationAngle"/> 独立，仅作用于展台预览/拍照。
@@ -1234,6 +1248,13 @@ namespace Ink_Canvas
         [JsonProperty("useLegacyFloatingBarUI")]
         public bool UseLegacyFloatingBarUI { get; set; } = false;
 
+        /// <summary>
+        /// 工具栏图标风格：0 = 镂空，1 = 不镂空（实心），2 = 原版图标。
+        /// 统一作用于浮动工具栏、白板工具栏和视频展台工具栏。
+        /// </summary>
+        [JsonProperty("toolbarIconStyle")]
+        public int ToolbarIconStyle { get; set; } = 0;
+
         [JsonProperty("compactFloatingBar")]
         public bool CompactFloatingBar { get; set; } = false;
 
@@ -1263,6 +1284,12 @@ namespace Ink_Canvas
 
         [JsonProperty("quickColorPaletteDisplayMode")]
         public int QuickColorPaletteDisplayMode { get; set; } = 1;
+
+        /// <summary>
+        /// 全局快捷键总开关。默认关闭，关闭时不会注册任何全局快捷键。
+        /// </summary>
+        [JsonProperty("enableGlobalHotkeys")]
+        public bool EnableGlobalHotkeys { get; set; } = false;
 
         [JsonProperty("enableHotkeysInMouseMode")]
         public bool EnableHotkeysInMouseMode { get; set; } = false;
