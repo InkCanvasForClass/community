@@ -8,6 +8,8 @@ using Ink_Canvas;
 using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
+using Ink_Canvas.Windows;
+using Ink_Canvas.Windows.SettingsViews.Handy;
 using Ink_Canvas.Windows.SettingsViews.Pages;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Newtonsoft.Json;
@@ -51,6 +53,9 @@ namespace InkCanvas.Calibration.Tests
                 var page = new HotkeyPage();
                 var allowCard = (LabeledSettingsCard)page.FindName("CardAllowPluginHotkeysWhenGlobalHotkeysOff");
                 Check(allowCard != null, "Hotkey page must contain the plugin fallback card");
+                var undoItem = (HotkeyItem)page.FindName("UndoHotkey");
+                Check(undoItem?.FindName("RootCard") is SettingsCard,
+                    "Hotkey rows must use the settings-center card template");
 
                 typeof(HotkeyPage).GetMethod("LoadMouseModeSetting", Members).Invoke(page, null);
                 Check(allowCard.IsOn, "Plugin fallback card must reflect the saved setting");
