@@ -1,5 +1,7 @@
+using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
@@ -31,6 +33,96 @@ namespace Ink_Canvas.Helpers
         public static PanningMode GetPanningMode(DependencyObject element)
         {
             return (PanningMode)element.GetValue(PanningModeProperty);
+        }
+
+        /// <summary>
+        /// 让 ScrollViewer 统一处理鼠标滚轮。WPF 的嵌套 ListView 自带 ScrollViewer，
+        /// 经常在自身无可滚动空间时仍把滚轮事件吃掉，导致外层页面滚不动。
+        /// 开启后先找指针下真正可滚动的 ScrollViewer，没有则滚动当前外层容器。
+        /// </summary>
+        public static readonly DependencyProperty IsMouseWheelScrollEnabledProperty =
+            DependencyProperty.RegisterAttached(
+                "IsMouseWheelScrollEnabled",
+                typeof(bool),
+                typeof(ScrollViewerPanningHelper),
+                new PropertyMetadata(false, OnMouseWheelScrollEnabledChanged));
+
+        public static void SetIsMouseWheelScrollEnabled(DependencyObject element, bool value)
+        {
+            element.SetValue(IsMouseWheelScrollEnabledProperty, value);
+        }
+
+        public static bool GetIsMouseWheelScrollEnabled(DependencyObject element)
+        {
+            return (bool)element.GetValue(IsMouseWheelScrollEnabledProperty);
+        }
+
+        private static void OnMouseWheelScrollEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is not ScrollViewer scrollViewer)
+            {
+                return;
+            }
+
+            scrollViewer.PreviewMouseWheel -= ScrollViewer_PreviewMouseWheel;
+            if (e.NewValue is true)
+            {
+                scrollViewer.PreviewMouseWheel += ScrollViewer_PreviewMouseWheel;
+            }
+        }
+
+        private static void ScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (sender is not ScrollViewer owner || e.Delta == 0)
+            {
+                return;
+            }
+
+            var target = FindScrollableTarget(e.OriginalSource as DependencyObject, owner);
+            if (target == null || target.ScrollableHeight <= 0.5)
+            {
+                return;
+            }
+
+            double nextOffset = Math.Clamp(
+                target.VerticalOffset - e.Delta * 0.5,
+                0,
+                target.ScrollableHeight);
+            if (Math.Abs(nextOffset - target.VerticalOffset) < 0.01)
+            {
+                return;
+            }
+
+            target.ScrollToVerticalOffset(nextOffset);
+            e.Handled = true;
+        }
+
+        private static ScrollViewer FindScrollableTarget(DependencyObject source, ScrollViewer owner)
+        {
+            DependencyObject current = source;
+            while (current != null)
+            {
+                if (current is ScrollViewer scrollViewer
+                    && scrollViewer.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled
+                    && scrollViewer.ScrollableHeight > 0.5)
+                {
+                    return scrollViewer;
+                }
+
+                if (ReferenceEquals(current, owner))
+                {
+                    break;
+                }
+
+                current = current is Visual || current is Visual3D
+                    ? VisualTreeHelper.GetParent(current)
+                    : LogicalTreeHelper.GetParent(current);
+            }
+
+            return owner.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled
+                   && owner.ScrollableHeight > 0.5
+                ? owner
+                : null;
         }
 
         private static void OnPanningModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

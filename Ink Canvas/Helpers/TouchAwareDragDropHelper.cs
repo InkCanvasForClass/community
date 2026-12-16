@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using GongDragDrop = GongSolutions.Wpf.DragDrop.DragDrop;
@@ -27,6 +26,78 @@ namespace Ink_Canvas.Helpers
 
         // 跟踪所有已注册的 ItemsControl
         private static readonly List<WeakReference<ItemsControl>> _registeredControls = new();
+        // 当前按在拖动把手上的元素；抬手/丢捕获时统一恢复滚动容器状态。
+        private static readonly List<WeakReference<FrameworkElement>> _activeGripHandles = new();
+        private static readonly List<WeakReference<ScrollViewer>> _suspendedScrollViewers = new();
+        private static readonly List<WeakReference<Window>> _subscribedWindows = new();
+
+        private static readonly StylusDownEventHandler ItemsControlStylusDownHandler =
+            ItemsControl_PreviewStylusDown;
+        private static readonly StylusEventHandler ItemsControlStylusUpHandler =
+            ItemsControl_PreviewStylusUp;
+        private static readonly EventHandler<TouchEventArgs> ItemsControlTouchDownHandler =
+            ItemsControl_PreviewTouchDown;
+        private static readonly EventHandler<TouchEventArgs> ItemsControlTouchUpHandler =
+            ItemsControl_PreviewTouchUp;
+        private static readonly StylusDownEventHandler WindowStylusDownHandler =
+            Window_PreviewStylusDown;
+        private static readonly EventHandler<TouchEventArgs> WindowTouchDownHandler =
+            Window_PreviewTouchDown;
+        private static readonly EventHandler<TouchEventArgs> WindowTouchUpHandler =
+            (sender, e) => RestoreActiveGripInteractions();
+        private static readonly StylusEventHandler WindowStylusUpHandler =
+            (sender, e) => RestoreActiveGripInteractions();
+        private static readonly EventHandler<TouchEventArgs> WindowLostTouchCaptureHandler =
+            (sender, e) => RestoreActiveGripInteractions();
+        private static readonly StylusEventHandler WindowLostStylusCaptureHandler =
+            (sender, e) => RestoreActiveGripInteractions();
+        private static readonly MouseEventHandler WindowLostMouseCaptureHandler =
+            (sender, e) => RestoreActiveGripInteractions();
+        private static readonly EventHandler<TouchEventArgs> GripTouchDownHandler =
+            GripHandle_PreviewTouchDown;
+        private static readonly EventHandler<TouchEventArgs> GripTouchUpHandler =
+            GripHandle_PreviewTouchUp;
+        private static readonly StylusDownEventHandler GripStylusDownHandler =
+            GripHandle_PreviewStylusDown;
+        private static readonly StylusEventHandler GripStylusUpHandler =
+            GripHandle_PreviewStylusUp;
+        private static readonly MouseButtonEventHandler GripMouseDownHandler =
+            GripHandle_PreviewMouseLeftButtonDown;
+        private static readonly MouseButtonEventHandler GripMouseUpHandler =
+            GripHandle_PreviewMouseLeftButtonUp;
+        private static readonly EventHandler<TouchEventArgs> GripLostTouchCaptureHandler =
+            (sender, e) => EndGripHandleInteraction(sender as FrameworkElement);
+        private static readonly StylusEventHandler GripLostStylusCaptureHandler =
+            (sender, e) => EndGripHandleInteraction(sender as FrameworkElement);
+        private static readonly MouseEventHandler GripLostMouseCaptureHandler =
+            (sender, e) => EndGripHandleInteraction(sender as FrameworkElement);
+
+        private static readonly DependencyProperty IsEventsSubscribedProperty =
+            DependencyProperty.RegisterAttached(
+                "IsEventsSubscribed",
+                typeof(bool),
+                typeof(TouchAwareDragDropHelper),
+                new PropertyMetadata(false));
+
+        private static bool GetIsEventsSubscribed(DependencyObject obj)
+            => (bool)obj.GetValue(IsEventsSubscribedProperty);
+
+        private static void SetIsEventsSubscribed(DependencyObject obj, bool value)
+            => obj.SetValue(IsEventsSubscribedProperty, value);
+
+        private static readonly DependencyProperty SubscribedWindowProperty =
+            DependencyProperty.RegisterAttached(
+                "SubscribedWindow",
+                typeof(Window),
+                typeof(TouchAwareDragDropHelper),
+                new PropertyMetadata(null));
+
+        private static Window GetSubscribedWindow(DependencyObject obj)
+            => (Window)obj.GetValue(SubscribedWindowProperty);
+
+        private static void SetSubscribedWindow(DependencyObject obj, Window value)
+            => obj.SetValue(SubscribedWindowProperty, value);
+
         #region IsEnabled 附加属性
 
         public static readonly DependencyProperty IsEnabledProperty =
@@ -58,15 +129,18 @@ namespace Ink_Canvas.Helpers
 
         private static void SubscribeItemsControlEvents(ItemsControl itemsControl)
         {
-            itemsControl.PreviewStylusDown += ItemsControl_PreviewStylusDown;
-            itemsControl.PreviewStylusUp += ItemsControl_PreviewStylusUp;
-            itemsControl.ItemContainerGenerator.StatusChanged += (s, args) =>
-            {
-                if (itemsControl.ItemContainerGenerator.Status == GeneratorStatus.ContainersGenerated)
-                {
-                    UpdateGripHandleVisualState(itemsControl, GetIsTouchMode(itemsControl));
-                }
-            };
+            if (GetIsEventsSubscribed(itemsControl)) return;
+            SetIsEventsSubscribed(itemsControl, true);
+
+            // 列表/滚动容器经常先把触摸事件标成 Handled，必须用 handledEventsToo 才收得到。
+            itemsControl.AddHandler(UIElement.PreviewStylusDownEvent,
+                ItemsControlStylusDownHandler, true);
+            itemsControl.AddHandler(UIElement.PreviewStylusUpEvent,
+                ItemsControlStylusUpHandler, true);
+            itemsControl.AddHandler(UIElement.PreviewTouchDownEvent,
+                ItemsControlTouchDownHandler, true);
+            itemsControl.AddHandler(UIElement.PreviewTouchUpEvent,
+                ItemsControlTouchUpHandler, true);
             itemsControl.Unloaded += ItemsControl_Unloaded;
 
             // 注册到全局列表
@@ -79,16 +153,33 @@ namespace Ink_Canvas.Helpers
                 UpdateGripHandleVisualState(itemsControl, true);
             }
 
-            // 订阅窗口级 StylusDown 事件，实现"点击窗口任意位置即显示"
+            // 订阅窗口级触摸事件，实现"点击窗口任意位置即显示"。
             itemsControl.Loaded += ItemsControl_Loaded;
+            if (itemsControl.IsLoaded)
+            {
+                SubscribeWindowEvents(itemsControl, Window.GetWindow(itemsControl));
+            }
         }
 
         private static void UnsubscribeItemsControlEvents(ItemsControl itemsControl)
         {
-            itemsControl.PreviewStylusDown -= ItemsControl_PreviewStylusDown;
-            itemsControl.PreviewStylusUp -= ItemsControl_PreviewStylusUp;
+            if (GetIsEventsSubscribed(itemsControl))
+            {
+                itemsControl.RemoveHandler(UIElement.PreviewStylusDownEvent,
+                    ItemsControlStylusDownHandler);
+                itemsControl.RemoveHandler(UIElement.PreviewStylusUpEvent,
+                    ItemsControlStylusUpHandler);
+                itemsControl.RemoveHandler(UIElement.PreviewTouchDownEvent,
+                    ItemsControlTouchDownHandler);
+                itemsControl.RemoveHandler(UIElement.PreviewTouchUpEvent,
+                    ItemsControlTouchUpHandler);
+                SetIsEventsSubscribed(itemsControl, false);
+            }
+
             itemsControl.Unloaded -= ItemsControl_Unloaded;
             itemsControl.Loaded -= ItemsControl_Loaded;
+            UnsubscribeWindowEvents(itemsControl);
+            RestoreScrollViewerManipulation(itemsControl);
 
             // 从全局列表移除
             _registeredControls.RemoveAll(wr => !wr.TryGetTarget(out var target) || target == itemsControl);
@@ -97,26 +188,121 @@ namespace Ink_Canvas.Helpers
         private static void ItemsControl_Loaded(object sender, RoutedEventArgs e)
         {
             if (!(sender is ItemsControl itemsControl)) return;
-            var window = Window.GetWindow(itemsControl);
-            if (window != null)
-            {
-                window.PreviewStylusDown -= Window_PreviewStylusDown;
-                window.PreviewStylusDown += Window_PreviewStylusDown;
-            }
+            SubscribeWindowEvents(itemsControl, Window.GetWindow(itemsControl));
         }
 
         private static void ItemsControl_Unloaded(object sender, RoutedEventArgs e)
         {
             if (sender is ItemsControl itemsControl)
             {
-                UnsubscribeItemsControlEvents(itemsControl);
+                RestoreActiveGripInteractions();
+                UnsubscribeWindowEvents(itemsControl);
             }
+        }
+
+        private static void SubscribeWindowEvents(ItemsControl itemsControl, Window window)
+        {
+            var previous = GetSubscribedWindow(itemsControl);
+            if (ReferenceEquals(previous, window)) return;
+            UnsubscribeWindowEvents(itemsControl);
+            if (window == null) return;
+
+            bool alreadySubscribed = false;
+            lock (_subscribedWindows)
+            {
+                _subscribedWindows.RemoveAll(reference => !reference.TryGetTarget(out _));
+                foreach (var reference in _subscribedWindows)
+                {
+                    if (reference.TryGetTarget(out var subscribed) && ReferenceEquals(subscribed, window))
+                    {
+                        alreadySubscribed = true;
+                        break;
+                    }
+                }
+
+                if (!alreadySubscribed)
+                {
+                    _subscribedWindows.Add(new WeakReference<Window>(window));
+                }
+            }
+
+            if (!alreadySubscribed)
+            {
+                window.AddHandler(UIElement.PreviewTouchDownEvent,
+                    WindowTouchDownHandler, true);
+                window.AddHandler(UIElement.PreviewStylusDownEvent,
+                    WindowStylusDownHandler, true);
+                window.AddHandler(UIElement.PreviewTouchUpEvent,
+                    WindowTouchUpHandler, true);
+                window.AddHandler(UIElement.PreviewStylusUpEvent,
+                    WindowStylusUpHandler, true);
+                window.AddHandler(UIElement.LostTouchCaptureEvent,
+                    WindowLostTouchCaptureHandler, true);
+                window.AddHandler(UIElement.LostStylusCaptureEvent,
+                    WindowLostStylusCaptureHandler, true);
+                window.AddHandler(UIElement.LostMouseCaptureEvent,
+                    WindowLostMouseCaptureHandler, true);
+            }
+
+            SetSubscribedWindow(itemsControl, window);
+        }
+
+        private static void UnsubscribeWindowEvents(ItemsControl itemsControl)
+        {
+            var window = GetSubscribedWindow(itemsControl);
+            if (window == null) return;
+            SetSubscribedWindow(itemsControl, null);
+
+            bool stillUsedByAnotherControl = false;
+            foreach (var reference in _registeredControls)
+            {
+                if (reference.TryGetTarget(out var control)
+                    && !ReferenceEquals(control, itemsControl)
+                    && ReferenceEquals(Window.GetWindow(control) ?? GetSubscribedWindow(control), window))
+                {
+                    stillUsedByAnotherControl = true;
+                    break;
+                }
+            }
+
+            if (stillUsedByAnotherControl) return;
+
+            lock (_subscribedWindows)
+            {
+                _subscribedWindows.RemoveAll(reference => !reference.TryGetTarget(out var target)
+                    || ReferenceEquals(target, window));
+            }
+
+            window.RemoveHandler(UIElement.PreviewTouchDownEvent,
+                WindowTouchDownHandler);
+            window.RemoveHandler(UIElement.PreviewStylusDownEvent,
+                WindowStylusDownHandler);
+            window.RemoveHandler(UIElement.PreviewTouchUpEvent,
+                WindowTouchUpHandler);
+            window.RemoveHandler(UIElement.PreviewStylusUpEvent,
+                WindowStylusUpHandler);
+            window.RemoveHandler(UIElement.LostTouchCaptureEvent,
+                WindowLostTouchCaptureHandler);
+            window.RemoveHandler(UIElement.LostStylusCaptureEvent,
+                WindowLostStylusCaptureHandler);
+            window.RemoveHandler(UIElement.LostMouseCaptureEvent,
+                WindowLostMouseCaptureHandler);
         }
 
         /// <summary>
         /// 窗口级触屏按下处理：一旦检测到触屏输入，激活所有已注册 ItemsControl 的触屏模式且不恢复。
         /// </summary>
-        private static void Window_PreviewStylusDown(object sender, StylusEventArgs e)
+        private static void Window_PreviewTouchDown(object sender, TouchEventArgs e)
+        {
+            ActivateGlobalTouchMode();
+        }
+
+        private static void Window_PreviewStylusDown(object sender, StylusDownEventArgs e)
+        {
+            ActivateGlobalTouchMode();
+        }
+
+        private static void ActivateGlobalTouchMode()
         {
             if (_globalTouchModeActivated) return;
 
@@ -189,8 +375,24 @@ namespace Ink_Canvas.Helpers
 
             if ((bool)e.NewValue)
             {
-                element.PreviewStylusDown += GripHandle_PreviewStylusDown;
-                element.PreviewStylusUp += GripHandle_PreviewStylusUp;
+                element.AddHandler(UIElement.PreviewTouchDownEvent,
+                    GripTouchDownHandler, true);
+                element.AddHandler(UIElement.PreviewTouchUpEvent,
+                    GripTouchUpHandler, true);
+                element.AddHandler(UIElement.PreviewStylusDownEvent,
+                    GripStylusDownHandler, true);
+                element.AddHandler(UIElement.PreviewStylusUpEvent,
+                    GripStylusUpHandler, true);
+                element.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,
+                    GripMouseDownHandler, true);
+                element.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent,
+                    GripMouseUpHandler, true);
+                element.AddHandler(UIElement.LostTouchCaptureEvent,
+                    GripLostTouchCaptureHandler, true);
+                element.AddHandler(UIElement.LostStylusCaptureEvent,
+                    GripLostStylusCaptureHandler, true);
+                element.AddHandler(UIElement.LostMouseCaptureEvent,
+                    GripLostMouseCaptureHandler, true);
                 // 默认鼠标模式：IsExplicitVisible=false 时不参与 hit testing 且隐藏
                 bool explicitVisible = GetIsExplicitVisible(element);
                 element.IsHitTestVisible = explicitVisible;
@@ -199,8 +401,25 @@ namespace Ink_Canvas.Helpers
             }
             else
             {
-                element.PreviewStylusDown -= GripHandle_PreviewStylusDown;
-                element.PreviewStylusUp -= GripHandle_PreviewStylusUp;
+                element.RemoveHandler(UIElement.PreviewTouchDownEvent,
+                    GripTouchDownHandler);
+                element.RemoveHandler(UIElement.PreviewTouchUpEvent,
+                    GripTouchUpHandler);
+                element.RemoveHandler(UIElement.PreviewStylusDownEvent,
+                    GripStylusDownHandler);
+                element.RemoveHandler(UIElement.PreviewStylusUpEvent,
+                    GripStylusUpHandler);
+                element.RemoveHandler(UIElement.PreviewMouseLeftButtonDownEvent,
+                    GripMouseDownHandler);
+                element.RemoveHandler(UIElement.PreviewMouseLeftButtonUpEvent,
+                    GripMouseUpHandler);
+                element.RemoveHandler(UIElement.LostTouchCaptureEvent,
+                    GripLostTouchCaptureHandler);
+                element.RemoveHandler(UIElement.LostStylusCaptureEvent,
+                    GripLostStylusCaptureHandler);
+                element.RemoveHandler(UIElement.LostMouseCaptureEvent,
+                    GripLostMouseCaptureHandler);
+                RestoreGripHandleScrollViewers(element);
                 element.IsHitTestVisible = true;
                 element.Loaded -= GripHandle_Loaded;
             }
@@ -256,6 +475,19 @@ namespace Ink_Canvas.Helpers
         private static void SetOriginalIsManipulationEnabled(DependencyObject obj, bool? value)
             => obj.SetValue(OriginalIsManipulationEnabledProperty, value);
 
+        private static readonly DependencyProperty OriginalPanningModeProperty =
+            DependencyProperty.RegisterAttached(
+                "OriginalPanningMode",
+                typeof(PanningMode?),
+                typeof(TouchAwareDragDropHelper),
+                new PropertyMetadata(null));
+
+        private static PanningMode? GetOriginalPanningMode(DependencyObject obj)
+            => (PanningMode?)obj.GetValue(OriginalPanningModeProperty);
+
+        private static void SetOriginalPanningMode(DependencyObject obj, PanningMode? value)
+            => obj.SetValue(OriginalPanningModeProperty, value);
+
         // 保存 ItemsControl 原始的 IsDragSource 值，用于恢复
         private static readonly DependencyProperty OriginalIsDragSourceProperty =
             DependencyProperty.RegisterAttached(
@@ -279,32 +511,60 @@ namespace Ink_Canvas.Helpers
         /// 触屏模式下如果不是从 grip handle 发起则不触发拖动。
         /// 一旦激活触屏模式，不会因鼠标输入而恢复（重启软件可恢复）。
         /// </summary>
-        private static void ItemsControl_PreviewStylusDown(object sender, StylusEventArgs e)
+        private static void ItemsControl_PreviewTouchDown(object sender, TouchEventArgs e)
+        {
+            if (sender is not ItemsControl itemsControl) return;
+
+            ActivateGlobalTouchMode();
+            if (!IsWithinGripHandle(e.OriginalSource as DependencyObject, itemsControl))
+            {
+                GongDragDrop.SetIsDragSource(itemsControl, false);
+            }
+        }
+
+        private static void ItemsControl_PreviewStylusDown(object sender, StylusDownEventArgs e)
         {
             if (!(sender is ItemsControl itemsControl)) return;
 
-            if (!GetIsTouchMode(itemsControl))
-            {
-                if (!GetOriginalIsDragSource(itemsControl).HasValue)
-                {
-                    SetOriginalIsDragSource(itemsControl, GongDragDrop.GetIsDragSource(itemsControl));
-                }
-                SetIsTouchMode(itemsControl, true);
-                UpdateGripHandleVisualState(itemsControl, true);
-            }
+            ActivateGlobalTouchMode();
 
             // 触屏模式下禁用 IsDragSource，只有 grip handle 按下时才临时启用
-            GongDragDrop.SetIsDragSource(itemsControl, false);
+            if (!IsWithinGripHandle(e.OriginalSource as DependencyObject, itemsControl))
+                GongDragDrop.SetIsDragSource(itemsControl, false);
+        }
+
+        private static void ItemsControl_PreviewTouchUp(object sender, TouchEventArgs e)
+        {
+            FinishItemsControlPointer(sender as ItemsControl);
         }
 
         private static void ItemsControl_PreviewStylusUp(object sender, StylusEventArgs e)
         {
-            if (!(sender is ItemsControl itemsControl)) return;
-            if (GetIsTouchMode(itemsControl))
+            FinishItemsControlPointer(sender as ItemsControl);
+        }
+
+        private static void FinishItemsControlPointer(ItemsControl itemsControl)
+        {
+            RestoreActiveGripInteractions();
+            if (itemsControl != null && GetIsTouchMode(itemsControl))
             {
                 GongDragDrop.SetIsDragSource(itemsControl, false);
-                RestoreScrollViewerManipulation(itemsControl);
             }
+        }
+
+        private static bool IsWithinGripHandle(DependencyObject source, DependencyObject stopAt)
+        {
+            DependencyObject current = source;
+            while (current != null)
+            {
+                if (GetIsGripHandle(current)) return true;
+                if (ReferenceEquals(current, stopAt)) return false;
+                current = current is Visual || current is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(current)
+                    : LogicalTreeHelper.GetParent(current);
+            }
+
+            return false;
         }
 
         #endregion
@@ -368,53 +628,201 @@ namespace Ink_Canvas.Helpers
         /// <summary>
         /// 按住 grip handle 时：
         /// 1. 临时启用 IsDragSource，让即将提升的 MouseDown 触发 gong-wpf-dragdrop 拖动
-        /// 2. 禁用所有父级 ScrollViewer 的 IsManipulationEnabled，防止触屏移动被处理为 panning
+        /// 2. 临时关闭所有父级 ScrollViewer 的 PanningMode / IsManipulationEnabled，
+        ///    防止触屏移动被处理为滚动，把手拖动与列表滑动不再互相抢事件
         /// 不捕获 Stylus，让触笔事件自然提升为鼠标事件，gong-wpf-dragdrop 才能正常启动拖拽。
         /// </summary>
-        private static void GripHandle_PreviewStylusDown(object sender, StylusEventArgs e)
+        private static void GripHandle_PreviewTouchDown(object sender, TouchEventArgs e)
         {
-            if (!(sender is FrameworkElement gripHandle)) return;
+            BeginGripHandleInteraction(sender as FrameworkElement, disablePanning: true);
+        }
+
+        private static void GripHandle_PreviewStylusDown(object sender, StylusDownEventArgs e)
+        {
+            BeginGripHandleInteraction(sender as FrameworkElement, disablePanning: true);
+        }
+
+        private static void GripHandle_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            BeginGripHandleInteraction(sender as FrameworkElement, disablePanning: false);
+        }
+
+        private static void GripHandle_PreviewTouchUp(object sender, TouchEventArgs e)
+        {
+            EndGripHandleInteraction(sender as FrameworkElement);
+        }
+
+        private static void GripHandle_PreviewStylusUp(object sender, StylusEventArgs e)
+        {
+            EndGripHandleInteraction(sender as FrameworkElement);
+        }
+
+        private static void GripHandle_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            EndGripHandleInteraction(sender as FrameworkElement);
+        }
+
+        private static void BeginGripHandleInteraction(FrameworkElement gripHandle, bool disablePanning)
+        {
+            if (gripHandle == null) return;
 
             var itemsControl = FindParent<ItemsControl>(gripHandle);
             if (itemsControl != null)
             {
-                var original = GetOriginalIsDragSource(itemsControl) ?? true;
+                ActivateGlobalTouchMode();
+                var original = GetOriginalIsDragSource(itemsControl)
+                    ?? GongDragDrop.GetIsDragSource(itemsControl);
                 GongDragDrop.SetIsDragSource(itemsControl, original);
             }
 
-            // 禁用所有父级 ScrollViewer（包括 ListView 内部的和外层包裹的）
+            if (disablePanning)
+            {
+                DisableAncestorScrollViewerPanning(gripHandle);
+            }
+
+            lock (_activeGripHandles)
+            {
+                _activeGripHandles.RemoveAll(reference => !reference.TryGetTarget(out var target)
+                    || target == null || ReferenceEquals(target, gripHandle));
+                _activeGripHandles.Add(new WeakReference<FrameworkElement>(gripHandle));
+            }
+        }
+
+        private static void EndGripHandleInteraction(FrameworkElement gripHandle)
+        {
+            if (gripHandle == null) return;
+            RemoveActiveGripHandle(gripHandle);
+            RestoreGripHandleScrollViewers(gripHandle);
+            RestoreSuspendedScrollViewers();
+
+            var itemsControl = FindParent<ItemsControl>(gripHandle);
+            if (itemsControl != null && GetIsTouchMode(itemsControl))
+            {
+                GongDragDrop.SetIsDragSource(itemsControl, false);
+            }
+        }
+
+        private static void DisableAncestorScrollViewerPanning(FrameworkElement gripHandle)
+        {
             var parent = VisualTreeHelper.GetParent(gripHandle);
             while (parent != null)
             {
                 if (parent is ScrollViewer sv)
                 {
-                    SetOriginalIsManipulationEnabled(sv, sv.IsManipulationEnabled);
+                    bool newlySuspended = !GetOriginalIsManipulationEnabled(sv).HasValue
+                        && !GetOriginalPanningMode(sv).HasValue;
+                    if (!GetOriginalIsManipulationEnabled(sv).HasValue)
+                        SetOriginalIsManipulationEnabled(sv, sv.IsManipulationEnabled);
+                    if (!GetOriginalPanningMode(sv).HasValue)
+                        SetOriginalPanningMode(sv, sv.PanningMode);
+
                     sv.IsManipulationEnabled = false;
+                    sv.PanningMode = PanningMode.None;
+                    if (newlySuspended)
+                    {
+                        lock (_suspendedScrollViewers)
+                        {
+                            _suspendedScrollViewers.RemoveAll(reference =>
+                                !reference.TryGetTarget(out var target)
+                                || target == null
+                                || ReferenceEquals(target, sv));
+                            _suspendedScrollViewers.Add(new WeakReference<ScrollViewer>(sv));
+                        }
+                    }
                 }
                 parent = VisualTreeHelper.GetParent(parent);
             }
         }
 
-        /// <summary>
-        /// 释放 grip handle 时恢复所有父级 ScrollViewer 状态。
-        /// </summary>
-        private static void GripHandle_PreviewStylusUp(object sender, StylusEventArgs e)
+        private static void RestoreGripHandleScrollViewers(FrameworkElement gripHandle)
         {
-            if (!(sender is FrameworkElement gripHandle)) return;
+            if (gripHandle == null) return;
 
             var parent = VisualTreeHelper.GetParent(gripHandle);
             while (parent != null)
             {
                 if (parent is ScrollViewer sv)
                 {
-                    var original = GetOriginalIsManipulationEnabled(sv);
-                    if (original.HasValue)
-                    {
-                        sv.IsManipulationEnabled = original.Value;
-                        SetOriginalIsManipulationEnabled(sv, null);
-                    }
+                    RestoreScrollViewerPanning(sv);
                 }
                 parent = VisualTreeHelper.GetParent(parent);
+            }
+
+            RestoreScrollViewerManipulation(FindParent<ItemsControl>(gripHandle));
+        }
+
+        private static void RestoreScrollViewerPanning(ScrollViewer sv)
+        {
+            var originalManipulation = GetOriginalIsManipulationEnabled(sv);
+            if (originalManipulation.HasValue)
+            {
+                sv.IsManipulationEnabled = originalManipulation.Value;
+                SetOriginalIsManipulationEnabled(sv, null);
+            }
+
+            var originalPanningMode = GetOriginalPanningMode(sv);
+            if (originalPanningMode.HasValue)
+            {
+                sv.PanningMode = originalPanningMode.Value;
+                SetOriginalPanningMode(sv, null);
+            }
+        }
+
+        private static void RestoreActiveGripInteractions()
+        {
+            RestoreSuspendedScrollViewers();
+
+            List<FrameworkElement> grips = new();
+            lock (_activeGripHandles)
+            {
+                for (int i = _activeGripHandles.Count - 1; i >= 0; i--)
+                {
+                    if (_activeGripHandles[i].TryGetTarget(out var grip) && grip != null)
+                    {
+                        grips.Add(grip);
+                    }
+                }
+
+                _activeGripHandles.Clear();
+            }
+
+            foreach (var grip in grips)
+            {
+                RestoreGripHandleScrollViewers(grip);
+            }
+        }
+
+        private static void RestoreSuspendedScrollViewers()
+        {
+            List<ScrollViewer> scrollViewers = new();
+            lock (_suspendedScrollViewers)
+            {
+                for (int i = _suspendedScrollViewers.Count - 1; i >= 0; i--)
+                {
+                    if (_suspendedScrollViewers[i].TryGetTarget(out var scrollViewer)
+                        && scrollViewer != null)
+                    {
+                        scrollViewers.Add(scrollViewer);
+                    }
+                }
+
+                _suspendedScrollViewers.Clear();
+            }
+
+            foreach (var scrollViewer in scrollViewers)
+            {
+                RestoreScrollViewerPanning(scrollViewer);
+            }
+        }
+
+        private static void RemoveActiveGripHandle(FrameworkElement gripHandle)
+        {
+            lock (_activeGripHandles)
+            {
+                _activeGripHandles.RemoveAll(reference =>
+                    !reference.TryGetTarget(out var target)
+                    || target == null
+                    || ReferenceEquals(target, gripHandle));
             }
         }
 
@@ -429,18 +837,15 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         private static void RestoreScrollViewerManipulation(ItemsControl itemsControl)
         {
+            if (itemsControl == null) return;
+
             // 检查 ItemsControl 的父级 ScrollViewer（外层 ScrollViewer）
             var parent = VisualTreeHelper.GetParent(itemsControl);
             while (parent != null)
             {
                 if (parent is ScrollViewer sv)
                 {
-                    var original = GetOriginalIsManipulationEnabled(sv);
-                    if (original.HasValue)
-                    {
-                        sv.IsManipulationEnabled = original.Value;
-                        SetOriginalIsManipulationEnabled(sv, null);
-                    }
+                    RestoreScrollViewerPanning(sv);
                 }
                 parent = VisualTreeHelper.GetParent(parent);
             }
@@ -453,12 +858,7 @@ namespace Ink_Canvas.Helpers
                 var current = queue.Dequeue();
                 if (current is ScrollViewer sv2)
                 {
-                    var original = GetOriginalIsManipulationEnabled(sv2);
-                    if (original.HasValue)
-                    {
-                        sv2.IsManipulationEnabled = original.Value;
-                        SetOriginalIsManipulationEnabled(sv2, null);
-                    }
+                    RestoreScrollViewerPanning(sv2);
                 }
                 if (current is Visual)
                 {
