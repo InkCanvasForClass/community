@@ -11,8 +11,10 @@ using System.Windows.Controls;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Ink_Canvas;
+using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
@@ -83,7 +85,15 @@ namespace InkCanvas.Calibration.Tests
                     BoothZoomDefersInkMutationUntilRelease,
                     BoothRoamingTouchDoesNotBecomeWpfInk,
                     BoothLassoTouchKeepsNativeSelectMode,
-                    BoothEditingModeRestoreRespectsCurrentTool })
+                    BoothToolSwitchUpdatesManipulationState,
+                    BoothEditingModeRestoreRespectsCurrentTool,
+                    LineEraseRepeatsAcrossTouches,
+                    PalmEraseRestoresLineEraseOverlay,
+                    ToolSwitchPreservesTimeMachineHistory,
+                    EraserComponentTogglesSizePanel,
+                    WhiteboardMenuRightClickToggles,
+                    LineErasePreviewRemainsVisibleAcrossGestures,
+                    LineEraseRecoversPreviewWhenOverlayWasDisabled })
                 {
                     try { test(); Console.WriteLine("PASS Gesture " + test.Method.Name); }
                     catch (Exception ex)
@@ -1111,33 +1121,69 @@ namespace InkCanvas.Calibration.Tests
 
         private static void BoothLassoTouchKeepsNativeSelectMode()
         {
-            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.Select, "select");
+            foreach (bool rawStack in new[] { false, true })
+            {
+                var settings = TranslationSettings();
+                settings.Input.UseRawInputStack = rawStack;
+                using var fixture = new Fixture(settings, InkCanvasEditingMode.Select, "select");
+                Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                fixture.Canvas.IsManipulationEnabled = false;
+                if (rawStack)
+                {
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+                    Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                    Set(fixture.Window, "_rawInputInitialized", true);
+                }
+                int strokesBefore = fixture.Canvas.Strokes.Count;
+
+                var touch = new Contact(rawStack ? 1202 : 1201,
+                    fixture.Canvas, new Point(160, 110));
+                touch.Down();
+                Pump();
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Select,
+                    $"First booth lasso contact left Select mode (raw={rawStack})");
+                Check(!fixture.Canvas.IsManipulationEnabled,
+                    $"Single-finger booth lasso left manipulation enabled (raw={rawStack})");
+                Check(!Field<InkCanvasEditingMode?>(fixture.Window, "_boothTouchSavedInkEditingMode").HasValue,
+                    $"First booth lasso contact was misclassified as a preview gesture (raw={rawStack})");
+                Check(!Field<HashSet<int>>(fixture.Window, "_rawSuppressedWpfTouches").Contains(touch.Id),
+                    $"Raw input stack suppressed a booth lasso touch (raw={rawStack})");
+
+                touch.Move(new Point(270, 110));
+                Pump();
+                touch.Move(new Point(270, 205));
+                Pump();
+                touch.Move(new Point(160, 205));
+                Pump();
+                touch.Up();
+                Pump();
+
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Select,
+                    $"Booth lasso touch did not keep the canvas in Select mode (raw={rawStack})");
+                Check(fixture.Canvas.Strokes.Count == strokesBefore,
+                    $"Booth lasso touch wrote ink instead of remaining a selection gesture (raw={rawStack})");
+                Check(Field<HashSet<int>>(fixture.Window, "_boothDownTouchIds").Count == 0,
+                    $"Booth lasso touch left stale booth contacts (raw={rawStack})");
+                Check(Field<List<int>>(fixture.Window, "dec").Count == 0,
+                    $"Booth lasso touch left stale canvas contacts (raw={rawStack})");
+            }
+        }
+
+        private static void BoothToolSwitchUpdatesManipulationState()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.None, "roaming");
             Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
-            int strokesBefore = fixture.Canvas.Strokes.Count;
+            fixture.Canvas.IsManipulationEnabled = true;
 
-            var touch = new Contact(1201, fixture.Canvas, new Point(160, 110));
-            touch.Down();
-            Pump();
-            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Select,
-                "First booth lasso contact was switched out of Select mode");
-            Check(!Field<InkCanvasEditingMode?>(fixture.Window, "_boothTouchSavedInkEditingMode").HasValue,
-                "First booth lasso contact was misclassified as a preview gesture");
+            Check((bool)Call(fixture.Window, "SetCurrentToolMode", InkCanvasEditingMode.Select, null),
+                "Booth lasso tool switch was rejected");
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Select && !fixture.Canvas.IsManipulationEnabled,
+                "Booth lasso tool switch left single-finger Manipulation enabled");
 
-            touch.Move(new Point(270, 110));
-            Pump();
-            touch.Move(new Point(270, 205));
-            Pump();
-            touch.Move(new Point(160, 205));
-            Pump();
-            touch.Up();
-            Pump();
-
-            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Select,
-                "Booth lasso touch did not keep the canvas in Select mode");
-            Check(fixture.Canvas.Strokes.Count == strokesBefore,
-                "Booth lasso touch wrote ink instead of remaining a selection gesture");
-            Check(Field<HashSet<int>>(fixture.Window, "_boothDownTouchIds").Count == 0,
-                "Booth lasso touch left stale booth contacts");
+            Check((bool)Call(fixture.Window, "SetCurrentToolMode", InkCanvasEditingMode.None, null),
+                "Booth roaming tool switch was rejected");
+            Check(fixture.Canvas.IsManipulationEnabled,
+                "Booth roaming tool switch did not restore two-finger Manipulation");
         }
 
         private static void BoothEditingModeRestoreRespectsCurrentTool()
@@ -1402,6 +1448,14 @@ namespace InkCanvas.Calibration.Tests
         private static void LineErasePreviewsUntilRelease()
         {
             using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            var previewLayer = new VisualCanvas { Opacity = 0.42, Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "StrokeErasePreviewLayer", previewLayer);
+            var realtimeLayer = new Grid();
+            var multithreadedLayer = new InkHostElement();
+            Set(fixture.Window, "RealtimeInkLayer", realtimeLayer);
+            Set(fixture.Window, "MultithreadedInkLayer", multithreadedLayer);
+            Call(fixture.Window, "EraserOverlayCanvas_Loaded",
+                new System.Windows.Controls.Canvas(), new RoutedEventArgs());
             var victim = new Stroke(new StylusPointCollection
             {
                 new StylusPoint(300, 300), new StylusPoint(340, 300)
@@ -1415,17 +1469,27 @@ namespace InkCanvas.Calibration.Tests
 
             Call(fixture.Window, "MarkStrokesForLineErase", new StrokeCollection { victim });
             Check(!fixture.Canvas.Strokes.Contains(victim),
-                "Line erase left the hit stroke in the canvas during preview");
+                "Line erase left the hit stroke on the canvas instead of removing it immediately");
             Check(fixture.Canvas.Strokes.Contains(untouched),
                 "Line erase removed an unrelated stroke");
             Check(Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Contains(victim),
                 "Line erase did not queue the hit stroke for release");
             Check(Field<List<DrawingVisual>>(fixture.Window, "_pendingLineEraseVisuals").Count == 1,
                 "Line erase did not build a semi-transparent preview visual");
+            Check(previewLayer.Visuals.Count == 1 && previewLayer.Visibility == Visibility.Visible,
+                "Line erase did not show the preview layer");
+            Check(realtimeLayer.Visibility == Visibility.Collapsed
+                  && multithreadedLayer.Visibility == Visibility.Collapsed,
+                "Live ink layers could occlude the line-erase translucent preview");
 
             Call(fixture.Window, "FinalizePendingLineErase");
             Check(Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Count == 0,
                 "Line erase preview was not finalized on release");
+            Check(previewLayer.Visuals.Count == 0 && previewLayer.Visibility == Visibility.Collapsed,
+                "Line erase left preview visuals after release");
+            Check(realtimeLayer.Visibility == Visibility.Visible
+                  && multithreadedLayer.Visibility == Visibility.Visible,
+                "Line erase did not restore live ink layer visibility after release");
 
             var machine = Field<TimeMachine>(fixture.Window, "timeMachine");
             var history = machine.Undo();
@@ -1433,6 +1497,397 @@ namespace InkCanvas.Calibration.Tests
             Call(fixture.Window, "ApplyHistoryToCanvas", history, null, null);
             Check(fixture.Canvas.Strokes.Contains(victim),
                 "Undo did not restore the line-erased stroke");
+        }
+
+        private static void LineEraseRepeatsAcrossTouches()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            var previewLayer = new VisualCanvas { Opacity = 0.42, Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "StrokeErasePreviewLayer", previewLayer);
+
+            var overlay = new System.Windows.Controls.Canvas
+            {
+                Width = fixture.Canvas.Width,
+                Height = fixture.Canvas.Height,
+                Background = Brushes.Transparent
+            };
+            ((Grid)fixture.Window.Content).Children.Add(overlay);
+            Call(fixture.Window, "EraserOverlayCanvas_Loaded", overlay,
+                new RoutedEventArgs(FrameworkElement.LoadedEvent, overlay));
+            Set(fixture.Window, "isUsingStrokesEraser", true);
+            Call(fixture.Window, "EnableEraserOverlay");
+            fixture.Window.UpdateLayout();
+            Pump();
+
+            var victims = new List<Stroke>();
+            for (int i = 0; i < 5; i++)
+            {
+                var stroke = new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(80, 90 + i * 40),
+                    new StylusPoint(150, 90 + i * 40)
+                });
+                victims.Add(stroke);
+                fixture.Canvas.Strokes.Add(stroke);
+            }
+
+            var machine = Field<TimeMachine>(fixture.Window, "timeMachine");
+            for (int i = 0; i < victims.Count; i++)
+            {
+                double y = 90 + i * 40;
+                var touch = new Contact(1301 + i, fixture.Canvas, new Point(100, y));
+                touch.Down();
+                Pump();
+                touch.Move(new Point(140, y));
+                Pump();
+
+                Check(!fixture.Canvas.Strokes.Contains(victims[i]),
+                    $"Line erase round {i + 1} did not remove the touched stroke immediately");
+                Check(Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Contains(victims[i]),
+                    $"Line erase round {i + 1} did not queue the erased stroke for history");
+                Check(previewLayer.Visuals.Count > 0 && previewLayer.Visibility == Visibility.Visible,
+                    $"Line erase round {i + 1} did not show the preview layer");
+
+                touch.Up();
+                Pump();
+                Check(Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Count == 0,
+                    $"Line erase round {i + 1} did not finalize history on release");
+                Check(previewLayer.Visuals.Count == 0 && previewLayer.Visibility == Visibility.Collapsed,
+                    $"Line erase round {i + 1} left preview visuals after release");
+                Check(machine.Undo() != null,
+                    $"Line erase round {i + 1} did not commit an undo entry");
+            }
+        }
+
+        private static void PalmEraseRestoresLineEraseOverlay()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            var (overlay, previewLayer) = AttachLineEraseOverlay(fixture);
+
+            // Simulate BeginPalmEraser's temporary mode switch and EndPalmEraser's restore.
+            Set(fixture.Window, "palmEraserPreviousEditingMode", InkCanvasEditingMode.EraseByStroke);
+            Set(fixture.Window, "_palmPreviousStrokeEraser", true);
+            Set(fixture.Window, "_palmPreviousWidth", Field<double>(fixture.Window, "eraserWidth"));
+            Set(fixture.Window, "_palmPreviousManipulation", fixture.Canvas.IsManipulationEnabled);
+            Set(fixture.Window, "_changingPalmMode", true);
+            try
+            {
+                Set(fixture.Window, "isPalmEraserActive", true);
+                fixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+            }
+            finally
+            {
+                Set(fixture.Window, "_changingPalmMode", false);
+            }
+            Set(fixture.Window, "isUsingStrokesEraser", false);
+            Call(fixture.Window, "EndPalmEraser", true);
+
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.EraseByStroke,
+                "Palm erase did not restore line eraser mode");
+            Check(Field<bool>(fixture.Window, "isUsingStrokesEraser"),
+                "Palm erase did not restore the line eraser state");
+            Check(overlay.IsHitTestVisible && overlay.Visibility == Visibility.Visible,
+                "Palm erase left the eraser overlay disabled after restoring line eraser");
+
+            var victim = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(80, 120),
+                new StylusPoint(150, 120)
+            });
+            fixture.Canvas.Strokes.Add(victim);
+            fixture.Window.UpdateLayout();
+            Pump();
+
+            var touch = new Contact(1501, fixture.Canvas, new Point(100, 120));
+            touch.Down();
+            Pump();
+            touch.Move(new Point(140, 120));
+            Pump();
+            Check(!fixture.Canvas.Strokes.Contains(victim),
+                "Line eraser stopped working after a palm erase session");
+            Check(previewLayer.Visuals.Count > 0 && previewLayer.Visibility == Visibility.Visible,
+                "Line eraser lost its translucent preview after a palm erase session");
+            touch.Up();
+            Pump();
+            Check(Field<TimeMachine>(fixture.Window, "timeMachine").CanUndo,
+                "Line erase after palm erase did not commit history");
+
+            using var groupFixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            var (groupOverlay, groupPreviewLayer) = AttachLineEraseOverlay(groupFixture);
+            Set(groupFixture.Window, "_palmGroupSavedMode", (InkCanvasEditingMode?)InkCanvasEditingMode.EraseByStroke);
+            Set(groupFixture.Window, "_palmGroupSavedManipulation", true);
+            Set(groupFixture.Window, "_changingPalmMode", true);
+            try
+            {
+                Set(groupFixture.Window, "_palmGroupErasing", true);
+                groupFixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+            }
+            finally
+            {
+                Set(groupFixture.Window, "_changingPalmMode", false);
+            }
+            Call(groupFixture.Window, "CancelPalmGroup", true);
+
+            Check(groupFixture.Canvas.EditingMode == InkCanvasEditingMode.EraseByStroke,
+                "Palm group cancel did not restore line eraser mode");
+            Check(groupOverlay.IsHitTestVisible && groupOverlay.Visibility == Visibility.Visible,
+                "Palm group cancel left the line eraser overlay disabled");
+
+            var groupVictim = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(80, 160),
+                new StylusPoint(150, 160)
+            });
+            groupFixture.Canvas.Strokes.Add(groupVictim);
+            groupFixture.Window.UpdateLayout();
+            Pump();
+            var groupTouch = new Contact(1502, groupFixture.Canvas, new Point(100, 160));
+            groupTouch.Down();
+            Pump();
+            groupTouch.Move(new Point(140, 160));
+            Pump();
+            Check(groupPreviewLayer.Visuals.Count > 0
+                  && groupPreviewLayer.Visibility == Visibility.Visible,
+                "Palm group cancel broke the line eraser translucent preview");
+            groupTouch.Up();
+            Pump();
+        }
+
+        private static (System.Windows.Controls.Canvas Overlay, VisualCanvas Preview)
+            AttachLineEraseOverlay(Fixture fixture)
+        {
+            var previewLayer = new VisualCanvas
+            {
+                Opacity = 0.42,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            Set(fixture.Window, "StrokeErasePreviewLayer", previewLayer);
+            var overlay = new System.Windows.Controls.Canvas
+            {
+                Width = fixture.Canvas.Width,
+                Height = fixture.Canvas.Height,
+                Background = Brushes.Transparent
+            };
+            ((Grid)fixture.Window.Content).Children.Add(overlay);
+            Call(fixture.Window, "EraserOverlayCanvas_Loaded", overlay,
+                new RoutedEventArgs(FrameworkElement.LoadedEvent, overlay));
+            Set(fixture.Window, "isUsingStrokesEraser", true);
+            Call(fixture.Window, "EnableEraserOverlay");
+            fixture.Window.UpdateLayout();
+            Pump();
+            return (overlay, previewLayer);
+        }
+
+        private static void ToolSwitchPreservesTimeMachineHistory()
+        {
+            foreach (var intermediate in new[]
+                     {
+                         (InkCanvasEditingMode.Select, "select"),
+                         (InkCanvasEditingMode.EraseByPoint, "eraser")
+                     })
+            {
+                using var fixture = new Fixture(TranslationSettings(),
+                    intermediate.Item1, intermediate.Item2);
+                InitializeToolbarState(fixture);
+                var machine = Field<TimeMachine>(fixture.Window, "timeMachine");
+                machine.CommitStrokeUserInputHistory(new StrokeCollection { fixture.Ink });
+                Check(machine.CanUndo,
+                    $"Tool switch fixture did not seed undo history ({intermediate.Item2})");
+
+                Call(fixture.Window, "PenIcon_Click", null, null);
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink,
+                    $"PenIcon_Click did not return to pen from {intermediate.Item2}");
+                Check(machine.CanUndo,
+                    $"Switching from {intermediate.Item2} back to pen cleared undo history");
+
+                if (intermediate.Item2 == "eraser")
+                {
+                    Call(fixture.Window, "EraserIcon_Click", null, null);
+                    Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.EraseByPoint,
+                        "EraserIcon_Click did not enter area eraser mode");
+                    Check(machine.CanUndo,
+                        "Switching from pen to area eraser cleared undo history");
+                }
+            }
+        }
+
+        private static void EraserComponentTogglesSizePanel()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.Ink, "pen");
+            InitializeToolbarState(fixture);
+            var boardEraserPanel = MakePopup();
+            var eraserPanel = MakePopup();
+            Set(fixture.Window, "BoardEraserSizePanel", boardEraserPanel);
+            Set(fixture.Window, "EraserSizePanel", eraserPanel);
+
+            Call(fixture.Window, "EraserIcon_Click", null, null);
+            Check(!AnimationsHelper.IsPopupTargetingOpen(boardEraserPanel)
+                  && !AnimationsHelper.IsPopupTargetingOpen(eraserPanel),
+                "Selecting the eraser opened its size panel before a second click");
+
+            Call(fixture.Window, "EraserIcon_Click", null, null);
+            Check(AnimationsHelper.IsPopupTargetingOpen(boardEraserPanel),
+                "Second eraser click did not open the size panel");
+
+            Call(fixture.Window, "EraserIcon_Click", null, null);
+            Check(!AnimationsHelper.IsPopupTargetingOpen(boardEraserPanel),
+                "Clicking the selected eraser again did not close its size panel");
+        }
+
+        private static void WhiteboardMenuRightClickToggles()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.Ink, "pen");
+            InitializeToolbarState(fixture);
+            var popup = MakePopup();
+            Set(fixture.Window, "WhiteboardModeSelectionPopup", popup);
+            var target = new Border { Width = 40, Height = 40, Background = Brushes.Transparent };
+            ((Grid)fixture.Window.Content).Children.Add(target);
+            fixture.Window.UpdateLayout();
+            Pump();
+
+            Call(fixture.Window, "ShowWhiteboardModeSelectionPopup", target);
+            Check(AnimationsHelper.IsPopupTargetingOpen(popup),
+                "Whiteboard context menu did not open");
+
+            Call(fixture.Window, "ShowWhiteboardModeSelectionPopup", target);
+            Check(!AnimationsHelper.IsPopupTargetingOpen(popup),
+                "Second whiteboard context-menu click did not close it");
+        }
+
+        private static void LineErasePreviewRemainsVisibleAcrossGestures()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            var previewLayer = new VisualCanvas
+            {
+                Width = fixture.Canvas.Width,
+                Height = fixture.Canvas.Height,
+                Opacity = 0.42,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            ((Grid)fixture.Window.Content).Children.Add(previewLayer);
+            Set(fixture.Window, "StrokeErasePreviewLayer", previewLayer);
+            Call(fixture.Window, "EraserOverlayCanvas_Loaded",
+                new System.Windows.Controls.Canvas(), new RoutedEventArgs());
+            fixture.Window.UpdateLayout();
+            Pump();
+
+            for (int round = 0; round < 10; round++)
+            {
+                double y = 60 + round * 28;
+                var first = MakeLineEraseStroke(y);
+                var second = MakeLineEraseStroke(y + 10);
+                fixture.Canvas.Strokes.Add(first);
+                fixture.Canvas.Strokes.Add(second);
+
+                Call(fixture.Window, "MarkStrokesForLineErase", new StrokeCollection { first });
+                fixture.Window.UpdateLayout();
+                Pump();
+                Check(previewLayer.Visibility == Visibility.Visible,
+                    $"Line erase preview layer stayed collapsed in round {round + 1}");
+                Check(PreviewPixelHasInk(previewLayer, new Point(120, y)),
+                    $"Line erase preview did not render the first stroke in round {round + 1}");
+
+                Call(fixture.Window, "MarkStrokesForLineErase", new StrokeCollection { second });
+                fixture.Window.UpdateLayout();
+                Pump();
+                Check(PreviewPixelHasInk(previewLayer, new Point(120, y + 10)),
+                    $"Line erase preview did not render an additional stroke in round {round + 1}");
+
+                Call(fixture.Window, "FinalizePendingLineErase");
+                Check(previewLayer.Visibility == Visibility.Collapsed && previewLayer.Visuals.Count == 0,
+                    $"Line erase preview did not clear after round {round + 1}");
+            }
+        }
+
+        private static void LineEraseRecoversPreviewWhenOverlayWasDisabled()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            var (overlay, previewLayer) = AttachLineEraseOverlay(fixture);
+            Call(fixture.Window, "DisableEraserOverlay");
+
+            var victim = MakeLineEraseStroke(140);
+            fixture.Canvas.Strokes.Add(victim);
+            fixture.Window.UpdateLayout();
+            Pump();
+
+            var touch = new Contact(1601, fixture.Canvas, new Point(100, 140));
+            touch.Down();
+            Pump();
+            Check(overlay.IsHitTestVisible && overlay.Visibility == Visibility.Visible,
+                "InkCanvas touch fallback did not restore the eraser overlay");
+            Check(!fixture.Canvas.Strokes.Contains(victim),
+                "InkCanvas touch fallback left the stroke for native WPF erasure");
+            Check(previewLayer.Visuals.Count > 0 && previewLayer.Visibility == Visibility.Visible,
+                "InkCanvas touch fallback bypassed the translucent line-erase preview");
+
+            touch.Move(new Point(140, 140));
+            Pump();
+            touch.Up();
+            Pump();
+            Check(previewLayer.Visuals.Count == 0 && previewLayer.Visibility == Visibility.Collapsed,
+                "InkCanvas touch fallback left preview visuals after release");
+            Check(Field<TimeMachine>(fixture.Window, "timeMachine").CanUndo,
+                "InkCanvas touch fallback did not commit erase history");
+        }
+
+        private static Stroke MakeLineEraseStroke(double y) =>
+            new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(80, y),
+                new StylusPoint(160, y)
+            }, new DrawingAttributes
+            {
+                Width = 8,
+                Height = 8,
+                Color = Colors.Black,
+                FitToCurve = false
+            });
+
+        private static bool PreviewPixelHasInk(Visual visual, Point point)
+        {
+            const int width = 800;
+            const int height = 450;
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var pixels = new byte[width * height * 4];
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            int index = ((int)Math.Round(point.Y) * width + (int)Math.Round(point.X)) * 4;
+            return pixels[index + 3] > 0;
+        }
+
+        private static void InitializeToolbarState(Fixture fixture)
+        {
+            Set(fixture.Window, "drawingAttributes", fixture.Canvas.DefaultDrawingAttributes);
+            Set(fixture.Window, "GridTransparencyFakeBackground",
+                new Grid { Background = Brushes.Transparent });
+            Set(fixture.Window, "GridBackgroundCoverHolder", new Grid());
+            Set(fixture.Window, "<ToggleSwitchDrawShapeBorderAutoHide>k__BackingField",
+                new iNKORE.UI.WPF.Modern.Controls.ToggleSwitch { IsOn = false });
+            Set(fixture.Window, "PenPalettePopupContent",
+                new Ink_Canvas.Controls.PenPalettePopupContent());
+            Set(fixture.Window, "BoardPenPalettePopupContent",
+                new Ink_Canvas.Controls.PenPalettePopupContent());
+            var stateType = typeof(MainWindow).GetNestedType("ModeToolState", Members);
+            var states = Array.CreateInstance(stateType, 3);
+            for (int i = 0; i < states.Length; i++)
+                states.SetValue(Activator.CreateInstance(stateType, true), i);
+            Set(fixture.Window, "_modeToolStates", states);
+            var penIcon = new ToolbarImageButton { Background = Brushes.Transparent };
+            typeof(MainWindow).GetProperty("Pen_Icon", Members).SetValue(fixture.Window, penIcon);
+        }
+
+        private static System.Windows.Controls.Primitives.Popup MakePopup()
+        {
+            var popup = new System.Windows.Controls.Primitives.Popup
+            {
+                AllowsTransparency = true,
+                StaysOpen = true,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Custom,
+                Child = new Border { Width = 120, Height = 80 }
+            };
+            return popup;
         }
 
         private static void ExternalGestureHistoryCommitsOnce()
