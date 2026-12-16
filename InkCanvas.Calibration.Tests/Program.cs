@@ -60,8 +60,6 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--winrt-ink-only") >= 0) tests = new Action[] { WinRTInkHostTests.StartSystemPresenter };
-            if (Array.IndexOf(args, "--geometry-only") >= 0)
-                tests = new Action[] { InkGeometrySemanticTests.RunAll, HandDrawnGeometryDatasetTests.RunAll };
             int gestureConfigIndex = Array.IndexOf(args, "--gesture-config");
             if (gestureConfigIndex >= 0)
             {
