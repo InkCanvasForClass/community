@@ -4298,12 +4298,8 @@ namespace Ink_Canvas
                 }
                 else
                 {
-                    // 切换到批注模式时，确保保存当前图片信息
-                    // 视频展台特殊模式下不执行 SaveStrokes，否则会清空 timeMachine 历史
-                    if (currentMode != 0 && !_isVideoPresenterSpecialMode)
-                    {
-                        SaveStrokes();
-                    }
+                    // 工具模式切换只改变输入路由，不能把当前页导出到白板槽：
+                    // SaveStrokes() 会清空 timeMachine，导致切回笔后撤销/重做同时失效。
                     // 使用集中化的工具模式切换方法
                     SetCurrentToolMode(InkCanvasEditingMode.Ink);
 
@@ -4387,6 +4383,9 @@ namespace Ink_Canvas
             if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
 
             bool isAlreadyEraser = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
+            bool eraserSizePanelWasOpen =
+                AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel)
+                || AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel);
             forceEraser = false;
             forcePointEraser = true;
             drawingShapeMode = 0;
@@ -4395,12 +4394,6 @@ namespace Ink_Canvas
             if (!IsAnnotating)
             {
                 PenIcon_Click(sender, e);
-            }
-
-            // 切换到橡皮擦模式时，确保保存当前图片信息
-            if (!isAlreadyEraser && currentMode != 0)
-            {
-                SaveStrokes();
             }
 
             if (!isAlreadyEraser)
@@ -4429,28 +4422,17 @@ namespace Ink_Canvas
                 StopEraserAutoSwitchBackTimer();
             }
 
-            if (isAlreadyEraser)
+            if (isAlreadyEraser && !eraserSizePanelWasOpen)
             {
-                    // IsPopupTargetingOpen(null) 返回 false，正好对应原来 `?.IsOpen != true` 的空值语义。
-                if (!AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel)
-                    && !AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel))
+                if (currentMode == 0)
                 {
-                    if (currentMode == 0)
-                    {
-                        AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
-                        _popupManager?.BringToFront(EraserSizePanel);
-                    }
-                    else
-                    {
-                        AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
-                        _popupManager?.BringToFront(BoardEraserSizePanel);
-                    }
+                    AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
+                    _popupManager?.BringToFront(EraserSizePanel);
                 }
                 else
                 {
-                    AnimationsHelper.HidePopupWithSlideAndFade(EraserSizePanel);
-                    if (BoardEraserSizePanel != null)
-                        AnimationsHelper.HidePopupWithSlideAndFade(BoardEraserSizePanel);
+                    AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
+                    _popupManager?.BringToFront(BoardEraserSizePanel);
                 }
             }
         }
@@ -4466,6 +4448,9 @@ namespace Ink_Canvas
             if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
 
             bool isAlreadyEraser = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
+            bool eraserSizePanelWasOpen =
+                AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel)
+                || AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel);
             forceEraser = false;
             forcePointEraser = true;
             drawingShapeMode = 0;
@@ -4490,28 +4475,17 @@ namespace Ink_Canvas
                 StopEraserAutoSwitchBackTimer();
             }
 
-            if (isAlreadyEraser)
+            if (isAlreadyEraser && !eraserSizePanelWasOpen)
             {
-                // 同 EraserIcon_Click：两个橡皮尺寸面板共用一个开关，任一在打开状态就整体收起。
-                if (!AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel)
-                    && !AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel))
+                if (currentMode == 0)
                 {
-                    if (currentMode == 0)
-                    {
-                        AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
-                        _popupManager?.BringToFront(EraserSizePanel);
-                    }
-                    else
-                    {
-                        AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
-                        _popupManager?.BringToFront(BoardEraserSizePanel);
-                    }
+                    AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
+                    _popupManager?.BringToFront(EraserSizePanel);
                 }
                 else
                 {
-                    if (BoardEraserSizePanel != null)
-                        AnimationsHelper.HidePopupWithSlideAndFade(BoardEraserSizePanel);
-                    AnimationsHelper.HidePopupWithSlideAndFade(EraserSizePanel);
+                    AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
+                    _popupManager?.BringToFront(BoardEraserSizePanel);
                 }
             }
         }
