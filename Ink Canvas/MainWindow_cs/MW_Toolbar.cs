@@ -16,6 +16,7 @@ namespace Ink_Canvas
         internal ToolbarImageButton Eraser_Icon { get; private set; }
         internal ToolbarImageButton EraserByStrokes_Icon { get; private set; }
         internal ToolbarImageButton SymbolIconSelect { get; private set; }
+        internal ToolbarImageButton Roaming_Icon { get; private set; }
         internal ToolbarImageButton ShapeDrawFloatingBarBtn { get; private set; }
         internal ToolbarImageButton SymbolIconUndo { get; private set; }
         internal ToolbarImageButton SymbolIconRedo { get; private set; }
@@ -87,6 +88,11 @@ namespace Ink_Canvas
         internal void AttachEraserIcon(ToolbarImageButton btn) { Eraser_Icon = btn; EraserSizePanel.PlacementTarget = btn; }
         internal void AttachEraserByStrokesIcon(ToolbarImageButton btn) => EraserByStrokes_Icon = btn;
         internal void AttachSymbolIconSelect(ToolbarImageButton btn) => SymbolIconSelect = btn;
+        internal void AttachRoamingIconView(ToolbarImageButton btn)
+        {
+            Roaming_Icon = btn;
+            SetBoardRoamingPopupPlacementTarget(btn);
+        }
         internal void AttachShapeDrawBtn(ToolbarImageButton btn)
         {
             ShapeDrawFloatingBarBtn = btn;
@@ -108,6 +114,25 @@ namespace Ink_Canvas
         internal void AttachFoldIcon(ToolbarImageButton btn) => Fold_Icon = btn;
         internal void AttachGestureBtn(ToolbarImageButton btn) { Gesture_Icon = btn; TwoFingerGestureBorder.PlacementTarget = btn; }
         internal void AttachExitBtn(ToolbarImageButton btn) => Exit_Icon = btn;
+
+        internal void SetBoardRoamingPopupPlacementTarget(FrameworkElement target)
+        {
+            if (BoardRoamingPopup != null && target != null)
+                BoardRoamingPopup.PlacementTarget = target;
+        }
+
+        /// <summary>
+        /// All toolbar menus use the same placement policy. The policy resolves the
+        /// current PlacementTarget at open time, so shared popups (roaming / booth)
+        /// follow whichever toolbar button actually opened them.
+        /// </summary>
+        private void ConfigureToolbarPopupPlacements()
+        {
+            foreach (var popup in EnumerateSubPanelPopups())
+                ToolbarPopupPlacementHelper.Configure(popup);
+
+            ToolbarPopupPlacementHelper.Configure(WhiteboardModeSelectionPopup);
+        }
 
         #region PenPalette property mappings
         internal ComboBox ComboBoxPenStyle => PenPalettePopupContent?.PenStyleComboBox ?? BoardPenPalettePopupContent?.PenStyleComboBox;
@@ -324,6 +349,7 @@ namespace Ink_Canvas
         {
             try
             {
+                ConfigureToolbarPopupPlacements();
                 ToolbarRegistry.EnsureDefaultConfigExists();
                 ToolbarHost = new ToolbarHost(this);
 
@@ -816,6 +842,7 @@ namespace Ink_Canvas
                 IsAnnotating,
                 isPPT,
                 FloatingBarHeadAtEnd);
+            RefreshBoardToolbarRuleVisibility();
             RefreshFloatingBarHighlightPosition();
         }
 

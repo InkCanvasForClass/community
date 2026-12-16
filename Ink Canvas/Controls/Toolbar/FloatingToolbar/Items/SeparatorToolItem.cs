@@ -9,9 +9,10 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
     internal sealed class SeparatorToolItem : IToolbarItem
     {
         public string Id => "builtin.separator";
+        public string Category => ToolbarCategories.Layout;
         public string DisplayName => FloatingBarStrings.ToolbarItem_Desc_Separator;
         public string Description => FloatingBarStrings.ToolbarItem_Desc_Separator;
-        public string IconGeometry => XamlGraphicsIconGeometries.SeparatorIconGeometry;
+        public string IconGeometry => ToolbarSvgIcons.Current("separator");
         public FontIconData? IconKey => null;
         public ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AlwaysShow().WithHideOnCollapsed();
         public bool DefaultShowSeparateBorder => false;

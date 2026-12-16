@@ -265,6 +265,12 @@ namespace Ink_Canvas
                 Controls.Toolbar.BoardToolbar.Items.BoardBoothScanToolItem.UpdateState(scanBtn, this);
             if (FindView("board.videoBooth") is BoardToolbarButton boothBtn)
                 Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(boothBtn, this);
+            RefreshBoardToolbarRuleVisibility();
+        }
+
+        internal void RefreshBoardToolbarRuleVisibility()
+        {
+            BoardToolbarRegistry.UpdateRuleVisibility(this, _boardToolbarViews.Values);
         }
 
         private static TextBlock FindTextBlockInVisualTree(DependencyObject parent)
@@ -290,17 +296,7 @@ namespace Ink_Canvas
             try
             {
                 BoardToolbarRegistry.EnsureDefaultConfigExists();
-                // 首次运行把展台组件（拍照/旋转/矫正/展台菜单）播种到中间栏末尾；
-                // 用户之后手动删除不会自动恢复。
-                BoardToolbarRegistry.EnsureBoothComponentsSeeded();
-                // 独立的「展开」组件：放在右侧"新页面"位置（展台下"新页面"隐藏，由它占位）
-                BoardToolbarRegistry.EnsureBoothExpandSeeded();
-                // 独立的「导入」组件：放进中间栏展台分组（矫正之后、展台菜单之前），老用户也能拿到
-                BoardToolbarRegistry.EnsureBoothImportSeeded();
-                // 独立的「扫描」组件：放进中间栏展台分组（矫正右边），老用户也能拿到
-                BoardToolbarRegistry.EnsureBoothScanSeeded();
-                // 独立的「导出」组件：放进中间栏展台分组（导入之后、展台菜单之前），老用户也能拿到
-                BoardToolbarRegistry.EnsureBoothExportSeeded();
+                BoardToolbarRegistry.EnsureDefaultConfigExists(true);
 
                 var host = (IBoardToolbarHost)this;
 
@@ -338,7 +334,7 @@ namespace Ink_Canvas
                 // 视频展台模式：让"仅展台显示"的组件（右侧展台分组）显示出来
                 BoardToolbarRegistry.RebuildToolbar(
                     host, BlackboardLeftSidePanel, BlackboardCenterSidePanel, BlackboardRightSidePanel,
-                    BoardToolbarRegistry.LoadActiveConfig(), _isVideoPresenterSpecialMode);
+                    BoardToolbarRegistry.LoadActiveConfig(_isVideoPresenterSpecialMode), _isVideoPresenterSpecialMode);
 
                 BindPopupPlacementTargets();
                 BindPageInfoClickHandler();
@@ -383,6 +379,8 @@ namespace Ink_Canvas
 
         private void UpdateBoardToolbarState()
         {
+            RefreshBoardToolbarRuleVisibility();
+
             // 视频展台特殊模式：按钮状态由 UpdateBoothPagingButtonsState 管理，
             // 跳过白板分页的按钮逻辑（否则 CanAddNewPage 会错误启用"下一页"）
             if (_isVideoPresenterSpecialMode)

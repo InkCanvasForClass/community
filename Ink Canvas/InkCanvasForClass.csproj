@@ -123,6 +123,14 @@
     <InternalsVisibleTo Include="InkCanvas.PPT.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <None Remove="Resources\Icons\Toolbar\toolbar-icons-outline.svg" />
+    <None Remove="Resources\Icons\Toolbar\toolbar-icons-solid.svg" />
+    <EmbeddedResource Include="Resources\Icons\Toolbar\toolbar-icons-outline.svg"
+                      LogicalName="InkCanvas.ToolbarIcons.Outline.svg" />
+    <EmbeddedResource Include="Resources\Icons\Toolbar\toolbar-icons-solid.svg"
+                      LogicalName="InkCanvas.ToolbarIcons.Solid.svg" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Costura.Fody" Version="6.2.0">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>

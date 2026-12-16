@@ -10,9 +10,10 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
     internal sealed class QuickColorPaletteToolItem : IToolbarItem
     {
         public string Id => "builtin.quickColorPalette";
+        public string Category => ToolbarCategories.ForFloatingId(Id);
         public string DisplayName => FloatingBarStrings.FloatingBar_QuickPaletteMode;
         public string Description => FloatingBarStrings.ToolbarItem_Desc_QuickColorPalette;
-        public string IconGeometry => XamlGraphicsIconGeometries.ColorPaletteIconGeometry;
+        public string IconGeometry => ToolbarSvgIcons.Current("palette");
         public FontIconData? IconKey => null;
         public ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed();
         public bool DefaultShowSeparateBorder => false;

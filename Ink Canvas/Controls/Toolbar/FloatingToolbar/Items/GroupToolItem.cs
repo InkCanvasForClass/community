@@ -8,9 +8,10 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
     internal sealed class GroupToolItem : IToolbarItem
     {
         public string Id => "builtin.group";
-        public string DisplayName => FloatingBarStrings.ToolbarPage_GroupChildren;
+        public string Category => ToolbarCategories.Layout;
+        public string DisplayName => FloatingBarStrings.ToolbarItem_Name_Group;
         public string Description => FloatingBarStrings.ToolbarItem_Desc_Group;
-        public string IconGeometry => XamlGraphicsIconGeometries.GroupIconGeometry;
+        public string IconGeometry => ToolbarSvgIcons.Current("group");
         public FontIconData? IconKey => null;
         public ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AlwaysShow().WithHideOnCollapsed();
         public bool DefaultShowSeparateBorder => false;

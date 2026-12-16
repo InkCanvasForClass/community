@@ -1,21 +1,19 @@
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System.Windows.Input;
-using FluentSystemIcons = iNKORE.UI.WPF.Modern.Common.IconKeys.FluentSystemIcons;
 
 namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
 {
     /// <summary>
     /// 视频展台：拍照。照片预览页下变为「返回拍照」，点击回到直播画面。
     /// </summary>
-    internal sealed class BoardBoothCaptureToolItem : BoardBoothFontIconItemBase
+    internal sealed class BoardBoothCaptureToolItem : BoardBoothSvgIconItemBase
     {
         public override string Id => BoardToolbarRegistry.BoothCaptureItemId;
         public override string LocalizationKey => "Booth_Capture";
         public override string Description => "视频展台拍照";
         public override ButtonPosition DefaultPosition => ButtonPosition.Single;
 
-        protected override FontIconData IconData => FluentSystemIcons.Camera_24_Regular;
+        protected override string IconName => "booth-capture";
 
         protected override void OnClick(IBoardToolbarHost host, object sender, MouseButtonEventArgs e)
         {

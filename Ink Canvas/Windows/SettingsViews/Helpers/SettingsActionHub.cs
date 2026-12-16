@@ -193,6 +193,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             if (mw != null) mw.ApplyBoardMenuOpacity();
         }
 
+        public static void OnVideoPresenterMenuOpacityChanged(double value)
+        {
+            var mw = GetMainWindow();
+            if (mw != null) mw.ApplyVideoBoothMenuOpacity();
+        }
+
         public static void OnTimeDisplayInWhiteboardChanged(bool isOn)
         {
             var mw = GetMainWindow();
@@ -317,6 +323,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         {
             var mw = GetMainWindow();
             if (mw != null) mw.UpdateFloatingBarIcons();
+        }
+
+        public static void OnToolbarIconStyleChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw == null) return;
+
+            // 图标资源随设置改变，重建两套工具栏让所有内置、共享与展台组件同步换形。
+            mw.RebuildToolbar();
+            mw.RebuildBoardToolbar();
         }
 
         public static void OnFloatingBarScaleChanged(double actualScale)

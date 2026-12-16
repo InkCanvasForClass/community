@@ -452,7 +452,8 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             if (_items != null) return _items;
 
             var itemType = typeof(IToolbarItem);
-            _items = Assembly.GetExecutingAssembly()
+            _items = SharedToolbarComponents.CreateFloatingItems().ToList();
+            _items.AddRange(Assembly.GetExecutingAssembly()
                 .GetTypes()
                 // 只选择可实例化且有公共无参构造函数的类型，避免 Activator.CreateInstance 抛出 MissingMethodException
                 .Where(t => !t.IsAbstract && !t.IsInterface && itemType.IsAssignableFrom(t)
@@ -467,7 +468,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                     }
                 })
                 .Where(i => i != null)
-                .ToList();
+                .ToList());
 
             // 添加插件注册的工具栏项
             foreach (var pluginItem in _pluginItems)
@@ -476,6 +477,61 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             }
 
             return _items;
+        }
+
+        private static readonly string[] LibraryOrder =
+        {
+            "builtin.cursor",
+            "builtin.pen",
+            "builtin.select",
+            "builtin.roaming",
+            "builtin.eraser",
+            "builtin.eraserByStrokes",
+            "builtin.shapeDraw",
+            "builtin.quickColorPalette",
+            "builtin.inkFreeze",
+            "builtin.undo",
+            "builtin.redo",
+            "builtin.clear",
+            "builtin.cursorWithDel",
+            "builtin.insertImage",
+            "builtin.save",
+            "builtin.open",
+            "builtin.replay",
+            "builtin.screenshot",
+            "builtin.timer",
+            "builtin.randomDraw",
+            "builtin.singleDraw",
+            "builtin.manual",
+            "builtin.whiteboard",
+            "builtin.videoBooth",
+            "builtin.miniWhiteboard",
+            "builtin.tools",
+            "builtin.settings",
+            "builtin.fold",
+            "builtin.gesture",
+            "builtin.exit",
+            "builtin.separator",
+            "builtin.group"
+        };
+
+        /// <summary>
+        /// 设置页组件库使用的稳定顺序：先常用工具，再全局功能，最后布局辅助组件。
+        /// 插件组件排在内置组件之后。
+        /// </summary>
+        public static IReadOnlyList<IToolbarItem> GetAvailableItems()
+        {
+            return Discover()
+                .OrderBy(item => LibraryOrderOf(item.Id))
+                .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        private static int LibraryOrderOf(string id)
+        {
+            var index = Array.FindIndex(LibraryOrder,
+                candidate => string.Equals(candidate, id, StringComparison.OrdinalIgnoreCase));
+            return index >= 0 ? index : int.MaxValue;
         }
 
         public static bool RegisterPluginItem(PluginToolbarItemInfo itemInfo, bool autoAddToActiveConfig = true)
@@ -666,7 +722,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                     var bakResult = TryDeserializeConfig(bakPath, name);
                     if (bakResult != null)
                     {
-                        MigrateConditionIdCasing(bakResult, name);
+                        bakResult = MigrateLoadedLayout(name, bakResult);
                         SaveConfigFile(name, bakResult);
                         LogHelper.WriteLogToFile($"ToolbarRegistry: 从备份恢复配置 [{name}] 成功", LogHelper.LogType.Info);
                     }
@@ -678,7 +734,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             var result = TryDeserializeConfig(path, name);
             if (result != null)
             {
-                MigrateConditionIdCasing(result, name);
+                result = MigrateLoadedLayout(name, result);
                 return result;
             }
 
@@ -689,7 +745,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 var bakResult = TryDeserializeConfig(backupPath, name);
                 if (bakResult != null)
                 {
-                    MigrateConditionIdCasing(bakResult, name);
+                    bakResult = MigrateLoadedLayout(name, bakResult);
                     SaveConfigFile(name, bakResult);
                     LogHelper.WriteLogToFile($"ToolbarRegistry: 从备份恢复配置 [{name}] 成功", LogHelper.LogType.Info);
                 }
@@ -698,6 +754,49 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
             LogHelper.WriteLogToFile($"ToolbarRegistry: 配置 [{name}] 和备份均不可用", LogHelper.LogType.Error);
             return null;
+        }
+
+        private static ToolbarLayoutSettings MigrateLoadedLayout(string name, ToolbarLayoutSettings layout)
+        {
+            MigrateConditionIdCasing(layout, name);
+            if (!string.Equals(name, "default", StringComparison.OrdinalIgnoreCase)
+                || !IsLegacyDefaultLayout(layout))
+            {
+                return layout;
+            }
+
+            var migrated = CreateDefaultLayout();
+            SaveConfigFile(name, migrated);
+            LogHelper.WriteLogToFile(
+                $"ToolbarRegistry: 已将未自定义的旧版默认浮动工具栏迁移到新版默认排序 [{name}]",
+                LogHelper.LogType.Info);
+            return migrated;
+        }
+
+        internal static bool IsLegacyDefaultLayout(ToolbarLayoutSettings layout)
+        {
+            if (layout?.Components == null) return false;
+
+            var legacyTopLevel = new[]
+            {
+                "builtin.cursor", "builtin.pen", "builtin.quickColorPalette", "builtin.inkFreeze",
+                "builtin.clear", "builtin.group", "builtin.separator", "builtin.whiteboard",
+                "builtin.tools", "builtin.fold", "builtin.gesture", "builtin.exit"
+            };
+            if (!layout.Components.Select(component => component?.Id)
+                    .SequenceEqual(legacyTopLevel, StringComparer.OrdinalIgnoreCase))
+                return false;
+
+            var group = layout.Components.FirstOrDefault(component =>
+                string.Equals(component?.Id, "builtin.group", StringComparison.OrdinalIgnoreCase));
+            var legacyChildren = new[]
+            {
+                "builtin.eraser", "builtin.eraserByStrokes", "builtin.select", "builtin.roaming",
+                "builtin.shapeDraw", "builtin.undo", "builtin.redo", "builtin.cursorWithDel"
+            };
+            return group?.Children != null
+                   && group.Children.Select(component => component?.Id)
+                       .SequenceEqual(legacyChildren, StringComparer.OrdinalIgnoreCase);
         }
 
         private static ToolbarLayoutSettings TryDeserializeConfig(string path, string name)
@@ -1570,6 +1669,21 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                     new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry
                     {
+                        Id = "builtin.group",
+                        HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed(),
+                        Children = new List<ToolbarComponentEntry>
+                        {
+                            new ToolbarComponentEntry { Id = "builtin.select" },
+                            new ToolbarComponentEntry { Id = "builtin.roaming" },
+                            new ToolbarComponentEntry { Id = "builtin.eraser" },
+                            new ToolbarComponentEntry { Id = "builtin.eraserByStrokes" },
+                            new ToolbarComponentEntry { Id = "builtin.shapeDraw" },
+                            new ToolbarComponentEntry { Id = "builtin.undo" },
+                            new ToolbarComponentEntry { Id = "builtin.redo" }
+                        }
+                    },
+                    new ToolbarComponentEntry
+                    {
                         Id = "builtin.clear",
                         HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed(),
                         Settings = new Dictionary<string, object>
@@ -1578,23 +1692,9 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                             [ComponentSettingKeys.RedStyleText] = true
                         }
                     },
-                    new ToolbarComponentEntry
-                    {
-                        Id = "builtin.group",
-                        HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed(),
-                        Children = new List<ToolbarComponentEntry>
-                        {
-                            new ToolbarComponentEntry { Id = "builtin.eraser" },
-                            new ToolbarComponentEntry { Id = "builtin.eraserByStrokes" },
-                            new ToolbarComponentEntry { Id = "builtin.select" },
-                            new ToolbarComponentEntry { Id = "builtin.shapeDraw" },
-                            new ToolbarComponentEntry { Id = "builtin.undo" },
-                            new ToolbarComponentEntry { Id = "builtin.redo" },
-                            new ToolbarComponentEntry { Id = "builtin.cursorWithDel" }
-                        }
-                    },
                     new ToolbarComponentEntry { Id = "builtin.separator", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.whiteboard", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
+                    new ToolbarComponentEntry { Id = "builtin.videoBooth", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.tools", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.fold", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.gesture", HidingRuleset = ToolbarRuleset.AnnotationOnly(), ShowSeparateBorder = true },
@@ -1612,6 +1712,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         private readonly PluginToolbarItemInfo _info;
 
         public string Id => _info.Id;
+        public string Category => ToolbarCategories.Plugins;
         public string DisplayName => _info.DisplayName;
         public string Description => _info.Description;
         public string IconGeometry => _info.IconGeometry;
@@ -1649,15 +1750,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 if (popupContent != null)
                     popup.Child = popupContent;
 
-                popup.CustomPopupPlacementCallback = (popupSize, targetSize, offset) =>
-                {
-                    return new[]
-                    {
-                        new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                    };
-                };
+                ToolbarPopupPlacementHelper.Configure(popup);
 
                 // 注册 Popup 到 PopupManagerHelper
                 btn.Loaded += (s, e) =>

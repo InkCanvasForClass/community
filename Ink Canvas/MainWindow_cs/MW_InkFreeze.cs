@@ -66,6 +66,8 @@ namespace Ink_Canvas
             }
         }
 
+        internal bool IsCurrentPageFrozenForToolbar => IsCurrentPageFrozen;
+
         private string NormalizeToolModeForFreeze(string mode)
         {
             if (string.IsNullOrEmpty(mode)) return mode;
@@ -210,8 +212,8 @@ namespace Ink_Canvas
                     bool isFrozen = IsCurrentPageFrozen;
                     Freeze_Icon.Label = isFrozen ? FloatingBarStrings.FloatingBar_Unfreeze : FloatingBarStrings.FloatingBar_Freeze;
                     InkResourceCache.SetGeometry(Freeze_Icon.Icon, isFrozen
-                        ? XamlGraphicsIconGeometries.UnfreezeIconGeometry
-                        : XamlGraphicsIconGeometries.FreezeIconGeometry);
+                        ? ToolbarSvgIcons.UnfreezeIconGeometry
+                        : ToolbarSvgIcons.FreezeIconGeometry);
 
                     var foreground = FloatBarForegroundColor;
                     var frozenColor = IsCurrentThemeDark() ? Color.FromRgb(102, 204, 255) : Color.FromRgb(30, 58, 138);
@@ -224,9 +226,7 @@ namespace Ink_Canvas
                     int pageIndex = GetCurrentFreezePageIndex();
                     bool isFrozen = IsPageFrozen(pageIndex);
                     BoardInkFreezeBtn.Label = isFrozen ? FloatingBarStrings.FloatingBar_Unfreeze : FloatingBarStrings.FloatingBar_Freeze;
-                    BoardInkFreezeBtn.IconGeometry = isFrozen
-                        ? XamlGraphicsIconGeometries.UnfreezeIconGeometry
-                        : XamlGraphicsIconGeometries.FreezeIconGeometry;
+                    BoardInkFreezeBtn.IconGeometry = ToolbarSvgIcons.Current("board-ink-freeze");
 
                     var accent = Application.Current.TryFindResource("FloatingBarAccentBrush") as Brush
                         ?? InkResourceCache.GetBrush(Color.FromRgb(37, 99, 235));
@@ -254,6 +254,7 @@ namespace Ink_Canvas
             {
                 LogHelper.WriteLogToFile($"更新冻结按钮状态失败: {ex.Message}", LogHelper.LogType.Warning);
             }
+            RefreshBoardToolbarRuleVisibility();
         }
 
         internal async void BoardInkFreeze_MouseUp(object sender, MouseButtonEventArgs e)

@@ -1,5 +1,7 @@
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
+using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using Newtonsoft.Json;
@@ -22,6 +24,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         private static List<IBoardToolbarItem> _items;
         private static readonly List<PluginToolbarItemInfo> _pluginItems = new List<PluginToolbarItemInfo>();
         private static readonly string ConfigSubDir = Path.Combine("Configs", "BoardToolbarConfigs");
+        private static readonly string VideoBoothConfigSubDir = Path.Combine("Configs", "VideoBoothToolbarConfigs");
 
         #region 视频展台专用组件
 
@@ -33,6 +36,23 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         public const string BoothExpandItemId = "board.boothExpand";
         public const string BoothImportItemId = "board.boothImport";
         public const string BoothExportItemId = "board.boothExport";
+
+        /// <summary>
+        /// 视频展台默认书写工具。顺序与普通白板工具组保持一致：
+        /// 套索选择、漫游、笔、橡皮、撤销、重做。
+        /// </summary>
+        internal static readonly string[] VideoBoothAnnotationToolIds =
+        {
+            "board.select",
+            "board.roaming",
+            "board.pen",
+            "board.eraser",
+            "board.strokeEraser",
+            "board.shape",
+            "board.undo",
+            "board.redo",
+            "board.clear"
+        };
 
         /// <summary>是否属于"仅视频展台模式显示"的组件。</summary>
         public static bool IsBoothItem(string id)
@@ -47,12 +67,76 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         #endregion
 
+        public static List<KeyValuePair<string, string>> AvailableConditions => new List<KeyValuePair<string, string>>
+        {
+            new("isCurrentPageFrozen", Strings.GetStringOrFallback("ToolbarCondition_PageFrozen", "当前页面已冻结")),
+            new("isBoothPhotoPage", Strings.GetStringOrFallback("ToolbarCondition_BoothPhotoPage", "展台正在查看照片")),
+            new("isVideoBoothMode", Strings.GetStringOrFallback("ToolbarCondition_VideoBoothMode", "视频展台模式")),
+            new("isPPTMode", Strings.GetStringOrFallback("ToolbarCondition_PPTMode", "PPT 放映中"))
+        };
+
+        public static readonly DependencyProperty HidingRulesetProperty =
+            DependencyProperty.RegisterAttached("HidingRuleset", typeof(ToolbarRuleset), typeof(BoardToolbarRegistry),
+                new PropertyMetadata(null));
+
+        internal static Dictionary<string, bool> BuildRuleContext(MainWindow window)
+        {
+            var mainWindow = window ?? Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault();
+            return new Dictionary<string, bool>
+            {
+                ["isCurrentPageFrozen"] = mainWindow?.IsCurrentPageFrozenForToolbar ?? false,
+                ["isBoothPhotoPage"] = mainWindow?.IsVideoBoothPhotoPage ?? false,
+                ["isVideoBoothMode"] = mainWindow?.IsVideoBoothActive ?? false,
+                ["isPPTMode"] = mainWindow?.IsInPPTPresentationMode ?? false
+            };
+        }
+
+        internal static void UpdateRuleVisibility(MainWindow window, IEnumerable<FrameworkElement> views)
+        {
+            var context = BuildRuleContext(window);
+            var affectedPanels = new HashSet<Panel>();
+            foreach (var view in (views ?? Enumerable.Empty<FrameworkElement>()).Where(view => view != null).Distinct())
+            {
+                var ruleset = view.GetValue(HidingRulesetProperty) as ToolbarRuleset;
+                if (ruleset == null) continue;
+
+                var hidden = ToolbarRegistry.EvaluateRuleset(ruleset, context);
+                view.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
+                if (view.Parent is Panel panel)
+                    affectedPanels.Add(panel);
+            }
+
+            foreach (var panel in affectedPanels)
+            {
+                if (panel.Parent is Border border)
+                {
+                    border.Visibility = panel.Children.OfType<FrameworkElement>()
+                        .All(child => child.Visibility == Visibility.Collapsed)
+                        ? Visibility.Collapsed
+                        : Visibility.Visible;
+                }
+            }
+        }
+
+        private static void ApplyRulesVisibility(
+            FrameworkElement view,
+            BoardToolbarComponentEntry entry,
+            MainWindow window)
+        {
+            view.SetValue(HidingRulesetProperty, entry.HidingRuleset);
+            if (entry.HidingRuleset == null) return;
+
+            var hidden = ToolbarRegistry.EvaluateRuleset(entry.HidingRuleset, BuildRuleContext(window));
+            if (hidden) view.Visibility = Visibility.Collapsed;
+        }
+
         public static IReadOnlyList<IBoardToolbarItem> Discover()
         {
             if (_items != null) return _items;
 
             var itemType = typeof(IBoardToolbarItem);
-            _items = Assembly.GetExecutingAssembly()
+            _items = SharedToolbarComponents.CreateBoardItems().ToList();
+            _items.AddRange(Assembly.GetExecutingAssembly()
                 .GetTypes()
                 .Where(t => !t.IsAbstract && !t.IsInterface && itemType.IsAssignableFrom(t)
                             && t.GetConstructor(Type.EmptyTypes) != null)
@@ -66,7 +150,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                     }
                 })
                 .Where(i => i != null)
-                .ToList();
+                .ToList());
 
             // 追加插件注册的白板工具栏组件。
             foreach (var pluginItem in _pluginItems)
@@ -82,6 +166,54 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             }
 
             return _items;
+        }
+
+        private static readonly string[] WhiteboardLibraryOrder =
+        {
+            "board.select", "board.roaming", "board.pen", "board.eraser", "board.strokeEraser",
+            "board.shape",
+            "board.inkFreeze", "board.undo", "board.redo", "board.clear",
+            "board.insertImage", "board.save", "board.open", "board.replay", "board.screenshot",
+            "board.timer", "board.randomDraw", "board.singleDraw", "board.manual",
+            "board.previousPage", "board.pageInfo", "board.nextPage", "board.addNewPage",
+            "board.backgroundColor",
+            "board.videoBooth", "board.tools", "board.miniWhiteboard", "board.settings",
+            "board.gesture", "board.exit"
+        };
+
+        private static readonly string[] VideoBoothLibraryOrder =
+        {
+            "board.select", "board.roaming", "board.pen", "board.eraser", "board.strokeEraser",
+            "board.shape",
+            BoothCaptureItemId, BoothRotateItemId, BoothCorrectionItemId, BoothScanItemId,
+            BoothExpandItemId, BoothImportItemId, BoothExportItemId, BoothMenuItemId,
+            "board.inkFreeze", "board.undo", "board.redo", "board.clear",
+            "board.insertImage", "board.save", "board.open", "board.replay", "board.screenshot",
+            "board.timer", "board.randomDraw", "board.singleDraw", "board.manual",
+            "board.previousPage", "board.pageInfo", "board.nextPage", "board.backgroundColor", "board.addNewPage",
+            "board.gesture", "board.miniWhiteboard", "board.videoBooth",
+            "board.tools", "board.settings", "board.exit"
+        };
+
+        /// <summary>
+        /// 返回指定工具栏范围的组件库列表，按常用程度做稳定排序。
+        /// 白板范围隐藏仅视频展台使用的组件，视频展台范围显示完整可用组件。
+        /// </summary>
+        public static IReadOnlyList<IBoardToolbarItem> GetAvailableItems(bool videoBooth)
+        {
+            var order = videoBooth ? VideoBoothLibraryOrder : WhiteboardLibraryOrder;
+            return Discover()
+                .Where(item => videoBooth || !IsBoothItem(item.Id))
+                .OrderBy(item => LibraryOrderOf(order, item.Id))
+                .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        private static int LibraryOrderOf(string[] order, string id)
+        {
+            var index = Array.FindIndex(order,
+                candidate => string.Equals(candidate, id, StringComparison.OrdinalIgnoreCase));
+            return index >= 0 ? index : int.MaxValue;
         }
 
         public static IBoardToolbarItem FindItem(string id)
@@ -309,6 +441,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                         var position = ComputeButtonPosition(i, components.Count);
                         item.ApplyPosition(view, position);
                         ApplyComponentSettings(view, entry);
+                        ApplyRulesVisibility(view, entry, host.Window);
                         host.RegisterView(entry.Id, view);
                         if (areaId != null)
                             host.RegisterView($"{entry.Id}.{areaId}", view);
@@ -402,19 +535,19 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         #region Config file system
 
-        public static string GetConfigDirectory()
+        public static string GetConfigDirectory(bool videoBooth = false)
         {
-            return Path.Combine(App.RootPath, ConfigSubDir);
+            return Path.Combine(App.RootPath, videoBooth ? VideoBoothConfigSubDir : ConfigSubDir);
         }
 
-        public static string GetConfigFilePath(string name)
+        public static string GetConfigFilePath(string name, bool videoBooth = false)
         {
-            return Path.Combine(GetConfigDirectory(), name + ".json");
+            return Path.Combine(GetConfigDirectory(videoBooth), name + ".json");
         }
 
-        public static BoardToolbarLayoutSettings LoadConfigFile(string name)
+        public static BoardToolbarLayoutSettings LoadConfigFile(string name, bool videoBooth = false)
         {
-            var path = GetConfigFilePath(name);
+            var path = GetConfigFilePath(name, videoBooth);
             if (!File.Exists(path))
             {
                 LogHelper.WriteLogToFile($"BoardToolbarRegistry: 配置文件不存在 [{path}]", LogHelper.LogType.Warning);
@@ -429,6 +562,38 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 {
                     LogHelper.WriteLogToFile($"BoardToolbarRegistry: 配置 [{name}] 内容为空或无效", LogHelper.LogType.Warning);
                     return null;
+                }
+                var strippedLegacyBooth = !videoBooth && StripLegacyBoothComponents(layout);
+                var migratedDefaultLayout = false;
+                if (!videoBooth
+                    && string.Equals(name, "default", StringComparison.OrdinalIgnoreCase)
+                    && IsLegacyWhiteboardDefaultLayout(layout))
+                {
+                    layout = CreateDefaultLayout(false);
+                    migratedDefaultLayout = true;
+                }
+                else if (videoBooth
+                         && string.Equals(name, "default", StringComparison.OrdinalIgnoreCase)
+                         && IsLegacyVideoBoothDefaultLayout(layout))
+                {
+                    layout = CreateDefaultLayout(true);
+                    migratedDefaultLayout = true;
+                }
+
+                if (strippedLegacyBooth || migratedDefaultLayout)
+                    SaveConfigFile(name, layout, videoBooth);
+
+                if (strippedLegacyBooth)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"BoardToolbarRegistry: 已从白板配置 [{name}] 清理旧版展台专用组件",
+                        LogHelper.LogType.Info);
+                }
+                if (migratedDefaultLayout)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"BoardToolbarRegistry: 已将未自定义的旧版默认{(videoBooth ? "视频展台" : "白板")}工具栏迁移到新版默认排序 [{name}]",
+                        LogHelper.LogType.Info);
                 }
                 return layout;
             }
@@ -453,15 +618,15 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             }
         }
 
-        public static void SaveConfigFile(string name, BoardToolbarLayoutSettings layout)
+        public static void SaveConfigFile(string name, BoardToolbarLayoutSettings layout, bool videoBooth = false)
         {
             try
             {
-                var dir = GetConfigDirectory();
+                var dir = GetConfigDirectory(videoBooth);
                 if (!Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
 
-                var path = GetConfigFilePath(name);
+                var path = GetConfigFilePath(name, videoBooth);
                 var json = JsonConvert.SerializeObject(layout, Formatting.Indented);
                 // 临时文件 + File.Replace/Move 原子替换，避免断电/进程被杀导致 default.json
                 // 停在 0 字节或半截，下次启动 LoadConfigFile 反序列化失败→fallback CreateDefault，
@@ -492,11 +657,11 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             }
         }
 
-        public static List<string> ListConfigFiles()
+        public static List<string> ListConfigFiles(bool videoBooth = false)
         {
             try
             {
-                var dir = GetConfigDirectory();
+                var dir = GetConfigDirectory(videoBooth);
                 if (!Directory.Exists(dir))
                     return new List<string> { "default" };
 
@@ -520,11 +685,11 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             }
         }
 
-        public static void DeleteConfigFile(string name)
+        public static void DeleteConfigFile(string name, bool videoBooth = false)
         {
             try
             {
-                var path = GetConfigFilePath(name);
+                var path = GetConfigFilePath(name, videoBooth);
                 if (File.Exists(path))
                     File.Delete(path);
 
@@ -541,341 +706,296 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         }
 
         private static volatile bool _defaultConfigEnsured;
+        private static volatile bool _videoBoothDefaultConfigEnsured;
 
-        public static void EnsureDefaultConfigExists()
+        public static void EnsureDefaultConfigExists(bool videoBooth = false)
         {
-            if (_defaultConfigEnsured) return;
+            if (videoBooth ? _videoBoothDefaultConfigEnsured : _defaultConfigEnsured) return;
 
-            var dir = GetConfigDirectory();
+            var dir = GetConfigDirectory(videoBooth);
             if (!Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
-            var defaultPath = GetConfigFilePath("default");
+            var defaultPath = GetConfigFilePath("default", videoBooth);
             if (!File.Exists(defaultPath))
             {
-                SaveConfigFile("default", BoardToolbarLayoutSettings.CreateDefault());
-                LogHelper.WriteLogToFile("BoardToolbarRegistry: 首次启动，创建 default.json", LogHelper.LogType.Info);
+                SaveConfigFile("default", CreateDefaultLayout(videoBooth), videoBooth);
+                LogHelper.WriteLogToFile(
+                    $"BoardToolbarRegistry: 首次启动，创建 {(videoBooth ? "视频展台" : "白板")} default.json",
+                    LogHelper.LogType.Info);
             }
 
-            _defaultConfigEnsured = true;
+            if (videoBooth)
+                _videoBoothDefaultConfigEnsured = true;
+            else
+                _defaultConfigEnsured = true;
         }
 
-        public static BoardToolbarLayoutSettings LoadActiveConfig()
+        public static BoardToolbarLayoutSettings LoadActiveConfig(bool videoBooth = false)
         {
+            if (videoBooth)
+                EnsureVideoBoothAnnotationToolsMigrated();
+
             // 优先读 SettingsManager.Settings.BoardToolbarConfigName，让用户在 BoardToolbarPage
             // 切换配置时 MainWindow 工具栏跟随切换；缺失/损坏/未设置时回退到 "default"，
             // 再损坏则使用内置 CreateDefault——保证启动永远能加载出可用布局。
-            var configName = SettingsManager.Settings?.BoardToolbarConfigName;
+            var configName = videoBooth
+                ? SettingsManager.Settings?.VideoBoothToolbarConfigName
+                : SettingsManager.Settings?.BoardToolbarConfigName;
             if (string.IsNullOrWhiteSpace(configName)) configName = "default";
 
-            var layout = LoadConfigFile(configName);
+            var layout = LoadConfigFile(configName, videoBooth);
             if (layout != null && layout.Areas != null && layout.Areas.Count > 0)
                 return layout;
 
             if (!string.Equals(configName, "default", StringComparison.OrdinalIgnoreCase))
             {
-                layout = LoadConfigFile("default");
+                layout = LoadConfigFile("default", videoBooth);
                 if (layout != null && layout.Areas != null && layout.Areas.Count > 0)
                     return layout;
             }
 
-            return BoardToolbarLayoutSettings.CreateDefault();
+            return CreateDefaultLayout(videoBooth);
         }
 
-        #endregion
-
-        #region 视频展台组件首次播种
-
         /// <summary>
-        /// 首次运行时把展台专用组件播种到"中间区域末尾（中间栏最右侧）"的独立分组里，只播一次。
-        /// 播种后用户如果手动删除了它们，不会再次自动恢复。
-        /// 另外会把旧版本误放在右侧区域的同名分组迁移到中间区域。
+        /// 旧版视频展台工具栏配置没有基础书写工具。一次性为所有已有视频展台配置
+        /// 补上缺失的笔、橡皮、撤销/重做以及套索选择和漫游，之后用户删除不再补回。
         /// </summary>
-        public static void EnsureBoothComponentsSeeded()
+        internal static void EnsureVideoBoothAnnotationToolsMigrated()
         {
+            var settings = SettingsManager.Settings;
+            if (settings == null || settings.VideoBoothAnnotationToolsMigrated) return;
+
             try
             {
-                if (SettingsManager.Settings == null) return;
-
-                var configName = SettingsManager.Settings.BoardToolbarConfigName;
-                if (string.IsNullOrWhiteSpace(configName)) configName = "default";
-
-                var layout = LoadConfigFile(configName);
-                if (layout == null) return;
-                layout.Areas ??= new List<BoardToolbarAreaEntry>();
-
-                var centerArea = layout.Areas.FirstOrDefault(a => string.Equals(a.Id, "center", StringComparison.OrdinalIgnoreCase));
-                bool changed = false;
-
-                // 迁移：旧版本把分组放在右侧区域，这里搬到中间区域末尾。
-                // 仅在中间区域还没有该分组时执行，避免用户之后手动摆放的位置被反复挪动。
-                var hasCenterGroup = centerArea?.Groups?.Any(g => string.Equals(g.Id, "videoBooth", StringComparison.OrdinalIgnoreCase)) == true;
-                var rightArea = layout.Areas.FirstOrDefault(a => string.Equals(a.Id, "right", StringComparison.OrdinalIgnoreCase));
-                var misplaced = rightArea?.Groups?.FirstOrDefault(g => string.Equals(g.Id, "videoBooth", StringComparison.OrdinalIgnoreCase));
-                if (misplaced != null && !hasCenterGroup)
+                foreach (var configName in ListConfigFiles(true))
                 {
-                    rightArea.Groups.Remove(misplaced);
-                    if (centerArea == null)
-                    {
-                        centerArea = new BoardToolbarAreaEntry { Id = "center", Groups = new List<BoardToolbarGroupEntry>() };
-                        layout.Areas.Add(centerArea);
-                    }
-                    centerArea.Groups ??= new List<BoardToolbarGroupEntry>();
-                    centerArea.Groups.Add(misplaced);
-                    changed = true;
-                    LogHelper.WriteLogToFile("BoardToolbarRegistry: 展台分组已从右侧区域迁移到中间区域", LogHelper.LogType.Info);
-                }
+                    var layout = LoadConfigFile(configName, true);
+                    if (layout == null || !EnsureVideoBoothAnnotationTools(layout)) continue;
 
-                // 播种（只做一次）：用户删掉后不再补回
-                if (!SettingsManager.Settings.BoothToolbarSeeded)
-                {
-                    if (centerArea == null)
-                    {
-                        centerArea = new BoardToolbarAreaEntry { Id = "center", Groups = new List<BoardToolbarGroupEntry>() };
-                        layout.Areas.Add(centerArea);
-                    }
-                    centerArea.Groups ??= new List<BoardToolbarGroupEntry>();
-
-                    var group = centerArea.Groups.FirstOrDefault(g => string.Equals(g.Id, "videoBooth", StringComparison.OrdinalIgnoreCase));
-                    if (group == null)
-                    {
-                        group = new BoardToolbarGroupEntry
-                        {
-                            Id = "videoBooth",
-                            Components = new List<BoardToolbarComponentEntry>()
-                        };
-                        // 追加到中间区域末尾 = 中间栏最右侧（紧跟在原有工具之后）
-                        centerArea.Groups.Add(group);
-                    }
-                    group.Components ??= new List<BoardToolbarComponentEntry>();
-
-                    foreach (var id in BoothToolbarComponentIds)
-                    {
-                        if (group.Components.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase)))
-                            continue;
-
-                        var entry = new BoardToolbarComponentEntry { Id = id };
-                        entry.SetSetting(ShowInBoothOnlySettingKey, true);
-                        group.Components.Add(entry);
-                        changed = true;
-                    }
-
-                    SettingsManager.Settings.BoothToolbarSeeded = true;
-                    SettingsManager.SaveSettingsToFile();
+                    SaveConfigFile(configName, layout, true);
                     LogHelper.WriteLogToFile(
-                        $"BoardToolbarRegistry: 已把展台组件播种到 center→videoBooth（末尾）(配置={configName})",
+                        $"BoardToolbarRegistry: 已为视频展台配置 [{configName}] 补齐基础书写工具",
                         LogHelper.LogType.Info);
                 }
 
-                if (changed)
-                    SaveConfigFile(configName, layout);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"BoardToolbarRegistry: 播种展台组件失败: {ex.Message}", LogHelper.LogType.Warning);
-            }
-        }
-
-        /// <summary>
-        /// 首次运行时把独立的「展开」组件放到右侧区域最左侧（"新页面"按钮所在组的第一个位置）。
-        /// 展台模式下"新页面"被隐藏，正好由它占位；只播一次，用户删除后不再补回。
-        /// </summary>
-        public static void EnsureBoothExpandSeeded()
-        {
-            try
-            {
-                if (SettingsManager.Settings == null) return;
-                if (SettingsManager.Settings.BoothExpandToolbarSeeded) return;
-
-                var configName = SettingsManager.Settings.BoardToolbarConfigName;
-                if (string.IsNullOrWhiteSpace(configName)) configName = "default";
-
-                var layout = LoadConfigFile(configName);
-                if (layout == null) return;
-                layout.Areas ??= new List<BoardToolbarAreaEntry>();
-
-                var rightArea = layout.Areas.FirstOrDefault(a => string.Equals(a.Id, "right", StringComparison.OrdinalIgnoreCase));
-                if (rightArea == null)
-                {
-                    rightArea = new BoardToolbarAreaEntry { Id = "right", Groups = new List<BoardToolbarGroupEntry>() };
-                    layout.Areas.Add(rightArea);
-                }
-                rightArea.Groups ??= new List<BoardToolbarGroupEntry>();
-
-                var addGroup = rightArea.Groups.FirstOrDefault(g => string.Equals(g.Id, "addPage", StringComparison.OrdinalIgnoreCase));
-                if (addGroup == null)
-                {
-                    addGroup = new BoardToolbarGroupEntry
-                    {
-                        Id = "addPage",
-                        Components = new List<BoardToolbarComponentEntry>()
-                    };
-                    rightArea.Groups.Insert(0, addGroup);
-                }
-                addGroup.Components ??= new List<BoardToolbarComponentEntry>();
-
-                if (!addGroup.Components.Any(c => string.Equals(c.Id, BoothExpandItemId, StringComparison.OrdinalIgnoreCase)))
-                {
-                    var entry = new BoardToolbarComponentEntry { Id = BoothExpandItemId };
-                    entry.SetSetting(ShowInBoothOnlySettingKey, true);
-                    // 放在"新页面"左侧，展台下正好占据被隐藏按钮的位置
-                    addGroup.Components.Insert(0, entry);
-                    SaveConfigFile(configName, layout);
-                }
-
-                SettingsManager.Settings.BoothExpandToolbarSeeded = true;
+                settings.VideoBoothAnnotationToolsMigrated = true;
                 SettingsManager.SaveSettingsToFile();
-                LogHelper.WriteLogToFile(
-                    $"BoardToolbarRegistry: 已把「展开」组件放到 right→addPage 首位 (配置={configName})",
-                    LogHelper.LogType.Info);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"BoardToolbarRegistry: 播种「展开」组件失败: {ex.Message}", LogHelper.LogType.Warning);
-            }
-        }
-
-        /// <summary>
-        /// 首次运行时把「扫描」组件播种到中间栏展台分组（矫正之后、展台菜单之前）。
-        /// 与 EnsureBoothComponentsSeeded 分开且只播一次，保证老用户升级后也能自动获得扫描按钮；
-        /// 用户删除后不再补回，位置可随后在设置页自由调整。
-        /// </summary>
-        public static void EnsureBoothScanSeeded() => EnsureCenterBoothComponentSeeded(
-            () => SettingsManager.Settings?.BoothScanToolbarSeeded == true,
-            () => SettingsManager.Settings.BoothScanToolbarSeeded = true,
-            BoothScanItemId,
-            new[] { BoothCorrectionItemId },
-            "扫描");
-
-        /// <summary>
-        /// 首次运行时把「导入」组件播种到中间栏展台分组（矫正之后、展台菜单之前）。
-        /// 与 EnsureBoothComponentsSeeded 分开且只播一次，保证老用户升级后也能看到导入按钮；
-        /// 用户删除后不再补回，位置可随后在设置页自由调整。
-        /// </summary>
-        public static void EnsureBoothImportSeeded() => EnsureCenterBoothComponentSeeded(
-            () => SettingsManager.Settings?.BoothImportToolbarSeeded == true,
-            () => SettingsManager.Settings.BoothImportToolbarSeeded = true,
-            BoothImportItemId,
-            new[] { BoothCorrectionItemId },
-            "导入");
-
-        /// <summary>
-        /// 把「导出」组件播种到中间栏展台分组（导入之后、展台菜单之前），老用户升级后也能看到。
-        /// 只播种一次：用户之后手动删除不会再次自动加回。
-        /// </summary>
-        public static void EnsureBoothExportSeeded() => EnsureCenterBoothComponentSeeded(
-            () => SettingsManager.Settings?.BoothExportToolbarSeeded == true,
-            () => SettingsManager.Settings.BoothExportToolbarSeeded = true,
-            BoothExportItemId,
-            new[] { BoothImportItemId, BoothCorrectionItemId },
-            "导出");
-
-        /// <summary>
-        /// 把单个展台组件播种到 center→videoBooth。已有同 id 组件时只标记已播种；
-        /// 插入位置为 insertAfterIds 中第一个命中的锚点之后，否则退到展台菜单之前，再否则追加到末尾。
-        /// </summary>
-        private static void EnsureCenterBoothComponentSeeded(
-            Func<bool> isSeeded,
-            Action markSeeded,
-            string itemId,
-            string[] insertAfterIds,
-            string displayName)
-        {
-            try
-            {
-                if (SettingsManager.Settings == null || isSeeded()) return;
-
-                var configName = SettingsManager.Settings.BoardToolbarConfigName;
-                if (string.IsNullOrWhiteSpace(configName)) configName = "default";
-
-                var layout = LoadConfigFile(configName);
-                if (layout == null) return;
-                layout.Areas ??= new List<BoardToolbarAreaEntry>();
-
-                var centerArea = layout.Areas.FirstOrDefault(a => string.Equals(a.Id, "center", StringComparison.OrdinalIgnoreCase));
-                if (centerArea == null)
-                {
-                    centerArea = new BoardToolbarAreaEntry { Id = "center", Groups = new List<BoardToolbarGroupEntry>() };
-                    layout.Areas.Add(centerArea);
-                }
-                centerArea.Groups ??= new List<BoardToolbarGroupEntry>();
-
-                var group = centerArea.Groups.FirstOrDefault(g => string.Equals(g.Id, "videoBooth", StringComparison.OrdinalIgnoreCase));
-                if (group == null)
-                {
-                    group = new BoardToolbarGroupEntry
-                    {
-                        Id = "videoBooth",
-                        Components = new List<BoardToolbarComponentEntry>()
-                    };
-                    centerArea.Groups.Add(group);
-                }
-                group.Components ??= new List<BoardToolbarComponentEntry>();
-
-                if (!group.Components.Any(c => string.Equals(c.Id, itemId, StringComparison.OrdinalIgnoreCase)))
-                {
-                    var entry = new BoardToolbarComponentEntry { Id = itemId };
-                    entry.SetSetting(ShowInBoothOnlySettingKey, true);
-
-                    var insertIndex = -1;
-                    foreach (var anchorId in insertAfterIds)
-                    {
-                        insertIndex = group.Components.FindIndex(
-                            c => string.Equals(c.Id, anchorId, StringComparison.OrdinalIgnoreCase));
-                        if (insertIndex >= 0)
-                        {
-                            insertIndex += 1;
-                            break;
-                        }
-                    }
-
-                    if (insertIndex < 0)
-                    {
-                        insertIndex = group.Components.FindIndex(
-                            c => string.Equals(c.Id, BoothMenuItemId, StringComparison.OrdinalIgnoreCase));
-                        if (insertIndex < 0) insertIndex = group.Components.Count;
-                    }
-
-                    group.Components.Insert(insertIndex, entry);
-                    SaveConfigFile(configName, layout);
-                }
-
-                markSeeded();
-                SettingsManager.SaveSettingsToFile();
-                LogHelper.WriteLogToFile(
-                    $"BoardToolbarRegistry: 已把「{displayName}」组件播种到 center→videoBooth (配置={configName})",
-                    LogHelper.LogType.Info);
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile(
-                    $"BoardToolbarRegistry: 播种「{displayName}」组件失败: {ex.Message}",
+                    $"BoardToolbarRegistry: 迁移视频展台基础书写工具失败: {ex.Message}",
                     LogHelper.LogType.Warning);
             }
         }
 
-        /// <summary>组件设置键：仅在视频展台模式下显示该组件。</summary>
-        public const string ShowInBoothOnlySettingKey = "showInBoothOnly";
-
-        /// <summary>播种到中间栏末尾分组的基础展台组件（顺序即默认显示顺序）。
-        /// 导入/导出由 EnsureBoothImportSeeded / EnsureBoothExportSeeded 单独插入，保证升级用户顺序一致。</summary>
-        private static readonly string[] BoothToolbarComponentIds =
+        /// <summary>
+        /// 为单个视频展台布局补齐缺失的基础书写工具，不重复添加用户已放置的组件。
+        /// </summary>
+        internal static bool EnsureVideoBoothAnnotationTools(BoardToolbarLayoutSettings layout)
         {
-            BoothCaptureItemId,
-            BoothRotateItemId,
-            BoothCorrectionItemId,
-            BoothScanItemId,
-            BoothMenuItemId,
-        };
+            if (layout?.Areas == null) return false;
+
+            var existingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var area in layout.Areas)
+            {
+                if (area?.Groups == null) continue;
+                foreach (var group in area.Groups)
+                {
+                    if (group?.Components == null) continue;
+                    foreach (var component in group.Components)
+                    {
+                        if (!string.IsNullOrWhiteSpace(component?.Id))
+                            existingIds.Add(component.Id);
+                    }
+                }
+            }
+
+            var missingIds = VideoBoothAnnotationToolIds
+                .Where(id => !existingIds.Contains(id))
+                .ToList();
+            if (missingIds.Count == 0) return false;
+
+            var centerArea = layout.Areas.FirstOrDefault(area =>
+                string.Equals(area?.Id, "center", StringComparison.OrdinalIgnoreCase));
+            if (centerArea == null)
+            {
+                centerArea = new BoardToolbarAreaEntry { Id = "center" };
+                layout.Areas.Add(centerArea);
+            }
+            centerArea.Groups ??= new List<BoardToolbarGroupEntry>();
+
+            var toolsGroup = centerArea.Groups.FirstOrDefault(group =>
+                string.Equals(group?.Id, "tools", StringComparison.OrdinalIgnoreCase));
+            if (toolsGroup == null)
+            {
+                toolsGroup = new BoardToolbarGroupEntry
+                {
+                    Id = "tools",
+                    Components = new List<BoardToolbarComponentEntry>()
+                };
+                centerArea.Groups.Insert(0, toolsGroup);
+            }
+            toolsGroup.Components ??= new List<BoardToolbarComponentEntry>();
+
+            foreach (var id in missingIds)
+                toolsGroup.Components.Add(new BoardToolbarComponentEntry { Id = id });
+
+            return true;
+        }
+
+        /// <summary>
+        /// 旧版本曾把视频展台专用组件播种到普通白板配置。视频展台改用独立配置后，
+        /// 在读取白板配置时把 <c>board.booth*</c> 和仅展台显示的遗留项清掉，
+        /// 并移除因此变空的分组；普通白板上的 <c>board.videoBooth</c> 入口不受影响。
+        /// </summary>
+        internal static bool StripLegacyBoothComponents(BoardToolbarLayoutSettings layout)
+        {
+            if (layout?.Areas == null) return false;
+
+            var changed = false;
+            foreach (var area in layout.Areas)
+            {
+                if (area?.Groups == null) continue;
+
+                for (var groupIndex = area.Groups.Count - 1; groupIndex >= 0; groupIndex--)
+                {
+                    var group = area.Groups[groupIndex];
+                    if (group?.Components == null) continue;
+
+                    var removedFromGroup = false;
+                    for (var componentIndex = group.Components.Count - 1; componentIndex >= 0; componentIndex--)
+                    {
+                        var component = group.Components[componentIndex];
+                        if (component == null) continue;
+
+                        if (IsBoothItem(component.Id)
+                            || component.GetSettingBool(ShowInBoothOnlySettingKey))
+                        {
+                            group.Components.RemoveAt(componentIndex);
+                            removedFromGroup = true;
+                            changed = true;
+                        }
+                        else if (component.Settings?.Remove(ShowInBoothOnlySettingKey) == true)
+                        {
+                            changed = true;
+                        }
+                    }
+
+                    if (removedFromGroup && group.Components.Count == 0)
+                    {
+                        area.Groups.RemoveAt(groupIndex);
+                        changed = true;
+                    }
+                }
+            }
+
+            return changed;
+        }
+
+        internal static bool IsLegacyWhiteboardDefaultLayout(BoardToolbarLayoutSettings layout)
+        {
+            bool legacyOriginal = componentIdsInArea(layout, "left").SequenceEqual(new[]
+                                   {
+                                       "board.previousPage", "board.pageInfo", "board.nextPage", "board.videoBooth"
+                                   }, StringComparer.OrdinalIgnoreCase)
+                                   && componentIdsInArea(layout, "center").SequenceEqual(new[]
+                                   {
+                                       "board.gesture", "board.backgroundColor",
+                                       "board.select", "board.pen", "board.inkFreeze", "board.roaming", "board.eraser",
+                                       "board.strokeEraser", "board.shape", "board.insertImage", "board.undo", "board.redo",
+                                       "board.tools", "board.exit"
+                                   }, StringComparer.OrdinalIgnoreCase)
+                                   && componentIdsInArea(layout, "right").SequenceEqual(new[]
+                                   {
+                                       "board.addNewPage", "board.previousPage", "board.pageInfo", "board.nextPage"
+                                   }, StringComparer.OrdinalIgnoreCase);
+
+            bool legacyPreviousDefault = componentIdsInArea(layout, "left").SequenceEqual(new[]
+                                           {
+                                               "board.videoBooth", "board.exit"
+                                           }, StringComparer.OrdinalIgnoreCase)
+                                           && componentIdsInArea(layout, "center").SequenceEqual(new[]
+                                           {
+                                               "board.gesture", "board.backgroundColor",
+                                               "board.select", "board.pen", "board.inkFreeze", "board.roaming", "board.eraser",
+                                               "board.strokeEraser", "board.shape", "board.insertImage", "board.undo", "board.redo",
+                                               "board.clear"
+                                           }, StringComparer.OrdinalIgnoreCase)
+                                           && componentIdsInArea(layout, "right").SequenceEqual(new[]
+                                           {
+                                               "board.previousPage", "board.pageInfo", "board.nextPage", "board.addNewPage",
+                                               "board.tools"
+                                           }, StringComparer.OrdinalIgnoreCase);
+
+            return legacyOriginal || legacyPreviousDefault;
+        }
+
+        internal static bool IsLegacyVideoBoothDefaultLayout(BoardToolbarLayoutSettings layout)
+        {
+            if (!componentIdsInArea(layout, "left").SequenceEqual(new[]
+                {
+                    "board.videoBooth", "board.exit"
+                }, StringComparer.OrdinalIgnoreCase)
+                || !componentIdsInArea(layout, "right").SequenceEqual(new[]
+                {
+                    BoothExpandItemId, "board.previousPage", "board.pageInfo", "board.nextPage"
+                }, StringComparer.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var centerIds = componentIdsInArea(layout, "center").ToArray();
+            var boothOperations = new[]
+            {
+                BoothCaptureItemId, BoothRotateItemId, BoothCorrectionItemId, BoothScanItemId,
+                BoothImportItemId, BoothExportItemId, BoothMenuItemId
+            };
+            return centerIds.SequenceEqual(boothOperations, StringComparer.OrdinalIgnoreCase)
+                   || centerIds.SequenceEqual(new[] { "board.select", "board.roaming" }
+                       .Concat(boothOperations), StringComparer.OrdinalIgnoreCase)
+                   || centerIds.SequenceEqual(new[]
+                       {
+                           "board.select", "board.pen", "board.roaming", "board.eraser", "board.undo", "board.redo"
+                       }.Concat(boothOperations), StringComparer.OrdinalIgnoreCase)
+                   || centerIds.SequenceEqual(new[]
+                       {
+                           "board.select", "board.pen", "board.roaming", "board.eraser", "board.strokeEraser",
+                           "board.shape", "board.undo", "board.redo", "board.clear"
+                       }.Concat(boothOperations), StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static IEnumerable<string> componentIdsInArea(BoardToolbarLayoutSettings layout, string areaId)
+        {
+            var area = layout?.Areas?.FirstOrDefault(candidate =>
+                string.Equals(candidate?.Id, areaId, StringComparison.OrdinalIgnoreCase));
+            if (area?.Groups == null) return Enumerable.Empty<string>();
+
+            return area.Groups.SelectMany(group => group?.Components ?? new List<BoardToolbarComponentEntry>())
+                .Select(component => component?.Id);
+        }
+
+        private static BoardToolbarLayoutSettings CreateDefaultLayout(bool videoBooth)
+        {
+            return videoBooth
+                ? BoardToolbarLayoutSettings.CreateDefaultVideoBooth()
+                : BoardToolbarLayoutSettings.CreateDefault();
+        }
 
         #endregion
 
+        /// <summary>组件设置键：仅在视频展台模式下显示该组件。</summary>
+        public const string ShowInBoothOnlySettingKey = "showInBoothOnly";
+
         #region Rebuild methods
 
-        public static void RebuildToolbar(IBoardToolbarHost host, Panel leftContainer, Panel centerContainer, Panel rightContainer)
+        public static void RebuildToolbar(IBoardToolbarHost host, Panel leftContainer, Panel centerContainer, Panel rightContainer,
+            bool boothMode = false)
         {
-            var layout = LoadActiveConfig();
-            RebuildToolbar(host, leftContainer, centerContainer, rightContainer, layout);
+            var layout = LoadActiveConfig(boothMode);
+            RebuildToolbar(host, leftContainer, centerContainer, rightContainer, layout, boothMode);
         }
 
         /// <summary>
@@ -920,9 +1040,6 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             foreach (var group in area.Groups)
             {
                 var views = BuildGroup(host, group.Components, area.Id);
-                // 整组都被"按规则隐藏"时（如非展台模式下的展台分组）不渲染空胶囊
-                if (views.Count > 0 && views.All(v => v.Visibility == Visibility.Collapsed))
-                    continue;
                 if (views.Count > 0)
                 {
                     var groupBorder = CreateGroupBorder(views);
@@ -930,6 +1047,9 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                     {
                         groupBorder.Margin = new Thickness(3, 0, 0, 0);
                     }
+                    // 规则是动态的：整组暂时隐藏时仍保留容器，后续条件变化可直接恢复显示。
+                    if (views.All(view => view.Visibility == Visibility.Collapsed))
+                        groupBorder.Visibility = Visibility.Collapsed;
                     container.Children.Add(groupBorder);
                     isFirst = false;
                 }
@@ -1018,6 +1138,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         private readonly PluginToolbarItemInfo _info;
 
         public string Id => _info.Id;
+        public string Category => ToolbarCategories.Plugins;
         public string DisplayName => _info.DisplayName;
         public string Description => _info.Description;
         public string IconGeometry => _info.IconGeometry;
@@ -1056,15 +1177,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 if (popupContent != null)
                     popup.Child = popupContent;
 
-                popup.CustomPopupPlacementCallback = (popupSize, targetSize, offset) =>
-                {
-                    return new[]
-                    {
-                        new CustomPopupPlacement(
-                            new Point(targetSize.Width / 2 - popupSize.Width / 2, -popupSize.Height - 8),
-                            PopupPrimaryAxis.Vertical)
-                    };
-                };
+                ToolbarPopupPlacementHelper.Configure(popup);
 
                 // 注册到 PopupManagerHelper，宿主点击画布/切换面板时统一收起。
                 btn.Loaded += (s, e) =>

@@ -305,26 +305,6 @@ namespace Ink_Canvas
             button.ButtonMouseUp += clickHandler;
         }
 
-        private CustomPopupPlacement[] CreateFloatingBarSubPopupPlacements(Size popupSize, Size targetSize)
-        {
-            if (IsVerticalToolbar)
-            {
-                double y = (targetSize.Height - popupSize.Height) / 2;
-                var left = new CustomPopupPlacement(new Point(-popupSize.Width - 8, y), PopupPrimaryAxis.Horizontal);
-                var right = new CustomPopupPlacement(new Point(targetSize.Width + 8, y), PopupPrimaryAxis.Horizontal);
-                return Settings.Appearance.VerticalToolbarDockEdge == VerticalToolbarDockEdge.Left
-                    ? new[] { right, left }
-                    : new[] { left, right };
-            }
-
-            double x = targetSize.Width / 2 - popupSize.Width / 2;
-            var above = new CustomPopupPlacement(new Point(x, -popupSize.Height - 8), PopupPrimaryAxis.Vertical);
-            var below = new CustomPopupPlacement(new Point(x, targetSize.Height + 8), PopupPrimaryAxis.Vertical);
-            return Settings.Appearance.HorizontalToolbarDockEdge == HorizontalToolbarDockEdge.Top
-                ? new[] { below, above }
-                : new[] { above, below };
-        }
-
         private bool _penPaletteEventsWired;
         private bool _eraserPopupEventsWired;
         private bool _gesturePopupEventsWired;
@@ -639,92 +619,7 @@ namespace Ink_Canvas
             WireUpWhiteboardModeSelectionEvents();
             InitializeWhiteboardTipsAutoHide();
             if (startApplicationServices) InitializeBoardTouchpadInput();
-            BoardBorderToolsPopup.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
-
-            BorderTools.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
-
-            BorderDrawShape.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
-
-            BoardBorderDrawShape.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
-
-            PenPalette.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
-
-            BoardPenPalette.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
-
-            EraserSizePanel.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
-
-            BoardEraserSizePanel.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
-
-            BoardImageOptionsPanel.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
-
-            TwoFingerGestureBorder.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => CreateFloatingBarSubPopupPlacements(popupSize, targetSize);
-
-            BoardTwoFingerGestureBorder.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
-
-            BoardRoamingPopup.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
-
-            BackgroundPalette.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
-
-            BoothPopup.CustomPopupPlacementCallback =
-                (popupSize, targetSize, offset) => new[]
-                {
-                    new CustomPopupPlacement(
-                        new Point((targetSize.Width - popupSize.Width) / 2, -popupSize.Height - 5),
-                        PopupPrimaryAxis.Vertical)
-                };
+            ConfigureToolbarPopupPlacements();
             WireUpBoothPopupContentEvents();
 
             BlackboardLeftSide.Visibility = Visibility.Collapsed;
@@ -2475,11 +2370,14 @@ namespace Ink_Canvas
                 return;
             }
 
-            if (canvas == inkCanvas && IsBoardRoamingMode)
+            if (canvas == inkCanvas
+                && (IsBoardRoamingMode || (_isVideoPresenterSpecialMode && IsRoamingToolSelected)))
             {
                 canvas.UseCustomCursor = true;
                 canvas.ForceCursor = true;
-                canvas.Cursor = _isBoardRoamingPointerDown ? Cursors.Hand : Cursors.Arrow;
+                canvas.Cursor = (_isBoardRoamingPointerDown || _isBoothMouseDragging)
+                    ? Cursors.Hand
+                    : Cursors.Arrow;
                 return;
             }
 
@@ -3203,10 +3101,15 @@ namespace Ink_Canvas
                 if (_globalHotkeyManager == null)
                 {
                     _globalHotkeyManager = new GlobalHotkeyManager(this);
-                    // 启动时加载快捷键，但默认为鼠标模式，禁用快捷键以放行键盘操作
-                    _globalHotkeyManager.EnableHotkeyRegistration();
-                    // 启动时默认为鼠标模式，禁用快捷键
-                    _globalHotkeyManager.UpdateHotkeyStateForToolMode(true);
+                    // 全局总开关默认关闭；关闭时不注册任何内置或插件热键。
+                    if (MainWindow.Settings?.Appearance?.EnableGlobalHotkeys == true)
+                        _globalHotkeyManager.EnableHotkeyRegistration();
+                    else
+                        _globalHotkeyManager.DisableHotkeyRegistration();
+
+                    bool isMouseMode = string.Equals(GetCurrentSelectedMode(), "cursor",
+                        StringComparison.OrdinalIgnoreCase);
+                    _globalHotkeyManager.UpdateHotkeyStateForToolMode(isMouseMode);
 
                     LogHelper.WriteLogToFile("全局快捷键管理器已按需初始化（插件服务触发）", LogHelper.LogType.Event);
                 }

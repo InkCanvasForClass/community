@@ -1,6 +1,4 @@
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System.Windows.Input;
-using FluentSystemIcons = iNKORE.UI.WPF.Modern.Common.IconKeys.FluentSystemIcons;
 
 namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
 {
@@ -8,14 +6,14 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
     /// 视频展台：文档扫描增强开关。开启时按钮背景显示为强调色（蓝色）。
     /// 单击控制开关，独立于校正按钮。
     /// </summary>
-    internal sealed class BoardBoothScanToolItem : BoardBoothFontIconItemBase
+    internal sealed class BoardBoothScanToolItem : BoardBoothSvgIconItemBase
     {
         public override string Id => BoardToolbarRegistry.BoothScanItemId;
         public override string LocalizationKey => "Booth_Scan";
         public override string Description => "文档扫描增强开关";
         public override ButtonPosition DefaultPosition => ButtonPosition.Single;
 
-        protected override FontIconData IconData => FluentSystemIcons.DocumentBulletList_24_Regular;
+        protected override string IconName => "booth-scan";
 
         protected override void OnClick(IBoardToolbarHost host, object sender, MouseButtonEventArgs e)
         {

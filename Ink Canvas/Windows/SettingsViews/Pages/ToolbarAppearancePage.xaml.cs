@@ -21,6 +21,17 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             Unloaded += Page_Unloaded;
         }
 
+        public void SelectSection(string sectionKey)
+        {
+            var index = (sectionKey ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "board" => 1,
+                "booth" or "video-booth" => 2,
+                _ => 0
+            };
+            AppearanceTabControl.SelectedIndex = index;
+        }
+
         private void Page_Loaded(object sender, RoutedEventArgs e)
         {
             var mw = Application.Current.MainWindow as MainWindow;
@@ -114,6 +125,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             // 加载旧版浮动栏 UI 设置
             if (CardUseLegacyFloatingBarUI != null)
                 CardUseLegacyFloatingBarUI.IsOn = settings.Appearance.UseLegacyFloatingBarUI;
+
+            if (ComboBoxToolbarIconStyle != null)
+                ComboBoxToolbarIconStyle.SelectedIndex =
+                    Math.Max(0, Math.Min(2, settings.Appearance.ToolbarIconStyle));
 
             // 加载在浮动栏图标上显示笔色设置
             if (CardShowPenColorOnFloatingBarIcon != null)
@@ -356,6 +371,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsManager.Settings.Appearance.UseLegacyFloatingBarUI = CardUseLegacyFloatingBarUI.IsOn;
             SettingsManager.SaveSettingsToFile();
             SettingsActionHub.OnUseLegacyFloatingBarUIChanged();
+        }
+
+        private void ComboBoxToolbarIconStyle_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || ComboBoxToolbarIconStyle == null) return;
+
+            int style = Math.Max(0, Math.Min(2, ComboBoxToolbarIconStyle.SelectedIndex));
+            if (SettingsManager.Settings.Appearance.ToolbarIconStyle == style) return;
+
+            SettingsManager.Settings.Appearance.ToolbarIconStyle = style;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnToolbarIconStyleChanged();
         }
 
         private void ToggleSwitchShowPenColorOnFloatingBarIcon_Toggled(object sender, RoutedEventArgs e)

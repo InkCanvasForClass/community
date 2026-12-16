@@ -123,7 +123,6 @@ namespace Ink_Canvas
         internal void ShowWhiteboardModeSelectionPopup(FrameworkElement placementTarget)
         {
             WhiteboardModeSelectionPopup.PlacementTarget = placementTarget;
-            WhiteboardModeSelectionPopup.Placement = PlacementMode.Bottom;
             WhiteboardModeSelectionPopup.IsOpen = true;
         }
     }

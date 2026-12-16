@@ -8,6 +8,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Ink_Canvas.Helpers;
 
 namespace Ink_Canvas.Windows.SettingsViews.Handy
 {
@@ -53,6 +54,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         public static readonly DependencyProperty FillViewportProperty = DependencyProperty.Register(
             nameof(FillViewport), typeof(bool), typeof(SettingsPage), new PropertyMetadata(false));
 
+        public static readonly DependencyProperty IsEmbeddedProperty = DependencyProperty.Register(
+            nameof(IsEmbedded), typeof(bool), typeof(SettingsPage), new PropertyMetadata(false));
+
         static SettingsPage()
         {
             DefaultStyleKeyProperty.OverrideMetadata(typeof(SettingsPage), new FrameworkPropertyMetadata(typeof(SettingsPage)));
@@ -60,6 +64,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
         /// <summary>模板里的滚动容器，供页面（如插件页触摸手势）访问。</summary>
         protected ScrollViewer PageScrollViewer => GetTemplateChild("PART_ScrollViewer") as ScrollViewer;
+
+        public override void OnApplyTemplate()
+        {
+            base.OnApplyTemplate();
+            if (PageScrollViewer is ScrollViewer scrollViewer)
+            {
+                ScrollViewerPanningHelper.SetIsMouseWheelScrollEnabled(scrollViewer, true);
+            }
+        }
 
         public object Title
         {
@@ -82,6 +95,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         {
             get => (bool)GetValue(FillViewportProperty);
             set => SetValue(FillViewportProperty, value);
+        }
+
+        /// <summary>
+        /// 作为页内 Tab 的子页使用：隐藏页面标题/描述并去掉外层留白，由宿主页统一展示标题和 Tab。
+        /// </summary>
+        public bool IsEmbedded
+        {
+            get => (bool)GetValue(IsEmbeddedProperty);
+            set => SetValue(IsEmbeddedProperty, value);
         }
 
         /// <summary>

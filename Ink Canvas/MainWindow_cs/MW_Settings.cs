@@ -608,8 +608,7 @@ namespace Ink_Canvas
         public void UpdateCustomIconsInComboBox()
         {
             var page = Application.Current.Windows.OfType<Window>()
-                .SelectMany(w => FindVisualChildren<iNKORE.UI.WPF.Modern.Controls.NavigationView>(w))
-                .SelectMany(nv => FindVisualChildren<Windows.SettingsViews.Pages.ToolbarAppearancePage>(nv))
+                .SelectMany(w => FindVisualChildren<Windows.SettingsViews.Pages.ToolbarAppearancePage>(w))
                 .FirstOrDefault();
             if (page == null) return;
 
@@ -859,6 +858,26 @@ namespace Ink_Canvas
         private bool IsBoothGestureContext => _isVideoPresenterSpecialMode;
 
         private bool IsBoardGestureContext => !_isVideoPresenterSpecialMode && currentMode == 1;
+
+        /// <summary>
+        /// 双指平移/缩放/旋转只服务笔或批注工具。选择、橡皮、形状、漫游和鼠标工具
+        /// 不消费这三个开关，继续走各自的多指擦除/多指绘制路径。
+        /// 某些启动态会保留 cursor + EditingMode.Ink，这时仍视为批注笔。
+        /// </summary>
+        private bool IsCanvasTwoFingerGestureEligibleForCurrentTool()
+        {
+            if (_isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null)
+                return true;
+            if (IsBoardRoamingMode || drawingShapeMode != 0)
+                return false;
+            if (string.Equals(_currentToolMode, "pen", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(_currentToolMode, "color", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrEmpty(_currentToolMode)
+                && !string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
+                return false;
+            return GetPalmLogicalEditingMode() == InkCanvasEditingMode.Ink;
+        }
 
         private bool GestureMultiTouchEnabledForCurrentContext => IsBoothGestureContext
             ? Settings.Gesture.IsEnableMultiTouchModeBooth
@@ -1396,36 +1415,19 @@ namespace Ink_Canvas
         {
             try
             {
-                string currentMode = GetCurrentSelectedMode();
-
-                bool isCursorSolid = currentMode == "cursor";
-                bool isPenSolid = currentMode == "pen" || currentMode == "color";
-                bool isCircleEraserSolid = currentMode == "eraser";
-                bool isStrokeEraserSolid = currentMode == "eraserByStrokes";
-                bool isLassoSolid = currentMode == "select";
-
-                void SetIcon(ToolbarImageButton btn, bool isSolid, string solidGeom, string linedGeom)
+                void SetIcon(ToolbarImageButton btn, string iconName)
                 {
                     if (btn == null) return;
-                    InkResourceCache.SetGeometry(btn.Icon, isSolid ? solidGeom : linedGeom);
+                    InkResourceCache.SetGeometry(btn.Icon, ToolbarSvgIcons.Current(iconName));
                 }
 
-                if (Settings.Appearance.UseLegacyFloatingBarUI)
-                {
-                    SetIcon(Cursor_Icon, isCursorSolid, XamlGraphicsIconGeometries.LegacySolidCursorIcon, XamlGraphicsIconGeometries.LegacyLinedCursorIcon);
-                    SetIcon(Pen_Icon, isPenSolid, XamlGraphicsIconGeometries.LegacySolidPenIcon, XamlGraphicsIconGeometries.LegacyLinedPenIcon);
-                    SetIcon(EraserByStrokes_Icon, isStrokeEraserSolid, XamlGraphicsIconGeometries.LegacySolidEraserStrokeIcon, XamlGraphicsIconGeometries.LegacyLinedEraserStrokeIcon);
-                    SetIcon(Eraser_Icon, isCircleEraserSolid, XamlGraphicsIconGeometries.LegacySolidEraserCircleIcon, XamlGraphicsIconGeometries.LegacyLinedEraserCircleIcon);
-                    SetIcon(SymbolIconSelect, isLassoSolid, XamlGraphicsIconGeometries.LegacySolidLassoSelectIcon, XamlGraphicsIconGeometries.LegacyLinedLassoSelectIcon);
-                }
-                else
-                {
-                    SetIcon(Cursor_Icon, isCursorSolid, XamlGraphicsIconGeometries.SolidCursorIcon, XamlGraphicsIconGeometries.LinedCursorIcon);
-                    SetIcon(Pen_Icon, isPenSolid, XamlGraphicsIconGeometries.SolidPenIcon, XamlGraphicsIconGeometries.LinedPenIcon);
-                    SetIcon(EraserByStrokes_Icon, isStrokeEraserSolid, XamlGraphicsIconGeometries.SolidEraserStrokeIcon, XamlGraphicsIconGeometries.LinedEraserStrokeIcon);
-                    SetIcon(Eraser_Icon, isCircleEraserSolid, XamlGraphicsIconGeometries.SolidEraserCircleIcon, XamlGraphicsIconGeometries.LinedEraserCircleIcon);
-                    SetIcon(SymbolIconSelect, isLassoSolid, XamlGraphicsIconGeometries.SolidLassoSelectIcon, XamlGraphicsIconGeometries.LinedLassoSelectIcon);
-                }
+                SetIcon(Cursor_Icon, "cursor");
+                SetIcon(Pen_Icon, "pen");
+                SetIcon(EraserByStrokes_Icon, "stroke-eraser");
+                SetIcon(Eraser_Icon, "eraser");
+                SetIcon(SymbolIconSelect, "lasso");
+                SetIcon(Roaming_Icon, "roaming");
+                SetIcon(ShapeDrawFloatingBarBtn, "shapes");
             }
             catch (Exception ex)
             {
@@ -1435,41 +1437,21 @@ namespace Ink_Canvas
 
         public string GetCorrectIcon(string iconType, bool isSolid = false)
         {
-            if (Settings.Appearance.UseLegacyFloatingBarUI)
+            string iconName = iconType switch
             {
-                // 使用老版图标
-                switch (iconType)
-                {
-                    case "cursor":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidCursorIcon : XamlGraphicsIconGeometries.LegacyLinedCursorIcon;
-                    case "pen":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidPenIcon : XamlGraphicsIconGeometries.LegacyLinedPenIcon;
-                    case "eraserStroke":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidEraserStrokeIcon : XamlGraphicsIconGeometries.LegacyLinedEraserStrokeIcon;
-                    case "eraserCircle":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidEraserCircleIcon : XamlGraphicsIconGeometries.LegacyLinedEraserCircleIcon;
-                    case "lassoSelect":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidLassoSelectIcon : XamlGraphicsIconGeometries.LegacyLinedLassoSelectIcon;
-                }
-            }
-            else
-            {
-                // 使用新版图标
-                switch (iconType)
-                {
-                    case "cursor":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidCursorIcon : XamlGraphicsIconGeometries.LinedCursorIcon;
-                    case "pen":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidPenIcon : XamlGraphicsIconGeometries.LinedPenIcon;
-                    case "eraserStroke":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidEraserStrokeIcon : XamlGraphicsIconGeometries.LinedEraserStrokeIcon;
-                    case "eraserCircle":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidEraserCircleIcon : XamlGraphicsIconGeometries.LinedEraserCircleIcon;
-                    case "lassoSelect":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidLassoSelectIcon : XamlGraphicsIconGeometries.LinedLassoSelectIcon;
-                }
-            }
-            return "";
+                "cursor" => "cursor",
+                "pen" => "pen",
+                "eraserStroke" => "stroke-eraser",
+                "eraserCircle" => "eraser",
+                "lassoSelect" => "lasso",
+                "roaming" => "roaming",
+                "shape" or "shapes" => "shapes",
+                _ => null
+            };
+
+            // 图标形态由全局“工具栏图标样式”决定；选中状态由高亮背景和前景色表达。
+            _ = isSolid;
+            return iconName == null ? string.Empty : ToolbarSvgIcons.Current(iconName);
         }
 
         #region 浮动栏按钮显示控制

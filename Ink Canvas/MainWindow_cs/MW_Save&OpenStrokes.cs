@@ -483,8 +483,13 @@ namespace Ink_Canvas
         /// </remarks>
         private void SymbolIconSaveStrokes_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (lastBorderMouseDownObject != sender || inkCanvas.Visibility != Visibility.Visible) return;
+            if (lastBorderMouseDownObject != sender) return;
+            SaveInkCanvasStrokesFromToolbar();
+        }
 
+        internal void SaveInkCanvasStrokesFromToolbar()
+        {
+            if (inkCanvas?.Visibility != Visibility.Visible) return;
             AnimationsHelper.HidePopupWithSlideAndFade(BorderTools);
             AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderToolsPopup);
 
@@ -1304,8 +1309,13 @@ namespace Ink_Canvas
         /// </remarks>
         private async void SymbolIconOpenStrokes_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (TryBlockFrozenPageMutation("打开墨迹文件")) return;
             if (lastBorderMouseDownObject != sender) return;
+            await OpenInkCanvasStrokesFromToolbarAsync();
+        }
+
+        internal async Task OpenInkCanvasStrokesFromToolbarAsync()
+        {
+            if (TryBlockFrozenPageMutation("打开墨迹文件")) return;
             AnimationsHelper.HidePopupWithSlideAndFade(BorderTools);
             AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderToolsPopup);
 
@@ -1355,7 +1365,7 @@ namespace Ink_Canvas
                     OpenSingleStrokeFile(openFileDialog.FileName);
                 }
 
-                if (inkCanvas.Visibility != Visibility.Visible) SymbolIconCursor_Click(sender, null);
+                if (inkCanvas.Visibility != Visibility.Visible) SymbolIconCursor_Click(null, null);
             }
             catch (Exception ex)
             {

@@ -1,16 +1,19 @@
 using GongSolutions.Wpf.DragDrop;
 using Ink_Canvas.Controls.Toolbar.BoardToolbar;
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Media;
 using MessageBox = System.Windows.MessageBox;
 using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 
@@ -34,15 +37,32 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private bool _isLoaded;
         private bool _suppressConfigChange;
         private bool _suppressSave;
+        private bool _isVideoBoothScope;
+        private readonly ObservableCollection<IBoardToolbarItem> _availableItems = new();
+        private readonly ICollectionView _availableItemsView;
 
         private BoardToolbarLayoutSettings _currentLayout;
         private string _currentAreaId = "center";
+
+        /// <summary>
+        /// true 时编辑视频展台专用工具栏配置；false 时编辑白板工具栏配置。
+        /// </summary>
+        public bool IsVideoBoothScope
+        {
+            get => _isVideoBoothScope;
+            set
+            {
+                if (_isVideoBoothScope == value) return;
+                _isVideoBoothScope = value;
+                RefreshAvailableItems();
+            }
+        }
 
         public ObservableCollection<BoardToolbarGroupEntry> AreaGroups { get; } = new();
         public BoardGroupChildrenDropHandler GroupDropHandler { get; }
         public BoardGroupListDropHandler GroupListDropHandler { get; }
 
-        public IReadOnlyList<IBoardToolbarItem> AvailableItems => BoardToolbarRegistry.Discover();
+        public ICollectionView AvailableItems => _availableItemsView;
 
         public static readonly DependencyProperty SelectedEntryProperty =
             DependencyProperty.Register(nameof(SelectedEntry), typeof(BoardToolbarComponentEntry), typeof(BoardToolbarPage),
@@ -72,11 +92,28 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         public BoardToolbarPage()
         {
+            _availableItemsView = new ListCollectionView(_availableItems);
+            _availableItemsView.GroupDescriptions.Add(
+                new PropertyGroupDescription(nameof(IBoardToolbarItem.Category)));
             GroupDropHandler = new BoardGroupChildrenDropHandler(this);
             GroupListDropHandler = new BoardGroupListDropHandler(this);
             InitializeComponent();
             DataContext = this;
+            RefreshAvailableItems();
             Loaded += OnPageLoaded;
+        }
+
+        private void RefreshAvailableItems()
+        {
+            _availableItems.Clear();
+            foreach (var item in BoardToolbarRegistry.GetAvailableItems(IsVideoBoothScope))
+                _availableItems.Add(item);
+        }
+
+        public void SelectMoreMenuTab()
+        {
+            if (SettingsTabControl == null || MoreMenuTab == null) return;
+            SettingsTabControl.SelectedItem = MoreMenuTab;
         }
 
         private void OnPageLoaded(object sender, RoutedEventArgs e)
@@ -84,6 +121,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             try
             {
                 LogHelper.WriteLogToFile($"{LogTag}: OnPageLoaded 开始", LogHelper.LogType.Info);
+                RefreshAvailableItems();
+                ApplyScopePresentation();
                 LoadSettings();
                 RadioAreaCenter.IsChecked = true;
                 _currentAreaId = "center";
@@ -98,15 +137,49 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         #region Config file management
 
+        private string ActiveConfigName
+        {
+            get
+            {
+                var name = IsVideoBoothScope
+                    ? SettingsManager.Settings?.VideoBoothToolbarConfigName
+                    : SettingsManager.Settings?.BoardToolbarConfigName;
+                return string.IsNullOrWhiteSpace(name) ? "default" : name;
+            }
+            set
+            {
+                if (SettingsManager.Settings == null) return;
+                if (IsVideoBoothScope)
+                    SettingsManager.Settings.VideoBoothToolbarConfigName = value;
+                else
+                    SettingsManager.Settings.BoardToolbarConfigName = value;
+            }
+        }
+
+        private BoardToolbarLayoutSettings CreateDefaultLayout()
+        {
+            return IsVideoBoothScope
+                ? BoardToolbarLayoutSettings.CreateDefaultVideoBooth()
+                : BoardToolbarLayoutSettings.CreateDefault();
+        }
+
+        private void ApplyScopePresentation()
+        {
+            if (BoardMenuEditorScrollViewer != null)
+                BoardMenuEditorScrollViewer.Visibility = IsVideoBoothScope ? Visibility.Collapsed : Visibility.Visible;
+            if (EmbeddedVideoBoothMenuPage != null)
+                EmbeddedVideoBoothMenuPage.Visibility = IsVideoBoothScope ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void RefreshConfigFileList()
         {
             _suppressConfigChange = true;
             ComboBoxConfigFile.Items.Clear();
-            var files = BoardToolbarRegistry.ListConfigFiles();
+            var files = BoardToolbarRegistry.ListConfigFiles(IsVideoBoothScope);
             foreach (var name in files)
                 ComboBoxConfigFile.Items.Add(name);
 
-            var activeName = SettingsManager.Settings?.BoardToolbarConfigName ?? "default";
+            var activeName = ActiveConfigName;
             var idx = files.IndexOf(activeName);
             ComboBoxConfigFile.SelectedIndex = idx >= 0 ? idx : 0;
             _suppressConfigChange = false;
@@ -118,7 +191,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var name = ComboBoxConfigFile.SelectedItem as string;
             if (string.IsNullOrEmpty(name)) return;
 
-            SettingsManager.Settings.BoardToolbarConfigName = name;
+            ActiveConfigName = name;
             SettingsManager.SaveSettingsToFile();
             LoadSettings();
             RebuildMainWindowBoardToolbar();
@@ -126,11 +199,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void ButtonNewConfig_Click(object sender, RoutedEventArgs e)
         {
-            var existing = BoardToolbarRegistry.ListConfigFiles();
+            var existing = BoardToolbarRegistry.ListConfigFiles(IsVideoBoothScope);
             var name = GenerateUniqueConfigName(existing, "Config");
 
-            BoardToolbarRegistry.SaveConfigFile(name, BoardToolbarLayoutSettings.CreateDefault());
-            SettingsManager.Settings.BoardToolbarConfigName = name;
+            BoardToolbarRegistry.SaveConfigFile(name, CreateDefaultLayout(), IsVideoBoothScope);
+            ActiveConfigName = name;
             SettingsManager.SaveSettingsToFile();
             RefreshConfigFileList();
             LoadSettings();
@@ -142,12 +215,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var currentName = ComboBoxConfigFile.SelectedItem as string;
             if (string.IsNullOrEmpty(currentName)) return;
 
-            var existing = BoardToolbarRegistry.ListConfigFiles();
+            var existing = BoardToolbarRegistry.ListConfigFiles(IsVideoBoothScope);
             var name = GenerateUniqueConfigName(existing, currentName + "_copy");
 
-            var layout = BoardToolbarRegistry.LoadConfigFile(currentName) ?? BoardToolbarLayoutSettings.CreateDefault();
-            BoardToolbarRegistry.SaveConfigFile(name, layout);
-            SettingsManager.Settings.BoardToolbarConfigName = name;
+            var layout = BoardToolbarRegistry.LoadConfigFile(currentName, IsVideoBoothScope) ?? CreateDefaultLayout();
+            BoardToolbarRegistry.SaveConfigFile(name, layout, IsVideoBoothScope);
+            ActiveConfigName = name;
             SettingsManager.SaveSettingsToFile();
             RefreshConfigFileList();
             LoadSettings();
@@ -171,7 +244,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var name = ComboBoxConfigFile.SelectedItem as string;
             if (string.IsNullOrEmpty(name)) return;
 
-            var files = BoardToolbarRegistry.ListConfigFiles();
+            var files = BoardToolbarRegistry.ListConfigFiles(IsVideoBoothScope);
             if (files.Count <= 1)
             {
                 MessageBoxHelper.Show(this, FloatingBarStrings.ToolbarPage_AtLeastOneConfig, FloatingBarStrings.ToolbarPage_Hint, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -182,10 +255,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                 return;
 
-            BoardToolbarRegistry.DeleteConfigFile(name);
-            if (SettingsManager.Settings.BoardToolbarConfigName == name)
+            BoardToolbarRegistry.DeleteConfigFile(name, IsVideoBoothScope);
+            if (ActiveConfigName == name)
             {
-                SettingsManager.Settings.BoardToolbarConfigName = "default";
+                ActiveConfigName = "default";
                 SettingsManager.SaveSettingsToFile();
             }
             RefreshConfigFileList();
@@ -202,7 +275,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void ButtonOpenConfigFolder_Click(object sender, RoutedEventArgs e)
         {
-            var dir = BoardToolbarRegistry.GetConfigDirectory();
+            var dir = BoardToolbarRegistry.GetConfigDirectory(IsVideoBoothScope);
             if (!System.IO.Directory.Exists(dir))
                 System.IO.Directory.CreateDirectory(dir);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
@@ -224,7 +297,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             RefreshConfigFileList();
 
-            _currentLayout = BoardToolbarRegistry.LoadActiveConfig();
+            _currentLayout = BoardToolbarRegistry.LoadActiveConfig(IsVideoBoothScope);
             RefreshAreaPanel();
 
             LogHelper.WriteLogToFile($"{LogTag}: LoadSettings 完成 Areas={_currentLayout?.Areas?.Count ?? 0}", LogHelper.LogType.Info);
@@ -236,8 +309,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             try
             {
                 SyncAreaBack();
-                var configName = SettingsManager.Settings?.BoardToolbarConfigName ?? "default";
-                BoardToolbarRegistry.SaveConfigFile(configName, _currentLayout);
+                var configName = ActiveConfigName;
+                BoardToolbarRegistry.SaveConfigFile(configName, _currentLayout, IsVideoBoothScope);
                 LogHelper.WriteLogToFile($"{LogTag}: 配置已保存到 [{configName}]", LogHelper.LogType.Info);
                 RebuildMainWindowBoardToolbar();
             }
@@ -266,7 +339,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             var clone = new BoardToolbarComponentEntry
             {
-                Id = source.Id
+                Id = source.Id,
+                HidingRuleset = source.HidingRuleset?.Clone()
             };
             if (source.Settings != null && source.Settings.Count > 0)
                 clone.Settings = new Dictionary<string, object>(source.Settings);
@@ -397,7 +471,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void ButtonAddGroup_Click(object sender, RoutedEventArgs e)
+        private void ButtonAddRuleGroup_Click(object sender, RoutedEventArgs e)
         {
             var group = new BoardToolbarGroupEntry { Id = $"group-{Guid.NewGuid():N}" };
             AreaGroups.Add(group);
@@ -473,22 +547,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             TextBoxMarginTop.Text = entry.GetSettingDouble("marginTop")?.ToString() ?? "";
             TextBoxMarginRight.Text = entry.GetSettingDouble("marginRight")?.ToString() ?? "";
             TextBoxMarginBottom.Text = entry.GetSettingDouble("marginBottom")?.ToString() ?? "";
-            CheckBoxShowInBoothOnly.IsChecked =
-                entry.GetSettingBool(BoardToolbarRegistry.ShowInBoothOnlySettingKey)
-                || BoardToolbarRegistry.IsBoothItem(entry.Id);
+            UpdateRulesetEditor(entry);
 
             _suppressSave = false;
         }
 
         private void ComponentSetting_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
-            WriteComponentSettingsFromUI(SelectedEntry);
-            SaveSettings();
-        }
-
-        /// <summary>复选框类组件设置的变更入口（如「仅在视频展台显示」）。</summary>
-        private void ComponentSetting_CheckChanged(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
             WriteComponentSettingsFromUI(SelectedEntry);
@@ -507,11 +571,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             WriteDoubleIfNotEmpty(entry, "marginTop", TextBoxMarginTop.Text);
             WriteDoubleIfNotEmpty(entry, "marginRight", TextBoxMarginRight.Text);
             WriteDoubleIfNotEmpty(entry, "marginBottom", TextBoxMarginBottom.Text);
-
-            if (CheckBoxShowInBoothOnly.IsChecked == true)
-                entry.SetSetting(BoardToolbarRegistry.ShowInBoothOnlySettingKey, true);
-            else
-                entry.Settings?.Remove(BoardToolbarRegistry.ShowInBoothOnlySettingKey);
         }
 
         private static void WriteDoubleIfNotEmpty(BoardToolbarComponentEntry entry, string key, string text)
@@ -533,12 +592,163 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SaveSettings();
         }
 
+        private void UpdateRulesetEditor(BoardToolbarComponentEntry entry)
+        {
+            var ruleset = entry.HidingRuleset ?? ToolbarRuleset.AlwaysShow();
+            ComboBoxRulesetMode.SelectedIndex = (int)ruleset.Mode;
+            CheckBoxRulesetReversed.IsChecked = ruleset.IsReversed;
+            UpdateBoardRulesetStateIndicator(ruleset);
+            ItemsControlGroups.ItemsSource = null;
+            ItemsControlGroups.ItemsSource = ruleset.Groups;
+        }
+
+        private void UpdateBoardRulesetStateIndicator(ToolbarRuleset ruleset)
+        {
+            if (ruleset == null)
+            {
+                EllipseRulesetState.Fill = Brushes.DarkGray;
+                return;
+            }
+
+            var mainWindow = Application.Current.Windows.OfType<MainWindow>().FirstOrDefault();
+            ToolbarRegistry.EvaluateRuleset(ruleset, BoardToolbarRegistry.BuildRuleContext(mainWindow));
+            EllipseRulesetState.Fill = ruleset.State switch
+            {
+                2 => Brushes.Green,
+                1 => Brushes.IndianRed,
+                _ => Brushes.DarkGray
+            };
+        }
+
+        private void EnsureRulesetOwned()
+        {
+            if (SelectedEntry == null) return;
+            if (SelectedEntry.HidingRuleset == null)
+                SelectedEntry.HidingRuleset = ToolbarRuleset.AlwaysShow();
+        }
+
+        private void RefreshRulesetGroups()
+        {
+            var groups = SelectedEntry?.HidingRuleset?.Groups;
+            ItemsControlGroups.ItemsSource = null;
+            ItemsControlGroups.ItemsSource = groups;
+        }
+
+        private void ComboBoxRulesetMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
+            EnsureRulesetOwned();
+            SelectedEntry.HidingRuleset.Mode = (ToolbarLogicalMode)ComboBoxRulesetMode.SelectedIndex;
+            SaveSettings();
+        }
+
+        private void CheckBoxRulesetReversed_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
+            EnsureRulesetOwned();
+            SelectedEntry.HidingRuleset.IsReversed = CheckBoxRulesetReversed.IsChecked == true;
+            SaveSettings();
+        }
+
+        private void ButtonAddGroup_Click(object sender, RoutedEventArgs e)
+        {
+            if (SelectedEntry == null) return;
+            EnsureRulesetOwned();
+            SelectedEntry.HidingRuleset.Groups.Add(new ToolbarRuleGroup
+            {
+                Rules = new List<ToolbarRule> { new ToolbarRule() }
+            });
+            RefreshRulesetGroups();
+            SaveSettings();
+        }
+
+        private void ComboBoxGroupMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || _suppressSave) return;
+            if (sender is FrameworkElement fe && fe.Tag is ToolbarRuleGroup group)
+            {
+                group.Mode = (ToolbarLogicalMode)((ComboBox)sender).SelectedIndex;
+                SaveSettings();
+            }
+        }
+
+        private void CheckBoxGroupReversed_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded || _suppressSave) return;
+            SaveSettings();
+        }
+
+        private void CheckBoxGroupEnabled_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded || _suppressSave) return;
+            SaveSettings();
+        }
+
+        private void ButtonAddRule_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is ToolbarRuleGroup group)
+            {
+                EnsureRulesetOwned();
+                group.Rules.Add(new ToolbarRule());
+                RefreshRulesetGroups();
+                SaveSettings();
+            }
+        }
+
+        private void ButtonDuplicateGroup_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is ToolbarRuleGroup group)
+            {
+                EnsureRulesetOwned();
+                SelectedEntry.HidingRuleset.Groups.Add(group.Clone());
+                RefreshRulesetGroups();
+                SaveSettings();
+            }
+        }
+
+        private void ButtonDeleteGroup_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is ToolbarRuleGroup group)
+            {
+                EnsureRulesetOwned();
+                SelectedEntry.HidingRuleset.Groups.Remove(group);
+                RefreshRulesetGroups();
+                SaveSettings();
+            }
+        }
+
+        private void ButtonDeleteRule_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is ToolbarRule rule)
+            {
+                EnsureRulesetOwned();
+                foreach (var group in SelectedEntry.HidingRuleset.Groups)
+                {
+                    if (group.Rules.Remove(rule)) break;
+                }
+                RefreshRulesetGroups();
+                SaveSettings();
+            }
+        }
+
+        private void CheckBoxRuleReversed_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded || _suppressSave) return;
+            SaveSettings();
+        }
+
+        private void ComboBoxRuleCondition_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || _suppressSave) return;
+            SaveSettings();
+        }
+
         private void ButtonReset_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                var configName = SettingsManager.Settings?.BoardToolbarConfigName ?? "default";
-                BoardToolbarRegistry.SaveConfigFile(configName, BoardToolbarLayoutSettings.CreateDefault());
+                var configName = ActiveConfigName;
+                BoardToolbarRegistry.SaveConfigFile(configName, CreateDefaultLayout(), IsVideoBoothScope);
                 SettingsManager.SaveSettingsToFile();
                 RebuildMainWindowBoardToolbar();
                 LoadSettings();
@@ -676,6 +886,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             if (value is string id)
             {
+                var settingsGlyph = GetStableSettingsGlyph(id);
+                if (!string.IsNullOrEmpty(settingsGlyph))
+                    return settingsGlyph;
+
                 var items = BoardToolbarRegistry.Discover();
                 var item = items.FirstOrDefault(i => i.Id == id);
                 var key = item?.IconKey;
@@ -683,6 +897,23 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 return key.Value.GetType().GetProperty("Glyph")?.GetValue(key.Value) as string;
             }
             return null;
+        }
+
+        internal static string GetStableSettingsGlyph(string id)
+        {
+            return (id ?? string.Empty).ToLowerInvariant() switch
+            {
+                "board.videobooth" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Video,
+                "board.boothcapture" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Camera,
+                "board.boothrotate" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Rotate,
+                "board.boothcorrection" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Crop,
+                "board.boothscan" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Document,
+                "board.boothimport" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Upload,
+                "board.boothexport" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Download,
+                "board.boothmenu" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.More,
+                "board.boothexpand" => Ink_Canvas.Windows.SettingsViews.Handy.SettingsIcons.Layout,
+                _ => null
+            };
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
@@ -699,7 +930,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 var item = items.FirstOrDefault(i => i.Id == id);
                 var mode = parameter?.ToString();
                 if (mode == "fontIcon")
-                    return item?.IconKey != null ? Visibility.Visible : Visibility.Collapsed;
+                {
+                    return !string.IsNullOrEmpty(BoardIdToIconKeyConverter.GetStableSettingsGlyph(id)) || item?.IconKey != null
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                }
+
+                if (!string.IsNullOrEmpty(BoardIdToIconKeyConverter.GetStableSettingsGlyph(id)))
+                    return Visibility.Collapsed;
                 return !string.IsNullOrEmpty(item?.IconGeometry) ? Visibility.Visible : Visibility.Collapsed;
             }
             return Visibility.Collapsed;

@@ -8,12 +8,48 @@
       xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
       xmlns:c="clr-namespace:Ink_Canvas.Converter"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+      xmlns:touch="clr-namespace:Ink_Canvas.Helpers"
       mc:Ignorable="d"
-      Title="{x:Static props:NavStrings.Nav_ToolbarAppearance}">
+      FillViewport="True"
+      Title="{x:Static props:NavStrings.Nav_ToolbarAppearanceHub}">
 
+    <handy:SettingsPage.Resources>
+        <Style x:Key="WorkspaceTabItemStyle" TargetType="TabItem" BasedOn="{StaticResource TabItemPivotStyle}">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="MinWidth" Value="96"/>
+            <Setter Property="Padding" Value="14,6"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+    </handy:SettingsPage.Resources>
+
+    <TabControl x:Name="AppearanceTabControl"
+                Style="{StaticResource TabControlPivotStyle}"
+                ItemContainerStyle="{StaticResource WorkspaceTabItemStyle}"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch">
+        <TabItem Header="{x:Static props:NavStrings.Nav_ToolbarTab_Floating}">
+            <ScrollViewer PanningMode="VerticalOnly" VerticalScrollBarVisibility="Auto"
+                          touch:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
                 <handy:SimpleStackPanel MaxWidth="1000"
                     HorizontalAlignment="Stretch"
-                    Spacing="4">
+                    Spacing="4"
+                    Margin="24,0,24,24">
+
+                    <handy:SettingsCard x:Name="CardToolbarIconStyle"
+                                        Header="{x:Static props:ThemeStrings.Theme_ToolbarIconStyle}"
+                                        Description="{x:Static props:ThemeStrings.Theme_ToolbarIconStyleHint}">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Palette}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ComboBoxToolbarIconStyle"
+                                  MinWidth="160"
+                                  SelectionChanged="ComboBoxToolbarIconStyle_SelectionChanged">
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_ToolbarIconStyle_Outline}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_ToolbarIconStyle_Solid}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_ToolbarIconStyle_Original}" />
+                        </ComboBox>
+                    </handy:SettingsCard>
 
                     <controls:LabeledSettingsCard x:Name="CardUseLegacyFloatingBarUI"
                             Header="{x:Static props:ThemeStrings.Theme_UseLegacyFloatingBarUI}"
@@ -389,4 +425,18 @@
                     </handy:SettingsExpander>
 
                 </handy:SimpleStackPanel>
+            </ScrollViewer>
+        </TabItem>
+
+        <TabItem Header="{x:Static props:NavStrings.Nav_ToolbarTab_Board}">
+            <local:BoardAppearancePage x:Name="EmbeddedBoardAppearancePage"
+                                       IsEmbedded="True"/>
+        </TabItem>
+
+        <TabItem Header="{x:Static props:NavStrings.Nav_ToolbarTab_VideoBooth}">
+            <local:VideoBoothAppearancePage x:Name="EmbeddedVideoBoothAppearancePage"
+                                            IsEmbedded="True"/>
+        </TabItem>
+
+    </TabControl>
 </handy:SettingsPage>

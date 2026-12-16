@@ -10,7 +10,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
         public override string LocalizationKey => "FloatingBar_Whiteboard";
         public override ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AlwaysShow().WithHideOnCollapsed();
         public override string Description => FloatingBarStrings.FloatingBar_Whiteboard;
-        public override string IconGeometry => XamlGraphicsIconGeometries.WhiteboardFloatingBarBtnIcon;
+        public override string IconGeometry => ToolbarSvgIcons.Current("whiteboard");
 
         // 点击切换白板模式 / 右键打开模式菜单：等工具栏动画落定再执行。
         protected override bool OpensUiOnClick => true;

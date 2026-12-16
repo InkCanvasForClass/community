@@ -24,12 +24,14 @@
                                       Background="{TemplateBinding Background}"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
-                                      PanningMode="VerticalFirst"
+                                      PanningMode="VerticalOnly"
                                       Focusable="False">
-                            <StackPanel MaxWidth="1000"
+                            <StackPanel x:Name="PART_NormalPanel"
+                                        MaxWidth="1000"
                                         Margin="40,24,40,40"
                                         HorizontalAlignment="Stretch">
-                                <TextBlock Text="{TemplateBinding Title}"
+                                <TextBlock x:Name="PART_NormalTitle"
+                                           Text="{TemplateBinding Title}"
                                            FontSize="28"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource PrimaryTextBrush}"
@@ -41,6 +43,7 @@
                                            Foreground="{DynamicResource SecondaryTextBrush}"
                                            TextWrapping="Wrap" />
                                 <ContentPresenter Content="{TemplateBinding Content}"
+                                                  HorizontalAlignment="Stretch"
                                                   Margin="0,18,0,0" />
                             </StackPanel>
                         </ScrollViewer>
@@ -56,7 +59,8 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <TextBlock Text="{TemplateBinding Title}"
+                            <TextBlock x:Name="PART_FillTitle"
+                                       Text="{TemplateBinding Title}"
                                        FontSize="28"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource PrimaryTextBrush}"
@@ -68,8 +72,10 @@
                                        Margin="0,6,0,0"
                                        Foreground="{DynamicResource SecondaryTextBrush}"
                                        TextWrapping="Wrap" />
-                            <ContentPresenter Grid.Row="2"
+                            <ContentPresenter x:Name="PART_FillContent"
+                                              Grid.Row="2"
                                               Content="{TemplateBinding Content}"
+                                              HorizontalAlignment="Stretch"
                                               Margin="0,18,0,0" />
                         </Grid>
                     </Grid>
@@ -81,6 +87,15 @@
                         <Trigger Property="FillViewport" Value="True">
                             <Setter TargetName="PART_ScrollViewer" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="PART_FillRoot" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEmbedded" Value="True">
+                            <Setter TargetName="PART_NormalTitle" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="DescriptionText" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="PART_FillTitle" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="DescriptionFillText" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="PART_NormalPanel" Property="Margin" Value="24,0,24,24" />
+                            <Setter TargetName="PART_FillRoot" Property="Margin" Value="0" />
+                            <Setter TargetName="PART_FillContent" Property="Margin" Value="0" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

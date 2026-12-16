@@ -2,7 +2,6 @@ using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
 using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System.Windows.Input;
-using FluentSystemIcons = iNKORE.UI.WPF.Modern.Common.IconKeys.FluentSystemIcons;
 
 namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
 {
@@ -10,10 +9,11 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
     {
         public override string Id => "builtin.videoBooth";
         public override string LocalizationKey => "Board_VideoBooth";
+        public override string LabelLocalizationKey => "FloatingBar_VideoBoothShort";
         public override ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AlwaysShow().WithHideOnCollapsed();
         public override string Description => Strings.GetString("Board_VideoBooth") ?? "视频展台";
-        public override string IconGeometry => null;
-        public override FontIconData? IconKey => FluentSystemIcons.Video_24_Regular;
+        public override string IconGeometry => ToolbarSvgIcons.Current("video-booth");
+        public override FontIconData? IconKey => ToolbarSvgIcons.GetOriginalFontIcon("video-booth");
 
         // 点击要打开白板 + 视频展台侧栏：等工具栏动画落定再执行。
         protected override bool OpensUiOnClick => true;

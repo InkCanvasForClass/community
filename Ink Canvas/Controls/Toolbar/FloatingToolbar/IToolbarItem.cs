@@ -11,6 +11,8 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
     {
         string Id { get; }
 
+        string Category { get; }
+
         string DisplayName { get; }
 
         string Description { get; }

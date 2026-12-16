@@ -117,8 +117,8 @@ namespace Ink_Canvas
             {
                 if (Gesture_Icon != null)
                 {
-                    InkResourceCache.SetGeometry(Gesture_Icon.Icon, XamlGraphicsIconGeometries.EnabledGestureIcon);
-                    InkResourceCache.SetGeometry(Gesture_Icon.Badge, "F0 M24,24z M0,0z " + XamlGraphicsIconGeometries.EnabledGestureIconBadgeCheck);
+                    InkResourceCache.SetGeometry(Gesture_Icon.Icon, ToolbarSvgIcons.EnabledGestureIcon);
+                    InkResourceCache.SetGeometry(Gesture_Icon.Badge, ToolbarSvgIcons.EnabledGestureIconBadgeCheck);
                     if (!ToolbarRegistry.GetUseRedStyle(Gesture_Icon))
                     {
                         Gesture_Icon.IconBrush = InkResourceCache.GetBrush(Color.FromRgb(37, 99, 235));
@@ -130,7 +130,7 @@ namespace Ink_Canvas
             {
                 if (Gesture_Icon != null)
                 {
-                    InkResourceCache.SetGeometry(Gesture_Icon.Icon, XamlGraphicsIconGeometries.DisabledGestureIcon);
+                    InkResourceCache.SetGeometry(Gesture_Icon.Icon, ToolbarSvgIcons.DisabledGestureIcon);
                     InkResourceCache.SetGeometry(Gesture_Icon.Badge, "F0 M24,24z M0,0z");
                     if (!ToolbarRegistry.GetUseRedStyle(Gesture_Icon))
                     {
@@ -154,8 +154,8 @@ namespace Ink_Canvas
                     InkResourceCache.SetBrush(boardGestureBtn.IconGeometryDrawing2, white);
                     boardGestureBtn.Foreground = white;
                     boardGestureBtn.BorderBrush = Brushes.Transparent;
-                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, XamlGraphicsIconGeometries.EnabledGestureIcon);
-                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing2, "F0 M24,24z M0,0z " + XamlGraphicsIconGeometries.EnabledGestureIconBadgeCheck);
+                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, ToolbarSvgIcons.EnabledGestureIcon);
+                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing2, ToolbarSvgIcons.EnabledGestureIconBadgeCheck);
                 }
                 else
                 {
@@ -170,7 +170,7 @@ namespace Ink_Canvas
                     InkResourceCache.SetBrush(boardGestureBtn.IconGeometryDrawing2, boardThemeNormalForeground);
                     boardGestureBtn.Foreground = boardThemeNormalForeground;
                     boardGestureBtn.BorderBrush = Brushes.Transparent;
-                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, XamlGraphicsIconGeometries.DisabledGestureIcon);
+                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, ToolbarSvgIcons.DisabledGestureIcon);
                     InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing2, "F0 M24,24z M0,0z");
                 }
             }
@@ -832,6 +832,7 @@ namespace Ink_Canvas
                     if (EraserByStrokes_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(EraserByStrokes_Icon)) EraserByStrokes_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(EraserByStrokes_Icon.Icon, GetCorrectIcon("eraserStroke", false)); }
                     if (Eraser_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Eraser_Icon)) Eraser_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Eraser_Icon.Icon, GetCorrectIcon("eraserCircle", false)); }
                     if (SymbolIconSelect != null) { if (!ToolbarRegistry.GetUseRedStyle(SymbolIconSelect)) SymbolIconSelect.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(SymbolIconSelect.Icon, GetCorrectIcon("lassoSelect", false)); }
+                    if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
 
                     bool isDarkThemeForButtons = Settings.Appearance.Theme == 1 ||
                                                  (Settings.Appearance.Theme == 2 && !ThemeHelper.IsSystemThemeLight());
@@ -954,6 +955,12 @@ namespace Ink_Canvas
                         }
                     case "roaming":
                         {
+                            if (Roaming_Icon != null && Roaming_Icon.Icon != null)
+                            {
+                                if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon))
+                                    Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
+                                InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", true));
+                            }
                             if (boardRoaming != null)
                             {
                                 boardRoaming.Background = boardThemeAccent;
@@ -981,6 +988,7 @@ namespace Ink_Canvas
                                 if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
                                 if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
                                 if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
+                                if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
 
                                 if (BoardInkFreezeBtn != null)
                                 {
@@ -996,6 +1004,7 @@ namespace Ink_Canvas
                                 if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
                                 if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
                                 if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
+                                if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
 
                                 if (BoardInkFreezeBtn != null)
                                 {
@@ -1798,7 +1807,7 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
-        private void SymbolIconSettings_Click(object sender, MouseButtonEventArgs e)
+        internal void SymbolIconSettings_Click(object sender, MouseButtonEventArgs e)
         {
             HideSubPanels();
             BtnSettings_Click(null, null);
@@ -1882,7 +1891,7 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
-        private void OperatingGuideWindowIcon_MouseUp(object sender, MouseButtonEventArgs e)
+        internal void OperatingGuideWindowIcon_MouseUp(object sender, MouseButtonEventArgs e)
         {
             AnimationsHelper.HidePopupWithSlideAndFade(BorderTools);
             AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderToolsPopup);
@@ -1898,8 +1907,8 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void SymbolIconRand_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            // 如果控件被隐藏，不处理事件
-            if (BoardRandomDrawToolBtn == null || BoardRandomDrawToolBtn.Visibility != Visibility.Visible) return;
+            // 工具菜单按钮被隐藏时不处理，但允许用户直接放在工具栏上的组件正常打开。
+            if (sender is FrameworkElement source && source.Visibility != Visibility.Visible) return;
 
             LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
@@ -1943,8 +1952,8 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void SymbolIconRandOne_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            // 如果控件被隐藏，不处理事件
-            if (BoardSingleDrawToolBtn == null || BoardSingleDrawToolBtn.Visibility != Visibility.Visible) return;
+            // 工具菜单按钮被隐藏时不处理，但允许用户直接放在工具栏上的组件正常打开。
+            if (sender is FrameworkElement source && source.Visibility != Visibility.Visible) return;
 
             LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
@@ -2024,7 +2033,7 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
-        private void GridInkReplayButton_MouseUp(object sender, MouseButtonEventArgs e)
+        internal void GridInkReplayButton_MouseUp(object sender, MouseButtonEventArgs e)
         {
             if (TryBlockFrozenPageMutation("重播冻结页面内容")) return;
             //if (lastBorderMouseDownObject != sender) return;
@@ -5237,7 +5246,7 @@ namespace Ink_Canvas
 
         /// <summary>
         /// 进入模式时的默认工具：
-        /// 白板/黑板默认笔，视频展台默认选择/鼠标（方便先拖动、缩放预览画面）。
+        /// 白板/黑板默认笔，视频展台默认漫游（方便先拖动、缩放预览画面）。
         /// </summary>
         private void ApplyModeEntryToolDefault()
         {
@@ -5248,12 +5257,10 @@ namespace Ink_Canvas
                 {
                     drawingShapeMode = 0;
                     forceEraser = false;
-                    if (_currentToolMode != "select")
-                        SetCurrentToolMode(InkCanvasEditingMode.Select);
-                    UpdateCurrentToolMode("select");
-                    // 无条件重设一次高光：进入展台的旧流程可能排了“同步成进入前工具”的延迟高亮，
-                    // 这里后置覆盖，保证蓝色高光落在选择按钮上。
-                    SetFloatingBarHighlightPosition("select");
+                    ActivateBoardRoamingMode(togglePopupWhenActive: false, hideSubPanels: false);
+                    // 延迟恢复会晚于进入展台时的同步高亮，最后再按实际逻辑工具落一次高光。
+                    if (IsRoamingToolSelected)
+                        SetFloatingBarHighlightPosition("roaming");
                     return;
                 }
 
@@ -5315,7 +5322,7 @@ namespace Ink_Canvas
                     {
                         ApplyToolState(CurrentToolStateSlot());
                         // 恢复完该模式自己的状态后，再落进入模式的默认工具：
-                        // 白板→笔，视频展台→选择/鼠标。
+                        // 白板→笔，视频展台→漫游。
                         ApplyModeEntryToolDefault();
                     }
                     finally
@@ -5673,9 +5680,11 @@ namespace Ink_Canvas
 
         #endregion
 
-        private void InsertImageOptions_MouseUp(object sender, MouseButtonEventArgs e)
+        internal void InsertImageOptions_MouseUp(object sender, MouseButtonEventArgs e)
         {
             if (TryBlockFrozenPageMutation(FloatingBarStrings.Board_InsertImage)) return;
+            if (sender is FrameworkElement target && BoardImageOptionsPanel != null)
+                BoardImageOptionsPanel.PlacementTarget = target;
             // Check if the image options panel is currently visible
             bool isImagePanelVisible = AnimationsHelper.IsPopupTargetingOpen(BoardImageOptionsPanel);
 
@@ -6127,6 +6136,7 @@ namespace Ink_Canvas
                 ResetIcon(Eraser_Icon, "eraserCircle");
                 ResetIcon(EraserByStrokes_Icon, "eraserStroke");
                 ResetIcon(SymbolIconSelect, "lassoSelect");
+                ResetIcon(Roaming_Icon, "roaming");
 
                 string targetIconType = null;
                 ToolbarImageButton targetButton = null;
@@ -6153,6 +6163,10 @@ namespace Ink_Canvas
                     case "select":
                         targetButton = SymbolIconSelect;
                         targetIconType = "lassoSelect";
+                        break;
+                    case "roaming":
+                        targetButton = Roaming_Icon;
+                        targetIconType = "roaming";
                         break;
                     case "shape":
                         targetButton = ShapeDrawFloatingBarBtn;
@@ -6259,6 +6273,9 @@ namespace Ink_Canvas
                         break;
                     case "select":
                         targetButton = SymbolIconSelect;
+                        break;
+                    case "roaming":
+                        targetButton = Roaming_Icon;
                         break;
                     case "shape":
                         targetButton = ShapeDrawFloatingBarBtn;
@@ -6500,6 +6517,7 @@ namespace Ink_Canvas
                 case "eraser": targetButton = Eraser_Icon; break;
                 case "eraserByStrokes": targetButton = EraserByStrokes_Icon; break;
                 case "select": targetButton = SymbolIconSelect; break;
+                case "roaming": targetButton = Roaming_Icon; break;
                 case "shape": targetButton = ShapeDrawFloatingBarBtn; break;
             }
             return FindSelectionElementsForButton(targetButton);
@@ -6722,6 +6740,8 @@ namespace Ink_Canvas
                 ResetBoardRoamingContactState();
             }
             _currentToolMode = NormalizeToolModeForFreeze(mode);
+            _globalHotkeyManager?.UpdateHotkeyStateForToolMode(
+                string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase));
             // 单一事实来源：所有延迟的工具栏高光刷新都必须以当前工具为准，
             // 否则之前排队的“笔/选择”旧值会在切换完成后把高光又拉回去。
             _pendingHighlightMode = _currentToolMode;

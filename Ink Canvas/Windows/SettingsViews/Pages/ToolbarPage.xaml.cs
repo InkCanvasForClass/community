@@ -7,6 +7,7 @@ using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -35,14 +36,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private bool _isLoaded;
         private bool _suppressConfigChange;
         private bool _suppressSave;
+        private readonly ObservableCollection<IToolbarItem> _availableItems = new();
+        private readonly ICollectionView _availableItemsView;
 
         public ObservableCollection<ToolbarComponentEntry> AddedComponents { get; } = new();
         public ObservableCollection<ToolbarComponentEntry> GroupChildren { get; } = new();
         public GroupChildrenDropHandler GroupDropHandler { get; }
 
-        public IReadOnlyList<IToolbarItem> AvailableItems => ToolbarRegistry.Discover()
-            .Where(i => i.Id != "builtin.videoBooth")
-            .ToList();
+        public ICollectionView AvailableItems => _availableItemsView;
 
         public static readonly DependencyProperty SelectedEntryProperty =
             DependencyProperty.Register(nameof(SelectedEntry), typeof(ToolbarComponentEntry), typeof(ToolbarPage),
@@ -166,14 +167,52 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         public ToolbarPage()
         {
+            _availableItemsView = new ListCollectionView(_availableItems);
+            _availableItemsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(IToolbarItem.Category)));
+            RefreshAvailableItems();
             GroupDropHandler = new GroupChildrenDropHandler(this);
             InitializeComponent();
             DataContext = this;
             Loaded += OnPageLoaded;
         }
 
+        private void RefreshAvailableItems()
+        {
+            _availableItems.Clear();
+            foreach (var item in ToolbarRegistry.GetAvailableItems())
+                _availableItems.Add(item);
+        }
+
+        /// <summary>
+        /// 供设置窗口按旧页面 tag 或搜索定位到对应工作区 Tab。
+        /// </summary>
+        public void SelectSection(string sectionKey)
+        {
+            var key = (sectionKey ?? string.Empty).Trim().ToLowerInvariant();
+            var board = key == "board" || key == "board-menu";
+            var booth = key == "booth" || key == "booth-menu" || key == "video-booth" || key == "video-booth-menu";
+            SurfaceTabControl.SelectedIndex = booth ? 2 : board ? 1 : 0;
+
+            if (board)
+            {
+                if (key == "board-menu")
+                    EmbeddedBoardToolbarPage.SelectMoreMenuTab();
+            }
+            else if (booth)
+            {
+                if (key == "booth-menu" || key == "video-booth-menu")
+                    EmbeddedVideoBoothToolbarPage.SelectMoreMenuTab();
+            }
+            else if (key == "floating-menu")
+            {
+                SettingsTabControl.SelectedItem = MoreMenuTab;
+            }
+        }
+
         private void OnPageLoaded(object sender, RoutedEventArgs e)
         {
+            // 图标风格可能已在外观页切换；重建组件库列表以重新求值动态图标。
+            RefreshAvailableItems();
             try { LoadSettings(); }
             catch (Exception ex)
             {
@@ -594,7 +633,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             bool hasCustomSettings = false;
 
             // 优先检查内置项是否提供 CustomSettingsPanelFactory（完全自定义 UI，如小白板的全局设置）
-            var builtinItem = AvailableItems.FirstOrDefault(i => i.Id == entry.Id);
+            var builtinItem = ToolbarRegistry.Discover().FirstOrDefault(i => i.Id == entry.Id);
             if (builtinItem?.CustomSettingsPanelFactory != null)
             {
                 PanelPluginCustomSettings.Visibility = Visibility.Visible;
@@ -1121,7 +1160,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             if (value is string id)
             {
-                var cond = ToolbarRegistry.AvailableConditions.FirstOrDefault(c => c.Key == id);
+                var cond = ToolbarRegistry.AvailableConditions
+                    .Concat(Ink_Canvas.Controls.Toolbar.BoardToolbar.BoardToolbarRegistry.AvailableConditions)
+                    .FirstOrDefault(c => c.Key == id);
                 return cond.Value ?? id;
             }
             return value ?? "";

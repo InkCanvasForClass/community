@@ -10,10 +10,11 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
     internal sealed class BoardPageInfoToolItem : IBoardToolbarItem
     {
         public string Id => "board.pageInfo";
+        public string Category => ToolbarCategories.PageAndCanvas;
         public string LocalizationKey => "Board_Page";
         public string DisplayName => Strings.GetString(LocalizationKey) ?? "页码";
         public string Description => "页码";
-        public string IconGeometry => XamlGraphicsIconGeometries.PageInfoIconGeometry;
+        public string IconGeometry => ToolbarSvgIcons.Current("page-info");
         public FontIconData? IconKey => null;
         public ButtonPosition DefaultPosition => ButtonPosition.Middle;
 
