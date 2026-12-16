@@ -2284,8 +2284,7 @@ namespace Ink_Canvas
                         HideFloatingBarExitPPTBtn();
 
                         _pptUIManager?.SetMainPanelMargin(new Thickness(10, 10, 10, 55));
-                        _pptUIManager?.SetFloatingBarOpacity(Settings.Appearance.ViewboxFloatingBarOpacityValue);
-                        ApplyFloatingBarMenuOpacity();
+                        // 透明度及菜单透明度已由 SettleFloatingBarAfterPPTSlideShowAsync 统一恢复。
 
                         if (currentMode != 0)
                         {
@@ -2294,6 +2293,8 @@ namespace Ink_Canvas
                             AutomationBootstrap.Monitor?.NotifyInternalStateChanged();
                         }
 
+                        // 菜单透明度要在 currentMode 复位后应用，避免继续选中 PPT 专用透明度。
+                        ApplyFloatingBarMenuOpacity();
                         SyncPdfPageSidebarWithCanvas();
 
                         ClearStrokes(true);
@@ -3923,8 +3924,17 @@ namespace Ink_Canvas
         /// PPT 放映收尾：按 ExitPPTFoldMode 收敛浮动栏形态（幂等），可选立即落地最终位置。
         /// 退出按钮、放映结束事件、连接断开三条路径共用，避免各自读一次折叠标志再决定是否居中。
         /// </summary>
-        private Task SettleFloatingBarAfterPPTSlideShowAsync(bool applyFinalPosition = true)
-            => SettleFloatingBarAfterExitAsync(ShouldFoldAfterPPTSlideShow(), applyFinalPosition, "PPT 放映退出");
+        private async Task SettleFloatingBarAfterPPTSlideShowAsync(bool applyFinalPosition = true)
+        {
+            await SettleFloatingBarAfterExitAsync(
+                ShouldFoldAfterPPTSlideShow(), applyFinalPosition, "PPT 放映退出");
+
+            // 所有退出入口（正常事件、手动退出、连接断开及异常兜底）都经过这里。
+            // 透明度必须在浮动栏形态/位置收敛后恢复，并等待 Dispatcher 真正执行，
+            // 否则调用方可能已经完成“窗口上移”，而透明度写入仍留在队列中。
+            if (_pptUIManager != null)
+                await _pptUIManager.SetFloatingBarOpacityAsync(Settings.Appearance.ViewboxFloatingBarOpacityValue);
+        }
 
         /// <summary>
         /// 按用户配置判断退出 PPT 放映后浮动栏是否应收纳。
