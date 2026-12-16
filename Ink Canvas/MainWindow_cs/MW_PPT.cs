@@ -2234,6 +2234,8 @@ namespace Ink_Canvas
                             AutomationBootstrap.Monitor?.NotifyInternalStateChanged();
                         }
 
+                        // 菜单透明度要在 currentMode 复位后应用，避免继续选中 PPT 专用透明度。
+                        ApplyFloatingBarMenuOpacity();
                         SyncPdfPageSidebarWithCanvas();
 
                         ClearStrokes(true);
@@ -3852,8 +3854,6 @@ namespace Ink_Canvas
             // 否则调用方可能已经完成“窗口上移”，而透明度写入仍留在队列中。
             if (_pptUIManager != null)
                 await _pptUIManager.SetFloatingBarOpacityAsync(Settings.Appearance.ViewboxFloatingBarOpacityValue);
-
-            await Dispatcher.InvokeAsync(ApplyFloatingBarMenuOpacity);
         }
 
         /// <summary>
