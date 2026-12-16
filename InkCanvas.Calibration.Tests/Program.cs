@@ -671,8 +671,18 @@ namespace InkCanvas.Calibration.Tests
                 Check(viewbox != null, "Floating toolbar viewbox was not initialized");
 
                 // 调用来自工作线程，必须等 UI Dispatcher 真正写入后才完成。
-                Task update = Task.Run(() => manager.SetFloatingBarOpacityAsync(0.37));
-                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var queued = new ManualResetEventSlim();
+                Task update = Task.Run(async () =>
+                {
+                    Task dispatcherUpdate = manager.SetFloatingBarOpacityAsync(0.37);
+                    queued.Set();
+                    await dispatcherUpdate;
+                });
+                Check(queued.Wait(TimeSpan.FromSeconds(2)), "Opacity update was not queued");
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+                    new Action(() => frame.Continue = false));
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
                 Check(update.Wait(TimeSpan.FromSeconds(2)), "Awaited opacity update did not complete");
                 Check(Math.Abs(viewbox.Opacity - 0.37) < 0.001,
                     $"Expected opacity 0.37 after awaited update, got {viewbox.Opacity:F3}");
