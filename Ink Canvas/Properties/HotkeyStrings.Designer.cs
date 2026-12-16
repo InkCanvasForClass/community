@@ -60,6 +60,8 @@ namespace Ink_Canvas.Properties
 
         public static string Hotkey_StatusOnInactive => ResourceManager.GetString(nameof(Hotkey_StatusOnInactive), _resourceCulture);
 
+        public static string Hotkey_StatusOnNoneEnabled => ResourceManager.GetString(nameof(Hotkey_StatusOnNoneEnabled), _resourceCulture);
+
         public static string Hotkey_StateOn => ResourceManager.GetString(nameof(Hotkey_StateOn), _resourceCulture);
 
         public static string Hotkey_StateOff => ResourceManager.GetString(nameof(Hotkey_StateOff), _resourceCulture);

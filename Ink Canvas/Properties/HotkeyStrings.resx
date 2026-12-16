@@ -72,6 +72,9 @@
   <data name="Hotkey_StatusOnInactive" xml:space="preserve">
     <value>当前状态：已开启，但当前模式下未生效；鼠标模式下请开启下方对应选项。</value>
   </data>
+  <data name="Hotkey_StatusOnNoneEnabled" xml:space="preserve">
+    <value>当前状态：已开启，但所有单项快捷键均已关闭。</value>
+  </data>
   <data name="Hotkey_StateOn" xml:space="preserve">
     <value>已开启</value>
   </data>

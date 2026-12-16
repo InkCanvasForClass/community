@@ -121,12 +121,17 @@ namespace Ink_Canvas.Helpers
 
                 if (!string.IsNullOrEmpty(hotkeyName))
                 {
+                    var enabled = !_configuredHotkeys.TryGetValue(hotkeyName, out var existing)
+                                  || existing.Enabled;
                     _configuredHotkeys[hotkeyName] = new HotkeyConfigItem
                     {
                         Name = hotkeyName,
                         Key = key,
-                        Modifiers = modifiers
+                        Modifiers = modifiers,
+                        Enabled = enabled
                     };
+                    if (!enabled)
+                        return false;
                 }
 
                 if (!IsGlobalHotkeysEnabled())
@@ -375,6 +380,7 @@ namespace Ink_Canvas.Helpers
                         Name = hotkeyConfig.Name,
                         Key = hotkeyConfig.Key,
                         Modifiers = hotkeyConfig.Modifiers,
+                        Enabled = hotkeyConfig.Enabled,
                         Action = null // 不设置动作，仅用于显示
                     });
                 }
@@ -654,7 +660,7 @@ namespace Ink_Canvas.Helpers
                 _allowContextExemptRegistration = true;
                 foreach (var hotkey in drawingHotkeys)
                 {
-                    if (!DrawingHotkeyNames.Contains(hotkey.Name))
+                    if (!hotkey.Enabled || !DrawingHotkeyNames.Contains(hotkey.Name))
                         continue;
 
                     var action = GetActionByName(hotkey.Name);
@@ -781,6 +787,72 @@ namespace Ink_Canvas.Helpers
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"更新快捷键 {hotkeyName} 时出错: {ex.Message}", LogHelper.LogType.Error);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 设置单个内置快捷键是否启用。禁用时立即注销，启用时按当前总开关与模式注册。
+        /// </summary>
+        public bool SetHotkeyEnabled(string hotkeyName, bool enabled,
+            Key key = Key.None, ModifierKeys modifiers = ModifierKeys.None)
+        {
+            try
+            {
+                if (_isDisposed || string.IsNullOrEmpty(hotkeyName))
+                    return false;
+                var action = GetActionByName(hotkeyName);
+                if (action == null)
+                    return false;
+
+                if (!_configuredHotkeys.TryGetValue(hotkeyName, out var configuredHotkey))
+                {
+                    if (key == Key.None)
+                    {
+                        LogHelper.WriteLogToFile($"快捷键 {hotkeyName} 不在配置中，无法切换启用状态",
+                            LogHelper.LogType.Warning);
+                        return false;
+                    }
+
+                    configuredHotkey = new HotkeyConfigItem
+                    {
+                        Name = hotkeyName,
+                        Key = key,
+                        Modifiers = modifiers,
+                        Enabled = enabled
+                    };
+                    _configuredHotkeys[hotkeyName] = configuredHotkey;
+                }
+
+                configuredHotkey.Enabled = enabled;
+                if (!enabled)
+                {
+                    UnregisterHotkey(hotkeyName);
+                }
+                else
+                {
+                    var previousContextExempt = _allowContextExemptRegistration;
+                    var contextExempt = _isContextHotkeyDisabled
+                                        && DrawingHotkeyNames.Contains(hotkeyName)
+                                        && MainWindow.Settings?.Appearance?.KeepDrawingHotkeysInMouseMode == true;
+                    _allowContextExemptRegistration = previousContextExempt || contextExempt;
+                    try
+                    {
+                        RegisterHotkey(hotkeyName, configuredHotkey.Key, configuredHotkey.Modifiers, action);
+                    }
+                    finally
+                    {
+                        _allowContextExemptRegistration = previousContextExempt;
+                    }
+                }
+
+                SaveHotkeysToSettings();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"切换快捷键 {hotkeyName} 启用状态时出错: {ex.Message}",
+                    LogHelper.LogType.Error);
                 return false;
             }
         }
@@ -1438,7 +1510,8 @@ namespace Ink_Canvas.Helpers
                 {
                     Name = hotkey.Name,
                     Key = hotkey.Key,
-                    Modifiers = hotkey.Modifiers
+                    Modifiers = hotkey.Modifiers,
+                    Enabled = hotkey.Enabled
                 };
             }
         }
@@ -1545,12 +1618,14 @@ namespace Ink_Canvas.Helpers
                     {
                         Name = hotkeyConfig.Name,
                         Key = hotkeyConfig.Key,
-                        Modifiers = hotkeyConfig.Modifiers
+                        Modifiers = hotkeyConfig.Modifiers,
+                        Enabled = hotkeyConfig.Enabled
                     };
                 }
 
                 // 注册配置中的快捷键
                 int successCount = 0;
+                int recognizedCount = 0;
                 foreach (var hotkeyConfig in config.Hotkeys)
                 {
                     try
@@ -1559,6 +1634,9 @@ namespace Ink_Canvas.Helpers
                         var action = GetActionByName(hotkeyConfig.Name);
                         if (action != null)
                         {
+                            recognizedCount++;
+                            if (!hotkeyConfig.Enabled)
+                                continue;
                             if (RegisterHotkey(hotkeyConfig.Name, hotkeyConfig.Key, hotkeyConfig.Modifiers, action))
                             {
                                 successCount++;
@@ -1583,11 +1661,11 @@ namespace Ink_Canvas.Helpers
                         successCount++;
                 }
 
-                if (successCount > 0)
+                if (recognizedCount > 0)
                 {
                     _hotkeysShouldBeRegistered = true;
                 }
-                return successCount > 0;
+                return recognizedCount > 0;
             }
             catch (Exception ex)
             {
@@ -1628,7 +1706,8 @@ namespace Ink_Canvas.Helpers
                         {
                             Name = hotkey.Name,
                             Key = hotkey.Key,
-                            Modifiers = hotkey.Modifiers
+                            Modifiers = hotkey.Modifiers,
+                            Enabled = hotkey.Enabled
                         });
                     }
                 }
@@ -1640,7 +1719,8 @@ namespace Ink_Canvas.Helpers
                         {
                             Name = hotkey.Name,
                             Key = hotkey.Key,
-                            Modifiers = hotkey.Modifiers
+                            Modifiers = hotkey.Modifiers,
+                            Enabled = hotkey.Enabled
                         });
                     }
                 }
@@ -1802,6 +1882,7 @@ namespace Ink_Canvas.Helpers
             public string Name { get; set; }
             public Key Key { get; set; }
             public ModifierKeys Modifiers { get; set; }
+            public bool Enabled { get; set; } = true;
             public Action Action { get; set; }
 
             public override string ToString()
@@ -1829,6 +1910,7 @@ namespace Ink_Canvas.Helpers
             public string Name { get; set; }
             public Key Key { get; set; }
             public ModifierKeys Modifiers { get; set; }
+            public bool Enabled { get; set; } = true;
         }
         #endregion
     }

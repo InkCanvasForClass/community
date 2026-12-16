@@ -12,12 +12,17 @@ mc:Ignorable="d"
                         Header="{Binding Title, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         Description="{Binding Description, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         Icon="{x:Static handy:SettingsIcons.KeyboardStandard}">
-        <Button x:Name="BtnSetHotkey"
-                MinWidth="120"
-                FontFamily="{StaticResource MonoUIFontFamily}"
-                FontWeight="SemiBold"
-                Click="BtnSetHotkey_Click">
-            <TextBlock x:Name="CurrentHotkeyTextBlock" Text="{x:Static props:CommonStrings.Hotkey_NotSet}" />
-        </Button>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="BtnSetHotkey"
+                    MinWidth="120"
+                    Margin="0,0,12,0"
+                    FontFamily="{StaticResource MonoUIFontFamily}"
+                    FontWeight="SemiBold"
+                    Click="BtnSetHotkey_Click">
+                <TextBlock x:Name="CurrentHotkeyTextBlock" Text="{x:Static props:CommonStrings.Hotkey_NotSet}" />
+            </Button>
+            <handy:Switch x:Name="ToggleSwitchHotkeyEnabled"
+                          Toggled="ToggleSwitchHotkeyEnabled_Toggled" />
+        </StackPanel>
     </handy:SettingsCard>
 </UserControl>

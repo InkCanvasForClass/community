@@ -72,6 +72,9 @@
   <data name="Hotkey_StatusOnInactive" xml:space="preserve">
     <value>Status: on, but inactive in the current mode. In mouse mode, enable the matching option below.</value>
   </data>
+  <data name="Hotkey_StatusOnNoneEnabled" xml:space="preserve">
+    <value>Status: on, but all individual hotkeys are disabled.</value>
+  </data>
   <data name="Hotkey_StateOn" xml:space="preserve">
     <value>On</value>
   </data>

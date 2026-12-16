@@ -52,6 +52,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             foreach (var item in _hotkeyItems.Values)
             {
                 item.HotkeyChanged -= OnHotkeyChanged;
+                item.HotkeyEnabledChanged -= OnHotkeyEnabledChanged;
             }
             _hotkeyItems.Clear();
         }
@@ -94,6 +95,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 foreach (var hotkeyItem in _hotkeyItems.Values)
                 {
                     hotkeyItem.SetCurrentHotkey(Key.None, ModifierKeys.None);
+                    hotkeyItem.SetHotkeyEnabled(true);
                 }
 
                 if (_hotkeyManager != null)
@@ -104,6 +106,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                         if (_hotkeyItems.TryGetValue(hotkey.Name, out var hotkeyItem))
                         {
                             hotkeyItem.SetCurrentHotkey(hotkey.Key, hotkey.Modifiers);
+                            hotkeyItem.SetHotkeyEnabled(hotkey.Enabled);
                         }
                     }
                 }
@@ -154,6 +157,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             foreach (var hotkeyItem in _hotkeyItems.Values)
             {
                 hotkeyItem.HotkeyChanged += OnHotkeyChanged;
+                hotkeyItem.HotkeyEnabledChanged += OnHotkeyEnabledChanged;
             }
         }
 
@@ -224,6 +228,22 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
 
             int registered = _hotkeyManager?.RegisteredHotkeyCount ?? 0;
+            bool hasEnabledHotkey = false;
+            foreach (var hotkeyItem in _hotkeyItems.Values)
+            {
+                if (hotkeyItem.IsHotkeyEnabled)
+                {
+                    hasEnabledHotkey = true;
+                    break;
+                }
+            }
+
+            if (!hasEnabledHotkey)
+            {
+                HotkeyStatusText.Text = HotkeyStrings.Hotkey_StatusOnNoneEnabled;
+                return;
+            }
+
             HotkeyStatusText.Text = registered > 0
                 ? HotkeyStrings.Hotkey_StatusOnActive
                 : HotkeyStrings.Hotkey_StatusOnInactive;
@@ -329,13 +349,51 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
+        private void OnHotkeyEnabledChanged(object sender, HotkeyEnabledChangedEventArgs e)
+        {
+            try
+            {
+                if (_hotkeyManager == null)
+                {
+                    MessageBoxHelper.Show(this, HotkeyStrings.Hotkey_ManagerNotInit, HotkeyStrings.Hotkey_Error,
+                        MessageBoxButton.OK, MessageBoxImage.Error);
+                    LoadCurrentHotkeys();
+                    return;
+                }
+
+                if (e.IsEnabled && IsHotkeyConflict(e.Key, e.Modifiers, e.HotkeyName))
+                {
+                    MessageBoxHelper.Show(this, string.Format(HotkeyStrings.Hotkey_ConflictMessage, $"{e.Modifiers}+{e.Key}"),
+                        HotkeyStrings.Hotkey_ConflictTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    LoadCurrentHotkeys();
+                    return;
+                }
+
+                if (!_hotkeyManager.SetHotkeyEnabled(e.HotkeyName, e.IsEnabled, e.Key, e.Modifiers))
+                {
+                    LogHelper.WriteLogToFile($"快捷键 {e.HotkeyName} 启用状态更新失败", LogHelper.LogType.Warning);
+                    LoadCurrentHotkeys();
+                    return;
+                }
+
+                UpdateHotkeyStatus();
+                LogHelper.WriteLogToFile($"快捷键 {e.HotkeyName} 已{(e.IsEnabled ? "启用" : "禁用")}", LogHelper.LogType.Event);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"处理快捷键启用状态变更时出错: {ex.Message}", LogHelper.LogType.Error);
+                LoadCurrentHotkeys();
+            }
+        }
+
         private bool IsHotkeyConflict(Key key, ModifierKeys modifiers, string excludeHotkeyName)
         {
             // 冲突检测以配置文件为准，总开关关闭或鼠标模式暂停注册时也能正确判断。
             var configuredHotkeys = _hotkeyManager.GetHotkeysFromConfigFile();
             foreach (var hotkey in configuredHotkeys)
             {
-                if (hotkey.Name != excludeHotkeyName &&
+                if (hotkey.Enabled &&
+                    hotkey.Name != excludeHotkeyName &&
                     hotkey.Key == key &&
                     hotkey.Modifiers == modifiers)
                 {
@@ -350,7 +408,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     foreach (var kvp in _hotkeyItems)
                     {
-                        if (kvp.Key != excludeHotkeyName)
+                        if (kvp.Key != excludeHotkeyName && kvp.Value.IsHotkeyEnabled)
                         {
                             var itemHotkey = kvp.Value.GetCurrentHotkey();
                             if (itemHotkey.key == key && itemHotkey.modifiers == modifiers)

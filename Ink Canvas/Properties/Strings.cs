@@ -619,6 +619,7 @@ namespace Ink_Canvas.Properties
             dict["Hotkey_StatusOffPluginEnabled"] = ("HotkeyStrings", "Hotkey_StatusOffPluginEnabled");
             dict["Hotkey_StatusOnActive"] = ("HotkeyStrings", "Hotkey_StatusOnActive");
             dict["Hotkey_StatusOnInactive"] = ("HotkeyStrings", "Hotkey_StatusOnInactive");
+            dict["Hotkey_StatusOnNoneEnabled"] = ("HotkeyStrings", "Hotkey_StatusOnNoneEnabled");
             dict["Hotkey_StateOn"] = ("HotkeyStrings", "Hotkey_StateOn");
             dict["Hotkey_StateOff"] = ("HotkeyStrings", "Hotkey_StateOff");
             dict["Hotkey_OtherInputBehavior"] = ("HotkeyStrings", "Hotkey_OtherInputBehavior");
