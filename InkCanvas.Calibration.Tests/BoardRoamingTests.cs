@@ -78,7 +78,8 @@ namespace InkCanvas.Calibration.Tests
                 SharedMediaTransformPreservesOtherElements, RoamingContinuesAfterImageTransformFailure,
                 RepeatedCanvasTransformsKeepImagesEditable,
                 PopupRepeatedPanKeepsInkVisible, PopupNearEdgeExpandsPreview,
-                LateManipulationDoesNotStartRoaming, PipelineRebindPreservesRoamingMode })
+                LateManipulationDoesNotStartRoaming, PipelineRebindPreservesRoamingMode,
+                DesktopRoamingIsActiveWithoutDisablingBooth, BoothRoamingHighlightIsExclusive })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
                 catch (Exception ex)
@@ -110,7 +111,7 @@ namespace InkCanvas.Calibration.Tests
             Set(window, "pageLastUserInkMutationUtc", new DateTime[101]);
             Set(window, "StrokeInitialHistory", new Dictionary<Stroke, StylusPointCollection>());
             Set(window, "timeMachine", new TimeMachine());
-            foreach (string name in new[] { "dec", "_boardRoamingContactIds", "circles" })
+            foreach (string name in new[] { "dec", "_boardRoamingContacts", "_boardRoamingContactIds", "circles" })
             {
                 var field = typeof(MainWindow).GetField(name, Members);
                 field.SetValue(window, Activator.CreateInstance(field.FieldType));
@@ -121,6 +122,65 @@ namespace InkCanvas.Calibration.Tests
             canvas.Arrange(new Rect(0, 0, 800, 450));
             canvas.UpdateLayout();
             return window;
+        }
+
+        private static void DesktopRoamingIsActiveWithoutDisablingBooth()
+        {
+            var window = CreateWindow(false);
+            Set(window, "_currentMode", 0);
+            Set(window, "_currentToolMode", "roaming");
+            var property = typeof(MainWindow).GetProperty("IsBoardRoamingMode", Members);
+            Check((bool)property.GetValue(window),
+                "Desktop annotation roaming mode was rejected by the whiteboard-only guard");
+
+            Set(window, "_isVideoPresenterSpecialMode", true);
+            Check(!(bool)property.GetValue(window),
+                "Video booth roaming was treated as the whiteboard content-roaming state machine");
+        }
+
+        private static void BoothRoamingHighlightIsExclusive()
+        {
+            var window = CreateWindow(false);
+            Set(window, "_isVideoPresenterSpecialMode", true);
+            var views = new Dictionary<string, FrameworkElement>();
+            Set(window, "_boardToolbarViews", views);
+
+            BoardToolbarButton MakeButton(string id)
+            {
+                var button = new BoardToolbarButton();
+                button.Background = Brushes.Blue;
+                button.Foreground = Brushes.Black;
+                views[id] = button;
+                return button;
+            }
+
+            var pen = MakeButton("board.pen");
+            var select = MakeButton("board.select");
+            var eraser = MakeButton("board.eraser");
+            var strokeEraser = MakeButton("board.strokeEraser");
+            var shape = MakeButton("board.shape");
+            var roaming = MakeButton("board.roaming");
+
+            Call(window, "UpdateBoardRoamingButtonState");
+            foreach (var pair in new[]
+                     {
+                         ("board.pen", pen), ("board.select", select), ("board.eraser", eraser),
+                         ("board.strokeEraser", strokeEraser), ("board.shape", shape)
+                     })
+            {
+                Check(ReferenceEquals(pair.Item2.Background, Brushes.Transparent),
+                    $"Video booth roaming left the previous {pair.Item1} button highlight active");
+            }
+            Check(!ReferenceEquals(roaming.Background, Brushes.Transparent),
+                "Video booth roaming button did not receive the active highlight");
+            Check(ReferenceEquals(roaming.Foreground, Brushes.White)
+                  && ReferenceEquals(roaming.IconGeometryDrawing.Brush, Brushes.White),
+                "Video booth roaming highlight did not apply the active foreground");
+
+            Set(window, "_currentToolMode", "pen");
+            Call(window, "UpdateBoardRoamingButtonState");
+            Check(ReferenceEquals(roaming.Background, Brushes.Transparent),
+                "Leaving video booth roaming did not clear its highlight");
         }
 
         private static void AddInk(MainWindow window, Stroke stroke, bool trackHistory = false)

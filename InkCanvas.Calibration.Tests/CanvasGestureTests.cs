@@ -60,7 +60,9 @@ namespace InkCanvas.Calibration.Tests
                     RealtimeTouchVelocityPreservesRawCoordinates,
                     WpfTouchFallbackRestoresCoalescedSamples,
                     WpfRealtimeTouchFallbackRestoresCoalescedSamples,
-                    AdditionalContactsDoNotJump, DisabledGesturesPreserveMultiTouchWriting,
+                    AdditionalContactsDoNotJump, NonPenToolsIgnoreTwoFingerGestures,
+                    DisabledGesturesPreserveMultiTouchWriting,
+                    MultiTouchPalmEraseAndWriteWpf,
                     FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart,
                     CommittedInkLayerFollowsGestureAndDoesNotFlashBack,
                     CommittedInkUsesSingleBatchVisual,
@@ -76,8 +78,12 @@ namespace InkCanvas.Calibration.Tests
                     RawInputHelperModeStartsAndStops,
                     RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar,
                     MultiMouseHandBackNotStolenByOtherCanvasMouse,
+                    MultiTouchPalmEraseAndWriteRaw,
                     DesktopGestureDefersStrokeMutationUntilRelease,
-                    BoothZoomDefersInkMutationUntilRelease })
+                    BoothZoomDefersInkMutationUntilRelease,
+                    BoothRoamingTouchDoesNotBecomeWpfInk,
+                    BoothLassoTouchKeepsNativeSelectMode,
+                    BoothEditingModeRestoreRespectsCurrentTool })
                 {
                     try { test(); Console.WriteLine("PASS Gesture " + test.Method.Name); }
                     catch (Exception ex)
@@ -239,10 +245,31 @@ namespace InkCanvas.Calibration.Tests
             foreach (var mode in new[] { InkCanvasEditingMode.Ink, InkCanvasEditingMode.None,
                 InkCanvasEditingMode.EraseByPoint, InkCanvasEditingMode.EraseByStroke, InkCanvasEditingMode.Select })
             {
-                using var fixture = new Fixture(TranslationSettings(), mode);
+                using var fixture = new Fixture(TranslationSettings(), mode, "pen");
                 fixture.Translate();
                 Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(240, 170), $"Editing mode {mode} blocked translation");
                 Check(fixture.Canvas.EditingMode == mode, $"Gesture did not restore {mode}");
+            }
+        }
+
+        private static void NonPenToolsIgnoreTwoFingerGestures()
+        {
+            foreach (var (toolMode, editingMode) in new[]
+            {
+                ("select", InkCanvasEditingMode.Select),
+                ("eraser", InkCanvasEditingMode.EraseByPoint),
+                ("eraserByStrokes", InkCanvasEditingMode.EraseByStroke),
+                ("shape", InkCanvasEditingMode.None),
+                ("roaming", InkCanvasEditingMode.None),
+                ("cursor", InkCanvasEditingMode.None)
+            })
+            {
+                using var fixture = new Fixture(TranslationSettings(), editingMode, toolMode);
+                if (toolMode == "shape")
+                    Set(fixture.Window, "drawingShapeMode", 1);
+                bool eligible = (bool)Call(fixture.Window, "IsCanvasTwoFingerGestureEligibleForCurrentTool");
+                Check(!eligible,
+                    $"Tool {toolMode} must not consume two-finger pan/zoom/rotate settings");
             }
         }
 
@@ -296,7 +323,7 @@ namespace InkCanvas.Calibration.Tests
 
         private static void SelectedInkDoesNotMoveOtherContent()
         {
-            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.Select);
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.Select, "pen");
             var other = new Stroke(new StylusPointCollection { new StylusPoint(100, 100), new StylusPoint(120, 120) });
             fixture.Canvas.Strokes.Add(other);
             fixture.Canvas.Select(new StrokeCollection { fixture.Ink });
@@ -647,6 +674,119 @@ namespace InkCanvas.Calibration.Tests
                 "Disabling gestures did not preserve two independent handwriting contacts");
         }
 
+        private static void MultiTouchPalmEraseAndWriteWpf()
+        {
+            foreach (bool fingerFirst in new[] { false, true })
+            foreach (bool palmLiftsFirst in new[] { false, true })
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchModeBoard = true;
+                settings.Canvas.EnablePalmEraser = true;
+                settings.Canvas.PalmAreaDetectionEnabled = true;
+                settings.Canvas.PalmMultiTouchEnabled = true;
+                using var fixture = new Fixture(settings);
+                var finger = new Contact(701, fixture.Canvas, new Point(520, 300))
+                {
+                    ContactSize = new Size(8, 8)
+                };
+                var palm = new Contact(702, fixture.Canvas, new Point(220, 160))
+                {
+                    ContactSize = new Size(260, 260)
+                };
+
+                try
+                {
+                    if (fingerFirst)
+                    {
+                        finger.Down();
+                        Pump();
+                        finger.Move(new Point(540, 305));
+                        Pump();
+                        Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Contains(finger.Id),
+                            "Finger did not start writing before palm erasing");
+                    }
+
+                    palm.Down();
+                    Pump();
+                    Check(Field<bool>(fixture.Window, "isPalmEraserActive"),
+                        $"Palm did not activate in multi-touch writing (fingerFirst={fingerFirst})");
+                    Check(!fixture.Canvas.Strokes.Contains(fixture.Ink),
+                        "Palm did not erase the existing stroke while multi-touch writing was enabled");
+                    int strokesAfterErase = fixture.Canvas.Strokes.Count;
+
+                    if (!fingerFirst)
+                    {
+                        finger.Down();
+                        Pump();
+                        finger.Move(new Point(540, 305));
+                        Pump();
+                    }
+                    else
+                    {
+                        finger.Move(new Point(550, 310));
+                        Pump();
+                    }
+
+                    Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Contains(finger.Id),
+                        $"Palm activation canceled the writing finger (fingerFirst={fingerFirst})");
+                    Check(!Field<InkCanvasEditingMode?>(fixture.Window, "_palmGroupSavedMode").HasValue,
+                        "WPF multi-contact palm grouping captured fingers during multi-touch writing");
+                    palm.Move(new Point(228, 168));
+                    Pump();
+                    Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Contains(finger.Id),
+                        "Moving the palm canceled the writing finger");
+
+                    if (palmLiftsFirst)
+                    {
+                        palm.Up();
+                        Pump();
+                        Check(!Field<bool>(fixture.Window, "isPalmEraserActive"),
+                            "Palm eraser remained active after the palm lifted");
+                        Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Contains(finger.Id),
+                            "Lifting the palm ended the finger stroke");
+                        finger.Move(new Point(570, 315));
+                        Pump();
+                        finger.Up();
+                        Pump();
+                    }
+                    else
+                    {
+                        finger.Up();
+                        Pump();
+                        Check(Field<bool>(fixture.Window, "isPalmEraserActive"),
+                            "Finger lift ended the still-active palm eraser");
+                        Check(fixture.Canvas.Strokes.Count == strokesAfterErase + 1,
+                            "Finger stroke did not commit while the palm was still erasing");
+                        palm.Up();
+                        Pump();
+                        Check(!Field<bool>(fixture.Window, "isPalmEraserActive"),
+                            "Palm eraser remained active after the palm lifted");
+                    }
+
+                    Check(fixture.Canvas.Strokes.Count == strokesAfterErase + 1,
+                        "Simultaneous WPF palm erase and finger writing did not keep exactly one new stroke " +
+                        $"(fingerFirst={fingerFirst}, palmLiftsFirst={palmLiftsFirst})");
+                    Check(!fixture.Canvas.Strokes.Contains(fixture.Ink),
+                        "The erased stroke was restored after the finger committed");
+                    Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink,
+                        "Canvas did not restore writing mode after simultaneous palm/finger lift " +
+                        $"(fingerFirst={fingerFirst}, palmLiftsFirst={palmLiftsFirst}, mode={fixture.Canvas.EditingMode})");
+                    Check(fixture.Canvas.IsManipulationEnabled,
+                        "Canvas manipulation state was not restored after simultaneous palm/finger lift");
+                    Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 0,
+                        "Active touch stroke bookkeeping leaked after simultaneous palm/finger lift");
+                    Check(Field<List<int>>(fixture.Window, "dec").Count == 0,
+                        "Touch bookkeeping leaked after simultaneous palm/finger lift");
+                }
+                finally
+                {
+                    palm.Up();
+                    finger.Up();
+                    Pump();
+                }
+            }
+        }
+
         private static void FrozenAndPresentationPoliciesAreRespected()
         {
             foreach (bool frozen in new[] { false, true })
@@ -921,13 +1061,149 @@ namespace InkCanvas.Calibration.Tests
                 "Booth zoom did not commit the previewed stroke width");
         }
 
+        private static void BoothRoamingTouchDoesNotBecomeWpfInk()
+        {
+            foreach (bool rawStack in new[] { false, true })
+            foreach (bool multiTouchWriting in new[] { false, true })
+            {
+                var settings = TranslationSettings();
+                settings.Input.UseRawInputStack = rawStack;
+                settings.Canvas.InkStyle = multiTouchWriting ? 0 : 3;
+                if (!multiTouchWriting)
+                {
+                    settings.Canvas.VelocityBrushTipMix = 1;
+                    settings.Canvas.DisablePressure = false;
+                }
+
+                using var fixture = new Fixture(settings, InkCanvasEditingMode.None, "roaming");
+                Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                if (multiTouchWriting)
+                    Set(fixture.Window, "isInMultiTouchMode", true);
+                if (rawStack)
+                {
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+                    Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                    Set(fixture.Window, "_rawInputInitialized", true);
+                }
+
+                Check(!(bool)Call(fixture.Window, "CanRawStackOwnTouchInput"),
+                    $"Booth roaming was claimed by the RawInput handwriting path (raw={rawStack})");
+                Call(fixture.Window, "EnsureRealtimeStylusPipelineBinding");
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                    $"Booth roaming was restored to WPF ink before touch (raw={rawStack}, multiTouch={multiTouchWriting})");
+
+                int strokesBefore = fixture.Canvas.Strokes.Count;
+                var touch = new Contact(900 + (rawStack ? 10 : 0) + (multiTouchWriting ? 1 : 0),
+                    fixture.Canvas, new Point(320, 210));
+                touch.Down();
+                Pump();
+                touch.Move(new Point(360, 230));
+                Pump();
+                touch.Up();
+                Pump();
+
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                    $"Booth roaming fell back to WPF editing mode after touch (raw={rawStack}, multiTouch={multiTouchWriting})");
+                Check(fixture.Canvas.Strokes.Count == strokesBefore,
+                    $"Booth roaming wrote a WPF stroke (raw={rawStack}, multiTouch={multiTouchWriting})");
+            }
+        }
+
+        private static void BoothLassoTouchKeepsNativeSelectMode()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.Select, "select");
+            Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+            int strokesBefore = fixture.Canvas.Strokes.Count;
+
+            var touch = new Contact(1201, fixture.Canvas, new Point(160, 110));
+            touch.Down();
+            Pump();
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Select,
+                "First booth lasso contact was switched out of Select mode");
+            Check(!Field<InkCanvasEditingMode?>(fixture.Window, "_boothTouchSavedInkEditingMode").HasValue,
+                "First booth lasso contact was misclassified as a preview gesture");
+
+            touch.Move(new Point(270, 110));
+            Pump();
+            touch.Move(new Point(270, 205));
+            Pump();
+            touch.Move(new Point(160, 205));
+            Pump();
+            touch.Up();
+            Pump();
+
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Select,
+                "Booth lasso touch did not keep the canvas in Select mode");
+            Check(fixture.Canvas.Strokes.Count == strokesBefore,
+                "Booth lasso touch wrote ink instead of remaining a selection gesture");
+            Check(Field<HashSet<int>>(fixture.Window, "_boothDownTouchIds").Count == 0,
+                "Booth lasso touch left stale booth contacts");
+        }
+
+        private static void BoothEditingModeRestoreRespectsCurrentTool()
+        {
+            foreach (var (tool, mode) in new[]
+                     {
+                         ("roaming", InkCanvasEditingMode.None),
+                         ("cursor", InkCanvasEditingMode.None),
+                         ("select", InkCanvasEditingMode.Select)
+                     })
+            {
+                using var fixture = new Fixture(TranslationSettings(), mode, tool);
+                Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                if (tool == "roaming")
+                {
+                    Call(fixture.Window, "EnsureRealtimeStylusPipelineBinding");
+                    Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                        "Realtime stylus binding restored WPF Ink while booth roaming was selected");
+                }
+                Call(fixture.Window, "RestoreBoothInkEditingMode", "test");
+                Check(fixture.Canvas.EditingMode == mode,
+                    $"Booth mode restore changed {tool} from {mode} to {fixture.Canvas.EditingMode}");
+            }
+
+            using (var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.None, "roaming"))
+            {
+                Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                Set(fixture.Window, "_boothTouchSavedInkEditingMode", (InkCanvasEditingMode?)InkCanvasEditingMode.Ink);
+                Call(fixture.Window, "RestoreBoothInkEditingMode", "stale-snapshot");
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                    "A stale Ink gesture snapshot restored WPF writing in booth roaming mode");
+            }
+
+            using (var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.None, "pen"))
+            {
+                Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                Call(fixture.Window, "RestoreBoothInkEditingMode", "wpf-pen");
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink,
+                    "The booth WPF pen fallback stopped restoring Ink mode");
+            }
+
+            var rawSettings = TranslationSettings();
+            rawSettings.Input.UseRawInputStack = true;
+            using (var fixture = new Fixture(rawSettings, InkCanvasEditingMode.None, "pen"))
+            {
+                Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+                Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                Set(fixture.Window, "_rawInputInitialized", true);
+                Call(fixture.Window, "RestoreBoothInkEditingMode", "raw-pen");
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                    "The booth RawInput pen fallback re-enabled WPF InkCanvas writing");
+            }
+        }
+
         private static object RawContactEvent(int id, string kind, float x, float y)
+            => RawContactEvent(id, kind, x, y, 4f, 4f);
+
+        private static object RawContactEvent(int id, string kind, float x, float y,
+            float width, float height)
         {
             var evType = typeof(TouchSuite.RawInput.ContactTracker.ContactEvent);
             var kindType = typeof(TouchSuite.RawInput.ContactTracker.Kind);
             return Activator.CreateInstance(evType, new object[]
             {
-                id, Enum.Parse(kindType, kind), x, y, 4f, 4f, 0.5f, 4, 4
+                id, Enum.Parse(kindType, kind), x, y, width, height, 0.5f, 4, 4
             });
         }
 
@@ -970,6 +1246,130 @@ namespace InkCanvas.Calibration.Tests
             upMethod.Invoke(fixture.Window, new[] { RawContactEvent(41, "Up", 300, 220) });
             Check(fixture.Canvas.Strokes.Count == before + 1,
                 "A stale palm flag swallowed the first stroke");
+        }
+
+        private static void MultiTouchPalmEraseAndWriteRaw()
+        {
+            foreach (bool fingerFirst in new[] { false, true })
+            foreach (bool palmLiftsFirst in new[] { false, true })
+            {
+                var settings = TranslationSettings();
+                settings.Input.UseRawInputStack = true;
+                settings.Input.RawInputRealtimeSmoothing = false;
+                settings.Gesture.IsEnableMultiTouchModeBoard = true;
+                settings.Canvas.EnablePalmEraser = true;
+                settings.Canvas.PalmAreaDetectionEnabled = true;
+                settings.Canvas.PalmMultiTouchEnabled = true;
+                using var fixture = new Fixture(settings);
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+                Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                Set(fixture.Window, "_rawInputInitialized", true);
+
+                var downMethod = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+                var moveMethod = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
+                var upMethod = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+                const int fingerId = 811;
+                const int palmId = 812;
+
+                try
+                {
+                    if (fingerFirst)
+                    {
+                        downMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Down", 520, 300), 0L });
+                        moveMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Move", 540, 305), 0L });
+                        Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 1,
+                            "Finger did not start Raw multi-touch writing before palm erasing");
+                    }
+
+                    downMethod.Invoke(fixture.Window, new[]
+                    {
+                        RawContactEvent(palmId, "Down", 220, 160, 300f, 300f), 0L
+                    });
+                    Pump();
+                    Check(Field<bool>(fixture.Window, "_rawPalmActive")
+                          && Field<bool>(fixture.Window, "isPalmEraserActive"),
+                        $"Palm did not activate in Raw multi-touch writing (fingerFirst={fingerFirst})");
+                    Check(!fixture.Canvas.Strokes.Contains(fixture.Ink),
+                        "Raw palm did not erase the existing stroke while multi-touch writing was enabled");
+                    int strokesAfterErase = fixture.Canvas.Strokes.Count;
+
+                    if (!fingerFirst)
+                    {
+                        downMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Down", 520, 300), 0L });
+                        moveMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Move", 540, 305), 0L });
+                    }
+                    else
+                    {
+                        moveMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Move", 550, 310), 0L });
+                    }
+
+                    Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 1,
+                        $"Palm activation canceled or duplicated the Raw writing stroke (fingerFirst={fingerFirst})");
+                    moveMethod.Invoke(fixture.Window, new[]
+                    {
+                        RawContactEvent(palmId, "Move", 228, 168, 300f, 300f), 0L
+                    });
+                    Check(Field<bool>(fixture.Window, "_rawPalmActive")
+                          && Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 1,
+                        "Moving the Raw palm canceled the writing finger");
+                    Check(!Field<bool>(fixture.Window, "_rawPalmGroupTracking"),
+                        "Raw multi-contact palm grouping ran during multi-touch writing");
+
+                    if (palmLiftsFirst)
+                    {
+                        upMethod.Invoke(fixture.Window, new[] { RawContactEvent(palmId, "Up", 228, 168) });
+                        Pump();
+                        Check(!Field<bool>(fixture.Window, "_rawPalmActive")
+                              && !Field<bool>(fixture.Window, "isPalmEraserActive"),
+                            "Raw palm eraser remained active after the palm lifted");
+                        Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 1,
+                            "Lifting the Raw palm ended the finger stroke");
+                        moveMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Move", 570, 315), 0L });
+                        upMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Up", 570, 315) });
+                        Pump();
+                    }
+                    else
+                    {
+                        upMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Up", 550, 310) });
+                        Pump();
+                        Check(Field<bool>(fixture.Window, "_rawPalmActive")
+                              && Field<bool>(fixture.Window, "isPalmEraserActive"),
+                            "Raw finger lift ended the still-active palm eraser");
+                        Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 0,
+                            "Raw finger stroke stayed active after lift");
+                        Check(fixture.Canvas.Strokes.Count == strokesAfterErase + 1,
+                            "Raw finger stroke did not commit while the palm was still erasing");
+                        upMethod.Invoke(fixture.Window, new[] { RawContactEvent(palmId, "Up", 228, 168) });
+                        Pump();
+                    }
+
+                    Check(fixture.Canvas.Strokes.Count == strokesAfterErase + 1,
+                        "Simultaneous Raw palm erase and finger writing did not keep exactly one new stroke " +
+                        $"(fingerFirst={fingerFirst}, palmLiftsFirst={palmLiftsFirst})");
+                    Check(!fixture.Canvas.Strokes.Contains(fixture.Ink),
+                        "The raw-erased stroke was restored after the finger committed");
+                    Check(!Field<bool>(fixture.Window, "_rawPalmActive")
+                          && !Field<bool>(fixture.Window, "isPalmEraserActive"),
+                        "Raw palm state leaked after simultaneous palm/finger lift");
+                    Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 0,
+                        "Raw active stroke bookkeeping leaked after simultaneous palm/finger lift");
+                    Check(Field<System.Collections.ICollection>(fixture.Window, "_rawContacts").Count == 0,
+                        "Raw contact bookkeeping leaked after simultaneous palm/finger lift");
+                    Check(!Field<bool>(fixture.Window, "_rawPalmGroupTracking"),
+                        "Raw multi-contact palm grouping ran during multi-touch writing");
+                    Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink,
+                        "Canvas did not restore Raw writing mode after simultaneous palm/finger lift " +
+                        $"(fingerFirst={fingerFirst}, palmLiftsFirst={palmLiftsFirst}, mode={fixture.Canvas.EditingMode})");
+                    Check(fixture.Canvas.IsManipulationEnabled,
+                        "Canvas manipulation state was not restored after simultaneous Raw palm/finger lift");
+                }
+                finally
+                {
+                    upMethod.Invoke(fixture.Window, new[] { RawContactEvent(palmId, "Up", 228, 168) });
+                    upMethod.Invoke(fixture.Window, new[] { RawContactEvent(fingerId, "Up", 550, 310) });
+                    Pump();
+                }
+            }
         }
 
         private static void AbortRawContactsAllowsNextStroke()
@@ -1201,7 +1601,8 @@ namespace InkCanvas.Calibration.Tests
             public Contact Second { get; private set; }
             private int _nextContactId = 100;
 
-            public Fixture(Settings settings, InkCanvasEditingMode editingMode = InkCanvasEditingMode.Ink)
+            public Fixture(Settings settings, InkCanvasEditingMode editingMode = InkCanvasEditingMode.Ink,
+                string toolMode = null)
             {
                 SettingsManager.Settings = settings;
                 Window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
@@ -1252,7 +1653,8 @@ namespace InkCanvas.Calibration.Tests
                 Set(Window, "GridInkCanvasSelectionCover", new Grid { Visibility = Visibility.Collapsed });
                 Set(Window, "GridBackgroundCover", new Grid());
                 Set(Window, "_currentMode", 1);
-                Set(Window, "_currentToolMode", editingMode == InkCanvasEditingMode.Select ? "select" : "pen");
+                Set(Window, "_currentToolMode",
+                    toolMode ?? (editingMode == InkCanvasEditingMode.Select ? "select" : "pen"));
                 Set(Window, "_currentWhiteboardIndex", 1);
                 Set(Window, "frozenPages", new bool[101]);
                 Set(Window, "pageLastUserInkMutationUtc", new DateTime[101]);
@@ -1358,6 +1760,7 @@ namespace InkCanvas.Calibration.Tests
             private bool _active;
             private Point[] _intermediatePoints = Array.Empty<Point>();
             public Point Position { get; set; }
+            public Size ContactSize { get; set; } = new Size(8, 8);
             public Contact(int id, WpfInkCanvas canvas, Point point) : base(id) { _canvas = canvas; Position = point; }
             public void Down()
             {
@@ -1393,7 +1796,7 @@ namespace InkCanvas.Calibration.Tests
             private TouchPoint CreateTouchPoint(IInputElement relativeTo, Point position)
             {
                 var point = relativeTo is UIElement element ? _canvas.TranslatePoint(position, element) : position;
-                return new TouchPoint(this, point, new Rect(point, new Size(8, 8)), _action);
+                return new TouchPoint(this, point, new Rect(point, ContactSize), _action);
             }
             public override TouchPoint GetTouchPoint(IInputElement relativeTo) =>
                 CreateTouchPoint(relativeTo, Position);

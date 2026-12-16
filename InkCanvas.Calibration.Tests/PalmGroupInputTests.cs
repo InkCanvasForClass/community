@@ -38,8 +38,126 @@ namespace InkCanvas.Calibration.Tests
             CheckPalmSession(false);
             CheckPalmSession(true);
             CheckPreviewMatchesSharedPalmSizePolicy();
+            CheckCalibrationSourceSwitchKeepsAreaThresholdAligned();
             CheckRawSizeOverrideModes();
-            CheckOverrideAllowsPalmInMultiTouchWriting();
+            CheckPalmAllowedInMultiTouchWriting();
+        }
+
+        private static void CheckCalibrationSourceSwitchKeepsAreaThresholdAligned()
+        {
+            const double dpiScale = 2.5;
+            const double wpfPalmDip2 = 126233.80930306776;
+            const double wpfFingerDip2 = 12.623380930306777;
+            const double rawPalmDip2 = 14288.592629055609;
+            const double rawFingerDip2 = 1.4288591793074943;
+            double factor = dpiScale * dpiScale;
+            double wpfPalm = wpfPalmDip2 * factor;
+            double wpfFinger = wpfFingerDip2 * factor;
+            double rawPalm = rawPalmDip2 * factor;
+            double rawFinger = rawFingerDip2 * factor;
+            double wpfMedian = (wpfPalm + wpfFinger) / 2;
+            double rawMedian = (rawPalm + rawFinger) / 2;
+
+            var page = new EraserPreviewPage();
+            page.Setup(
+                dpiScale, dpiScale, 0, 0,
+                wpfPalm, wpfFinger, rawPalm, rawFinger,
+                0.5, 0.5, 3840, 2160);
+            var engine = page.Engine;
+            var slider = page.FindName("AreaThresholdSlider") as Slider;
+            Check(slider != null, "Area threshold slider was not created");
+            CheckNear(rawMedian, 44656.3171507341, 0.01,
+                "Regression fixture did not reproduce the reported Raw median");
+
+            Check(engine.CalibrationSource == ContactSource.RawHid,
+                "Auto calibration did not start with the higher-priority Raw source");
+            CheckNear(engine.AutoThresholdAreaPx2, rawMedian, 0.01,
+                "Raw auto median did not use Raw calibration");
+            CheckNear(engine.AreaThresholdPx2, rawMedian, 0.01,
+                "Area threshold retained the WPF value after Raw calibration was loaded");
+            CheckNear(slider.Value, rawMedian, 0.01,
+                "Threshold slider retained the WPF value after Raw calibration was loaded");
+            CheckNear(slider.Maximum, rawPalm, 0.01,
+                "Threshold slider range retained the WPF palm area");
+
+            engine.Submit(ContactSource.Wpf, 1, new Rect(0, 0, 100, 100), true, "");
+            Check(engine.CalibrationSource == ContactSource.Wpf,
+                "A WPF sample did not switch calibration to WPF");
+            CheckNear(engine.AreaThresholdPx2, wpfMedian, 0.01,
+                "Untouched threshold did not follow the active WPF calibration");
+            CheckNear(slider.Value, wpfMedian, 0.01,
+                "Untouched slider did not follow the active WPF calibration");
+            CheckNear(slider.Maximum, wpfPalm, 0.01,
+                "Threshold slider range did not switch to WPF");
+
+            engine.Submit(ContactSource.RawHid, 2, new Rect(0, 0, 100, 100), true, "");
+            Check(engine.CalibrationSource == ContactSource.RawHid,
+                "A Raw sample did not switch calibration back to Raw");
+            CheckNear(engine.AreaThresholdPx2, rawMedian, 0.01,
+                "Auto threshold did not return to the Raw median");
+            CheckNear(slider.Value, rawMedian, 0.01,
+                "Slider did not return to the Raw median");
+            CheckNear(slider.Maximum, rawPalm, 0.01,
+                "Slider range did not return to Raw");
+
+            const double customRatio = 0.8;
+            slider.Value = rawFinger + (rawPalm - rawFinger) * customRatio;
+            CheckNear(engine.AreaThresholdRatio, customRatio, 0.000001,
+                "Custom threshold ratio was not recorded");
+
+            engine.SetMode(SourceMode.SoftwareWpf);
+            double expectedWpfCustom = wpfFinger + (wpfPalm - wpfFinger) * customRatio;
+            CheckNear(engine.AreaThresholdPx2, expectedWpfCustom, 0.01,
+                "Custom threshold did not map onto the WPF area range");
+            CheckNear(slider.Value, expectedWpfCustom, 0.01,
+                "Custom slider value did not map onto the WPF area range");
+            CheckNear(engine.AreaThresholdRatio, customRatio, 0.000001,
+                "WPF switch changed the custom threshold ratio");
+
+            engine.SetMode(SourceMode.RawHid);
+            double expectedRawCustom = rawFinger + (rawPalm - rawFinger) * customRatio;
+            CheckNear(engine.AreaThresholdPx2, expectedRawCustom, 0.01,
+                "Custom threshold did not map back onto the Raw area range");
+            CheckNear(engine.AreaThresholdRatio, customRatio, 0.000001,
+                "Raw switch changed the custom threshold ratio");
+
+            var restored = new EraserPreviewPage();
+            restored.Setup(
+                dpiScale, dpiScale, 0, 0,
+                wpfPalm, wpfFinger, rawPalm, rawFinger,
+                0.5, 0.5, 3840, 2160);
+            const double savedRatio = 0.7;
+            restored.ApplySettings(new CalibrationResult
+            {
+                ThresholdAreaPx2 = restored.Engine.MapAreaThresholdRatio(savedRatio)
+            });
+            restored.Engine.SetMode(SourceMode.SoftwareWpf);
+            CheckNear(restored.Engine.AreaThresholdRatio, savedRatio, 0.000001,
+                "Saved threshold ratio was not preserved across a source switch");
+            var restoredSlider = restored.FindName("AreaThresholdSlider") as Slider;
+            Check(restoredSlider != null, "Restored area threshold slider was not created");
+            CheckNear(restoredSlider.Value, wpfFinger + (wpfPalm - wpfFinger) * savedRatio, 0.01,
+                "Saved threshold ratio did not map to the active WPF range");
+
+            var wpfOnly = new EraserPreviewPage();
+            wpfOnly.Setup(
+                dpiScale, dpiScale, 0, 0,
+                wpfPalm, wpfFinger, 0, 0,
+                0.5, 0.5, 3840, 2160);
+            Check(wpfOnly.Engine.CalibrationSource == ContactSource.Wpf,
+                "WPF-only calibration did not select WPF");
+            CheckNear(wpfOnly.Engine.AreaThresholdPx2, wpfMedian, 0.01,
+                "WPF-only calibration produced the wrong threshold");
+
+            Console.WriteLine(
+                $"PASS CalibrationSourceSwitch (raw={rawMedian:0.00}, wpf={wpfMedian:0.00}, ratio={restored.Engine.AreaThresholdRatio:0.00})");
+        }
+
+        private static void CheckNear(double actual, double expected, double tolerance, string message)
+        {
+            if (!double.IsFinite(actual) || Math.Abs(actual - expected) > tolerance)
+                throw new InvalidOperationException(
+                    $"{message}: expected {expected:0.####}, actual {actual:0.####}");
         }
 
         private static void CheckRawSizeOverrideModes()
@@ -75,7 +193,7 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
-        private static void CheckOverrideAllowsPalmInMultiTouchWriting()
+        private static void CheckPalmAllowedInMultiTouchWriting()
         {
             var previous = SettingsManager.Settings;
             SettingsManager.Settings = new Settings();
@@ -91,12 +209,15 @@ namespace InkCanvas.Calibration.Tests
             Field("isInMultiTouchMode").SetValue(window, true);
             try
             {
-                string blocked = (string)Call(window, "GetPalmEraserRuntimeBlockReason", false);
-                Check(blocked != null && blocked.Contains("多指书写"),
-                    "Multi-touch writing should block normal palm erasing");
-                string overridden = (string)Call(window, "GetPalmEraserRuntimeBlockReason", true);
-                Check(overridden == null,
-                    "Raw size override should allow palm erasing while multi-touch writing is active");
+                string allowed = (string)Call(window, "GetPalmEraserRuntimeBlockReason", true);
+                Check(allowed == null,
+                    "Area-based palm erasing should be allowed while multi-touch writing is active");
+
+                SettingsManager.Settings.Canvas.PalmAreaDetectionEnabled = false;
+                SettingsManager.Settings.Canvas.PalmMultiTouchEnabled = true;
+                string groupOnlyBlocked = (string)Call(window, "GetPalmEraserRuntimeBlockReason", true);
+                Check(groupOnlyBlocked != null && groupOnlyBlocked.Contains("面积判定"),
+                    "Multi-touch writing should require area detection for simultaneous palm erasing");
             }
             finally
             {

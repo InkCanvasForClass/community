@@ -14,6 +14,8 @@ using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
 using Ink_Canvas;
+using Ink_Canvas.Controls.Toolbar.BoardToolbar;
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
 using Ink_Canvas.SettingsHost;
@@ -34,6 +36,8 @@ namespace InkCanvas.Calibration.Tests
         private static int Main(string[] args)
         {
             var app = new Application();
+            app.Resources.MergedDictionaries.Add(new iNKORE.UI.WPF.Modern.ThemeResources());
+            app.Resources.MergedDictionaries.Add(new iNKORE.UI.WPF.Modern.Controls.XamlControlsResources());
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
             app.Resources.MergedDictionaries.Add(new ResourceDictionary
             {
@@ -60,6 +64,7 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
                 AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
+                ToolbarLibraryDefaults,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat,
@@ -68,7 +73,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
-            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, SettingsWindowNavigationState };
+            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
             if (Array.IndexOf(args, "--settings-window-ui") >= 0) return ShowSettingsWindow(app);
             if (Array.IndexOf(args, "--settings-window-ui-light") >= 0)
             {
@@ -118,6 +123,21 @@ namespace InkCanvas.Calibration.Tests
         private static void Check(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
+        }
+
+        private static void CheckCategoryOrder(IEnumerable<string> categories, string[] expected, string message)
+        {
+            var runs = new List<string>();
+            foreach (var category in categories)
+            {
+                if (string.IsNullOrWhiteSpace(category))
+                    throw new InvalidOperationException(message + ": empty category");
+                if (runs.Count == 0 || !string.Equals(runs[^1], category, StringComparison.Ordinal))
+                    runs.Add(category);
+            }
+            if (!runs.SequenceEqual(expected))
+                throw new InvalidOperationException(
+                    $"{message}: expected [{string.Join(", ", expected)}], actual [{string.Join(", ", runs)}]");
         }
 
         private static void DeleteDirectoryWithRetry(string path)
@@ -469,6 +489,746 @@ namespace InkCanvas.Calibration.Tests
             _ = new TouchCalibrationPage();
             _ = new PalmEraserPage();
             _ = new PalmEraserAdvancedPage();
+            var toolbarPage = new ToolbarPage();
+            var boardToolbarPage = new BoardToolbarPage();
+            var boothToolbarPage = new BoardToolbarPage { IsVideoBoothScope = true };
+            Check(((System.Windows.Data.ListCollectionView)toolbarPage.AvailableItems).Groups.Count > 1,
+                "Floating toolbar component library was not grouped by category");
+            Check(((System.Windows.Data.ListCollectionView)boardToolbarPage.AvailableItems).Groups.Count > 1,
+                "Whiteboard toolbar component library was not grouped by category");
+            Check(((System.Windows.Data.ListCollectionView)boothToolbarPage.AvailableItems).Groups.Count > 1,
+                "Video booth toolbar component library was not grouped by category");
+        }
+
+        private sealed class ToolbarGroupLayoutSample
+        {
+            public string Group { get; set; }
+            public string Name { get; set; }
+        }
+
+        private static void ToolbarGroupLayoutDirection()
+        {
+            var listView = new ListView { Width = 400, Height = 300 };
+            System.Windows.Controls.VirtualizingPanel.SetIsVirtualizing(listView, false);
+
+            var itemPanel = new FrameworkElementFactory(typeof(WrapPanel));
+            itemPanel.SetValue(WrapPanel.OrientationProperty, Orientation.Horizontal);
+            itemPanel.SetValue(WrapPanel.ItemWidthProperty, 100.0);
+            listView.ItemsPanel = new ItemsPanelTemplate(itemPanel);
+
+            var groupStyle = new GroupStyle();
+            var groupPanel = new FrameworkElementFactory(typeof(StackPanel));
+            groupPanel.SetValue(StackPanel.OrientationProperty, Orientation.Vertical);
+            groupStyle.Panel = new ItemsPanelTemplate(groupPanel);
+            listView.GroupStyle.Add(groupStyle);
+
+            var samples = new List<ToolbarGroupLayoutSample>
+            {
+                new() { Group = "A", Name = "A1" },
+                new() { Group = "A", Name = "A2" },
+                new() { Group = "B", Name = "B1" },
+                new() { Group = "B", Name = "B2" }
+            };
+            var view = new System.Windows.Data.ListCollectionView(samples);
+            view.GroupDescriptions.Add(
+                new System.Windows.Data.PropertyGroupDescription(nameof(ToolbarGroupLayoutSample.Group)));
+            listView.ItemsSource = view;
+
+            IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+            {
+                var count = VisualTreeHelper.GetChildrenCount(parent);
+                for (var i = 0; i < count; i++)
+                {
+                    var child = VisualTreeHelper.GetChild(parent, i);
+                    yield return child;
+                    foreach (var descendant in Descendants(child))
+                        yield return descendant;
+                }
+            }
+
+            var host = new Window
+            {
+                Content = listView,
+                Width = 420,
+                Height = 320,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.None,
+                Left = -16000,
+                Top = -16000
+            };
+            var previousShutdownMode = Application.Current.ShutdownMode;
+            Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try
+            {
+                host.Show();
+                host.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                host.UpdateLayout();
+
+                var containers = Descendants(listView).OfType<ListViewItem>()
+                    .ToDictionary(item => ((ToolbarGroupLayoutSample)item.DataContext).Name);
+                Check(containers.Count == samples.Count,
+                    "Component library layout test did not generate all containers");
+                Point Position(FrameworkElement element) =>
+                    element.TransformToAncestor(listView).Transform(new Point(0, 0));
+                var positions = new[] { "A1", "A2", "B1", "B2" }
+                    .Select(name => Position(containers[name])).ToList();
+                Check(Math.Abs(positions[0].Y - positions[1].Y) < 0.5 && positions[0].X + 50 < positions[1].X,
+                    "Components inside a library group must be arranged left-to-right");
+                Check(positions[2].Y > positions[0].Y + 10,
+                    "Component library groups must be stacked top-to-bottom");
+            }
+            finally
+            {
+                host.Close();
+                Application.Current.ShutdownMode = previousShutdownMode;
+            }
+        }
+
+        private static void VideoBoothToolbarDefaults()
+        {
+            var layout = BoardToolbarLayoutSettings.CreateDefaultVideoBooth();
+            var left = layout.Areas.Single(area => area.Id == "left");
+            var right = layout.Areas.Single(area => area.Id == "right");
+
+            Check(left.Groups.SelectMany(group => group.Components).All(component =>
+                    component.Id is not ("board.previousPage" or "board.pageInfo" or "board.nextPage")),
+                "Video booth default layout must not duplicate page navigation on the left");
+            Check(right.Groups.SelectMany(group => group.Components).Any(component => component.Id == "board.pageInfo"),
+                "Video booth default layout must keep page navigation on the right");
+            var boothCenter = layout.Areas.Single(area => area.Id == "center");
+            var boothComponents = boothCenter.Groups.SelectMany(group => group.Components).ToList();
+            Check(boothComponents
+                    .Count(component => component.Id is "board.select" or "board.roaming") == 2,
+                "Video booth toolbar must include both lasso select and roaming by default");
+            Check(boothComponents.Take(3).Select(component => component.Id).SequenceEqual(new[]
+                    { "board.select", "board.roaming", "board.pen" }),
+                "Video booth toolbar must place roaming directly to the left of the pen");
+            Check(new[] { "board.pen", "board.eraser", "board.undo", "board.redo" }.All(id =>
+                    boothComponents.Any(component => component.Id == id)),
+                "Video booth toolbar must include the basic writing tools (pen, eraser, undo, redo)");
+            Check(boothCenter.Groups.Any(group => group.Id == "tools"
+                                                  && group.Components.Any(component => component.Id == "board.pen")),
+                "Video booth pen must be part of the default tools group");
+
+            var partialBoothLayout = BoardToolbarLayoutSettings.CreateDefaultVideoBooth();
+            var partialToolsGroup = partialBoothLayout.Areas.Single(area => area.Id == "center")
+                .Groups.Single(group => group.Id == "tools");
+            partialToolsGroup.Components.RemoveAll(component => component.Id is "board.pen" or "board.eraser");
+            Check(BoardToolbarRegistry.EnsureVideoBoothAnnotationTools(partialBoothLayout),
+                "Video booth writing-tool migration must report missing pen/eraser");
+            var migratedIds = partialBoothLayout.Areas.SelectMany(area => area.Groups)
+                .SelectMany(group => group.Components).Select(component => component.Id).ToList();
+            Check(migratedIds.Contains("board.pen") && migratedIds.Contains("board.eraser"),
+                "Video booth writing-tool migration did not restore pen/eraser");
+            Check(migratedIds.GroupBy(id => id, StringComparer.OrdinalIgnoreCase).All(group => group.Count() == 1),
+                "Video booth writing-tool migration duplicated existing components");
+
+            var boardLayout = BoardToolbarLayoutSettings.CreateDefault();
+            Check(boardLayout.Areas.SelectMany(area => area.Groups).SelectMany(group => group.Components).All(component =>
+                    !BoardToolbarRegistry.IsBoothItem(component.Id)
+                    && !component.GetSettingBool(BoardToolbarRegistry.ShowInBoothOnlySettingKey)),
+                "Whiteboard default layout must not contain video-booth-only components");
+            Check(!boardLayout.Areas.Single(area => area.Id == "center").Groups.Any(group =>
+                    string.Equals(group.Id, "videoBooth", StringComparison.OrdinalIgnoreCase)),
+                "Whiteboard default layout must not contain a video-booth group in the center area");
+
+            var legacyLayout = BoardToolbarLayoutSettings.CreateDefault();
+            var legacyCenter = legacyLayout.Areas.Single(area => area.Id == "center");
+            legacyCenter.Groups.Add(new BoardToolbarGroupEntry
+            {
+                Id = "videoBooth",
+                Components = new List<BoardToolbarComponentEntry>
+                {
+                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothCaptureItemId },
+                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothRotateItemId },
+                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothMenuItemId }
+                }
+            });
+            var legacyOnlyPen = new BoardToolbarComponentEntry { Id = "board.pen" };
+            legacyOnlyPen.SetSetting(BoardToolbarRegistry.ShowInBoothOnlySettingKey, true);
+            legacyCenter.Groups.Add(new BoardToolbarGroupEntry
+            {
+                Id = "legacyBoothOnly",
+                Components = new List<BoardToolbarComponentEntry> { legacyOnlyPen }
+            });
+            var legacyPageGroup = legacyLayout.Areas.Single(area => area.Id == "right")
+                .Groups.First(group => group.Components.Any(component => component.Id == "board.addNewPage"));
+            legacyPageGroup.Components.Insert(0, new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothExpandItemId });
+
+            Check(BoardToolbarRegistry.StripLegacyBoothComponents(legacyLayout),
+                "Legacy whiteboard layout cleanup must report changes");
+            Check(legacyLayout.Areas.SelectMany(area => area.Groups).SelectMany(group => group.Components).All(component =>
+                    !BoardToolbarRegistry.IsBoothItem(component.Id)
+                    && !component.GetSettingBool(BoardToolbarRegistry.ShowInBoothOnlySettingKey)),
+                "Legacy whiteboard layout cleanup left video-booth components behind");
+            Check(!legacyCenter.Groups.Any(group => group.Id is "videoBooth" or "legacyBoothOnly"),
+                "Legacy whiteboard layout cleanup must remove groups emptied by booth-only items");
+            Check(legacyLayout.Areas.Single(area => area.Id == "left").Groups.SelectMany(group => group.Components)
+                    .Any(component => component.Id == "board.videoBooth"),
+                "Legacy whiteboard layout cleanup must keep the normal whiteboard video booth entry");
+            Check(legacyPageGroup.Components.Any(component => component.Id == "board.addNewPage"),
+                "Legacy whiteboard layout cleanup must preserve regular components in mixed groups");
+
+            var previousRoot = App.RootPath;
+            var migrationRoot = Path.Combine(previousRoot, "board-toolbar-migration", Guid.NewGuid().ToString("N"));
+            App.RootPath = migrationRoot;
+            try
+            {
+                var fileLayout = BoardToolbarLayoutSettings.CreateDefault();
+                fileLayout.Areas.Single(area => area.Id == "center").Groups.Add(new BoardToolbarGroupEntry
+                {
+                    Id = "videoBooth",
+                    Components = new List<BoardToolbarComponentEntry>
+                    {
+                        new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothCaptureItemId }
+                    }
+                });
+                BoardToolbarRegistry.SaveConfigFile("legacy", fileLayout);
+                var configPath = BoardToolbarRegistry.GetConfigFilePath("legacy");
+                Check(File.ReadAllText(configPath).Contains(BoardToolbarRegistry.BoothCaptureItemId),
+                    "Legacy whiteboard config test setup did not persist booth components");
+
+                var loaded = BoardToolbarRegistry.LoadConfigFile("legacy");
+                Check(loaded?.Areas != null, "Legacy whiteboard config could not be loaded");
+                Check(loaded.Areas.SelectMany(area => area.Groups).SelectMany(group => group.Components).All(component =>
+                        !BoardToolbarRegistry.IsBoothItem(component.Id)),
+                    "Loading a legacy whiteboard config did not remove booth components");
+                var persisted = File.ReadAllText(configPath);
+                Check(!persisted.Contains("board.booth") && !persisted.Contains(BoardToolbarRegistry.ShowInBoothOnlySettingKey),
+                    "Legacy whiteboard config cleanup was not written back to disk");
+            }
+            finally
+            {
+                App.RootPath = previousRoot;
+            }
+
+            var previousBoothMigrated = SettingsManager.Settings.VideoBoothAnnotationToolsMigrated;
+            var previousBoothConfigName = SettingsManager.Settings.VideoBoothToolbarConfigName;
+            var boothMigrationRoot = Path.Combine(previousRoot, "video-booth-toolbar-migration", Guid.NewGuid().ToString("N"));
+            App.RootPath = boothMigrationRoot;
+            SettingsManager.Settings.VideoBoothAnnotationToolsMigrated = false;
+            SettingsManager.Settings.VideoBoothToolbarConfigName = "default";
+            try
+            {
+                var oldBoothLayout = BoardToolbarLayoutSettings.CreateDefaultVideoBooth();
+                var oldCenter = oldBoothLayout.Areas.Single(area => area.Id == "center");
+                oldCenter.Groups.RemoveAll(group => string.Equals(group.Id, "tools", StringComparison.OrdinalIgnoreCase));
+                BoardToolbarRegistry.SaveConfigFile("default", oldBoothLayout, true);
+
+                var loadedBooth = BoardToolbarRegistry.LoadActiveConfig(true);
+                var loadedBoothIds = loadedBooth.Areas.SelectMany(area => area.Groups)
+                    .SelectMany(group => group.Components).Select(component => component.Id).ToList();
+                Check(new[] { "board.select", "board.pen", "board.roaming", "board.eraser", "board.undo", "board.redo" }
+                        .All(loadedBoothIds.Contains),
+                    "Loading an old video booth config did not migrate its writing tools");
+                Check(SettingsManager.Settings.VideoBoothAnnotationToolsMigrated,
+                    "Video booth writing-tool migration did not record completion");
+
+                var migratedFromDisk = BoardToolbarRegistry.LoadConfigFile("default", true);
+                Check(migratedFromDisk.Areas.SelectMany(area => area.Groups)
+                        .SelectMany(group => group.Components).Any(component => component.Id == "board.pen"),
+                    "Video booth writing-tool migration was not written back to disk");
+
+                var editedTools = migratedFromDisk.Areas.Single(area => area.Id == "center")
+                    .Groups.Single(group => group.Id == "tools");
+                editedTools.Components.RemoveAll(component => component.Id == "board.pen");
+                BoardToolbarRegistry.SaveConfigFile("default", migratedFromDisk, true);
+                BoardToolbarRegistry.EnsureVideoBoothAnnotationToolsMigrated();
+                var afterUserRemoval = BoardToolbarRegistry.LoadConfigFile("default", true);
+                Check(afterUserRemoval.Areas.SelectMany(area => area.Groups)
+                        .SelectMany(group => group.Components).All(component => component.Id != "board.pen"),
+                    "Video booth writing-tool migration must not re-add a tool after the one-time migration");
+            }
+            finally
+            {
+                SettingsManager.Settings.VideoBoothAnnotationToolsMigrated = previousBoothMigrated;
+                SettingsManager.Settings.VideoBoothToolbarConfigName = previousBoothConfigName;
+                App.RootPath = previousRoot;
+            }
+
+            var floatingItems = Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.Discover();
+            Check(floatingItems.Any(item => item.Id == "builtin.roaming"),
+                "Floating toolbar must expose a roaming component");
+
+            var toolbarTarget = SettingsPageNavigationMap.Resolve("VideoBoothPage");
+            Check(toolbarTarget.Tag == "ToolbarPage" && toolbarTarget.SectionKey == "booth",
+                "Video booth page alias did not resolve to the toolbar workspace");
+            var menuTarget = SettingsPageNavigationMap.Resolve("VideoBoothMenuPage");
+            Check(menuTarget.Tag == "ToolbarPage" && menuTarget.SectionKey == "booth-menu",
+                "Video booth menu alias did not resolve to the toolbar menu tab");
+            var appearanceTarget = SettingsPageNavigationMap.Resolve("VideoBoothAppearancePage");
+            Check(appearanceTarget.Tag == "ToolbarAppearancePage" && appearanceTarget.SectionKey == "booth",
+                "Video booth appearance alias did not resolve to the appearance workspace");
+            var themeTarget = SettingsPageNavigationMap.Resolve("FloatingBarThemeMarketPage");
+            Check(themeTarget.Tag == "ThemePage" && themeTarget.SectionKey == "market",
+                "Theme market alias did not resolve to the standalone theme page");
+        }
+
+        private static void ToolbarLibraryDefaults()
+        {
+            var floatingLibrary = ToolbarRegistry.GetAvailableItems();
+            var floatingLibraryIds = floatingLibrary.Select(item => item.Id).ToList();
+            Check(floatingLibraryIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() == floatingLibraryIds.Count,
+                "Floating toolbar component library contains duplicate component IDs");
+            Check(new[]
+                {
+                    "builtin.videoBooth", "builtin.insertImage", "builtin.save", "builtin.open",
+                    "builtin.replay", "builtin.manual", "builtin.settings"
+                }.All(floatingLibraryIds.Contains),
+                "Floating toolbar component library is missing completed built-in actions");
+            Check(floatingLibraryIds.IndexOf("builtin.pen") < floatingLibraryIds.IndexOf("builtin.select")
+                  && floatingLibraryIds.IndexOf("builtin.insertImage") < floatingLibraryIds.IndexOf("builtin.save")
+                  && floatingLibraryIds.IndexOf("builtin.manual") < floatingLibraryIds.IndexOf("builtin.whiteboard")
+                  && floatingLibraryIds.IndexOf("builtin.whiteboard") < floatingLibraryIds.IndexOf("builtin.videoBooth")
+                  && floatingLibraryIds.IndexOf("builtin.miniWhiteboard") < floatingLibraryIds.IndexOf("builtin.tools"),
+                "Floating toolbar component library is not ordered by common tools and global actions");
+            CheckCategoryOrder(floatingLibrary.Select(item => item.Category), new[]
+                {
+                    "书写与选择", "编辑与历史", "内容与文件", "教学辅助", "系统与工具栏", "布局辅助"
+                },
+                "Floating toolbar component library is not grouped by category");
+
+            var floatingDefault = ToolbarRegistry.CreateDefaultLayout();
+            Check(floatingDefault.Components.Select(component => component.Id).SequenceEqual(new[]
+                {
+                    "builtin.cursor", "builtin.pen", "builtin.quickColorPalette", "builtin.inkFreeze",
+                    "builtin.group", "builtin.clear", "builtin.separator", "builtin.whiteboard",
+                    "builtin.videoBooth", "builtin.tools", "builtin.fold", "builtin.gesture", "builtin.exit"
+                }),
+                "Floating toolbar default layout order is not the expected task-oriented order");
+            var floatingGroup = floatingDefault.Components.Single(component => component.Id == "builtin.group");
+            Check(floatingGroup.Children.Select(component => component.Id).SequenceEqual(new[]
+                {
+                    "builtin.select", "builtin.roaming", "builtin.eraser", "builtin.eraserByStrokes",
+                    "builtin.shapeDraw", "builtin.undo", "builtin.redo"
+                }),
+                "Floating toolbar default annotation group order is not coherent");
+            Check(floatingDefault.Components.All(component => component.Id != "builtin.cursorWithDel"),
+                "Floating toolbar default layout should not duplicate clear and cursor actions");
+
+            var completedBoardIds = new[]
+            {
+                "board.clear", "board.save", "board.open", "board.replay",
+                "board.manual", "board.settings", "board.miniWhiteboard"
+            };
+            var whiteboardLibrary = BoardToolbarRegistry.GetAvailableItems(false);
+            var whiteboardLibraryIds = whiteboardLibrary
+                .Select(item => item.Id).ToList();
+            Check(whiteboardLibraryIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() == whiteboardLibraryIds.Count,
+                "Whiteboard toolbar component library contains duplicate component IDs");
+            Check(completedBoardIds.All(whiteboardLibraryIds.Contains),
+                "Whiteboard toolbar component library is missing completed built-in actions");
+            Check(whiteboardLibraryIds.All(id => !BoardToolbarRegistry.IsBoothItem(id))
+                  && whiteboardLibraryIds.Contains("board.videoBooth"),
+                "Whiteboard toolbar library must contain only whiteboard-scope actions");
+            Check(whiteboardLibraryIds.IndexOf("board.select") < whiteboardLibraryIds.IndexOf("board.pen")
+                  && whiteboardLibraryIds.IndexOf("board.clear") < whiteboardLibraryIds.IndexOf("board.gesture")
+                  && whiteboardLibraryIds.IndexOf("board.backgroundColor") < whiteboardLibraryIds.IndexOf("board.gesture")
+                  && whiteboardLibraryIds.IndexOf("board.insertImage") < whiteboardLibraryIds.IndexOf("board.save"),
+                "Whiteboard toolbar component library ordering is not grouped by task");
+            CheckCategoryOrder(whiteboardLibrary.Select(item => item.Category), new[]
+                {
+                    "书写与选择", "编辑与历史", "内容与文件", "教学辅助", "页面与画布", "系统与工具栏"
+                },
+                "Whiteboard toolbar component library is not grouped by category");
+
+            var boothLibrary = BoardToolbarRegistry.GetAvailableItems(true);
+            var boothLibraryIds = boothLibrary.Select(item => item.Id).ToList();
+            Check(completedBoardIds.All(boothLibraryIds.Contains)
+                  && new[]
+                  {
+                      BoardToolbarRegistry.BoothCaptureItemId, BoardToolbarRegistry.BoothRotateItemId,
+                      BoardToolbarRegistry.BoothCorrectionItemId, BoardToolbarRegistry.BoothScanItemId,
+                      BoardToolbarRegistry.BoothImportItemId, BoardToolbarRegistry.BoothExportItemId,
+                      BoardToolbarRegistry.BoothExpandItemId, BoardToolbarRegistry.BoothMenuItemId
+                  }.All(boothLibraryIds.Contains),
+                "Video booth toolbar component library is missing writing or booth actions");
+            Check(boothLibraryIds.IndexOf("board.pen") < boothLibraryIds.IndexOf(BoardToolbarRegistry.BoothCaptureItemId)
+                  && boothLibraryIds.IndexOf(BoardToolbarRegistry.BoothCaptureItemId) < boothLibraryIds.IndexOf("board.undo")
+                  && boothLibraryIds.IndexOf("board.undo") < boothLibraryIds.IndexOf("board.insertImage")
+                  && boothLibraryIds.IndexOf("board.manual") < boothLibraryIds.IndexOf("board.previousPage")
+                  && boothLibraryIds.IndexOf("board.previousPage") < boothLibraryIds.IndexOf("board.videoBooth"),
+                "Video booth toolbar component library ordering is not grouped by writing, booth, and paging actions");
+            CheckCategoryOrder(boothLibrary.Select(item => item.Category), new[]
+                {
+                    "书写与选择", "视频展台", "编辑与历史", "内容与文件", "教学辅助", "页面与画布", "系统与工具栏"
+                },
+                "Video booth toolbar component library is not grouped by category");
+
+            Check(floatingLibrary.Single(item => item.Id == "builtin.pen").GetType().Name == "SharedFloatingToolItem"
+                  && whiteboardLibrary.Single(item => item.Id == "board.pen").GetType().Name == "SharedBoardToolItem",
+                "Common toolbar components should be provided by the shared component definitions");
+            var selectIcon = ToolbarSvgIcons.Current("lasso");
+            var floatingSelect = floatingLibrary.Single(item => item.Id == "builtin.select");
+            var boardSelect = whiteboardLibrary.Single(item => item.Id == "board.select");
+            Check(floatingSelect.IconGeometry == selectIcon
+                  && boardSelect.IconGeometry == selectIcon
+                  && ToolbarSvgIcons.Current("board-select") == selectIcon,
+                "Floating and board selection tools must both use the lasso selection icon");
+            Check(floatingSelect.DisplayName == boardSelect.DisplayName
+                  && (floatingSelect.DisplayName.Contains("套索")
+                      || floatingSelect.DisplayName.IndexOf("lasso", StringComparison.OrdinalIgnoreCase) >= 0),
+                "Floating and board selection tools must both be labeled as lasso selection");
+            const string legacyBoardSelectPointer =
+                "F1 M24,24z M0,0z M22.7989,10.1653L1.14304,1.14304 10.1653,22.7989 12.8305,14.9518 19.6892,21.8105 21.8105,19.6892 14.9518,12.8305 22.7989,10.1653z";
+            Check(ToolbarSvgIcons.Outline("roaming") == ToolbarSvgIcons.Outline("cursor")
+                  && ToolbarSvgIcons.Solid("roaming") == ToolbarSvgIcons.Solid("cursor")
+                  && ToolbarOriginalIcons.GetGeometry("roaming") == legacyBoardSelectPointer
+                  && XamlGraphicsIconGeometries.RoamingIcon == legacyBoardSelectPointer,
+                "Roaming must use the original whiteboard-selection mouse pointer icon");
+
+            var boardDefault = BoardToolbarLayoutSettings.CreateDefault();
+            var boardLeft = boardDefault.Areas.Single(area => area.Id == "left");
+            var boardCenter = boardDefault.Areas.Single(area => area.Id == "center");
+            var boardRight = boardDefault.Areas.Single(area => area.Id == "right");
+            Check(boardLeft.Groups.SelectMany(group => group.Components).Select(component => component.Id)
+                    .SequenceEqual(new[] { "board.videoBooth", "board.exit" }),
+                "Whiteboard default left area should keep only workspace and exit actions");
+            Check(boardCenter.Groups.Single(group => group.Id == "tools").Components.Select(component => component.Id)
+                    .SequenceEqual(new[]
+                    {
+                        "board.select", "board.roaming", "board.pen", "board.inkFreeze", "board.eraser",
+                        "board.strokeEraser", "board.shape", "board.insertImage", "board.undo", "board.redo",
+                        "board.clear"
+                    }),
+                "Whiteboard default tool group order is not coherent");
+            Check(boardRight.Groups.Single(group => group.Id == "page").Components.Select(component => component.Id)
+                    .SequenceEqual(new[]
+                    {
+                        "board.previousPage", "board.pageInfo", "board.nextPage", "board.addNewPage"
+                    }),
+                "Whiteboard default right area should own all page navigation controls");
+            Check(boardRight.Groups.Single(group => group.Id == "tools").Components.Single().Id == "board.tools",
+                "Whiteboard default right area should keep the tools menu entry");
+
+            var boothDefault = BoardToolbarLayoutSettings.CreateDefaultVideoBooth();
+            var boothCenter = boothDefault.Areas.Single(area => area.Id == "center");
+            Check(boothCenter.Groups.Single(group => group.Id == "tools").Components.Select(component => component.Id)
+                    .SequenceEqual(new[]
+                    {
+                        "board.select", "board.roaming", "board.pen", "board.eraser", "board.strokeEraser",
+                        "board.shape", "board.undo", "board.redo", "board.clear"
+                    }),
+                "Video booth default tool group is missing or misordered writing actions");
+            Check(boothCenter.Groups.Single(group => group.Id == "videoBooth").Components.Select(component => component.Id)
+                    .SequenceEqual(new[]
+                    {
+                        BoardToolbarRegistry.BoothCaptureItemId, BoardToolbarRegistry.BoothRotateItemId,
+                        BoardToolbarRegistry.BoothCorrectionItemId, BoardToolbarRegistry.BoothScanItemId,
+                        BoardToolbarRegistry.BoothImportItemId, BoardToolbarRegistry.BoothExportItemId,
+                        BoardToolbarRegistry.BoothMenuItemId
+                    }),
+                "Video booth default operations group order is not coherent");
+            Check(boothDefault.Areas.Single(area => area.Id == "right").Groups.Single(group => group.Id == "page")
+                    .Components.Select(component => component.Id).SequenceEqual(new[]
+                    {
+                        BoardToolbarRegistry.BoothExpandItemId, "board.previousPage", "board.pageInfo", "board.nextPage"
+                    }),
+                "Video booth default right area should group album expand and paging together");
+
+            var boardConditionKeys = BoardToolbarRegistry.AvailableConditions.Select(item => item.Key).ToList();
+            Check(new[] { "isCurrentPageFrozen", "isBoothPhotoPage", "isVideoBoothMode", "isPPTMode" }
+                    .All(boardConditionKeys.Contains),
+                "Whiteboard and video booth rule conditions are incomplete");
+            var boothPhotoRuleset = new ToolbarRuleset
+            {
+                Groups = new List<ToolbarRuleGroup>
+                {
+                    new()
+                    {
+                        Rules = new List<ToolbarRule>
+                        {
+                            new() { ConditionId = "isBoothPhotoPage" }
+                        }
+                    }
+                }
+            };
+            Check(ToolbarRegistry.EvaluateRuleset(boothPhotoRuleset,
+                    new Dictionary<string, bool> { ["isBoothPhotoPage"] = true }),
+                "Board rule evaluation did not hide when the configured condition was true");
+            var rulesetEntry = new BoardToolbarComponentEntry
+            {
+                Id = "board.pen",
+                HidingRuleset = new ToolbarRuleset
+                {
+                    Groups = new List<ToolbarRuleGroup>
+                    {
+                        new()
+                        {
+                            Rules = new List<ToolbarRule>
+                            {
+                                new() { ConditionId = "isCurrentPageFrozen", IsReversed = true }
+                            }
+                        }
+                    }
+                }
+            };
+            var roundTripEntry = JsonConvert.DeserializeObject<BoardToolbarComponentEntry>(
+                JsonConvert.SerializeObject(rulesetEntry));
+            Check(roundTripEntry?.HidingRuleset?.Groups?.Single().Rules?.Single().ConditionId == "isCurrentPageFrozen"
+                  && roundTripEntry.HidingRuleset.Groups.Single().Rules.Single().IsReversed,
+                "Board component hiding ruleset was not serialized and restored");
+            var ruleView = new Border();
+            var rulePanel = new StackPanel();
+            var ruleGroupBorder = new Border { Child = rulePanel };
+            rulePanel.Children.Add(ruleView);
+            ruleView.SetValue(BoardToolbarRegistry.HidingRulesetProperty, rulesetEntry.HidingRuleset);
+            BoardToolbarRegistry.UpdateRuleVisibility(null, new FrameworkElement[] { ruleView });
+            Check(ruleView.Visibility == Visibility.Collapsed
+                  && ruleGroupBorder.Visibility == Visibility.Collapsed,
+                "Board rule visibility update did not hide the component and its emptied group");
+            rulesetEntry.HidingRuleset.Groups.Single().Rules.Single().IsReversed = false;
+            BoardToolbarRegistry.UpdateRuleVisibility(null, new FrameworkElement[] { ruleView });
+            Check(ruleView.Visibility == Visibility.Visible
+                  && ruleGroupBorder.Visibility == Visibility.Visible,
+                "Board rule visibility update did not restore a component when its condition stopped matching");
+
+            var previousRoot = App.RootPath;
+            App.RootPath = Path.Combine(previousRoot, "toolbar-library-migration", Guid.NewGuid().ToString("N"));
+            try
+            {
+                ToolbarRegistry.SaveConfigFile("default", CreateLegacyFloatingLayout());
+                var migratedFloating = ToolbarRegistry.LoadConfigFile("default");
+                Check(migratedFloating.Components.Select(component => component.Id).SequenceEqual(
+                        floatingDefault.Components.Select(component => component.Id)),
+                    "Legacy untouched floating default config was not migrated to the new default order");
+
+                var customFloating = ToolbarRegistry.CreateDefaultLayout();
+                customFloating.Components.Add(new ToolbarComponentEntry { Id = "builtin.screenshot" });
+                ToolbarRegistry.SaveConfigFile("custom", customFloating);
+                var loadedCustomFloating = ToolbarRegistry.LoadConfigFile("custom");
+                Check(loadedCustomFloating.Components.Any(component => component.Id == "builtin.screenshot"),
+                    "Custom floating toolbar config was overwritten by default-layout migration");
+
+                BoardToolbarRegistry.SaveConfigFile("default", CreateLegacyWhiteboardLayout());
+                var migratedBoard = BoardToolbarRegistry.LoadConfigFile("default");
+                Check(migratedBoard.Areas.Single(area => area.Id == "left").Groups
+                        .SelectMany(group => group.Components).Select(component => component.Id)
+                        .SequenceEqual(new[] { "board.videoBooth", "board.exit" }),
+                    "Legacy untouched whiteboard default config was not migrated to the new default order");
+
+                BoardToolbarRegistry.SaveConfigFile("default", CreateLegacyVideoBoothLayout(), true);
+                var migratedBooth = BoardToolbarRegistry.LoadConfigFile("default", true);
+                Check(migratedBooth.Areas.Single(area => area.Id == "center").Groups
+                        .Single(group => group.Id == "tools").Components
+                        .Select(component => component.Id).SequenceEqual(boothCenter.Groups
+                            .Single(group => group.Id == "tools").Components.Select(component => component.Id)),
+                    "Legacy untouched video booth default config was not migrated to the new default order");
+            }
+            finally
+            {
+                App.RootPath = previousRoot;
+            }
+        }
+
+        private static ToolbarLayoutSettings CreateLegacyFloatingLayout()
+        {
+            return new ToolbarLayoutSettings
+            {
+                Components = new List<ToolbarComponentEntry>
+                {
+                    new() { Id = "builtin.cursor" },
+                    new() { Id = "builtin.pen" },
+                    new() { Id = "builtin.quickColorPalette" },
+                    new() { Id = "builtin.inkFreeze" },
+                    new() { Id = "builtin.clear" },
+                    new()
+                    {
+                        Id = "builtin.group",
+                        Children = new List<ToolbarComponentEntry>
+                        {
+                            new() { Id = "builtin.eraser" },
+                            new() { Id = "builtin.eraserByStrokes" },
+                            new() { Id = "builtin.select" },
+                            new() { Id = "builtin.roaming" },
+                            new() { Id = "builtin.shapeDraw" },
+                            new() { Id = "builtin.undo" },
+                            new() { Id = "builtin.redo" },
+                            new() { Id = "builtin.cursorWithDel" }
+                        }
+                    },
+                    new() { Id = "builtin.separator" },
+                    new() { Id = "builtin.whiteboard" },
+                    new() { Id = "builtin.tools" },
+                    new() { Id = "builtin.fold" },
+                    new() { Id = "builtin.gesture" },
+                    new() { Id = "builtin.exit" }
+                }
+            };
+        }
+
+        private static BoardToolbarLayoutSettings CreateLegacyWhiteboardLayout()
+        {
+            return new BoardToolbarLayoutSettings
+            {
+                Areas = new List<BoardToolbarAreaEntry>
+                {
+                    new()
+                    {
+                        Id = "left",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "navigation",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.previousPage" },
+                                    new() { Id = "board.pageInfo" },
+                                    new() { Id = "board.nextPage" }
+                                }
+                            },
+                            new()
+                            {
+                                Id = "videoBooth",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.videoBooth" }
+                                }
+                            }
+                        }
+                    },
+                    new()
+                    {
+                        Id = "center",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "gesture",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.gesture" },
+                                    new() { Id = "board.backgroundColor" }
+                                }
+                            },
+                            new()
+                            {
+                                Id = "tools",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.select" },
+                                    new() { Id = "board.pen" },
+                                    new() { Id = "board.inkFreeze" },
+                                    new() { Id = "board.roaming" },
+                                    new() { Id = "board.eraser" },
+                                    new() { Id = "board.strokeEraser" },
+                                    new() { Id = "board.shape" },
+                                    new() { Id = "board.insertImage" },
+                                    new() { Id = "board.undo" },
+                                    new() { Id = "board.redo" }
+                                }
+                            },
+                            new()
+                            {
+                                Id = "system",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.tools" },
+                                    new() { Id = "board.exit" }
+                                }
+                            }
+                        }
+                    },
+                    new()
+                    {
+                        Id = "right",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "addPage",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.addNewPage" }
+                                }
+                            },
+                            new()
+                            {
+                                Id = "navigation",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.previousPage" },
+                                    new() { Id = "board.pageInfo" },
+                                    new() { Id = "board.nextPage" }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+        }
+
+        private static BoardToolbarLayoutSettings CreateLegacyVideoBoothLayout()
+        {
+            return new BoardToolbarLayoutSettings
+            {
+                Areas = new List<BoardToolbarAreaEntry>
+                {
+                    new()
+                    {
+                        Id = "left",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "videoBooth",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.videoBooth" },
+                                    new() { Id = "board.exit" }
+                                }
+                            }
+                        }
+                    },
+                    new()
+                    {
+                        Id = "center",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "videoBooth",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = BoardToolbarRegistry.BoothCaptureItemId },
+                                    new() { Id = BoardToolbarRegistry.BoothRotateItemId },
+                                    new() { Id = BoardToolbarRegistry.BoothCorrectionItemId },
+                                    new() { Id = BoardToolbarRegistry.BoothScanItemId },
+                                    new() { Id = BoardToolbarRegistry.BoothImportItemId },
+                                    new() { Id = BoardToolbarRegistry.BoothExportItemId },
+                                    new() { Id = BoardToolbarRegistry.BoothMenuItemId }
+                                }
+                            }
+                        }
+                    },
+                    new()
+                    {
+                        Id = "right",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "videoBooth",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = BoardToolbarRegistry.BoothExpandItemId }
+                                }
+                            },
+                            new()
+                            {
+                                Id = "navigation",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.previousPage" },
+                                    new() { Id = "board.pageInfo" },
+                                    new() { Id = "board.nextPage" }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
         }
 
         private static int ShowSettingsWindow(Application app)
@@ -546,6 +1306,7 @@ namespace InkCanvas.Calibration.Tests
                 var isSelected = (bool)palmItem.GetType().GetProperty("IsSelected", Members)
                     .GetValue(palmItem);
                 Check(isSelected, "Frame back did not restore the selected navigation item");
+
             }
             finally
             {
