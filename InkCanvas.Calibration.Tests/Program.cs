@@ -603,8 +603,11 @@ namespace InkCanvas.Calibration.Tests
                     .Count(component => component.Id is "board.select" or "board.roaming") == 2,
                 "Video booth toolbar must include both lasso select and roaming by default");
             Check(boothComponents.Take(3).Select(component => component.Id).SequenceEqual(new[]
-                    { "board.select", "board.roaming", "board.pen" }),
-                "Video booth toolbar must place roaming directly to the left of the pen");
+                    { "board.roaming", "board.pen", "board.select" }),
+                "Video booth toolbar must order mouse/roaming, pen, then lasso select");
+            Check(!boothComponents.Any(component =>
+                    component.Id is "board.strokeEraser" or "board.clear" or "board.inkFreeze"),
+                "Video booth default layout must leave optional line-erase, clear, and freeze off");
             Check(new[] { "board.pen", "board.eraser", "board.undo", "board.redo" }.All(id =>
                     boothComponents.Any(component => component.Id == id)),
                 "Video booth toolbar must include the basic writing tools (pen, eraser, undo, redo)");
@@ -779,6 +782,10 @@ namespace InkCanvas.Calibration.Tests
                 }.All(floatingLibraryIds.Contains),
                 "Floating toolbar component library is missing completed built-in actions");
             Check(floatingLibraryIds.IndexOf("builtin.pen") < floatingLibraryIds.IndexOf("builtin.select")
+                  && floatingLibraryIds.IndexOf("builtin.select") < floatingLibraryIds.IndexOf("builtin.roaming")
+                  && floatingLibraryIds.IndexOf("builtin.eraser") < floatingLibraryIds.IndexOf("builtin.quickColorPalette")
+                  && floatingLibraryIds.IndexOf("builtin.quickColorPalette") < floatingLibraryIds.IndexOf("builtin.clear")
+                  && floatingLibraryIds.IndexOf("builtin.clear") < floatingLibraryIds.IndexOf("builtin.inkFreeze")
                   && floatingLibraryIds.IndexOf("builtin.insertImage") < floatingLibraryIds.IndexOf("builtin.save")
                   && floatingLibraryIds.IndexOf("builtin.manual") < floatingLibraryIds.IndexOf("builtin.whiteboard")
                   && floatingLibraryIds.IndexOf("builtin.whiteboard") < floatingLibraryIds.IndexOf("builtin.videoBooth")
@@ -793,18 +800,18 @@ namespace InkCanvas.Calibration.Tests
             var floatingDefault = ToolbarRegistry.CreateDefaultLayout();
             Check(floatingDefault.Components.Select(component => component.Id).SequenceEqual(new[]
                 {
-                    "builtin.cursor", "builtin.pen", "builtin.quickColorPalette", "builtin.inkFreeze",
-                    "builtin.group", "builtin.clear", "builtin.separator", "builtin.whiteboard",
+                    "builtin.cursor", "builtin.pen", "builtin.group", "builtin.quickColorPalette",
+                    "builtin.inkFreeze", "builtin.separator", "builtin.whiteboard",
                     "builtin.videoBooth", "builtin.tools", "builtin.fold", "builtin.gesture", "builtin.exit"
                 }),
                 "Floating toolbar default layout order is not the expected task-oriented order");
             var floatingGroup = floatingDefault.Components.Single(component => component.Id == "builtin.group");
             Check(floatingGroup.Children.Select(component => component.Id).SequenceEqual(new[]
                 {
-                    "builtin.select", "builtin.roaming", "builtin.eraser", "builtin.eraserByStrokes",
+                    "builtin.select", "builtin.roaming", "builtin.clear", "builtin.eraser",
                     "builtin.shapeDraw", "builtin.undo", "builtin.redo"
                 }),
-                "Floating toolbar default annotation group order is not coherent");
+                "Floating toolbar default group must follow the semantic order and omit optional line eraser");
             Check(floatingDefault.Components.All(component => component.Id != "builtin.cursorWithDel"),
                 "Floating toolbar default layout should not duplicate clear and cursor actions");
 
@@ -824,9 +831,12 @@ namespace InkCanvas.Calibration.Tests
                   && whiteboardLibraryIds.Contains("board.videoBooth"),
                 "Whiteboard toolbar library must contain only whiteboard-scope actions");
             Check(whiteboardLibraryIds.IndexOf("board.select") < whiteboardLibraryIds.IndexOf("board.pen")
+                  && whiteboardLibraryIds.IndexOf("board.pen") < whiteboardLibraryIds.IndexOf("board.roaming")
+                  && whiteboardLibraryIds.IndexOf("board.roaming") < whiteboardLibraryIds.IndexOf("board.eraser")
                   && whiteboardLibraryIds.IndexOf("board.clear") < whiteboardLibraryIds.IndexOf("board.gesture")
                   && whiteboardLibraryIds.IndexOf("board.backgroundColor") < whiteboardLibraryIds.IndexOf("board.gesture")
-                  && whiteboardLibraryIds.IndexOf("board.insertImage") < whiteboardLibraryIds.IndexOf("board.save"),
+                  && whiteboardLibraryIds.IndexOf("board.insertImage") < whiteboardLibraryIds.IndexOf("board.save")
+                  && !whiteboardLibraryIds.Contains("board.inkFreeze"),
                 "Whiteboard toolbar component library ordering is not grouped by task");
             CheckCategoryOrder(whiteboardLibrary.Select(item => item.Category), new[]
                 {
@@ -845,12 +855,15 @@ namespace InkCanvas.Calibration.Tests
                       BoardToolbarRegistry.BoothExpandItemId, BoardToolbarRegistry.BoothMenuItemId
                   }.All(boothLibraryIds.Contains),
                 "Video booth toolbar component library is missing writing or booth actions");
-            Check(boothLibraryIds.IndexOf("board.pen") < boothLibraryIds.IndexOf(BoardToolbarRegistry.BoothCaptureItemId)
+            Check(boothLibraryIds.IndexOf("board.roaming") < boothLibraryIds.IndexOf("board.pen")
+                  && boothLibraryIds.IndexOf("board.pen") < boothLibraryIds.IndexOf("board.select")
+                  && boothLibraryIds.IndexOf("board.select") < boothLibraryIds.IndexOf(BoardToolbarRegistry.BoothCaptureItemId)
                   && boothLibraryIds.IndexOf(BoardToolbarRegistry.BoothCaptureItemId) < boothLibraryIds.IndexOf("board.undo")
                   && boothLibraryIds.IndexOf("board.undo") < boothLibraryIds.IndexOf("board.insertImage")
                   && boothLibraryIds.IndexOf("board.manual") < boothLibraryIds.IndexOf("board.previousPage")
-                  && boothLibraryIds.IndexOf("board.previousPage") < boothLibraryIds.IndexOf("board.videoBooth"),
-                "Video booth toolbar component library ordering is not grouped by writing, booth, and paging actions");
+                  && boothLibraryIds.IndexOf("board.previousPage") < boothLibraryIds.IndexOf("board.videoBooth")
+                  && !boothLibraryIds.Contains("board.inkFreeze"),
+                "Video booth toolbar component library ordering is not grouped by semantic priority");
             CheckCategoryOrder(boothLibrary.Select(item => item.Category), new[]
                 {
                     "书写与选择", "视频展台", "编辑与历史", "内容与文件", "教学辅助", "页面与画布", "系统与工具栏"
@@ -860,40 +873,69 @@ namespace InkCanvas.Calibration.Tests
             Check(floatingLibrary.Single(item => item.Id == "builtin.pen").GetType().Name == "SharedFloatingToolItem"
                   && whiteboardLibrary.Single(item => item.Id == "board.pen").GetType().Name == "SharedBoardToolItem",
                 "Common toolbar components should be provided by the shared component definitions");
-            var selectIcon = ToolbarSvgIcons.Current("lasso");
+            var pointerOutline = ToolbarSvgIcons.Outline("cursor");
+            var pointerSolid = ToolbarSvgIcons.Solid("cursor");
+            Check(!string.IsNullOrEmpty(pointerOutline) && !string.IsNullOrEmpty(pointerSolid)
+                  && pointerOutline != pointerSolid,
+                "Fluent toolbar sprites must provide distinct regular and filled pointer icons");
+            Check(ToolbarSvgIcons.Outline("lasso") == pointerOutline
+                  && ToolbarSvgIcons.Solid("lasso") == pointerSolid
+                  && ToolbarSvgIcons.Outline("roaming") == pointerOutline
+                  && ToolbarSvgIcons.Solid("roaming") == pointerSolid
+                  && ToolbarSvgIcons.Outline("board-select") == pointerOutline
+                  && ToolbarSvgIcons.Solid("board-select") == pointerSolid,
+                "Mouse, lasso select, and roaming must share the same pointer icon");
+            var pointerIcon = ToolbarSvgIcons.Current("cursor");
             var floatingSelect = floatingLibrary.Single(item => item.Id == "builtin.select");
+            var floatingRoaming = floatingLibrary.Single(item => item.Id == "builtin.roaming");
             var boardSelect = whiteboardLibrary.Single(item => item.Id == "board.select");
-            Check(floatingSelect.IconGeometry == selectIcon
-                  && boardSelect.IconGeometry == selectIcon
-                  && ToolbarSvgIcons.Current("board-select") == selectIcon,
-                "Floating and board selection tools must both use the lasso selection icon");
+            var boardRoaming = whiteboardLibrary.Single(item => item.Id == "board.roaming");
+            Check(floatingSelect.IconGeometry == pointerIcon
+                  && floatingRoaming.IconGeometry == pointerIcon
+                  && boardSelect.IconGeometry == pointerIcon
+                  && boardRoaming.IconGeometry == pointerIcon
+                  && ToolbarSvgIcons.Current("lasso") == pointerIcon,
+                "All pointer-semantic toolbar items must render the same icon");
             Check(floatingSelect.DisplayName == boardSelect.DisplayName
                   && (floatingSelect.DisplayName.Contains("套索")
                       || floatingSelect.DisplayName.IndexOf("lasso", StringComparison.OrdinalIgnoreCase) >= 0),
                 "Floating and board selection tools must both be labeled as lasso selection");
+            Check(floatingSelect.DisplayName != boardRoaming.DisplayName,
+                "The shared pointer icon must keep distinct semantic labels");
             const string legacyBoardSelectPointer =
                 "F1 M24,24z M0,0z M22.7989,10.1653L1.14304,1.14304 10.1653,22.7989 12.8305,14.9518 19.6892,21.8105 21.8105,19.6892 14.9518,12.8305 22.7989,10.1653z";
-            Check(ToolbarSvgIcons.Outline("roaming") == ToolbarSvgIcons.Outline("cursor")
-                  && ToolbarSvgIcons.Solid("roaming") == ToolbarSvgIcons.Solid("cursor")
+            Check(ToolbarOriginalIcons.GetGeometry("cursor") == legacyBoardSelectPointer
+                  && ToolbarOriginalIcons.GetGeometry("lasso") == legacyBoardSelectPointer
                   && ToolbarOriginalIcons.GetGeometry("roaming") == legacyBoardSelectPointer
                   && XamlGraphicsIconGeometries.RoamingIcon == legacyBoardSelectPointer,
-                "Roaming must use the original whiteboard-selection mouse pointer icon");
+                "Original icon style must also reuse the whiteboard-selection pointer");
 
             var boardDefault = BoardToolbarLayoutSettings.CreateDefault();
             var boardLeft = boardDefault.Areas.Single(area => area.Id == "left");
             var boardCenter = boardDefault.Areas.Single(area => area.Id == "center");
             var boardRight = boardDefault.Areas.Single(area => area.Id == "right");
+            var previousWhiteboardDefault = BoardToolbarLayoutSettings.CreateDefault();
+            previousWhiteboardDefault.Areas.Single(area => area.Id == "center")
+                .Groups.Single(group => group.Id == "tools").Components = new List<BoardToolbarComponentEntry>
+                {
+                    new() { Id = "board.select" }, new() { Id = "board.roaming" }, new() { Id = "board.pen" },
+                    new() { Id = "board.inkFreeze" }, new() { Id = "board.eraser" },
+                    new() { Id = "board.strokeEraser" }, new() { Id = "board.shape" },
+                    new() { Id = "board.insertImage" }, new() { Id = "board.undo" },
+                    new() { Id = "board.redo" }, new() { Id = "board.clear" }
+                };
+            Check(BoardToolbarRegistry.IsLegacyWhiteboardDefaultLayout(previousWhiteboardDefault),
+                "Previous untouched whiteboard default must still be recognized and migrated");
             Check(boardLeft.Groups.SelectMany(group => group.Components).Select(component => component.Id)
                     .SequenceEqual(new[] { "board.videoBooth", "board.exit" }),
                 "Whiteboard default left area should keep only workspace and exit actions");
             Check(boardCenter.Groups.Single(group => group.Id == "tools").Components.Select(component => component.Id)
                     .SequenceEqual(new[]
                     {
-                        "board.select", "board.roaming", "board.pen", "board.inkFreeze", "board.eraser",
-                        "board.strokeEraser", "board.shape", "board.insertImage", "board.undo", "board.redo",
-                        "board.clear"
+                        "board.select", "board.pen", "board.roaming", "board.eraser",
+                        "board.shape", "board.insertImage", "board.undo", "board.redo"
                     }),
-                "Whiteboard default tool group order is not coherent");
+                "Whiteboard default tool group must follow the semantic order without optional erasers, clear, or freeze");
             Check(boardRight.Groups.Single(group => group.Id == "page").Components.Select(component => component.Id)
                     .SequenceEqual(new[]
                     {
@@ -905,13 +947,24 @@ namespace InkCanvas.Calibration.Tests
 
             var boothDefault = BoardToolbarLayoutSettings.CreateDefaultVideoBooth();
             var boothCenter = boothDefault.Areas.Single(area => area.Id == "center");
+            var previousBoothDefault = BoardToolbarLayoutSettings.CreateDefaultVideoBooth();
+            previousBoothDefault.Areas.Single(area => area.Id == "center")
+                .Groups.Single(group => group.Id == "tools").Components = new List<BoardToolbarComponentEntry>
+                {
+                    new() { Id = "board.select" }, new() { Id = "board.roaming" }, new() { Id = "board.pen" },
+                    new() { Id = "board.eraser" }, new() { Id = "board.strokeEraser" },
+                    new() { Id = "board.shape" }, new() { Id = "board.undo" },
+                    new() { Id = "board.redo" }, new() { Id = "board.clear" }
+                };
+            Check(BoardToolbarRegistry.IsLegacyVideoBoothDefaultLayout(previousBoothDefault),
+                "Previous untouched video booth default must still be recognized and migrated");
             Check(boothCenter.Groups.Single(group => group.Id == "tools").Components.Select(component => component.Id)
                     .SequenceEqual(new[]
                     {
-                        "board.select", "board.roaming", "board.pen", "board.eraser", "board.strokeEraser",
-                        "board.shape", "board.undo", "board.redo", "board.clear"
+                        "board.roaming", "board.pen", "board.select", "board.eraser",
+                        "board.shape", "board.undo", "board.redo"
                     }),
-                "Video booth default tool group is missing or misordered writing actions");
+                "Video booth default tool group must order mouse/roaming, pen, lasso select, then area eraser");
             Check(boothCenter.Groups.Single(group => group.Id == "videoBooth").Components.Select(component => component.Id)
                     .SequenceEqual(new[]
                     {
@@ -994,6 +1047,37 @@ namespace InkCanvas.Calibration.Tests
                 Check(migratedFloating.Components.Select(component => component.Id).SequenceEqual(
                         floatingDefault.Components.Select(component => component.Id)),
                     "Legacy untouched floating default config was not migrated to the new default order");
+
+                var previousSharedFloating = new ToolbarLayoutSettings
+                {
+                    Components = new List<ToolbarComponentEntry>
+                    {
+                        new() { Id = "builtin.cursor" }, new() { Id = "builtin.pen" },
+                        new() { Id = "builtin.quickColorPalette" }, new() { Id = "builtin.inkFreeze" },
+                        new()
+                        {
+                            Id = "builtin.group",
+                            Children = new List<ToolbarComponentEntry>
+                            {
+                                new() { Id = "builtin.select" }, new() { Id = "builtin.roaming" },
+                                new() { Id = "builtin.eraser" }, new() { Id = "builtin.eraserByStrokes" },
+                                new() { Id = "builtin.shapeDraw" }, new() { Id = "builtin.undo" },
+                                new() { Id = "builtin.redo" }
+                            }
+                        },
+                        new() { Id = "builtin.clear" }, new() { Id = "builtin.separator" },
+                        new() { Id = "builtin.whiteboard" }, new() { Id = "builtin.videoBooth" },
+                        new() { Id = "builtin.tools" }, new() { Id = "builtin.fold" },
+                        new() { Id = "builtin.gesture" }, new() { Id = "builtin.exit" }
+                    }
+                };
+                Check(ToolbarRegistry.IsLegacyDefaultLayout(previousSharedFloating),
+                    "Previous untouched floating default must still be recognized and migrated");
+                ToolbarRegistry.SaveConfigFile("default", previousSharedFloating);
+                var migratedPreviousShared = ToolbarRegistry.LoadConfigFile("default");
+                Check(migratedPreviousShared.Components.Select(component => component.Id).SequenceEqual(
+                        floatingDefault.Components.Select(component => component.Id)),
+                    "Previous untouched floating default config was not migrated to the semantic order");
 
                 var customFloating = ToolbarRegistry.CreateDefaultLayout();
                 customFloating.Components.Add(new ToolbarComponentEntry { Id = "builtin.screenshot" });
