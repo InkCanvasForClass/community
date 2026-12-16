@@ -189,6 +189,7 @@ namespace Ink_Canvas.Windows
             settings.Appearance.EnableTrayIcon = true;
             settings.Appearance.IsShowQuickPanel = true;
             settings.Appearance.EnableGlobalHotkeys = false;
+            settings.Appearance.AllowPluginHotkeysWhenGlobalHotkeysOff = false;
             settings.Appearance.EnableHotkeysInMouseMode = false;
 
             // PPT 联动
@@ -264,6 +265,7 @@ namespace Ink_Canvas.Windows
             settings.Appearance.EnableTrayIcon = true;
             settings.Appearance.IsShowQuickPanel = false;
             settings.Appearance.EnableGlobalHotkeys = false;
+            settings.Appearance.AllowPluginHotkeysWhenGlobalHotkeysOff = false;
             settings.Appearance.EnableHotkeysInMouseMode = false;
 
             // PPT 联动

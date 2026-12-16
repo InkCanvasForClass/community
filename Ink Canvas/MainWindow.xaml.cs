@@ -3101,15 +3101,7 @@ namespace Ink_Canvas
                 if (_globalHotkeyManager == null)
                 {
                     _globalHotkeyManager = new GlobalHotkeyManager(this);
-                    // 全局总开关默认关闭；关闭时不注册任何内置或插件热键。
-                    if (MainWindow.Settings?.Appearance?.EnableGlobalHotkeys == true)
-                        _globalHotkeyManager.EnableHotkeyRegistration();
-                    else
-                        _globalHotkeyManager.DisableHotkeyRegistration();
-
-                    bool isMouseMode = string.Equals(GetCurrentSelectedMode(), "cursor",
-                        StringComparison.OrdinalIgnoreCase);
-                    _globalHotkeyManager.UpdateHotkeyStateForToolMode(isMouseMode);
+                    _globalHotkeyManager.RefreshHotkeyRegistrationFromSettings();
 
                     LogHelper.WriteLogToFile("全局快捷键管理器已按需初始化（插件服务触发）", LogHelper.LogType.Event);
                 }

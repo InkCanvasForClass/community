@@ -46,16 +46,25 @@
     <value>说明</value>
   </data>
   <data name="Hotkey_InfoBarMessage" xml:space="preserve">
-    <value>全局快捷键默认关闭。打开上方“启用全局快捷键”后，才会按当前模式和下方规则注册快捷键；关闭时不会拦截任何按键。</value>
+    <value>全局快捷键默认关闭。总开关开启后按当前模式和下方规则生效；总开关关闭时可单独允许插件快捷键继续生效，宿主内置快捷键不会拦截按键。</value>
   </data>
   <data name="Hotkey_EnableGlobalHotkeys" xml:space="preserve">
     <value>启用全局快捷键</value>
   </data>
   <data name="Hotkey_EnableGlobalHotkeysHint" xml:space="preserve">
-    <value>总开关。关闭后不会注册任何全局快捷键；开启后按当前模式和下方规则生效。</value>
+    <value>总开关。关闭后宿主内置快捷键不会注册；是否保留插件快捷键可在下方单独设置。开启后按当前模式和下方规则生效。</value>
+  </data>
+  <data name="Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff" xml:space="preserve">
+    <value>总开关关闭时仍启用插件快捷键</value>
+  </data>
+  <data name="Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint" xml:space="preserve">
+    <value>仅允许插件通过快捷键服务注册的快捷键继续生效；宿主内置快捷键仍保持关闭，不受鼠标模式等上下文限制。</value>
   </data>
   <data name="Hotkey_StatusOff" xml:space="preserve">
     <value>当前状态：已关闭，不会注册任何快捷键。</value>
+  </data>
+  <data name="Hotkey_StatusOffPluginEnabled" xml:space="preserve">
+    <value>当前状态：总开关已关闭，仅允许的插件快捷键可用。</value>
   </data>
   <data name="Hotkey_StatusOnActive" xml:space="preserve">
     <value>当前状态：已开启，当前模式下正在生效。</value>

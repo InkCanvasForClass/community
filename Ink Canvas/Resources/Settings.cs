@@ -1286,10 +1286,16 @@ namespace Ink_Canvas
         public int QuickColorPaletteDisplayMode { get; set; } = 1;
 
         /// <summary>
-        /// 全局快捷键总开关。默认关闭，关闭时不会注册任何全局快捷键。
+        /// 全局快捷键总开关。默认关闭；关闭时内置快捷键不会注册。
         /// </summary>
         [JsonProperty("enableGlobalHotkeys")]
         public bool EnableGlobalHotkeys { get; set; } = false;
+
+        /// <summary>
+        /// 全局快捷键总开关关闭时，是否仍允许插件通过 IHotkeyService 注册快捷键。
+        /// </summary>
+        [JsonProperty("allowPluginHotkeysWhenGlobalHotkeysOff")]
+        public bool AllowPluginHotkeysWhenGlobalHotkeysOff { get; set; } = false;
 
         [JsonProperty("enableHotkeysInMouseMode")]
         public bool EnableHotkeysInMouseMode { get; set; } = false;

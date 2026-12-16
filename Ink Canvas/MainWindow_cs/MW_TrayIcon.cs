@@ -693,16 +693,9 @@ namespace Ink_Canvas
                     Ink_Canvas.MainWindow.SaveSettingsToFile();
 
                     var hotkeyManager = mainWin.EnsureGlobalHotkeyManagerCreated();
-                    if (enable)
-                    {
-                        hotkeyManager?.EnableHotkeyRegistration();
-                        LogHelper.WriteLogToFile("已开启全局快捷键总开关", LogHelper.LogType.Event);
-                    }
-                    else
-                    {
-                        hotkeyManager?.DisableHotkeyRegistration();
-                        LogHelper.WriteLogToFile("已关闭全局快捷键总开关", LogHelper.LogType.Event);
-                    }
+                    hotkeyManager?.RefreshHotkeyRegistrationFromSettings();
+                    LogHelper.WriteLogToFile(enable ? "已开启全局快捷键总开关" : "已关闭全局快捷键总开关",
+                        LogHelper.LogType.Event);
 
                     UpdateDisableAllHotkeysMenuText(sender as MenuItem);
                 }

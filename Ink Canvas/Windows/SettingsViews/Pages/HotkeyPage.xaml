@@ -32,6 +32,17 @@
                             StateOffText="{x:Static props:HotkeyStrings.Hotkey_StateOff}"
                             Toggled="ToggleSwitchEnableGlobalHotkeys_Toggled" />
 
+                    <controls:LabeledSettingsCard x:Name="CardAllowPluginHotkeysWhenGlobalHotkeysOff"
+                            Header="{x:Static props:HotkeyStrings.Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff}"
+                            Description="{x:Static props:HotkeyStrings.Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint}"
+                            Icon="{x:Static handy:SettingsIcons.Plugin}"
+                            SwitchName="ToggleSwitchAllowPluginHotkeysWhenGlobalHotkeysOff"
+                            ShowSwitchState="True"
+                            StateOnText="{x:Static props:HotkeyStrings.Hotkey_StateOn}"
+                            StateOffText="{x:Static props:HotkeyStrings.Hotkey_StateOff}"
+                            ShowWhen="False"
+                            Toggled="ToggleSwitchAllowPluginHotkeysWhenGlobalHotkeysOff_Toggled" />
+
                     <TextBlock x:Name="HotkeyStatusText"
                                Margin="1,0,0,4"
                                FontSize="12"

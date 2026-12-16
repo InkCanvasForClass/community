@@ -259,6 +259,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.HomePage", "", "Ink_Canvas.Properties.NavStrings", "Nav_FriendlyLinks", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.HomePage", "", "Ink_Canvas.Properties.AboutStrings", "Title", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.HotkeyPage", "", "Ink_Canvas.Properties.HotkeyStrings", "Hotkey_EnableGlobalHotkeys", new string[] {  }, new KeywordRef[] {  }),
+            new Entry("Ink_Canvas.Windows.SettingsViews.Pages.HotkeyPage", "", "Ink_Canvas.Properties.HotkeyStrings", "Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.HotkeyPage", "", "Ink_Canvas.Properties.HotkeyStrings", "Hotkey_EnableHotkeysInMouseMode", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.HotkeyPage", "", "Ink_Canvas.Properties.HotkeyStrings", "Hotkey_KeepDrawingHotkeysInMouseMode", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.HotkeyPage", "", "Ink_Canvas.Properties.HotkeyStrings", "Hotkey_PassThroughMouseWheelInDrawingMode", new string[] {  }, new KeywordRef[] {  }),

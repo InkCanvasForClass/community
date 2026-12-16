@@ -613,7 +613,10 @@ namespace Ink_Canvas.Properties
             dict["Hotkey_InfoBarMessage"] = ("HotkeyStrings", "Hotkey_InfoBarMessage");
             dict["Hotkey_EnableGlobalHotkeys"] = ("HotkeyStrings", "Hotkey_EnableGlobalHotkeys");
             dict["Hotkey_EnableGlobalHotkeysHint"] = ("HotkeyStrings", "Hotkey_EnableGlobalHotkeysHint");
+            dict["Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff"] = ("HotkeyStrings", "Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff");
+            dict["Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint"] = ("HotkeyStrings", "Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint");
             dict["Hotkey_StatusOff"] = ("HotkeyStrings", "Hotkey_StatusOff");
+            dict["Hotkey_StatusOffPluginEnabled"] = ("HotkeyStrings", "Hotkey_StatusOffPluginEnabled");
             dict["Hotkey_StatusOnActive"] = ("HotkeyStrings", "Hotkey_StatusOnActive");
             dict["Hotkey_StatusOnInactive"] = ("HotkeyStrings", "Hotkey_StatusOnInactive");
             dict["Hotkey_StateOn"] = ("HotkeyStrings", "Hotkey_StateOn");

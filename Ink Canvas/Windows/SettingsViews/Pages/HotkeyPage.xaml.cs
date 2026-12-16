@@ -159,11 +159,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void LoadMouseModeSetting()
         {
-            CardEnableGlobalHotkeys.IsOn = SettingsManager.Settings.Appearance.EnableGlobalHotkeys;
-            CardEnableHotkeysInMouseMode.IsOn = SettingsManager.Settings.Appearance.EnableHotkeysInMouseMode;
-            CardKeepDrawingHotkeysInMouseMode.IsOn = SettingsManager.Settings.Appearance.KeepDrawingHotkeysInMouseMode;
-            CardPassThroughMouseWheelInDrawingMode.IsOn = SettingsManager.Settings.Appearance.PassThroughMouseWheelInDrawingMode;
-            CardEnablePPTPageKeyHook.IsOn = SettingsManager.Settings.Appearance.EnablePPTPageKeyHook;
+            var appearance = SettingsManager.Settings.Appearance;
+            CardEnableGlobalHotkeys.IsOn = appearance.EnableGlobalHotkeys;
+            CardAllowPluginHotkeysWhenGlobalHotkeysOff.IsOn = appearance.AllowPluginHotkeysWhenGlobalHotkeysOff;
+            CardEnableHotkeysInMouseMode.IsOn = appearance.EnableHotkeysInMouseMode;
+            CardKeepDrawingHotkeysInMouseMode.IsOn = appearance.KeepDrawingHotkeysInMouseMode;
+            CardPassThroughMouseWheelInDrawingMode.IsOn = appearance.PassThroughMouseWheelInDrawingMode;
+            CardEnablePPTPageKeyHook.IsOn = appearance.EnablePPTPageKeyHook;
+            UpdatePluginHotkeyOptionVisibility();
         }
 
         private void ToggleSwitchEnableGlobalHotkeys_Toggled(object sender, RoutedEventArgs e)
@@ -174,12 +177,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 bool enabled = CardEnableGlobalHotkeys.IsOn;
                 SettingsManager.Settings.Appearance.EnableGlobalHotkeys = enabled;
                 SettingsManager.SaveSettingsToFile();
-
-                if (enabled)
-                    _hotkeyManager?.EnableHotkeyRegistration();
-                else
-                    _hotkeyManager?.DisableHotkeyRegistration();
-
+                UpdatePluginHotkeyOptionVisibility();
+                _hotkeyManager?.RefreshHotkeyRegistrationFromSettings();
                 UpdateHotkeyStatus();
             }
             catch (Exception ex)
@@ -188,13 +187,39 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
+        private void UpdatePluginHotkeyOptionVisibility()
+        {
+            if (CardAllowPluginHotkeysWhenGlobalHotkeysOff == null) return;
+            CardAllowPluginHotkeysWhenGlobalHotkeysOff.ShowWhen = !CardEnableGlobalHotkeys.IsOn;
+        }
+
+        private void ToggleSwitchAllowPluginHotkeysWhenGlobalHotkeysOff_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            try
+            {
+                SettingsManager.Settings.Appearance.AllowPluginHotkeysWhenGlobalHotkeysOff =
+                    CardAllowPluginHotkeysWhenGlobalHotkeysOff.IsOn;
+                SettingsManager.SaveSettingsToFile();
+                _hotkeyManager?.RefreshHotkeyRegistrationFromSettings();
+                UpdateHotkeyStatus();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"更新总开关关闭时插件快捷键设置时出错: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
         private void UpdateHotkeyStatus()
         {
             if (HotkeyStatusText == null) return;
 
-            if (SettingsManager.Settings?.Appearance?.EnableGlobalHotkeys != true)
+            var appearance = SettingsManager.Settings?.Appearance;
+            if (appearance?.EnableGlobalHotkeys != true)
             {
-                HotkeyStatusText.Text = HotkeyStrings.Hotkey_StatusOff;
+                HotkeyStatusText.Text = appearance?.AllowPluginHotkeysWhenGlobalHotkeysOff == true
+                    ? HotkeyStrings.Hotkey_StatusOffPluginEnabled
+                    : HotkeyStrings.Hotkey_StatusOff;
                 return;
             }
 

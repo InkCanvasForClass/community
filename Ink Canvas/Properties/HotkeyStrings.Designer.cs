@@ -48,7 +48,13 @@ namespace Ink_Canvas.Properties
 
         public static string Hotkey_EnableGlobalHotkeysHint => ResourceManager.GetString(nameof(Hotkey_EnableGlobalHotkeysHint), _resourceCulture);
 
+        public static string Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff => ResourceManager.GetString(nameof(Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff), _resourceCulture);
+
+        public static string Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint => ResourceManager.GetString(nameof(Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint), _resourceCulture);
+
         public static string Hotkey_StatusOff => ResourceManager.GetString(nameof(Hotkey_StatusOff), _resourceCulture);
+
+        public static string Hotkey_StatusOffPluginEnabled => ResourceManager.GetString(nameof(Hotkey_StatusOffPluginEnabled), _resourceCulture);
 
         public static string Hotkey_StatusOnActive => ResourceManager.GetString(nameof(Hotkey_StatusOnActive), _resourceCulture);
 
