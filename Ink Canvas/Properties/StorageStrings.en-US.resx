@@ -259,7 +259,7 @@
   <value>Screenshot saving</value>
 </data>
 <data name="Storage_ScreenshotSettingsDesc" xml:space="preserve">
-  <value>Configure format, quality and scale for auto-saved screenshots; expand to adjust</value>
+  <value>Configure format, quality and scale for auto-saved screenshots</value>
 </data>
 <data name="Storage_ScreenshotFormat" xml:space="preserve">
   <value>Screenshot format</value>

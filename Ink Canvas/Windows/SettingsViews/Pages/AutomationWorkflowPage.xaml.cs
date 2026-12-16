@@ -1220,7 +1220,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (propertyType.IsEnum)
             {
                 var container = CreateLabeledContainer(label);
-                var comboBox = new ComboBox
+                var comboBox = new HandyControl.Controls.ComboBox
                 {
                     ItemsSource = Enum.GetValues(propertyType),
                     SelectedItem = value,

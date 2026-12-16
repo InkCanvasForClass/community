@@ -23,6 +23,30 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
         private static readonly object AttachMarker = new object();
 
+        static SettingsComboBoxDropDown()
+        {
+            // 页面里的下拉框可能在 Loaded 之后才创建（折叠分组展开、工作流编辑器按需生成），
+            // 仅遍历一次页面可视树会漏掉它们，导致下拉层仍使用半透明页面背景。
+            EventManager.RegisterClassHandler(
+                typeof(ComboBox),
+                FrameworkElement.LoadedEvent,
+                new RoutedEventHandler(OnComboLoaded),
+                true);
+            EventManager.RegisterClassHandler(
+                typeof(HandyControl.Controls.ComboBox),
+                FrameworkElement.LoadedEvent,
+                new RoutedEventHandler(OnComboLoaded),
+                true);
+        }
+
+        private static void OnComboLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is ComboBox combo && FindPage(combo) != null)
+            {
+                AttachCombo(combo);
+            }
+        }
+
         public static void Attach(SettingsPage page)
         {
             if (page == null) return;
@@ -72,6 +96,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 ResetBorder(combo);
                 combo.DropDownOpened -= Combo_DropDownOpened;
                 combo.DropDownClosed -= Combo_DropDownClosed;
+                AttachedCombos.Remove(combo);
             }
 
             var count = VisualTreeHelper.GetChildrenCount(root);

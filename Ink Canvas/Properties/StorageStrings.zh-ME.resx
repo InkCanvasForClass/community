@@ -260,7 +260,7 @@
   <value>截图保存</value>
 </data>
 <data name="Storage_ScreenshotSettingsDesc" xml:space="preserve">
-  <value>自动截图的格式、质量、缩放都在这里，展开调一调</value>
+  <value>自动截图的格式、质量、缩放都在这里，随便调</value>
 </data>
 <data name="Storage_ScreenshotFormat" xml:space="preserve">
   <value>截图格式</value>
