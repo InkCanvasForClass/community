@@ -45,7 +45,31 @@ namespace Ink_Canvas
         }
 
         private bool CanStartPalmEraser()
-            => GetPalmEraserRuntimeBlockReason() == null;
+            => GetPalmEraserRuntimeBlockReason(allowMultiTouchWriting: true) == null;
+
+        /// <summary>
+        /// 双指手势与多指手掌擦的冲突仲裁：若当前触点仍处于手掌分组判定窗口且彼此落在
+        /// 手掌轮廓内，则先保留给手掌擦；只有分组判定为手指或窗口结束后才允许接手势。
+        /// </summary>
+        private bool IsPendingPalmGroupGestureContest()
+        {
+            if (!_palmGroupSavedMode.HasValue) return false;
+
+            EvaluatePalmGroup();
+            if (isPalmEraserActive || _palmGroupErasing) return true;
+            if (_canvasGestureContacts.Count < 2) return false;
+
+            ApplyPalmGroupSettings(_palmGroupTracker);
+            var contacts = _canvasGestureContacts.Values.Take(2).ToArray();
+            var first = contacts[0].GetTouchPoint(inkCanvas).Position;
+            var second = contacts[1].GetTouchPoint(inkCanvas).Position;
+            double width = Math.Max(1, _palmGroupTracker.Width) * Math.Max(1, _palmGroupTracker.Tolerance);
+            double height = Math.Max(1, _palmGroupTracker.Height) * Math.Max(1, _palmGroupTracker.Tolerance);
+            return Math.Abs(first.X - second.X) <= width
+                   && Math.Abs(first.Y - second.Y) <= height
+                   && Environment.TickCount64 - _canvasGestureFirstTouchTime
+                      < Math.Max(0, _palmGroupTracker.WindowMilliseconds);
+        }
 
         internal string GetPalmEraserRuntimeBlockReason(bool allowMultiTouchWriting = false)
         {
@@ -61,19 +85,32 @@ namespace Ink_Canvas
                 return "当前处于单指拖动画布模式";
             if (drawingShapeMode != 0)
                 return "当前正在绘制形状";
-            if (_currentToolMode != "pen" && _currentToolMode != "color"
-                && GetPalmLogicalEditingMode() != InkCanvasEditingMode.Ink)
+            var logicalMode = GetPalmLogicalEditingMode();
+            bool palmToolAllowed =
+                string.Equals(_currentToolMode, "pen", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(_currentToolMode, "color", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(_currentToolMode, "eraser", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(_currentToolMode, "eraserByStrokes", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(_currentToolMode, "select", StringComparison.OrdinalIgnoreCase)
+                || logicalMode == InkCanvasEditingMode.Ink
+                || logicalMode == InkCanvasEditingMode.EraseByPoint
+                || logicalMode == InkCanvasEditingMode.EraseByStroke
+                || logicalMode == InkCanvasEditingMode.Select;
+            if (!palmToolAllowed)
             {
                 string tool = string.IsNullOrEmpty(_currentToolMode) ? "未知" : _currentToolMode;
                 string mode = inkCanvas?.EditingMode.ToString() ?? "未知";
                 return $"当前不是笔/颜色工具（工具：{tool}，画布：{mode}）";
             }
-            if (!allowMultiTouchWriting
-                && (isInMultiTouchMode || GestureMultiTouchEnabledForCurrentContext))
+            bool multiTouchWriting = isInMultiTouchMode || GestureMultiTouchEnabledForCurrentContext;
+            if (!allowMultiTouchWriting && multiTouchWriting)
                 return "当前处于多指书写模式";
             if (!Settings.Canvas.PalmAreaDetectionEnabled
                 && !Settings.Canvas.PalmMultiTouchEnabled)
                 return "面积判定和多点判定都已关闭";
+            if (allowMultiTouchWriting && multiTouchWriting
+                && !Settings.Canvas.PalmAreaDetectionEnabled)
+                return "多指书写下需开启面积判定才能手掌擦";
             return null;
         }
 
@@ -299,7 +336,9 @@ namespace Ink_Canvas
             if (isPalmEraserActive)
             {
                 if (!CanStartPalmEraser())
+                {
                     EndPalmEraser();
+                }
                 else if (_palmTouchDevice == e.TouchDevice)
                 {
                     var point = e.GetTouchPoint(inkCanvas);
@@ -310,12 +349,19 @@ namespace Ink_Canvas
                         _palmLockedAreas[id] = activeLocked;
                         MovePalmEraser(point.Position, w, h);
                     }
+                    _palmSuppressedTouches.Add(id);
+                    e.Handled = true;
+                    return true;
                 }
-                _palmSuppressedTouches.Add(id);
-                e.Handled = true;
-                return true;
+                else if (_palmSuppressedTouches.Contains(id) || !MultiTouchWritingEnabled)
+                {
+                    _palmSuppressedTouches.Add(id);
+                    e.Handled = true;
+                    return true;
+                }
+                // 多指书写：其他触点继续参与面积判定；普通手指会返回 false 并各自落笔。
             }
-            if (_palmSuppressedTouches.Contains(id))
+            else if (_palmSuppressedTouches.Contains(id))
             {
                 e.Handled = true;
                 return true;
@@ -340,12 +386,20 @@ namespace Ink_Canvas
 
             // 接触由书写升级为手掌时，丢弃尚未提交的预览，不删除已有干墨。
             CancelPalmTouchPreview(id);
-            _palmTouchDevice = e.TouchDevice;
-            _palmContact = contact;
             _palmSuppressedTouches.Add(id);
-            BeginPalmEraser(touch.Position, width, height);
-            inkCanvas.LostTouchCapture += PalmEraser_LostTouchCapture;
-            inkCanvas.CaptureTouch(e.TouchDevice);
+            if (!isPalmEraserActive)
+            {
+                _palmTouchDevice = e.TouchDevice;
+                _palmContact = contact;
+                BeginPalmEraser(touch.Position, width, height);
+                inkCanvas.LostTouchCapture += PalmEraser_LostTouchCapture;
+                inkCanvas.CaptureTouch(e.TouchDevice);
+            }
+            else
+            {
+                // 已有一只手在擦：第二根手掌触点只抑制自身笔画，不能替换当前擦除驱动触点。
+                inkCanvas.CaptureTouch(e.TouchDevice);
+            }
             e.Handled = true;
             return true;
         }
@@ -358,7 +412,8 @@ namespace Ink_Canvas
             // environment capture on every input sample unless this contact is grouped.
             if (!down && !_palmGroupDevices.ContainsKey(id)) return false;
 
-            if (!Settings.Canvas.PalmMultiTouchEnabled || !CanStartPalmEraser()) return false;
+            if (MultiTouchWritingEnabled
+                || !Settings.Canvas.PalmMultiTouchEnabled || !CanStartPalmEraser()) return false;
             if (_pluginCanvasGestureHandler != null) return false;
             var point = e.GetTouchPoint(inkCanvas).Position;
             if (down)
@@ -408,7 +463,8 @@ namespace Ink_Canvas
         private void EvaluatePalmGroup()
         {
             if (!_palmGroupSavedMode.HasValue) return;
-            if (!CanStartPalmEraser() || !Settings.Canvas.PalmMultiTouchEnabled)
+            if (MultiTouchWritingEnabled
+                || !CanStartPalmEraser() || !Settings.Canvas.PalmMultiTouchEnabled)
             {
                 CancelPalmGroup();
                 return;
@@ -603,6 +659,7 @@ namespace Ink_Canvas
         private void EndPalmEraser(bool restoreMode = true)
         {
             if (!isPalmEraserActive) return;
+            bool keepTouchWritingState = HasActiveTouchInkStroke();
             _changingPalmMode = true;
             try
             {
@@ -619,16 +676,44 @@ namespace Ink_Canvas
                 DisableEraserOverlay();
                 eraserWidth = _palmPreviousWidth;
                 isUsingStrokesEraser = _palmPreviousStrokeEraser;
-                inkCanvas.IsManipulationEnabled = _palmPreviousManipulation;
-                if (restoreMode && inkCanvas.EditingMode == InkCanvasEditingMode.None && !IsCurrentPageFrozen)
-                    inkCanvas.EditingMode = palmEraserPreviousEditingMode;
+                if (!keepTouchWritingState)
+                {
+                    if (_hasStoredInkCanvasManipulationStateForTouchInk)
+                    {
+                        inkCanvas.IsManipulationEnabled = _isInkCanvasManipulationEnabledBeforeTouchInk;
+                        _hasStoredInkCanvasManipulationStateForTouchInk = false;
+                    }
+                    else
+                    {
+                        inkCanvas.IsManipulationEnabled = _palmPreviousManipulation;
+                    }
+                    if (restoreMode && inkCanvas.EditingMode == InkCanvasEditingMode.None && !IsCurrentPageFrozen)
+                    {
+                        InkCanvasEditingMode restore = palmEraserPreviousEditingMode;
+                        if (restore == InkCanvasEditingMode.None && MultiTouchWritingEnabled
+                            && lastInkCanvasEditingMode != InkCanvasEditingMode.None
+                            && lastInkCanvasEditingMode != InkCanvasEditingMode.EraseByPoint
+                            && lastInkCanvasEditingMode != InkCanvasEditingMode.EraseByStroke
+                            && lastInkCanvasEditingMode != InkCanvasEditingMode.Select)
+                            restore = lastInkCanvasEditingMode;
+                        if (restore != InkCanvasEditingMode.None)
+                            inkCanvas.EditingMode = restore;
+                    }
+                }
             }
             finally { _changingPalmMode = false; }
-            if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
-            if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+            if (!keepTouchWritingState)
+            {
+                if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
+                if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+            }
             if (eraserOverlayCanvas != null) eraserOverlayCanvas.IsHitTestVisible = false;
             SetCursorBasedOnEditingMode(inkCanvas);
         }
+
+        private bool HasActiveTouchInkStroke()
+            => (_activeTouchStrokeIds?.Count ?? 0) > 0
+               || (_activeRealtimeTouchStrokeIds?.Count ?? 0) > 0;
 
         internal void ResetTouchCalibrationInput() => ResetPalmEraser();
 

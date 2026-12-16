@@ -93,7 +93,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 0.5, 0.5,
                 screenWidth, screenHeight);
 
-            AdvancedPreviewPage.ApplySettings(BuildResult(settings));
+            AdvancedPreviewPage.ApplySettings(BuildResult(settings, AdvancedPreviewPage.Engine));
             AdvancedPreviewPage.SyncSourceSelection(SourceMode.Auto);
             AdvancedPreviewPage.SetHidDevices(new List<(string Key, string Label)>());
             AdvancedPreviewPage.SyncHidDevice(string.Empty);
@@ -114,7 +114,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             AdvancedPreviewPage.SubmitSample(sample);
         }
 
-        private static CalibrationResult BuildResult(Settings settings)
+        private static CalibrationResult BuildResult(Settings settings, EraserEngine engine)
         {
             var canvas = settings.Canvas;
             AspectSource aspect = Enum.TryParse(canvas.PalmAspectSource, true, out AspectSource parsedAspect)
@@ -144,6 +144,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 WritingNormMax = 2,
                 WritingFollowSize = false,
                 KTrim = canvas.PalmSizeMultiplier,
+                ThresholdAreaPx2 = engine.HasThresholdRange
+                    ? engine.MapAreaThresholdRatio(canvas.PalmAreaThresholdRatio)
+                    : null,
                 EraserShape = canvas.EraserShapeType == 0 ? "Circle" : "Rectangle",
                 AspectSource = aspect.ToString(),
                 AspectW = canvas.PalmAspectW > 0 ? canvas.PalmAspectW : 9,
@@ -182,13 +185,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 ? "Isotropic"
                 : "Stretch";
 
-            double fingerArea = engine.FingerContactAreaPx2;
-            double palmArea = engine.PalmContactAreaPx2;
-            if (palmArea > fingerArea && fingerArea >= 0)
-            {
-                double ratio = (engine.AreaThresholdPx2 - fingerArea) / (palmArea - fingerArea);
-                canvas.PalmAreaThresholdRatio = Math.Clamp(ratio, 0, 1);
-            }
+            if (engine.HasThresholdRange)
+                canvas.PalmAreaThresholdRatio = engine.AreaThresholdRatio;
 
             SettingsManager.SaveSettingsToFile();
             AdvancedPreviewPage.SavePathNotice = "已写入手掌擦配置";

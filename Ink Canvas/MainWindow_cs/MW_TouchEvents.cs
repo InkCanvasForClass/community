@@ -192,7 +192,11 @@ namespace Ink_Canvas
             if (inkCanvas == null) return;
             if (!_hasStoredInkCanvasManipulationStateForTouchInk)
             {
-                _isInkCanvasManipulationEnabledBeforeTouchInk = inkCanvas.IsManipulationEnabled;
+                // 手掌先落下时 inkCanvas.IsManipulationEnabled 已被手掌擦暂存为 true；
+                // 后落下的手指要保存真正的手掌前状态，手掌抬起后才能正确恢复。
+                _isInkCanvasManipulationEnabledBeforeTouchInk = isPalmEraserActive
+                    ? _palmPreviousManipulation
+                    : inkCanvas.IsManipulationEnabled;
                 _hasStoredInkCanvasManipulationStateForTouchInk = true;
             }
             inkCanvas.IsManipulationEnabled = false;
@@ -200,7 +204,7 @@ namespace Ink_Canvas
 
         private void EndTouchInkInputIfIdle()
         {
-            if (inkCanvas == null) return;
+            if (inkCanvas == null || isPalmEraserActive) return;
             if ((_activeRealtimeTouchStrokeIds?.Count ?? 0) != 0 ||
                 (_activeRealtimeStylusStrokeIds?.Count ?? 0) != 0 ||
                 (_activeTouchStrokeIds?.Count ?? 0) != 0)
@@ -276,6 +280,19 @@ namespace Ink_Canvas
             inkCanvas.StylusUp += MainWindow_StylusUp;
 
             if (IsBoardRoamingMode)
+            {
+                inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                return;
+            }
+
+            // 视频展台的非笔工具不能被这里"恢复"成 Ink：
+            // 漫游/套索/光标必须保持各自的编辑模式，橡皮与图形也由各自路径管理。
+            if (_isVideoPresenterSpecialMode && ResolveLogicalInkTool() != LogicalInkTool.Pen)
+                return;
+
+            // 展台笔工具由 RawInput 接管时，WPF InkCanvas 必须保持 None，
+            // 否则 DynamicRenderer 会和 RawInput 自绘同时起墨。
+            if (_isVideoPresenterSpecialMode && RawBoothWpfInkMustStayNone)
             {
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
                 return;
@@ -1258,6 +1275,7 @@ namespace Ink_Canvas
             NoteDebugStylus(e);
             if (IsExternalAnnotationActive) return;
             if (IsBoardRoamingMode) return;
+            if (IsBoothPreviewPointerTool()) return;
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
             if (IsTouchStylusDevice(e.StylusDevice))
                 return;
@@ -1387,6 +1405,10 @@ namespace Ink_Canvas
         private async void MainWindow_StylusUp(object sender, StylusEventArgs e)
         {
             if (IsBoardRoamingMode)
+            {
+                return;
+            }
+            if (IsBoothPreviewPointerTool())
             {
                 return;
             }
@@ -1576,6 +1598,7 @@ namespace Ink_Canvas
         {
             NoteDebugStylus(e);
             if (IsBoardRoamingMode) return;
+            if (IsBoothPreviewPointerTool()) return;
             try
             {
                 if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
@@ -2082,14 +2105,22 @@ namespace Ink_Canvas
 
                 // 多指书写开启且当前是可书写模式：与普通模式一致，落到下方的通用手写采集路径，
                 // 由通用逻辑为每个触点建立独立 StrokeVisual（双指同时写字），双指不再接管预览手势。
-                // 若之前因手势或异常被临时切为 None 且手指已抬起，在此自动纠正恢复
-                if (dec.Count == 0 && inkCanvas != null && inkCanvas.EditingMode == InkCanvasEditingMode.None && drawingShapeMode == 0 && !_isBoothMouseDragging)
+                var boothTool = ResolveLogicalInkTool();
+
+                // 只有 WPF 笔工具才允许在手指抬起后的异常 None 状态上自动恢复 Ink；
+                // 漫游与套索的 None/Select 是预期状态，恢复成 Ink 就会直接写出墨迹。
+                if (dec.Count == 0 && boothTool == LogicalInkTool.Pen && inkCanvas != null
+                    && inkCanvas.EditingMode == InkCanvasEditingMode.None && drawingShapeMode == 0
+                    && !_isBoothMouseDragging)
                 {
                     RestoreBoothInkEditingMode("touch-down-autofix");
                 }
 
                 // 此分支不 return，也不设 e.Handled（否则会阻断 Manipulation 提升）。
                 bool boothCollectTouchInk = MultiTouchWritingEnabled
+                    && boothTool == LogicalInkTool.Pen
+                    && !RawBoothWpfInkMustStayNone
+                    && !IsWinRTInkPipelineAvailable
                     && inkCanvas != null
                     && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
                     && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
@@ -2122,17 +2153,18 @@ namespace Ink_Canvas
                         }
                     }
                     else if (inkCanvas != null
-                        && inkCanvas.EditingMode != InkCanvasEditingMode.Ink
-                        && inkCanvas.EditingMode != InkCanvasEditingMode.None
-                        && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
-                        && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke)
+                        && boothTool == LogicalInkTool.Select
+                        && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
                     {
-                        // 第一指 + 选择模式：临时切 None 抑制 InkCanvas 内部框选。
-                        // 橡皮擦模式除外——让 InkCanvas 正常执行擦除（否则线擦/点擦在展台会被当作拖动预览）
-                        if (!_boothTouchSavedInkEditingMode.HasValue)
-                        {
-                            _boothTouchSavedInkEditingMode = inkCanvas.EditingMode;
-                        }
+                        // 第一指 + 套索选择：保持 Select，让 InkCanvas 原生套索状态机完整运行。
+                        // 第二个触点落下时才临时切 None，让双指手势操作展台预览。
+                        inkCanvas.EditingMode = InkCanvasEditingMode.Select;
+                    }
+                    else if (inkCanvas != null
+                        && (boothTool == LogicalInkTool.BoardRoam || boothTool == LogicalInkTool.Cursor)
+                        && inkCanvas.EditingMode != InkCanvasEditingMode.None)
+                    {
+                        // 漫游/光标绝不允许滞留为 Ink，避免后续触摸被 WPF InkCanvas 收集成笔画。
                         inkCanvas.EditingMode = InkCanvasEditingMode.None;
                     }
                     else if (inkCanvas != null
@@ -2304,9 +2336,9 @@ namespace Ink_Canvas
                 lastTouchDownStrokeCollection = inkCanvas.Strokes.Clone();
             }
 
-            if (dec.Count > 1 || isSingleFingerDragMode || !Settings.Gesture.IsEnableTwoFingerGesture)
+            if (dec.Count > 1 || isSingleFingerDragMode || !CanUseCanvasTwoFingerGesture())
             {
-                if (isInMultiTouchMode || !Settings.Gesture.IsEnableTwoFingerGesture) return;
+                if (isInMultiTouchMode || !CanUseCanvasTwoFingerGesture()) return;
                 if (inkCanvas.EditingMode == InkCanvasEditingMode.None ||
                     inkCanvas.EditingMode == InkCanvasEditingMode.Select) return;
                 var timeSinceLastTouch = (DateTime.Now - lastTouchDownTime).TotalMilliseconds;
@@ -2439,8 +2471,8 @@ namespace Ink_Canvas
             if (TryHandleCanvasGestureTouchUp(e)) return;
             if (FinishPalmTouch(e)) return;
 
-            // 视频展台特殊模式：所有手指抬起后恢复用户原本的 EditingMode
-            // （PreviewTouchDown 中为了抑制 InkCanvas 内部框选临时切到了 None）
+            // 视频展台特殊模式：双指手势期间可能把 EditingMode 临时切到 None，
+            // 所有手指抬起后按当前工具恢复（漫游/套索/光标不会被恢复成 Ink）。
             if (_isVideoPresenterSpecialMode)
             {
                 // 补齐 TouchUp 与最后一次 TouchMove 之间的 WPF 历史采样，再提交笔迹。
@@ -2453,6 +2485,14 @@ namespace Ink_Canvas
                 if (dec.Count == 0)
                 {
                     EndTouchInkInputIfIdle();
+                }
+
+                // 单手套索走 InkCanvas 原生选择：不要提前释放触摸捕获，
+                // 让 InkCanvas 在本次 TouchUp 冒泡时完成选择并自行释放捕获。
+                if (dec.Count == 0 && inkCanvas?.EditingMode == InkCanvasEditingMode.Select
+                    && !_boothTouchSavedInkEditingMode.HasValue)
+                {
+                    return;
                 }
 
                 if (drawingShapeMode != 0 && dec.Count == 0)
@@ -2528,7 +2568,10 @@ namespace Ink_Canvas
                 return;
             }
 
-            inkCanvas.ReleaseAllTouchCaptures();
+            if (MultiTouchWritingEnabled || isPalmEraserActive)
+                inkCanvas.ReleaseTouchCapture(e.TouchDevice);
+            else
+                inkCanvas.ReleaseAllTouchCaptures();
             ViewboxFloatingBar.IsHitTestVisible = true;
             BlackboardUIGridForInkReplay.IsHitTestVisible = true;
 
@@ -2737,6 +2780,12 @@ namespace Ink_Canvas
                 if (_pluginCanvasGestureHandler.OnCanvasGestureStarting(e)) return;
             }
 
+            if (!CanUseCanvasTwoFingerGesture() || IsPendingPalmGroupGestureContest())
+            {
+                e.Mode = ManipulationModes.None;
+                return;
+            }
+
             e.Mode = ManipulationModes.All;
         }
 
@@ -2867,8 +2916,9 @@ namespace Ink_Canvas
 
             // 视频展台特殊模式：
             //   - 单指（笔模式）：在预览画面上绘制墨迹批注，走正常墨迹绘制路径，不拦截
-            //   - 双指（任意模式）：用于拖动/缩放预览画面（画面与墨迹同步变换）
-            //   - 单指（选择/橡皮擦模式）：用于拖动预览画面
+            //   - 单指（套索/橡皮）：交给 InkCanvas 原生选择/擦除，不转发预览手势
+            //   - 单指（漫游）：用于拖动预览画面
+            //   - 双指（非多指书写）：用于拖动/缩放预览画面（画面与墨迹同步变换）
             // 双指时必须拦截并转发到 VideoPresenterSpecialMode_ManipulationDelta，
             // 否则笔模式（legacy WPF 湿墨 EditingMode==Ink）会落入下方通用双指路径，
             // 只缩放墨迹不缩放预览画面（画面不同步），并留下第一指的残留墨迹。
@@ -2916,7 +2966,8 @@ namespace Ink_Canvas
             if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint)
                 return;
 
-            if (isInMultiTouchMode || (!Settings.Gesture.IsEnableTwoFingerGesture && !IsBoardRoamingMode)) return;
+            if (isInMultiTouchMode || (!CanUseCanvasTwoFingerGesture() && !IsBoardRoamingMode)) return;
+            if (IsPendingPalmGroupGestureContest()) return;
 
             bool hasMultipleManipulators = e.Manipulators.Count() >= 2;
             bool shouldUseTwoFingerGesture = (dec.Count >= 2 && hasMultipleManipulators &&

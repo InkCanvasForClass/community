@@ -91,6 +91,7 @@ namespace Ink_Canvas
         private readonly PalmContactGroupTracker _rawPalmGroupTracker = new PalmContactGroupTracker();
         private bool _rawPalmGroupTracking;
         private bool _rawPalmGroupActive;
+        private long _rawPalmGroupFirstDownTick;
 
         // 双指手势（RawInput 模式不再依赖 WPF Manipulation，自己算平移/缩放/旋转）
         private bool _rawGestureActive;
@@ -1431,6 +1432,7 @@ namespace Ink_Canvas
                     _rawPalmGroupActive = false;
                     _rawPalmGroupTracking = false;
                     _rawPalmGroupTracker.Reset();
+                    _rawPalmGroupFirstDownTick = 0;
                     try { EndPalmEraser(); }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 }
@@ -1449,8 +1451,13 @@ namespace Ink_Canvas
                 _rawGestureCompleted = false;
             }
 
-            // 手掌擦进行中：本轮所有触点都不书写，只记账，直到全部抬起。
-            if (_rawPalmActive) return;
+            // 手掌擦进行中：非多指书写沿用整轮抑制；多指书写只抑制手掌触点，
+            // 其他触点继续做面积判定并各自落笔。
+            if (_rawPalmActive
+                && (_rawPalmGroupActive
+                    || !MultiTouchWritingEnabled
+                    || ev.StableId == _rawPalmStableId))
+                return;
 
             // 面积路线：能上报接触尺寸的触摸屏靠面积判手掌，单根接触就够，
             // 多指时每根各判各的；必须在双指手势之前尝试，否则手掌多触点会被当成手势。
@@ -1469,6 +1476,9 @@ namespace Ink_Canvas
             {
                 // 手势进行中又来第三根手指：保持当前手势，不重置基线。
                 if (_rawPalmActive || _rawGestureActive) return;
+                // 多指手掌擦候选还没过判定窗口时先不让双指手势抢走；
+                // 即使第二指先落下，后续移动/窗口结束后仍会由 Move 分支补起手势。
+                if (IsPendingRawPalmGroupGestureContest()) return;
                 // 双指手势被用户关闭/当前页面不支持时，第二指直接忽略，
                 // 不能把第一指已经开始的笔画取消掉。
                 if (!CanStartRawCanvasGesture()) return;
@@ -1507,14 +1517,18 @@ namespace Ink_Canvas
             if (_rawPalmActive)
             {
                 if (ev.StableId == _rawPalmStableId && state.Palm)
+                {
                     TryUpdateRawPalm(ev.StableId, state, point, ev.W, ev.H, ev.Pressure01);
-                return;
+                    return;
+                }
+                if (state.Palm || !MultiTouchWritingEnabled) return;
+                // 多指书写：另一只手仍可继续写字；若本触点面积也达到手掌阈值，
+                // TryUpdateRawPalm 只取消它自己的预览并标记为辅助手掌触点。
+                if (TryUpdateRawPalm(ev.StableId, state, point, ev.W, ev.H, ev.Pressure01))
+                    return;
             }
-
-            // 面积路线同样要先于双指手势：手掌的多根接触不能在判定前被手势吃掉。
-            if (TryUpdateRawPalm(ev.StableId, state, point, ev.W, ev.H, ev.Pressure01))
+            else if (TryUpdateRawPalm(ev.StableId, state, point, ev.W, ev.H, ev.Pressure01))
             {
-                CancelRawStroke(ev.StableId, state);
                 return;
             }
 
@@ -1524,6 +1538,15 @@ namespace Ink_Canvas
                 return;
             }
             if (_rawGestureCompleted) return;
+
+            if (!_rawGestureActive && !_rawPalmActive && !MultiTouchWritingEnabled
+                && CountActiveCanvasRawContacts() > 1
+                && !IsPendingRawPalmGroupGestureContest()
+                && CanStartRawCanvasGesture())
+            {
+                EnterRawGesture();
+                return;
+            }
 
             if (!state.StrokeActive) return;
 
@@ -1634,6 +1657,7 @@ namespace Ink_Canvas
                     _rawPalmGroupActive = false;
                     _rawPalmGroupTracking = false;
                     _rawPalmGroupTracker.Reset();
+                    _rawPalmGroupFirstDownTick = 0;
                     try { EndPalmEraser(); }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 }
@@ -1642,6 +1666,7 @@ namespace Ink_Canvas
                     _rawPalmGroupActive = false;
                     _rawPalmGroupTracking = false;
                     _rawPalmGroupTracker.Reset();
+                    _rawPalmGroupFirstDownTick = 0;
                 }
                 EndTouchInkInputIfIdle();
                 RestoreRawEditingModeIfIdle();
@@ -1659,7 +1684,12 @@ namespace Ink_Canvas
             {
                 if (!_rawSavedEditingModeValid)
                 {
-                    _rawSavedEditingMode = inkCanvas.EditingMode;
+                    // 手掌先落下时 EditingMode 已被手掌擦临时设为 None；
+                    // Raw 书写恢复必须回到手掌落下前的笔模式。
+                    _rawSavedEditingMode = isPalmEraserActive
+                        && palmEraserPreviousEditingMode != InkCanvasEditingMode.None
+                        ? palmEraserPreviousEditingMode
+                        : inkCanvas.EditingMode;
                     _rawSavedEditingModeValid = true;
                 }
 
@@ -1898,7 +1928,11 @@ namespace Ink_Canvas
 
             // 展台笔工具由 raw 接管时必须继续停在 None：恢复 Ink 会让 WPF DynamicRenderer
             // 在下一根手指按下时抢先在触摸线程起湿墨，和 raw 自绘争用 InkPresenter 导致崩溃。
-            if (!RawBoothInkKeepsWpfEditingNone && _rawSavedEditingModeValid && inkCanvas != null
+            // 同时，展台当前已经切到漫游/套索/光标等非笔工具时，也不能把旧笔迹的 Ink
+            // 快照恢复回来，否则漫游会变成 WPF 输入栈书写。
+            bool boothNonPenTool = _isVideoPresenterSpecialMode
+                && ResolveLogicalInkTool() != LogicalInkTool.Pen;
+            if (!RawBoothInkKeepsWpfEditingNone && !boothNonPenTool && _rawSavedEditingModeValid && inkCanvas != null
                 && inkCanvas.EditingMode == InkCanvasEditingMode.None
                 && !IsCurrentPageFrozen)
             {
@@ -1925,6 +1959,7 @@ namespace Ink_Canvas
             _rawPalmGroupActive = false;
             _rawPalmGroupTracking = false;
             _rawPalmGroupTracker.Reset();
+            _rawPalmGroupFirstDownTick = 0;
             // 工具切换/失活会走到这里；必须清掉“本轮手势已结束”的抑制标记，
             // 否则切换回批注后的第一笔会被当作手势后的残留触点吞掉。
             EndRawGesture(markCompleted: false);
@@ -1947,11 +1982,10 @@ namespace Ink_Canvas
 
         /// <summary>
         /// raw 栈的手掌擦前置条件。与 WPF 的 CanStartPalmEraser 保持一致：
-        /// 多指书写期间不做手掌判定，否则手指的接触尺寸一旦越过阈值，
-        /// 会把本轮所有笔画取消，表现就是“多指书写有时候写不出来”。
+        /// 多指书写期间仅允许面积路线；手掌触点只影响自身，不再取消其他手指的笔画。
         /// </summary>
         private bool CanStartRawPalmEraser()
-            => GetPalmEraserRuntimeBlockReason(RawSizeOverride.Enabled) == null;
+            => GetPalmEraserRuntimeBlockReason(allowMultiTouchWriting: true) == null;
 
         /// <summary>
         /// 多点判手掌是否可用。设置页可独立开关这条路线，给只报坐标、
@@ -1959,7 +1993,9 @@ namespace Ink_Canvas
         /// </summary>
         private bool CanTrackRawPalmGroup()
         {
-            return Settings.Canvas.PalmMultiTouchEnabled && CanStartRawPalmEraser();
+            return !MultiTouchWritingEnabled
+                && Settings.Canvas.PalmMultiTouchEnabled
+                && CanStartRawPalmEraser();
         }
 
         private void TryTrackRawPalmGroupDown(int stableId, RawContactState state, Point point)
@@ -1971,8 +2007,46 @@ namespace Ink_Canvas
             if (!_rawPalmGroupTracking && !_rawPalmGroupActive) return;
 
             ApplyPalmGroupSettings(_rawPalmGroupTracker, "Raw");
-            _rawPalmGroupTracker.Down(stableId, point.X, point.Y, Environment.TickCount64);
+            long now = Environment.TickCount64;
+            if (_rawPalmGroupTracker.Count == 0) _rawPalmGroupFirstDownTick = now;
+            _rawPalmGroupTracker.Down(stableId, point.X, point.Y, now);
             state.PalmGroupTracked = true;
+        }
+
+        private bool IsPendingRawPalmGroupGestureContest()
+        {
+            if (!_rawPalmGroupTracking && !_rawPalmGroupActive) return false;
+
+            EvaluateRawPalmGroup();
+            if (_rawPalmGroupActive) return true;
+            if (!_rawPalmGroupTracking || _rawPalmGroupTracker.Count < 2) return false;
+
+            RawContactState first = null;
+            RawContactState second = null;
+            foreach (var pair in _rawContacts)
+            {
+                if (pair.Value.SuppressedByUi || !pair.Value.PalmGroupTracked) continue;
+                if (first == null)
+                {
+                    first = pair.Value;
+                }
+                else
+                {
+                    second = pair.Value;
+                    break;
+                }
+            }
+
+            if (first == null || second == null) return false;
+            ApplyPalmGroupSettings(_rawPalmGroupTracker, "Raw");
+            double width = Math.Max(1, _rawPalmGroupTracker.Width)
+                           * Math.Max(1, _rawPalmGroupTracker.Tolerance);
+            double height = Math.Max(1, _rawPalmGroupTracker.Height)
+                            * Math.Max(1, _rawPalmGroupTracker.Tolerance);
+            long elapsed = Environment.TickCount64 - _rawPalmGroupFirstDownTick;
+            return Math.Abs(first.LastX - second.LastX) <= width
+                   && Math.Abs(first.LastY - second.LastY) <= height
+                   && elapsed < Math.Max(0, _rawPalmGroupTracker.WindowMilliseconds);
         }
 
         /// <summary>喂入移动并判定；返回 true 表示当前已处于手掌擦，调用方应停止落墨。</summary>
@@ -2037,6 +2111,7 @@ namespace Ink_Canvas
             }
             _rawPalmGroupTracking = false;
             _rawPalmGroupTracker.Reset();
+            _rawPalmGroupFirstDownTick = 0;
         }
 
         private bool TryUpdateRawPalm(int stableId, RawContactState state,
@@ -2060,15 +2135,22 @@ namespace Ink_Canvas
                 _rawPalmActive = true;
                 _rawPalmStableId = stableId;
                 state.Palm = true;
-                // 手掌一旦成立，本轮所有触点都不再书写，与 WPF 面积路线保持一致。
-                // 多指场景下必须同时终止已经抬起的双指手势，否则后续 Move 还会继续变换画布。
-                EndRawGesture();
-                CancelAllRawStrokes();
+                // 多指书写下只取消手掌触点自己的未提交笔画，其他手指继续书写；
+                // 普通模式下仍终止手势并进入整轮手掌擦。
+                if (_rawGestureActive) EndRawGesture();
+                else if (!MultiTouchWritingEnabled) EndRawGesture();
+                CancelRawStroke(stableId, state);
                 BeginPalmEraser(point, eraserWidthDip, eraserHeightDip);
             }
             else if (state.Palm && stableId == _rawPalmStableId)
             {
                 MovePalmEraser(point, eraserWidthDip, eraserHeightDip);
+            }
+            else
+            {
+                // 已有手掌在擦时，第二根手掌触点只抑制自身，不替换当前擦除驱动触点。
+                state.Palm = true;
+                CancelRawStroke(stableId, state);
             }
             return true;
         }
@@ -2467,7 +2549,7 @@ namespace Ink_Canvas
             if (IsCurrentPageFrozen) return false;
             if (drawingShapeMode != 0 || isSingleFingerDragMode) return false;
             if (_pluginCanvasGestureHandler != null) return false;
-            if (_rawContacts.Count > 0) return true;
+            if (CountActiveCanvasRawContacts() > 0) return true;
 
             var mode = inkCanvas.EditingMode;
             if (mode == InkCanvasEditingMode.Select

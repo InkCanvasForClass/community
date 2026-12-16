@@ -108,29 +108,7 @@ public partial class EraserPreviewPage : UserControl
 
         // ① 擦/写切换阈值：绝对区间 [0, 手掌按压面积]，默认中值 (手掌+手指)/2
         //    下限放到 0：允许把阈值压到手指按压面积以下（那样指按大小的接触也算手掌擦，面积仍按标定手掌算）
-        if (Engine.HasThresholdRange)
-        {
-            double hi = Math.Max(Engine.PalmContactAreaPx2, Engine.FingerContactAreaPx2);
-            _suppressSlider = true;   // 改 Minimum/Maximum 会把当前值钳进新范围并触发事件，这里要静默
-            AreaThresholdSlider.Minimum = 0;
-            AreaThresholdSlider.Maximum = hi;
-            _suppressSlider = false;
-            AreaThresholdSlider.IsEnabled = true;
-            _defAreaThr = Engine.AutoThresholdAreaPx2;
-            SetSliderSuppress(AreaThresholdSlider,
-                !_areaTouched ? _defAreaThr : Math.Clamp(AreaThresholdSlider.Value, 0, hi));
-            Engine.AreaThresholdPx2 = AreaThresholdSlider.Value;
-        }
-        else
-        {
-            AreaThresholdSlider.IsEnabled = false;
-            _defAreaThr = Engine.AutoThresholdAreaPx2;
-            if (!_areaTouched && _defAreaThr > 0)
-            {
-                SetSliderSuppress(AreaThresholdSlider, _defAreaThr);
-                Engine.AreaThresholdPx2 = _defAreaThr;
-            }
-        }
+        SyncAreaThresholdFromCalibration(force: true);
 
         // ② 压感阈值默认值 = 标定压感 b3 / c3（无压感设备退回 512/1024 = 0.5）
         _defPalmThr = palmPressure is double pp ? Math.Clamp(pp, 0, 1) : EraserEngine.SimulatedPressure01;
@@ -148,12 +126,63 @@ public partial class EraserPreviewPage : UserControl
     private double _defAreaThr, _defPalmThr = EraserEngine.SimulatedPressure01;
     private bool _areaTouched, _palmThrTouched;
     private bool _suppressSlider;
+    private ContactSource _areaSource;
+    private double _areaPalm, _areaFinger;
+    private double _areaThresholdRatio = 0.5;
 
     private void SetSliderSuppress(Slider s, double value)
     {
         _suppressSlider = true;
         s.Value = value;
         _suppressSlider = false;
+    }
+
+    /// <summary>
+    /// 校准来源或面积更新后同步阈值滑块。自动模式始终跟当前来源的中值；
+    /// 用户改过阈值时保留其在 [手指, 手掌] 中的相对比例，避免 WPF/Raw 切换后跳错数量级。
+    /// </summary>
+    private void SyncAreaThresholdFromCalibration(bool force = false)
+    {
+        double palm = Engine.PalmContactAreaPx2;
+        double finger = Engine.FingerContactAreaPx2;
+        ContactSource source = Engine.CalibrationSource;
+        bool changed = force
+            || source != _areaSource
+            || Math.Abs(palm - _areaPalm) > 1e-9
+            || Math.Abs(finger - _areaFinger) > 1e-9;
+        if (!changed)
+            return;
+
+        _defAreaThr = Engine.AutoThresholdAreaPx2;
+        bool hasRange = Engine.HasThresholdRange && palm > finger && finger >= 0;
+
+        _suppressSlider = true;
+        if (hasRange)
+        {
+            double hi = Math.Max(palm, finger);
+            double next = _areaTouched
+                ? Engine.MapAreaThresholdRatio(_areaThresholdRatio)
+                : _defAreaThr;
+            AreaThresholdSlider.Minimum = 0;
+            AreaThresholdSlider.Maximum = hi;
+            AreaThresholdSlider.Value = Math.Clamp(next, 0, hi);
+            AreaThresholdSlider.IsEnabled = true;
+        }
+        else
+        {
+            AreaThresholdSlider.Minimum = 0;
+            AreaThresholdSlider.Maximum = Math.Max(1, _defAreaThr);
+            AreaThresholdSlider.Value = Math.Clamp(_defAreaThr, 0, AreaThresholdSlider.Maximum);
+            AreaThresholdSlider.IsEnabled = false;
+        }
+        _suppressSlider = false;
+
+        Engine.AreaThresholdPx2 = AreaThresholdSlider.Value;
+        _areaSource = source;
+        _areaPalm = palm;
+        _areaFinger = finger;
+        if (!_areaTouched)
+            _areaThresholdRatio = 0.5;
     }
 
     /// <summary>把手掌面积公式等设置灌回界面（载入标定时用）。</summary>
@@ -177,7 +206,13 @@ public partial class EraserPreviewPage : UserControl
         if (r.PalmPressureThreshold is double pt) PalmThrSlider.Value = Math.Clamp(pt, 0, 1);
         if (r.PalmNormMax is double pm) PalmMaxSlider.Value = Math.Clamp(pm, 1, 3);
         if (r.ThresholdAreaPx2 is double ta && AreaThresholdSlider.IsEnabled)
-            AreaThresholdSlider.Value = Math.Clamp(ta, AreaThresholdSlider.Minimum, AreaThresholdSlider.Maximum);
+        {
+            SetSliderSuppress(AreaThresholdSlider,
+                Math.Clamp(ta, AreaThresholdSlider.Minimum, AreaThresholdSlider.Maximum));
+            _areaTouched = true;
+            Engine.AreaThresholdPx2 = AreaThresholdSlider.Value;
+            _areaThresholdRatio = Engine.AreaThresholdRatio;
+        }
 
         // 先定形状（会按形状给"自定义长宽比"默认值），再灌入保存的自定义长宽比，避免被默认值覆盖
         if (r.EraserShape is not null)
@@ -602,6 +637,7 @@ public partial class EraserPreviewPage : UserControl
             return;
         _areaTouched = true;
         Engine.AreaThresholdPx2 = e.NewValue;
+        _areaThresholdRatio = Engine.AreaThresholdRatio;
         AreaThresholdValueText.Text = $"当前 {e.NewValue:0} px²";
         Engine.NotifyChanged();
     }
@@ -610,9 +646,11 @@ public partial class EraserPreviewPage : UserControl
     {
         if (!AreaThresholdSlider.IsEnabled)
             return;
+        _areaTouched = false;
+        _areaThresholdRatio = 0.5;
+        _defAreaThr = Engine.AutoThresholdAreaPx2;
         SetSliderSuppress(AreaThresholdSlider,
             Math.Clamp(_defAreaThr, AreaThresholdSlider.Minimum, AreaThresholdSlider.Maximum));
-        _areaTouched = false;
         Engine.AreaThresholdPx2 = AreaThresholdSlider.Value;
         UpdateValueTexts();
         Engine.NotifyChanged();
@@ -952,6 +990,7 @@ public partial class EraserPreviewPage : UserControl
         if (Overlay is null)
             return;
 
+        SyncAreaThresholdFromCalibration();
         Overlay.Children.Clear();
         UpdateRuntimeStatus();
         SetText(SourceInfoText, Engine.SourceInfo());
@@ -1052,7 +1091,7 @@ public partial class EraserPreviewPage : UserControl
             return;
         }
 
-        string reason = mainWindow.GetPalmEraserRuntimeBlockReason(RawSizeOverride.Enabled);
+        string reason = mainWindow.GetPalmEraserRuntimeBlockReason(allowMultiTouchWriting: true);
         SetText(RuntimeStatusText, reason == null
             ? "主画布手掌擦：可用；调试区触摸只更新预览，不会传给主画布。"
             : "主画布手掌擦：不可用｜" + reason);

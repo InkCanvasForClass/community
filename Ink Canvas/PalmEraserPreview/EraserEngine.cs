@@ -64,9 +64,10 @@ public sealed class EraserEngine
         else
             _calibrationAreas.Remove(source);
 
-        if (_calibrationSource == source)
-            ApplyCalibrationAreas(source);
-        else if (_calibrationSource == ContactSource.None && hasCalibration)
+        // 尚未收到实时样本时按默认优先级重选；已有生效来源时只更新它自己的标定值。
+        if (_active == ContactSource.None && _locked == ContactSource.None)
+            ApplyDefaultCalibrationAreas();
+        else if (_calibrationSource == source)
             ApplyCalibrationAreas(source);
     }
 
@@ -91,13 +92,17 @@ public sealed class EraserEngine
         {
             SourceMode.RawHid => ContactSource.RawHid,
             SourceMode.SoftwareWpf => ContactSource.Wpf,
-            _ => _calibrationAreas.ContainsKey(ContactSource.Wpf)
-                ? ContactSource.Wpf
-                : _calibrationAreas.ContainsKey(ContactSource.RawHid)
-                    ? ContactSource.RawHid
-                    : ContactSource.Wpf
+            _ => ResolveDefaultCalibrationSource()
         };
         ApplyCalibrationAreas(source);
+    }
+
+    private ContactSource ResolveDefaultCalibrationSource()
+    {
+        foreach (ContactSource source in PriorityOrder)
+            if (_calibrationAreas.ContainsKey(source))
+                return source;
+        return ContactSource.None;
     }
 
     /// <summary>手掌像素面积（K 的分子）：固定按外接矩形 a1×a2 计算。</summary>
@@ -115,6 +120,9 @@ public sealed class EraserEngine
 
     /// <summary>当前实际生效的来源（None = 无）。</summary>
     public ContactSource ActiveSource => _active;
+
+    /// <summary>当前手掌/手指按压面积采用的校准来源。</summary>
+    public ContactSource CalibrationSource => _calibrationSource;
 
     /// <summary>
     /// 指定用哪一台 HID 触摸屏（设备键 = HidReader 的设备名路径，来自下拉）。
@@ -190,6 +198,38 @@ public sealed class EraserEngine
     /// <summary>滑块的绝对区间 [手指, 手掌] 是否可用。</summary>
     public bool HasThresholdRange
         => PalmContactAreaPx2 > 0 && FingerContactAreaPx2 > 0 && Math.Abs(PalmContactAreaPx2 - FingerContactAreaPx2) > 1e-9;
+
+    /// <summary>
+    /// 当前阈值在 [手指, 手掌] 区间内的归一化位置，对应设置里的 PalmAreaThresholdRatio。
+    /// </summary>
+    public double AreaThresholdRatio
+    {
+        get
+        {
+            if (PalmContactAreaPx2 > FingerContactAreaPx2 && FingerContactAreaPx2 >= 0)
+            {
+                double ratio = (AreaThresholdPx2 - FingerContactAreaPx2)
+                    / (PalmContactAreaPx2 - FingerContactAreaPx2);
+                return double.IsFinite(ratio) ? Math.Clamp(ratio, 0, 1) : 0.5;
+            }
+            return 0.5;
+        }
+        set => AreaThresholdPx2 = MapAreaThresholdRatio(value);
+    }
+
+    /// <summary>把归一化阈值比例映射到当前来源的绝对面积阈值。</summary>
+    public double MapAreaThresholdRatio(double ratio)
+    {
+        if (!double.IsFinite(ratio))
+            ratio = 0.5;
+        ratio = Math.Clamp(ratio, 0, 1);
+        if (PalmContactAreaPx2 > FingerContactAreaPx2 && FingerContactAreaPx2 >= 0)
+        {
+            return FingerContactAreaPx2
+                + (PalmContactAreaPx2 - FingerContactAreaPx2) * ratio;
+        }
+        return AutoThresholdAreaPx2;
+    }
 
     // ---- 压感缩放：p=阈值 → 1×；更低压感线性缩到 1/max，更高线性放大到 max ----
 

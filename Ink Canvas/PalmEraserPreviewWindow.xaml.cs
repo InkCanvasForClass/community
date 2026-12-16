@@ -69,7 +69,7 @@ namespace Ink_Canvas
                 0.5, 0.5,
                 screenWidth, screenHeight);
 
-            PreviewPage.ApplySettings(BuildResult(settings));
+            PreviewPage.ApplySettings(BuildResult(settings, PreviewPage.Engine));
             PreviewPage.SyncSourceSelection(SourceMode.Auto);
             PreviewPage.SetHidDevices(new List<(string Key, string Label)>());
             PreviewPage.SyncHidDevice(string.Empty);
@@ -95,7 +95,7 @@ namespace Ink_Canvas
             _touchInput = null;
         }
 
-        private static CalibrationResult BuildResult(Settings settings)
+        private static CalibrationResult BuildResult(Settings settings, EraserEngine engine)
         {
             var canvas = settings.Canvas;
             return new CalibrationResult
@@ -117,6 +117,9 @@ namespace Ink_Canvas
                 WritingNormMax = 2,
                 WritingFollowSize = false,
                 KTrim = canvas.PalmSizeMultiplier,
+                ThresholdAreaPx2 = engine.HasThresholdRange
+                    ? engine.MapAreaThresholdRatio(canvas.PalmAreaThresholdRatio)
+                    : null,
                 EraserShape = canvas.EraserShapeType == 0 ? "Circle" : "Rectangle",
                 AspectSource = "Contact"
             };
@@ -144,13 +147,8 @@ namespace Ink_Canvas
             canvas.PalmAreaDetectionEnabled = engine.AreaThresholdEnabled;
             canvas.EraserShapeType = engine.Shape == EraserShape.Circle ? 0 : 1;
 
-            double fingerArea = engine.FingerContactAreaPx2;
-            double palmArea = engine.PalmContactAreaPx2;
-            if (palmArea > fingerArea && fingerArea >= 0)
-            {
-                double ratio = (engine.AreaThresholdPx2 - fingerArea) / (palmArea - fingerArea);
-                canvas.PalmAreaThresholdRatio = Math.Clamp(ratio, 0, 1);
-            }
+            if (engine.HasThresholdRange)
+                canvas.PalmAreaThresholdRatio = engine.AreaThresholdRatio;
 
             SettingsManager.SaveSettingsToFile();
             PreviewPage.SavePathNotice = "已写入 Ink Canvas 设置";
