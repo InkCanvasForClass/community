@@ -1,0 +1,57 @@
+<handy:SettingsPage xmlns:props="clr-namespace:Ink_Canvas.Properties"
+      x:Class="Ink_Canvas.Windows.SettingsViews.Pages.VideoBoothAppearancePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+      mc:Ignorable="d"
+      Title="{x:Static props:NavStrings.Nav_VideoBooth_Appearance}">
+
+    <handy:SimpleStackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="4">
+        <TextBlock Text="{x:Static props:BoothStrings.Mirror}"
+                   Style="{StaticResource SettingsSectionHeaderStyle}"/>
+
+        <controls:LabeledSettingsCard x:Name="CardMirrorHorizontal"
+                                      Header="{x:Static props:BoothStrings.MirrorHorizontal}"
+                                      Icon="{x:Static handy:SettingsIcons.Crop}"
+                                      Toggled="MirrorToggle_Toggled"/>
+
+        <controls:LabeledSettingsCard x:Name="CardMirrorVertical"
+                                      Header="{x:Static props:BoothStrings.MirrorVertical}"
+                                      Icon="{x:Static handy:SettingsIcons.Rotate}"
+                                      Toggled="MirrorToggle_Toggled"/>
+
+        <TextBlock Text="{x:Static props:NavStrings.Nav_ToolbarMenu}"
+                   Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Margin="0,18,0,0"/>
+
+        <handy:SettingsCard Header="{x:Static props:BoothStrings.MenuOpacity}"
+                            Description="{x:Static props:BoothStrings.MenuOpacityDesc}">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.PreviewLink}"/>
+            </handy:SettingsCard.HeaderIcon>
+            <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock x:Name="VideoBoothMenuOpacityText"
+                           VerticalAlignment="Center"
+                           FontFamily="{StaticResource MonoUIFontFamily}"
+                           TextAlignment="Right"/>
+                <Slider x:Name="VideoBoothMenuOpacitySlider"
+                        Minimum="0.5" Maximum="1" Width="200"
+                        IsSnapToTickEnabled="True" Value="1" TickFrequency="0.05"
+                        TickPlacement="None" AutoToolTipPlacement="None"
+                        ValueChanged="VideoBoothMenuOpacitySlider_ValueChanged"/>
+            </handy:SimpleStackPanel>
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="{x:Static props:BoothStrings.ToolbarAppearance}"
+                            Description="{x:Static props:BoothStrings.ToolbarAppearanceDesc}"
+                            IsClickEnabled="True"
+                            Click="OpenWhiteboardToolbarAppearance_Click">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Toolbar}"/>
+            </handy:SettingsCard.HeaderIcon>
+        </handy:SettingsCard>
+    </handy:SimpleStackPanel>
+</handy:SettingsPage>

@@ -57,54 +57,42 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 new SettingsNavGroup(NavStrings.Nav_General, SettingsIcons.Settings)
                     .Add("StartupPage", SettingsIcons.Play)
                     .Add("ClockPage", SettingsIcons.Clock)
-                    .Add("PrivacyPage", SettingsIcons.Lock)
-                    .Add("SecurityPage", SettingsIcons.Shield)
-                    .Add("AdvancedPage", SettingsIcons.Repair)
-                    .Add("PerformancePage", SettingsIcons.Speed),
+                    .Add("HotkeyPage", SettingsIcons.Keyboard),
 
-                new SettingsNavGroup(NavStrings.Nav_MainInterface, SettingsIcons.Window)
+                new SettingsNavGroup(NavStrings.Nav_InterfaceAndTools, SettingsIcons.Window)
                     .Add("WindowPage", SettingsIcons.Window)
                     .Add("AppearancePage", SettingsIcons.Palette)
                     .Add("SidebarPage", SettingsIcons.Layout)
-                    .Add("HotkeyPage", SettingsIcons.Keyboard),
+                    .Add("ToolbarPage", SettingsIcons.Toolbar)
+                    .Add("ToolbarAppearancePage", SettingsIcons.Palette)
+                    .Add("ThemePage", SettingsIcons.Color),
 
-                new SettingsNavGroup(NavStrings.Nav_CanvasSection, SettingsIcons.Edit)
+                new SettingsNavGroup(NavStrings.Nav_WhiteboardAndInput, SettingsIcons.Edit)
                     .Add("CanvasPage", SettingsIcons.Edit)
                     .Add("InputPage", SettingsIcons.PointerHand)
                     .Add("PalmEraserPage", SettingsIcons.EraseTool)
                     .Add("InkRecognitionPage", SettingsIcons.Library),
 
-                new SettingsNavEntry("PowerPointPage", SettingsIcons.Slideshow),
-                new SettingsNavEntry("UpdatePage", SettingsIcons.Refresh),
+                new SettingsNavGroup(NavStrings.Nav_TeachAndAutomation, SettingsIcons.Slideshow)
+                    .Add("PowerPointPage", SettingsIcons.Slideshow)
+                    .Add("RandomDrawPage", SettingsIcons.Dice)
+                    .Add("AutomationWorkflowPage", SettingsIcons.Automation),
 
-                new SettingsNavGroup(NotificationStrings.DefaultTitle, SettingsIcons.Ringer)
+                new SettingsNavGroup(NavStrings.Nav_NotificationsAndUpdate, SettingsIcons.Ringer)
                     .Add("NotificationPage", SettingsIcons.Ringer)
-                    .Add("AnnouncementCenterPage", SettingsIcons.Megaphone),
+                    .Add("AnnouncementCenterPage", SettingsIcons.Megaphone)
+                    .Add("UpdatePage", SettingsIcons.Refresh),
 
-                new SettingsNavEntry("ExperimentalPage", SettingsIcons.Beaker),
-
-                new SettingsNavGroup(StorageStrings.Storage_NavTitle, SettingsIcons.Folder)
+                new SettingsNavGroup(NavStrings.Nav_SystemAndData, SettingsIcons.Folder)
                     .Add("StoragePage", SettingsIcons.Folder)
                     .Add("BackupPage", SettingsIcons.Save)
-                    .Add("CloudStoragePage", SettingsIcons.Cloud),
-
-                new SettingsNavGroup(NavStrings.Nav_Toolbar, SettingsIcons.Toolbar)
-                    .Add("ToolbarPage", SettingsIcons.Toolbar)
-                    .Add("ToolbarAppearancePage", SettingsIcons.Palette)
-                    .Add("ToolbarMenuPage", SettingsIcons.More),
-
-                new SettingsNavGroup(NavStrings.Nav_Board, SettingsIcons.Edit)
-                    .Add("BoardToolbarPage", SettingsIcons.Toolbar)
-                    .Add("BoardAppearancePage", SettingsIcons.Palette)
-                    .Add("BoardMenuPage", SettingsIcons.More),
-
-                new SettingsNavEntry("AutomationWorkflowPage", SettingsIcons.Automation),
-                new SettingsNavEntry("RandomDrawPage", SettingsIcons.Dice),
-                new SettingsNavEntry("DebugPage", SettingsIcons.Bug),
-
-                new SettingsNavGroup(NavStrings.Nav_FloatingBarSection, SettingsIcons.Palette)
-                    .Add("FloatingBarThemePage", SettingsIcons.Palette)
-                    .Add("FloatingBarThemeMarketPage", SettingsIcons.Shop),
+                    .Add("CloudStoragePage", SettingsIcons.Cloud)
+                    .Add("PerformancePage", SettingsIcons.Speed)
+                    .Add("PrivacyPage", SettingsIcons.Lock)
+                    .Add("SecurityPage", SettingsIcons.Shield)
+                    .Add("AdvancedPage", SettingsIcons.Repair)
+                    .Add("ExperimentalPage", SettingsIcons.Beaker)
+                    .Add("DebugPage", SettingsIcons.Bug),
 
                 new SettingsNavGroup(NavStrings.Nav_Plugins, SettingsIcons.Plugin)
                     .Add("PluginPage", SettingsIcons.Plugin)

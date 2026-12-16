@@ -4,6 +4,7 @@
            xmlns:hc="https://handyorg.github.io/handycontrol"
            xmlns:props="clr-namespace:Ink_Canvas.Properties"
            xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+           xmlns:helpers="clr-namespace:Ink_Canvas.Helpers"
            Title="{x:Static props:NavStrings.Nav_SettingsWindow_Title}"
            Width="1180" Height="800"
            MinWidth="920" MinHeight="620"
@@ -138,7 +139,7 @@
                                   PanningMode="VerticalOnly"
                                   CanContentScroll="False"
                                   Focusable="False"
-                                  PreviewMouseWheel="NavScrollViewer_PreviewMouseWheel">
+                                  helpers:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
                         <StackPanel x:Name="NavStack" Margin="0,0,4,8" />
                     </ScrollViewer>
 
@@ -148,7 +149,8 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   PanningMode="VerticalOnly"
                                   CanContentScroll="False"
-                                  Focusable="False">
+                                  Focusable="False"
+                                  helpers:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
                         <StackPanel x:Name="SearchResultsStack" Margin="0,0,4,8" />
                     </ScrollViewer>
 

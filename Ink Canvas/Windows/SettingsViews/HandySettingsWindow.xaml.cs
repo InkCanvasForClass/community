@@ -234,31 +234,40 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         public void NavigateToPage(string pageTag)
         {
+            NavigateToPageCore(pageTag, null);
+        }
+
+        private void NavigateToPageCore(string pageTag, string sectionKey)
+        {
             if (string.IsNullOrEmpty(pageTag)) return;
+            var target = SettingsPageNavigationMap.Resolve(pageTag, sectionKey);
+            var canonicalTag = target.Tag;
             if (RootFrame?.Content != null &&
-                string.Equals(ResolvePageTag(RootFrame.Content), pageTag, StringComparison.OrdinalIgnoreCase))
+                string.Equals(ResolvePageTag(RootFrame.Content), canonicalTag, StringComparison.OrdinalIgnoreCase))
             {
+                SelectPageSection(RootFrame.Content, target.SectionKey);
                 return;
             }
 
-            if (!TryGetPageType(pageTag, out var pageType))
+            if (!TryGetPageType(canonicalTag, out var pageType))
             {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 找不到页面类型 [{pageTag}]", LogHelper.LogType.Warning);
+                LogHelper.WriteLogToFile($"[Settings/Handy] 找不到页面类型 [{canonicalTag}]", LogHelper.LogType.Warning);
                 return;
             }
 
             try
             {
-                var page = SettingsPageCache.GetOrCreate(pageTag, pageType);
+                var page = SettingsPageCache.GetOrCreate(canonicalTag, pageType);
                 if (page is Ink_Canvas.Windows.SettingsViews.Pages.PluginSettingsPage pluginSettingsPage &&
-                    _pluginPageInfos.TryGetValue(pageTag, out var pluginInfo))
+                    _pluginPageInfos.TryGetValue(canonicalTag, out var pluginInfo))
                 {
                     pluginSettingsPage.CurrentPlugin = pluginInfo;
                 }
 
                 RootFrame.Navigate(page);
+                SelectPageSection(page, target.SectionKey);
 
-                if (string.Equals(pageTag, "UpdatePage", StringComparison.OrdinalIgnoreCase) && !_updateBadgeDismissed)
+                if (string.Equals(canonicalTag, "UpdatePage", StringComparison.OrdinalIgnoreCase) && !_updateBadgeDismissed)
                 {
                     _updateBadgeDismissed = true;
                     UpdateUpdateBadgeVisibility();
@@ -266,14 +275,33 @@ namespace Ink_Canvas.Windows.SettingsViews
 
                 ApplyPendingHighlight();
 
-                if (page is Ink_Canvas.Windows.SettingsViews.Pages.FloatingBarThemePage)
+                if (page is Ink_Canvas.Windows.SettingsViews.Pages.FloatingBarThemePage ||
+                    page is Ink_Canvas.Windows.SettingsViews.Pages.ThemePage)
                 {
                     RefreshFloatingBarThemePage();
                 }
             }
             catch (Exception ex)
             {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 导航到 {pageTag} 失败: {ex}", LogHelper.LogType.Error);
+                LogHelper.WriteLogToFile($"[Settings/Handy] 导航到 {canonicalTag} 失败: {ex}", LogHelper.LogType.Error);
+            }
+        }
+
+        private static void SelectPageSection(object page, string sectionKey)
+        {
+            if (page == null || string.IsNullOrWhiteSpace(sectionKey)) return;
+
+            switch (page)
+            {
+                case Ink_Canvas.Windows.SettingsViews.Pages.ToolbarPage toolbarPage:
+                    toolbarPage.SelectSection(sectionKey);
+                    break;
+                case Ink_Canvas.Windows.SettingsViews.Pages.ToolbarAppearancePage appearancePage:
+                    appearancePage.SelectSection(sectionKey);
+                    break;
+                case Ink_Canvas.Windows.SettingsViews.Pages.ThemePage themePage:
+                    themePage.SelectSection(sectionKey);
+                    break;
             }
         }
 
@@ -311,10 +339,11 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             if (string.IsNullOrEmpty(pageTag) || _navItems.Count == 0) return;
 
+            var canonicalTag = SettingsPageNavigationMap.Resolve(pageTag).Tag;
             SettingsNavItem selectedItem = null;
             foreach (var pair in _navItems)
             {
-                var selected = string.Equals(pair.Key, pageTag, StringComparison.OrdinalIgnoreCase);
+                var selected = string.Equals(pair.Key, canonicalTag, StringComparison.OrdinalIgnoreCase);
                 if (pair.Value.IsSelected != selected)
                 {
                     pair.Value.IsSelected = selected;
@@ -429,7 +458,11 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             try
             {
-                if (RootFrame?.Content is Ink_Canvas.Windows.SettingsViews.Pages.FloatingBarThemePage page)
+                if (RootFrame?.Content is Ink_Canvas.Windows.SettingsViews.Pages.ThemePage themePage)
+                {
+                    themePage.RefreshEmbeddedThemes();
+                }
+                else if (RootFrame?.Content is Ink_Canvas.Windows.SettingsViews.Pages.FloatingBarThemePage page)
                 {
                     page.RefreshThemes();
                 }
@@ -1030,15 +1063,6 @@ namespace Ink_Canvas.Windows.SettingsViews
             }
         }
 
-        private void NavScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-        {
-            if (NavScrollViewer == null || e.Delta == 0) return;
-
-            // 导航栏自己处理滚轮，避免 ScrollViewer 在触摸/内嵌控件上丢失滚动。
-            NavScrollViewer.ScrollToVerticalOffset(NavScrollViewer.VerticalOffset - e.Delta * 0.5);
-            e.Handled = true;
-        }
-
         private void SetNavBadge(string pageTag, bool visible)
         {
             if (!_navItems.TryGetValue(pageTag, out var item)) return;
@@ -1229,6 +1253,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             public string Title { get; set; }
             public string PageTag { get; set; }
+            public string SectionKey { get; set; }
             public string HighlightKey { get; set; }
             public List<string> Keywords { get; } = new List<string>();
         }
@@ -1271,7 +1296,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                 .Where(entry =>
                     entry.Title.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0 ||
                     entry.Keywords.Any(text => text.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0))
-                .GroupBy(entry => entry.PageTag + "\n" + entry.Title, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(entry => entry.PageTag + "\n" + entry.SectionKey + "\n" + entry.Title, StringComparer.OrdinalIgnoreCase)
                 .Select(group => group.First())
                 .Take(80)
                 .ToList();
@@ -1333,12 +1358,13 @@ namespace Ink_Canvas.Windows.SettingsViews
 
             if (string.Equals(_currentPageTag, entry.PageTag, StringComparison.OrdinalIgnoreCase))
             {
+                SelectPageSection(RootFrame?.Content, entry.SectionKey);
                 HighlightSetting(entry.HighlightKey);
                 return;
             }
 
             _pendingHighlightKey = entry.HighlightKey;
-            NavigateToPage(entry.PageTag);
+            NavigateToPageCore(entry.PageTag, entry.SectionKey);
         }
 
         /// <summary>
@@ -1366,36 +1392,47 @@ namespace Ink_Canvas.Windows.SettingsViews
             foreach (var tag in _entryOrder)
             {
                 if (_pluginPageInfos.ContainsKey(tag)) continue;
-                if (!TryGetPageType(tag, out var pageType)) continue;
-                if (pageType.FullName == null || !entriesByPageType.TryGetValue(pageType.FullName, out var pageEntries))
-                    continue;
 
-                foreach (var catalogEntry in pageEntries)
+                var searchTargets = SettingsPageNavigationMap.GetSearchPageTypes(tag);
+                if (searchTargets.Count == 0 && TryGetPageType(tag, out var pageType))
+                    searchTargets = new[] { (pageType, (string)null) };
+
+                foreach (var (targetPageType, sectionKey) in searchTargets)
                 {
-                    var title = ResolveCatalogText(catalogEntry.LiteralTitle, catalogEntry.ResourceTypeName, catalogEntry.ResourceProperty);
-                    if (string.IsNullOrWhiteSpace(title)) continue;
-
-                    var entry = new SettingsSearchEntry
+                    if (targetPageType?.FullName == null ||
+                        !entriesByPageType.TryGetValue(targetPageType.FullName, out var pageEntries))
                     {
-                        Title = title,
-                        PageTag = tag,
-                        HighlightKey = title,
-                    };
-
-                    foreach (var keyword in catalogEntry.LiteralKeywords)
-                    {
-                        if (!string.IsNullOrWhiteSpace(keyword) && !entry.Keywords.Contains(keyword))
-                            entry.Keywords.Add(keyword);
+                        continue;
                     }
 
-                    foreach (var keywordRef in catalogEntry.KeywordRefs)
+                    foreach (var catalogEntry in pageEntries)
                     {
-                        var text = ResolveCatalogText(null, keywordRef.TypeName, keywordRef.Property);
-                        if (!string.IsNullOrWhiteSpace(text) && !entry.Keywords.Contains(text))
-                            entry.Keywords.Add(text);
-                    }
+                        var title = ResolveCatalogText(catalogEntry.LiteralTitle, catalogEntry.ResourceTypeName, catalogEntry.ResourceProperty);
+                        if (string.IsNullOrWhiteSpace(title)) continue;
 
-                    index.Add(entry);
+                        var entry = new SettingsSearchEntry
+                        {
+                            Title = title,
+                            PageTag = tag,
+                            SectionKey = sectionKey,
+                            HighlightKey = title,
+                        };
+
+                        foreach (var keyword in catalogEntry.LiteralKeywords)
+                        {
+                            if (!string.IsNullOrWhiteSpace(keyword) && !entry.Keywords.Contains(keyword))
+                                entry.Keywords.Add(keyword);
+                        }
+
+                        foreach (var keywordRef in catalogEntry.KeywordRefs)
+                        {
+                            var text = ResolveCatalogText(null, keywordRef.TypeName, keywordRef.Property);
+                            if (!string.IsNullOrWhiteSpace(text) && !entry.Keywords.Contains(text))
+                                entry.Keywords.Add(text);
+                        }
+
+                        index.Add(entry);
+                    }
                 }
             }
 

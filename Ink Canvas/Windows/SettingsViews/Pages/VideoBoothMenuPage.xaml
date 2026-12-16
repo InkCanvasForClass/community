@@ -1,0 +1,104 @@
+<handy:SettingsPage xmlns:props="clr-namespace:Ink_Canvas.Properties"
+      x:Class="Ink_Canvas.Windows.SettingsViews.Pages.VideoBoothMenuPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+      xmlns:hc="https://handyorg.github.io/handycontrol"
+      mc:Ignorable="d"
+      Title="{x:Static props:NavStrings.Nav_VideoBooth_Menu}">
+
+    <handy:SimpleStackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="4">
+        <handy:SettingsExpander x:Name="ExpanderVideoBoothMode"
+                                Header="{x:Static props:CanvasStrings.Canvas_VideoBoothMode}"
+                                Description="{x:Static props:CanvasStrings.Canvas_VideoBoothModeHint}"
+                                IsExpanded="False"
+                                Expanded="ExpanderVideoBoothMode_Expanded">
+            <handy:SettingsExpander.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Video}"/>
+            </handy:SettingsExpander.HeaderIcon>
+            <ComboBox x:Name="ComboBoxVideoBoothMode"
+                      MinWidth="190"
+                      SelectionChanged="ComboBoxVideoBoothMode_SelectionChanged">
+                <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_VideoBoothMode_BuiltIn}"/>
+                <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_VideoBoothMode_Seewo}"/>
+                <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_VideoBoothMode_Custom}"/>
+            </ComboBox>
+            <handy:SettingsExpander.Items>
+                <handy:SettingsCard x:Name="CardCustomBoothPath"
+                                    Header="{x:Static props:CanvasStrings.Canvas_VideoBoothCustomAppPath}"
+                                    Description="{x:Static props:CanvasStrings.Canvas_VideoBoothCustomAppPathHint}"
+                                    IsEnabled="False">
+                    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock x:Name="CustomBoothPathText"
+                                   VerticalAlignment="Center" MaxWidth="260"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <Button Content="{x:Static props:CanvasStrings.Canvas_VideoBoothSelectApp}"
+                                Click="SelectCustomBoothPath_Click"/>
+                        <Button Content="{x:Static props:CanvasStrings.Canvas_VideoBoothTestLaunch}"
+                                Click="TestLaunchCustomBooth_Click"/>
+                    </handy:SimpleStackPanel>
+                </handy:SettingsCard>
+                <handy:SettingsCard x:Name="CardCustomBoothArgs"
+                                    Header="{x:Static props:CanvasStrings.Canvas_VideoBoothCustomAppArgs}"
+                                    Description="{x:Static props:CanvasStrings.Canvas_VideoBoothCustomAppArgsHint}"
+                                    IsEnabled="False">
+                    <TextBox x:Name="CustomBoothArgsTextBox"
+                             MinWidth="240"
+                             TextChanged="CustomBoothArgsTextBox_TextChanged"/>
+                </handy:SettingsCard>
+            </handy:SettingsExpander.Items>
+        </handy:SettingsExpander>
+
+        <TextBlock Text="{x:Static props:BoothStrings.PhotoCorrection}"
+                   Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Margin="0,18,0,0"/>
+
+        <controls:LabeledSettingsCard x:Name="CardEnablePhotoCorrection"
+                                      Header="{x:Static props:BoothStrings.EnablePhotoCorrection}"
+                                      Description="{x:Static props:BoothStrings.PhotoCorrectionDesc}"
+                                      Icon="{x:Static handy:SettingsIcons.Crop}"
+                                      Toggled="CardEnablePhotoCorrection_Toggled"/>
+
+        <handy:SettingsCard x:Name="CardCorrectionAcceleration"
+                            Header="{x:Static props:BoothStrings.Acceleration}"
+                            Description="{x:Static props:BoothStrings.Acceleration_Tooltip}">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.SpeedHigh}"/>
+            </handy:SettingsCard.HeaderIcon>
+            <hc:ComboBox x:Name="ComboBoxCorrectionAcceleration"
+                         MinWidth="190"
+                         SelectionChanged="ComboBoxCorrectionAcceleration_SelectionChanged">
+                <ComboBoxItem Content="{x:Static props:BoothStrings.AccelerationCpu}"/>
+                <ComboBoxItem Content="{x:Static props:BoothStrings.AccelerationOpenCL}"/>
+                <ComboBoxItem Content="{x:Static props:BoothStrings.AccelerationCUDA}"/>
+            </hc:ComboBox>
+        </handy:SettingsCard>
+
+        <TextBlock Text="{x:Static props:BoothStrings.ScanEnhance}"
+                   Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Margin="0,18,0,0"/>
+
+        <controls:LabeledSettingsCard x:Name="CardEnableScan"
+                                      Header="{x:Static props:BoothStrings.ScanEnhance}"
+                                      Description="{x:Static props:BoothStrings.ScanEnhanceDesc}"
+                                      Icon="{x:Static handy:SettingsIcons.Document}"
+                                      Toggled="CardEnableScan_Toggled"/>
+
+        <handy:SettingsCard x:Name="CardScanColorMode"
+                            Header="{x:Static props:BoothStrings.ScanMode}">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Photo}"/>
+            </handy:SettingsCard.HeaderIcon>
+            <hc:ComboBox x:Name="ComboBoxScanColorMode"
+                         MinWidth="190"
+                         SelectionChanged="ComboBoxScanColorMode_SelectionChanged">
+                <ComboBoxItem Content="{x:Static props:BoothStrings.ScanModeEnhancedColor}"/>
+                <ComboBoxItem Content="{x:Static props:BoothStrings.ScanModeEnhancedBlackWhite}"/>
+                <ComboBoxItem Content="{x:Static props:BoothStrings.ScanModeGrayscale}"/>
+            </hc:ComboBox>
+        </handy:SettingsCard>
+    </handy:SimpleStackPanel>
+</handy:SettingsPage>
