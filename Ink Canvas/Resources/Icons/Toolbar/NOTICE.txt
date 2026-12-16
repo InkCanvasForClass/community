@@ -1,13 +1,13 @@
-The toolbar SVG sprites in this directory are adapted from Phosphor Icons
-(https://phosphoricons.com).
+The toolbar SVG sprites in this directory are assembled from Microsoft Fluent UI
+System Icons (https://github.com/microsoft/fluentui-system-icons).
 
-The sprites keep the original 256-unit path geometry. ToolbarSvgIconLibrary
+The sprites keep the original 24-unit path geometry. ToolbarSvgIconLibrary
 normalizes and caches it as 24x24 WPF geometry at runtime so all icons continue
 to use the application's theme-aware foreground brushes.
 
 MIT License
 
-Copyright (c) 2023 Phosphor Icons
+Copyright (c) 2020 Microsoft Corporation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

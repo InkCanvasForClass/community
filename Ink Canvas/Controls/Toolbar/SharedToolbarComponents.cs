@@ -51,7 +51,7 @@ namespace Ink_Canvas.Controls.Toolbar
             {
                 "board.select" or "board.pen" or "board.roaming" or "board.eraser"
                     or "board.strokeEraser" or "board.shape" => Drawing,
-                "board.inkFreeze" or "board.undo" or "board.redo" or "board.clear" => Editing,
+                "board.undo" or "board.redo" or "board.clear" => Editing,
                 "board.insertImage" or "board.save" or "board.open" or "board.replay"
                     or "board.screenshot" => Content,
                 "board.timer" or "board.randomDraw" or "board.singleDraw" or "board.manual" => Teaching,
@@ -123,8 +123,8 @@ namespace Ink_Canvas.Controls.Toolbar
                     BoardId = "board.select",
                     LocalizationKey = "Board_Select",
                     Description = "套索选择",
-                    IconName = "lasso",
-                    BoardIconName = "lasso",
+                    IconName = "cursor",
+                    BoardIconName = "cursor",
                     Category = ToolbarCategories.Drawing,
                     FloatingAnnotationOnly = true,
                     BoardDefaultPosition = ButtonPosition.First
@@ -148,7 +148,7 @@ namespace Ink_Canvas.Controls.Toolbar
                     BoardId = "board.roaming",
                     LocalizationKey = "Board_Roaming",
                     Description = "使用鼠标、触控笔或单指移动内容",
-                    IconName = "roaming",
+                    IconName = "cursor",
                     Category = ToolbarCategories.Drawing
                 },
                 new()
@@ -227,7 +227,6 @@ namespace Ink_Canvas.Controls.Toolbar
                 {
                     Action = SharedToolbarAction.InkFreeze,
                     FloatingId = "builtin.inkFreeze",
-                    BoardId = "board.inkFreeze",
                     LocalizationKey = "FloatingBar_Freeze",
                     Description = "墨迹冻结",
                     IconName = "freeze",

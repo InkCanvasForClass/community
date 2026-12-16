@@ -35,8 +35,8 @@ namespace Ink_Canvas
         {
             return (name ?? string.Empty).ToLowerInvariant() switch
             {
-                "board-select" => "lasso",
-                "roaming" => "cursor",
+                // 同一个鼠标指针在浮动栏、白板和视频展台分别表示穿透、套索选择和漫游。
+                "cursor" or "lasso" or "board-select" or "roaming" => "cursor",
                 "board-pen" => "pen",
                 "board-eraser" => "eraser",
                 "board-stroke-eraser" => "stroke-eraser",

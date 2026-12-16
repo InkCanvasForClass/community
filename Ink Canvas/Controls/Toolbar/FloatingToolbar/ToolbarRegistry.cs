@@ -489,11 +489,11 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             "builtin.eraserByStrokes",
             "builtin.shapeDraw",
             "builtin.quickColorPalette",
-            "builtin.inkFreeze",
+            "builtin.clear",
             "builtin.undo",
             "builtin.redo",
-            "builtin.clear",
             "builtin.cursorWithDel",
+            "builtin.inkFreeze",
             "builtin.insertImage",
             "builtin.save",
             "builtin.open",
@@ -783,20 +783,46 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 "builtin.clear", "builtin.group", "builtin.separator", "builtin.whiteboard",
                 "builtin.tools", "builtin.fold", "builtin.gesture", "builtin.exit"
             };
-            if (!layout.Components.Select(component => component?.Id)
-                    .SequenceEqual(legacyTopLevel, StringComparer.OrdinalIgnoreCase))
-                return false;
-
-            var group = layout.Components.FirstOrDefault(component =>
-                string.Equals(component?.Id, "builtin.group", StringComparison.OrdinalIgnoreCase));
             var legacyChildren = new[]
             {
                 "builtin.eraser", "builtin.eraserByStrokes", "builtin.select", "builtin.roaming",
                 "builtin.shapeDraw", "builtin.undo", "builtin.redo", "builtin.cursorWithDel"
             };
-            return group?.Children != null
-                   && group.Children.Select(component => component?.Id)
-                       .SequenceEqual(legacyChildren, StringComparer.OrdinalIgnoreCase);
+            if (layout.Components.Select(component => component?.Id)
+                    .SequenceEqual(legacyTopLevel, StringComparer.OrdinalIgnoreCase))
+            {
+                var group = layout.Components.FirstOrDefault(component =>
+                    string.Equals(component?.Id, "builtin.group", StringComparison.OrdinalIgnoreCase));
+                if (group?.Children != null
+                    && group.Children.Select(component => component?.Id)
+                        .SequenceEqual(legacyChildren, StringComparer.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            var previousSharedTopLevel = new[]
+            {
+                "builtin.cursor", "builtin.pen", "builtin.quickColorPalette", "builtin.inkFreeze",
+                "builtin.group", "builtin.clear", "builtin.separator", "builtin.whiteboard",
+                "builtin.videoBooth", "builtin.tools", "builtin.fold", "builtin.gesture", "builtin.exit"
+            };
+            var previousSharedChildren = new[]
+            {
+                "builtin.select", "builtin.roaming", "builtin.eraser", "builtin.eraserByStrokes",
+                "builtin.shapeDraw", "builtin.undo", "builtin.redo"
+            };
+            if (!layout.Components.Select(component => component?.Id)
+                    .SequenceEqual(previousSharedTopLevel, StringComparer.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var previousGroup = layout.Components.FirstOrDefault(component =>
+                string.Equals(component?.Id, "builtin.group", StringComparison.OrdinalIgnoreCase));
+            return previousGroup?.Children != null
+                   && previousGroup.Children.Select(component => component?.Id)
+                       .SequenceEqual(previousSharedChildren, StringComparer.OrdinalIgnoreCase);
         }
 
         private static ToolbarLayoutSettings TryDeserializeConfig(string path, string name)
@@ -1665,8 +1691,6 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 {
                     new ToolbarComponentEntry { Id = "builtin.cursor", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.pen", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
-                    new ToolbarComponentEntry { Id = "builtin.quickColorPalette", HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed() },
-                    new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry
                     {
                         Id = "builtin.group",
@@ -1675,23 +1699,23 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                         {
                             new ToolbarComponentEntry { Id = "builtin.select" },
                             new ToolbarComponentEntry { Id = "builtin.roaming" },
+                            new ToolbarComponentEntry
+                            {
+                                Id = "builtin.clear",
+                                Settings = new Dictionary<string, object>
+                                {
+                                    [ComponentSettingKeys.RedStyleIcon] = true,
+                                    [ComponentSettingKeys.RedStyleText] = true
+                                }
+                            },
                             new ToolbarComponentEntry { Id = "builtin.eraser" },
-                            new ToolbarComponentEntry { Id = "builtin.eraserByStrokes" },
                             new ToolbarComponentEntry { Id = "builtin.shapeDraw" },
                             new ToolbarComponentEntry { Id = "builtin.undo" },
                             new ToolbarComponentEntry { Id = "builtin.redo" }
                         }
                     },
-                    new ToolbarComponentEntry
-                    {
-                        Id = "builtin.clear",
-                        HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed(),
-                        Settings = new Dictionary<string, object>
-                        {
-                            [ComponentSettingKeys.RedStyleIcon] = true,
-                            [ComponentSettingKeys.RedStyleText] = true
-                        }
-                    },
+                    new ToolbarComponentEntry { Id = "builtin.quickColorPalette", HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed() },
+                    new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.separator", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.whiteboard", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.videoBooth", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },

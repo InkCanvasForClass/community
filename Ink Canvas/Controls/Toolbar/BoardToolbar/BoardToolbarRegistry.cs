@@ -39,19 +39,17 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         /// <summary>
         /// 视频展台默认书写工具。顺序与普通白板工具组保持一致：
-        /// 套索选择、漫游、笔、橡皮、撤销、重做。
+        /// 鼠标（漫游）、书写笔、套索选择、面积擦、图形、撤销、重做。
         /// </summary>
         internal static readonly string[] VideoBoothAnnotationToolIds =
         {
-            "board.select",
             "board.roaming",
             "board.pen",
+            "board.select",
             "board.eraser",
-            "board.strokeEraser",
             "board.shape",
             "board.undo",
-            "board.redo",
-            "board.clear"
+            "board.redo"
         };
 
         /// <summary>是否属于"仅视频展台模式显示"的组件。</summary>
@@ -170,9 +168,9 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         private static readonly string[] WhiteboardLibraryOrder =
         {
-            "board.select", "board.roaming", "board.pen", "board.eraser", "board.strokeEraser",
+            "board.select", "board.pen", "board.roaming", "board.eraser", "board.strokeEraser",
             "board.shape",
-            "board.inkFreeze", "board.undo", "board.redo", "board.clear",
+            "board.undo", "board.redo", "board.clear",
             "board.insertImage", "board.save", "board.open", "board.replay", "board.screenshot",
             "board.timer", "board.randomDraw", "board.singleDraw", "board.manual",
             "board.previousPage", "board.pageInfo", "board.nextPage", "board.addNewPage",
@@ -183,11 +181,11 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         private static readonly string[] VideoBoothLibraryOrder =
         {
-            "board.select", "board.roaming", "board.pen", "board.eraser", "board.strokeEraser",
+            "board.roaming", "board.pen", "board.select", "board.eraser", "board.strokeEraser",
             "board.shape",
             BoothCaptureItemId, BoothRotateItemId, BoothCorrectionItemId, BoothScanItemId,
             BoothExpandItemId, BoothImportItemId, BoothExportItemId, BoothMenuItemId,
-            "board.inkFreeze", "board.undo", "board.redo", "board.clear",
+            "board.undo", "board.redo", "board.clear",
             "board.insertImage", "board.save", "board.open", "board.replay", "board.screenshot",
             "board.timer", "board.randomDraw", "board.singleDraw", "board.manual",
             "board.previousPage", "board.pageInfo", "board.nextPage", "board.backgroundColor", "board.addNewPage",
@@ -760,7 +758,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         /// <summary>
         /// 旧版视频展台工具栏配置没有基础书写工具。一次性为所有已有视频展台配置
-        /// 补上缺失的笔、橡皮、撤销/重做以及套索选择和漫游，之后用户删除不再补回。
+        /// 补上缺失的漫游、套索选择、书写笔、面积擦、图形与撤销/重做，之后用户删除不再补回。
         /// </summary>
         internal static void EnsureVideoBoothAnnotationToolsMigrated()
         {
@@ -930,7 +928,24 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                                                "board.tools"
                                            }, StringComparer.OrdinalIgnoreCase);
 
-            return legacyOriginal || legacyPreviousDefault;
+            bool previousSharedDefault = componentIdsInArea(layout, "left").SequenceEqual(new[]
+                                            {
+                                                "board.videoBooth", "board.exit"
+                                            }, StringComparer.OrdinalIgnoreCase)
+                                            && componentIdsInArea(layout, "center").SequenceEqual(new[]
+                                            {
+                                                "board.gesture", "board.backgroundColor",
+                                                "board.select", "board.roaming", "board.pen", "board.inkFreeze",
+                                                "board.eraser", "board.strokeEraser", "board.shape",
+                                                "board.insertImage", "board.undo", "board.redo", "board.clear"
+                                            }, StringComparer.OrdinalIgnoreCase)
+                                            && componentIdsInArea(layout, "right").SequenceEqual(new[]
+                                            {
+                                                "board.previousPage", "board.pageInfo", "board.nextPage",
+                                                "board.addNewPage", "board.tools"
+                                            }, StringComparer.OrdinalIgnoreCase);
+
+            return legacyOriginal || legacyPreviousDefault || previousSharedDefault;
         }
 
         internal static bool IsLegacyVideoBoothDefaultLayout(BoardToolbarLayoutSettings layout)
@@ -963,6 +978,11 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                    || centerIds.SequenceEqual(new[]
                        {
                            "board.select", "board.pen", "board.roaming", "board.eraser", "board.strokeEraser",
+                           "board.shape", "board.undo", "board.redo", "board.clear"
+                       }.Concat(boothOperations), StringComparer.OrdinalIgnoreCase)
+                   || centerIds.SequenceEqual(new[]
+                       {
+                           "board.select", "board.roaming", "board.pen", "board.eraser", "board.strokeEraser",
                            "board.shape", "board.undo", "board.redo", "board.clear"
                        }.Concat(boothOperations), StringComparer.OrdinalIgnoreCase);
         }

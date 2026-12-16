@@ -59,20 +59,11 @@ namespace Ink_Canvas.Helpers
 
             return (iconName ?? string.Empty).ToLowerInvariant() switch
             {
-                "cursor" => useLegacyFloatingIcons
-                    ? XamlGraphicsIconGeometries.LegacySolidCursorIcon
-                    : XamlGraphicsIconGeometries.SolidCursorIcon,
-                "lasso" => useLegacyFloatingIcons
-                    ? XamlGraphicsIconGeometries.LegacySolidLassoSelectIcon
-                    : XamlGraphicsIconGeometries.SolidLassoSelectIcon,
-                "board-select" => useLegacyFloatingIcons
-                    ? XamlGraphicsIconGeometries.LegacySolidLassoSelectIcon
-                    : XamlGraphicsIconGeometries.SolidLassoSelectIcon,
+                "cursor" or "lasso" or "board-select" or "roaming" => BoardSelectPath,
                 "pen" => useLegacyFloatingIcons
                     ? XamlGraphicsIconGeometries.LegacySolidPenIcon
                     : XamlGraphicsIconGeometries.SolidPenIcon,
                 "board-pen" => BoardPenPath,
-                "roaming" => BoardSelectPath,
                 "eraser" => useLegacyFloatingIcons
                     ? XamlGraphicsIconGeometries.LegacySolidEraserCircleIcon
                     : XamlGraphicsIconGeometries.SolidEraserCircleIcon,

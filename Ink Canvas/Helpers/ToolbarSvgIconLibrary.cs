@@ -71,9 +71,11 @@ namespace Ink_Canvas.Helpers
                         var data = pathElement.Attribute("d")?.Value;
                         if (string.IsNullOrWhiteSpace(data)) continue;
 
-                        // SVG defaults to non-zero fill. Prefixing F1 tells WPF to keep
-                        // compound phosphor paths and their cut-outs as authored.
-                        group.Children.Add(Geometry.Parse("F1 " + data));
+                        var fillRule = pathElement.Attribute("fill-rule")?.Value;
+                        var prefix = string.Equals(fillRule, "evenodd", StringComparison.OrdinalIgnoreCase)
+                            ? "F0 "
+                            : "F1 ";
+                        group.Children.Add(Geometry.Parse(prefix + data));
                     }
 
                     if (group.Children.Count == 0) continue;
