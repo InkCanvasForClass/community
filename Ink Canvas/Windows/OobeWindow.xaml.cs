@@ -146,7 +146,7 @@ namespace Ink_Canvas.Windows
                     CardEnableSplashScreen.IsOn = _settings.Appearance.EnableSplashScreen;
                     CardEnableTrayIcon.IsOn = _settings.Appearance.EnableTrayIcon;
                     CardShowQuickPanel.IsOn = _settings.Appearance.IsShowQuickPanel;
-                    CardEnableHotkeysInMouseMode.IsOn = _settings.Appearance.EnableHotkeysInMouseMode;
+                    CardEnableHotkeysInMouseMode.IsOn = _settings.Appearance.EnableGlobalHotkeys;
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -259,7 +259,7 @@ namespace Ink_Canvas.Windows
                     _settings.Appearance.EnableSplashScreen = CardEnableSplashScreen.IsOn;
                     _settings.Appearance.EnableTrayIcon = CardEnableTrayIcon.IsOn;
                     _settings.Appearance.IsShowQuickPanel = CardShowQuickPanel.IsOn;
-                    _settings.Appearance.EnableHotkeysInMouseMode = CardEnableHotkeysInMouseMode.IsOn;
+                    _settings.Appearance.EnableGlobalHotkeys = CardEnableHotkeysInMouseMode.IsOn;
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }

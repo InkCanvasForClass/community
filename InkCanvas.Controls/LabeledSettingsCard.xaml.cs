@@ -150,12 +150,44 @@ namespace Ink_Canvas.Controls
         }
 
         public static readonly DependencyProperty IsOnProperty = DependencyProperty.Register(
-            nameof(IsOn), typeof(bool), typeof(LabeledSettingsCard), new PropertyMetadata(false));
+            nameof(IsOn), typeof(bool), typeof(LabeledSettingsCard),
+            new PropertyMetadata(false, OnSwitchDisplayChanged));
 
         public bool IsOn
         {
             get => (bool)GetValue(IsOnProperty);
             set => SetValue(IsOnProperty, value);
+        }
+
+        /// <summary>在开关左侧显示明确的“已开启/已关闭”状态文字。</summary>
+        public static readonly DependencyProperty ShowSwitchStateProperty = DependencyProperty.Register(
+            nameof(ShowSwitchState), typeof(bool), typeof(LabeledSettingsCard),
+            new PropertyMetadata(false, OnSwitchDisplayChanged));
+
+        public bool ShowSwitchState
+        {
+            get => (bool)GetValue(ShowSwitchStateProperty);
+            set => SetValue(ShowSwitchStateProperty, value);
+        }
+
+        public static readonly DependencyProperty StateOnTextProperty = DependencyProperty.Register(
+            nameof(StateOnText), typeof(string), typeof(LabeledSettingsCard),
+            new PropertyMetadata("已开启", OnSwitchDisplayChanged));
+
+        public string StateOnText
+        {
+            get => (string)GetValue(StateOnTextProperty);
+            set => SetValue(StateOnTextProperty, value);
+        }
+
+        public static readonly DependencyProperty StateOffTextProperty = DependencyProperty.Register(
+            nameof(StateOffText), typeof(string), typeof(LabeledSettingsCard),
+            new PropertyMetadata("已关闭", OnSwitchDisplayChanged));
+
+        public string StateOffText
+        {
+            get => (string)GetValue(StateOffTextProperty);
+            set => SetValue(StateOffTextProperty, value);
         }
 
         public static readonly DependencyProperty ShowWhenProperty = DependencyProperty.Register(
@@ -195,6 +227,7 @@ namespace Ink_Canvas.Controls
             InitializeComponent();
             Loaded += LabeledSettingsCard_Loaded;
             DescriptionText.Visibility = Visibility.Collapsed;
+            UpdateSwitchStateDisplay();
         }
 
         private void LabeledSettingsCard_Loaded(object sender, RoutedEventArgs e)
@@ -203,6 +236,21 @@ namespace Ink_Canvas.Controls
                 ToggleSwitch.Name = SwitchName;
             DescriptionText.Visibility = string.IsNullOrEmpty(Description) ? Visibility.Collapsed : Visibility.Visible;
             ApplyIcon();
+            UpdateSwitchStateDisplay();
+        }
+
+        private static void OnSwitchDisplayChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is LabeledSettingsCard control)
+                control.UpdateSwitchStateDisplay();
+        }
+
+        private void UpdateSwitchStateDisplay()
+        {
+            if (SwitchStateText == null) return;
+            SwitchStateText.Visibility = ShowSwitchState ? Visibility.Visible : Visibility.Collapsed;
+            if (ShowSwitchState)
+                SwitchStateText.Text = IsOn ? StateOnText : StateOffText;
         }
 
         private void ToggleSwitch_Toggled(object sender, RoutedEventArgs e)

@@ -38,6 +38,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 SetupEventHandlers();
                 LoadMouseModeSetting();
                 _isLoaded = true;
+                UpdateHotkeyStatus();
             }
             catch (Exception ex)
             {
@@ -158,10 +159,49 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void LoadMouseModeSetting()
         {
+            CardEnableGlobalHotkeys.IsOn = SettingsManager.Settings.Appearance.EnableGlobalHotkeys;
             CardEnableHotkeysInMouseMode.IsOn = SettingsManager.Settings.Appearance.EnableHotkeysInMouseMode;
             CardKeepDrawingHotkeysInMouseMode.IsOn = SettingsManager.Settings.Appearance.KeepDrawingHotkeysInMouseMode;
             CardPassThroughMouseWheelInDrawingMode.IsOn = SettingsManager.Settings.Appearance.PassThroughMouseWheelInDrawingMode;
             CardEnablePPTPageKeyHook.IsOn = SettingsManager.Settings.Appearance.EnablePPTPageKeyHook;
+        }
+
+        private void ToggleSwitchEnableGlobalHotkeys_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            try
+            {
+                bool enabled = CardEnableGlobalHotkeys.IsOn;
+                SettingsManager.Settings.Appearance.EnableGlobalHotkeys = enabled;
+                SettingsManager.SaveSettingsToFile();
+
+                if (enabled)
+                    _hotkeyManager?.EnableHotkeyRegistration();
+                else
+                    _hotkeyManager?.DisableHotkeyRegistration();
+
+                UpdateHotkeyStatus();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"更新全局快捷键总开关时出错: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void UpdateHotkeyStatus()
+        {
+            if (HotkeyStatusText == null) return;
+
+            if (SettingsManager.Settings?.Appearance?.EnableGlobalHotkeys != true)
+            {
+                HotkeyStatusText.Text = HotkeyStrings.Hotkey_StatusOff;
+                return;
+            }
+
+            int registered = _hotkeyManager?.RegisteredHotkeyCount ?? 0;
+            HotkeyStatusText.Text = registered > 0
+                ? HotkeyStrings.Hotkey_StatusOnActive
+                : HotkeyStrings.Hotkey_StatusOnInactive;
         }
 
         private void ToggleSwitchKeepDrawingHotkeysInMouseMode_Toggled(object sender, RoutedEventArgs e)
@@ -173,9 +213,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 SettingsManager.SaveSettingsToFile();
                 if (_hotkeyManager != null && _mainWindow != null)
                 {
-                    bool isMouseMode = _mainWindow.inkCanvas.EditingMode == InkCanvasEditingMode.None;
+                    bool isMouseMode = string.Equals(_mainWindow.GetCurrentSelectedMode(), "cursor",
+                        StringComparison.OrdinalIgnoreCase);
                     _hotkeyManager.UpdateHotkeyStateForToolMode(isMouseMode);
                 }
+                UpdateHotkeyStatus();
             }
             catch (Exception ex)
             {
@@ -194,9 +236,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                 if (_hotkeyManager != null && _mainWindow != null)
                 {
-                    bool isCurrentlyMouseMode = _mainWindow.inkCanvas.EditingMode == InkCanvasEditingMode.None;
+                    bool isCurrentlyMouseMode = string.Equals(_mainWindow.GetCurrentSelectedMode(), "cursor",
+                        StringComparison.OrdinalIgnoreCase);
                     _hotkeyManager.UpdateHotkeyStateForToolMode(isCurrentlyMouseMode);
                 }
+                UpdateHotkeyStatus();
             }
             catch (Exception ex)
             {
@@ -262,8 +306,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private bool IsHotkeyConflict(Key key, ModifierKeys modifiers, string excludeHotkeyName)
         {
-            var registeredHotkeys = _hotkeyManager.GetRegisteredHotkeys();
-            foreach (var hotkey in registeredHotkeys)
+            // 冲突检测以配置文件为准，总开关关闭或鼠标模式暂停注册时也能正确判断。
+            var configuredHotkeys = _hotkeyManager.GetHotkeysFromConfigFile();
+            foreach (var hotkey in configuredHotkeys)
             {
                 if (hotkey.Name != excludeHotkeyName &&
                     hotkey.Key == key &&
@@ -308,12 +353,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     return;
                 }
 
-                if (_hotkeyManager.RegisterHotkey(hotkeyName, key, modifiers, action))
-                {
-                    _hotkeyManager.SaveHotkeysToSettings();
-                    LoadCurrentHotkeys();
-                    LogHelper.WriteLogToFile($"快捷键 {hotkeyName} 已更新为 {modifiers}+{key} 并保存", LogHelper.LogType.Event);
-                }
+                // RegisterHotkey 会先更新配置；当前总开关关闭或鼠标模式暂停时，注册可能暂不生效，
+                // 但配置仍然保存，下次启用后直接恢复。
+                _hotkeyManager.RegisterHotkey(hotkeyName, key, modifiers, action);
+                _hotkeyManager.SaveHotkeysToSettings();
+                LoadCurrentHotkeys();
+                UpdateHotkeyStatus();
+                LogHelper.WriteLogToFile($"快捷键 {hotkeyName} 已更新为 {modifiers}+{key} 并保存", LogHelper.LogType.Event);
             }
             catch (Exception ex)
             {
@@ -382,6 +428,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 _hotkeyManager.RegisterDefaultHotkeys();
                 _hotkeyManager.SaveHotkeysToSettings();
                 LoadCurrentHotkeys();
+                UpdateHotkeyStatus();
 
                 MessageBoxHelper.Show(this, HotkeyStrings.Hotkey_ResetCompleteMessage, HotkeyStrings.Hotkey_ResetCompleteTitle,
                     MessageBoxButton.OK, MessageBoxImage.Information);
@@ -400,6 +447,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 if (_hotkeyManager == null) return;
                 _hotkeyManager.SaveHotkeysToSettings();
+                UpdateHotkeyStatus();
                 MessageBoxHelper.Show(this, HotkeyStrings.Hotkey_SaveSuccessMessage, HotkeyStrings.Hotkey_SaveSuccessTitle,
                     MessageBoxButton.OK, MessageBoxImage.Information);
             }
