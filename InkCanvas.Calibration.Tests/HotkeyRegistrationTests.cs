@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.Windows;
@@ -24,6 +25,7 @@ namespace InkCanvas.Calibration.Tests
         {
             SettingsRoundTripPreservesPluginFallback();
             HotkeyPageShowsPluginFallbackOnlyWhenMasterSwitchIsOff();
+            BuiltInHotkeyEnabledStateControlsRegistration();
             PluginHotkeyFollowsMasterSwitchFallback();
             PluginHotkeyRemainsAvailableWhenMasterSwitchIsOn();
         }
@@ -56,6 +58,16 @@ namespace InkCanvas.Calibration.Tests
                 var undoItem = (HotkeyItem)page.FindName("UndoHotkey");
                 Check(undoItem?.FindName("RootCard") is SettingsCard,
                     "Hotkey rows must use the settings-center card template");
+                var enableSwitch = undoItem.FindName("ToggleSwitchHotkeyEnabled") as Switch;
+                Check(enableSwitch != null, "Hotkey rows must include an enable switch");
+                bool? reportedEnabled = null;
+                undoItem.HotkeyEnabledChanged += (_, args) => reportedEnabled = args.IsEnabled;
+                undoItem.SetHotkeyEnabled(true);
+                reportedEnabled = null;
+                enableSwitch.IsOn = false;
+                Check(reportedEnabled == false && !undoItem.IsHotkeyEnabled,
+                    "Hotkey enable switch must report disabled state changes");
+                undoItem.SetHotkeyEnabled(true);
 
                 typeof(HotkeyPage).GetMethod("LoadMouseModeSetting", Members).Invoke(page, null);
                 Check(allowCard.IsOn, "Plugin fallback card must reflect the saved setting");
@@ -70,6 +82,66 @@ namespace InkCanvas.Calibration.Tests
             finally
             {
                 SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void BuiltInHotkeyEnabledStateControlsRegistration()
+        {
+            var previousSettings = SettingsManager.Settings;
+            string configPath = Path.Combine(App.RootPath, "Configs", "HotkeyConfig.json");
+            string originalConfig = File.Exists(configPath) ? File.ReadAllText(configPath) : null;
+            MainWindow window = null;
+            GlobalHotkeyManager manager = null;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(configPath));
+                File.WriteAllText(configPath,
+                    "{\n  \"Version\": \"1.0\",\n  \"Hotkeys\": [\n" +
+                    "    { \"Name\": \"DrawLine\", \"Key\": \"F22\", \"Modifiers\": \"Alt\" }\n" +
+                    "  ]\n}");
+                SettingsManager.Settings = CreateSettings(masterEnabled: true, pluginFallbackEnabled: false);
+                SettingsManager.Settings.Appearance.EnableHotkeysInMouseMode = true;
+                (window, manager) = CreateManager();
+
+                var configured = manager.GetHotkeysFromConfigFile();
+                Check(configured.Count == 1 && configured[0].Enabled,
+                    "Legacy hotkey configs without Enabled must default to enabled");
+                Check(manager.RegisterHotkey("DrawLine", Key.F22, ModifierKeys.Alt, () => { }),
+                    "Enabled hotkey should register");
+                Check(manager.RegisteredHotkeyCount == 1, "Hotkey registration count should be one");
+
+                Check(manager.SetHotkeyEnabled("DrawLine", false), "Disabling a hotkey should update config");
+                Check(manager.RegisteredHotkeyCount == 0,
+                    "Disabling a hotkey must unregister it immediately");
+                configured = manager.GetHotkeysFromConfigFile();
+                Check(configured.Count == 1 && !configured[0].Enabled,
+                    "Disabled hotkey state must be readable from config");
+                Check(File.ReadAllText(configPath).Contains("\"Enabled\": false"),
+                    "Disabled hotkey state must persist to disk");
+                Check(!manager.RegisterHotkey("DrawLine", Key.F22, ModifierKeys.Alt, () => { }),
+                    "Disabled hotkey must not register when config is loaded again");
+
+                manager.RefreshHotkeyRegistrationFromSettings();
+                Check(manager.RegisteredHotkeyCount == 0,
+                    "An all-disabled config must not fall back to registering default hotkeys");
+
+                Check(manager.SetHotkeyEnabled("DrawLine", true), "Enabling a hotkey should update config");
+                Check(manager.RegisteredHotkeyCount == 1,
+                    "Enabling a hotkey should register it in the current context");
+                Check(manager.SetHotkeyEnabled("DrawLine", false), "Hotkey cleanup should succeed");
+            }
+            finally
+            {
+                Dispose(manager, window, previousSettings);
+                if (originalConfig != null)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(configPath));
+                    File.WriteAllText(configPath, originalConfig);
+                }
+                else if (File.Exists(configPath))
+                {
+                    File.Delete(configPath);
+                }
             }
         }
 
