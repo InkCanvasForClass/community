@@ -53,10 +53,12 @@ namespace Ink_Canvas
         private double _boardRoamingBoothStartX;
         private double _boardRoamingBoothStartY;
 
-        internal void ActivateBoardRoamingMode()
+        internal void ActivateBoardRoamingMode(bool togglePopupWhenActive = true, bool hideSubPanels = true)
         {
             if (IsBoardRoamingMode)
             {
+                if (!togglePopupWhenActive) return;
+                UpdateBoardRoamingPopupPlacementTarget();
                 if (AnimationsHelper.IsPopupTargetingOpen(BoardRoamingPopup))
                 {
                     AnimationsHelper.HidePopupWithSlideAndFade(BoardRoamingPopup);
@@ -68,11 +70,27 @@ namespace Ink_Canvas
                 return;
             }
 
-            if (currentMode != 1) return;
+            if (currentMode != 0 && currentMode != 1) return;
+            // 视频展台沿用“漫游”作为默认预览拖动工具，但预览缩放/旋转仍走展台自己的手势链，
+            // 不能进入白板的选区平移/双指缩放状态机。
+            if (_isVideoPresenterSpecialMode)
+            {
+                if (!SetCurrentToolMode(InkCanvasEditingMode.None)) return;
+                UpdateCurrentToolMode("roaming");
+                UpdateBoardRoamingButtonState();
+                SetCursorBasedOnEditingMode(inkCanvas);
+                return;
+            }
+
             if (IsCurrentPageFrozen)
             {
                 TryBlockFrozenPageMutation();
                 return;
+            }
+
+            if (currentMode == 0 && !IsExternalAnnotationActive)
+            {
+                ActivateDesktopAnnotationSurfaceForRoaming();
             }
 
             HideEdgeExpandHint();
@@ -88,9 +106,38 @@ namespace Ink_Canvas
 
             UpdateCurrentToolMode("roaming");
             _boardRoamingViewportWorldPosition = new Point();
-            HideSubPanels("roaming");
+            if (hideSubPanels)
+                HideSubPanels("roaming");
+            else
+                SetFloatingBarHighlightPosition("roaming");
             UpdateBoardRoamingButtonState();
             SetCursorBasedOnEditingMode(inkCanvas);
+        }
+
+        /// <summary>
+        /// 桌面批注态从鼠标进入漫游时，先把透明批注画布恢复为可命中状态。
+        /// 否则窗口虽然不再穿透，触摸/鼠标仍会被已经隐藏的 InkCanvas 过滤掉。
+        /// </summary>
+        private void ActivateDesktopAnnotationSurfaceForRoaming()
+        {
+            if (GridTransparencyFakeBackground != null)
+            {
+                GridTransparencyFakeBackground.Opacity = 1;
+                GridTransparencyFakeBackground.Background =
+                    new SolidColorBrush(StringToColor("#01FFFFFF"));
+            }
+
+            SetTransparentNotHitThrough();
+            if (inkCanvas != null)
+            {
+                inkCanvas.IsHitTestVisible = true;
+                inkCanvas.Visibility = Visibility.Visible;
+            }
+
+            if (GridBackgroundCoverHolder != null)
+                GridBackgroundCoverHolder.Visibility = Visibility.Visible;
+            if (GridInkCanvasSelectionCover != null)
+                GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
         }
 
         private void ResetBoardRoamingInput()
@@ -112,22 +159,71 @@ namespace Ink_Canvas
             inkCanvas.ReleaseStylusCapture();
         }
 
+        private bool IsRoamingToolSelected
+            => (currentMode == 0 || currentMode == 1)
+               && string.Equals(_currentToolMode, "roaming", StringComparison.Ordinal);
+
         private bool IsBoardRoamingMode
-            => currentMode == 1 && string.Equals(_currentToolMode, "roaming", StringComparison.Ordinal);
+            => !_isVideoPresenterSpecialMode && IsRoamingToolSelected;
 
         private void UpdateBoardRoamingButtonState()
         {
-            if (FindView("board.roaming") is not BoardToolbarButton roamingButton) return;
-
             var foreground = Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush
                 ?? Brushes.White;
             var accent = Application.Current.TryFindResource("FloatingBarAccentBrush") as Brush
                 ?? new SolidColorBrush(Color.FromRgb(37, 99, 235));
-            var isSelected = IsBoardRoamingMode;
+            var isSelected = IsRoamingToolSelected;
 
-            roamingButton.Background = isSelected ? accent : Brushes.Transparent;
-            roamingButton.IconGeometryDrawing.Brush = isSelected ? Brushes.White : foreground;
-            roamingButton.Foreground = isSelected ? Brushes.White : foreground;
+            void ClearBoardToolHighlight(string id)
+            {
+                if (FindView(id) is not BoardToolbarButton button) return;
+                button.Background = Brushes.Transparent;
+                button.IconGeometryDrawing.Brush = foreground;
+                button.IconBrush = foreground;
+                button.Foreground = foreground;
+            }
+
+            // 视频展台切到漫游时不会调用 HideSubPanels("roaming")，必须在这里清掉
+            // 上一个工具遗留的蓝底，保证板工具栏始终只有一个工具高光。
+            if (isSelected)
+            {
+                ClearBoardToolHighlight("board.pen");
+                ClearBoardToolHighlight("board.select");
+                ClearBoardToolHighlight("board.eraser");
+                ClearBoardToolHighlight("board.strokeEraser");
+                ClearBoardToolHighlight("board.shape");
+            }
+
+            if (FindView("board.roaming") is BoardToolbarButton roamingButton)
+            {
+                roamingButton.Background = isSelected ? accent : Brushes.Transparent;
+                roamingButton.IconBrush = isSelected ? Brushes.White : foreground;
+                roamingButton.IconGeometryDrawing.Brush = isSelected ? Brushes.White : foreground;
+                roamingButton.Foreground = isSelected ? Brushes.White : foreground;
+            }
+        }
+
+        /// <summary>
+        /// The roaming popup is shared by the floating toolbar and the board toolbar.
+        /// Refresh its PlacementTarget from the toolbar that is currently active so the
+        /// unified placement callback always receives the real trigger button.
+        /// </summary>
+        private void UpdateBoardRoamingPopupPlacementTarget()
+        {
+            if (BoardRoamingPopup == null) return;
+
+            bool boardToolbarActive = currentMode == 1 || _isVideoPresenterSpecialMode;
+            FrameworkElement primary = boardToolbarActive
+                ? FindView("board.roaming") as FrameworkElement
+                : Roaming_Icon;
+            FrameworkElement fallback = boardToolbarActive
+                ? Roaming_Icon
+                : FindView("board.roaming") as FrameworkElement;
+
+            FrameworkElement target = primary?.IsVisible == true ? primary : fallback;
+            if (target == null) target = primary ?? fallback;
+            if (target != null)
+                BoardRoamingPopup.PlacementTarget = target;
         }
 
         private void BeginBoardRoaming(Point point)
@@ -682,6 +778,7 @@ namespace Ink_Canvas
         {
             if (BoardRoamingPopup == null || BoardRoamingPopupContent == null) return;
 
+            UpdateBoardRoamingPopupPlacementTarget();
             AttachBoardRoamingPopupEvents();
             // 这里是「先硬关再打开」而不是「收起动画」：下面要按内容真实尺寸刷新布局，
             // 带着未归位的 RenderTransform 量出来的尺寸是错的（详见 PopupOverflowRoom）。

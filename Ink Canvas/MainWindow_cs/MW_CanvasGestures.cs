@@ -61,6 +61,7 @@ namespace Ink_Canvas
             if (IsBoardRoamingMode || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
                 || IsCurrentPageFrozen || (ArePPTControlsVisible
                     && !Settings.PowerPointSettings.IsEnableTwoFingerGestureInPresentationMode)) return false;
+            if (!IsCanvasTwoFingerGestureEligibleForCurrentTool()) return false;
 
             return currentMode == 1
                 ? Settings.Gesture.IsEnableTwoFingerTranslateBoard || Settings.Gesture.IsEnableTwoFingerZoomBoard
@@ -102,21 +103,9 @@ namespace Ink_Canvas
                 || isPalmEraserActive || _palmGroupErasing
                 || _canvasGestureContacts.Keys.Any(id => _palmSuppressedTouches.Contains(id))) return false;
 
-            // Nearby point-only contacts may still be a calibrated palm. Allow the grouping window
-            // to decide; separated fingers do not need to wait for that window.
-            if (_palmGroupSavedMode.HasValue)
-            {
-                EvaluatePalmGroup();
-                if (isPalmEraserActive || _palmGroupErasing) return false;
-                var contacts = _canvasGestureContacts.Values.ToArray();
-                var first = contacts[0].GetTouchPoint(inkCanvas).Position;
-                var second = contacts[1].GetTouchPoint(inkCanvas).Position;
-                var record = Settings.Advanced.TouchCalibration;
-                if (record != null && Math.Abs(first.X - second.X) <= record.OutlineWidth * record.GroupTolerance
-                    && Math.Abs(first.Y - second.Y) <= record.OutlineHeight * record.GroupTolerance
-                    && Environment.TickCount64 - _canvasGestureFirstTouchTime < record.WindowMilliseconds)
-                    return false;
-            }
+            // 多指手掌擦候选优先：触点还在手掌范围内且处于判定窗口时，不能先切进双指手势。
+            // 分开很远的正常双指手势无需等待该窗口。
+            if (IsPendingPalmGroupGestureContest()) return false;
 
             _canvasGestureOwnsTouchInput = true;
             _canvasGestureIgnoreManipulation = true;

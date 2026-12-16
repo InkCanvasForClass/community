@@ -233,6 +233,28 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 设置页修改视频展台选项后调用：把已保存状态同步到弹窗菜单和工具栏高亮。
+        /// 视频展台未打开时也只更新控件，不启动摄像头或改变当前模式。
+        /// </summary>
+        public void RefreshVideoBoothSettingsFromSettings()
+        {
+            SyncPhotoCorrectionAccelerationComboBox();
+            SyncBoothScanControls();
+            SyncBoothPhotoCorrectionControl();
+            SyncBoothBrightnessSlider();
+            SyncBoothMirrorToggles();
+            ApplyVideoBoothMenuOpacity();
+            UpdateBoothToolbarItemStates();
+        }
+
+        public void ApplyVideoBoothMenuOpacity()
+        {
+            if (BoothPopupContent == null) return;
+            var opacity = Settings?.Canvas?.VideoPresenterMenuOpacity ?? 1.0;
+            BoothPopupContent.Opacity = Math.Clamp(opacity, 0.5, 1.0);
+        }
+
+        /// <summary>
         /// 视频展台模式下展开/收起右侧页码预览面板（等同点击右侧页码按钮）。
         /// 供右侧工具栏的「展开」按钮调用，须在 UI 线程。
         /// </summary>
@@ -260,15 +282,7 @@ namespace Ink_Canvas
         {
             if (BoothPopup == null) return;
 
-            // 打开 BoothPopup 前同步加速模式 ComboBox 选中项。
-            // WireUpBoothPopupContentEvents 在 LoadSettings 之前调用，无法读到用户保存的值，
-            // 必须在此处（LoadSettings 已完成）同步，避免 ComboBox 始终显示 CPU。
-            SyncPhotoCorrectionAccelerationComboBox();
-            SyncBoothScanControls();
-            // 同步亮度滑块：从 Settings 读值 + 按摄像头支持情况启用/禁用
-            SyncBoothBrightnessSlider();
-            // 同步镜像状态（从 Settings 恢复 + 应用到 LayoutTransform）
-            SyncBoothMirrorToggles();
+            RefreshVideoBoothSettingsFromSettings();
 
             if (AnimationsHelper.IsPopupTargetingOpen(BoothPopup))
             {
@@ -500,7 +514,8 @@ namespace Ink_Canvas
         ///   1. 画布处于书写/擦除编辑模式（EditingMode = Ink / 点擦 / 线擦）；
         ///   2. 多指书写正在采集笔迹（该触点属于书写，不是手势）；
         ///   3. 逻辑工具是笔 / 橡皮 / 图形（Cursor 亦不允许，见下方说明）。
-        /// 只有明确的"选择 / 漫游"工具才允许单指拖动预览。
+        /// 只有明确的"漫游"工具才允许单指拖动预览；套索选择保留给画布原生选择，
+        /// 避免单指既选择又把摄像头画面拖走。
         /// 之所以要多个信号取并集：实测存在"工具模式与编辑模式不一致"的启动态
         /// （逻辑工具报 Cursor，但 EditingMode 已是 Ink，用户看到的就是笔模式），
         /// 只看逻辑工具会让单指既写字又把画面拖走。
@@ -521,20 +536,38 @@ namespace Ink_Canvas
                 && (_activeTouchStrokeIds.Count > 0 || _activeRealtimeTouchStrokeIds.Count > 0))
                 return false;
 
-            // 3. 逻辑工具：只有明确的选择/漫游工具才允许单指拖动预览。
+            // 3. 逻辑工具：只有明确的漫游工具才允许单指拖动预览。
             //    注意这里**不接受 Cursor**：_currentToolMode 的初始值就是 "cursor"，
             //    在用户没点过任何工具时它会与真实画布状态不一致（画布已是笔模式、工具却报 Cursor），
             //    之前正是这个不一致让"笔下单指"被当成可拖动预览。
             switch (ResolveLogicalInkTool())
             {
-                case LogicalInkTool.Select:
                 case LogicalInkTool.BoardRoam:
                     return true;
                 default:
-                    // Pen / PointEraser / StrokeEraser / Shape / Cursor：不驱动预览
+                    // Select（套索选择）/ Pen / PointEraser / StrokeEraser / Shape / Cursor：不驱动预览
                     return false;
             }
         }
+
+        /// <summary>
+        /// 视频展台内，当前逻辑工具是否允许 WPF InkCanvas 保持笔编辑模式。
+        /// 漫游、套索、光标、橡皮和图形都不能被"自动恢复"成 Ink，
+        /// 否则展台漫游会落回 WPF 输入栈并在拖动画面的同时写出墨迹。
+        /// </summary>
+        private bool CanUseWpfInkEditingModeInBooth()
+            => _isVideoPresenterSpecialMode
+               && drawingShapeMode == 0
+               && ResolveLogicalInkTool() == LogicalInkTool.Pen
+               && !RawBoothWpfInkMustStayNone
+               && !IsWinRTInkPipelineAvailable;
+
+        /// <summary>
+        /// 展台内漫游/光标工具不应进入 WPF 手写笔采集。
+        /// </summary>
+        private bool IsBoothPreviewPointerTool()
+            => _isVideoPresenterSpecialMode
+               && ResolveLogicalInkTool() is LogicalInkTool.BoardRoam or LogicalInkTool.Cursor;
 
         /// <summary>
         /// 展台模式不支持双指旋转手势（画面旋转请用展台菜单的旋转按钮），
@@ -660,9 +693,9 @@ namespace Ink_Canvas
                 // 不强制切 EditingMode：保留用户当前模式。
                 //   - 笔模式（Ink）：用户可在预览画面上绘制墨迹批注，触摸手势不会拖动预览
                 //     （Main_Grid_ManipulationDelta 在 Ink 模式下走正常墨迹绘制路径，不走特殊模式缩放）
-                //   - 选择模式（Select）：触摸手势用于拖动/缩放摄像头预览画面
-                //     （Main_Grid_ManipulationDelta 在 Select 模式下走 VideoPresenterSpecialMode_ManipulationDelta）
-                // 用户可以在视频展台期间随时切换笔/选择工具来改变行为。
+                //   - 漫游模式：触摸手势用于拖动/缩放摄像头预览画面
+                //   - 套索选择模式（Select）：正常套索选择墨迹与对象，不拖动预览
+                // 用户可以在视频展台期间随时切换笔/套索选择/漫游工具来改变行为。
 
                 // 显示占位文字（直到摄像头找到并开始预览）
                 // 仅当恢复到直播页时才显示正在查找设备；若恢复到照片页，直接隐藏占位文字，严禁启动摄像头
@@ -730,17 +763,13 @@ namespace Ink_Canvas
 
                 // 同步逻辑工具与工具栏高亮。必须放在 RebuildBoardToolbar() 之后：
                 // 重建会生成全新的按钮实例，之前套用的选中背景会丢失。
-                // 进入展台默认使用选择/鼠标工具：先同步落定，避免先用白板笔高亮、
-                // 再被模式默认切换，出现“工具已是选择但蓝色高光仍在笔上”。
+                // 进入展台默认使用漫游：先同步落定，避免先用白板笔高亮，
+                // 同时把套索选择保留为真正的选择工具。
                 if (inkCanvas != null)
                 {
                     drawingShapeMode = 0;
                     forceEraser = false;
-                    SetCurrentToolMode(InkCanvasEditingMode.Select);
-                    UpdateCurrentToolMode("select");
-                    SetFloatingBarHighlightPosition("select");
-                    // HideSubPanels 同时负责浮动栏和板工具栏按钮的高亮
-                    HideSubPanels("select", true);
+                    ActivateBoardRoamingMode(togglePopupWhenActive: false, hideSubPanels: false);
                 }
 
                 // 展台沿用进入前模式的手势设置；进入后按当前模式重建多指书写运行时，
@@ -2270,7 +2299,7 @@ namespace Ink_Canvas
         /// - 单指拖动：平移预览图（同步平移 inkCanvas 墨迹）
         /// - 双指捏合：以 2 指线段中心为锚点等比缩放预览图（同步缩放 inkCanvas 墨迹）
         /// 这是 WPF 图片查看器的常见行为（如 Windows 照片查看器、Photoshop），符合用户直觉。
-        /// 无论 inkCanvas.EditingMode 是 Ink 还是 Select，特殊模式下触摸手势都用于操作预览图。</summary>
+        /// 单指仅在漫游工具下操作预览图；双指手势用于平移/缩放预览图。</summary>
         private void VideoPresenterSpecialMode_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
         {
             if (!_isVideoPresenterSpecialMode) return;
@@ -2410,7 +2439,7 @@ namespace Ink_Canvas
             }
         }
 
-        /// <summary>鼠标拖动处理：在特殊模式 + 非 Ink 模式下，鼠标左键拖动移动摄像头预览画面。
+        /// <summary>鼠标拖动处理：在特殊模式 + 漫游工具下，鼠标左键拖动移动摄像头预览画面。
         /// 触摸通过 Manipulation 事件处理，但鼠标事件不会提升为 Manipulation，需要单独处理。
         /// 此方法在 inkCanvas_PreviewMouseDown 中调用，设置 e.Handled=true 阻止 InkCanvas 内部框选。</summary>
         private bool VideoPresenterSpecialMode_HandleMouseDown(MouseButtonEventArgs e)
@@ -2427,7 +2456,7 @@ namespace Ink_Canvas
             // 而触摸会被 WPF 提升成鼠标事件；只看 EditingMode 的话，"单指写字"会同时把预览画面拖走。
             if (!AllowBoothSingleFingerPreview()) return false;
 
-            // 选择/漫游工具：阻止 InkCanvas 框选，启动鼠标拖动
+            // 漫游工具：阻止 InkCanvas 框选，启动鼠标拖动
             CommitBoothInkPreview();
             _isBoothMouseDragging = true;
             _boothMouseDragStartOrigin = e.GetPosition(VideoPresenterSpecialModeContainer);
@@ -2445,6 +2474,7 @@ namespace Ink_Canvas
             }
             // 捕获鼠标，确保 Move/Up 事件能收到
             inkCanvas.CaptureMouse();
+            SetCursorBasedOnEditingMode(inkCanvas);
             e.Handled = true;
             return true;
         }
@@ -2523,10 +2553,16 @@ namespace Ink_Canvas
             {
                 targetMode = _boothTouchSavedInkEditingMode.Value;
                 _boothTouchSavedInkEditingMode = null;
+                // 手势开始时第一指可能正在用 WPF 书写，但用户随后已切到漫游/套索等工具。
+                // 此时绝不能把陈旧的 Ink 快照恢复回来，否则漫游会重新变成 WPF 书写。
+                if (targetMode == InkCanvasEditingMode.Ink && !CanUseWpfInkEditingModeInBooth())
+                    return;
             }
-            else if (_isVideoPresenterSpecialMode && inkCanvas.EditingMode == InkCanvasEditingMode.None && drawingShapeMode == 0 && !_isBoothMouseDragging)
+            else if (_isVideoPresenterSpecialMode && inkCanvas.EditingMode == InkCanvasEditingMode.None
+                     && drawingShapeMode == 0 && !_isBoothMouseDragging && CanUseWpfInkEditingModeInBooth())
             {
-                // 兜底：若没有保存的值，但处于展台且当前模式异常停留在 None，恢复为 Ink
+                // 兜底：只有当前确实是用 WPF 输入栈的笔工具时，才把异常停留的 None 恢复为 Ink。
+                // 漫游/套索/光标/橡皮必须保持各自模式，不能被这里改回书写。
                 targetMode = InkCanvasEditingMode.Ink;
             }
             else
@@ -2544,6 +2580,14 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile(
                     $"[Booth] 恢复画布编辑模式失败，尝试保底恢复 (source={source}, saved={targetMode}, current={inkCanvas.EditingMode}): {ex}",
                     LogHelper.LogType.Warning);
+            }
+
+            if (!CanUseWpfInkEditingModeInBooth())
+            {
+                LogHelper.WriteLogToFile(
+                    $"[Booth] 当前不是 WPF 笔工具，跳过保底 Ink 恢复 (source={source}, current={inkCanvas.EditingMode})",
+                    LogHelper.LogType.Info);
+                return;
             }
 
             try
@@ -2572,6 +2616,7 @@ namespace Ink_Canvas
 
             // 恢复用户选择的 EditingMode（失败时保证不会把画布留在 None）
             RestoreBoothInkEditingMode("mouse-up");
+            SetCursorBasedOnEditingMode(inkCanvas);
             e.Handled = true;
         }
 
@@ -3794,6 +3839,14 @@ namespace Ink_Canvas
             UpdateBoothToolbarItemStates();
         }
 
+        private void SyncBoothPhotoCorrectionControl()
+        {
+            if (ToggleBtnPhotoCorrection == null) return;
+            var enabled = Settings?.Automation?.IsEnablePhotoCorrection == true;
+            if (ToggleBtnPhotoCorrection.IsChecked != enabled)
+                ToggleBtnPhotoCorrection.IsChecked = enabled;
+        }
+
         /// <summary>
         /// 从 Settings 同步加速模式 ComboBox 选中项。
         /// 因 WireUpBoothPopupContentEvents 早于 LoadSettings 执行，需在 BoothPopup 打开时补同步。
@@ -4212,8 +4265,17 @@ namespace Ink_Canvas
             if (BoothPopupContent?.PhotoCorrectionAccelerationComboBox == null) return;
             int idx = BoothPopupContent.PhotoCorrectionAccelerationComboBox.SelectedIndex;
             if (idx < 0 || idx > 2) return;
-            var newMode = (PhotoCorrectionAccelerationMode)idx;
-            if (Settings.Automation.PhotoCorrectionAcceleration == newMode) return;
+            ApplyVideoBoothPhotoCorrectionAccelerationMode((PhotoCorrectionAccelerationMode)idx);
+        }
+
+        /// <summary>
+        /// 保存并校验照片矫正加速模式；运行环境不支持所选模式时自动回退到可用模式。
+        /// </summary>
+        public PhotoCorrectionAccelerationMode ApplyVideoBoothPhotoCorrectionAccelerationMode(
+            PhotoCorrectionAccelerationMode newMode)
+        {
+            if (Settings?.Automation == null) return newMode;
+            if (Settings.Automation.PhotoCorrectionAcceleration == newMode) return newMode;
             Settings.Automation.PhotoCorrectionAcceleration = newMode;
             SaveSettingsToFile();
 
@@ -4228,12 +4290,17 @@ namespace Ink_Canvas
                 Settings.Automation.PhotoCorrectionAcceleration = effective;
                 SaveSettingsToFile();
                 // 同步 ComboBox 显示（避免显示与实际不符）
-                BoothPopupContent.PhotoCorrectionAccelerationComboBox.SelectedIndex = (int)effective;
-                ShowBoothTransientMessage(
-                    $"{newMode} 不可用，已回退到 {effective}" +
-                    (newMode == PhotoCorrectionAccelerationMode.CUDA
-                        ? "（未检测到 NVIDIA 显卡）"
-                        : string.Empty));
+                var popupCombo = BoothPopupContent?.PhotoCorrectionAccelerationComboBox;
+                if (popupCombo != null && popupCombo.SelectedIndex != (int)effective)
+                    popupCombo.SelectedIndex = (int)effective;
+                if (_isVideoPresenterSpecialMode)
+                {
+                    ShowBoothTransientMessage(
+                        $"{newMode} 不可用，已回退到 {effective}" +
+                        (newMode == PhotoCorrectionAccelerationMode.CUDA
+                            ? "（未检测到 NVIDIA 显卡）"
+                            : string.Empty));
+                }
             }
             else
             {
@@ -4246,9 +4313,12 @@ namespace Ink_Canvas
                     || Settings.Automation.PhotoCorrectionAcceleration == PhotoCorrectionAccelerationMode.CUDA
                     || (effective == PhotoCorrectionAccelerationMode.CUDA && newMode != PhotoCorrectionAccelerationMode.CUDA))
                 {
-                    ShowBoothTransientMessage("加速模式切换将在下次启动后完全生效");
+                    if (_isVideoPresenterSpecialMode)
+                        ShowBoothTransientMessage("加速模式切换将在下次启动后完全生效");
                 }
             }
+
+            return effective;
         }
 
         /// <summary>
@@ -5255,6 +5325,8 @@ namespace Ink_Canvas
         /// 当前是否处于视频展台特殊模式（全屏预览激活）。供 IVideoBoothService 读取。
         /// </summary>
         public bool IsVideoBoothActive => _isVideoPresenterSpecialMode;
+
+        public bool IsVideoBoothPhotoPage => _isVideoPresenterSpecialMode && _boothCurrentPhotoIndex >= 0;
 
         /// <summary>
         /// 当前是否处于展台照片预览页（特殊模式下正在查看已拍照片，而非直播画面）。

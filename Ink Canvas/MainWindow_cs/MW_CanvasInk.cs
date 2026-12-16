@@ -28,7 +28,7 @@ namespace Ink_Canvas
         /// <summary>推断当前画布工具。</summary>
         internal PluginInkTool GetPluginCurrentTool()
         {
-            if (IsBoardRoamingMode) return PluginInkTool.Roaming;
+            if (IsRoamingToolSelected) return PluginInkTool.Roaming;
             if (drawingShapeMode != 0) return PluginInkTool.Shape;
 
             return inkCanvas.EditingMode switch

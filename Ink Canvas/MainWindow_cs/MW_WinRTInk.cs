@@ -558,8 +558,7 @@ namespace Ink_Canvas
         {
             if (_winRTPalmActive || !TryApplyWinRTPalmSizeOverride(ref width, ref height))
                 return;
-            if (GetPalmEraserRuntimeBlockReason(
-                    RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip) != null)
+            if (GetPalmEraserRuntimeBlockReason(allowMultiTouchWriting: true) != null)
                 return;
 
             var tracker = new PalmEraserContactTracker();
@@ -1244,8 +1243,7 @@ namespace Ink_Canvas
             _winRTInkInputGate.PageFrozen = IsCurrentPageFrozen;
             _winRTInkInputGate.MultiTouchWriting = GestureMultiTouchEnabledForCurrentContext || isInMultiTouchMode;
             _winRTInkInputGate.TwoFingerGestureAllowed = ResolveTwoFingerGestureAllowed();
-            bool winRTPalmAvailable = GetPalmEraserRuntimeBlockReason(
-                RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip) == null;
+            bool winRTPalmAvailable = GetPalmEraserRuntimeBlockReason(allowMultiTouchWriting: true) == null;
             _winRTInkInputGate.PalmEraserEnabled = winRTPalmAvailable;
             _winRTInkInputGate.PalmSizeOverrideEnabled =
                 RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip;
@@ -1315,6 +1313,8 @@ namespace Ink_Canvas
         {
             if (_pluginCanvasGestureHandler != null)
                 return true;
+            if (!IsCanvasTwoFingerGestureEligibleForCurrentTool())
+                return false;
             if (IsInPPTPresentationMode)
                 return Settings.PowerPointSettings.IsEnableTwoFingerGestureInPresentationMode
                        && Settings.Gesture.IsEnableTwoFingerGesture;
