@@ -54,10 +54,14 @@ namespace Ink_Canvas.Helpers
 
         public static string GetGeometry(string iconName)
         {
+            var normalizedName = (iconName ?? string.Empty).ToLowerInvariant();
+            if (normalizedName is "highlight" or "laser-pen" or "booth-menu")
+                return ToolbarSvgIconLibrary.GetIconPath(normalizedName, solid: false);
+
             bool useLegacyFloatingIcons =
                 SettingsManager.Settings?.Appearance?.UseLegacyFloatingBarUI == true;
 
-            return (iconName ?? string.Empty).ToLowerInvariant() switch
+            return normalizedName switch
             {
                 "cursor" => useLegacyFloatingIcons
                     ? XamlGraphicsIconGeometries.LegacySolidCursorIcon
@@ -130,7 +134,7 @@ namespace Ink_Canvas.Helpers
                 "booth-scan" => FluentSystemIcons.DocumentBulletList_24_Regular,
                 "booth-import" => FluentSystemIcons.ImageMultiple_24_Regular,
                 "booth-export" => FluentSystemIcons.Save_24_Regular,
-                "booth-menu" => FluentSystemIcons.Options_24_Regular,
+                "booth-menu" => FluentSystemIcons.Navigation_24_Regular,
                 "booth-expand" => FluentSystemIcons.ChevronUp_24_Regular,
                 _ => null
             };

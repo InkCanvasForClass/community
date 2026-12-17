@@ -73,12 +73,12 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             var fontIcon = new FontIcon
             {
                 Icon = icon,
-                Width = 24,
-                Height = 24,
+                Width = 20,
+                Height = 20,
                 VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                FontSize = 24,
-                Margin = new Thickness(0, -1, 0, 0)
+                FontSize = 20,
+                Margin = new Thickness(0)
             };
             if (btn.Foreground is Brush foreground)
                 fontIcon.Foreground = foreground;

@@ -120,7 +120,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
                 VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 FontSize = 24,
-                Margin = new Thickness(0, -1, 0, 0)
+                Margin = new Thickness(0, 1, 0, 0)
             };
 
             int index = buttonContent.Children.IndexOf(oldIcon);
