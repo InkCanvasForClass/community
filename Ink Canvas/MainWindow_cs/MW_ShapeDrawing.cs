@@ -150,6 +150,7 @@ namespace Ink_Canvas
         /// 用于存储是否是"选中"状态，便于后期抬笔后不做切换到笔的处理
         /// </summary>
         private bool isLongPressSelected;
+        private UIElement _shapeToolButtonFeedbackElement;
 
         private sealed class ShapeToolRestoreState
         {
@@ -246,6 +247,7 @@ namespace Ink_Canvas
         {
             if (mode <= 0) return;
 
+            ResetShapeToolButtonFeedback();
             CaptureShapeToolReturnStateIfNeeded();
             _shapeMenuPending = false;
             _shapeMenuSelectionCommitted = true;
@@ -262,6 +264,26 @@ namespace Ink_Canvas
             UpdateCurrentToolMode("shape");
             isLongPressSelected = pinned;
             DrawShapePromptToPen();
+        }
+
+        private void ShowShapeToolButtonPressFeedback(UIElement element)
+        {
+            if (element == null) return;
+
+            ResetShapeToolButtonFeedback();
+            element.BeginAnimation(OpacityProperty, null);
+            element.Opacity = 0.3;
+            _shapeToolButtonFeedbackElement = element;
+        }
+
+        private void ResetShapeToolButtonFeedback()
+        {
+            var element = _shapeToolButtonFeedbackElement;
+            _shapeToolButtonFeedbackElement = null;
+            if (element == null) return;
+
+            element.BeginAnimation(OpacityProperty, null);
+            element.Opacity = 1;
         }
 
         private void OnShapeDrawPopupClosed()
@@ -297,6 +319,7 @@ namespace Ink_Canvas
             _shapeToolRestoreState = null;
             _shapeMenuPending = false;
             _shapeMenuSelectionCommitted = false;
+            ResetShapeToolButtonFeedback();
             if ((_shapeDrawSessions?.Count ?? 0) > 0) CancelShapeDrawSessions();
             drawingShapeMode = 0;
             isLongPressSelected = false;
@@ -334,6 +357,9 @@ namespace Ink_Canvas
             {
                 _restoringShapeToolState = false;
             }
+
+            // UpdateCurrentToolMode 负责逻辑模式和浮动栏；板工具栏高亮需要再走一次同步。
+            HideSubPanels(_currentToolMode, autoAlignCenter: false, hidePopups: false);
         }
 
         private void RestoreShapeToolAfterCompletedStroke()
@@ -532,12 +558,12 @@ namespace Ink_Canvas
             if (lastMouseDownSender == sender)
             {
                 lastMouseDownSender = null;
-                var dA = new DoubleAnimation(1, 0.3, new Duration(TimeSpan.FromMilliseconds(100)));
-                ((UIElement)sender).BeginAnimation(OpacityProperty, dA);
-
                 int mode = GetShapeDrawingModeForSender(sender);
                 if (mode > 0)
+                {
                     ActivateShapeDrawingMode(mode, pinned: true);
+                    ShowShapeToolButtonPressFeedback(sender as UIElement);
+                }
             }
         }
 
@@ -559,6 +585,7 @@ namespace Ink_Canvas
         {
             if (TryBlockFrozenPageMutation("切换到画笔")) return;
             forceEraser = false;
+            ResetShapeToolButtonFeedback();
             if ((_shapeDrawSessions?.Count ?? 0) > 0) CancelShapeDrawSessions();
             drawingShapeMode = 0;
             inkCanvas.EditingMode = InkCanvasEditingMode.Ink;

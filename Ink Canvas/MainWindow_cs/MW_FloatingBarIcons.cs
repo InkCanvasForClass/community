@@ -121,11 +121,10 @@ namespace Ink_Canvas
                 if (Gesture_Icon != null)
                 {
                     InkResourceCache.SetGeometry(Gesture_Icon.Icon, ToolbarSvgIcons.EnabledGestureIcon);
-                    InkResourceCache.SetGeometry(Gesture_Icon.Badge, ToolbarSvgIcons.EnabledGestureIconBadgeCheck);
+                    InkResourceCache.SetGeometry(Gesture_Icon.Badge, "F0 M24,24z M0,0z");
                     if (!ToolbarRegistry.GetUseRedStyle(Gesture_Icon))
                     {
                         Gesture_Icon.IconBrush = InkResourceCache.GetBrush(Color.FromRgb(37, 99, 235));
-                        Gesture_Icon.Badge.Brush = InkResourceCache.GetBrush(Color.FromRgb(37, 99, 235));
                     }
                 }
             }
@@ -158,7 +157,7 @@ namespace Ink_Canvas
                     boardGestureBtn.Foreground = white;
                     boardGestureBtn.BorderBrush = Brushes.Transparent;
                     InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, ToolbarSvgIcons.EnabledGestureIcon);
-                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing2, ToolbarSvgIcons.EnabledGestureIconBadgeCheck);
+                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing2, "F0 M24,24z M0,0z");
                 }
                 else
                 {
@@ -814,6 +813,7 @@ namespace Ink_Canvas
             var boardStrokeEraser = FindView("board.strokeEraser") as BoardToolbarButton;
             var boardSelect = FindView("board.select") as BoardToolbarButton;
             var boardRoaming = FindView("board.roaming") as BoardToolbarButton;
+            var boardShape = FindView("board.shape") as BoardToolbarButton;
             var boardThemeBackground = Application.Current.TryFindResource("FloatingBarBackgroundBrush") as Brush
                 ?? Application.Current.TryFindResource("BoardFloatBarBackground") as Brush
                 ?? Brushes.Transparent;
@@ -875,6 +875,7 @@ namespace Ink_Canvas
                         if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
                         if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
                         if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
+                        if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
                     }
                     else
                     {
@@ -885,6 +886,7 @@ namespace Ink_Canvas
                         if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
                         if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
                         if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
+                        if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
                     }
                 }
 
@@ -1040,6 +1042,7 @@ namespace Ink_Canvas
                                 if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
                                 if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
                                 if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
+                                if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
                                 if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
                                 if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
                                 if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
@@ -1058,6 +1061,7 @@ namespace Ink_Canvas
                                 if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
                                 if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
                                 if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
+                                if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
                                 if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
                                 if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
                                 if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
@@ -1075,6 +1079,13 @@ namespace Ink_Canvas
                         }
                     case "shape":
                         {
+                            if (boardShape != null)
+                            {
+                                boardShape.Background = boardThemeAccent;
+                                boardShape.IconGeometryDrawing.Brush = Brushes.White;
+                                boardShape.Foreground = Brushes.White;
+                            }
+                            SetFloatingBarHighlightPosition("shape");
                             break;
                         }
                 }
@@ -7011,6 +7022,7 @@ namespace Ink_Canvas
             if (!string.Equals(mode, "shape", StringComparison.OrdinalIgnoreCase))
             {
                 isLongPressSelected = false;
+                ResetShapeToolButtonFeedback();
                 DiscardPendingShapeSelectionForToolChange();
             }
             if (_canvasGestureOwnsTouchInput && !string.Equals(_currentToolMode, mode, StringComparison.Ordinal))

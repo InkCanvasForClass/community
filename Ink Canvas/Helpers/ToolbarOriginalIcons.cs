@@ -55,7 +55,7 @@ namespace Ink_Canvas.Helpers
         public static string GetGeometry(string iconName)
         {
             var normalizedName = (iconName ?? string.Empty).ToLowerInvariant();
-            if (normalizedName is "highlight" or "laser-pen" or "booth-menu")
+            if (normalizedName is "highlight" or "laser-pen" or "booth-menu" or "video-booth")
                 return ToolbarSvgIconLibrary.GetIconPath(normalizedName, solid: false);
 
             bool useLegacyFloatingIcons =
@@ -127,7 +127,6 @@ namespace Ink_Canvas.Helpers
         {
             return (iconName ?? string.Empty).ToLowerInvariant() switch
             {
-                "video-booth" => FluentSystemIcons.Video_24_Regular,
                 "booth-capture" => FluentSystemIcons.Camera_24_Regular,
                 "booth-rotate" => FluentSystemIcons.ArrowClockwise_24_Regular,
                 "booth-correction" => FluentSystemIcons.Crop_24_Regular,

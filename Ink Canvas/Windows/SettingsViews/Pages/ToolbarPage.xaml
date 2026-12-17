@@ -101,7 +101,7 @@
                 <handy:Icon Grid.Column="0" touch:TouchAwareDragDropHelper.IsGripHandle="True"
                              Glyph="{x:Static handy:SettingsIcons.More}" FontSize="24"
                              Cursor="SizeAll" Margin="-1,0,2,0" VerticalAlignment="Center"/>
-                <Grid Grid.Column="1" Width="32" Height="32" Margin="0,-4,4,0" VerticalAlignment="Center">
+                <Grid Grid.Column="1" Width="32" Height="32" Margin="0,0,4,0" VerticalAlignment="Center">
                     <Path Data="{Binding IconGeometry, Converter={StaticResource StringToGeometryConverter}}"
                           Width="32" Height="32" Stretch="Uniform"
                           Fill="{DynamicResource PrimaryTextBrush}"

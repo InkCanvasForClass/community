@@ -66,7 +66,7 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
                 AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
-                ToolbarLibraryDefaults, ToolPenEraserGroupModes,
+                ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat,
@@ -76,7 +76,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
-            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolPenEraserGroupModes, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
+            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
             if (Array.IndexOf(args, "--settings-window-ui") >= 0) return ShowSettingsWindow(app);
             if (Array.IndexOf(args, "--settings-window-ui-light") >= 0)
             {
@@ -1468,6 +1468,39 @@ namespace InkCanvas.Calibration.Tests
             Check(menuOutline.Height > 10d && menuSolid.Height > 10d,
                 "Video booth menu must use a menu icon instead of three dots");
 
+            foreach (var style in new[] { "Outline", "Solid" })
+            {
+                var gestureMarkup = style == "Outline"
+                    ? ToolbarSvgIcons.Outline("gesture")
+                    : ToolbarSvgIcons.Solid("gesture");
+                var gestureBounds = Geometry.Parse(gestureMarkup).Bounds;
+                Check(gestureBounds.Height > 18d
+                      && gestureBounds.Width < gestureBounds.Height - 2d
+                      && Math.Abs(gestureBounds.Top + gestureBounds.Height / 2d - 12d) < 0.02,
+                    $"Gesture icon [{style}] must use a centered hand");
+
+                var boothBounds = Geometry.Parse(style == "Outline"
+                    ? ToolbarSvgIcons.Outline("video-booth")
+                    : ToolbarSvgIcons.Solid("video-booth")).Bounds;
+                Check(Math.Abs(boothBounds.Top + boothBounds.Height / 2d - 12d) < 0.02,
+                    $"Video booth icon [{style}] must stay vertically centered");
+            }
+
+            foreach (var style in new[] { "Outline", "Solid" })
+            {
+                var eraserBounds = Geometry.Parse(style == "Outline"
+                    ? ToolbarSvgIcons.Outline("eraser")
+                    : ToolbarSvgIcons.Solid("eraser")).Bounds;
+                var strokeEraserBounds = Geometry.Parse(style == "Outline"
+                    ? ToolbarSvgIcons.Outline("stroke-eraser")
+                    : ToolbarSvgIcons.Solid("stroke-eraser")).Bounds;
+                Check(Math.Abs(eraserBounds.Width - strokeEraserBounds.Width) < 2.5d
+                      && Math.Abs(eraserBounds.Height - strokeEraserBounds.Height) < 1.5d
+                      && Math.Abs(eraserBounds.Top + eraserBounds.Height / 2d - 12d) < 0.02
+                      && Math.Abs(strokeEraserBounds.Top + strokeEraserBounds.Height / 2d - 12d) < 0.02,
+                    $"Area and stroke eraser icons must share the same eraser body size [{style}]");
+            }
+
             var previousStyle = SettingsManager.Settings.Appearance.ToolbarIconStyle;
             try
             {
@@ -1475,6 +1508,9 @@ namespace InkCanvas.Calibration.Tests
                 Check(new[] { "highlight", "laser-pen" }
                       .All(name => !string.IsNullOrEmpty(ToolbarSvgIcons.Current(name))),
                     "Original icon style must provide the highlighter and laser-pen icons");
+                Check(ToolbarSvgIcons.GetOriginalFontIcon("video-booth") == null
+                      && !string.IsNullOrEmpty(ToolbarSvgIcons.Current("video-booth")),
+                    "Original icon style must keep the video booth icon on centered vector geometry");
             }
             finally
             {
@@ -1736,6 +1772,26 @@ namespace InkCanvas.Calibration.Tests
             Check(integratedFloatingEraser.Label == Ink_Canvas.Properties.FloatingBarStrings.Board_Eraser
                   && ToolGroupViewProperties.GetIntegratedEraser(integratedFloatingEraser),
                 "Floating integrated eraser must share the integrated eraser handler");
+        }
+
+        private static void ShapeToolButtonFeedbackMovesAndClears()
+        {
+            var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
+            var first = new GeometryButton();
+            var second = new GeometryButton();
+
+            Call(window, "ShowShapeToolButtonPressFeedback", first);
+            Check(Math.Abs(first.Opacity - 0.3) < 0.001,
+                "Long-press shape feedback did not dim the pressed button");
+
+            Call(window, "ShowShapeToolButtonPressFeedback", second);
+            Check(Math.Abs(first.Opacity - 1.0) < 0.001
+                  && Math.Abs(second.Opacity - 0.3) < 0.001,
+                "Selecting another shape left the previous button dimmed");
+
+            Call(window, "ResetShapeToolButtonFeedback");
+            Check(Math.Abs(second.Opacity - 1.0) < 0.001,
+                "Resetting shape feedback did not restore the selected button");
         }
 
         private static int ShowSettingsWindow(Application app)

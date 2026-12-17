@@ -2568,6 +2568,10 @@ namespace Ink_Canvas
         private bool CanRawStackOwnTouchInput()
             => CanRawStackOwnInput() || CanRawStackOwnBoothInk();
 
+        /// <summary>raw 鼠标统一入口：普通画布书写，或视频展台的笔工具书写。</summary>
+        private bool CanRawStackOwnMouseInput()
+            => CanRawStackOwnInput() || CanRawStackOwnBoothInk();
+
         /// <summary>
         /// 展台笔工具由 raw 接管书写时，WPF InkCanvas 必须保持 EditingMode=None。
         /// <para>一旦恢复成 Ink，WPF 的 DynamicRenderer 会在触摸线程先起湿墨；raw 随后切 None、

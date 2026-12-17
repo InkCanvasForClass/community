@@ -114,7 +114,7 @@ namespace Ink_Canvas
                     $"[Raw鼠标] id={ev.PointerId} {(ev.Down ? "down" : ev.Up ? "up" : "move")} ({ev.X},{ev.Y}) flags=0x{ev.Flags:X} raw=({ev.RawX},{ev.RawY})",
                     LogHelper.LogType.Trace);
 
-            bool canOwnInput = CanRawStackOwnInput();
+            bool canOwnInput = CanRawStackOwnMouseInput();
             long now = Environment.TickCount64;
             if ((_rawMultiMouseActive && !canOwnInput) || now - _rawLastMouseModeTick >= 100)
             {
@@ -245,7 +245,7 @@ namespace Ink_Canvas
                 && Settings?.Input?.UseRawInputMouse == true
                 && Settings?.Input?.MultiMouseWriting == true;
 
-            if (!enabled || !CanRawStackOwnInput())
+            if (!enabled || !CanRawStackOwnMouseInput())
             {
                 _rawMultiMouseLatched = false;
                 SetRawMultiMouseActive(false);
@@ -439,7 +439,7 @@ namespace Ink_Canvas
             if (_rawSystemCursorHandedBack) return;
             if (RawChromePopupOpen()) return;
             if (e.ChangedButton != MouseButton.Left) return;
-            if (!CanRawStackOwnInput()) return;
+            if (!CanRawStackOwnMouseInput()) return;
             // 菜单/Popup 内容会沿逻辑树冒泡到主窗口，必须按来源排除，否则菜单点不动。
             if (!IsRawCanvasEventSource(e.OriginalSource)) return;
 

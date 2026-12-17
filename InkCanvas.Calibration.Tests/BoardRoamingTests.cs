@@ -79,7 +79,8 @@ namespace InkCanvas.Calibration.Tests
                 RepeatedCanvasTransformsKeepImagesEditable,
                 PopupRepeatedPanKeepsInkVisible, PopupNearEdgeExpandsPreview,
                 LateManipulationDoesNotStartRoaming, PipelineRebindPreservesRoamingMode,
-                DesktopRoamingIsActiveWithoutDisablingBooth, BoothRoamingHighlightIsExclusive })
+                DesktopRoamingIsActiveWithoutDisablingBooth, BoothRoamingHighlightIsExclusive,
+                ShapeAndPenToolbarHighlightsStayInSync })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
                 catch (Exception ex)
@@ -106,6 +107,7 @@ namespace InkCanvas.Calibration.Tests
             Set(window, "BoardRoamingPopup", new Popup { IsOpen = popupOpen });
             Set(window, "_currentMode", 1);
             Set(window, "_currentToolMode", "roaming");
+            Set(window, "_penToolbarButtons", new Dictionary<int, ToolbarImageButton>());
             Set(window, "_currentWhiteboardIndex", 1);
             Set(window, "frozenPages", new bool[101]);
             Set(window, "pageLastUserInkMutationUtc", new DateTime[101]);
@@ -181,6 +183,42 @@ namespace InkCanvas.Calibration.Tests
             Call(window, "UpdateBoardRoamingButtonState");
             Check(ReferenceEquals(roaming.Background, Brushes.Transparent),
                 "Leaving video booth roaming did not clear its highlight");
+        }
+
+        private static void ShapeAndPenToolbarHighlightsStayInSync()
+        {
+            var window = CreateWindow(false);
+            Set(window, "_isVideoPresenterSpecialMode", false);
+            var views = new Dictionary<string, FrameworkElement>();
+            Set(window, "_boardToolbarViews", views);
+
+            BoardToolbarButton MakeButton(string id)
+            {
+                var button = new BoardToolbarButton();
+                button.Background = Brushes.Blue;
+                button.Foreground = Brushes.Black;
+                views[id] = button;
+                return button;
+            }
+
+            var pen = MakeButton("board.pen");
+            var select = MakeButton("board.select");
+            var eraser = MakeButton("board.eraser");
+            var shape = MakeButton("board.shape");
+
+            Set(window, "_currentToolMode", "shape");
+            Call(window, "HideSubPanels", "shape", false, false);
+            Check(!ReferenceEquals(shape.Background, Brushes.Transparent)
+                  && ReferenceEquals(pen.Background, Brushes.Transparent)
+                  && ReferenceEquals(select.Background, Brushes.Transparent)
+                  && ReferenceEquals(eraser.Background, Brushes.Transparent),
+                "Shape mode did not move the board toolbar highlight to the shape button");
+
+            Set(window, "_currentToolMode", "pen");
+            Call(window, "HideSubPanels", "pen", false, false);
+            Check(!ReferenceEquals(pen.Background, Brushes.Transparent)
+                  && ReferenceEquals(shape.Background, Brushes.Transparent),
+                "Restoring pen mode did not move the board toolbar highlight away from shape");
         }
 
         private static void AddInk(MainWindow window, Stroke stroke, bool trackHistory = false)
