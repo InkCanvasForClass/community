@@ -15,6 +15,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Ink_Canvas;
 using Ink_Canvas.Controls;
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
@@ -65,7 +66,7 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
                 AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
-                ToolbarLibraryDefaults,
+                ToolbarLibraryDefaults, ToolPenEraserGroupModes,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat,
@@ -75,7 +76,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
-            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
+            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolPenEraserGroupModes, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
             if (Array.IndexOf(args, "--settings-window-ui") >= 0) return ShowSettingsWindow(app);
             if (Array.IndexOf(args, "--settings-window-ui-light") >= 0)
             {
@@ -1444,6 +1445,299 @@ namespace InkCanvas.Calibration.Tests
             };
         }
 
+        private static void ToolPenEraserGroupModes()
+        {
+            foreach (var name in new[] { "highlight", "laser-pen" })
+            {
+                var outline = ToolbarSvgIcons.Outline(name);
+                var solid = ToolbarSvgIcons.Solid(name);
+                Check(!string.IsNullOrEmpty(outline)
+                      && !string.IsNullOrEmpty(solid)
+                      && outline != solid,
+                    $"Toolbar icon [{name}] must have distinct outline and solid variants");
+                foreach (var markup in new[] { outline, solid })
+                {
+                    var bounds = Geometry.Parse(markup).Bounds;
+                    Check(Math.Abs(bounds.Top + bounds.Height / 2d - 12d) < 0.02,
+                        $"Toolbar icon [{name}] must stay vertically centered");
+                }
+            }
+
+            var menuOutline = Geometry.Parse(ToolbarSvgIcons.Outline("booth-menu")).Bounds;
+            var menuSolid = Geometry.Parse(ToolbarSvgIcons.Solid("booth-menu")).Bounds;
+            Check(menuOutline.Height > 10d && menuSolid.Height > 10d,
+                "Video booth menu must use a menu icon instead of three dots");
+
+            var previousStyle = SettingsManager.Settings.Appearance.ToolbarIconStyle;
+            try
+            {
+                SettingsManager.Settings.Appearance.ToolbarIconStyle = 2;
+                Check(new[] { "highlight", "laser-pen" }
+                      .All(name => !string.IsNullOrEmpty(ToolbarSvgIcons.Current(name))),
+                    "Original icon style must provide the highlighter and laser-pen icons");
+            }
+            finally
+            {
+                SettingsManager.Settings.Appearance.ToolbarIconStyle = previousStyle;
+            }
+
+            var eraserPopup = new EraserPopupContent();
+            eraserPopup.ConfigureToolTabs(integrated: false, selectedIndex: 0);
+            Check(!eraserPopup.IntegratedMode
+                  && eraserPopup.TabBar.Tabs.Count == 1
+                  && eraserPopup.SelectedToolIndex == 0,
+                "Grouped eraser popup must show the area-eraser tab only");
+            eraserPopup.ConfigureToolTabs(integrated: true, selectedIndex: 1);
+            Check(eraserPopup.IntegratedMode
+                  && eraserPopup.TabBar.Tabs.Count == 2
+                  && eraserPopup.SelectedToolIndex == 1,
+                "Integrated eraser popup must provide area and stroke eraser tabs");
+
+            var floatingSettingsPage = new ToolbarPage
+            {
+                SelectedEntry = new ToolbarComponentEntry { Id = "builtin.pen" }
+            };
+            var floatingSettingsHost = floatingSettingsPage.FindName("PanelPluginCustomSettings") as Panel;
+            Check(floatingSettingsHost != null && floatingSettingsHost.Children.Count > 0,
+                "Floating pen component settings must expose the integrated/grouped panel");
+
+            var boardSettingsPage = new BoardToolbarPage
+            {
+                SelectedEntry = new BoardToolbarComponentEntry { Id = "board.eraser" }
+            };
+            var boardSettingsHost = boardSettingsPage.FindName("PanelPluginCustomSettings") as Panel;
+            Check(boardSettingsHost != null && boardSettingsHost.Children.Count > 0,
+                "Board eraser component settings must expose the integrated/grouped panel");
+
+            IReadOnlyList<ToolGroupMember> Resolve(string id, Dictionary<string, string> values)
+                => ToolGroupSettings.GetRenderMembers(
+                    id,
+                    key => values.TryGetValue(key, out var value) ? value : null);
+
+            var integratedPen = Resolve("board.pen", new Dictionary<string, string>());
+            Check(integratedPen.Count == 1
+                  && integratedPen[0].Id == "board.pen"
+                  && !integratedPen[0].GroupedMember,
+                "Pen must default to integrated mode");
+
+            var groupedPen = Resolve("board.pen", new Dictionary<string, string>
+            {
+                [ToolGroupSettings.ModeKey] = "grouped",
+                [ToolGroupSettings.ShowPrimaryKey] = "true",
+                [ToolGroupSettings.ShowSecondaryKey] = "true",
+                [ToolGroupSettings.ShowTertiaryKey] = "true"
+            });
+            Check(groupedPen.Select(member => member.Id).SequenceEqual(new[]
+                  {
+                      "board.pen", "board.highlighter", "board.laserPen"
+                  })
+                  && groupedPen.Select(member => member.PenVariant).SequenceEqual(new int?[] { 0, 1, 2 })
+                  && groupedPen.All(member => member.GroupedMember),
+                "Grouped pen mode must resolve all three pen buttons");
+
+            var groupedPenSingle = Resolve("builtin.pen", new Dictionary<string, string>
+            {
+                [ToolGroupSettings.ModeKey] = "grouped",
+                [ToolGroupSettings.ShowPrimaryKey] = "false",
+                [ToolGroupSettings.ShowSecondaryKey] = "true",
+                [ToolGroupSettings.ShowTertiaryKey] = "false"
+            });
+            Check(groupedPenSingle.Count == 1
+                  && groupedPenSingle[0].Id == "builtin.highlighter"
+                  && groupedPenSingle[0].PenVariant == 1,
+                "Grouped pen mode must allow showing only the highlighter");
+
+            var defaultEraser = Resolve("board.eraser", new Dictionary<string, string>());
+            Check(defaultEraser.Count == 1
+                  && defaultEraser[0].Id == "board.eraser"
+                  && !defaultEraser[0].IntegratedEraser,
+                "Eraser must default to grouped mode");
+
+            var groupedEraser = Resolve("board.eraser", new Dictionary<string, string>
+            {
+                [ToolGroupSettings.ModeKey] = "grouped",
+                [ToolGroupSettings.ShowPrimaryKey] = "true",
+                [ToolGroupSettings.ShowSecondaryKey] = "true"
+            });
+            Check(groupedEraser.Select(member => member.Id).SequenceEqual(new[]
+                  {
+                      "board.eraser", "board.strokeEraser"
+                  }),
+                "Grouped eraser mode must be able to show area and stroke erasers together");
+
+            var integratedEraser = Resolve("board.eraser", new Dictionary<string, string>
+            {
+                [ToolGroupSettings.ModeKey] = "integrated"
+            });
+            Check(integratedEraser.Count == 1
+                  && integratedEraser[0].Id == "board.eraser"
+                  && integratedEraser[0].IntegratedEraser,
+                "Integrated eraser mode must merge area and stroke erasers into one button");
+
+            var boardMigrationName = "legacy-eraser-" + Guid.NewGuid().ToString("N");
+            BoardToolbarRegistry.SaveConfigFile(
+                boardMigrationName,
+                new BoardToolbarLayoutSettings
+                {
+                    Areas = new List<BoardToolbarAreaEntry>
+                    {
+                        new()
+                        {
+                            Id = "center",
+                            Groups = new List<BoardToolbarGroupEntry>
+                            {
+                                new()
+                                {
+                                    Id = "area-eraser",
+                                    Components = new List<BoardToolbarComponentEntry>
+                                    {
+                                        new() { Id = "board.eraser" }
+                                    }
+                                },
+                                new()
+                                {
+                                    Id = "stroke-eraser",
+                                    Components = new List<BoardToolbarComponentEntry>
+                                    {
+                                        new() { Id = "board.strokeEraser" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                false);
+            var migratedBoard = BoardToolbarRegistry.LoadConfigFile(boardMigrationName, false);
+            var migratedBoardErasers = migratedBoard.Areas[0].Groups
+                .SelectMany(group => group.Components)
+                .ToList();
+            Check(migratedBoardErasers.Count == 1
+                  && migratedBoardErasers[0].Id == "board.eraser"
+                  && migratedBoardErasers[0].GetSettingString(ToolGroupSettings.ModeKey) == "grouped"
+                  && migratedBoardErasers[0].GetSettingBool(ToolGroupSettings.ShowPrimaryKey)
+                  && migratedBoardErasers[0].GetSettingBool(ToolGroupSettings.ShowSecondaryKey),
+                "Legacy split board erasers in separate groups must migrate into one grouped eraser component");
+
+            var floatingMigrationName = "legacy-floating-eraser-" + Guid.NewGuid().ToString("N");
+            ToolbarRegistry.SaveConfigFile(
+                floatingMigrationName,
+                new ToolbarLayoutSettings
+                {
+                    Components = new List<ToolbarComponentEntry>
+                    {
+                        new()
+                        {
+                            Id = "builtin.group",
+                            InstanceId = "area-eraser-group",
+                            Children = new List<ToolbarComponentEntry>
+                            {
+                                new() { Id = "builtin.eraser" }
+                            }
+                        },
+                        new()
+                        {
+                            Id = "builtin.group",
+                            InstanceId = "stroke-eraser-group",
+                            Children = new List<ToolbarComponentEntry>
+                            {
+                                new() { Id = "builtin.eraserByStrokes" }
+                            }
+                        }
+                    }
+                });
+            var migratedFloating = ToolbarRegistry.LoadConfigFile(floatingMigrationName);
+            var migratedFloatingErasers = migratedFloating.Components
+                .SelectMany(component => component.IsGroup
+                    ? (IEnumerable<ToolbarComponentEntry>)(component.Children ?? new List<ToolbarComponentEntry>())
+                    : new[] { component })
+                .ToList();
+            Check(migratedFloatingErasers.Count == 1
+                  && migratedFloatingErasers[0].Id == "builtin.eraser"
+                  && migratedFloatingErasers[0].GetSettingString(ToolGroupSettings.ModeKey) == "grouped"
+                  && migratedFloatingErasers[0].GetSettingBool(ToolGroupSettings.ShowPrimaryKey)
+                  && migratedFloatingErasers[0].GetSettingBool(ToolGroupSettings.ShowSecondaryKey),
+                "Legacy split floating erasers in separate groups must migrate into one grouped eraser component");
+
+            var host = new NullBoardToolbarHost();
+            var previousBoothMode = BoardToolbarRegistry.RenderInBoothMode;
+            try
+            {
+                BoardToolbarRegistry.RenderInBoothMode = false;
+                var penEntry = new BoardToolbarComponentEntry { Id = "board.pen" };
+                penEntry.SetSetting(ToolGroupSettings.ModeKey, "grouped");
+                penEntry.SetSetting(ToolGroupSettings.ShowPrimaryKey, true);
+                penEntry.SetSetting(ToolGroupSettings.ShowSecondaryKey, true);
+                penEntry.SetSetting(ToolGroupSettings.ShowTertiaryKey, true);
+                var penViews = BoardToolbarRegistry.BuildGroup(
+                    host,
+                    new List<BoardToolbarComponentEntry> { penEntry })
+                    .OfType<BoardToolbarButton>()
+                    .ToList();
+                Check(penViews.Count == 3
+                      && penViews[0].Label == Ink_Canvas.Properties.FloatingBarStrings.Board_WritingPen
+                      && penViews[1].Label == Ink_Canvas.Properties.FloatingBarStrings.Board_Highlighter
+                      && penViews[2].Label == Ink_Canvas.Properties.FloatingBarStrings.Board_LaserPen
+                      && ToolGroupViewProperties.GetPenVariant(penViews[0]) == 0
+                      && ToolGroupViewProperties.GetPenVariant(penViews[1]) == 1
+                      && ToolGroupViewProperties.GetPenVariant(penViews[2]) == 2
+                      && host.Views.ContainsKey("board.pen")
+                      && host.Views.ContainsKey("board.highlighter")
+                      && host.Views.ContainsKey("board.laserPen"),
+                    "Board toolbar must render grouped pen buttons from one component");
+
+                host.Views.Clear();
+                var groupedEraserEntry = new BoardToolbarComponentEntry { Id = "board.eraser" };
+                groupedEraserEntry.SetSetting(ToolGroupSettings.ModeKey, "grouped");
+                groupedEraserEntry.SetSetting(ToolGroupSettings.ShowPrimaryKey, true);
+                groupedEraserEntry.SetSetting(ToolGroupSettings.ShowSecondaryKey, true);
+                var groupedEraserViews = BoardToolbarRegistry.BuildGroup(
+                    host,
+                    new List<BoardToolbarComponentEntry> { groupedEraserEntry });
+                Check(groupedEraserViews.Count == 2
+                      && host.Views.ContainsKey("board.eraser")
+                      && host.Views.ContainsKey("board.strokeEraser"),
+                    "Board toolbar must render both erasers in grouped mode");
+
+                host.Views.Clear();
+                var integratedEraserEntry = new BoardToolbarComponentEntry { Id = "board.eraser" };
+                integratedEraserEntry.SetSetting(ToolGroupSettings.ModeKey, "integrated");
+                var integratedEraserViews = BoardToolbarRegistry.BuildGroup(
+                    host,
+                    new List<BoardToolbarComponentEntry> { integratedEraserEntry });
+                Check(integratedEraserViews.Count == 1
+                      && integratedEraserViews[0] is BoardToolbarButton integratedButton
+                      && integratedButton.Label == Ink_Canvas.Properties.FloatingBarStrings.Board_Eraser
+                      && ToolGroupViewProperties.GetIntegratedEraser(integratedButton)
+                      && host.Views.ContainsKey("board.eraser")
+                      && !host.Views.ContainsKey("board.strokeEraser"),
+                    "Board toolbar must merge erasers into one integrated button");
+            }
+            finally
+            {
+                BoardToolbarRegistry.RenderInBoothMode = previousBoothMode;
+            }
+
+            var floatingHost = new NullToolbarHost();
+            var floatingPen = ToolbarRegistry.Discover()
+                .Single(item => item.Id == "builtin.pen") as SharedFloatingToolItem;
+            Check(floatingPen != null, "Floating pen item was not found");
+            var groupedFloatingPenButton = (ToolbarImageButton)floatingPen
+                .WithGroupMode(groupedMember: true, integratedEraser: false)
+                .BuildView(floatingHost);
+            Check(groupedFloatingPenButton.Label == Ink_Canvas.Properties.FloatingBarStrings.Board_WritingPen
+                  && ToolGroupViewProperties.GetPenVariant(groupedFloatingPenButton) == 0,
+                "Floating grouped pen must mark its writing-pen member");
+
+            var floatingEraser = ToolbarRegistry.Discover()
+                .Single(item => item.Id == "builtin.eraser") as SharedFloatingToolItem;
+            var integratedFloatingEraser = (ToolbarImageButton)floatingEraser
+                .WithGroupMode(groupedMember: false, integratedEraser: true)
+                .BuildView(floatingHost);
+            Check(integratedFloatingEraser.Label == Ink_Canvas.Properties.FloatingBarStrings.Board_Eraser
+                  && ToolGroupViewProperties.GetIntegratedEraser(integratedFloatingEraser),
+                "Floating integrated eraser must share the integrated eraser handler");
+        }
+
         private static int ShowSettingsWindow(Application app)
         {
             var window = CreateSettingsWindow();
@@ -2043,10 +2337,12 @@ namespace InkCanvas.Calibration.Tests
 
         private sealed class NullBoardToolbarHost : IBoardToolbarHost
         {
+            public Dictionary<string, FrameworkElement> Views { get; } = new();
             public MainWindow Window => null;
 
-            public void RegisterView(string id, FrameworkElement view) { }
-            public FrameworkElement FindView(string id) => null;
+            public void RegisterView(string id, FrameworkElement view) => Views[id] = view;
+            public FrameworkElement FindView(string id)
+                => Views.TryGetValue(id, out var view) ? view : null;
             public void SwitchToPreviousPage() { }
             public void SwitchToNextPage() { }
             public void AddWhiteboardPage() { }
@@ -2073,6 +2369,13 @@ namespace InkCanvas.Calibration.Tests
             public bool CanDeletePage => false;
             public string CurrentPageInfo => string.Empty;
             public void UpdatePageInfo() { }
+        }
+
+        private sealed class NullToolbarHost : IToolbarHost
+        {
+            public MainWindow Window => null;
+            public void RegisterView(string id, FrameworkElement view) { }
+            public FrameworkElement FindView(string id) => null;
         }
     }
 }
