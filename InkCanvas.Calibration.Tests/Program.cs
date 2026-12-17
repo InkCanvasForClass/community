@@ -14,6 +14,7 @@ using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
 using Ink_Canvas;
+using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
@@ -500,6 +501,21 @@ namespace InkCanvas.Calibration.Tests
                 "Whiteboard toolbar component library was not grouped by category");
             Check(((System.Windows.Data.ListCollectionView)boothToolbarPage.AvailableItems).Groups.Count > 1,
                 "Video booth toolbar component library was not grouped by category");
+            var boardNameConverter = (BoardIdToDisplayNameConverter)boardToolbarPage.Resources["IdToNameConverter"];
+            var boothNameConverter = (BoardIdToDisplayNameConverter)boothToolbarPage.Resources["IdToNameConverter"];
+            var boothPathConverter = (BoardIdToPathDataConverter)boothToolbarPage.Resources["IdToPathDataConverter"];
+            Check(!boardNameConverter.VideoBooth && boothNameConverter.VideoBooth && boothPathConverter.VideoBooth,
+                "Board toolbar settings converters did not follow their whiteboard/video-booth scope");
+            Check((string)boardNameConverter.Convert("board.select", typeof(string), null,
+                      System.Globalization.CultureInfo.InvariantCulture)
+                  == Ink_Canvas.Properties.FloatingBarStrings.Board_Select
+                  && (string)boothNameConverter.Convert("board.roaming", typeof(string), null,
+                      System.Globalization.CultureInfo.InvariantCulture)
+                  == Ink_Canvas.Properties.BoothStrings.Move
+                  && (string)boothNameConverter.Convert("board.select", typeof(string), null,
+                      System.Globalization.CultureInfo.InvariantCulture)
+                  == Ink_Canvas.Properties.FloatingBarStrings.FloatingBar_LassoSelect,
+                "Board toolbar settings display names do not distinguish Select and Move");
         }
 
         private sealed class ToolbarGroupLayoutSample
@@ -888,30 +904,40 @@ namespace InkCanvas.Calibration.Tests
                   && lassoSolid != roamingSolid
                   && cursorSolid != roamingSolid,
                 "Mouse, lasso select, and roaming must use distinct regular and filled semantic icons");
-            Check(ToolbarSvgIcons.Outline("board-select") == lassoOutline
-                  && ToolbarSvgIcons.Solid("board-select") == lassoSolid,
-                "Board selection must keep the lasso icon");
-            var cursorIcon = ToolbarSvgIcons.Current("cursor");
+            Check(ToolbarSvgIcons.Outline("board-select") == cursorOutline
+                  && ToolbarSvgIcons.Solid("board-select") == cursorSolid,
+                "Whiteboard selection must use the mouse pointer icon");
+            var pointerIcon = ToolbarSvgIcons.Current("board-select");
             var lassoIcon = ToolbarSvgIcons.Current("lasso");
             var roamingIcon = ToolbarSvgIcons.Current("roaming");
             var floatingSelect = floatingLibrary.Single(item => item.Id == "builtin.select");
             var floatingRoaming = floatingLibrary.Single(item => item.Id == "builtin.roaming");
             var boardSelect = whiteboardLibrary.Single(item => item.Id == "board.select");
             var boardRoaming = whiteboardLibrary.Single(item => item.Id == "board.roaming");
+            var boothSelect = boothLibrary.Single(item => item.Id == "board.select");
+            var boothRoaming = boothLibrary.Single(item => item.Id == "board.roaming");
+            var selectLabel = Ink_Canvas.Properties.FloatingBarStrings.Board_Select;
+            var lassoLabel = Ink_Canvas.Properties.FloatingBarStrings.FloatingBar_LassoSelect;
+            var roamingLabel = Ink_Canvas.Properties.FloatingBarStrings.Board_Roaming;
+            var moveLabel = Ink_Canvas.Properties.BoothStrings.Move;
             Check(floatingSelect.IconGeometry == lassoIcon
-                  && boardSelect.IconGeometry == lassoIcon
+                  && boardSelect.IconGeometry == pointerIcon
                   && floatingRoaming.IconGeometry == roamingIcon
                   && boardRoaming.IconGeometry == roamingIcon
-                  && cursorIcon != lassoIcon
+                  && boothSelect.IconGeometry == lassoIcon
+                  && boothRoaming.IconGeometry == pointerIcon
+                  && pointerIcon != lassoIcon
                   && lassoIcon != roamingIcon
-                  && cursorIcon != roamingIcon,
-                "Toolbar items must use pointer, lasso, and roaming icons for their own semantics");
-            Check(floatingSelect.DisplayName == boardSelect.DisplayName
-                  && (floatingSelect.DisplayName.Contains("套索")
-                      || floatingSelect.DisplayName.IndexOf("lasso", StringComparison.OrdinalIgnoreCase) >= 0),
-                "Floating and board selection tools must both be labeled as lasso selection");
-            Check(floatingSelect.DisplayName != boardRoaming.DisplayName,
-                "Lasso selection and roaming must keep distinct semantic labels");
+                  && pointerIcon != roamingIcon,
+                "Toolbar items must map pointer, lasso, and roaming icons to the correct scope");
+            Check(boardSelect.DisplayName == selectLabel
+                  && boardRoaming.DisplayName == roamingLabel
+                  && floatingSelect.DisplayName == lassoLabel
+                  && boothSelect.DisplayName == lassoLabel
+                  && boothRoaming.DisplayName == moveLabel
+                  && selectLabel != lassoLabel
+                  && moveLabel != roamingLabel,
+                "Whiteboard selection must be Select, while video booth roaming must be Move");
             var previousToolbarIconStyle = SettingsManager.Settings.Appearance.ToolbarIconStyle;
             try
             {
@@ -937,16 +963,79 @@ namespace InkCanvas.Calibration.Tests
             {
                 SettingsManager.Settings.Appearance.ToolbarIconStyle = previousToolbarIconStyle;
             }
+            try
+            {
+                foreach (var style in new[] { 0, 1, 2 })
+                {
+                    SettingsManager.Settings.Appearance.ToolbarIconStyle = style;
+                    var whiteboardSelect = BoardToolbarRegistry.FindItem("board.select", false);
+                    var whiteboardRoaming = BoardToolbarRegistry.FindItem("board.roaming", false);
+                    var boothSelectItem = BoardToolbarRegistry.FindItem("board.select", true);
+                    var boothRoamingItem = BoardToolbarRegistry.FindItem("board.roaming", true);
+                    var whiteboardPen = BoardToolbarRegistry.FindItem("board.pen", false);
+                    var boothPen = BoardToolbarRegistry.FindItem("board.pen", true);
+                    var pointer = ToolbarSvgIcons.Current("board-select");
+                    var lasso = ToolbarSvgIcons.Current("lasso");
+                    var roaming = ToolbarSvgIcons.Current("roaming");
+                    Check(whiteboardSelect.IconGeometry == pointer
+                          && whiteboardRoaming.IconGeometry == roaming
+                          && boothSelectItem.IconGeometry == lasso
+                          && boothRoamingItem.IconGeometry == pointer
+                          && whiteboardSelect.DisplayName == selectLabel
+                          && whiteboardRoaming.DisplayName == roamingLabel
+                          && boothSelectItem.DisplayName == lassoLabel
+                          && boothRoamingItem.DisplayName == moveLabel
+                          && boothPen.IconGeometry == whiteboardPen.IconGeometry
+                          && boothPen.DisplayName == whiteboardPen.DisplayName
+                          && pointer != lasso
+                          && pointer != roaming,
+                        $"Toolbar icon style {style} must preserve whiteboard Select and video booth Move semantics");
+                }
+            }
+            finally
+            {
+                SettingsManager.Settings.Appearance.ToolbarIconStyle = previousToolbarIconStyle;
+            }
+            var previousBoothRender = BoardToolbarRegistry.RenderInBoothMode;
+            try
+            {
+                var host = new NullBoardToolbarHost();
+                BoardToolbarRegistry.RenderInBoothMode = false;
+                var whiteboardViews = BoardToolbarRegistry.BuildGroup(host, "board.select", "board.roaming");
+                var whiteboardSelectButton = (BoardToolbarButton)whiteboardViews[0];
+                var whiteboardRoamingButton = (BoardToolbarButton)whiteboardViews[1];
+                BoardToolbarRegistry.RenderInBoothMode = true;
+                var boothViews = BoardToolbarRegistry.BuildGroup(host, "board.roaming", "board.select");
+                var boothRoamingButton = (BoardToolbarButton)boothViews[0];
+                var boothSelectButton = (BoardToolbarButton)boothViews[1];
+                Check(whiteboardSelectButton.Label == selectLabel
+                      && whiteboardSelectButton.IconGeometry == ToolbarSvgIcons.Current("board-select")
+                      && whiteboardRoamingButton.Label == roamingLabel
+                      && boothRoamingButton.Label == moveLabel
+                      && boothRoamingButton.IconGeometry == whiteboardSelectButton.IconGeometry
+                      && boothSelectButton.Label == lassoLabel
+                      && boothSelectButton.IconGeometry == ToolbarSvgIcons.Current("lasso"),
+                    "Board toolbar rendering must resolve label and icon from the active scope");
+            }
+            finally
+            {
+                BoardToolbarRegistry.RenderInBoothMode = previousBoothRender;
+            }
             var originalCursor = ToolbarOriginalIcons.GetGeometry("cursor");
             var originalLasso = ToolbarOriginalIcons.GetGeometry("lasso");
+            var originalBoardSelect = ToolbarOriginalIcons.GetGeometry("board-select");
             var originalRoaming = ToolbarOriginalIcons.GetGeometry("roaming");
+            const string whiteboardSelectPointer =
+                "F1 M24,24z M0,0z M22.7989,10.1653L1.14304,1.14304 10.1653,22.7989 12.8305,14.9518 19.6892,21.8105 21.8105,19.6892 14.9518,12.8305 22.7989,10.1653z";
             Check(originalCursor != originalLasso
                   && originalLasso != originalRoaming
                   && originalCursor != originalRoaming
-                  && ToolbarOriginalIcons.GetGeometry("board-select") == originalLasso
+                  && originalBoardSelect == whiteboardSelectPointer
+                  && originalBoardSelect != originalLasso
+                  && originalBoardSelect != originalRoaming
                   && originalRoaming == XamlGraphicsIconGeometries.RoamingIcon
                   && originalRoaming.StartsWith("F0 M24,24z M0,0z M8.26625,10.5636", StringComparison.Ordinal),
-                "Original icon style must keep the historic hand icon for roaming and lasso icon for selection");
+                "Original icon style must keep the historic whiteboard pointer and roaming hand icons");
 
             var boardDefault = BoardToolbarLayoutSettings.CreateDefault();
             var boardLeft = boardDefault.Areas.Single(area => area.Id == "left");
@@ -1950,6 +2039,40 @@ namespace InkCanvas.Calibration.Tests
             {
                 try { File.Delete(acknowledgementFile); } catch { }
             }
+        }
+
+        private sealed class NullBoardToolbarHost : IBoardToolbarHost
+        {
+            public MainWindow Window => null;
+
+            public void RegisterView(string id, FrameworkElement view) { }
+            public FrameworkElement FindView(string id) => null;
+            public void SwitchToPreviousPage() { }
+            public void SwitchToNextPage() { }
+            public void AddWhiteboardPage() { }
+            public void DeleteWhiteboardPage() { }
+            public void ToggleGesture() { }
+            public void ChangeBackgroundColor() { }
+            public void SelectTool() { }
+            public void SelectRoaming() { }
+            public void SelectPen() { }
+            public void SelectEraser() { }
+            public void SelectStrokeEraser() { }
+            public void SelectShape() { }
+            public void InsertImage() { }
+            public void Undo() { }
+            public void Redo() { }
+            public void ToggleInkFreeze() { }
+            public void OpenTools() { }
+            public void ExitWhiteboard() { }
+            public bool CanUndo => false;
+            public bool CanRedo => false;
+            public bool CanSwitchToPreviousPage => false;
+            public bool CanSwitchToNextPage => false;
+            public bool CanAddNewPage => false;
+            public bool CanDeletePage => false;
+            public string CurrentPageInfo => string.Empty;
+            public void UpdatePageInfo() { }
         }
     }
 }
