@@ -112,7 +112,7 @@
     <value>截图留证</value>
   </data>
   <data name="Board_Select" xml:space="preserve">
-    <value>套索选</value>
+    <value>选择</value>
   </data>
   <data name="Board_SelectImage" xml:space="preserve">
     <value>召唤图库</value>

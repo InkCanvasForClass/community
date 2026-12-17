@@ -54,7 +54,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 if (_isVideoBoothScope == value) return;
                 _isVideoBoothScope = value;
+                UpdateScopeConverters();
                 RefreshAvailableItems();
+                if (_isLoaded)
+                    LoadSettings();
+                else
+                    RefreshGroupsDisplay();
             }
         }
 
@@ -99,6 +104,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             GroupListDropHandler = new BoardGroupListDropHandler(this);
             InitializeComponent();
             DataContext = this;
+            UpdateScopeConverters();
             RefreshAvailableItems();
             Loaded += OnPageLoaded;
         }
@@ -121,6 +127,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             try
             {
                 LogHelper.WriteLogToFile($"{LogTag}: OnPageLoaded 开始", LogHelper.LogType.Info);
+                UpdateScopeConverters();
                 RefreshAvailableItems();
                 ApplyScopePresentation();
                 LoadSettings();
@@ -169,6 +176,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 BoardMenuEditorScrollViewer.Visibility = IsVideoBoothScope ? Visibility.Collapsed : Visibility.Visible;
             if (EmbeddedVideoBoothMenuPage != null)
                 EmbeddedVideoBoothMenuPage.Visibility = IsVideoBoothScope ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void UpdateScopeConverters()
+        {
+            var videoBooth = IsVideoBoothScope;
+            if (Resources["IdToNameConverter"] is BoardIdToDisplayNameConverter displayNameConverter)
+                displayNameConverter.VideoBooth = videoBooth;
+            if (Resources["IdToIconKeyConverter"] is BoardIdToIconKeyConverter iconKeyConverter)
+                iconKeyConverter.VideoBooth = videoBooth;
+            if (Resources["IdToIconVisibilityConverter"] is BoardIdToIconVisibilityConverter iconVisibilityConverter)
+                iconVisibilityConverter.VideoBooth = videoBooth;
+            if (Resources["IdToPathDataConverter"] is BoardIdToPathDataConverter pathDataConverter)
+                pathDataConverter.VideoBooth = videoBooth;
         }
 
         private void RefreshConfigFileList()
@@ -530,7 +550,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             // 组件自定义设置面板（动态生成，如截图组件的全局设置）
             PanelPluginCustomSettings.Children.Clear();
             PanelPluginCustomSettings.Visibility = Visibility.Collapsed;
-            var builtinItem = BoardToolbarRegistry.FindItem(entry.Id);
+            var builtinItem = BoardToolbarRegistry.FindItem(entry.Id, IsVideoBoothScope);
             if (builtinItem?.CustomSettingsPanelFactory != null)
             {
                 PanelPluginCustomSettings.Visibility = Visibility.Visible;
@@ -865,12 +885,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
     public class BoardIdToDisplayNameConverter : IValueConverter
     {
+        public bool VideoBooth { get; set; }
+
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
             if (value is string id)
             {
-                var items = BoardToolbarRegistry.Discover();
-                var item = items.FirstOrDefault(i => i.Id == id);
+                var item = BoardToolbarRegistry.FindItem(id, VideoBooth);
                 return item?.DisplayName ?? id;
             }
             return value ?? "";
@@ -882,6 +903,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
     public class BoardIdToIconKeyConverter : IValueConverter
     {
+        public bool VideoBooth { get; set; }
+
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
             if (value is string id)
@@ -890,8 +913,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 if (!string.IsNullOrEmpty(settingsGlyph))
                     return settingsGlyph;
 
-                var items = BoardToolbarRegistry.Discover();
-                var item = items.FirstOrDefault(i => i.Id == id);
+                var item = BoardToolbarRegistry.FindItem(id, VideoBooth);
                 var key = item?.IconKey;
                 if (key == null) return null;
                 return key.Value.GetType().GetProperty("Glyph")?.GetValue(key.Value) as string;
@@ -922,12 +944,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
     public class BoardIdToIconVisibilityConverter : IValueConverter
     {
+        public bool VideoBooth { get; set; }
+
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
             if (value is string id)
             {
-                var items = BoardToolbarRegistry.Discover();
-                var item = items.FirstOrDefault(i => i.Id == id);
+                var item = BoardToolbarRegistry.FindItem(id, VideoBooth);
                 var mode = parameter?.ToString();
                 if (mode == "fontIcon")
                 {
@@ -1008,10 +1031,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
     /// </summary>
     public class BoardIdToPathDataConverter : IdToPathDataConverterBase
     {
+        public bool VideoBooth { get; set; }
+
         protected override string ConvertIdToGeometryString(string id)
         {
-            var items = BoardToolbarRegistry.Discover();
-            var item = items.FirstOrDefault(i => i.Id == id);
+            var item = BoardToolbarRegistry.FindItem(id, VideoBooth);
             return item?.IconGeometry;
         }
     }

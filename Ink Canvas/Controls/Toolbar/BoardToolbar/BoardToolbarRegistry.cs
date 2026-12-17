@@ -202,6 +202,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             var order = videoBooth ? VideoBoothLibraryOrder : WhiteboardLibraryOrder;
             return Discover()
                 .Where(item => videoBooth || !IsBoothItem(item.Id))
+                .Select(item => ResolveForScope(item, videoBooth))
                 .OrderBy(item => LibraryOrderOf(order, item.Id))
                 .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
@@ -219,6 +220,12 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             var items = Discover();
             return items.FirstOrDefault(i => i.Id == id);
         }
+
+        public static IBoardToolbarItem FindItem(string id, bool videoBooth)
+            => ResolveForScope(FindItem(id), videoBooth);
+
+        private static IBoardToolbarItem ResolveForScope(IBoardToolbarItem item, bool videoBooth)
+            => item is SharedBoardToolItem shared ? shared.ForScope(videoBooth) : item;
 
         #region 插件组件注册
 
@@ -383,7 +390,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         public static FrameworkElement BuildView(string id, IBoardToolbarHost host)
         {
-            var item = FindItem(id);
+            var item = ResolveForScope(FindItem(id), host?.Window?.IsVideoBoothActive ?? RenderInBoothMode);
             if (item == null)
             {
                 LogHelper.WriteLogToFile($"BoardToolbarRegistry: 未找到组件 [{id}]", LogHelper.LogType.Warning);
@@ -410,7 +417,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         {
             var views = new List<FrameworkElement>();
             var items = Discover();
-            var itemMap = items.ToDictionary(i => i.Id, i => i);
+            var itemMap = items.ToDictionary(i => i.Id, i => ResolveForScope(i, RenderInBoothMode));
 
             for (int i = 0; i < components.Count; i++)
             {

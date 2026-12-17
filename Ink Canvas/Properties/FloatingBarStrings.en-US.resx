@@ -112,7 +112,7 @@
     <value>Screenshot</value>
   </data>
   <data name="Board_Select" xml:space="preserve">
-    <value>Lasso select</value>
+    <value>Select</value>
   </data>
   <data name="Board_SelectImage" xml:space="preserve">
     <value>Insert file</value>

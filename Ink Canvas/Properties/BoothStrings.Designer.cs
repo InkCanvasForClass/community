@@ -82,6 +82,8 @@ namespace Ink_Canvas.Properties
 
         public static string Resolution_Tooltip => ResourceManager.GetString(nameof(Resolution_Tooltip), _resourceCulture);
 
+        public static string Move => ResourceManager.GetString(nameof(Move), _resourceCulture);
+
         public static string Rotate => ResourceManager.GetString(nameof(Rotate), _resourceCulture);
 
         public static string Title => ResourceManager.GetString(nameof(Title), _resourceCulture);

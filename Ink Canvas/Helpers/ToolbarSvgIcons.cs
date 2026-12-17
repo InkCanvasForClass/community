@@ -35,7 +35,7 @@ namespace Ink_Canvas
         {
             return (name ?? string.Empty).ToLowerInvariant() switch
             {
-                "board-select" => "lasso",
+                "board-select" => "cursor",
                 "board-pen" => "pen",
                 "board-eraser" => "eraser",
                 "board-stroke-eraser" => "stroke-eraser",

@@ -132,6 +132,9 @@
   <data name="Resolution_Tooltip" xml:space="preserve">
     <value>展台/截图分辨率</value>
   </data>
+  <data name="Move" xml:space="preserve">
+    <value>移动</value>
+  </data>
   <data name="Rotate" xml:space="preserve">
     <value>旋转</value>
   </data>

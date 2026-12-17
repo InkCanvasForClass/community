@@ -253,6 +253,7 @@ namespace Ink_Canvas.Properties
             dict["Booth_ExitBooth"] = ("BoothStrings", "ExitBooth");
             dict["Booth_Present"] = ("BoothStrings", "Present");
             dict["Booth_Resolution_Tooltip"] = ("BoothStrings", "Resolution_Tooltip");
+            dict["Booth_Move"] = ("BoothStrings", "Move");
             dict["Booth_Rotate"] = ("BoothStrings", "Rotate");
             dict["Booth_Title"] = ("BoothStrings", "Title");
             dict["Btn_Exit"] = ("BtnStrings", "Exit");

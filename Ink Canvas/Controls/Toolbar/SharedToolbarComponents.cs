@@ -97,10 +97,12 @@ namespace Ink_Canvas.Controls.Toolbar
         public string LocalizationKey { get; set; }
         public string FloatingLabelKey { get; set; }
         public string BoardLabelKey { get; set; }
+        public string VideoBoothLabelKey { get; set; }
         public string Description { get; set; }
         public string IconName { get; set; }
         public string FloatingIconName { get; set; }
         public string BoardIconName { get; set; }
+        public string VideoBoothIconName { get; set; }
         public string Category { get; set; }
         public bool FloatingAnnotationOnly { get; set; }
         public bool FloatingHideOnCollapsed { get; set; } = true;
@@ -121,10 +123,15 @@ namespace Ink_Canvas.Controls.Toolbar
                     Action = SharedToolbarAction.Select,
                     FloatingId = "builtin.select",
                     BoardId = "board.select",
-                    LocalizationKey = "Board_Select",
+                    LocalizationKey = "FloatingBar_LassoSelect",
+                    BoardLabelKey = "Board_Select",
+                    FloatingLabelKey = "FloatingBar_LassoSelect",
+                    VideoBoothLabelKey = "FloatingBar_LassoSelect",
                     Description = "套索选择",
                     IconName = "lasso",
-                    BoardIconName = "lasso",
+                    FloatingIconName = "lasso",
+                    BoardIconName = "board-select",
+                    VideoBoothIconName = "lasso",
                     Category = ToolbarCategories.Drawing,
                     FloatingAnnotationOnly = true,
                     BoardDefaultPosition = ButtonPosition.First
@@ -147,8 +154,10 @@ namespace Ink_Canvas.Controls.Toolbar
                     FloatingId = "builtin.roaming",
                     BoardId = "board.roaming",
                     LocalizationKey = "Board_Roaming",
+                    VideoBoothLabelKey = "Booth_Move",
                     Description = "使用鼠标、触控笔或单指移动内容",
                     IconName = "roaming",
+                    VideoBoothIconName = "board-select",
                     Category = ToolbarCategories.Drawing
                 },
                 new()
@@ -452,20 +461,27 @@ namespace Ink_Canvas.Controls.Toolbar
     internal sealed class SharedBoardToolItem : BoardToolbarImageButtonItemBase
     {
         private readonly SharedToolbarComponentDefinition _definition;
+        private readonly bool _videoBooth;
 
-        public SharedBoardToolItem(SharedToolbarComponentDefinition definition)
+        public SharedBoardToolItem(SharedToolbarComponentDefinition definition, bool videoBooth = false)
         {
             _definition = definition;
+            _videoBooth = videoBooth;
         }
 
         public override string Id => _definition.BoardId;
         public override string LocalizationKey => _definition.LocalizationKey;
+        public override string DisplayName => Strings.GetString(LabelLocalizationKey) ?? LocalizationKey;
         public override string LabelLocalizationKey =>
-            _definition.BoardLabelKey ?? _definition.LocalizationKey;
+            _videoBooth
+                ? _definition.VideoBoothLabelKey ?? _definition.BoardLabelKey ?? _definition.LocalizationKey
+                : _definition.BoardLabelKey ?? _definition.LocalizationKey;
         public override string Description => _definition.Description;
         public override string Category => _definition.Category;
         public override string IconGeometry =>
-            ToolbarSvgIcons.Current(_definition.BoardIconName ?? _definition.IconName);
+            ToolbarSvgIcons.Current(_videoBooth
+                ? _definition.VideoBoothIconName ?? _definition.BoardIconName ?? _definition.IconName
+                : _definition.BoardIconName ?? _definition.IconName);
         public override ButtonPosition DefaultPosition => _definition.BoardDefaultPosition;
         public override Func<FrameworkElement> CustomSettingsPanelFactory => _definition.Action switch
         {
@@ -473,6 +489,9 @@ namespace Ink_Canvas.Controls.Toolbar
             SharedToolbarAction.MiniWhiteboard => MiniWhiteboardSettingsPanelBuilder.Build,
             _ => null
         };
+
+        public SharedBoardToolItem ForScope(bool videoBooth)
+            => _videoBooth == videoBooth ? this : new SharedBoardToolItem(_definition, videoBooth);
 
         protected override void OnClick(IBoardToolbarHost host, object sender, MouseButtonEventArgs e)
             => SharedToolbarActions.Execute(_definition.Action, host.Window, false, sender, e);

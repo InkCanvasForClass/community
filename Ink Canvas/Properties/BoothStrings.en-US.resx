@@ -132,6 +132,9 @@
   <data name="Resolution_Tooltip" xml:space="preserve">
     <value>Booth / Screenshot resolution</value>
   </data>
+  <data name="Move" xml:space="preserve">
+    <value>Move</value>
+  </data>
   <data name="Rotate" xml:space="preserve">
     <value>Rotate</value>
   </data>

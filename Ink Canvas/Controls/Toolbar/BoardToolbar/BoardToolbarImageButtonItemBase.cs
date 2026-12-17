@@ -17,7 +17,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         public virtual ButtonPosition DefaultPosition => ButtonPosition.Middle;
         public virtual string Description => "";
 
-        public string DisplayName => Strings.GetString(LocalizationKey) ?? LocalizationKey;
+        public virtual string DisplayName => Strings.GetString(LocalizationKey) ?? LocalizationKey;
         public virtual string LabelLocalizationKey => LocalizationKey;
 
         public virtual string IconGeometry => null;
