@@ -873,42 +873,55 @@ namespace InkCanvas.Calibration.Tests
             Check(floatingLibrary.Single(item => item.Id == "builtin.pen").GetType().Name == "SharedFloatingToolItem"
                   && whiteboardLibrary.Single(item => item.Id == "board.pen").GetType().Name == "SharedBoardToolItem",
                 "Common toolbar components should be provided by the shared component definitions");
-            var pointerOutline = ToolbarSvgIcons.Outline("cursor");
-            var pointerSolid = ToolbarSvgIcons.Solid("cursor");
-            Check(!string.IsNullOrEmpty(pointerOutline) && !string.IsNullOrEmpty(pointerSolid)
-                  && pointerOutline != pointerSolid,
-                "Fluent toolbar sprites must provide distinct regular and filled pointer icons");
-            Check(ToolbarSvgIcons.Outline("lasso") == pointerOutline
-                  && ToolbarSvgIcons.Solid("lasso") == pointerSolid
-                  && ToolbarSvgIcons.Outline("roaming") == pointerOutline
-                  && ToolbarSvgIcons.Solid("roaming") == pointerSolid
-                  && ToolbarSvgIcons.Outline("board-select") == pointerOutline
-                  && ToolbarSvgIcons.Solid("board-select") == pointerSolid,
-                "Mouse, lasso select, and roaming must share the same pointer icon");
-            var pointerIcon = ToolbarSvgIcons.Current("cursor");
+            var cursorOutline = ToolbarSvgIcons.Outline("cursor");
+            var lassoOutline = ToolbarSvgIcons.Outline("lasso");
+            var roamingOutline = ToolbarSvgIcons.Outline("roaming");
+            var cursorSolid = ToolbarSvgIcons.Solid("cursor");
+            var lassoSolid = ToolbarSvgIcons.Solid("lasso");
+            var roamingSolid = ToolbarSvgIcons.Solid("roaming");
+            Check(new[] { cursorOutline, lassoOutline, roamingOutline, cursorSolid, lassoSolid, roamingSolid }
+                      .All(geometry => !string.IsNullOrEmpty(geometry))
+                  && cursorOutline != lassoOutline
+                  && lassoOutline != roamingOutline
+                  && cursorOutline != roamingOutline
+                  && cursorSolid != lassoSolid
+                  && lassoSolid != roamingSolid
+                  && cursorSolid != roamingSolid,
+                "Mouse, lasso select, and roaming must use distinct regular and filled semantic icons");
+            Check(ToolbarSvgIcons.Outline("board-select") == lassoOutline
+                  && ToolbarSvgIcons.Solid("board-select") == lassoSolid,
+                "Board selection must keep the lasso icon");
+            var cursorIcon = ToolbarSvgIcons.Current("cursor");
+            var lassoIcon = ToolbarSvgIcons.Current("lasso");
+            var roamingIcon = ToolbarSvgIcons.Current("roaming");
             var floatingSelect = floatingLibrary.Single(item => item.Id == "builtin.select");
             var floatingRoaming = floatingLibrary.Single(item => item.Id == "builtin.roaming");
             var boardSelect = whiteboardLibrary.Single(item => item.Id == "board.select");
             var boardRoaming = whiteboardLibrary.Single(item => item.Id == "board.roaming");
-            Check(floatingSelect.IconGeometry == pointerIcon
-                  && floatingRoaming.IconGeometry == pointerIcon
-                  && boardSelect.IconGeometry == pointerIcon
-                  && boardRoaming.IconGeometry == pointerIcon
-                  && ToolbarSvgIcons.Current("lasso") == pointerIcon,
-                "All pointer-semantic toolbar items must render the same icon");
+            Check(floatingSelect.IconGeometry == lassoIcon
+                  && boardSelect.IconGeometry == lassoIcon
+                  && floatingRoaming.IconGeometry == roamingIcon
+                  && boardRoaming.IconGeometry == roamingIcon
+                  && cursorIcon != lassoIcon
+                  && lassoIcon != roamingIcon
+                  && cursorIcon != roamingIcon,
+                "Toolbar items must use pointer, lasso, and roaming icons for their own semantics");
             Check(floatingSelect.DisplayName == boardSelect.DisplayName
                   && (floatingSelect.DisplayName.Contains("套索")
                       || floatingSelect.DisplayName.IndexOf("lasso", StringComparison.OrdinalIgnoreCase) >= 0),
                 "Floating and board selection tools must both be labeled as lasso selection");
             Check(floatingSelect.DisplayName != boardRoaming.DisplayName,
-                "The shared pointer icon must keep distinct semantic labels");
-            const string legacyBoardSelectPointer =
-                "F1 M24,24z M0,0z M22.7989,10.1653L1.14304,1.14304 10.1653,22.7989 12.8305,14.9518 19.6892,21.8105 21.8105,19.6892 14.9518,12.8305 22.7989,10.1653z";
-            Check(ToolbarOriginalIcons.GetGeometry("cursor") == legacyBoardSelectPointer
-                  && ToolbarOriginalIcons.GetGeometry("lasso") == legacyBoardSelectPointer
-                  && ToolbarOriginalIcons.GetGeometry("roaming") == legacyBoardSelectPointer
-                  && XamlGraphicsIconGeometries.RoamingIcon == legacyBoardSelectPointer,
-                "Original icon style must also reuse the whiteboard-selection pointer");
+                "Lasso selection and roaming must keep distinct semantic labels");
+            var originalCursor = ToolbarOriginalIcons.GetGeometry("cursor");
+            var originalLasso = ToolbarOriginalIcons.GetGeometry("lasso");
+            var originalRoaming = ToolbarOriginalIcons.GetGeometry("roaming");
+            Check(originalCursor != originalLasso
+                  && originalLasso != originalRoaming
+                  && originalCursor != originalRoaming
+                  && ToolbarOriginalIcons.GetGeometry("board-select") == originalLasso
+                  && originalRoaming == XamlGraphicsIconGeometries.RoamingIcon
+                  && originalRoaming.StartsWith("F0 M24,24z M0,0z M8.26625,10.5636", StringComparison.Ordinal),
+                "Original icon style must keep the historic hand icon for roaming and lasso icon for selection");
 
             var boardDefault = BoardToolbarLayoutSettings.CreateDefault();
             var boardLeft = boardDefault.Areas.Single(area => area.Id == "left");
