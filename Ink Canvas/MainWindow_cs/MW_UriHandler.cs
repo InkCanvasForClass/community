@@ -12,7 +12,8 @@ namespace Ink_Canvas
     /// 处理 icc: URL 协议命令
     /// 支持：收纳/展开/切换、彻底隐藏、点名/计时器/白板/展台/批注、工具状态切换与查询、配置方案列表与切换。
     /// 支持：重启/退出、清空墨迹、撤销/重做、翻页/新建/删除白板页、截图、选择工具。
-    /// 展台：icc://booth 打开白板并弹出展台菜单；icc://videopresenter 直接进全屏预览（不弹菜单）。
+    /// 展台：icc://booth 按配置启动展台（内置模式直接进全屏预览，不弹菜单）；
+    ///       icc://videopresenter 直接进内置全屏预览（不弹菜单）。
     /// 配置方案：icc://config-profile/list 输出列表到 %TEMP%\InkCanvasConfigProfileList.json；
     ///          icc://config-profile/switch?name=方案名 切换方案，结果写入 %TEMP%\InkCanvasConfigProfileSwitchResult.txt。
     /// </summary>
@@ -165,7 +166,7 @@ namespace Ink_Canvas
                         ImageBlackboard_MouseUp(null, null);
                         return;
                     case "booth":
-                        // 与浮动栏「视频展台」按钮一致：按配置模式启动对应展台
+                        // 按配置模式启动对应展台；内置模式直接进预览，不弹展台菜单。
                         var boothMode = Settings.Canvas.VideoBoothMode;
                         if (boothMode == VideoBoothMode.Seewo || (boothMode == VideoBoothMode.BuiltIn && Settings.Canvas.LaunchSeewoVideoShowcaseForWhiteboardBooth == true))
                         {
@@ -177,8 +178,7 @@ namespace Ink_Canvas
                         }
                         else
                         {
-                            ImageBlackboard_MouseUp(null, null);
-                            ToggleVideoPresenterSidebarPublic();
+                            ToggleVideoBooth();
                         }
                         return;
                     case "videopresenter":

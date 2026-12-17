@@ -40,8 +40,8 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
                 }
                 else
                 {
-                    // 与白板工具栏的视频展台组件共用入口：直接进入展台，不自动弹出展台菜单。
-                    mw.HandleVideoBoothToolbarClick();
+                    // 浮动工具栏属于非白板入口：直接进入展台，展台内组件显示「最小化」。
+                    mw.HandleVideoBoothToolbarClick(openedFromWhiteboardToolbar: false);
                 }
             });
         }

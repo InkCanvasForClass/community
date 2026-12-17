@@ -30,15 +30,15 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 白板工具栏「视频展台」组件的点击：未进入展台则进入；已进入展台时，
-        /// 从该组件进入的返回白板（保留照片与墨迹），从其他入口进入的最小化到任务栏占位窗口。
+        /// 视频展台组件的点击：未进入展台则按入口来源进入；已进入展台时，
+        /// 白板入口进入的返回白板（保留照片与墨迹），其他入口进入的最小化到任务栏占位窗口。
         /// </summary>
-        public void HandleVideoBoothToolbarClick()
+        public void HandleVideoBoothToolbarClick(bool openedFromWhiteboardToolbar = true)
         {
             if (!IsVideoBoothActive)
             {
-                // 只有这条入口（白板工具栏的「视频展台」组件）进入后显示「返回白板」
-                ToggleVideoBoothCore(openedFromWhiteboardToolbar: true);
+                // 白板工具栏入口显示「返回白板」；浮动工具栏、URL 等非白板入口显示「最小化」。
+                ToggleVideoBoothCore(openedFromWhiteboardToolbar);
                 return;
             }
 

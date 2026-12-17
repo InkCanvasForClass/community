@@ -3,7 +3,7 @@ using System.Windows.Input;
 namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
 {
     /// <summary>
-    /// 视频展台开关：点击进入/退出视频展台；处于展台模式时按钮背景高亮（与选中工具同一套配色）。
+    /// 视频展台开关：点击进入/退出视频展台；展台内按进入来源显示「返回白板」或「最小化」。
     /// </summary>
     internal sealed class BoardVideoBoothToolItem : BoardBoothSvgIconItemBase
     {
@@ -28,11 +28,11 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
             view.Loaded += (s, e) => UpdateState(view, host.Window);
         }
 
-        /// <summary>展台开启时按钮高亮，关闭时恢复透明。</summary>
+        /// <summary>展台组件不再使用选中高光，仅同步进入来源对应的文案。</summary>
         internal static void UpdateState(BoardToolbarButton view, MainWindow window)
         {
             if (view == null || window == null) return;
-            SetActiveAppearance(view, window.IsVideoBoothActive);
+            SetActiveAppearance(view, false);
             // 展台内动态文案：返回白板 / 最小化；白板内保持「视频展台」
             view.Label = window.GetVideoBoothToolbarLabel();
         }

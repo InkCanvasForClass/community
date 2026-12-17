@@ -80,7 +80,7 @@ namespace InkCanvas.Calibration.Tests
                 PopupRepeatedPanKeepsInkVisible, PopupNearEdgeExpandsPreview,
                 LateManipulationDoesNotStartRoaming, PipelineRebindPreservesRoamingMode,
                 DesktopRoamingIsActiveWithoutDisablingBooth, BoothRoamingHighlightIsExclusive,
-                ShapeAndPenToolbarHighlightsStayInSync })
+                ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
                 catch (Exception ex)
@@ -219,6 +219,35 @@ namespace InkCanvas.Calibration.Tests
             Check(!ReferenceEquals(pen.Background, Brushes.Transparent)
                   && ReferenceEquals(shape.Background, Brushes.Transparent),
                 "Restoring pen mode did not move the board toolbar highlight away from shape");
+        }
+
+        private static void VideoBoothComponentUsesEntryLabelWithoutHighlight()
+        {
+            var window = CreateWindow(false);
+            var button = new BoardToolbarButton();
+            var videoBoothLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Board_VideoBooth", "视频展台");
+            var backLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Booth_BackToWhiteboard", "返回白板");
+            var minimizeLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Booth_Minimize", "最小化");
+
+            Set(window, "_isVideoPresenterSpecialMode", true);
+            Set(window, "_boothOpenedFromWhiteboardToolbar", false);
+            Ink_Canvas.Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(button, window);
+            Check(button.Label == minimizeLabel
+                  && ReferenceEquals(button.Background, Brushes.Transparent),
+                "Non-whiteboard video booth entry must show Minimize without an active highlight");
+
+            Set(window, "_boothOpenedFromWhiteboardToolbar", true);
+            Ink_Canvas.Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(button, window);
+            Check(button.Label == backLabel
+                  && ReferenceEquals(button.Background, Brushes.Transparent),
+                "Whiteboard video booth entry must show Back to Whiteboard without an active highlight");
+
+            Set(window, "_isVideoPresenterSpecialMode", false);
+            Set(window, "_boothOpenedFromWhiteboardToolbar", false);
+            Ink_Canvas.Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(button, window);
+            Check(button.Label == videoBoothLabel
+                  && ReferenceEquals(button.Background, Brushes.Transparent),
+                "Inactive video booth component must keep its normal label and transparent background");
         }
 
         private static void AddInk(MainWindow window, Stroke stroke, bool trackHistory = false)
