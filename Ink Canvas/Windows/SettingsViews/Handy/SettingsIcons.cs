@@ -87,6 +87,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         public const string People = "\uE716";
         public const string Phone = "\uE717";
         public const string Pin = "\uE718";
+        public const string Unpin = "\uE77A";
         public const string Play = "\uE768";
         public const string Plugin = "\uE71D";
         public const string Print = "\uE749";

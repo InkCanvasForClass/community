@@ -74,6 +74,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             ApplySkin();
             ApplyWindowBackdrop(SettingsManager.Settings?.Appearance?.WindowBackdrop);
             BuildNavigation();
+            InitializeSettingsWindowTopmostToggle();
 
             AnnouncementService.UnreadCountChanged += UpdateAnnouncementUnreadBadge;
             PluginManager.Instance.PluginLoaded += PluginManager_PluginsChanged;
@@ -637,6 +638,77 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         #endregion
 
+        #region 标题栏置顶开关
+
+        // 本窗口实例的置顶状态：默认跟随全局「窗口置顶」设置，切换只影响当前设置窗口、不写入配置。
+        private bool _isSettingsWindowTopmost;
+
+        private void InitializeSettingsWindowTopmostToggle()
+        {
+            _isSettingsWindowTopmost = SettingsManager.Settings.Advanced.IsAlwaysOnTop;
+            UpdateSettingsWindowTopmostToggle();
+        }
+
+        private void ApplySettingsWindowTopmostToggle()
+        {
+            // 全局「窗口置顶」关闭时所有窗口本就不置顶，无需单独处理
+            if (!SettingsManager.Settings.Advanced.IsAlwaysOnTop) return;
+
+            WindowTopmostManager.SetWindowTopmost(this, _isSettingsWindowTopmost);
+        }
+
+        private void ButtonWindowTopmost_Click(object sender, RoutedEventArgs e)
+        {
+            if (!SettingsManager.Settings.Advanced.IsAlwaysOnTop) return;
+
+            _isSettingsWindowTopmost = !_isSettingsWindowTopmost;
+            ApplySettingsWindowTopmostToggle();
+            UpdateSettingsWindowTopmostToggle();
+
+            LogHelper.WriteLogToFile(
+                $"[Window] 设置窗口置顶已{(_isSettingsWindowTopmost ? "开启" : "关闭")}",
+                LogHelper.LogType.Info);
+        }
+
+        /// <summary>
+        /// 置顶状态用灰色「高亮」区分：置顶时铺一层与系统按钮悬停同款的遮罩，取消置顶后恢复透明底。
+        /// hc 的标题栏按钮模板只绘制 Background，无法再叠加圆角与内边距，所以高亮底由按钮内层 Border 呈现。
+        /// </summary>
+        private void UpdateSettingsWindowTopmostHighlight(bool canToggle)
+        {
+            if (BorderWindowTopmostFill == null) return;
+
+            BorderWindowTopmostFill.Background = _isSettingsWindowTopmost && canToggle
+                ? TryFindResource("DarkMaskBrush") as Brush
+                  ?? TryFindResource("SecondaryRegionBrush") as Brush
+                  ?? Brushes.Transparent
+                : Brushes.Transparent;
+        }
+
+        private void UpdateSettingsWindowTopmostToggle()
+        {
+            if (ButtonWindowTopmost == null || IconWindowTopmost == null) return;
+
+            var canToggle = SettingsManager.Settings.Advanced.IsAlwaysOnTop;
+
+            ButtonWindowTopmost.IsEnabled = canToggle;
+            // 两种状态用明显不同的图标：置顶＝图钉（Pin），未置顶＝带斜杠图钉（Unpin）
+            IconWindowTopmost.Glyph = _isSettingsWindowTopmost ? SettingsIcons.Pin : SettingsIcons.Unpin;
+
+            UpdateSettingsWindowTopmostHighlight(canToggle);
+
+            var toolTip = !canToggle
+                ? WindowStrings.SettingsWindow_Topmost_Disabled
+                : _isSettingsWindowTopmost
+                    ? WindowStrings.SettingsWindow_Topmost_Unpin
+                    : WindowStrings.SettingsWindow_Topmost_Pin;
+
+            ToolTipService.SetToolTip(ButtonWindowTopmost, toolTip);
+            System.Windows.Automation.AutomationProperties.SetName(ButtonWindowTopmost, toolTip);
+        }
+
+        #endregion
+
         #region 窗口初始化
 
         private void OnLoaded(object sender, RoutedEventArgs e)
@@ -645,6 +717,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             UpdateAnnouncementUnreadBadge();
             UpdateUpdateBadgeVisibility();
             ReapplyWindowBackdrop();
+            ApplySettingsWindowTopmostToggle();
 
             if (!_suppressInitialNavigation)
             {

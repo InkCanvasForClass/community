@@ -32,12 +32,61 @@
                 <hc:Theme />
                 <ResourceDictionary Source="Handy/SettingsComponents.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- 标题栏置顶按钮：与最小化/最大化/关闭同为 29 高、46 宽的标题栏按钮；
+                 悬停/按下沿用系统按钮的 DarkMaskBrush，置顶状态另铺同色遮罩做“高亮”。 -->
+            <Style x:Key="WindowTopmostButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="46" />
+                <Setter Property="Height" Value="29" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource DarkMaskBrush}" />
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource DarkMaskBrush}" />
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.4" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
         </ResourceDictionary>
     </hc:Window.Resources>
 
     <hc:Window.NonClientAreaContent>
-        <!-- hc 模板的标题栏高度由内容撑开（按钮只有 29px），这里用 48px 的零宽占位把整条标题栏撑到 48px。 -->
-        <Border Width="0" Height="48" IsHitTestVisible="False" />
+        <!-- hc 模板的标题栏高度由内容撑开（系统按钮只有 29px），这里用 48px 的零宽占位把整条标题栏撑到 48px；
+             置顶按钮贴在最小化按钮左侧，高度与系统按钮一致，点击只影响当前设置窗口。 -->
+        <StackPanel Height="48" VerticalAlignment="Top" HorizontalAlignment="Right" Orientation="Horizontal">
+            <Border Width="0" Height="48" IsHitTestVisible="False" />
+            <Button x:Name="ButtonWindowTopmost"
+                    Style="{StaticResource WindowTopmostButtonStyle}"
+                    Click="ButtonWindowTopmost_Click"
+                    ToolTipService.ShowOnDisabled="True">
+                <Border x:Name="BorderWindowTopmostFill"
+                        Margin="3,1"
+                        Background="Transparent"
+                        CornerRadius="4">
+                    <handy:Icon x:Name="IconWindowTopmost"
+                                Glyph="{x:Static handy:SettingsIcons.Pin}"
+                                FontSize="14"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+                </Border>
+            </Button>
+        </StackPanel>
     </hc:Window.NonClientAreaContent>
 
     <Grid>
