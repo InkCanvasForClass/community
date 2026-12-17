@@ -123,8 +123,8 @@ namespace Ink_Canvas.Controls.Toolbar
                     BoardId = "board.select",
                     LocalizationKey = "Board_Select",
                     Description = "套索选择",
-                    IconName = "cursor",
-                    BoardIconName = "cursor",
+                    IconName = "lasso",
+                    BoardIconName = "lasso",
                     Category = ToolbarCategories.Drawing,
                     FloatingAnnotationOnly = true,
                     BoardDefaultPosition = ButtonPosition.First
@@ -148,7 +148,7 @@ namespace Ink_Canvas.Controls.Toolbar
                     BoardId = "board.roaming",
                     LocalizationKey = "Board_Roaming",
                     Description = "使用鼠标、触控笔或单指移动内容",
-                    IconName = "cursor",
+                    IconName = "roaming",
                     Category = ToolbarCategories.Drawing
                 },
                 new()
