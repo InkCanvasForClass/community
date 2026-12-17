@@ -629,6 +629,51 @@ namespace Ink_Canvas
         public double EdgeExpandAutoHideMs { get; set; } = 5000;
 
         /// <summary>
+        /// 是否启用"扩展画布"提示按钮避让书写位置。
+        /// 开启后按钮不再以书写触点为中心停靠，而是沿所在边缘按配置偏移一段距离，
+        /// 避免按钮正好压住正在书写的位置；首选方向避让后若超出屏幕（画布）范围，
+        /// 自动切换为反向避让。
+        /// </summary>
+        [JsonProperty("isEnableEdgeExpandAvoidWritingPosition")]
+        public bool IsEnableEdgeExpandAvoidWritingPosition { get; set; } = true;
+
+        /// <summary>
+        /// 按钮出现在左右边缘时沿边避让的首选方向：0 = 向上，1 = 向下。
+        /// </summary>
+        [JsonProperty("edgeExpandAvoidLeftRightEdgeDirection")]
+        public int EdgeExpandAvoidLeftRightEdgeDirection { get; set; } = 0;
+
+        /// <summary>
+        /// 按钮出现在左右边缘时，按首选方向（上/下）避让书写位置的距离（像素）。
+        /// </summary>
+        [JsonProperty("edgeExpandAvoidLeftRightEdgeDistance")]
+        public double EdgeExpandAvoidLeftRightEdgeDistance { get; set; } = 60;
+
+        /// <summary>
+        /// 按钮出现在左右边缘时，首选方向位置超出屏幕范围后改朝反方向避让的距离（像素）。
+        /// </summary>
+        [JsonProperty("edgeExpandAvoidLeftRightEdgeReverseDistance")]
+        public double EdgeExpandAvoidLeftRightEdgeReverseDistance { get; set; } = 120;
+
+        /// <summary>
+        /// 按钮出现在上下边缘时沿边避让的首选方向：0 = 向左，1 = 向右。
+        /// </summary>
+        [JsonProperty("edgeExpandAvoidTopBottomEdgeDirection")]
+        public int EdgeExpandAvoidTopBottomEdgeDirection { get; set; } = 0;
+
+        /// <summary>
+        /// 按钮出现在上下边缘时，按首选方向（左/右）避让书写位置的距离（像素）。
+        /// </summary>
+        [JsonProperty("edgeExpandAvoidTopBottomEdgeDistance")]
+        public double EdgeExpandAvoidTopBottomEdgeDistance { get; set; } = 60;
+
+        /// <summary>
+        /// 按钮出现在上下边缘时，首选方向位置超出屏幕范围后改朝反方向避让的距离（像素）。
+        /// </summary>
+        [JsonProperty("edgeExpandAvoidTopBottomEdgeReverseDistance")]
+        public double EdgeExpandAvoidTopBottomEdgeReverseDistance { get; set; } = 120;
+
+        /// <summary>
         /// 是否启用批注状态点提示：在批注模式下连续点击画布时，显示提示提醒用户当前处于批注模式。
         /// 默认关闭，避免打扰
         /// </summary>
