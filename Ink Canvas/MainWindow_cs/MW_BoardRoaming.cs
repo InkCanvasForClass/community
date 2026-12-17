@@ -188,6 +188,8 @@ namespace Ink_Canvas
             if (isSelected)
             {
                 ClearBoardToolHighlight("board.pen");
+                ClearBoardToolHighlight("board.highlighter");
+                ClearBoardToolHighlight("board.laserPen");
                 ClearBoardToolHighlight("board.select");
                 ClearBoardToolHighlight("board.eraser");
                 ClearBoardToolHighlight("board.strokeEraser");

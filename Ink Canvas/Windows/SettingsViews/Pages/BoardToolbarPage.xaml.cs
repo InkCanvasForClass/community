@@ -1,4 +1,5 @@
 using GongSolutions.Wpf.DragDrop;
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
@@ -551,7 +552,17 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             PanelPluginCustomSettings.Children.Clear();
             PanelPluginCustomSettings.Visibility = Visibility.Collapsed;
             var builtinItem = BoardToolbarRegistry.FindItem(entry.Id, IsVideoBoothScope);
-            if (builtinItem?.CustomSettingsPanelFactory != null)
+            var toolGroupPanel = ToolGroupSettingsPanelBuilder.Build(
+                entry.Id,
+                entry.GetSettingString,
+                entry.SetSetting,
+                SaveSettings);
+            if (toolGroupPanel != null)
+            {
+                PanelPluginCustomSettings.Visibility = Visibility.Visible;
+                PanelPluginCustomSettings.Children.Add(toolGroupPanel);
+            }
+            else if (builtinItem?.CustomSettingsPanelFactory != null)
             {
                 PanelPluginCustomSettings.Visibility = Visibility.Visible;
                 PanelPluginCustomSettings.Children.Add(builtinItem.CustomSettingsPanelFactory());

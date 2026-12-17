@@ -1,10 +1,12 @@
 using Ink_Canvas.Controls;
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
 using iNKORE.UI.WPF.Controls;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -108,21 +110,51 @@ namespace Ink_Canvas
         /// </summary>
         internal void UpdateBoardPenIconColor()
         {
-            if (FindView("board.pen") is not BoardToolbarButton penButton) return;
+            var penButtons = new[] { "board.pen", "board.highlighter", "board.laserPen" }
+                .Select(FindView)
+                .OfType<BoardToolbarButton>()
+                .ToList();
+            if (penButtons.Count == 0) return;
 
-            var brush = Settings.Appearance.ShowPenColorOnBoardToolbarIcon
-                ? new SolidColorBrush(inkCanvas.DefaultDrawingAttributes.Color)
-                : Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush;
-            penButton.IconBrush = brush;
+            void ApplyPenBrush()
+            {
+                var brush = Settings.Appearance.ShowPenColorOnBoardToolbarIcon
+                    ? new SolidColorBrush(inkCanvas.DefaultDrawingAttributes.Color)
+                    : Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush;
+                foreach (var penButton in penButtons)
+                    penButton.IconBrush = brush;
+            }
+
+            ApplyPenBrush();
 
             // 工具栏在模式切换时可能会异步重建，确保重建后的视图也应用颜色。
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (FindView("board.pen") is BoardToolbarButton currentPenButton)
-                    currentPenButton.IconBrush = Settings.Appearance.ShowPenColorOnBoardToolbarIcon
-                        ? new SolidColorBrush(inkCanvas.DefaultDrawingAttributes.Color)
-                        : Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush;
+                var currentButtons = new[] { "board.pen", "board.highlighter", "board.laserPen" }
+                    .Select(FindView)
+                    .OfType<BoardToolbarButton>()
+                    .ToList();
+                var brush = Settings.Appearance.ShowPenColorOnBoardToolbarIcon
+                    ? new SolidColorBrush(inkCanvas.DefaultDrawingAttributes.Color)
+                    : Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush;
+                foreach (var penButton in currentButtons)
+                    penButton.IconBrush = brush;
             }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        internal BoardToolbarButton GetBoardPenToolbarButton(int variant)
+        {
+            var id = variant switch
+            {
+                1 => "board.highlighter",
+                2 => "board.laserPen",
+                _ => "board.pen"
+            };
+            if (FindView(id) is BoardToolbarButton button) return button;
+            if (FindView("board.pen") is BoardToolbarButton controller
+                && ToolGroupViewProperties.TryGetPenVariant(controller) == null)
+                return controller;
+            return null;
         }
 
         public void SwitchToPreviousPage()
@@ -172,6 +204,14 @@ namespace Ink_Canvas
 
         public void SelectEraser()
         {
+            if (FindView("board.eraser") is BoardToolbarButton eraserButton
+                && ToolGroupViewProperties.GetIntegratedEraser(eraserButton))
+            {
+                _integratedEraserType = 0;
+                ApplyIntegratedEraserTypeCore(0);
+                HideSubPanels("eraser", true);
+                return;
+            }
             BoardEraserIcon_Click(null, null);
         }
 
@@ -300,6 +340,7 @@ namespace Ink_Canvas
 
                 var host = (IBoardToolbarHost)this;
 
+                _boardToolbarViews.Clear();
                 BoardToolbarRegistry.RebuildToolbar(host, BlackboardLeftSidePanel, BlackboardCenterSidePanel, BlackboardRightSidePanel);
 
                 BindPopupPlacementTargets();
@@ -327,6 +368,7 @@ namespace Ink_Canvas
             try
             {
                 var host = (IBoardToolbarHost)this;
+                _boardToolbarViews.Clear();
                 BlackboardLeftSidePanel.Children.Clear();
                 BlackboardCenterSidePanel.Children.Clear();
                 BlackboardRightSidePanel.Children.Clear();
@@ -360,11 +402,18 @@ namespace Ink_Canvas
             SetPopupPlacementTarget(BoardTwoFingerGestureBorder, "board.gesture");
             SetPopupPlacementTarget(BoardRoamingPopup, "board.roaming");
             SetPopupPlacementTarget(BackgroundPalette, "board.backgroundColor");
-            SetPopupPlacementTarget(BoardPenPalette, "board.pen");
+            UpdateBoardPenPalettePlacementTarget();
             SetPopupPlacementTarget(BoardEraserSizePanel, "board.eraser");
             SetPopupPlacementTarget(BoardBorderDrawShape, "board.shape");
             SetPopupPlacementTarget(BoardImageOptionsPanel, "board.insertImage");
             SetPopupPlacementTarget(BoardBorderToolsPopup, "board.tools");
+        }
+
+        private void UpdateBoardPenPalettePlacementTarget()
+        {
+            var button = GetBoardPenToolbarButton(penType);
+            if (button != null && BoardPenPalette != null)
+                BoardPenPalette.PlacementTarget = button;
         }
 
         private void SetPopupPlacementTarget(Popup popup, string buttonId)

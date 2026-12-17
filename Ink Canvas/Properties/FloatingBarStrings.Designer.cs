@@ -72,6 +72,8 @@ namespace Ink_Canvas.Properties
 
         public static string Board_Pen => ResourceManager.GetString(nameof(Board_Pen), _resourceCulture);
 
+        public static string Board_WritingPen => ResourceManager.GetString(nameof(Board_WritingPen), _resourceCulture);
+
         public static string Board_Roaming => ResourceManager.GetString(nameof(Board_Roaming), _resourceCulture);
 
         public static string Board_RoamingPanelTitle => ResourceManager.GetString(nameof(Board_RoamingPanelTitle), _resourceCulture);
@@ -255,6 +257,16 @@ namespace Ink_Canvas.Properties
         public static string ToolbarPage_DeleteProfile => ResourceManager.GetString(nameof(ToolbarPage_DeleteProfile), _resourceCulture);
 
         public static string ToolbarPage_DisplayMode => ResourceManager.GetString(nameof(ToolbarPage_DisplayMode), _resourceCulture);
+
+        public static string ToolbarComponent_DisplayModeDesc => ResourceManager.GetString(nameof(ToolbarComponent_DisplayModeDesc), _resourceCulture);
+
+        public static string ToolbarComponent_Integrated => ResourceManager.GetString(nameof(ToolbarComponent_Integrated), _resourceCulture);
+
+        public static string ToolbarComponent_Grouped => ResourceManager.GetString(nameof(ToolbarComponent_Grouped), _resourceCulture);
+
+        public static string ToolbarComponent_GroupedItems => ResourceManager.GetString(nameof(ToolbarComponent_GroupedItems), _resourceCulture);
+
+        public static string ToolbarComponent_GroupedItemsDesc => ResourceManager.GetString(nameof(ToolbarComponent_GroupedItemsDesc), _resourceCulture);
 
         public static string ToolbarPage_Duplicate => ResourceManager.GetString(nameof(ToolbarPage_Duplicate), _resourceCulture);
 

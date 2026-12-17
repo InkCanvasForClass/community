@@ -90,6 +90,9 @@
   <data name="Board_Pen" xml:space="preserve">
     <value>Pen</value>
   </data>
+  <data name="Board_WritingPen" xml:space="preserve">
+    <value>Writing pen</value>
+  </data>
   <data name="Board_Roaming" xml:space="preserve">
     <value>Pan</value>
   </data>
@@ -293,6 +296,21 @@
   </data>
   <data name="ToolbarPage_DisplayMode" xml:space="preserve">
     <value>Display Mode</value>
+  </data>
+  <data name="ToolbarComponent_DisplayModeDesc" xml:space="preserve">
+    <value>Use one button with menu tabs, or show separate buttons in grouped mode</value>
+  </data>
+  <data name="ToolbarComponent_Integrated" xml:space="preserve">
+    <value>Integrated</value>
+  </data>
+  <data name="ToolbarComponent_Grouped" xml:space="preserve">
+    <value>Grouped</value>
+  </data>
+  <data name="ToolbarComponent_GroupedItems" xml:space="preserve">
+    <value>Grouped buttons</value>
+  </data>
+  <data name="ToolbarComponent_GroupedItemsDesc" xml:space="preserve">
+    <value>Choose which buttons are shown in grouped mode. Keep at least one.</value>
   </data>
   <data name="ToolbarPage_QuickPaletteDisplayModeDesc" xml:space="preserve">
     <value>Choose color count for quick palette</value>

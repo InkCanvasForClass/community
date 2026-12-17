@@ -1,4 +1,5 @@
 using GongSolutions.Wpf.DragDrop;
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
@@ -632,9 +633,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             bool hasCustomSettings = false;
 
-            // 优先检查内置项是否提供 CustomSettingsPanelFactory（完全自定义 UI，如小白板的全局设置）
             var builtinItem = ToolbarRegistry.Discover().FirstOrDefault(i => i.Id == entry.Id);
-            if (builtinItem?.CustomSettingsPanelFactory != null)
+            var toolGroupPanel = ToolGroupSettingsPanelBuilder.Build(
+                entry.Id,
+                entry.GetSettingString,
+                entry.SetSetting,
+                SaveSettings);
+            if (toolGroupPanel != null)
+            {
+                PanelPluginCustomSettings.Visibility = Visibility.Visible;
+                PanelPluginCustomSettings.Children.Add(toolGroupPanel);
+                hasCustomSettings = true;
+            }
+            // 其次检查内置项是否提供 CustomSettingsPanelFactory（完全自定义 UI，如小白板的全局设置）
+            else if (builtinItem?.CustomSettingsPanelFactory != null)
             {
                 PanelPluginCustomSettings.Visibility = Visibility.Visible;
                 PanelPluginCustomSettings.Children.Add(builtinItem.CustomSettingsPanelFactory());

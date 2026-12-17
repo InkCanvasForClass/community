@@ -337,6 +337,12 @@ namespace Ink_Canvas
                 if (idx == 0) SwitchToDefaultPen(s, null);
                 else if (idx == 1) SwitchToHighlighterPen(s, null);
                 else if (idx == 2) SwitchToLaserPen(s, null);
+
+                if (string.Equals(_currentToolMode, "pen", StringComparison.OrdinalIgnoreCase))
+                {
+                    SetCurrentToolMode(InkCanvasEditingMode.Ink);
+                    HideSubPanels("pen", autoAlignCenter: false, hidePopups: false);
+                }
             };
 
             content.DefaultPenColorBlack.ButtonMouseUp += BtnColorBlack_Click;
@@ -390,6 +396,7 @@ namespace Ink_Canvas
 
             content.EraserSizeComboBox.SelectionChanged += ComboBoxEraserSizeFloatingBar_SelectionChanged;
             content.EraserTypeTab.SelectionChanged += EraserTypeTab_SelectionChanged;
+            content.ToolTabSelectionChanged += (_, index) => OnIntegratedEraserTabSelectionChanged(content, index);
             content.ClearInkBtn.Click += EraserPanelSymbolIconDelete_MouseUp;
             content.ClearInkAndHistoryBtn.Click += BoardSymbolIconDeleteInkAndHistories_MouseUp;
             content.CloseButtonControl.Click += CloseBordertools_Click;

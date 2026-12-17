@@ -214,6 +214,7 @@ namespace Ink_Canvas.Properties
             dict["Board_NextPage"] = ("FloatingBarStrings", "Board_NextPage");
             dict["Board_Page"] = ("FloatingBarStrings", "Board_Page");
             dict["Board_Pen"] = ("FloatingBarStrings", "Board_Pen");
+            dict["Board_WritingPen"] = ("FloatingBarStrings", "Board_WritingPen");
             dict["Board_Roaming"] = ("FloatingBarStrings", "Board_Roaming");
             dict["Board_PreviousPage"] = ("FloatingBarStrings", "Board_PreviousPage");
             dict["Board_Redo"] = ("FloatingBarStrings", "Board_Redo");
@@ -1364,6 +1365,11 @@ namespace Ink_Canvas.Properties
             dict["ToolbarPage_SeparateBorder"] = ("FloatingBarStrings", "ToolbarPage_SeparateBorder");
             dict["ToolbarPage_SeparateBorderDesc"] = ("FloatingBarStrings", "ToolbarPage_SeparateBorderDesc");
             dict["ToolbarPage_DisplayMode"] = ("FloatingBarStrings", "ToolbarPage_DisplayMode");
+            dict["ToolbarComponent_DisplayModeDesc"] = ("FloatingBarStrings", "ToolbarComponent_DisplayModeDesc");
+            dict["ToolbarComponent_Integrated"] = ("FloatingBarStrings", "ToolbarComponent_Integrated");
+            dict["ToolbarComponent_Grouped"] = ("FloatingBarStrings", "ToolbarComponent_Grouped");
+            dict["ToolbarComponent_GroupedItems"] = ("FloatingBarStrings", "ToolbarComponent_GroupedItems");
+            dict["ToolbarComponent_GroupedItemsDesc"] = ("FloatingBarStrings", "ToolbarComponent_GroupedItemsDesc");
             dict["ToolbarPage_QuickPaletteDisplayModeDesc"] = ("FloatingBarStrings", "ToolbarPage_QuickPaletteDisplayModeDesc");
             dict["ToolbarPage_ComponentName"] = ("FloatingBarStrings", "ToolbarPage_ComponentName");
             dict["ToolbarPage_ComponentNameDesc"] = ("FloatingBarStrings", "ToolbarPage_ComponentNameDesc");

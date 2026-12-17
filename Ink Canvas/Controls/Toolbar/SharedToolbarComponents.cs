@@ -3,6 +3,7 @@ using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
+using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,7 +30,8 @@ namespace Ink_Canvas.Controls.Toolbar
         {
             return id switch
             {
-                "builtin.cursor" or "builtin.pen" or "builtin.select" or "builtin.roaming"
+                "builtin.cursor" or "builtin.pen" or "builtin.highlighter" or "builtin.laserPen"
+                    or "builtin.select" or "builtin.roaming"
                     or "builtin.eraser" or "builtin.eraserByStrokes" or "builtin.shapeDraw"
                     or "builtin.quickColorPalette" => Drawing,
                 "builtin.inkFreeze" or "builtin.undo" or "builtin.redo" or "builtin.clear"
@@ -49,7 +51,8 @@ namespace Ink_Canvas.Controls.Toolbar
 
             return id switch
             {
-                "board.select" or "board.pen" or "board.roaming" or "board.eraser"
+                "board.select" or "board.pen" or "board.highlighter" or "board.laserPen"
+                    or "board.roaming" or "board.eraser"
                     or "board.strokeEraser" or "board.shape" => Drawing,
                 "board.undo" or "board.redo" or "board.clear" => Editing,
                 "board.insertImage" or "board.save" or "board.open" or "board.replay"
@@ -111,6 +114,8 @@ namespace Ink_Canvas.Controls.Toolbar
         public bool FloatingOpensUi { get; set; }
         public bool HasScreenshotSettings { get; set; }
         public ButtonPosition BoardDefaultPosition { get; set; } = ButtonPosition.Middle;
+        public bool HiddenFromLibrary { get; set; }
+        public int? PenVariant { get; set; }
     }
 
     internal static class SharedToolbarComponents
@@ -146,7 +151,34 @@ namespace Ink_Canvas.Controls.Toolbar
                     Description = "画笔工具",
                     IconName = "pen",
                     BoardIconName = "board-pen",
-                    Category = ToolbarCategories.Drawing
+                    Category = ToolbarCategories.Drawing,
+                    PenVariant = 0
+                },
+                new()
+                {
+                    Action = SharedToolbarAction.Pen,
+                    FloatingId = "builtin.highlighter",
+                    BoardId = "board.highlighter",
+                    LocalizationKey = "Board_Highlighter",
+                    Description = "荧光笔",
+                    IconName = "highlight",
+                    Category = ToolbarCategories.Drawing,
+                    FloatingAnnotationOnly = true,
+                    HiddenFromLibrary = true,
+                    PenVariant = 1
+                },
+                new()
+                {
+                    Action = SharedToolbarAction.Pen,
+                    FloatingId = "builtin.laserPen",
+                    BoardId = "board.laserPen",
+                    LocalizationKey = "Board_LaserPen",
+                    Description = "激光笔",
+                    IconName = "laser-pen",
+                    Category = ToolbarCategories.Drawing,
+                    FloatingAnnotationOnly = true,
+                    HiddenFromLibrary = true,
+                    PenVariant = 2
                 },
                 new()
                 {
@@ -182,7 +214,8 @@ namespace Ink_Canvas.Controls.Toolbar
                     IconName = "stroke-eraser",
                     BoardIconName = "board-stroke-eraser",
                     Category = ToolbarCategories.Drawing,
-                    FloatingAnnotationOnly = true
+                    FloatingAnnotationOnly = true,
+                    HiddenFromLibrary = true
                 },
                 new()
                 {
@@ -409,15 +442,35 @@ namespace Ink_Canvas.Controls.Toolbar
                 .Where(definition => !string.IsNullOrEmpty(definition.BoardId))
                 .Select(definition => new SharedBoardToolItem(definition));
         }
+
+        public static bool IsLibraryVisible(string id)
+        {
+            var definition = Definitions.FirstOrDefault(candidate =>
+                string.Equals(candidate.FloatingId, id, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(candidate.BoardId, id, StringComparison.OrdinalIgnoreCase));
+            return definition == null || !definition.HiddenFromLibrary;
+        }
     }
 
     internal sealed class SharedFloatingToolItem : ToolbarImageButtonItemBase
     {
         private readonly SharedToolbarComponentDefinition _definition;
+        private readonly bool _groupedMember;
+        private readonly bool _integratedEraser;
 
         public SharedFloatingToolItem(SharedToolbarComponentDefinition definition)
+            : this(definition, false, false)
+        {
+        }
+
+        public SharedFloatingToolItem(
+            SharedToolbarComponentDefinition definition,
+            bool groupedMember,
+            bool integratedEraser)
         {
             _definition = definition;
+            _groupedMember = groupedMember;
+            _integratedEraser = integratedEraser;
         }
 
         public override string Id => _definition.FloatingId;
@@ -426,6 +479,8 @@ namespace Ink_Canvas.Controls.Toolbar
             _definition.FloatingLabelKey ?? _definition.LocalizationKey;
         public override string Description => _definition.Description;
         public override string Category => _definition.Category;
+        public override FontIconData? IconKey =>
+            ToolbarSvgIcons.GetOriginalFontIcon(_definition.FloatingIconName ?? _definition.IconName);
         public override string IconGeometry =>
             ToolbarSvgIcons.Current(_definition.FloatingIconName ?? _definition.IconName);
         public override bool DefaultShowSeparateBorder => _definition.FloatingShowSeparateBorder;
@@ -451,22 +506,54 @@ namespace Ink_Canvas.Controls.Toolbar
             }
         }
 
+        public SharedFloatingToolItem WithGroupMode(bool groupedMember, bool integratedEraser)
+            => _groupedMember == groupedMember && _integratedEraser == integratedEraser
+                ? this
+                : new SharedFloatingToolItem(_definition, groupedMember, integratedEraser);
+
         protected override void OnClick(IToolbarHost host, object sender, MouseButtonEventArgs e)
             => SharedToolbarActions.Execute(_definition.Action, host.Window, true, sender, e);
 
         protected override void AfterBuild(IToolbarHost host, ToolbarImageButton view)
-            => SharedToolbarActions.AfterBuildFloating(_definition.Action, host.Window, view);
+        {
+            if (_definition.PenVariant.HasValue
+                && (_groupedMember || _definition.PenVariant.Value != 0))
+            {
+                ToolGroupViewProperties.SetPenVariant(view, _definition.PenVariant.Value);
+            }
+            if (_integratedEraser)
+            {
+                ToolGroupViewProperties.SetIntegratedEraser(view, true);
+                view.Label = Strings.GetString("Board_Eraser") ?? view.Label;
+            }
+            else if (_groupedMember
+                     && _definition.Action == SharedToolbarAction.Pen
+                     && _definition.PenVariant == 0)
+            {
+                view.Label = Strings.GetString("Board_WritingPen") ?? view.Label;
+            }
+
+            SharedToolbarActions.AfterBuildFloating(_definition.Action, host.Window, view);
+        }
     }
 
     internal sealed class SharedBoardToolItem : BoardToolbarImageButtonItemBase
     {
         private readonly SharedToolbarComponentDefinition _definition;
         private readonly bool _videoBooth;
+        private readonly bool _groupedMember;
+        private readonly bool _integratedEraser;
 
-        public SharedBoardToolItem(SharedToolbarComponentDefinition definition, bool videoBooth = false)
+        public SharedBoardToolItem(
+            SharedToolbarComponentDefinition definition,
+            bool videoBooth = false,
+            bool groupedMember = false,
+            bool integratedEraser = false)
         {
             _definition = definition;
             _videoBooth = videoBooth;
+            _groupedMember = groupedMember;
+            _integratedEraser = integratedEraser;
         }
 
         public override string Id => _definition.BoardId;
@@ -478,6 +565,10 @@ namespace Ink_Canvas.Controls.Toolbar
                 : _definition.BoardLabelKey ?? _definition.LocalizationKey;
         public override string Description => _definition.Description;
         public override string Category => _definition.Category;
+        public override FontIconData? IconKey =>
+            ToolbarSvgIcons.GetOriginalFontIcon(_videoBooth
+                ? _definition.VideoBoothIconName ?? _definition.BoardIconName ?? _definition.IconName
+                : _definition.BoardIconName ?? _definition.IconName);
         public override string IconGeometry =>
             ToolbarSvgIcons.Current(_videoBooth
                 ? _definition.VideoBoothIconName ?? _definition.BoardIconName ?? _definition.IconName
@@ -491,13 +582,39 @@ namespace Ink_Canvas.Controls.Toolbar
         };
 
         public SharedBoardToolItem ForScope(bool videoBooth)
-            => _videoBooth == videoBooth ? this : new SharedBoardToolItem(_definition, videoBooth);
+            => _videoBooth == videoBooth
+                ? this
+                : new SharedBoardToolItem(_definition, videoBooth, _groupedMember, _integratedEraser);
+
+        public SharedBoardToolItem WithGroupMode(bool groupedMember, bool integratedEraser)
+            => _groupedMember == groupedMember && _integratedEraser == integratedEraser
+                ? this
+                : new SharedBoardToolItem(_definition, _videoBooth, groupedMember, integratedEraser);
 
         protected override void OnClick(IBoardToolbarHost host, object sender, MouseButtonEventArgs e)
             => SharedToolbarActions.Execute(_definition.Action, host.Window, false, sender, e);
 
         protected override void AfterBuild(IBoardToolbarHost host, BoardToolbarButton view)
-            => SharedToolbarActions.AfterBuildBoard(_definition.Action, Id, host, view);
+        {
+            if (_definition.PenVariant.HasValue
+                && (_groupedMember || _definition.PenVariant.Value != 0))
+            {
+                ToolGroupViewProperties.SetPenVariant(view, _definition.PenVariant.Value);
+            }
+            if (_integratedEraser)
+            {
+                ToolGroupViewProperties.SetIntegratedEraser(view, true);
+                view.Label = Strings.GetString("Board_Eraser") ?? view.Label;
+            }
+            else if (_groupedMember
+                     && _definition.Action == SharedToolbarAction.Pen
+                     && _definition.PenVariant == 0)
+            {
+                view.Label = Strings.GetString("Board_WritingPen") ?? view.Label;
+            }
+
+            SharedToolbarActions.AfterBuildBoard(_definition.Action, Id, host, view);
+        }
     }
 
     internal static class SharedToolbarActions
@@ -518,8 +635,21 @@ namespace Ink_Canvas.Controls.Toolbar
                     else window.SelectTool();
                     break;
                 case SharedToolbarAction.Pen:
-                    if (floating) window.PenIcon_Click(sender, e);
-                    else window.SelectPen();
+                    if (ToolGroupViewProperties.TryGetPenVariant(sender as DependencyObject) is int penVariant)
+                    {
+                        if (floating)
+                            window.PenVariantIcon_Click(penVariant, sender, e);
+                        else
+                            window.SelectBoardPenVariant(penVariant, sender as FrameworkElement);
+                    }
+                    else if (floating)
+                    {
+                        window.PenIcon_Click(sender, e);
+                    }
+                    else
+                    {
+                        window.SelectPen();
+                    }
                     break;
                 case SharedToolbarAction.Roaming:
                     if (sender is FrameworkElement roamingTarget)
@@ -527,8 +657,19 @@ namespace Ink_Canvas.Controls.Toolbar
                     window.SelectRoaming();
                     break;
                 case SharedToolbarAction.Eraser:
-                    if (floating) window.EraserIcon_Click(sender, e);
-                    else window.SelectEraser();
+                    if (sender is DependencyObject eraserView
+                        && ToolGroupViewProperties.GetIntegratedEraser(eraserView))
+                    {
+                        window.HandleIntegratedEraserClick(sender as FrameworkElement, e);
+                    }
+                    else if (floating)
+                    {
+                        window.EraserIcon_Click(sender, e);
+                    }
+                    else
+                    {
+                        window.SelectEraser();
+                    }
                     break;
                 case SharedToolbarAction.StrokeEraser:
                     if (floating) window.EraserIconByStrokes_Click(sender, e);
@@ -600,6 +741,8 @@ namespace Ink_Canvas.Controls.Toolbar
             MainWindow window,
             ToolbarImageButton view)
         {
+            if (window == null) return;
+
             switch (action)
             {
                 case SharedToolbarAction.Pen:
@@ -654,22 +797,25 @@ namespace Ink_Canvas.Controls.Toolbar
             IBoardToolbarHost host,
             BoardToolbarButton view)
         {
-            host.RegisterView(id, view);
+            host?.RegisterView(id, view);
+            var window = host?.Window;
             switch (action)
             {
                 case SharedToolbarAction.Pen:
-                    host.Window.UpdateBoardPenIconColor();
+                    window?.UpdateBoardPenIconColor();
                     break;
                 case SharedToolbarAction.Undo:
-                    view.SetBinding(BoardToolbarButton.IsEnabledBindingProperty,
-                        new Binding(nameof(MainWindow.IsUndoEnabled)) { Source = host.Window });
+                    if (window != null)
+                        view.SetBinding(BoardToolbarButton.IsEnabledBindingProperty,
+                            new Binding(nameof(MainWindow.IsUndoEnabled)) { Source = window });
                     break;
                 case SharedToolbarAction.Redo:
-                    view.SetBinding(BoardToolbarButton.IsEnabledBindingProperty,
-                        new Binding(nameof(MainWindow.IsRedoEnabled)) { Source = host.Window });
+                    if (window != null)
+                        view.SetBinding(BoardToolbarButton.IsEnabledBindingProperty,
+                            new Binding(nameof(MainWindow.IsRedoEnabled)) { Source = window });
                     break;
                 case SharedToolbarAction.InkFreeze:
-                    host.Window.AttachBoardInkFreezeBtn(view);
+                    window?.AttachBoardInkFreezeBtn(view);
                     break;
             }
         }

@@ -206,7 +206,7 @@ namespace Ink_Canvas
                         break;
                     case "pen":
                     case "color":
-                        SetSelectedFloatingBarButtonBrush(Pen_Icon);
+                        SetSelectedFloatingBarButtonBrush(GetPenToolbarButton(penType));
                         break;
                     case "eraser":
                         SetSelectedFloatingBarButtonBrush(Eraser_Icon);
@@ -235,7 +235,10 @@ namespace Ink_Canvas
             }
 
             SetFloatingBarButtonBrush(Cursor_Icon);
-            SetFloatingBarButtonBrush(Pen_Icon);
+            foreach (var penButton in _penToolbarButtons.Values)
+                SetFloatingBarButtonBrush(penButton);
+            if (_penToolbarButtons.Count == 0)
+                SetFloatingBarButtonBrush(Pen_Icon);
             SetFloatingBarButtonBrush(EraserByStrokes_Icon);
             SetFloatingBarButtonBrush(Eraser_Icon);
             SetFloatingBarButtonBrush(SymbolIconSelect);

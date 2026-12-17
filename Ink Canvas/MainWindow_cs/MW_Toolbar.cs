@@ -1,8 +1,10 @@
 using Ink_Canvas.Controls;
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Helpers.Motion;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -27,6 +29,7 @@ namespace Ink_Canvas
         internal ToolbarImageButton Freeze_Icon { get; private set; }
         internal ToolbarImageButton Gesture_Icon { get; private set; }
         internal ToolbarImageButton Exit_Icon { get; private set; }
+        private readonly Dictionary<int, ToolbarImageButton> _penToolbarButtons = new Dictionary<int, ToolbarImageButton>();
 
         internal Panel FloatingBarRootPanel => StackPanelFloatingBarRoot;
 
@@ -83,9 +86,59 @@ namespace Ink_Canvas
         internal GeometryButton BoardImageDrawCone => BoardShapeDrawPopupContent?.DrawConeBtn;
 
         internal void AttachCursorIconView(ToolbarImageButton btn) => Cursor_Icon = btn;
-        internal void AttachPenIconView(ToolbarImageButton btn) { Pen_Icon = btn; PenPalette.PlacementTarget = btn; }
+        internal void AttachPenIconView(ToolbarImageButton btn)
+        {
+            if (btn == null) return;
+            var variant = ToolGroupViewProperties.TryGetPenVariant(btn) ?? 0;
+            _penToolbarButtons[variant] = btn;
+            Pen_Icon = GetPenToolbarButton(penType) ?? Pen_Icon ?? btn;
+            if (PenPalette != null)
+                PenPalette.PlacementTarget = Pen_Icon;
+        }
+        internal ToolbarImageButton GetPenToolbarButton(int variant)
+        {
+            if (_penToolbarButtons.TryGetValue(variant, out var button)) return button;
+            if (_penToolbarButtons.TryGetValue(0, out var controller)
+                && ToolGroupViewProperties.TryGetPenVariant(controller) == null)
+            {
+                return controller;
+            }
+            return null;
+        }
+        internal string GetPenIconType(int variant) => variant switch
+        {
+            1 => "highlight",
+            2 => "laserPen",
+            _ => "pen"
+        };
+        internal string GetPenIconName(int variant) => variant switch
+        {
+            1 => "highlight",
+            2 => "laser-pen",
+            _ => "pen"
+        };
+        private void UpdateActivePenIconReference()
+        {
+            var active = GetPenToolbarButton(penType);
+            if (active == null) return;
+            Pen_Icon = active;
+            if (PenPalette != null)
+                PenPalette.PlacementTarget = active;
+        }
+        private void ResetPenAndEraserToolbarRegistrations()
+        {
+            _penToolbarButtons.Clear();
+            Pen_Icon = null;
+            Eraser_Icon = null;
+            EraserByStrokes_Icon = null;
+        }
         internal void AttachSymbolIconDelete(ToolbarImageButton btn) => SymbolIconDelete = btn;
-        internal void AttachEraserIcon(ToolbarImageButton btn) { Eraser_Icon = btn; EraserSizePanel.PlacementTarget = btn; }
+        internal void AttachEraserIcon(ToolbarImageButton btn)
+        {
+            Eraser_Icon = btn;
+            if (EraserSizePanel != null)
+                EraserSizePanel.PlacementTarget = btn;
+        }
         internal void AttachEraserByStrokesIcon(ToolbarImageButton btn) => EraserByStrokes_Icon = btn;
         internal void AttachSymbolIconSelect(ToolbarImageButton btn) => SymbolIconSelect = btn;
         internal void AttachRoamingIconView(ToolbarImageButton btn)
@@ -369,6 +422,7 @@ namespace Ink_Canvas
                 }
 
                 // 填充工具栏组件
+                ResetPenAndEraserToolbarRegistrations();
                 ToolbarRegistry.Populate(ToolbarHost, StackPanelFloatingBarRoot, layout, orientation);
 
                 // 跨度逐帧变化时让整条栏保持居中（幂等，重建工具栏时不会重复挂）

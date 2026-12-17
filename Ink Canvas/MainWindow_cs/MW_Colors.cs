@@ -794,6 +794,8 @@ namespace Ink_Canvas
         /// </remarks>
         private async void CheckPenTypeUIState()
         {
+            UpdateActivePenIconReference();
+
             if (penType == 0)
             {
                 CommonPropsPanel.Visibility = Visibility.Visible;

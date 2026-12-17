@@ -1422,7 +1422,10 @@ namespace Ink_Canvas
                 }
 
                 SetIcon(Cursor_Icon, "cursor");
-                SetIcon(Pen_Icon, "pen");
+                foreach (var penButton in _penToolbarButtons)
+                    SetIcon(penButton.Value, GetPenIconName(penButton.Key));
+                if (_penToolbarButtons.Count == 0)
+                    SetIcon(Pen_Icon, "pen");
                 SetIcon(EraserByStrokes_Icon, "stroke-eraser");
                 SetIcon(Eraser_Icon, "eraser");
                 SetIcon(SymbolIconSelect, "lasso");
@@ -1441,6 +1444,8 @@ namespace Ink_Canvas
             {
                 "cursor" => "cursor",
                 "pen" => "pen",
+                "highlight" => "highlight",
+                "laserPen" => "laser-pen",
                 "eraserStroke" => "stroke-eraser",
                 "eraserCircle" => "eraser",
                 "lassoSelect" => "lasso",

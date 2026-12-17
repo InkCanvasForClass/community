@@ -522,6 +522,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         public static IReadOnlyList<IToolbarItem> GetAvailableItems()
         {
             return Discover()
+                .Where(item => SharedToolbarComponents.IsLibraryVisible(item.Id))
                 .OrderBy(item => LibraryOrderOf(item.Id))
                 .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
@@ -759,18 +760,79 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         private static ToolbarLayoutSettings MigrateLoadedLayout(string name, ToolbarLayoutSettings layout)
         {
             MigrateConditionIdCasing(layout, name);
-            if (!string.Equals(name, "default", StringComparison.OrdinalIgnoreCase)
-                || !IsLegacyDefaultLayout(layout))
+            if (string.Equals(name, "default", StringComparison.OrdinalIgnoreCase)
+                && IsLegacyDefaultLayout(layout))
             {
-                return layout;
+                var migrated = CreateDefaultLayout();
+                SaveConfigFile(name, migrated);
+                LogHelper.WriteLogToFile(
+                    $"ToolbarRegistry: 已将未自定义的旧版默认浮动工具栏迁移到新版默认排序 [{name}]",
+                    LogHelper.LogType.Info);
+                return migrated;
             }
 
-            var migrated = CreateDefaultLayout();
-            SaveConfigFile(name, migrated);
-            LogHelper.WriteLogToFile(
-                $"ToolbarRegistry: 已将未自定义的旧版默认浮动工具栏迁移到新版默认排序 [{name}]",
-                LogHelper.LogType.Info);
-            return migrated;
+            var mergedLegacyErasers = MergeLegacyEraserEntries(layout);
+            if (mergedLegacyErasers)
+                SaveConfigFile(name, layout);
+            return layout;
+        }
+
+        private static bool MergeLegacyEraserEntries(ToolbarLayoutSettings layout)
+        {
+            if (layout?.Components == null) return false;
+
+            var componentLists = new List<List<ToolbarComponentEntry>>();
+            void Collect(List<ToolbarComponentEntry> components)
+            {
+                if (components == null || components.Count == 0) return;
+                componentLists.Add(components);
+                foreach (var group in components.Where(component => component?.IsGroup == true))
+                    Collect(group.Children);
+            }
+
+            Collect(layout.Components);
+            return MergeLegacyEraserEntries(componentLists);
+        }
+
+        private static bool MergeLegacyEraserEntries(List<List<ToolbarComponentEntry>> componentLists)
+        {
+            if (componentLists == null || componentLists.Count == 0) return false;
+
+            var controller = componentLists.SelectMany(components => components).FirstOrDefault(component =>
+                string.Equals(component?.Id, "builtin.eraser", StringComparison.OrdinalIgnoreCase));
+            var strokeEntries = componentLists
+                .SelectMany(components => components
+                    .Where(component => string.Equals(component?.Id, "builtin.eraserByStrokes", StringComparison.OrdinalIgnoreCase))
+                    .Select(component => (Components: components, Entry: component)))
+                .ToList();
+            if (strokeEntries.Count == 0) return false;
+
+            if (controller != null)
+            {
+                controller.Settings ??= new Dictionary<string, object>();
+                if (!controller.Settings.ContainsKey(ToolGroupSettings.ModeKey))
+                {
+                    controller.Settings[ToolGroupSettings.ModeKey] = "grouped";
+                    controller.Settings[ToolGroupSettings.ShowPrimaryKey] = true;
+                    controller.Settings[ToolGroupSettings.ShowSecondaryKey] = true;
+                }
+                foreach (var stroke in strokeEntries)
+                    stroke.Components.Remove(stroke.Entry);
+                return true;
+            }
+
+            var converted = strokeEntries[0].Entry;
+            converted.Id = "builtin.eraser";
+            converted.Settings ??= new Dictionary<string, object>();
+            if (!converted.Settings.ContainsKey(ToolGroupSettings.ModeKey))
+            {
+                converted.Settings[ToolGroupSettings.ModeKey] = "grouped";
+                converted.Settings[ToolGroupSettings.ShowPrimaryKey] = false;
+                converted.Settings[ToolGroupSettings.ShowSecondaryKey] = true;
+            }
+            for (var i = 1; i < strokeEntries.Count; i++)
+                strokeEntries[i].Components.Remove(strokeEntries[i].Entry);
+            return true;
         }
 
         internal static bool IsLegacyDefaultLayout(ToolbarLayoutSettings layout)
@@ -1076,9 +1138,35 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             public List<DisplayItem> Items { get; set; } = new();
         }
 
+        private static List<IToolbarItem> ResolveEntryItems(
+            ToolbarComponentEntry entry,
+            Dictionary<string, IToolbarItem> itemMap,
+            HashSet<string> explicitIds = null)
+        {
+            var resolved = new List<IToolbarItem>();
+            foreach (var member in ToolGroupSettings.GetRenderMembers(entry.Id, entry.GetSettingString))
+            {
+                if (explicitIds != null
+                    && !string.Equals(member.Id, entry.Id, StringComparison.OrdinalIgnoreCase)
+                    && explicitIds.Contains(member.Id))
+                {
+                    continue;
+                }
+
+                if (!itemMap.TryGetValue(member.Id, out var item)) continue;
+                resolved.Add(item is SharedFloatingToolItem shared
+                    ? shared.WithGroupMode(member.GroupedMember, member.IntegratedEraser)
+                    : item);
+            }
+            return resolved;
+        }
+
         private static List<DisplayItem> FlattenEntries(IToolbarHost host, List<ToolbarComponentEntry> entries, Dictionary<string, IToolbarItem> itemMap, Orientation orientation = Orientation.Horizontal, bool inheritedRedStyleIcon = false, bool inheritedRedStyleText = false)
         {
             var result = new List<DisplayItem>();
+            var explicitTopLevelIds = new HashSet<string>(
+                entries.Where(item => item != null && !item.IsGroup && item.Id != null).Select(item => item.Id),
+                StringComparer.OrdinalIgnoreCase);
             foreach (var entry in entries)
             {
                 if (entry.IsGroup)
@@ -1087,6 +1175,10 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                     var groupRedStyleIcon = inheritedRedStyleIcon || entry.GetSettingBool(ComponentSettingKeys.RedStyleIcon);
                     var groupRedStyleText = inheritedRedStyleText || entry.GetSettingBool(ComponentSettingKeys.RedStyleText);
                     var groupContentItems = new List<DisplayItem>();
+                    var explicitChildIds = new HashSet<string>(
+                        entry.Children.Where(item => item != null && !item.IsGroup && item.Id != null)
+                            .Select(item => item.Id),
+                        StringComparer.OrdinalIgnoreCase);
 
                     foreach (var childEntry in entry.Children)
                     {
@@ -1105,42 +1197,45 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                             continue;
                         }
 
-                        if (!itemMap.TryGetValue(childEntry.Id, out var item)) continue;
-                        var view = BuildAndRegister(host, item, orientation);
-                        if (view == null) continue;
-                        view.Tag = InjectedTag;
-                        ApplyComponentSettings(view, childEntry);
-                        if ((groupRedStyleIcon || groupRedStyleText) && view is ToolbarImageButton groupButton)
+                        if (!itemMap.ContainsKey(childEntry.Id)) continue;
+                        foreach (var item in ResolveEntryItems(childEntry, itemMap, explicitChildIds))
                         {
-                            ApplyRedStyle(groupButton, groupRedStyleIcon, groupRedStyleText);
-                        }
-                        var childRuleset = GetEffectiveRuleset(childEntry);
-                        SetHidingRuleset(view, childRuleset);
-
-                        if (childEntry.ShowSeparateBorder)
-                        {
-                            if (groupContentItems.Count > 0)
+                            var view = BuildAndRegister(host, item, orientation);
+                            if (view == null) continue;
+                            view.Tag = InjectedTag;
+                            ApplyComponentSettings(view, childEntry);
+                            if ((groupRedStyleIcon || groupRedStyleText) && view is ToolbarImageButton groupButton)
                             {
-                                FlushGroupContentItems(result, groupContentItems, groupRuleset, entry.ShowSeparateBorder, orientation);
-                                groupContentItems.Clear();
+                                ApplyRedStyle(groupButton, groupRedStyleIcon, groupRedStyleText);
                             }
-                            result.Add(new DisplayItem
+                            var childRuleset = GetEffectiveRuleset(childEntry);
+                            SetHidingRuleset(view, childRuleset);
+
+                            if (childEntry.ShowSeparateBorder)
                             {
-                                View = view,
-                                Ruleset = childRuleset,
-                                IsSeparateBorder = true,
-                                IsToolbarButton = view is ToolbarImageButton
-                            });
-                        }
-                        else
-                        {
-                            groupContentItems.Add(new DisplayItem
+                                if (groupContentItems.Count > 0)
+                                {
+                                    FlushGroupContentItems(result, groupContentItems, groupRuleset, entry.ShowSeparateBorder, orientation);
+                                    groupContentItems.Clear();
+                                }
+                                result.Add(new DisplayItem
+                                {
+                                    View = view,
+                                    Ruleset = childRuleset,
+                                    IsSeparateBorder = true,
+                                    IsToolbarButton = view is ToolbarImageButton
+                                });
+                            }
+                            else
                             {
-                                View = view,
-                                Ruleset = childRuleset,
-                                IsSeparateBorder = false,
-                                IsToolbarButton = view is ToolbarImageButton
-                            });
+                                groupContentItems.Add(new DisplayItem
+                                {
+                                    View = view,
+                                    Ruleset = childRuleset,
+                                    IsSeparateBorder = false,
+                                    IsToolbarButton = view is ToolbarImageButton
+                                });
+                            }
                         }
                     }
 
@@ -1151,30 +1246,33 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 }
                 else
                 {
-                    if (!itemMap.TryGetValue(entry.Id, out var item))
+                    if (!itemMap.ContainsKey(entry.Id))
                     {
                         LogHelper.WriteLogToFile($"ToolbarRegistry: 未找到条目 [{entry.Id}]", LogHelper.LogType.Warning);
                         continue;
                     }
-                    var view = BuildAndRegister(host, item, orientation);
-                    if (view == null) continue;
-                    view.Tag = InjectedTag;
-                    ApplyComponentSettings(view, entry);
-                    if ((inheritedRedStyleIcon || inheritedRedStyleText) && view is ToolbarImageButton inheritedButton)
+                    foreach (var item in ResolveEntryItems(entry, itemMap, explicitTopLevelIds))
                     {
-                        ApplyRedStyle(inheritedButton, inheritedRedStyleIcon, inheritedRedStyleText);
+                        var view = BuildAndRegister(host, item, orientation);
+                        if (view == null) continue;
+                        view.Tag = InjectedTag;
+                        ApplyComponentSettings(view, entry);
+                        if ((inheritedRedStyleIcon || inheritedRedStyleText) && view is ToolbarImageButton inheritedButton)
+                        {
+                            ApplyRedStyle(inheritedButton, inheritedRedStyleIcon, inheritedRedStyleText);
+                        }
+                        var ruleset = GetEffectiveRuleset(entry);
+                        SetHidingRuleset(view, ruleset);
+                        if (entry.GetSettingBool(ComponentSettingKeys.RedStyleIcon) || entry.GetSettingBool(ComponentSettingKeys.RedStyleText))
+                            SetUseRedStyle(view, true);
+                        result.Add(new DisplayItem
+                        {
+                            View = view,
+                            Ruleset = ruleset,
+                            IsSeparateBorder = entry.ShowSeparateBorder,
+                            IsToolbarButton = view is ToolbarImageButton
+                        });
                     }
-                    var ruleset = GetEffectiveRuleset(entry);
-                    SetHidingRuleset(view, ruleset);
-                    if (entry.GetSettingBool(ComponentSettingKeys.RedStyleIcon) || entry.GetSettingBool(ComponentSettingKeys.RedStyleText))
-                        SetUseRedStyle(view, true);
-                    result.Add(new DisplayItem
-                    {
-                        View = view,
-                        Ruleset = ruleset,
-                        IsSeparateBorder = entry.ShowSeparateBorder,
-                        IsToolbarButton = view is ToolbarImageButton
-                    });
                 }
             }
             return result;

@@ -201,7 +201,8 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         {
             var order = videoBooth ? VideoBoothLibraryOrder : WhiteboardLibraryOrder;
             return Discover()
-                .Where(item => videoBooth || !IsBoothItem(item.Id))
+                .Where(item => (videoBooth || !IsBoothItem(item.Id))
+                               && SharedToolbarComponents.IsLibraryVisible(item.Id))
                 .Select(item => ResolveForScope(item, videoBooth))
                 .OrderBy(item => LibraryOrderOf(order, item.Id))
                 .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
@@ -418,17 +419,46 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             var views = new List<FrameworkElement>();
             var items = Discover();
             var itemMap = items.ToDictionary(i => i.Id, i => ResolveForScope(i, RenderInBoothMode));
+            var expanded = new List<(IBoardToolbarItem Item, BoardToolbarComponentEntry Entry)>();
+            var explicitIds = new HashSet<string>(
+                components.Where(component => component?.Id != null).Select(component => component.Id),
+                StringComparer.OrdinalIgnoreCase);
 
-            for (int i = 0; i < components.Count; i++)
+            foreach (var entry in components)
             {
-                var entry = components[i];
-
-                if (!itemMap.TryGetValue(entry.Id, out var item))
+                if (!itemMap.TryGetValue(entry.Id, out _))
                 {
                     LogHelper.WriteLogToFile($"BoardToolbarRegistry: 未找到组件 [{entry.Id}]", LogHelper.LogType.Warning);
                     continue;
                 }
 
+                foreach (var member in ToolGroupSettings.GetRenderMembers(entry.Id, entry.GetSettingString))
+                {
+                    if (!string.Equals(member.Id, entry.Id, StringComparison.OrdinalIgnoreCase)
+                        && explicitIds.Contains(member.Id))
+                    {
+                        continue;
+                    }
+
+                    if (!itemMap.TryGetValue(member.Id, out var memberItem))
+                    {
+                        LogHelper.WriteLogToFile($"BoardToolbarRegistry: 未找到组件 [{member.Id}]", LogHelper.LogType.Warning);
+                        continue;
+                    }
+
+                    var resolved = ResolveForScope(memberItem, RenderInBoothMode);
+                    if (resolved is SharedBoardToolItem shared)
+                    {
+                        resolved = shared.WithGroupMode(member.GroupedMember, member.IntegratedEraser);
+                    }
+                    expanded.Add((resolved, entry));
+                }
+            }
+
+            for (int i = 0; i < expanded.Count; i++)
+            {
+                var item = expanded[i].Item;
+                var entry = expanded[i].Entry;
                 try
                 {
                     FrameworkElement view;
@@ -443,13 +473,13 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
                     if (view != null)
                     {
-                        var position = ComputeButtonPosition(i, components.Count);
+                        var position = ComputeButtonPosition(i, expanded.Count);
                         item.ApplyPosition(view, position);
                         ApplyComponentSettings(view, entry);
                         ApplyRulesVisibility(view, entry, host.Window);
-                        host.RegisterView(entry.Id, view);
+                        host.RegisterView(item.Id, view);
                         if (areaId != null)
-                            host.RegisterView($"{entry.Id}.{areaId}", view);
+                            host.RegisterView($"{item.Id}.{areaId}", view);
                         views.Add(view);
                     }
                 }
@@ -585,7 +615,8 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                     migratedDefaultLayout = true;
                 }
 
-                if (strippedLegacyBooth || migratedDefaultLayout)
+                var mergedLegacyErasers = MergeLegacyEraserEntries(layout);
+                if (strippedLegacyBooth || migratedDefaultLayout || mergedLegacyErasers)
                     SaveConfigFile(name, layout, videoBooth);
 
                 if (strippedLegacyBooth)
@@ -598,6 +629,12 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 {
                     LogHelper.WriteLogToFile(
                         $"BoardToolbarRegistry: 已将未自定义的旧版默认{(videoBooth ? "视频展台" : "白板")}工具栏迁移到新版默认排序 [{name}]",
+                        LogHelper.LogType.Info);
+                }
+                if (mergedLegacyErasers)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"BoardToolbarRegistry: 已将旧版独立橡皮组件合并为可配置的橡皮组件 [{name}]",
                         LogHelper.LogType.Info);
                 }
                 return layout;
@@ -621,6 +658,60 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 }
                 return null;
             }
+        }
+
+        private static bool MergeLegacyEraserEntries(BoardToolbarLayoutSettings layout)
+        {
+            if (layout?.Areas == null) return false;
+
+            var componentLists = layout.Areas
+                .Where(area => area?.Groups != null)
+                .SelectMany(area => area.Groups)
+                .Where(group => group?.Components != null)
+                .Select(group => group.Components)
+                .ToList();
+            return MergeLegacyEraserEntries(componentLists);
+        }
+
+        private static bool MergeLegacyEraserEntries(List<List<BoardToolbarComponentEntry>> componentLists)
+        {
+            if (componentLists == null || componentLists.Count == 0) return false;
+
+            var controller = componentLists.SelectMany(components => components).FirstOrDefault(component =>
+                string.Equals(component?.Id, "board.eraser", StringComparison.OrdinalIgnoreCase));
+            var strokeEntries = componentLists
+                .SelectMany(components => components
+                    .Where(component => string.Equals(component?.Id, "board.strokeEraser", StringComparison.OrdinalIgnoreCase))
+                    .Select(component => (Components: components, Entry: component)))
+                .ToList();
+            if (strokeEntries.Count == 0) return false;
+
+            if (controller != null)
+            {
+                controller.Settings ??= new Dictionary<string, object>();
+                if (!controller.Settings.ContainsKey(ToolGroupSettings.ModeKey))
+                {
+                    controller.Settings[ToolGroupSettings.ModeKey] = "grouped";
+                    controller.Settings[ToolGroupSettings.ShowPrimaryKey] = true;
+                    controller.Settings[ToolGroupSettings.ShowSecondaryKey] = true;
+                }
+                foreach (var stroke in strokeEntries)
+                    stroke.Components.Remove(stroke.Entry);
+                return true;
+            }
+
+            var converted = strokeEntries[0].Entry;
+            converted.Id = "board.eraser";
+            converted.Settings ??= new Dictionary<string, object>();
+            if (!converted.Settings.ContainsKey(ToolGroupSettings.ModeKey))
+            {
+                converted.Settings[ToolGroupSettings.ModeKey] = "grouped";
+                converted.Settings[ToolGroupSettings.ShowPrimaryKey] = false;
+                converted.Settings[ToolGroupSettings.ShowSecondaryKey] = true;
+            }
+            for (var i = 1; i < strokeEntries.Count; i++)
+                strokeEntries[i].Components.Remove(strokeEntries[i].Entry);
+            return true;
         }
 
         public static void SaveConfigFile(string name, BoardToolbarLayoutSettings layout, bool videoBooth = false)
