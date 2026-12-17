@@ -81,7 +81,7 @@ namespace Ink_Canvas.Helpers
                     if (group.Children.Count == 0) continue;
 
                     group.Transform = new ScaleTransform(scaleX, scaleY);
-                    var geometry = group.GetOutlinedPathGeometry();
+                    var geometry = CenterVertically(group.GetOutlinedPathGeometry());
                     var markup = geometry.ToString(CultureInfo.InvariantCulture);
                     if (!string.IsNullOrWhiteSpace(markup))
                         icons[id] = markup;
@@ -95,6 +95,22 @@ namespace Ink_Canvas.Helpers
             }
 
             return icons;
+        }
+
+        private static PathGeometry CenterVertically(PathGeometry geometry)
+        {
+            if (geometry == null) return null;
+
+            var bounds = geometry.Bounds;
+            if (bounds.IsEmpty || bounds.Height <= 0) return geometry;
+
+            var deltaY = TargetSize / 2d - (bounds.Top + bounds.Height / 2d);
+            if (Math.Abs(deltaY) < 0.001) return geometry;
+
+            var centered = new GeometryGroup { FillRule = geometry.FillRule };
+            centered.Children.Add(geometry);
+            centered.Transform = new TranslateTransform(0, deltaY);
+            return centered.GetOutlinedPathGeometry();
         }
 
         private static (double X, double Y, double Width, double Height) ParseViewBox(string value)
