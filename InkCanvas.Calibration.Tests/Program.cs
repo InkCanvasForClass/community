@@ -912,6 +912,31 @@ namespace InkCanvas.Calibration.Tests
                 "Floating and board selection tools must both be labeled as lasso selection");
             Check(floatingSelect.DisplayName != boardRoaming.DisplayName,
                 "Lasso selection and roaming must keep distinct semantic labels");
+            var previousToolbarIconStyle = SettingsManager.Settings.Appearance.ToolbarIconStyle;
+            try
+            {
+                foreach (var style in new[] { 0, 1 })
+                {
+                    SettingsManager.Settings.Appearance.ToolbarIconStyle = style;
+                    var centeredGeometries = floatingLibrary.Select(item => item.IconGeometry)
+                        .Concat(whiteboardLibrary.Select(item => item.IconGeometry))
+                        .Concat(boothLibrary.Select(item => item.IconGeometry))
+                        .Append(ToolbarSvgIcons.Get("check-badge", solid: style == 1))
+                        .Where(markup => !string.IsNullOrEmpty(markup))
+                        .ToList();
+                    foreach (var markup in centeredGeometries)
+                    {
+                        var bounds = Geometry.Parse(markup).Bounds;
+                        var centerY = bounds.Top + bounds.Height / 2d;
+                        Check(Math.Abs(centerY - 12d) < 0.02,
+                            $"Toolbar SVG icon is not vertically centered: centerY={centerY:F2}");
+                    }
+                }
+            }
+            finally
+            {
+                SettingsManager.Settings.Appearance.ToolbarIconStyle = previousToolbarIconStyle;
+            }
             var originalCursor = ToolbarOriginalIcons.GetGeometry("cursor");
             var originalLasso = ToolbarOriginalIcons.GetGeometry("lasso");
             var originalRoaming = ToolbarOriginalIcons.GetGeometry("roaming");
