@@ -785,7 +785,7 @@ namespace Ink_Canvas.Windows
         {
             // 记录拖拽起始点
             isDragging = false;
-            dragStartPoint = e.GetPosition(Application.Current.MainWindow);
+            dragStartPoint = e.GetPosition(Window.GetWindow(this) ?? Application.Current.MainWindow);
             dragStartOffsetX = CapsuleDragTransform.X;
             dragStartOffsetY = CapsuleDragTransform.Y;
             MainCapsule.CaptureMouse();
@@ -796,7 +796,7 @@ namespace Ink_Canvas.Windows
         {
             if (!MainCapsule.IsMouseCaptured) return;
 
-            var currentPoint = e.GetPosition(Application.Current.MainWindow);
+            var currentPoint = e.GetPosition(Window.GetWindow(this) ?? Application.Current.MainWindow);
             double deltaX = currentPoint.X - dragStartPoint.X;
             double deltaY = currentPoint.Y - dragStartPoint.Y;
 

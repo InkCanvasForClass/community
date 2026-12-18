@@ -42,6 +42,8 @@ namespace Ink_Canvas.Properties
 
         public static string DrawArrow => ResourceManager.GetString(nameof(DrawArrow), _resourceCulture);
 
+        public static string LongPressToPin => ResourceManager.GetString(nameof(LongPressToPin), _resourceCulture);
+
         public static string DrawCenteredCircle => ResourceManager.GetString(nameof(DrawCenteredCircle), _resourceCulture);
 
         public static string DrawCenteredDashedCircle => ResourceManager.GetString(nameof(DrawCenteredDashedCircle), _resourceCulture);

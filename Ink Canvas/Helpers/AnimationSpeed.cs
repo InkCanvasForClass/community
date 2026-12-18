@@ -43,6 +43,7 @@ namespace Ink_Canvas.Helpers
             if (multiplier > MaxMultiplier) multiplier = MaxMultiplier;
 
             _multiplier = multiplier;
+            Ink_Canvas.Helpers.Motion.SpringTranslateAnimator.SpeedMultiplier = multiplier;
 
             LogHelper.WriteLogToFile(
                 $"[AnimationSpeed] 全局动画播放速度 = {multiplier:0.##}x",

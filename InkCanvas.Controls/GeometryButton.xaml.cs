@@ -75,16 +75,18 @@ namespace Ink_Canvas.Controls
         public GeometryButton()
         {
             InitializeComponent();
+            TapClickHelper.AttachTap(
+                this,
+                e => ButtonMouseUp?.Invoke(this, e),
+                e => ButtonMouseDown?.Invoke(this, e));
         }
 
         private void ButtonPanel_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            ButtonMouseDown?.Invoke(this, e);
         }
 
         private void ButtonPanel_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            ButtonMouseUp?.Invoke(this, e);
         }
     }
 }

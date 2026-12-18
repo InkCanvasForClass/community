@@ -104,5 +104,13 @@
                         </handy:SettingsExpander.Items>
                     </handy:SettingsExpander>
 
+                    <handy:SettingsCard Header="{x:Static props:ThemeStrings.Theme_AutoCollapseQuickPanelOnOutsideClick}">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <handy:Switch x:Name="ToggleSwitchAutoCollapseOnOutsideClick"
+                                      Toggled="ToggleSwitchAutoCollapseOnOutsideClick_Toggled" />
+                    </handy:SettingsCard>
+
                 </handy:SimpleStackPanel>
 </handy:SettingsPage>

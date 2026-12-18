@@ -2,6 +2,7 @@ using H.NotifyIcon;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using iNKORE.UI.WPF.Modern.Controls;
 using Microsoft.Win32;
 using Newtonsoft.Json;
@@ -440,7 +441,16 @@ namespace Ink_Canvas
                 return;
             }
 
+            if (RawInputHelperHost.IsHelperCommand(args))
+            {
+                Environment.Exit(RawInputHelperHost.Run(args));
+                return;
+            }
+
             IsUIAccessFallbackLaunch = args.Contains("--uia-fallback");
+
+            // 全局触摸预处理：统一处理首击被吞与跨窗口残留捕获，避免逐个控件适配。
+            Helpers.GlobalTouchInput.Initialize();
 
             if (args.Contains("--enable-uia-topmost-helper"))
             {
@@ -1439,6 +1449,13 @@ namespace Ink_Canvas
             AppVersion = versionString;
             LogHelper.NewLog(string.Format("Ink Canvas Starting (Version: {0})", versionString));
 
+            // 在创建任何 WPF 主窗口前检查执行目录。QQ/微信接收目录可能被同步、
+            // 安全软件或受控文件夹策略持续拦截，已出现启动后整机卡死的案例。
+            if (!EnforceInstallationPathSafety(e.Args))
+            {
+                return;
+            }
+
             // 检查是否为最终应用启动（更新后的应用）
             bool isFinalApp = e.Args.Contains("--final-app");
             bool skipMutexCheck = e.Args.Contains("--skip-mutex-check");
@@ -2039,6 +2056,139 @@ namespace Ink_Canvas
             }
 
             _ = RunDeferredStartupTasksAsync();
+        }
+
+        private static bool EnforceInstallationPathSafety(string[] args)
+        {
+            if (args.Contains("--skip-installation-path-check", StringComparer.OrdinalIgnoreCase))
+            {
+                LogHelper.WriteLogToFile(
+                    "[StartupPath] 已通过命令行跳过启动目录安全检查",
+                    LogHelper.LogType.Warning);
+                return true;
+            }
+
+            InstallationPathCheckResult check;
+            try
+            {
+                check = InstallationPathGuard.Check(RootPath);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[StartupPath] 启动目录检查异常，继续启动: {ex}",
+                    LogHelper.LogType.Warning);
+                return true;
+            }
+
+            LogHelper.WriteLogToFile(
+                "[StartupPath] " + check.Describe(),
+                check.HasWarning ? LogHelper.LogType.Warning : LogHelper.LogType.Trace);
+
+            bool isAutoStart = IsAutoStartLaunch(args);
+            bool acknowledged = InstallationPathAcknowledgementStore.IsAcknowledged(check.RootPath);
+
+            if (check.NeedsStartupAcknowledgement)
+            {
+                string reason;
+                if (check.IsKnownTransferPath)
+                {
+                    reason =
+                        "检测到程序正在 QQ/微信的文件接收目录中运行。\r\n\r\n"
+                        + $"路径：{check.RootPath}\r\n"
+                        + $"命中目录：{check.MatchedTransferPathSegment}\r\n\r\n"
+                        + "这些目录可能被同步客户端或安全软件持续扫描，"
+                        + "已出现启动后整机卡死的情况。\r\n\r\n"
+                        + "选择“是”：本次继续启动，并记住该路径，"
+                        + "以后手动启动和开机自启都不再提示。\r\n"
+                        + "选择“否”：退出程序，将整个文件夹移动到桌面或其他本地目录后再运行。\r\n\r\n"
+                        + "是否继续启动？";
+                }
+                else
+                {
+                    reason =
+                        "Windows 受控文件夹访问已开启，当前目录写入检查失败。\r\n\r\n"
+                        + $"路径：{check.RootPath}\r\n"
+                        + $"受保护目录：{check.MatchedProtectedFolder}\r\n\r\n"
+                        + "选择“是”：本次继续启动并记住该路径。\r\n"
+                        + "选择“否”：退出程序并更换目录。\r\n\r\n"
+                        + "是否继续启动？";
+                }
+
+                if (isAutoStart || acknowledged)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[StartupPath] {(isAutoStart ? "自启" : "已确认")}模式静默继续: {check.Describe()}",
+                        LogHelper.LogType.Warning);
+                    return true;
+                }
+
+                var result = MessageBox.Show(
+                    reason,
+                    "Ink Canvas 启动位置提醒",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (result != MessageBoxResult.Yes)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[StartupPath] 用户选择退出高风险启动目录: {check.Describe()}",
+                        LogHelper.LogType.Warning);
+                    Environment.Exit(2);
+                    return false;
+                }
+
+                InstallationPathAcknowledgementStore.Acknowledge(check.RootPath);
+                LogHelper.WriteLogToFile(
+                    $"[StartupPath] 用户确认继续高风险启动目录，已记录一次性提示: {check.Describe()}",
+                    LogHelper.LogType.Warning);
+                return true;
+            }
+
+            if (!check.WriteProbeSucceeded || check.AclAllowsWrite == false)
+            {
+                if (isAutoStart || acknowledged)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[StartupPath] 自启或已确认目录写入异常，静默继续: {check.Describe()}",
+                        LogHelper.LogType.Warning);
+                    return true;
+                }
+
+                string warning =
+                    "检测到程序目录无法可靠写入。\r\n\r\n"
+                    + $"路径：{check.RootPath}\r\n\r\n"
+                    + "设置和日志可能无法保存。建议将程序移动到桌面或其他可写目录。\r\n"
+                    + "该提示每个路径只显示一次。";
+                LogHelper.WriteLogToFile(
+                    $"[StartupPath] 目录写入检查失败，继续启动: {check.Describe()}",
+                    LogHelper.LogType.Warning);
+                MessageBox.Show(
+                    warning,
+                    "Ink Canvas 目录权限警告",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                InstallationPathAcknowledgementStore.Acknowledge(check.RootPath);
+            }
+
+            return true;
+        }
+
+        private static bool IsAutoStartLaunch(string[] args)
+        {
+            if (args.Contains(AutoStartHelper.AutoStartArgument,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            try
+            {
+                return AutoStartHelper.HasValidRegistrationForCurrentExecutable();
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private async Task RunFastestStartupPostRenderTasksAsync(MainWindow mainWindow)

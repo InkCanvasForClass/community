@@ -43,186 +43,222 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="Hotkey_InfoBarTitle" xml:space="preserve">
-    <value>说明书</value>
+    <value>说明</value>
   </data>
   <data name="Hotkey_InfoBarMessage" xml:space="preserve">
-    <value>在这里可以自定义全局骚操作键。全局快捷键在任何情况下都能生效，就算软件不在焦点也照样触发，yyds！</value>
+    <value>全局快捷键默认关闭。总开关开启后按当前模式和下方规则生效；总开关关闭时可单独允许插件快捷键继续生效，宿主内置快捷键不会拦截按键。</value>
+  </data>
+  <data name="Hotkey_EnableGlobalHotkeys" xml:space="preserve">
+    <value>启用全局快捷键</value>
+  </data>
+  <data name="Hotkey_EnableGlobalHotkeysHint" xml:space="preserve">
+    <value>总开关。关闭后宿主内置快捷键不会注册；是否保留插件快捷键可在下方单独设置。开启后按当前模式和下方规则生效。</value>
+  </data>
+  <data name="Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff" xml:space="preserve">
+    <value>总开关关闭时仍启用插件快捷键</value>
+  </data>
+  <data name="Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint" xml:space="preserve">
+    <value>仅允许插件通过快捷键服务注册的快捷键继续生效；宿主内置快捷键仍保持关闭，不受鼠标模式等上下文限制。</value>
+  </data>
+  <data name="Hotkey_StatusOff" xml:space="preserve">
+    <value>当前状态：已关闭，不会注册任何快捷键。</value>
+  </data>
+  <data name="Hotkey_StatusOffPluginEnabled" xml:space="preserve">
+    <value>当前状态：总开关已关闭，仅允许的插件快捷键可用。</value>
+  </data>
+  <data name="Hotkey_StatusOnActive" xml:space="preserve">
+    <value>当前状态：已开启，当前模式下正在生效。</value>
+  </data>
+  <data name="Hotkey_StatusOnInactive" xml:space="preserve">
+    <value>当前状态：已开启，但当前模式下未生效；鼠标模式下请开启下方对应选项。</value>
+  </data>
+  <data name="Hotkey_StatusOnNoneEnabled" xml:space="preserve">
+    <value>当前状态：已开启，但所有单项快捷键均已关闭。</value>
+  </data>
+  <data name="Hotkey_StateOn" xml:space="preserve">
+    <value>已开启</value>
+  </data>
+  <data name="Hotkey_StateOff" xml:space="preserve">
+    <value>已关闭</value>
+  </data>
+  <data name="Hotkey_OtherInputBehavior" xml:space="preserve">
+    <value>其他输入行为</value>
   </data>
   <data name="Hotkey_MouseMode" xml:space="preserve">
-    <value>鼠标形态</value>
+    <value>鼠标模式</value>
   </data>
   <data name="Hotkey_EnableHotkeysInMouseMode" xml:space="preserve">
-    <value>鼠标形态下也启用骚操作键</value>
+    <value>鼠标模式下启用快捷键</value>
   </data>
   <data name="Hotkey_EnableHotkeysInMouseModeHint" xml:space="preserve">
-    <value>开启后，鼠标形态下快捷键照样生效，不放过任何一个骚操作</value>
+    <value>开启后，鼠标模式下也会注册并响应全局快捷键；关闭时只在批注/白板等非鼠标模式下生效。</value>
   </data>
   <data name="Hotkey_KeepDrawingHotkeysInMouseMode" xml:space="preserve">
-    <value>鼠标形态绘图骚操作照样生效</value>
+    <value>鼠标模式下保留绘图快捷键</value>
   </data>
   <data name="Hotkey_KeepDrawingHotkeysInMouseModeHint" xml:space="preserve">
-    <value>关闭上方选项时，依然阔以用绘图骚操作进入批注招式，其他快捷键不受影响，中</value>
+    <value>上方选项关闭时，鼠标模式下仍保留切换画笔、画笔类型等绘图快捷键，其他快捷键交给前台应用。</value>
   </data>
   <data name="Hotkey_PassThroughMouseWheelInDrawingMode" xml:space="preserve">
-    <value>画画时让鼠标滚轮穿透下去</value>
+    <value>绘制模式下滚轮穿透</value>
   </data>
   <data name="Hotkey_PassThroughMouseWheelInDrawingModeHint" xml:space="preserve">
-    <value>开了之后，在白板/批注形态下滚滚轮，下面的 PPT/Word 也会跟着滚，不用切到鼠标形态啦</value>
+    <value>开启后，批注/白板模式下滚动鼠标滚轮会直接传给下方窗口（例如 PPT/Word）。</value>
   </data>
   <data name="Hotkey_EnablePPTPageKeyHook" xml:space="preserve">
     <value>PPT 放映时接管 PageUp/PageDown</value>
   </data>
   <data name="Hotkey_EnablePPTPageKeyHookHint" xml:space="preserve">
-    <value>开启后用低级键盘钩子，让 PageUp 和 PageDown 在 PowerPoint 放映时负责上一页和下一页</value>
+    <value>开启后，PowerPoint 放映时使用 PageUp/PageDown 切换上一页/下一页。</value>
   </data>
   <data name="Hotkey_BasicOperations" xml:space="preserve">
-    <value>基础招式</value>
+    <value>基本操作</value>
   </data>
   <data name="Hotkey_UndoDesc" xml:space="preserve">
-    <value>后悔药：撤销上一步</value>
+    <value>撤销上一步操作</value>
   </data>
   <data name="Hotkey_RedoDesc" xml:space="preserve">
-    <value>再想想：重做上一步</value>
+    <value>重做上一步操作</value>
   </data>
   <data name="Hotkey_ClearDesc" xml:space="preserve">
-    <value>删库跑路一键清空画板</value>
+    <value>清空当前画板内容</value>
   </data>
   <data name="Hotkey_Paste" xml:space="preserve">
     <value>粘贴</value>
   </data>
   <data name="Hotkey_PasteDesc" xml:space="preserve">
-    <value>粘贴剪贴板内容，搬砖必备</value>
+    <value>粘贴剪贴板内容</value>
   </data>
   <data name="Hotkey_ToolSwitch" xml:space="preserve">
-    <value>工具切换（变身！）</value>
+    <value>工具切换</value>
   </data>
   <data name="Hotkey_SelectTool" xml:space="preserve">
     <value>选择工具</value>
   </data>
   <data name="Hotkey_SelectToolDesc" xml:space="preserve">
-    <value>切换到选择工具，精准操作</value>
+    <value>切换到选择工具</value>
   </data>
   <data name="Hotkey_DrawTool" xml:space="preserve">
     <value>绘图工具</value>
   </data>
   <data name="Hotkey_DrawToolDesc" xml:space="preserve">
-    <value>切换到绘图工具，开始创作</value>
+    <value>切换到绘图工具</value>
   </data>
   <data name="Hotkey_EraserTool" xml:space="preserve">
     <value>橡皮擦工具</value>
   </data>
   <data name="Hotkey_EraserToolDesc" xml:space="preserve">
-    <value>切换到橡皮擦工具，擦掉黑历史</value>
+    <value>切换到橡皮擦工具</value>
   </data>
   <data name="Hotkey_BlackboardTool" xml:space="preserve">
     <value>黑板工具</value>
   </data>
   <data name="Hotkey_BlackboardToolDesc" xml:space="preserve">
-    <value>切换到黑板工具，老师来了</value>
+    <value>切换到黑板工具</value>
   </data>
   <data name="Hotkey_QuitDrawTool" xml:space="preserve">
     <value>退出绘图/白板</value>
   </data>
   <data name="Hotkey_QuitDrawToolDesc" xml:space="preserve">
-    <value>退出绘图模式或白板模式，收工！</value>
+    <value>退出绘图模式或白板模式</value>
   </data>
   <data name="Hotkey_PenSettings" xml:space="preserve">
     <value>画笔设置</value>
   </data>
   <data name="Hotkey_Pen1" xml:space="preserve">
-    <value>画笔1号</value>
+    <value>画笔1</value>
   </data>
   <data name="Hotkey_Pen1Desc" xml:space="preserve">
-    <value>选择画笔1号，就决定是你了</value>
+    <value>选择画笔1</value>
   </data>
   <data name="Hotkey_Pen2" xml:space="preserve">
-    <value>画笔2号</value>
+    <value>画笔2</value>
   </data>
   <data name="Hotkey_Pen2Desc" xml:space="preserve">
-    <value>选择画笔2号，换一个风格</value>
+    <value>选择画笔2</value>
   </data>
   <data name="Hotkey_Pen3" xml:space="preserve">
-    <value>画笔3号</value>
+    <value>画笔3</value>
   </data>
   <data name="Hotkey_Pen3Desc" xml:space="preserve">
-    <value>选择画笔3号，再来一个</value>
+    <value>选择画笔3</value>
   </data>
   <data name="Hotkey_Pen4" xml:space="preserve">
-    <value>画笔4号</value>
+    <value>画笔4</value>
   </data>
   <data name="Hotkey_Pen4Desc" xml:space="preserve">
-    <value>选择画笔4号，工具人上线</value>
+    <value>选择画笔4</value>
   </data>
   <data name="Hotkey_Pen5" xml:space="preserve">
-    <value>画笔5号</value>
+    <value>画笔5</value>
   </data>
   <data name="Hotkey_Pen5Desc" xml:space="preserve">
-    <value>选择画笔5号，最后一把刷子</value>
+    <value>选择画笔5</value>
   </data>
   <data name="Hotkey_FunctionHotkeys" xml:space="preserve">
-    <value>功能骚操作键</value>
+    <value>功能快捷键</value>
   </data>
   <data name="Hotkey_DrawLine" xml:space="preserve">
     <value>绘制直线</value>
   </data>
   <data name="Hotkey_DrawLineDesc" xml:space="preserve">
-    <value>绘制直线工具，笔直如我</value>
+    <value>绘制直线工具</value>
   </data>
   <data name="Hotkey_ScreenshotDesc" xml:space="preserve">
-    <value>保存屏幕截图到桌面，留下证据</value>
+    <value>保存屏幕截图到桌面</value>
   </data>
   <data name="Hotkey_QuickDraw" xml:space="preserve">
     <value>快抽</value>
   </data>
   <data name="Hotkey_QuickDrawDesc" xml:space="preserve">
-    <value>打开快抽窗口（跟悬浮快抽按钮一样的效果）</value>
+    <value>打开快抽窗口（与悬浮快抽按钮相同）</value>
   </data>
   <data name="Hotkey_HideDesc" xml:space="preserve">
-    <value>隐身术：隐藏应用程序</value>
+    <value>隐藏应用程序</value>
   </data>
   <data name="Hotkey_ExitDesc" xml:space="preserve">
-    <value>退出当前模式或应用程序，溜了溜了</value>
+    <value>退出当前模式或应用程序</value>
   </data>
   <data name="Hotkey_ResetToDefault" xml:space="preserve">
-    <value>v50 出厂设置</value>
+    <value>重置为默认</value>
   </data>
   <data name="Hotkey_SaveSettings" xml:space="preserve">
-    <value>存档</value>
+    <value>保存设置</value>
   </data>
   <data name="Hotkey_ManagerNotInit" xml:space="preserve">
-    <value>快捷键管理器还在摸鱼，保存不了变更，栓Q</value>
+    <value>快捷键管理器尚未初始化，无法保存变更。</value>
   </data>
   <data name="Hotkey_Error" xml:space="preserve">
-    <value>翻车了</value>
+    <value>错误</value>
   </data>
   <data name="Hotkey_ConflictMessage" xml:space="preserve">
-    <value>快捷键 {0} 已经被别的功能抢座了，换个组合吧！</value>
+    <value>快捷键 {0} 已被其他功能使用，请选择其他组合。</value>
   </data>
   <data name="Hotkey_ConflictTitle" xml:space="preserve">
-    <value>快捷键打架了</value>
+    <value>快捷键冲突</value>
   </data>
   <data name="Hotkey_ConfirmResetMessage" xml:space="preserve">
-    <value>确定要把所有快捷键 v50 回出厂设置吗？</value>
+    <value>确定要重置所有快捷键为默认设置吗？</value>
   </data>
   <data name="Hotkey_ConfirmResetTitle" xml:space="preserve">
-    <value>确认 v50 出厂</value>
+    <value>确认重置</value>
   </data>
   <data name="Hotkey_ResetCompleteMessage" xml:space="preserve">
-    <value>快捷键已 v50 出厂设置，回到最初的美好～</value>
+    <value>快捷键已重置为默认设置。</value>
   </data>
   <data name="Hotkey_ResetCompleteTitle" xml:space="preserve">
-    <value>v50 出厂完成</value>
+    <value>重置完成</value>
   </data>
   <data name="Hotkey_ResetErrorMessage" xml:space="preserve">
-    <value>v50 出厂设置时翻车了: {0}</value>
+    <value>重置快捷键时出错: {0}</value>
   </data>
   <data name="Hotkey_SaveSuccessMessage" xml:space="preserve">
-    <value>快捷键设置已存档，稳了！</value>
+    <value>快捷键设置已保存。</value>
   </data>
   <data name="Hotkey_SaveSuccessTitle" xml:space="preserve">
-    <value>存档成功</value>
+    <value>保存成功</value>
   </data>
   <data name="Hotkey_SaveErrorMessage" xml:space="preserve">
-    <value>存档快捷键设置时翻车了: {0}</value>
+    <value>保存快捷键设置时出错: {0}</value>
   </data>
 </root>

@@ -1,0 +1,10 @@
+<Window x:Class="Ink_Canvas.PalmEraserPreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:pe="clr-namespace:Ink_Canvas.PalmEraserPreview"
+        Title="手掌擦预览" Width="1280" Height="860"
+        WindowStartupLocation="CenterOwner" Background="White">
+    <Grid>
+        <pe:EraserPreviewPage x:Name="PreviewPage" />
+    </Grid>
+</Window>

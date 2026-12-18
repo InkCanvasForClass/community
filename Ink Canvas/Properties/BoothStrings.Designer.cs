@@ -82,6 +82,8 @@ namespace Ink_Canvas.Properties
 
         public static string Resolution_Tooltip => ResourceManager.GetString(nameof(Resolution_Tooltip), _resourceCulture);
 
+        public static string Move => ResourceManager.GetString(nameof(Move), _resourceCulture);
+
         public static string Rotate => ResourceManager.GetString(nameof(Rotate), _resourceCulture);
 
         public static string Title => ResourceManager.GetString(nameof(Title), _resourceCulture);
@@ -125,5 +127,24 @@ namespace Ink_Canvas.Properties
         public static string MirrorHorizontal => ResourceManager.GetString(nameof(MirrorHorizontal), _resourceCulture);
 
         public static string MirrorVertical => ResourceManager.GetString(nameof(MirrorVertical), _resourceCulture);
+
+        public static string PhotoCorrection => ResourceManager.GetString(nameof(PhotoCorrection), _resourceCulture);
+
+        public static string EnablePhotoCorrection => ResourceManager.GetString(nameof(EnablePhotoCorrection), _resourceCulture);
+
+        public static string PhotoCorrectionDesc => ResourceManager.GetString(nameof(PhotoCorrectionDesc), _resourceCulture);
+
+        public static string ScanEnhance => ResourceManager.GetString(nameof(ScanEnhance), _resourceCulture);
+
+        public static string ScanEnhanceDesc => ResourceManager.GetString(nameof(ScanEnhanceDesc), _resourceCulture);
+
+        public static string MenuOpacity => ResourceManager.GetString(nameof(MenuOpacity), _resourceCulture);
+
+        public static string MenuOpacityDesc => ResourceManager.GetString(nameof(MenuOpacityDesc), _resourceCulture);
+
+        public static string ToolbarAppearance => ResourceManager.GetString(nameof(ToolbarAppearance), _resourceCulture);
+
+        public static string ToolbarAppearanceDesc => ResourceManager.GetString(nameof(ToolbarAppearanceDesc), _resourceCulture);
+
     }
 }

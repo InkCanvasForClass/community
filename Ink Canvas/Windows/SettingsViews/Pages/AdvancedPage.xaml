@@ -17,102 +17,12 @@
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                         Text="{x:Static props:AdvancedStrings.Title}" />
 
-                    <controls:LabeledSettingsCard x:Name="ToggleSwitchIsSpecialScreen"
-                        Header="{x:Static props:AdvancedStrings.SpecialScreenMode}"
-                        Icon="{x:Static handy:SettingsIcons.Settings}"
-                        IsOn="True"
-                        Toggled="ToggleSwitchIsSpecialScreen_OnToggled"/>
-
                     <controls:LabeledSettingsCard x:Name="ToggleSwitchDisableHardwareAcceleration"
                         Header="{x:Static props:CanvasStrings.Canvas_DisableHardwareAcceleration}"
                         Description="{x:Static props:CanvasStrings.Canvas_DisableHardwareAccelerationHint}"
                         Icon="{x:Static handy:SettingsIcons.Settings}"
                         IsOn="False"
                         Toggled="ToggleSwitchDisableHardwareAcceleration_Toggled"/>
-
-                    <handy:SettingsExpander x:Name="CardTouchMultiplier"
-                                         Header="{x:Static props:AdvancedStrings.TouchMultiplier}"
-                                         Description="{x:Static props:AdvancedStrings.TouchMultiplierHint}"
-                                         IsExpanded="True">
-                        <handy:SettingsExpander.HeaderIcon>
-                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Touch}" />
-                        </handy:SettingsExpander.HeaderIcon>
-                        <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock x:Name="TouchMultiplierText"
-                                       VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
-                            <Slider x:Name="TouchMultiplierSlider"
-                                    Minimum="0" Maximum="2"
-                                    Width="200"
-                                    IsSnapToTickEnabled="True"
-                                    TickFrequency="0.01" TickPlacement="None"
-                                    ValueChanged="TouchMultiplierSlider_ValueChanged" />
-                        </handy:SimpleStackPanel>
-                        <handy:SettingsExpander.Items>
-                            <handy:SettingsCard Header="{x:Static props:AdvancedStrings.TouchMultiplierCalibrateHint}"
-                                             ContentBelow="True">
-                                <handy:SimpleStackPanel Spacing="8" Margin="0,4,0,4">
-                                    <TextBlock Text="{x:Static props:AdvancedStrings.TouchMultiplierValueHint}"
-                                               Foreground="{DynamicResource ThirdlyTextBrush}"
-                                               TextWrapping="Wrap" MaxWidth="420" HorizontalAlignment="Left" />
-                                    <Border Margin="0,0,20,0" CornerRadius="4" Height="48" Background="Transparent"
-                                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="2"
-                                            TouchDown="BorderCalculateMultiplier_TouchDown" />
-                                    <TextBlock x:Name="TextBlockShowCalculatedMultiplier" FontSize="14" />
-                                    <TextBlock x:Name="TextBlockShowRawValue" FontSize="14"
-                                               Foreground="{DynamicResource ThirdlyTextBrush}" />
-                                </handy:SimpleStackPanel>
-                            </handy:SettingsCard>
-                        </handy:SettingsExpander.Items>
-                    </handy:SettingsExpander>
-
-                    <controls:LabeledSettingsCard x:Name="ToggleSwitchEraserBindTouchMultiplier"
-                        Header="{x:Static props:AdvancedStrings.EraserBindTouchMultiplier}"
-                        Description="{x:Static props:AdvancedStrings.EraserBindTouchHint}"
-                        Icon="{x:Static handy:SettingsIcons.EraseTool}"
-                        IsOn="True"
-                        Toggled="ToggleSwitchEraserBindTouchMultiplier_Toggled"/>
-
-                    <handy:SettingsCard Header="{x:Static props:AdvancedStrings.NibModeBoundsWidthHeader}">
-                        <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock x:Name="NibModeBoundsWidthText"
-                                       VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
-                            <Slider x:Name="NibModeBoundsWidthSlider"
-                                    Minimum="1" Maximum="50" Width="200"
-                                    IsSnapToTickEnabled="True" TickFrequency="1" Value="5"
-                                    TickPlacement="None"
-                                    ValueChanged="NibModeBoundsWidthSlider_ValueChanged" />
-                        </handy:SimpleStackPanel>
-                    </handy:SettingsCard>
-
-                    <handy:SettingsCard Header="{x:Static props:AdvancedStrings.FingerModeBoundsWidthHeader}">
-                        <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock x:Name="FingerModeBoundsWidthText"
-                                       VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right"/>
-                            <Slider x:Name="FingerModeBoundsWidthSlider"
-                                    Minimum="1" Maximum="50" Width="200"
-                                    IsSnapToTickEnabled="True" TickFrequency="1" Value="20"
-                                    TickPlacement="None"
-                                    ValueChanged="FingerModeBoundsWidthSlider_ValueChanged" />
-                        </handy:SimpleStackPanel>
-                    </handy:SettingsCard>
-
-                    <controls:LabeledSettingsCard x:Name="ToggleSwitchIsQuadIR"
-                        Header="{x:Static props:AdvancedStrings.QuadIRMode}"
-                        Icon="{x:Static handy:SettingsIcons.FullScreen}"
-                        IsOn="True"
-                        Toggled="ToggleSwitchIsQuadIR_Toggled"/>
-
-                    <handy:SettingsCard x:Name="CardAutoCalibrate"
-                                     Header="{x:Static props:AdvancedStrings.CalibrationTitle}"
-                                     Description="{x:Static props:AdvancedStrings.CalibrationDescription}">
-                        <StackPanel>
-                            <TextBlock x:Name="TextCalibrateStatus" TextWrapping="Wrap" MaxWidth="300" Margin="0,0,0,8"/>
-                            <WrapPanel>
-                                <Button Content="{x:Static props:AdvancedStrings.CalibrationStart}" Click="BtnStartCalibrate_Click" Margin="0,0,8,0"/>
-                                <Button Content="{x:Static props:AdvancedStrings.CalibrationClear}" Click="ClearCalibration_Click"/>
-                            </WrapPanel>
-                        </StackPanel>
-                    </handy:SettingsCard>
 
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                         Text="{x:Static props:AdvancedStrings.Logging}" />

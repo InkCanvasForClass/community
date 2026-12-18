@@ -250,16 +250,16 @@
     <value>Add ticks every 1 cm when drawing coordinate systems.</value>
   </data>
   <data name="Canvas_ShowPenCursor" xml:space="preserve">
-    <value>Show pen cursor</value>
+    <value>Mouse cursor</value>
   </data>
   <data name="Canvas_PenCursorType" xml:space="preserve">
-    <value>Pen cursor type</value>
+    <value>Mouse cursor type</value>
   </data>
   <data name="Canvas_PenCursorTypeHint" xml:space="preserve">
-    <value>Choose which cursor to show when pen cursor is enabled</value>
+    <value>Use the system pointer by default or choose a custom cursor. Pens show a brush-sized dot while hovering.</value>
   </data>
   <data name="Canvas_PenCursorType_System" xml:space="preserve">
-    <value>System cursor</value>
+    <value>System pointer</value>
   </data>
   <data name="Canvas_PenCursorType_BuiltIn" xml:space="preserve">
     <value>Built-in cursor</value>
@@ -271,7 +271,7 @@
     <value>Custom cursor file</value>
   </data>
   <data name="Canvas_CustomPenCursorPathHint" xml:space="preserve">
-    <value>Falls back to built-in cursor if no file is selected</value>
+    <value>Falls back to the system pointer if the file is missing or cannot be loaded</value>
   </data>
   <data name="Canvas_SelectCustomPenCursor" xml:space="preserve">
     <value>Select cursor file…</value>
@@ -427,10 +427,10 @@
     <value>Dark</value>
   </data>
   <data name="Canvas_UseWinRTInk" xml:space="preserve">
-    <value>Use WinRT ink engine (experimental)</value>
+    <value>Enable WinRT ink engine (WinRT only / experimental)</value>
   </data>
   <data name="Canvas_UseWinRTInkHint" xml:space="preserve">
-    <value>Uses the system Wet Ink rendering and a dedicated ink thread; takes effect in pen tool. When off, falls back to WPF native ink. Experimental: may be incompatible with some devices.</value>
+    <value>Uses system Wet Ink rendering and a dedicated ink thread in pen mode. WinRT and RawInput self-rendering are mutually exclusive: enabling this pauses RawInput and lets the WinRT overlay receive system Pointer input directly; turning it off restores the previous RawInput or WPF ink path. Experimental: may be incompatible with some devices.</value>
   </data>
   <data name="Canvas_WetInkRendererFailed" xml:space="preserve">
     <value>Ink rendering failed to initialize; reverted to default ink mode</value>

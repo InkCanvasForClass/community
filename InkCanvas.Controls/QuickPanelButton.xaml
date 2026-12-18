@@ -7,7 +7,6 @@
              mc:Ignorable="d"
              d:DesignHeight="30" d:DesignWidth="32">
     <local:SpacingStackPanel x:Name="ButtonPanel"
-                          MouseUp="ButtonPanel_MouseUp"
                           Background="Transparent"
                           Orientation="Vertical"
                           HorizontalAlignment="Center"

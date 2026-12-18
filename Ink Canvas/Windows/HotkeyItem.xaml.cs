@@ -44,13 +44,22 @@ namespace Ink_Canvas.Windows
         /// </summary>
         public event EventHandler<HotkeyChangedEventArgs> HotkeyChanged;
 
+        /// <summary>
+        /// 快捷键启用状态变更事件
+        /// </summary>
+        public event EventHandler<HotkeyEnabledChangedEventArgs> HotkeyEnabledChanged;
+
         private Key _currentKey = Key.None;
         private ModifierKeys _currentModifiers = ModifierKeys.None;
+        private bool _isSyncingHotkeyEnabled;
+
+        public bool IsHotkeyEnabled { get; private set; } = true;
 
         public HotkeyItem()
         {
             InitializeComponent();
             UpdateHotkeyDisplay();
+            SetHotkeyEnabled(true);
         }
 
         public void SetCurrentHotkey(Key key, ModifierKeys modifiers)
@@ -63,6 +72,34 @@ namespace Ink_Canvas.Windows
         public (Key key, ModifierKeys modifiers) GetCurrentHotkey()
         {
             return (_currentKey, _currentModifiers);
+        }
+
+        public void SetHotkeyEnabled(bool enabled)
+        {
+            _isSyncingHotkeyEnabled = true;
+            try
+            {
+                IsHotkeyEnabled = enabled;
+                ToggleSwitchHotkeyEnabled.IsOn = enabled;
+            }
+            finally
+            {
+                _isSyncingHotkeyEnabled = false;
+            }
+        }
+
+        private void ToggleSwitchHotkeyEnabled_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_isSyncingHotkeyEnabled) return;
+
+            IsHotkeyEnabled = ToggleSwitchHotkeyEnabled.IsOn;
+            HotkeyEnabledChanged?.Invoke(this, new HotkeyEnabledChangedEventArgs
+            {
+                HotkeyName = HotkeyName ?? Title,
+                IsEnabled = IsHotkeyEnabled,
+                Key = _currentKey,
+                Modifiers = _currentModifiers
+            });
         }
 
         private void UpdateHotkeyDisplay()
@@ -165,6 +202,17 @@ namespace Ink_Canvas.Windows
     public class HotkeyChangedEventArgs : EventArgs
     {
         public string HotkeyName { get; set; }
+        public Key Key { get; set; }
+        public ModifierKeys Modifiers { get; set; }
+    }
+
+    /// <summary>
+    /// 快捷键启用状态变更事件参数
+    /// </summary>
+    public class HotkeyEnabledChangedEventArgs : EventArgs
+    {
+        public string HotkeyName { get; set; }
+        public bool IsEnabled { get; set; }
         public Key Key { get; set; }
         public ModifierKeys Modifiers { get; set; }
     }

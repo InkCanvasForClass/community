@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Threading.Tasks;
@@ -21,7 +22,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 ToggleSwitchPPTComDebugProbe.IsOn = SettingsManager.Settings.Advanced.IsPPTComDebugProbeEnabled;
                 ToggleSwitchPPTPageFlipPreview.IsOn = SettingsManager.Settings.Advanced.IsPPTPageFlipPreviewVisible;
                 ToggleSwitchRealtimeInkDebugLog.IsOn = SettingsManager.Settings.Advanced.IsRealtimeInkDebugLogEnabled;
-                ToggleSwitchUInkSaveDiagnostics.IsOn = SettingsManager.Settings.Advanced.IsUInkSaveDiagnosticsEnabled;
+                ToggleSwitchFloatingBarWindowDebugOverlay.IsOn = SettingsManager.Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled;
                 ToggleSwitchRenderFpsOverlay.IsOn = SettingsManager.Settings.Advanced.IsRenderFpsOverlayEnabled;
                 ToggleSwitchUnlimitedFrameRate.IsOn = SettingsManager.Settings.Advanced.IsUnlimitedFrameRateEnabled;
                 ToggleSwitchPopupAnimationLog.IsOn = SettingsManager.Settings.Advanced.IsPopupAnimationLogEnabled;
@@ -86,18 +87,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 LogHelper.LogType.Info);
         }
 
-        private void ToggleSwitchUInkSaveDiagnostics_Toggled(object sender, RoutedEventArgs e)
+        private void ToggleSwitchFloatingBarWindowDebugOverlay_Toggled(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded) return;
-            bool isOn = ToggleSwitchUInkSaveDiagnostics.IsOn;
-            SettingsManager.Settings.Advanced.IsUInkSaveDiagnosticsEnabled = isOn;
+            bool isOn = ToggleSwitchFloatingBarWindowDebugOverlay.IsOn;
+            SettingsManager.Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled = isOn;
             if (MainWindow.Settings?.Advanced != null)
-                MainWindow.Settings.Advanced.IsUInkSaveDiagnosticsEnabled = isOn;
+                MainWindow.Settings.Advanced.IsFloatingBarWindowDebugOverlayEnabled = isOn;
             SettingsManager.SaveSettingsToFile();
 
-            LogHelper.WriteLogToFile(
-                isOn ? "[Debug] UInk 保存诊断日志已开启" : "[Debug] UInk 保存诊断日志已关闭",
-                LogHelper.LogType.Info);
+            (Application.Current?.MainWindow as MainWindow)?.SetFloatingBarWindowDebugOverlay(isOn);
         }
 
         private void ToggleSwitchPopupAnimationLog_Toggled(object sender, RoutedEventArgs e)
@@ -194,6 +193,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             else if (isOn)
             {
                 LogHelper.WriteLogToFile("[Debug] 主窗口尚未就绪，帧率显示将在下次启动时生效", LogHelper.LogType.Warning);
+            }
+        }
+
+        private void QuickNavCard_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement element && element.Tag is string pageTag)
+            {
+                (Window.GetWindow(this) as ISettingsPageHost)?.NavigateToPage(pageTag);
             }
         }
 

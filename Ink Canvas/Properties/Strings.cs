@@ -214,6 +214,7 @@ namespace Ink_Canvas.Properties
             dict["Board_NextPage"] = ("FloatingBarStrings", "Board_NextPage");
             dict["Board_Page"] = ("FloatingBarStrings", "Board_Page");
             dict["Board_Pen"] = ("FloatingBarStrings", "Board_Pen");
+            dict["Board_WritingPen"] = ("FloatingBarStrings", "Board_WritingPen");
             dict["Board_Roaming"] = ("FloatingBarStrings", "Board_Roaming");
             dict["Board_PreviousPage"] = ("FloatingBarStrings", "Board_PreviousPage");
             dict["Board_Redo"] = ("FloatingBarStrings", "Board_Redo");
@@ -227,6 +228,7 @@ namespace Ink_Canvas.Properties
             dict["Board_TwoFingerMove"] = ("FloatingBarStrings", "Board_TwoFingerMove");
             dict["Board_Undo"] = ("FloatingBarStrings", "Board_Undo");
             dict["Board_VideoBooth"] = ("FloatingBarStrings", "Board_VideoBooth");
+            dict["FloatingBar_VideoBoothShort"] = ("FloatingBarStrings", "FloatingBar_VideoBoothShort");
             dict["Booth_CameraDevices"] = ("BoothStrings", "CameraDevices");
             dict["Booth_Capture"] = ("BoothStrings", "Capture");
             dict["Booth_BackToCapture"] = ("BoothStrings", "BackToCapture");
@@ -236,8 +238,23 @@ namespace Ink_Canvas.Properties
             dict["Booth_CapturedPhotos"] = ("BoothStrings", "CapturedPhotos");
             dict["Booth_Correction"] = ("BoothStrings", "Correction");
             dict["Booth_Scan"] = ("BoothStrings", "Scan");
+            dict["Booth_Export"] = ("BoothStrings", "Export");
+            dict["Booth_ExportTitle"] = ("BoothStrings", "ExportTitle");
+            dict["Booth_ExportSelectAll"] = ("BoothStrings", "ExportSelectAll");
+            dict["Booth_ExportSelectNone"] = ("BoothStrings", "ExportSelectNone");
+            dict["Booth_ExportFolder"] = ("BoothStrings", "ExportFolder");
+            dict["Booth_ExportBrowse"] = ("BoothStrings", "ExportBrowse");
+            dict["Booth_ExportStart"] = ("BoothStrings", "ExportStart");
+            dict["Booth_ExportCancel"] = ("BoothStrings", "ExportCancel");
+            dict["Booth_ExportEmpty"] = ("BoothStrings", "ExportEmpty");
+            dict["Booth_ExportDone"] = ("BoothStrings", "ExportDone");
+            dict["Booth_ExportFailed"] = ("BoothStrings", "ExportFailed");
+            dict["Booth_BackToWhiteboard"] = ("BoothStrings", "BackToWhiteboard");
+            dict["Booth_Minimize"] = ("BoothStrings", "Minimize");
+            dict["Booth_ExitBooth"] = ("BoothStrings", "ExitBooth");
             dict["Booth_Present"] = ("BoothStrings", "Present");
             dict["Booth_Resolution_Tooltip"] = ("BoothStrings", "Resolution_Tooltip");
+            dict["Booth_Move"] = ("BoothStrings", "Move");
             dict["Booth_Rotate"] = ("BoothStrings", "Rotate");
             dict["Booth_Title"] = ("BoothStrings", "Title");
             dict["Btn_Exit"] = ("BtnStrings", "Exit");
@@ -558,6 +575,8 @@ namespace Ink_Canvas.Properties
             dict["Gesture_AllowRotateScale"] = ("GestureStrings", "Gesture_AllowRotateScale");
             dict["Gesture_AllowRotateScaleHint"] = ("GestureStrings", "Gesture_AllowRotateScaleHint");
             dict["Gesture_EnablePalmEraser"] = ("GestureStrings", "Gesture_EnablePalmEraser");
+            dict["Gesture_PalmEraserPageTitle"] = ("GestureStrings", "Gesture_PalmEraserPageTitle");
+            dict["Gesture_PalmAdvancedSettingsTitle"] = ("GestureStrings", "Gesture_PalmAdvancedSettingsTitle");
             dict["Gesture_PalmHint"] = ("GestureStrings", "Gesture_PalmHint");
             dict["Gesture_PalmSensitivity"] = ("GestureStrings", "Gesture_PalmSensitivity");
             dict["Gesture_PalmSensitivityHigh"] = ("GestureStrings", "Gesture_PalmSensitivityHigh");
@@ -594,6 +613,18 @@ namespace Ink_Canvas.Properties
             dict["Hotkey_NotSet"] = ("CommonStrings", "Hotkey_NotSet");
             dict["Hotkey_InfoBarTitle"] = ("HotkeyStrings", "Hotkey_InfoBarTitle");
             dict["Hotkey_InfoBarMessage"] = ("HotkeyStrings", "Hotkey_InfoBarMessage");
+            dict["Hotkey_EnableGlobalHotkeys"] = ("HotkeyStrings", "Hotkey_EnableGlobalHotkeys");
+            dict["Hotkey_EnableGlobalHotkeysHint"] = ("HotkeyStrings", "Hotkey_EnableGlobalHotkeysHint");
+            dict["Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff"] = ("HotkeyStrings", "Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff");
+            dict["Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint"] = ("HotkeyStrings", "Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint");
+            dict["Hotkey_StatusOff"] = ("HotkeyStrings", "Hotkey_StatusOff");
+            dict["Hotkey_StatusOffPluginEnabled"] = ("HotkeyStrings", "Hotkey_StatusOffPluginEnabled");
+            dict["Hotkey_StatusOnActive"] = ("HotkeyStrings", "Hotkey_StatusOnActive");
+            dict["Hotkey_StatusOnInactive"] = ("HotkeyStrings", "Hotkey_StatusOnInactive");
+            dict["Hotkey_StatusOnNoneEnabled"] = ("HotkeyStrings", "Hotkey_StatusOnNoneEnabled");
+            dict["Hotkey_StateOn"] = ("HotkeyStrings", "Hotkey_StateOn");
+            dict["Hotkey_StateOff"] = ("HotkeyStrings", "Hotkey_StateOff");
+            dict["Hotkey_OtherInputBehavior"] = ("HotkeyStrings", "Hotkey_OtherInputBehavior");
             dict["Hotkey_MouseMode"] = ("HotkeyStrings", "Hotkey_MouseMode");
             dict["Hotkey_EnableHotkeysInMouseMode"] = ("HotkeyStrings", "Hotkey_EnableHotkeysInMouseMode");
             dict["Hotkey_EnableHotkeysInMouseModeHint"] = ("HotkeyStrings", "Hotkey_EnableHotkeysInMouseModeHint");
@@ -1166,13 +1197,22 @@ namespace Ink_Canvas.Properties
             dict["Theme_QuickPanelOpacity"] = ("ThemeStrings", "Theme_QuickPanelOpacity");
             dict["Theme_AutoCollapseQuickPanel"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanel");
             dict["Theme_AutoCollapseQuickPanelDelay"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanelDelay");
+            dict["Theme_AutoCollapseQuickPanelOnOutsideClick"] = ("ThemeStrings", "Theme_AutoCollapseQuickPanelOnOutsideClick");
             dict["Theme_Upload"] = ("ThemeStrings", "Theme_Upload");
             dict["Theme_UseLegacyFloatingBarUI"] = ("ThemeStrings", "Theme_UseLegacyFloatingBarUI");
+            dict["Theme_ToolbarIconStyle"] = ("ThemeStrings", "Theme_ToolbarIconStyle");
+            dict["Theme_ToolbarIconStyleHint"] = ("ThemeStrings", "Theme_ToolbarIconStyleHint");
+            dict["Theme_ToolbarIconStyle_Outline"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Outline");
+            dict["Theme_ToolbarIconStyle_Solid"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Solid");
+            dict["Theme_ToolbarIconStyle_Original"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Original");
             dict["Theme_WindowBackdrop"] = ("ThemeStrings", "Theme_WindowBackdrop");
             dict["Theme_WindowBackdrop_Acrylic"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic");
             dict["Theme_WindowBackdrop_Acrylic10"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic10");
             dict["Theme_WindowBackdrop_Acrylic11"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic11");
             dict["Theme_WindowBackdrop_Description"] = ("ThemeStrings", "Theme_WindowBackdrop_Description");
+            dict["Theme_WindowBackdrop_GroupLegacy"] = ("ThemeStrings", "Theme_WindowBackdrop_GroupLegacy");
+            dict["Theme_WindowBackdrop_GroupModern"] = ("ThemeStrings", "Theme_WindowBackdrop_GroupModern");
+            dict["Theme_WindowBackdrop_LegacyTip"] = ("ThemeStrings", "Theme_WindowBackdrop_LegacyTip");
             dict["Theme_WindowBackdrop_Mica"] = ("ThemeStrings", "Theme_WindowBackdrop_Mica");
             dict["Theme_WindowBackdrop_None"] = ("ThemeStrings", "Theme_WindowBackdrop_None");
             dict["Theme_WindowBackdrop_Tabbed"] = ("ThemeStrings", "Theme_WindowBackdrop_Tabbed");
@@ -1325,6 +1365,11 @@ namespace Ink_Canvas.Properties
             dict["ToolbarPage_SeparateBorder"] = ("FloatingBarStrings", "ToolbarPage_SeparateBorder");
             dict["ToolbarPage_SeparateBorderDesc"] = ("FloatingBarStrings", "ToolbarPage_SeparateBorderDesc");
             dict["ToolbarPage_DisplayMode"] = ("FloatingBarStrings", "ToolbarPage_DisplayMode");
+            dict["ToolbarComponent_DisplayModeDesc"] = ("FloatingBarStrings", "ToolbarComponent_DisplayModeDesc");
+            dict["ToolbarComponent_Integrated"] = ("FloatingBarStrings", "ToolbarComponent_Integrated");
+            dict["ToolbarComponent_Grouped"] = ("FloatingBarStrings", "ToolbarComponent_Grouped");
+            dict["ToolbarComponent_GroupedItems"] = ("FloatingBarStrings", "ToolbarComponent_GroupedItems");
+            dict["ToolbarComponent_GroupedItemsDesc"] = ("FloatingBarStrings", "ToolbarComponent_GroupedItemsDesc");
             dict["ToolbarPage_QuickPaletteDisplayModeDesc"] = ("FloatingBarStrings", "ToolbarPage_QuickPaletteDisplayModeDesc");
             dict["ToolbarPage_ComponentName"] = ("FloatingBarStrings", "ToolbarPage_ComponentName");
             dict["ToolbarPage_ComponentNameDesc"] = ("FloatingBarStrings", "ToolbarPage_ComponentNameDesc");
@@ -1388,6 +1433,7 @@ namespace Ink_Canvas.Properties
             dict["ToolbarItem_Desc_Exit"] = ("FloatingBarStrings", "ToolbarItem_Desc_Exit");
             dict["ToolbarItem_Desc_QuickColorPalette"] = ("FloatingBarStrings", "ToolbarItem_Desc_QuickColorPalette");
             dict["ToolbarItem_Desc_Group"] = ("FloatingBarStrings", "ToolbarItem_Desc_Group");
+            dict["ToolbarItem_Name_Group"] = ("FloatingBarStrings", "ToolbarItem_Name_Group");
             dict["ToolbarItem_Desc_Separator"] = ("FloatingBarStrings", "ToolbarItem_Desc_Separator");
             dict["ToolbarCondition_Annotating"] = ("FloatingBarStrings", "ToolbarCondition_Annotating");
             dict["ToolbarCondition_PPTMode"] = ("FloatingBarStrings", "ToolbarCondition_PPTMode");
@@ -1481,6 +1527,22 @@ namespace Ink_Canvas.Properties
         }
 
         public static ResourceManager ResourceManager => CommonStrings.ResourceManager;
+
+        /// <summary>读取本地化文案；键未映射或资源缺失时返回调用方提供的兜底文案。</summary>
+        public static string GetStringOrFallback(string key, string fallback)
+        {
+            try
+            {
+                var value = GetString(key);
+                if (!string.IsNullOrWhiteSpace(value) && !value.StartsWith("#", StringComparison.Ordinal))
+                    return value;
+            }
+            catch
+            {
+                // 资源读取异常时使用兜底文案
+            }
+            return fallback;
+        }
 
         public static string GetString(string key)
         {

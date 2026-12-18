@@ -71,3 +71,4 @@ public PenPalettePopupContent()
 2. **使用 InnerContentHost + Shell 模式**：便于设计时预览
 3. **使用 i18n 资源**：便于国际化
 4. **与主窗口双向同步**：通过访问器属性暴露控件给 MainWindow
+5. **触摸点击**：弹层内 ComboBox 首击不中/展开即收起、Slider 拖完点不动等问题，见 [XAML 控件使用规范](./xaml_controls.md) 的「ComboBox / 弹出控件的触摸点击（踩坑记录）」。

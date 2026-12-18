@@ -44,6 +44,30 @@ namespace Ink_Canvas.Properties
 
         public static string Hotkey_InfoBarMessage => ResourceManager.GetString(nameof(Hotkey_InfoBarMessage), _resourceCulture);
 
+        public static string Hotkey_EnableGlobalHotkeys => ResourceManager.GetString(nameof(Hotkey_EnableGlobalHotkeys), _resourceCulture);
+
+        public static string Hotkey_EnableGlobalHotkeysHint => ResourceManager.GetString(nameof(Hotkey_EnableGlobalHotkeysHint), _resourceCulture);
+
+        public static string Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff => ResourceManager.GetString(nameof(Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff), _resourceCulture);
+
+        public static string Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint => ResourceManager.GetString(nameof(Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint), _resourceCulture);
+
+        public static string Hotkey_StatusOff => ResourceManager.GetString(nameof(Hotkey_StatusOff), _resourceCulture);
+
+        public static string Hotkey_StatusOffPluginEnabled => ResourceManager.GetString(nameof(Hotkey_StatusOffPluginEnabled), _resourceCulture);
+
+        public static string Hotkey_StatusOnActive => ResourceManager.GetString(nameof(Hotkey_StatusOnActive), _resourceCulture);
+
+        public static string Hotkey_StatusOnInactive => ResourceManager.GetString(nameof(Hotkey_StatusOnInactive), _resourceCulture);
+
+        public static string Hotkey_StatusOnNoneEnabled => ResourceManager.GetString(nameof(Hotkey_StatusOnNoneEnabled), _resourceCulture);
+
+        public static string Hotkey_StateOn => ResourceManager.GetString(nameof(Hotkey_StateOn), _resourceCulture);
+
+        public static string Hotkey_StateOff => ResourceManager.GetString(nameof(Hotkey_StateOff), _resourceCulture);
+
+        public static string Hotkey_OtherInputBehavior => ResourceManager.GetString(nameof(Hotkey_OtherInputBehavior), _resourceCulture);
+
         public static string Hotkey_MouseMode => ResourceManager.GetString(nameof(Hotkey_MouseMode), _resourceCulture);
 
         public static string Hotkey_EnableHotkeysInMouseMode => ResourceManager.GetString(nameof(Hotkey_EnableHotkeysInMouseMode), _resourceCulture);

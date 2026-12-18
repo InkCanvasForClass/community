@@ -1,0 +1,7 @@
+The toolbar SVG sprites in this directory are original artwork drawn for
+Ink Canvas for Class on a shared 24-unit grid. They do not incorporate
+third-party icon path data.
+
+ToolbarSvgIconLibrary widens stroke-based source paths and caches the result as
+24x24 WPF geometry at runtime so every icon uses the application's theme-aware
+foreground brushes.

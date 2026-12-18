@@ -38,8 +38,11 @@ namespace Ink_Canvas.Helpers
         // 同时根除 App.xaml.cs:1415 + MainWindow.xaml.cs:1522/2588 + InkRecognitionManager:177
         // 并发调 Start() 时起出两条 helper 的竞态（保留旧 PID 被覆盖变孤儿）。
         private readonly object _startGate = new object();
+        private readonly object _statusGate = new object();
         private bool _disposed;
         private bool _available;
+        private bool _startInProgress;
+        private string _lastStartFailure;
 
         // KillHelper 位于每次识别请求失败的路径上，helper 反复异常时会高频进入，
         // 直接写日志会瞬间写爆 5MB 上限，故做节流记录。
@@ -59,6 +62,71 @@ namespace Ink_Canvas.Helpers
 
         private int CurrentProcessId => Process.GetCurrentProcess().Id;
 
+        /// <summary>
+        /// HUD 用的 IPC 生命周期摘要。不会为了读取状态而启动 helper。
+        /// </summary>
+        public string DescribeStatus()
+        {
+            Process helper;
+            bool starting;
+            string failure;
+            lock (_statusGate)
+            {
+                helper = _helperProcess;
+                starting = _startInProgress;
+                failure = _lastStartFailure;
+            }
+
+            if (_disposed) return "IPC 已释放";
+            if (IsAvailable)
+                return $"IPC 已连接 · PID {SafeProcessId(helper)}";
+            if (!IsHelperExecutableAvailable)
+                return "IPC helper 缺失";
+            if (starting)
+                return "IPC 启动中";
+
+            bool helperRunning = false;
+            try { helperRunning = helper != null && !helper.HasExited; }
+            catch { }
+
+            if (!string.IsNullOrWhiteSpace(failure))
+                return "IPC 启动失败 · " + failure;
+            if (helperRunning)
+                return $"IPC 管道未就绪 · PID {SafeProcessId(helper)}";
+            return "IPC 未启动";
+        }
+
+        private static int SafeProcessId(Process process)
+        {
+            try { return process?.Id ?? 0; }
+            catch { return 0; }
+        }
+
+        private void SetStartInProgress(bool inProgress)
+        {
+            lock (_statusGate)
+            {
+                _startInProgress = inProgress;
+            }
+        }
+
+        private void SetStartFailure(string detail)
+        {
+            lock (_statusGate)
+            {
+                _lastStartFailure = string.IsNullOrWhiteSpace(detail) ? null : detail.Trim();
+                _startInProgress = false;
+            }
+        }
+
+        private void ClearStartFailure()
+        {
+            lock (_statusGate)
+            {
+                _lastStartFailure = null;
+            }
+        }
+
         private string PipeName =>
             string.Format(PipeNameFormat, CurrentProcessId);
 
@@ -69,18 +137,52 @@ namespace Ink_Canvas.Helpers
 
         public bool Start()
         {
-            if (_disposed) return false;
+            if (_disposed)
+            {
+                SetStartFailure("客户端已释放");
+                return false;
+            }
             lock (_startGate)
             {
-                if (IsAvailable) return true;
+                if (IsAvailable)
+                {
+                    ClearStartFailure();
+                    return true;
+                }
 
                 if (!File.Exists(HelperExePath))
                 {
+                    SetStartFailure("InkCanvas.IACoreHelper.exe 不存在");
                     _available = false;
                     return false;
                 }
 
-                return LaunchHelper();
+                SetStartInProgress(true);
+                ClearStartFailure();
+                try
+                {
+                    bool started = LaunchHelper();
+                    if (!started)
+                    {
+                        lock (_statusGate)
+                        {
+                            if (string.IsNullOrWhiteSpace(_lastStartFailure))
+                                _lastStartFailure = "helper 未建立 IPC 管道";
+                        }
+                    }
+                    return started;
+                }
+                catch (Exception ex)
+                {
+                    SetStartFailure(ex.Message);
+                    _available = false;
+                    ReleaseSharedMemory();
+                    return false;
+                }
+                finally
+                {
+                    SetStartInProgress(false);
+                }
             }
         }
 
@@ -101,8 +203,9 @@ namespace Ink_Canvas.Helpers
                 {
                     return SendRecognizeRequest(strokes);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    SetStartFailure("识别请求失败 · " + ex.Message);
                     KillHelper();
                     return InkShapeRecognitionResult.Empty;
                 }
@@ -129,8 +232,9 @@ namespace Ink_Canvas.Helpers
                 {
                     return SendRecognizeTextRequest(strokes, hint);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    SetStartFailure("文字识别请求失败 · " + ex.Message);
                     KillHelper();
                     return HandwritingRecognitionResult.Empty;
                 }
@@ -155,6 +259,7 @@ namespace Ink_Canvas.Helpers
                 _helperProcess = Process.Start(psi);
                 if (_helperProcess == null)
                 {
+                    SetStartFailure("Process.Start 返回空进程");
                     _available = false;
                     ReleaseSharedMemory();
                     return false;
@@ -169,15 +274,40 @@ namespace Ink_Canvas.Helpers
 
                 bool pipeReady = WaitForPipe(3000);
                 _available = pipeReady;
+                int helperPid = SafeProcessId(_helperProcess);
                 if (!pipeReady)
+                {
+                    string reason;
+                    try
+                    {
+                        reason = _helperProcess.HasExited
+                            ? $"helper 在管道就绪前退出（exit={_helperProcess.ExitCode}）"
+                            : "等待 IPC 管道超时（3000ms）";
+                    }
+                    catch
+                    {
+                        reason = "等待 IPC 管道失败";
+                    }
+                    SetStartFailure(reason);
                     ReleaseSharedMemory();
+                }
+                else
+                {
+                    ClearStartFailure();
+                }
                 LogHelper.WriteLogToFile(
-                    $"[IACore] 辅助进程{(pipeReady ? "启动成功" : "启动失败（管道未就绪）")}: pid={_helperProcess?.Id}, 共享内存={_sharedMemoryCapacity / 1024 / 1024}MB",
+                    $"[IACore] 辅助进程{(pipeReady ? "启动成功" : "启动失败（管道未就绪）")}: pid={helperPid}, 共享内存={_sharedMemoryCapacity / 1024 / 1024}MB",
                     pipeReady ? LogHelper.LogType.Info : LogHelper.LogType.Warning);
+                if (!pipeReady)
+                {
+                    try { KillHelper(); }
+                    catch (Exception ex) { Debug.WriteLine("KillHelper after pipe timeout failed: " + ex.Message); }
+                }
                 return pipeReady;
             }
-            catch
+            catch (Exception ex)
             {
+                SetStartFailure(ex.Message);
                 _available = false;
                 ReleaseSharedMemory();
                 return false;
@@ -606,6 +736,8 @@ namespace Ink_Canvas.Helpers
         private void OnHelperExited(object sender, EventArgs e)
         {
             _available = false;
+            int pid = SafeProcessId(sender as Process);
+            SetStartFailure(pid > 0 ? $"helper 已退出 · PID {pid}" : "helper 已退出");
             ReleaseSharedMemory();
         }
 

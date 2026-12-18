@@ -27,6 +27,8 @@ namespace InkCanvas.FloatingBar.Tests
             var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "runs", Guid.NewGuid().ToString("N")));
             Directory.SetCurrentDirectory(directory.FullName);
             App.RootPath = directory.FullName + Path.DirectorySeparatorChar;
+            if (Environment.GetEnvironmentVariable("ICC_FLOATING_BAR_TRACE") == "1")
+                File.WriteAllText(Path.Combine(App.RootPath, "toolbar_motion_trace.flag"), string.Empty);
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             var result = 1;
             app.Dispatcher.BeginInvoke(new Action(async () =>
@@ -54,10 +56,18 @@ namespace InkCanvas.FloatingBar.Tests
 
         private static async Task<int> RunAsync(Application app, string filter)
         {
+            // WorkArea 策略下真实 MainWindow 本身就被 AvoidFullScreenHelper 放在 rcWork；
+            // 测试夹具必须模拟同一坐标系，否则左右/上侧任务栏会误判为工具栏偏移。
+            var viewport = MainWindow.Settings.Advanced.AvoidFullScreenPolicy == AvoidFullScreenPolicy.WorkArea
+                ? SystemParameters.WorkArea
+                : new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
             var w = new MainWindow(startApplicationServices: false)
             {
-                WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0,
-                Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = viewport.Left,
+                Top = viewport.Top,
+                Width = viewport.Width,
+                Height = viewport.Height,
                 ShowActivated = false, Opacity = 0
             };
             app.MainWindow = w;

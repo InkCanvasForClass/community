@@ -151,6 +151,11 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile(ex.ToString(), LogHelper.LogType.Error);
             }
 
+            if (SettingsManager.MigrateAvoidFullScreenPolicyDerivedState() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Window] 迁移避免画布全屏策略后保存失败", LogHelper.LogType.Warning);
+            }
+
             // Migrate legacy chicken soup source setting to new multi-source format
             if (SettingsManager.MigrateChickenSoupSettings() && !SettingsManager.TrySaveSettingsToFile())
             {
@@ -166,6 +171,21 @@ namespace Ink_Canvas
             if (SettingsManager.MigrateUpdatePackageDefaults() && !SettingsManager.TrySaveSettingsToFile())
             {
                 LogHelper.WriteLogToFile("[Update] 迁移更新包默认设置后保存失败", LogHelper.LogType.Warning);
+            }
+
+            if (SettingsManager.MigrateInkPerformanceDefaults() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Ink] 迁移墨迹性能推荐档（多线程/平滑/预测/WindowChrome/RawInput）后保存失败", LogHelper.LogType.Warning);
+            }
+
+            if (SettingsManager.MigrateCursorSettings() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Cursor] 迁移鼠标光标/手写笔圆点设置后保存失败", LogHelper.LogType.Warning);
+            }
+
+            if (SettingsManager.MigrateToolbarOriginalIconDefault() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Toolbar] 迁移默认原版图标设置后保存失败", LogHelper.LogType.Warning);
             }
 
             if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))
@@ -468,16 +488,7 @@ namespace Ink_Canvas
                     isUselightThemeColor = true;
                 }
 
-                if (Settings.Canvas.IsShowCursor)
-                {
-                    inkCanvas.ForceCursor = true;
-                    SetCursorBasedOnEditingMode(inkCanvas);
-                }
-                else
-                {
-                    inkCanvas.ForceCursor = false;
-                    inkCanvas.UseCustomCursor = false;
-                }
+                SetCursorBasedOnEditingMode(inkCanvas);
 
 
                 // 初始化屏蔽压感开关状态
@@ -554,22 +565,8 @@ namespace Ink_Canvas
                 CheckEraserTypeTab();
 
 
-                // 初始化贝塞尔曲线平滑设置
-                if (Settings.Canvas.UseAdvancedBezierSmoothing)
-                {
-                    // 如果启用高级贝塞尔平滑，则禁用原来的FitToCurve
-                    drawingAttributes.FitToCurve = false;
-                }
-                else if (Settings.Canvas.FitToCurve)
-                {
-                    // 如果启用原来的FitToCurve，则禁用高级贝塞尔平滑
-                    drawingAttributes.FitToCurve = true;
-                }
-                else
-                {
-                    // 两者都禁用
-                    drawingAttributes.FitToCurve = false;
-                }
+                // 平滑统一由 raw 实时模型器负责；WPF 自带 FitToCurve 固定关闭。
+                drawingAttributes.FitToCurve = false;
 
                 // 初始化直线自动拉直相关设置
                 // 直线拉直灵敏度也在这里初始化，即使它存储在InkToShape中
@@ -585,21 +582,12 @@ namespace Ink_Canvas
             // Advanced - UI initialization (settings loading moved to AdvancedPage)
             if (Settings.Advanced != null)
             {
-                if (Settings.Advanced.IsEnableFullScreenHelper)
-                {
-                    FullScreenHelper.MarkFullscreenWindowTaskbarList(new WindowInteropHelper(this).Handle, true);
-                }
-                if (Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                // 启动时先撤销旧版本留下的全屏标记；真正覆盖整屏时由 AvoidFullScreenHelper 重新标记。
+                FullScreenHelper.MarkFullscreenWindowTaskbarList(new WindowInteropHelper(this).Handle, false);
+                if (IsAvoidFullScreenEnabled)
                 {
                     AvoidFullScreenHelper.StartAvoidFullScreen(this);
-                    Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (isLoaded)
-                        {
-                            MoveWindow(new WindowInteropHelper(this).Handle, 0, 0,
-                                WinForms.Screen.PrimaryScreen.Bounds.Width, WinForms.Screen.PrimaryScreen.Bounds.Height, true);
-                        }
-                    }), DispatcherPriority.ApplicationIdle);
+                    AvoidFullScreenHelper.ApplyIdleBounds(this);
                 }
                 if (Settings.Advanced.IsEnableEdgeGestureUtil)
                 {
@@ -789,6 +777,7 @@ namespace Ink_Canvas
                 // 记录是否有清理或迁移操作
                 bool hasChanges = false;
                 MigrateLegacyStartupMode(userConfigObj, ref hasChanges);
+                MigrateLegacyAvoidFullScreenPolicy(userConfigObj, ref hasChanges);
 
                 // 递归比较并删除用户配置中多余的键
                 RemoveObsoleteProperties(userConfigObj, defaultConfigObj, ref hasChanges);
@@ -854,6 +843,29 @@ namespace Ink_Canvas
             {
                 hasChanges = true;
             }
+        }
+
+        private static void MigrateLegacyAvoidFullScreenPolicy(JObject userConfigObj, ref bool hasChanges)
+        {
+            if (!(userConfigObj?["advanced"] is JObject advanced)) return;
+            if (advanced["avoidFullScreenPolicy"] != null) return;
+            if (advanced["isEnableAvoidFullScreenHelper"]?.Type != JTokenType.Boolean) return;
+
+            bool enabled = advanced["isEnableAvoidFullScreenHelper"].Value<bool>();
+            var policy = enabled
+                ? (int)AvoidFullScreenPolicy.WorkArea
+                : (int)AvoidFullScreenPolicy.Disabled;
+            advanced["avoidFullScreenPolicy"] = policy;
+
+            // 即使清理后的 JSON 写盘失败，内存中的旧值也要完成迁移，
+            // 否则派生布尔值会把旧版 false 覆盖成默认 policy 的开启状态。
+            if (Settings?.Advanced != null)
+            {
+                Settings.Advanced.AvoidFullScreenPolicy = (AvoidFullScreenPolicy)policy;
+                Settings.Advanced.IsEnableAvoidFullScreenHelper = enabled;
+            }
+
+            hasChanges = true;
         }
 
         private static void EnsureDefaultConfigSchemaIncludesIgnoredNullKeys(JObject defaultConfigObj)
@@ -970,11 +982,23 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 按当前是否处于 PPT 放映状态应用浮动栏透明度。
+        /// </summary>
+        internal void ApplyFloatingBarOpacityForCurrentMode()
+        {
+            if (ViewboxFloatingBar == null || Settings?.Appearance == null) return;
+
+            ViewboxFloatingBar.Opacity = IsInPPTPresentationMode
+                ? Settings.Appearance.ViewboxFloatingBarOpacityInPPTValue
+                : Settings.Appearance.ViewboxFloatingBarOpacityValue;
+        }
+
+        /// <summary>
         /// 应用浮动栏菜单透明度（根据当前是否在 PPT 模式下选择对应设置值）
         /// </summary>
         internal void ApplyFloatingBarMenuOpacity()
         {
-            double opacity = currentMode == 2
+            double opacity = IsInPPTPresentationMode
                 ? Settings.Appearance.FloatingBarMenuOpacityInPPT
                 : Settings.Appearance.FloatingBarMenuOpacity;
 

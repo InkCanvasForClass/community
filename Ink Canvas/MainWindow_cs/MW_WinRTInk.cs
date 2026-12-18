@@ -1,6 +1,7 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
 using Ink_Canvas.Ink.WinRT;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -41,6 +42,7 @@ namespace Ink_Canvas
         private bool _winRTInkStarted;
         private bool _winRTInkDisabled;
         private bool _winRTInkDeviceFailureNotified;
+        private string _winRTInkLastFailure;
 
         private WinRTInkConfig _winRTInkConfig;
         private readonly Queue<Action> _winRTInkPendingDry = new Queue<Action>();
@@ -56,6 +58,58 @@ namespace Ink_Canvas
 
         internal bool IsWinRTInkPipelineAvailable =>
             _winRTInkStarted && !_winRTInkDisabled;
+
+        internal IntPtr WinRtInkOverlayHandle =>
+            IsWinRTInkPipelineAvailable
+                ? _winRTInkOverlay?.OverlayHandle ?? IntPtr.Zero
+                : IntPtr.Zero;
+
+        /// <summary>
+        /// HUD / 设置页使用的 WinRT 湿墨实时状态，区分真正不可用的原因，而不是只显示“待命”。
+        /// </summary>
+        internal string DescribeWinRTInkPipelineState()
+        {
+            if (Settings?.Canvas?.UseWinRTInk != true)
+                return "未启用";
+            if (_winRTInkDisabled)
+            {
+                return string.IsNullOrWhiteSpace(_winRTInkLastFailure)
+                    ? "启动失败 · 已回退 WPF"
+                    : "启动失败 · " + _winRTInkLastFailure;
+            }
+            if (IsWinRTInkPipelineAvailable)
+                return "已启动 · InkPresenter/DComp";
+            if (Settings.Input?.UseRawInputStack == true)
+                return "被 RawInput 占用 · 无法启动";
+
+            switch (ResolveLogicalInkTool())
+            {
+                case LogicalInkTool.Pen:
+                    break;
+                case LogicalInkTool.Cursor:
+                    return "等待画笔工具 · 当前为光标/漫游";
+                case LogicalInkTool.PointEraser:
+                case LogicalInkTool.StrokeEraser:
+                    return "等待画笔工具 · 当前为橡皮";
+                case LogicalInkTool.Select:
+                    return "等待画笔工具 · 当前为选择";
+                case LogicalInkTool.Shape:
+                    return "等待画笔工具 · 当前为形状";
+                default:
+                    return "等待画笔工具";
+            }
+
+            if (new WindowInteropHelper(this).Handle == IntPtr.Zero)
+                return "等待窗口句柄";
+            return "准备启动";
+        }
+
+        internal void ResetWinRTInkFailure()
+        {
+            _winRTInkDisabled = false;
+            _winRTInkDeviceFailureNotified = false;
+            _winRTInkLastFailure = null;
+        }
 
         /// <summary>
         /// 逐指针 / 逐手势增量热路径的异常计数。坏设备下这些回调可能每帧抛异常，
@@ -77,8 +131,38 @@ namespace Ink_Canvas
         {
             if (inkCanvas == null)
                 return;
-            if (Settings?.Canvas?.UseWinRTInk == true
-                && ResolveLogicalInkTool() == LogicalInkTool.Pen)
+
+            if (Settings?.Canvas?.UseWinRTInk != true)
+            {
+                bool restoreRawInput =
+                    Settings.Input?.RawInputSuspendedForWinRTInk == true;
+                if (restoreRawInput)
+                {
+                    Settings.Input.UseRawInputStack = true;
+                    Settings.Input.RawInputSuspendedForWinRTInk = false;
+                    SettingsManager.SaveSettingsToFile();
+                }
+
+                ResetWinRTInkFailure();
+                ShutdownWinRTInkPipeline();
+                if (restoreRawInput)
+                    ApplyRawInputModeChange();
+                return;
+            }
+
+            if (Settings.Input?.UseRawInputStack == true)
+            {
+                // 兼容旧配置和“先开 RawInput、后开 WinRT”的路径：
+                // WinRT 湿墨由覆盖层接收系统 Pointer；RawInput 栈必须先停掉，
+                // 否则两套输入会争用同一批触点，且这里的 Pointer 路径不经过 WPF 触摸。
+                Settings.Input.UseRawInputStack = false;
+                Settings.Input.RawInputSuspendedForWinRTInk = true;
+                SettingsManager.SaveSettingsToFile();
+                ApplyRawInputModeChange();
+                return;
+            }
+
+            if (ResolveLogicalInkTool() == LogicalInkTool.Pen)
             {
                 if (_winRTInkStarted && !_winRTInkDisabled)
                 {
@@ -97,6 +181,10 @@ namespace Ink_Canvas
 
         internal void TryStartWinRTInkPipeline()
         {
+            // RawInput 输入栈自己采集并渲染墨迹；WinRT 湿墨覆盖层由系统 InkPresenter 驱动，
+            // 同时开启会在同一笔上叠出两层墨迹。
+            if (_rawInputInitialized && IsRawInputStackEnabled)
+                return;
             if (Settings?.Canvas?.UseWinRTInk != true)
                 return;
             if (inkCanvas == null)
@@ -166,7 +254,22 @@ namespace Ink_Canvas
                         uiDispatcher.BeginInvoke(new Action(OnWinRTInkTwoFingerGestureCompleted));
                     },
                     onStrokeEnded: OnWinRTInkStrokeEnded,
-                    onStrokeCanceled: OnWinRTInkStrokeCanceled);
+                    onStrokeCanceled: OnWinRTInkStrokeCanceled,
+                    onPalmPointerPress: (pointerId, p, width, height, pressure) =>
+                    {
+                        uiDispatcher.BeginInvoke(new Action(() =>
+                            OnWinRTInkPalmPointerPress(pointerId, p.X, p.Y, width, height, pressure)));
+                    },
+                    onPalmPointerMove: (pointerId, p, width, height, pressure) =>
+                    {
+                        uiDispatcher.BeginInvoke(new Action(() =>
+                            OnWinRTInkPalmPointerMove(pointerId, p.X, p.Y, width, height, pressure)));
+                    },
+                    onPalmPointerRelease: (pointerId, p) =>
+                    {
+                        uiDispatcher.BeginInvoke(new Action(() =>
+                            OnWinRTInkPalmPointerRelease(pointerId)));
+                    });
 
                 if (_winRTInkOverlay == null)
                     _winRTInkOverlay = new WetInkOverlayWindow(hwnd, IsCanvasPoint);
@@ -229,6 +332,8 @@ namespace Ink_Canvas
             UnwireWinRTInkGeometryListeners();
             ShutdownWinRTInkPauseStraighten();
             _winRTInkTwoFingerGestureActive = false;
+            EndWinRTPalmEraser();
+            CommitExternalCanvasGestureHistory();
 
             if (_winRTInkAttributesChangedHandler != null)
             {
@@ -405,6 +510,12 @@ namespace Ink_Canvas
         // ---- WinRT touch/gesture bridge ----------------------------------------------
 
         private bool _winRTInkTwoFingerGestureActive;
+        private readonly Dictionary<uint, PalmEraserContactTracker> _winRTPalmContacts =
+            new Dictionary<uint, PalmEraserContactTracker>();
+        private readonly Dictionary<uint, double> _winRTPalmLockedAreas =
+            new Dictionary<uint, double>();
+        private uint _winRTPalmPointerId;
+        private bool _winRTPalmActive;
 
         private Point WinRTInkPointToCanvasDip(double xPhysical, double yPhysical)
         {
@@ -441,12 +552,110 @@ namespace Ink_Canvas
             EndBoardRoamingContact(unchecked((int)pointerId));
         }
 
+        private void OnWinRTInkPalmPointerPress(
+            uint pointerId, double x, double y,
+            double width, double height, double pressure)
+        {
+            if (_winRTPalmActive || !TryApplyWinRTPalmSizeOverride(ref width, ref height))
+                return;
+            if (GetPalmEraserRuntimeBlockReason(allowMultiTouchWriting: true) != null)
+                return;
+
+            var tracker = new PalmEraserContactTracker();
+            _winRTPalmContacts[pointerId] = tracker;
+            double lockedArea = 0;
+            if (!UpdatePalmContact(tracker, width, height, pressure,
+                    ref lockedArea, out double eraserWidth, out double eraserHeight, "WPF"))
+                return;
+
+            _winRTPalmLockedAreas[pointerId] = lockedArea;
+            _winRTPalmPointerId = pointerId;
+            _winRTPalmActive = true;
+            _winRTInkInputGate.PalmEraserActive = true;
+
+            Point point = WinRTInkPointToCanvasDip(x, y);
+            BeginPalmEraser(point, eraserWidth, eraserHeight);
+        }
+
+        private void OnWinRTInkPalmPointerMove(
+            uint pointerId, double x, double y,
+            double width, double height, double pressure)
+        {
+            if ((_winRTPalmActive && pointerId != _winRTPalmPointerId)
+                || !_winRTPalmContacts.TryGetValue(pointerId, out var tracker)
+                || !TryApplyWinRTPalmSizeOverride(ref width, ref height))
+                return;
+
+            double lockedArea = _winRTPalmLockedAreas.TryGetValue(pointerId, out double locked)
+                ? locked
+                : 0;
+            if (!UpdatePalmContact(tracker, width, height, pressure,
+                    ref lockedArea, out double eraserWidth, out double eraserHeight, "WPF"))
+                return;
+
+            _winRTPalmLockedAreas[pointerId] = lockedArea;
+            Point point = WinRTInkPointToCanvasDip(x, y);
+            if (!_winRTPalmActive)
+            {
+                _winRTPalmPointerId = pointerId;
+                _winRTPalmActive = true;
+                _winRTInkInputGate.PalmEraserActive = true;
+                BeginPalmEraser(point, eraserWidth, eraserHeight);
+            }
+            else
+            {
+                MovePalmEraser(point, eraserWidth, eraserHeight);
+            }
+        }
+
+        private void OnWinRTInkPalmPointerRelease(uint pointerId)
+        {
+            if (!_winRTPalmContacts.ContainsKey(pointerId))
+                return;
+
+            if (_winRTPalmActive && pointerId == _winRTPalmPointerId)
+                EndWinRTPalmEraser();
+            else
+            {
+                _winRTPalmContacts.Remove(pointerId);
+                _winRTPalmLockedAreas.Remove(pointerId);
+            }
+        }
+
+        private static bool TryApplyWinRTPalmSizeOverride(ref double width, ref double height)
+        {
+            if (RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip)
+                RawSizeOverride.TryApplyDip(ref width, ref height);
+            return double.IsFinite(width) && width > 0
+                && double.IsFinite(height) && height > 0;
+        }
+
+        private void EndWinRTPalmEraser()
+        {
+            if (!_winRTPalmActive && !isPalmEraserActive)
+                return;
+
+            _winRTPalmActive = false;
+            _winRTPalmPointerId = 0;
+            _winRTPalmContacts.Clear();
+            _winRTPalmLockedAreas.Clear();
+            if (_winRTInkInputGate != null)
+                _winRTInkInputGate.PalmEraserActive = false;
+            try { EndPalmEraser(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
         private void OnWinRTInkTwoFingerGestureStarted(WinRTInkGestureSnapshot snapshot)
         {
+            CommitBoothInkPreview();
             _winRTInkTwoFingerGestureActive = true;
             // The input gate has already marked the old wet contacts handled. Stop every
             // pause timer here; no dry batch should be created for the gesture.
             ShutdownWinRTInkPauseStraighten();
+            // 手势期间关闭逐帧历史记录，结束时统一提交一条撤销记录。
+            // 漫游/展台手势只变换视图，不写入撤销历史。
+            if (!IsBoardRoamingMode && !_isVideoPresenterSpecialMode)
+                BeginExternalCanvasGestureHistory();
         }
 
         private void OnWinRTInkTwoFingerGestureDelta(WinRTInkGestureSnapshot snapshot)
@@ -497,6 +706,8 @@ namespace Ink_Canvas
         private void OnWinRTInkTwoFingerGestureCompleted()
         {
             _winRTInkTwoFingerGestureActive = false;
+            CommitBoothInkPreview();
+            CommitExternalCanvasGestureHistory();
             if (IsBoardRoamingMode)
                 CompletePluginCanvasViewportTransform();
         }
@@ -514,6 +725,7 @@ namespace Ink_Canvas
                 (currentFirst.X + currentSecond.X) / 2,
                 (currentFirst.Y + currentSecond.Y) / 2);
             var translation = currentMidpoint - previousMidpoint;
+            bool deferInk = EnsureBoothInkPreview();
 
             if (Math.Abs(translation.X) > 0.001 || Math.Abs(translation.Y) > 0.001)
             {
@@ -521,19 +733,23 @@ namespace Ink_Canvas
                 _boothPreviewTranslateY += translation.Y;
                 ApplyBoothPreviewTransform();
 
-                var translateMatrix = Matrix.Identity;
-                translateMatrix.Translate(translation.X, translation.Y);
-                try
+                if (!deferInk)
                 {
-                    foreach (var stroke in inkCanvas.Strokes)
-                        stroke.Transform(translateMatrix, false);
-                    timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
-                    ResetRotationBaseline();
+                    var translateMatrix = Matrix.Identity;
+                    translateMatrix.Translate(translation.X, translation.Y);
+                    try
+                    {
+                        foreach (var stroke in inkCanvas.Strokes)
+                            stroke.Transform(translateMatrix, false);
+                        timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
+                        ResetRotationBaseline();
+                    }
+                    catch (Exception ex)
+                    {
+                        LogWinRTInkCallbackException("双指手势平移后同步变换画布墨迹与历史", ex);
+                    }
                 }
-                catch (Exception ex)
-                {
-                    LogWinRTInkCallbackException("双指手势平移后同步变换画布墨迹与历史", ex);
-                }
+                if (deferInk) UpdateBoothInkPreviewFromState();
             }
 
             var previousDistance = GetDistance(previousFirst, previousSecond);
@@ -556,7 +772,8 @@ namespace Ink_Canvas
             _boothPreviewTranslateX = newTranslateX;
             _boothPreviewTranslateY = newTranslateY;
             ApplyBoothPreviewTransform();
-            ScaleInkCanvasStrokes(currentMidpoint, ratio);
+            if (deferInk) UpdateBoothInkPreviewFromState();
+            else ScaleInkCanvasStrokes(currentMidpoint, ratio);
         }
 
         private void ApplyWinRTCanvasTwoFingerGesture(
@@ -587,16 +804,9 @@ namespace Ink_Canvas
                 Math.Atan2(currentSecond.Y - currentFirst.Y, currentSecond.X - currentFirst.X)
                 - Math.Atan2(previousSecond.Y - previousFirst.Y, previousSecond.X - previousFirst.X));
 
-            var isBoardMode = currentMode == 1;
-            var enableTranslate = isBoardMode
-                ? Settings.Gesture.IsEnableTwoFingerTranslateBoard
-                : Settings.Gesture.IsEnableTwoFingerTranslate;
-            var enableRotate = isBoardMode
-                ? Settings.Gesture.IsEnableTwoFingerRotationBoard
-                : Settings.Gesture.IsEnableTwoFingerRotation;
-            var enableZoom = isBoardMode
-                ? Settings.Gesture.IsEnableTwoFingerZoomBoard
-                : Settings.Gesture.IsEnableTwoFingerZoom;
+            var enableTranslate = GestureTwoFingerTranslateEnabledForCurrentContext;
+            var enableRotate = GestureTwoFingerRotationEnabledForCurrentContext;
+            var enableZoom = GestureTwoFingerZoomEnabledForCurrentContext;
 
             var matrix = Matrix.Identity;
             if (enableTranslate)
@@ -609,7 +819,9 @@ namespace Ink_Canvas
             if (matrix.IsIdentity)
                 return;
 
-            ApplyWinRTCanvasGestureMatrix(matrix, enableZoom, scale, scale);
+            _isApplyingCanvasGesture = true;
+            try { ApplyWinRTCanvasGestureMatrix(matrix, enableZoom, scale, scale); }
+            finally { _isApplyingCanvasGesture = false; }
         }
 
         private void ApplyWinRTCanvasGestureMatrix(
@@ -622,24 +834,31 @@ namespace Ink_Canvas
                 return;
 
             var strokes = inkCanvas.GetSelectedStrokes();
+            if (strokes.Count == 0
+                && (_canvasGestureDeferredActive || TryBeginDeferredCanvasGesturePreview()))
+            {
+                UpdateDeferredCanvasGesturePreview(
+                    matrix, new Vector(scaleX, scaleY), scaleStrokeAttributes);
+                return;
+            }
             if (strokes.Count != 0)
             {
                 foreach (var stroke in strokes)
                 {
                     stroke.Transform(matrix, false);
                     UpdateWinRTGestureCircle(stroke);
-                    if (scaleStrokeAttributes)
-                        ScaleWinRTGestureStrokeAttributes(stroke, scaleX, scaleY);
                 }
+                if (scaleStrokeAttributes && (Math.Abs(scaleX - 1) > 1e-9 || Math.Abs(scaleY - 1) > 1e-9))
+                    PreviewGestureTipScale(scaleX, scaleY);
                 return;
             }
 
             foreach (var stroke in inkCanvas.Strokes)
-            {
                 stroke.Transform(matrix, false);
-                if (scaleStrokeAttributes)
-                    ScaleWinRTGestureStrokeAttributes(stroke, scaleX, scaleY);
-            }
+
+            // 缩放预览走笔尖变换，避免逐帧改 Width/Height 触发全量重绘。
+            if (scaleStrokeAttributes && (Math.Abs(scaleX - 1) > 1e-9 || Math.Abs(scaleY - 1) > 1e-9))
+                PreviewGestureTipScale(scaleX, scaleY);
 
             TransformCanvasImages(matrix);
             foreach (var circle in circles)
@@ -675,24 +894,6 @@ namespace Ink_Canvas
                     (circle.Stroke.StylusPoints[0].X + circle.Stroke.StylusPoints[midpoint].X) / 2,
                     (circle.Stroke.StylusPoints[0].Y + circle.Stroke.StylusPoints[midpoint].Y) / 2);
                 break;
-            }
-        }
-
-        private static void ScaleWinRTGestureStrokeAttributes(Stroke stroke, double scaleX, double scaleY)
-        {
-            if (stroke == null
-                || double.IsNaN(scaleX) || double.IsInfinity(scaleX)
-                || double.IsNaN(scaleY) || double.IsInfinity(scaleY))
-                return;
-
-            try
-            {
-                stroke.DrawingAttributes.Width *= scaleX;
-                stroke.DrawingAttributes.Height *= scaleY;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(ex);
             }
         }
 
@@ -1040,14 +1241,19 @@ namespace Ink_Canvas
             _winRTInkInputGate.CanvasInputEnabled =
                 IsEnabled && IsVisible && inkCanvas != null && !IsPluginCanvasToolActive && !IsExternalAnnotationActive;
             _winRTInkInputGate.PageFrozen = IsCurrentPageFrozen;
-            _winRTInkInputGate.MultiTouchWriting = currentMode == 0
-                ? Settings.Gesture.IsEnableMultiTouchMode || isInMultiTouchMode
-                : Settings.Gesture.IsEnableMultiTouchModeBoard || isInMultiTouchMode;
+            _winRTInkInputGate.MultiTouchWriting = GestureMultiTouchEnabledForCurrentContext || isInMultiTouchMode;
             _winRTInkInputGate.TwoFingerGestureAllowed = ResolveTwoFingerGestureAllowed();
-            _winRTInkInputGate.PalmEraserEnabled = Settings.Canvas.EnablePalmEraser;
+            bool winRTPalmAvailable = GetPalmEraserRuntimeBlockReason(allowMultiTouchWriting: true) == null;
+            _winRTInkInputGate.PalmEraserEnabled = winRTPalmAvailable;
+            _winRTInkInputGate.PalmSizeOverrideEnabled =
+                RawSizeOverride.Enabled && RawSizeOverride.Mode == RawSizeOverrideMode.Dip;
+            _winRTInkInputGate.PalmSizeOverrideWidthDip =
+                _winRTInkInputGate.PalmSizeOverrideEnabled ? RawSizeOverride.Width : 0;
+            _winRTInkInputGate.PalmSizeOverrideHeightDip =
+                _winRTInkInputGate.PalmSizeOverrideEnabled ? RawSizeOverride.Height : 0;
 
             var palm = BuildPalmEraserPolicy();
-            _winRTInkInputGate.PalmEraserThresholdDip = palm.Enabled
+            _winRTInkInputGate.PalmEraserThresholdDip = winRTPalmAvailable && palm.Enabled
                 ? PalmThresholdDip(palm)
                 : double.MaxValue;
         }
@@ -1107,6 +1313,8 @@ namespace Ink_Canvas
         {
             if (_pluginCanvasGestureHandler != null)
                 return true;
+            if (!IsCanvasTwoFingerGestureEligibleForCurrentTool())
+                return false;
             if (IsInPPTPresentationMode)
                 return Settings.PowerPointSettings.IsEnableTwoFingerGestureInPresentationMode
                        && Settings.Gesture.IsEnableTwoFingerGesture;
@@ -1324,6 +1532,7 @@ namespace Ink_Canvas
                             {
                                 try
                                 {
+                                    PushWinRTInkGateSnapshots();
                                     var windowPoint = PointFromScreen(new Point(screenX, screenY));
                                     zone = ResolveHitZone(windowPoint.X, windowPoint.Y, out _);
                                     classified = true;
@@ -1837,6 +2046,10 @@ namespace Ink_Canvas
         private void DisableWinRTInkAfterFailure(Exception ex, bool notify)
         {
             _winRTInkDisabled = true;
+            var rootCause = ex?.GetBaseException();
+            _winRTInkLastFailure = string.IsNullOrWhiteSpace(rootCause?.Message)
+                ? "未知启动错误"
+                : rootCause.Message;
             try
             {
                 _winRTInkInputGate.CanvasInputEnabled = false;

@@ -354,6 +354,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void BoardLassoIcon_Click(object sender, RoutedEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到选择工具")) return;
 
             BtnSelect_Click(null, null);

@@ -170,6 +170,7 @@ namespace Ink_Canvas
             _boardTouchpadWheelTimer?.Stop();
             try
             {
+                CommitGestureTipPreview();
                 CommitCanvasGestureHistory();
                 MarkCurrentPageInkChanged();
             }

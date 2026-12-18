@@ -90,6 +90,9 @@
   <data name="Board_Pen" xml:space="preserve">
     <value>笔</value>
   </data>
+  <data name="Board_WritingPen" xml:space="preserve">
+    <value>书写笔</value>
+  </data>
   <data name="Board_Roaming" xml:space="preserve">
     <value>漫游</value>
   </data>
@@ -138,6 +141,9 @@
   <data name="Board_VideoBooth" xml:space="preserve">
     <value>视频展台</value>
   </data>
+  <data name="FloatingBar_VideoBoothShort" xml:space="preserve">
+    <value>展台</value>
+  </data>
   <data name="FloatingBar_Annotate" xml:space="preserve">
     <value>批注</value>
   </data>
@@ -164,6 +170,9 @@
   </data>
   <data name="FloatingBar_Gesture_MultiTouchWriting" xml:space="preserve">
     <value>多指书写</value>
+  </data>
+  <data name="FloatingBar_Gesture_TwoFinger" xml:space="preserve">
+    <value>双指手势</value>
   </data>
   <data name="FloatingBar_Gesture_TwoFingerRotate" xml:space="preserve">
     <value>双指旋转</value>
@@ -287,6 +296,21 @@
   </data>
   <data name="ToolbarPage_DisplayMode" xml:space="preserve">
     <value>显示模式</value>
+  </data>
+  <data name="ToolbarComponent_DisplayModeDesc" xml:space="preserve">
+    <value>整合为单个按钮并在菜单中切换，或分组显示为多个按钮</value>
+  </data>
+  <data name="ToolbarComponent_Integrated" xml:space="preserve">
+    <value>整合</value>
+  </data>
+  <data name="ToolbarComponent_Grouped" xml:space="preserve">
+    <value>分组</value>
+  </data>
+  <data name="ToolbarComponent_GroupedItems" xml:space="preserve">
+    <value>分组显示项</value>
+  </data>
+  <data name="ToolbarComponent_GroupedItemsDesc" xml:space="preserve">
+    <value>选择分组模式下显示的按钮，至少保留一项</value>
   </data>
   <data name="ToolbarPage_QuickPaletteDisplayModeDesc" xml:space="preserve">
     <value>选择快捷调色盘的颜色数量</value>
@@ -488,6 +512,9 @@
   </data>
   <data name="ToolbarItem_Desc_Group" xml:space="preserve">
     <value>将多个工具组合在一起显示</value>
+  </data>
+  <data name="ToolbarItem_Name_Group" xml:space="preserve">
+    <value>分组组件</value>
   </data>
   <data name="ToolbarItem_Desc_Separator" xml:space="preserve">
     <value>分割线</value>

@@ -7,6 +7,8 @@ namespace Ink_Canvas.Controls
 {
     public partial class ColorPickerButton : UserControl
     {
+        private bool _isPressed;
+
         public static readonly DependencyProperty ColorProperty = DependencyProperty.Register(
             nameof(Color), typeof(Color), typeof(ColorPickerButton),
             new PropertyMetadata(Colors.Black, OnColorChanged));
@@ -136,16 +138,21 @@ namespace Ink_Canvas.Controls
 
         private void ButtonBorder_MouseDown(object sender, MouseButtonEventArgs e)
         {
+            _isPressed = true;
             ButtonMouseDown?.Invoke(this, e);
         }
 
         private void ButtonBorder_MouseLeave(object sender, MouseEventArgs e)
         {
+            _isPressed = false;
             ButtonMouseLeave?.Invoke(this, e);
         }
 
         private void ButtonBorder_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            // 只有按下也发生在颜色块上才算一次点击：从画布按下后滑到颜色块再抬起不应触发选色。
+            if (!_isPressed) return;
+            _isPressed = false;
             ButtonMouseUp?.Invoke(this, new RoutedEventArgs(e.RoutedEvent, this));
         }
     }

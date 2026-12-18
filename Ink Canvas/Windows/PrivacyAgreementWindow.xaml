@@ -106,7 +106,6 @@
                 <TextBlock Grid.Column="1" Grid.Row="1"
                            Style="{DynamicResource BodyTextBlockStyle}"
                            Margin="0,4,0,0"
-                           Opacity="0.85"
                            TextWrapping="Wrap"
                            Text="请仔细阅读以下条款。点击&quot;同意&quot;即表示您理解并接受本软件的隐私实践。" />
             </Grid>
@@ -147,7 +146,6 @@
                 <TextBlock Grid.Column="0"
                            VerticalAlignment="Center"
                            Style="{DynamicResource CaptionTextBlockStyle}"
-                           Opacity="0.7"
                            TextWrapping="Wrap"
                            Text="本软件不会收集课堂内容或可识别的个人信息。" />
 

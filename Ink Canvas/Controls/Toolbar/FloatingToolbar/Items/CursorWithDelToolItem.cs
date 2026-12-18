@@ -11,7 +11,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
         public override string LocalizationKey => "FloatingBar_ClearAndMouse";
         public override ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed();
         public override string Description => FloatingBarStrings.ToolbarItem_Desc_CursorWithDel;
-        public override string IconGeometry => XamlGraphicsIconGeometries.CursorWithDelFloatingBarBtnIcon;
+        public override string IconGeometry => ToolbarSvgIcons.Current("cursor-with-delete");
 
         public override IReadOnlyList<PluginToolbarSettingInfo> CustomSettings => new List<PluginToolbarSettingInfo>
         {

@@ -17,6 +17,25 @@ namespace Ink_Canvas
         [JsonProperty("uinkDefaultMigrated", DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool UInkDefaultMigrated { get; set; } = true;
 
+        /// <summary>
+        /// 是否已把「多线程墨迹 / 实时平滑 / 笔迹预测 / WindowChrome / RawInput 输入」
+        /// 一次性迁移到新版本的推荐开启状态。
+        /// </summary>
+        [JsonProperty("inkPerformanceDefaultsMigrated")]
+        public bool InkPerformanceDefaultsMigrated { get; set; }
+
+        /// <summary>
+        /// 是否已把旧版“画笔光标”设置迁移到“鼠标系统指针 / 自定义光标 + 手写笔圆点”。
+        /// </summary>
+        [JsonProperty("cursorSettingsMigrated")]
+        public bool CursorSettingsMigrated { get; set; }
+
+        /// <summary>
+        /// 是否已把旧版默认工具栏图标（镂空）迁移到原版图标。
+        /// </summary>
+        [JsonProperty("toolbarOriginalIconDefaultMigrated")]
+        public bool ToolbarOriginalIconDefaultMigrated { get; set; }
+
         [JsonProperty("advanced")]
         public Advanced Advanced { get; set; } = new Advanced();
 
@@ -34,6 +53,16 @@ namespace Ink_Canvas
 
         [JsonProperty("gesture")]
         public Gesture Gesture { get; set; } = new Gesture();
+
+        private InputSettings _input = new InputSettings();
+
+        /// <summary>触摸输入栈配置（RawInput / WPF 二选一）。旧配置缺字段或显式 null 时回退默认值。</summary>
+        [JsonProperty("input")]
+        public InputSettings Input
+        {
+            get => _input ?? (_input = new InputSettings());
+            set => _input = value;
+        }
 
         [JsonProperty("inkToShape")]
         public InkToShape InkToShape { get; set; } = new InkToShape();
@@ -74,6 +103,16 @@ namespace Ink_Canvas
         [JsonProperty("boardToolbarConfigName")]
         public string BoardToolbarConfigName { get; set; } = "default";
 
+        [JsonProperty("videoBoothToolbarConfigName")]
+        public string VideoBoothToolbarConfigName { get; set; } = "default";
+
+        /// <summary>
+        /// 是否已把视频展台的基础书写工具（套索、漫游、笔、橡皮、撤销、重做）
+        /// 补齐到视频展台工具栏配置中。只迁移一次，用户之后删除组件不会再次补回。
+        /// </summary>
+        [JsonProperty("videoBoothAnnotationToolsMigrated")]
+        public bool VideoBoothAnnotationToolsMigrated { get; set; } = false;
+
         /// <summary>
         /// 是否已把视频展台专用组件（拍照/旋转/矫正/展台菜单）播种到白板工具栏右侧分组。
         /// 只播种一次：用户之后手动删除这些组件，不会再次自动加回。
@@ -99,6 +138,12 @@ namespace Ink_Canvas
         /// </summary>
         [JsonProperty("boothScanToolbarSeeded")]
         public bool BoothScanToolbarSeeded { get; set; } = false;
+
+        /// <summary>
+        /// 是否已把独立的「导出」组件播种到中间栏展台分组（仅播一次，老用户升级保障）。
+        /// </summary>
+        [JsonProperty("boothExportToolbarSeeded")]
+        public bool BoothExportToolbarSeeded { get; set; } = false;
 
         [JsonProperty("performance")]
         public PerformanceSettings Performance { get; set; } = new PerformanceSettings();
@@ -372,6 +417,135 @@ namespace Ink_Canvas
         public string UsbAuthorizedSns { get; set; } = "";
     }
 
+    /// <summary>
+    /// 触摸输入栈设置。
+    /// <para>默认使用 TouchSuite.RawInput 共享库直接解析 HID 触摸报文；
+    /// 关闭后整体退回 WPF 内置触摸输入（画布墨迹、工具栏点击都由 WPF 处理）。</para>
+    /// </summary>
+    public class InputSettings
+    {
+        /// <summary>是否启用 RawInput 输入栈。false = 完全使用 WPF 原生触摸。</summary>
+        [JsonProperty("useRawInputStack")]
+        public bool UseRawInputStack { get; set; } = true;
+
+        /// <summary>
+        /// 使用独立 UAC helper 读取 RawInput，并通过共享内存把报文交给主进程。
+        /// 关闭后回退到当前进程内 RawInput 线程。
+        /// </summary>
+        [JsonProperty("useRawInputHelper")]
+        public bool UseRawInputHelper { get; set; } = true;
+
+        /// <summary>
+        /// 因启用 WinRT InkPresenter 而临时停用了 RawInput。
+        /// 关闭 WinRT 墨迹时据此恢复用户原来的 RawInput 选择。
+        /// </summary>
+        [JsonProperty("rawInputSuspendedForWinRTInk")]
+        public bool RawInputSuspendedForWinRTInk { get; set; } = false;
+
+        /// <summary>输入模式（0=WPF 原生，1=RawInput）。仅用于设置页下拉框，持久化仍走 UseRawInputStack。</summary>
+        [JsonIgnore]
+        public int Mode
+        {
+            get => UseRawInputStack ? 1 : 0;
+            set => UseRawInputStack = value == 1;
+        }
+
+        /// <summary>
+        /// 鼠标是否也由 RawInput 驱动画布落笔。关闭则鼠标完全交给 WPF。
+        /// 工具栏、菜单、侧边栏始终由 WPF 处理，不受此开关影响。
+        /// </summary>
+        [JsonProperty("useRawInputMouse")]
+        public bool UseRawInputMouse { get; set; } = true;
+
+        /// <summary>
+        /// 多鼠标同时书写：≥2 只鼠标在同一时间段活动时，每只鼠标独立落笔。
+        /// 开启后会临时隐藏并钉住系统指针，退出书写状态后自动恢复。
+        /// 默认关闭：多鼠标判定容易把触控板/虚拟鼠标算进来，误开启会让系统指针被钉住、
+        /// 整个 UI 都点不动，需要用户明确开启。
+        /// </summary>
+        [JsonProperty("multiMouseWriting")]
+        public bool MultiMouseWriting { get; set; }
+
+        /// <summary>
+        /// raw 输入的实时墨迹平滑（TouchSuite.Ink / Inkeys 同款：滑动平均 + 弹簧阻尼 + 固定率重采样）。
+        /// 书写过程中平滑，抬手提交的就是平滑轨迹，收笔后不再整笔替换。默认开启。
+        /// </summary>
+        [JsonProperty("rawInputRealtimeSmoothing")]
+        public bool RawInputRealtimeSmoothing { get; set; } = true;
+
+        /// <summary>
+        /// raw 实时墨迹的曲率感知前向预测：按运动趋势向前补一小段预测笔迹，进一步降低跟手延迟。
+        /// 预测只画在独立的预测层，不写入提交点；关闭后只显示设备已上报的采样点。
+        /// 默认关闭：预测只用于补偿平滑/合成延迟，开启前需先确认甩尾可接受。
+        /// </summary>
+        [JsonProperty("rawInputRealtimePrediction")]
+        public bool RawInputRealtimePrediction { get; set; } = false;
+
+        /// <summary>
+        /// 忽略上层应用，画布持续输入：raw 触摸/鼠标不再判断输入点是否落在画布上
+        /// （含被其他应用窗口盖住的区域），一律按画布书写落笔。
+        /// 默认关闭：保留命中判定，侧边栏、工具栏、其他窗口保持各自的输入行为。
+        /// </summary>
+        [JsonProperty("continuousCanvasInput")]
+        public bool ContinuousCanvasInput { get; set; }
+
+        /// <summary>右上角调试 HUD 是否显示输入调试行。</summary>
+        [JsonProperty("showInputDebug")]
+        public bool ShowInputDebug { get; set; } = false;
+
+        /// <summary>Raw 尺寸覆盖窗保存的快捷值。</summary>
+        [JsonProperty("rawSizeOverridePresets")]
+        public List<RawSizeOverridePreset> RawSizeOverridePresets { get; set; } = new List<RawSizeOverridePreset>();
+    }
+
+    public class RawSizeOverridePreset
+    {
+        [JsonProperty("name")] public string Name { get; set; } = "";
+        /// <summary>0 = DIP，1 = raw 计数。</summary>
+        [JsonProperty("mode")] public int Mode { get; set; }
+        [JsonProperty("width")] public double Width { get; set; }
+        [JsonProperty("height")] public double Height { get; set; }
+
+        [JsonIgnore]
+        public string Display => $"{(string.IsNullOrWhiteSpace(Name) ? "未命名" : Name)}  {Width:0.#}×{Height:0.#} {(Mode == 1 ? "raw" : "DIP")}";
+    }
+
+    public class HudDisplaySettings
+    {
+        [JsonProperty("showProcessFrameRate")]
+        public bool ShowProcessFrameRate { get; set; } = true;
+
+        [JsonProperty("showCanvasFrameRate")]
+        public bool ShowCanvasFrameRate { get; set; } = true;
+
+        [JsonProperty("showToolbarFrameRate")]
+        public bool ShowToolbarFrameRate { get; set; } = true;
+
+        [JsonProperty("showMenuFrameRate")]
+        public bool ShowMenuFrameRate { get; set; } = true;
+
+        [JsonProperty("showSettingsFrameRate")]
+        public bool ShowSettingsFrameRate { get; set; } = true;
+
+        [JsonProperty("showInputPath")]
+        public bool ShowInputPath { get; set; } = true;
+
+        [JsonProperty("showCanvasBackend")]
+        public bool ShowCanvasBackend { get; set; } = true;
+
+        [JsonProperty("showWpfSurface")]
+        public bool ShowWpfSurface { get; set; } = true;
+
+        [JsonProperty("showRecognitionEngine")]
+        public bool ShowRecognitionEngine { get; set; } = true;
+
+        [JsonProperty("showEnvironment")]
+        public bool ShowEnvironment { get; set; } = true;
+
+        [JsonProperty("showInkRuntime")]
+        public bool ShowInkRuntime { get; set; } = true;
+    }
+
     public class Canvas
     {
         [JsonProperty("inkWidth")]
@@ -389,12 +563,25 @@ namespace Ink_Canvas
         [JsonProperty("highlighterAlpha")]
         public double HighlighterAlpha { get; set; } = 255;
 
+        /// <summary>旧版统一的光标显示开关，仅保留用于首次启动迁移。</summary>
         [JsonProperty("isShowCursor")]
         public bool IsShowCursor { get; set; }
-        /// <summary>画笔光标类型：0 系统光标，1 软件内置光标（默认），2 用户自定义光标。</summary>
+
+        /// <summary>
+        /// 鼠标在画笔模式下的光标：0 系统鼠标指针（默认），1 用户自定义光标。
+        /// </summary>
+        [JsonProperty("mouseCursorType")]
+        public int MouseCursorType { get; set; }
+
+        /// <summary>鼠标自定义光标文件路径（MouseCursorType == 1 时使用）。</summary>
+        [JsonProperty("customMouseCursorPath")]
+        public string CustomMouseCursorPath { get; set; } = "";
+
+        /// <summary>旧版画笔光标类型，仅保留用于首次启动迁移。</summary>
         [JsonProperty("penCursorType")]
         public int PenCursorType { get; set; } = 1;
-        /// <summary>用户自定义光标文件路径（当 PenCursorType == 2 时使用）。</summary>
+
+        /// <summary>旧版自定义画笔光标路径，仅保留用于首次启动迁移。</summary>
         [JsonProperty("customPenCursorPath")]
         public string CustomPenCursorPath { get; set; } = "";
         /// <summary>笔锋存储值：0 基于点集，1 基于速率，2 关闭，3 实时笔锋（速度与压感混合）。界面下拉顺序为实时笔锋、点集、速率、关闭。</summary>
@@ -408,12 +595,6 @@ namespace Ink_Canvas
         public int EraserShapeType { get; set; } = 1; // 0 - 圆形擦  1 - 黑板擦（默认）
         [JsonProperty("hideStrokeWhenSelecting")]
         public bool HideStrokeWhenSelecting { get; set; } = true;
-        [JsonProperty("fitToCurve")]
-        public bool FitToCurve { get; set; } // 默认关闭原来的贝塞尔平滑
-        [JsonProperty("useAdvancedBezierSmoothing")]
-        public bool UseAdvancedBezierSmoothing { get; set; } = true; // 默认启用高级贝塞尔曲线平滑
-        [JsonProperty("mergeInkSmoothingWithUndo")]
-        public bool MergeInkSmoothingWithUndo { get; set; } = false;
         [JsonProperty("useAsyncInkSmoothing")]
         public bool UseAsyncInkSmoothing { get; set; } = true; // 默认启用异步墨迹平滑
         [JsonProperty("useHardwareAcceleration")]
@@ -461,8 +642,87 @@ namespace Ink_Canvas
         /// <summary>实验性：启用 WinRT 系统墨迹管线（CoreInkIndependentInputSource + 系统 Wet Ink），关闭时回退 WPF 原生墨迹。</summary>
         [JsonProperty("useWinRTInk")]
         public bool UseWinRTInk { get; set; } = false;
+        /// <summary>
+        /// 点击几何/图形工具时立即进入 shape 状态并打开图形菜单。
+        /// 未选择具体图形就关闭菜单时恢复原工具；选择图形后保持 shape 状态。
+        /// </summary>
+        [JsonProperty("shapeButtonClickEntersShapeMode")]
+        public bool ShapeButtonClickEntersShapeMode { get; set; } = false;
         [JsonProperty("palmEraserSensitivity")]
-        public int PalmEraserSensitivity { get; set; } = 0; // 0-低敏感度, 1-中敏感度, 2-高敏感度
+        public int PalmEraserSensitivity { get; set; } = 0; // 已废弃：仅用于兼容旧配置，运行时不再读取
+
+        /// <summary>
+        /// 手掌判定阈值的相对位置：0 = 手指面积、1 = 手掌面积、0.5 = 自动中值。
+        /// 有面积校准时换算成面积阈值，没有校准时按笔宽推算。
+        /// </summary>
+        [JsonProperty("palmAreaThresholdRatio")]
+        public double PalmAreaThresholdRatio { get; set; } = 0.5;
+
+        /// <summary>手掌擦随触摸尺寸：开启时按接触面积擦除，关闭时使用手掌标定大小。</summary>
+        [JsonProperty("palmFollowSize")]
+        public bool PalmFollowSize { get; set; } = true;
+
+        /// <summary>擦除区大小限制：0 不限、1 不小于手掌标定面积、2 不超过手掌标定面积。</summary>
+        [JsonProperty("palmSizeLimit")]
+        public int PalmSizeLimit { get; set; } = 1;
+
+        /// <summary>手掌擦启用压感：低于 1× 压感缩小，高于它会放大到满压倍率。</summary>
+        [JsonProperty("palmPressureEnabled")]
+        public bool PalmPressureEnabled { get; set; } = false;
+
+        [JsonProperty("palmPressureThreshold")]
+        public double PalmPressureThreshold { get; set; } = 0.5;
+
+        [JsonProperty("palmPressureMaxGain")]
+        public double PalmPressureMaxGain { get; set; } = 2.0;
+
+        /// <summary>同一次按压内擦除区只增不减。</summary>
+        [JsonProperty("palmLockSize")]
+        public bool PalmLockSize { get; set; } = false;
+
+        /// <summary>在标定倍率上再乘的 K 倍率（0.5~2）。</summary>
+        [JsonProperty("palmSizeMultiplier")]
+        public double PalmSizeMultiplier { get; set; } = 1.0;
+
+        /// <summary>面积判定：触摸屏上报接触宽高时，按接触面积区分手掌与手指。</summary>
+        [JsonProperty("palmAreaDetectionEnabled")]
+        public bool PalmAreaDetectionEnabled { get; set; } = true;
+
+        /// <summary>多点判定：触摸屏只报坐标、不报接触尺寸时，用同时落下的多个触点判手掌。</summary>
+        [JsonProperty("palmMultiTouchEnabled")]
+        public bool PalmMultiTouchEnabled { get; set; } = false;
+
+        /// <summary>高级设置：对压感和接触尺寸做平滑，减少擦除区闪动。</summary>
+        [JsonProperty("palmSmoothJitter")]
+        public bool PalmSmoothJitter { get; set; } = true;
+
+        /// <summary>手掌擦长宽比来源：Contact / Trace / Custom。</summary>
+        [JsonProperty("palmAspectSource")]
+        public string PalmAspectSource { get; set; } = "Custom";
+
+        /// <summary>自定义手掌擦长宽比 W。</summary>
+        [JsonProperty("palmAspectW")]
+        public double PalmAspectW { get; set; } = 9;
+
+        /// <summary>自定义手掌擦长宽比 H。</summary>
+        [JsonProperty("palmAspectH")]
+        public double PalmAspectH { get; set; } = 14;
+
+        /// <summary>Raw HID 宽高换算方式：Stretch（按屏幕拉伸）/ Isotropic（等比例 1:1）。</summary>
+        [JsonProperty("palmHidSizeScale")]
+        public string PalmHidSizeScale { get; set; } = "Stretch";
+
+        /// <summary>多点判定的最少触点数（2~5）。</summary>
+        [JsonProperty("palmMultiTouchMinimumContacts")]
+        public int PalmMultiTouchMinimumContacts { get; set; } = 3;
+
+        /// <summary>多点判定的按下时间窗（毫秒）。</summary>
+        [JsonProperty("palmMultiTouchWindowMs")]
+        public int PalmMultiTouchWindowMs { get; set; } = 200;
+
+        /// <summary>多点判定的手掌范围倍率（1~2）。</summary>
+        [JsonProperty("palmMultiTouchTolerance")]
+        public double PalmMultiTouchTolerance { get; set; } = 1.0;
         [JsonProperty("clearCanvasAlsoClearImages")]
         public bool ClearCanvasAlsoClearImages { get; set; } = true;
         [JsonProperty("showCircleCenter")]
@@ -587,6 +847,10 @@ namespace Ink_Canvas
         [JsonProperty("videoPresenterMirrorVertical")]
         public bool VideoPresenterMirrorVertical { get; set; } = false;
 
+        /// <summary>视频展台弹窗菜单不透明度，范围 0.5..1.0。</summary>
+        [JsonProperty("videoPresenterMenuOpacity")]
+        public double VideoPresenterMenuOpacity { get; set; } = 1.0;
+
         /// <summary>
         /// 视频展台旋转角度，0/1/2/3 分别对应 0°/90°/180°/270°，0 为摄像头默认方向。
         /// 与 <see cref="CameraSettings.RotationAngle"/> 独立，仅作用于展台预览/拍照。
@@ -679,10 +943,12 @@ namespace Ink_Canvas
     {
         [JsonIgnore]
         public bool IsEnableTwoFingerGesture => IsEnableTwoFingerZoom || IsEnableTwoFingerTranslate || IsEnableTwoFingerRotation
-            || IsEnableTwoFingerZoomBoard || IsEnableTwoFingerTranslateBoard || IsEnableTwoFingerRotationBoard;
+            || IsEnableTwoFingerZoomBoard || IsEnableTwoFingerTranslateBoard || IsEnableTwoFingerRotationBoard
+            || IsEnableTwoFingerZoomBooth || IsEnableTwoFingerTranslateBooth || IsEnableTwoFingerRotationBooth;
         [JsonIgnore]
         public bool IsEnableTwoFingerGestureTranslateOrRotation => IsEnableTwoFingerTranslate || IsEnableTwoFingerRotation
-            || IsEnableTwoFingerTranslateBoard || IsEnableTwoFingerRotationBoard;
+            || IsEnableTwoFingerTranslateBoard || IsEnableTwoFingerRotationBoard
+            || IsEnableTwoFingerTranslateBooth || IsEnableTwoFingerRotationBooth;
         [JsonProperty("isEnableMultiTouchMode")]
         public bool IsEnableMultiTouchMode { get; set; } = false;
         [JsonProperty("isEnableTwoFingerZoom")]
@@ -702,6 +968,16 @@ namespace Ink_Canvas
         public bool IsEnableTwoFingerTranslateBoard { get; set; } = true;
         [JsonProperty("isEnableTwoFingerRotationBoard")]
         public bool IsEnableTwoFingerRotationBoard { get; set; }
+
+        /// <summary>视频展台的手势设置：与桌面/白板完全独立，进入展台时启用这一套。</summary>
+        [JsonProperty("isEnableMultiTouchModeBooth")]
+        public bool IsEnableMultiTouchModeBooth { get; set; } = false;
+        [JsonProperty("isEnableTwoFingerZoomBooth")]
+        public bool IsEnableTwoFingerZoomBooth { get; set; } = true;
+        [JsonProperty("isEnableTwoFingerTranslateBooth")]
+        public bool IsEnableTwoFingerTranslateBooth { get; set; } = true;
+        [JsonProperty("isEnableTwoFingerRotationBooth")]
+        public bool IsEnableTwoFingerRotationBooth { get; set; }
 
         [JsonProperty("isEnableTwoFingerZoomRoaming")]
         public bool IsEnableTwoFingerZoomRoaming { get; set; } = true;
@@ -845,7 +1121,7 @@ namespace Ink_Canvas
         [JsonProperty("hasShownOobe")]
         public bool HasShownOobe { get; set; } = false;
         [JsonProperty("enableWindowChromeRendering")]
-        public bool EnableWindowChromeRendering { get; set; } = false;
+        public bool EnableWindowChromeRendering { get; set; } = true;
 
         [OnDeserialized]
         private void OnDeserialized(StreamingContext context)
@@ -880,6 +1156,18 @@ namespace Ink_Canvas
         Left = 1,
         Top = 2,
         Bottom = 3
+    }
+
+    public enum HorizontalToolbarDockEdge
+    {
+        Bottom = 0,
+        Top = 1
+    }
+
+    public enum VerticalToolbarDockEdge
+    {
+        Right = 0,
+        Left = 1
     }
 
     public class Appearance
@@ -975,8 +1263,22 @@ namespace Ink_Canvas
         [JsonProperty("windowBackdrop")]
         public string WindowBackdrop { get; set; } = "Mica";
 
+        /// <summary>
+        /// 拖动/缩放窗口时是否保持亚克力/模糊实时渲染。
+        /// 默认关闭：Win10 拖动时暂时关闭 AccentPolicy（无效果）以降低开销；高性能设备可开启。
+        /// </summary>
+        [JsonProperty("enableRealtimeWindowEffects")]
+        public bool EnableRealtimeWindowEffects { get; set; } = false;
+
         [JsonProperty("useLegacyFloatingBarUI")]
         public bool UseLegacyFloatingBarUI { get; set; } = false;
+
+        /// <summary>
+        /// 工具栏图标风格：0 = 镂空，1 = 不镂空（实心），2 = 原版图标。
+        /// 统一作用于浮动工具栏、白板工具栏和视频展台工具栏。
+        /// </summary>
+        [JsonProperty("toolbarIconStyle")]
+        public int ToolbarIconStyle { get; set; } = 2;
 
         [JsonProperty("compactFloatingBar")]
         public bool CompactFloatingBar { get; set; } = false;
@@ -1007,6 +1309,18 @@ namespace Ink_Canvas
 
         [JsonProperty("quickColorPaletteDisplayMode")]
         public int QuickColorPaletteDisplayMode { get; set; } = 1;
+
+        /// <summary>
+        /// 全局快捷键总开关。默认关闭；关闭时内置快捷键不会注册。
+        /// </summary>
+        [JsonProperty("enableGlobalHotkeys")]
+        public bool EnableGlobalHotkeys { get; set; } = false;
+
+        /// <summary>
+        /// 全局快捷键总开关关闭时，是否仍允许插件通过 IHotkeyService 注册快捷键。
+        /// </summary>
+        [JsonProperty("allowPluginHotkeysWhenGlobalHotkeysOff")]
+        public bool AllowPluginHotkeysWhenGlobalHotkeysOff { get; set; } = false;
 
         [JsonProperty("enableHotkeysInMouseMode")]
         public bool EnableHotkeysInMouseMode { get; set; } = false;
@@ -1062,14 +1376,26 @@ namespace Ink_Canvas
         [JsonProperty("autoCollapseQuickPanelDelay")]
         public double AutoCollapseQuickPanelDelay { get; set; } = 3.0;
 
+        [JsonProperty("isAutoCollapseQuickPanelOnOutsideClick")]
+        public bool IsAutoCollapseQuickPanelOnOutsideClick { get; set; } = true;
+
         [JsonProperty("toolbarPosition")]
         public ToolbarPosition ToolbarPosition { get; set; } = ToolbarPosition.Right;
+
+        [JsonProperty("horizontalToolbarDockEdge")]
+        public HorizontalToolbarDockEdge HorizontalToolbarDockEdge { get; set; } = HorizontalToolbarDockEdge.Bottom;
+
+        [JsonProperty("verticalToolbarDockEdge")]
+        public VerticalToolbarDockEdge VerticalToolbarDockEdge { get; set; } = VerticalToolbarDockEdge.Right;
 
         [JsonProperty("reverseToolbarContent")]
         public bool ReverseToolbarContent { get; set; } = false;
 
         [JsonProperty("autoFlipWhenSpaceInsufficient")]
         public bool AutoFlipWhenSpaceInsufficient { get; set; } = true;
+
+        [JsonProperty("autoFlipBackWhenSpaceSufficient")]
+        public bool AutoFlipBackWhenSpaceSufficient { get; set; } = false;
 
         [JsonProperty("flipContentOnAutoFlip")]
         public bool FlipContentOnAutoFlip { get; set; } = false;
@@ -1119,6 +1445,16 @@ namespace Ink_Canvas
     {
         UserToken = 0,
         ProcessToken = 1
+    }
+
+    public enum AvoidFullScreenPolicy
+    {
+        WorkArea = 0,
+        TopGap = 1,
+        BottomGap = 2,
+        LeftGap = 3,
+        RightGap = 4,
+        Disabled = 5
     }
 
     public class PowerPointSettings
@@ -1844,6 +2180,12 @@ namespace Ink_Canvas
         public bool IsRenderFpsOverlayEnabled { get; set; } = false;
 
         /// <summary>
+        /// 右上角诊断 HUD 的分区显示选项。HUD 总开关仍在 Debug 页。
+        /// </summary>
+        [JsonProperty("hud")]
+        public HudDisplaySettings Hud { get; set; } = new HudDisplaySettings();
+
+        /// <summary>
         /// 无限帧率：取消应用侧的帧率自限速（动画不被量化到 60fps、渲染优先级不降级）。
         /// 注意显示器刷新率仍是物理上限，WPF 的呈现节奏由合成器 vsync 驱动。
         /// </summary>
@@ -1872,18 +2214,25 @@ namespace Ink_Canvas
         public bool IsRealtimeInkDebugLogEnabled { get; set; } = false;
 
         /// <summary>
+        /// 实时墨迹改由独立墨水线程渲染（HostVisual + VisualTarget，与希沃 DynamicRenderer 同构）。
+        /// 打开后主 UI 线程不再参与实时笔迹的绘制与合成；关闭则回退主线程自绘。默认开启。
+        /// </summary>
+        [JsonProperty("isMultithreadedInkEnabled")]
+        public bool IsMultithreadedInkEnabled { get; set; } = true;
+
+        /// <summary>
+        /// 工具栏窗口调试描边：窗口四周画一条细线、中心画一个圆点，
+        /// 用于核对小窗几何、把手锚点与动画余量。
+        /// </summary>
+        [JsonProperty("isFloatingBarWindowDebugOverlayEnabled")]
+        public bool IsFloatingBarWindowDebugOverlayEnabled { get; set; } = false;
+
+        /// <summary>
         /// 菜单弹出/收起动画的诊断日志（AnimationLog），默认关闭。
         /// 打开后每次状态切换往日志写一条，排查菜单动画问题时用。
         /// </summary>
         [JsonProperty("isPopupAnimationLogEnabled")]
         public bool IsPopupAnimationLogEnabled { get; set; } = false;
-
-        /// <summary>
-        /// UInk 保存诊断日志：开启后每次保存 UInk 墨迹会在日志中额外记录另存副本路径、
-        /// 被跳过的媒体对象数量、按页码绑定幻灯片的页数等明细，默认关闭。
-        /// </summary>
-        [JsonProperty("isUInkSaveDiagnosticsEnabled")]
-        public bool IsUInkSaveDiagnosticsEnabled { get; set; } = false;
 
         [JsonProperty("isEnableFullScreenHelper")]
         public bool IsEnableFullScreenHelper { get; set; }
@@ -1908,6 +2257,12 @@ namespace Ink_Canvas
 
         [JsonProperty("isEnableAvoidFullScreenHelper")]
         public bool IsEnableAvoidFullScreenHelper { get; set; } = OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows11;
+
+        [JsonProperty("avoidFullScreenPolicy")]
+        public AvoidFullScreenPolicy AvoidFullScreenPolicy { get; set; }
+            = OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows11
+                ? AvoidFullScreenPolicy.WorkArea
+                : AvoidFullScreenPolicy.Disabled;
 
         [JsonProperty("isAutoBackupBeforeUpdate")]
         public bool IsAutoBackupBeforeUpdate { get; set; } = true;

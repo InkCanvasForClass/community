@@ -3,6 +3,10 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Interop;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Ink_Canvas.Helpers
 {
@@ -18,6 +22,7 @@ namespace Ink_Canvas.Helpers
                 typeof(AvoidFullScreenHelper));
 
         private static bool _isBoardMode;
+
         public static void SetBoardMode(bool isBoardMode)
         {
             _isBoardMode = isBoardMode;
@@ -35,6 +40,7 @@ namespace Ink_Canvas.Helpers
                 {
                     hwndSource.AddHook(KeepInWorkingAreaHook);
                     window.SetValue(IsAvoidFullScreenEnabledProperty, true);
+                    ApplyIdleBounds(window);
                 }
             }
         }
@@ -55,6 +61,109 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        public static void ApplyIdleBounds(Window window)
+        {
+            if (!IsAvoidFullScreenEnabled(window)) return;
+            ApplyBounds(window, GetIdleBounds(window), shellFullscreen: false);
+        }
+
+        public static void ApplyBoardBounds(Window window)
+        {
+            if (!IsAvoidFullScreenEnabled(window)) return;
+            var policy = GetPolicy();
+            ApplyBounds(window, GetBoardBounds(window), shellFullscreen: policy == AvoidFullScreenPolicy.WorkArea);
+        }
+
+        private static bool IsAvoidFullScreenEnabled(DependencyObject window)
+        {
+            return SettingsManager.Settings?.Advanced?.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled;
+        }
+
+        private static Rect GetIdleBounds(Window window)
+        {
+            var screen = GetScreenFromWindow(window);
+            var policy = GetPolicy();
+            return policy == AvoidFullScreenPolicy.WorkArea
+                ? ToRect(screen.WorkingArea)
+                : GetPixelEdgeBounds(screen, policy);
+        }
+
+        private static Rect GetBoardBounds(Window window)
+        {
+            var screen = GetScreenFromWindow(window);
+            var policy = GetPolicy();
+            return policy == AvoidFullScreenPolicy.WorkArea
+                ? ToRect(screen.Bounds)
+                : GetPixelEdgeBounds(screen, policy);
+        }
+
+        private static Screen GetScreenFromWindow(Window window)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle != IntPtr.Zero)
+            {
+                var screen = Screen.FromHandle(handle);
+                if (screen != null) return screen;
+            }
+            return Screen.PrimaryScreen;
+        }
+
+        private static Rect GetPixelEdgeBounds(Screen screen, AvoidFullScreenPolicy policy)
+        {
+            var bounds = ToRect(screen.Bounds);
+            switch (policy)
+            {
+                case AvoidFullScreenPolicy.TopGap:
+                    bounds.Y += 1;
+                    bounds.Height -= 1;
+                    break;
+                case AvoidFullScreenPolicy.LeftGap:
+                    bounds.Width -= 1;
+                    break;
+                case AvoidFullScreenPolicy.RightGap:
+                    bounds.X += 1;
+                    bounds.Width -= 1;
+                    break;
+                case AvoidFullScreenPolicy.BottomGap:
+                    bounds.Height -= 1;
+                    break;
+                default:
+                    return ToRect(screen.WorkingArea);
+            }
+            return bounds;
+        }
+
+        private static AvoidFullScreenPolicy GetPolicy()
+        {
+            return SettingsManager.Settings?.Advanced?.AvoidFullScreenPolicy ?? AvoidFullScreenPolicy.WorkArea;
+        }
+
+        private static void ApplyBounds(Window window, Rect bounds, bool shellFullscreen)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle == IntPtr.Zero) return;
+
+            bool topmost = SettingsManager.Settings?.Advanced?.IsAlwaysOnTop ?? window.Topmost;
+            window.Topmost = topmost;
+
+            var insertAfter = topmost
+                ? new HWND(NativeWindowHelper.HWND_TOPMOST)
+                : new HWND(NativeWindowHelper.HWND_NOTOPMOST);
+            var succeeded = PInvoke.SetWindowPos(new HWND(handle), insertAfter,
+                (int)bounds.X, (int)bounds.Y, (int)bounds.Width, (int)bounds.Height,
+                SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW);
+            if (!succeeded)
+            {
+                var error = new System.ComponentModel.Win32Exception().NativeErrorCode;
+                LogHelper.WriteLogToFile(
+                    $"[AvoidFullScreen] 应用窗口边界失败: bounds=({bounds.X},{bounds.Y},{bounds.Width},{bounds.Height}), error={error}",
+                    LogHelper.LogType.Warning);
+            }
+
+            if (SettingsManager.Settings?.Advanced?.IsEnableFullScreenHelper == true)
+                FullScreenHelper.MarkFullscreenWindowTaskbarList(handle, shellFullscreen);
+        }
+
         public static bool GetIsAvoidFullScreenEnabled(DependencyObject obj) => (bool)obj.GetValue(IsAvoidFullScreenEnabledProperty);
         public static void SetIsAvoidFullScreenEnabled(DependencyObject obj, bool value) => obj.SetValue(IsAvoidFullScreenEnabledProperty, value);
 
@@ -65,8 +174,9 @@ namespace Ink_Canvas.Helpers
             if (window == null) return IntPtr.Zero;
             // 这里假设主画布窗口类名为MainWindow（如有不同请调整）
             if (window.GetType().Name != "MainWindow") return IntPtr.Zero;
+            if (!IsAvoidFullScreenEnabled(window)) return IntPtr.Zero;
 
-            if (_isBoardMode)
+            if (_isBoardMode && GetPolicy() == AvoidFullScreenPolicy.WorkArea)
             {
                 // 画板模式下允许全屏/最大化，不拦截
                 return IntPtr.Zero;
@@ -101,8 +211,11 @@ namespace Ink_Canvas.Helpers
                     (pos.Flags & WindowPositionFlags.SWP_NOMOVE) == 0 ? pos.Y : window.Top,
                     (pos.Flags & WindowPositionFlags.SWP_NOSIZE) == 0 ? pos.Width : window.Width,
                     (pos.Flags & WindowPositionFlags.SWP_NOSIZE) == 0 ? pos.Height : window.Height);
-                var workingArea = GetWorkingArea(targetRect);
-                var adjustedRect = AdjustRectToWorkingArea(targetRect, workingArea);
+                var policy = GetPolicy();
+                var allowedBounds = policy == AvoidFullScreenPolicy.WorkArea
+                    ? GetWorkingArea(targetRect)
+                    : GetPixelEdgeBounds(SelectScreen(targetRect), policy);
+                var adjustedRect = AdjustRectToWorkingArea(targetRect, allowedBounds);
                 pos.X = (int)adjustedRect.Left;
                 pos.Y = (int)adjustedRect.Top;
                 pos.Width = (int)adjustedRect.Width;
@@ -182,6 +295,19 @@ namespace Ink_Canvas.Helpers
         private static Rect ToRect(System.Drawing.Rectangle r)
         {
             return new Rect(r.X, r.Y, r.Width, r.Height);
+        }
+
+        private static Screen SelectScreen(Rect windowRect)
+        {
+            if (windowRect.Width > 0 && windowRect.Height > 0)
+            {
+                var bounds = new System.Drawing.Rectangle(
+                    (int)windowRect.X, (int)windowRect.Y,
+                    (int)windowRect.Width, (int)windowRect.Height);
+                var screen = Screen.FromRectangle(bounds);
+                if (screen != null) return screen;
+            }
+            return Screen.PrimaryScreen;
         }
 
         private static bool IsBetterCandidate(Screen candidate, Screen current, Rect windowRect)

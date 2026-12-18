@@ -1,20 +1,18 @@
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System.Windows.Input;
-using FluentSystemIcons = iNKORE.UI.WPF.Modern.Common.IconKeys.FluentSystemIcons;
 
 namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
 {
     /// <summary>
     /// 视频展台：照片矫正开关。开启时按钮背景显示为强调色（蓝色）。
     /// </summary>
-    internal sealed class BoardBoothCorrectionToolItem : BoardBoothFontIconItemBase
+    internal sealed class BoardBoothCorrectionToolItem : BoardBoothSvgIconItemBase
     {
         public override string Id => BoardToolbarRegistry.BoothCorrectionItemId;
         public override string LocalizationKey => "Booth_Correction";
         public override string Description => "照片矫正开关";
         public override ButtonPosition DefaultPosition => ButtonPosition.Single;
 
-        protected override FontIconData IconData => FluentSystemIcons.Crop_24_Regular;
+        protected override string IconName => "booth-correction";
 
         protected override void OnClick(IBoardToolbarHost host, object sender, MouseButtonEventArgs e)
         {

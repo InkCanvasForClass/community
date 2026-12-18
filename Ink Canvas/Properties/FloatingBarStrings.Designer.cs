@@ -72,6 +72,8 @@ namespace Ink_Canvas.Properties
 
         public static string Board_Pen => ResourceManager.GetString(nameof(Board_Pen), _resourceCulture);
 
+        public static string Board_WritingPen => ResourceManager.GetString(nameof(Board_WritingPen), _resourceCulture);
+
         public static string Board_Roaming => ResourceManager.GetString(nameof(Board_Roaming), _resourceCulture);
 
         public static string Board_RoamingPanelTitle => ResourceManager.GetString(nameof(Board_RoamingPanelTitle), _resourceCulture);
@@ -118,6 +120,8 @@ namespace Ink_Canvas.Properties
 
         public static string FloatingBar_Gesture_MultiTouchWriting => ResourceManager.GetString(nameof(FloatingBar_Gesture_MultiTouchWriting), _resourceCulture);
 
+        public static string FloatingBar_Gesture_TwoFinger => ResourceManager.GetString(nameof(FloatingBar_Gesture_TwoFinger), _resourceCulture);
+
         public static string FloatingBar_Gesture_TwoFingerRotate => ResourceManager.GetString(nameof(FloatingBar_Gesture_TwoFingerRotate), _resourceCulture);
 
         public static string FloatingBar_Gesture_TwoFingerZoom => ResourceManager.GetString(nameof(FloatingBar_Gesture_TwoFingerZoom), _resourceCulture);
@@ -137,6 +141,8 @@ namespace Ink_Canvas.Properties
         public static string FloatingBar_Unfreeze => ResourceManager.GetString(nameof(FloatingBar_Unfreeze), _resourceCulture);
 
         public static string FloatingBar_Whiteboard => ResourceManager.GetString(nameof(FloatingBar_Whiteboard), _resourceCulture);
+
+        public static string FloatingBar_VideoBoothShort => ResourceManager.GetString(nameof(FloatingBar_VideoBoothShort), _resourceCulture);
 
         public static string OldUI_Dark => ResourceManager.GetString(nameof(OldUI_Dark), _resourceCulture);
 
@@ -187,6 +193,8 @@ namespace Ink_Canvas.Properties
         public static string ToolbarItem_Desc_Gesture => ResourceManager.GetString(nameof(ToolbarItem_Desc_Gesture), _resourceCulture);
 
         public static string ToolbarItem_Desc_Group => ResourceManager.GetString(nameof(ToolbarItem_Desc_Group), _resourceCulture);
+
+        public static string ToolbarItem_Name_Group => ResourceManager.GetString(nameof(ToolbarItem_Name_Group), _resourceCulture);
 
         public static string ToolbarItem_Desc_InkFreeze => ResourceManager.GetString(nameof(ToolbarItem_Desc_InkFreeze), _resourceCulture);
 
@@ -249,6 +257,16 @@ namespace Ink_Canvas.Properties
         public static string ToolbarPage_DeleteProfile => ResourceManager.GetString(nameof(ToolbarPage_DeleteProfile), _resourceCulture);
 
         public static string ToolbarPage_DisplayMode => ResourceManager.GetString(nameof(ToolbarPage_DisplayMode), _resourceCulture);
+
+        public static string ToolbarComponent_DisplayModeDesc => ResourceManager.GetString(nameof(ToolbarComponent_DisplayModeDesc), _resourceCulture);
+
+        public static string ToolbarComponent_Integrated => ResourceManager.GetString(nameof(ToolbarComponent_Integrated), _resourceCulture);
+
+        public static string ToolbarComponent_Grouped => ResourceManager.GetString(nameof(ToolbarComponent_Grouped), _resourceCulture);
+
+        public static string ToolbarComponent_GroupedItems => ResourceManager.GetString(nameof(ToolbarComponent_GroupedItems), _resourceCulture);
+
+        public static string ToolbarComponent_GroupedItemsDesc => ResourceManager.GetString(nameof(ToolbarComponent_GroupedItemsDesc), _resourceCulture);
 
         public static string ToolbarPage_Duplicate => ResourceManager.GetString(nameof(ToolbarPage_Duplicate), _resourceCulture);
 

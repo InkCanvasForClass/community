@@ -91,7 +91,96 @@ namespace InkCanvas.Calibration.Tests
             different = Environment(); different.Display = "DISPLAY2";
             Check(!TouchCalibrationPolicy.TryResolve(record, different, 1, out _, out _), "Display isolation");
             Near(TouchCalibrationPolicy.PixelsToDip(60, 1.5), 40);
-            record.Version = 2; Check(!record.IsValid(), "Unknown version"); record.Version = 1;
+            Near(RawContactSizeConverter.ToDip(500, 10000, 1920, 1.5), 64);
+            Near(RawContactSizeConverter.ToDip(96, 0, 1920, 1.5), 64);
+            Near(RawContactSizeConverter.ToDip(-1, 10000, 1920, 1.5), 0);
+            Near(RawContactSizeConverter.ToDip(500, 10000, 0, 1.5), 0);
+            var stretched = RawContactSizeConverter.ToDipPair(
+                500, 400, 10000, 8000, 1920, 1080, 1.5, 1, isotropic: false);
+            Near(stretched.WidthDip, 64);
+            Near(stretched.HeightDip, 54);
+            var isotropic = RawContactSizeConverter.ToDipPair(
+                500, 400, 10000, 8000, 1920, 1080, 1, 1, isotropic: true);
+            double expectedFactor = Math.Sqrt(1920.0 / 10000 * (1080.0 / 8000));
+            Near(isotropic.WidthDip, 500 * expectedFactor);
+            Near(isotropic.HeightDip, 400 * expectedFactor);
+            var previousOverrideEnabled = RawSizeOverride.Enabled;
+            var previousOverrideMode = RawSizeOverride.Mode;
+            var previousOverrideWidth = RawSizeOverride.Width;
+            var previousOverrideHeight = RawSizeOverride.Height;
+            try
+            {
+                RawSizeOverride.Enabled = true;
+                RawSizeOverride.Mode = RawSizeOverrideMode.Dip;
+                RawSizeOverride.Width = 120;
+                RawSizeOverride.Height = 80;
+                double calibratedWidth = 10;
+                double calibratedHeight = 10;
+                Check(RawSizeOverride.TryApplyCalibrationSize(
+                    ref calibratedWidth, ref calibratedHeight, false, 0, 0), "DIP override");
+                Near(calibratedWidth, 120);
+                Near(calibratedHeight, 80);
+
+                RawSizeOverride.Mode = RawSizeOverrideMode.Raw;
+                calibratedWidth = calibratedHeight = 10;
+                Check(!RawSizeOverride.TryApplyCalibrationSize(
+                    ref calibratedWidth, ref calibratedHeight, false, 64, 48),
+                    "Raw override must wait for a converted raw sample");
+                Near(calibratedWidth, 10);
+                Near(calibratedHeight, 10);
+                Check(RawSizeOverride.TryApplyCalibrationSize(
+                    ref calibratedWidth, ref calibratedHeight, true, 64, 48),
+                    "Raw override uses the converted sample");
+                Near(calibratedWidth, 64);
+                Near(calibratedHeight, 48);
+            }
+            finally
+            {
+                RawSizeOverride.Enabled = previousOverrideEnabled;
+                RawSizeOverride.Mode = previousOverrideMode;
+                RawSizeOverride.Width = previousOverrideWidth;
+                RawSizeOverride.Height = previousOverrideHeight;
+            }
+
+            var wpfMeasurement = new TouchCalibrationMeasurement
+            {
+                Source = "WPF",
+                Environment = Environment(),
+                FingerArea = 100,
+                PalmArea = 900,
+                AreaMultiplier = 4
+            };
+            var rawMeasurement = new TouchCalibrationMeasurement
+            {
+                Source = "Raw",
+                Environment = Environment("Raw"),
+                FingerArea = 225,
+                PalmArea = 2025,
+                AreaMultiplier = 60 * 60 / 2025.0
+            };
+            var sourceAware = new TouchCalibrationRecord
+            {
+                Version = 2,
+                OutlineWidth = 60,
+                OutlineHeight = 60,
+                Environment = Environment(),
+                Measurements = new System.Collections.Generic.List<TouchCalibrationMeasurement>
+                {
+                    wpfMeasurement,
+                    rawMeasurement
+                }
+            };
+            Check(ReferenceEquals(sourceAware.ResolveMeasurement("Raw"), rawMeasurement),
+                "Raw calibration must resolve its own measurement");
+            Check(ReferenceEquals(sourceAware.ResolveMeasurement("WPF"), wpfMeasurement),
+                "WPF calibration must resolve its own measurement");
+            sourceAware.Measurements.Remove(rawMeasurement);
+            Check(sourceAware.ResolveMeasurement("Raw") == null,
+                "A v2 Raw input must not reuse WPF contact measurements");
+            Check(record.ResolveMeasurement("Raw") != null,
+                "Legacy v1 calibration remains available as a migration fallback");
+
+            record.Version = 2; Check(!record.IsValid(), "V2 requires a source measurement"); record.Version = 1;
             record.AreaMultiplier = double.NaN; Check(!record.IsValid(), "Invalid multiplier"); record.AreaMultiplier = 4;
             record.PalmArea = 50; Check(!record.IsValid(), "Overlapping representative areas"); record.PalmArea = 900;
 

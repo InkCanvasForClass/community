@@ -54,6 +54,48 @@
   <data name="Import" xml:space="preserve">
     <value>Import</value>
   </data>
+  <data name="Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="ExportTitle" xml:space="preserve">
+    <value>Export booth photos</value>
+  </data>
+  <data name="ExportSelectAll" xml:space="preserve">
+    <value>Select all</value>
+  </data>
+  <data name="ExportSelectNone" xml:space="preserve">
+    <value>Select none</value>
+  </data>
+  <data name="ExportFolder" xml:space="preserve">
+    <value>Export folder</value>
+  </data>
+  <data name="ExportBrowse" xml:space="preserve">
+    <value>Browse…</value>
+  </data>
+  <data name="ExportStart" xml:space="preserve">
+    <value>Start export</value>
+  </data>
+  <data name="ExportCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="ExportEmpty" xml:space="preserve">
+    <value>No photos captured yet</value>
+  </data>
+  <data name="ExportDone" xml:space="preserve">
+    <value>Exported {0} photo(s) to: {1}</value>
+  </data>
+  <data name="ExportFailed" xml:space="preserve">
+    <value>Export failed</value>
+  </data>
+  <data name="BackToWhiteboard" xml:space="preserve">
+    <value>Back to whiteboard</value>
+  </data>
+  <data name="Minimize" xml:space="preserve">
+    <value>Minimize</value>
+  </data>
+  <data name="ExitBooth" xml:space="preserve">
+    <value>Exit booth</value>
+  </data>
   <data name="ToolbarMenu" xml:space="preserve">
     <value>Booth Menu</value>
   </data>
@@ -89,6 +131,9 @@
   </data>
   <data name="Resolution_Tooltip" xml:space="preserve">
     <value>Booth / Screenshot resolution</value>
+  </data>
+  <data name="Move" xml:space="preserve">
+    <value>Move</value>
   </data>
   <data name="Rotate" xml:space="preserve">
     <value>Rotate</value>
@@ -170,5 +215,32 @@
   </data>
   <data name="ScanModeGrayscale" xml:space="preserve">
     <value>Grayscale</value>
+  </data>
+  <data name="PhotoCorrection" xml:space="preserve">
+    <value>Photo correction</value>
+  </data>
+  <data name="EnablePhotoCorrection" xml:space="preserve">
+    <value>Correct photos after capture</value>
+  </data>
+  <data name="PhotoCorrectionDesc" xml:space="preserve">
+    <value>Detects paper edges, fixes perspective and improves text clarity after capture.</value>
+  </data>
+  <data name="ScanEnhance" xml:space="preserve">
+    <value>Document scan enhancement</value>
+  </data>
+  <data name="ScanEnhanceDesc" xml:space="preserve">
+    <value>Cleans the paper background and boosts text contrast when capturing.</value>
+  </data>
+  <data name="MenuOpacity" xml:space="preserve">
+    <value>Menu opacity</value>
+  </data>
+  <data name="MenuOpacityDesc" xml:space="preserve">
+    <value>Adjust the opacity of the visual presenter popup menu.</value>
+  </data>
+  <data name="ToolbarAppearance" xml:space="preserve">
+    <value>Toolbar appearance</value>
+  </data>
+  <data name="ToolbarAppearanceDesc" xml:space="preserve">
+    <value>The visual presenter follows the whiteboard toolbar opacity and scale settings.</value>
   </data>
 </root>

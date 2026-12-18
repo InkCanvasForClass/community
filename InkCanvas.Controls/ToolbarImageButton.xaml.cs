@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace Ink_Canvas.Controls
 {
@@ -12,6 +13,8 @@ namespace Ink_Canvas.Controls
         private static ToolbarImageButton _lastPressedButton;
         private bool _isVerticalOrientation;
         private SpringTranslateAnimator _contentSpring;
+        private int _selectionAnimationVersion;
+        private int _backgroundAnimationVersion;
 
         /// <summary>内容层的弹簧驱动器：位移全部由它接管 ButtonContent 的 RenderTransform。</summary>
         private SpringTranslateAnimator ContentSpring =>
@@ -137,6 +140,12 @@ namespace Ink_Canvas.Controls
 
         public TextBlock LabelTextBlockControl => LabelTextBlock;
 
+        public Border SelectionBackgroundElement => SelectionBackground;
+
+        public Border SelectionIndicatorElement => SelectionIndicator;
+
+        public bool IsSelectionVisualAnimating { get; private set; }
+
         public double IconHeight
         {
             get => ButtonImage.Height;
@@ -161,6 +170,14 @@ namespace Ink_Canvas.Controls
                 ButtonPanel.Width = 43;
                 ButtonPanel.Height = 44;
                 ButtonBorder.Margin = new Thickness(2, 0, 7, 0);
+                SelectionBackground.Width = 43;
+                SelectionBackground.Height = 44;
+                SelectionBackground.Margin = new Thickness(2, 0, 0, 0);
+                SelectionIndicator.Width = 3;
+                SelectionIndicator.Height = 16;
+                SelectionIndicator.HorizontalAlignment = HorizontalAlignment.Right;
+                SelectionIndicator.VerticalAlignment = VerticalAlignment.Center;
+                SelectionIndicator.Margin = new Thickness(0, 0, 2, 0);
             }
             else
             {
@@ -170,7 +187,173 @@ namespace Ink_Canvas.Controls
                 ButtonPanel.Width = 44;
                 ButtonPanel.Height = 43;
                 ButtonBorder.Margin = new Thickness(0, 2, 0, 7);
+                SelectionBackground.Width = 44;
+                SelectionBackground.Height = 43;
+                SelectionBackground.Margin = new Thickness(0, 2, 0, 0);
+                SelectionIndicator.Width = 16;
+                SelectionIndicator.Height = 3;
+                SelectionIndicator.HorizontalAlignment = HorizontalAlignment.Center;
+                SelectionIndicator.VerticalAlignment = VerticalAlignment.Bottom;
+                SelectionIndicator.Margin = new Thickness(0, 0, 0, 2);
             }
+        }
+
+        public void ShowSelectionVisuals(
+            Brush background,
+            Brush indicator,
+            bool animate,
+            double durationSeconds,
+            double initialAxisOffset = 0.0)
+        {
+            SelectionBackground.Background = background;
+            SelectionIndicator.Background = indicator;
+            SelectionBackground.Visibility = Visibility.Visible;
+            SelectionIndicator.Visibility = Visibility.Visible;
+
+            if (!animate || durationSeconds <= 0.001)
+            {
+                _selectionAnimationVersion++;
+                _backgroundAnimationVersion++;
+                IsSelectionVisualAnimating = false;
+                SelectionBackground.BeginAnimation(OpacityProperty, null);
+                SelectionBackground.Opacity = 1.0;
+                SelectionBackground.RenderTransform = Transform.Identity;
+                SelectionIndicator.BeginAnimation(OpacityProperty, null);
+                SelectionIndicator.Opacity = 1.0;
+                SelectionIndicator.RenderTransform = Transform.Identity;
+                return;
+            }
+
+            BeginBackgroundAnimation(show: true, durationSeconds);
+            BeginIndicatorAnimation(show: true, durationSeconds, initialAxisOffset);
+        }
+
+        public void HideSelectionVisuals(bool animate, double durationSeconds)
+        {
+            SelectionBackground.Visibility = Visibility.Hidden;
+
+            if (!animate || durationSeconds <= 0.001 || !SelectionIndicator.IsVisible)
+            {
+                _selectionAnimationVersion++;
+                _backgroundAnimationVersion++;
+                IsSelectionVisualAnimating = false;
+                SelectionBackground.BeginAnimation(OpacityProperty, null);
+                SelectionBackground.Opacity = 1.0;
+                SelectionBackground.RenderTransform = Transform.Identity;
+                SelectionIndicator.BeginAnimation(OpacityProperty, null);
+                SelectionIndicator.Visibility = Visibility.Hidden;
+                SelectionIndicator.Opacity = 1.0;
+                SelectionIndicator.RenderTransform = Transform.Identity;
+                return;
+            }
+
+            BeginBackgroundAnimation(show: false, durationSeconds);
+            BeginIndicatorAnimation(show: false, durationSeconds, 0.0);
+        }
+
+        private void BeginBackgroundAnimation(bool show, double durationSeconds)
+        {
+            int version = ++_backgroundAnimationVersion;
+            SelectionBackground.BeginAnimation(OpacityProperty, null);
+            SelectionBackground.RenderTransform = new ScaleTransform(
+                show ? 0.9 : 1.0,
+                show ? 0.9 : 1.0);
+            SelectionBackground.RenderTransformOrigin = new Point(0.5, 0.5);
+            SelectionBackground.Opacity = show ? 0.0 : 1.0;
+
+            var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = new Duration(TimeSpan.FromSeconds(durationSeconds));
+            var opacity = new DoubleAnimation(show ? 1.0 : 0.0, duration)
+            {
+                EasingFunction = easing,
+                FillBehavior = FillBehavior.Stop
+            };
+            opacity.Completed += (_, _) =>
+            {
+                if (version != _backgroundAnimationVersion) return;
+                SelectionBackground.BeginAnimation(OpacityProperty, null);
+                SelectionBackground.Opacity = show ? 1.0 : 0.0;
+                if (show)
+                {
+                    SelectionBackground.RenderTransform = Transform.Identity;
+                }
+                else
+                {
+                    SelectionBackground.Visibility = Visibility.Hidden;
+                    SelectionBackground.Opacity = 1.0;
+                    SelectionBackground.RenderTransform = Transform.Identity;
+                }
+            };
+            SelectionBackground.BeginAnimation(
+                OpacityProperty,
+                opacity,
+                HandoffBehavior.SnapshotAndReplace);
+
+            var transformX = new DoubleAnimation(show ? 1.0 : 0.9, duration)
+            {
+                EasingFunction = easing,
+                FillBehavior = FillBehavior.Stop
+            };
+            var transformY = new DoubleAnimation(show ? 1.0 : 0.9, duration)
+            {
+                EasingFunction = easing,
+                FillBehavior = FillBehavior.Stop
+            };
+            var scaleTransform = (ScaleTransform)SelectionBackground.RenderTransform;
+            scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, transformX);
+            scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, transformY);
+        }
+
+        private void BeginIndicatorAnimation(bool show, double durationSeconds, double initialAxisOffset)
+        {
+            int version = ++_selectionAnimationVersion;
+            IsSelectionVisualAnimating = true;
+
+            SelectionIndicator.BeginAnimation(OpacityProperty, null);
+            var translate = SelectionIndicator.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            translate.BeginAnimation(TranslateTransform.XProperty, null);
+            translate.BeginAnimation(TranslateTransform.YProperty, null);
+            SelectionIndicator.RenderTransform = translate;
+
+            translate.X = _isVerticalOrientation ? 0.0 : initialAxisOffset;
+            translate.Y = _isVerticalOrientation ? initialAxisOffset : 0.0;
+
+            var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = new Duration(TimeSpan.FromSeconds(durationSeconds));
+            var opacity = new DoubleAnimation(show ? 1.0 : 0.0, duration)
+            {
+                EasingFunction = easing,
+                FillBehavior = FillBehavior.Stop
+            };
+            opacity.Completed += (_, _) =>
+            {
+                if (version != _selectionAnimationVersion) return;
+                SelectionIndicator.BeginAnimation(OpacityProperty, null);
+                SelectionIndicator.Opacity = show ? 1.0 : 0.0;
+                if (show)
+                {
+                    SelectionIndicator.RenderTransform = Transform.Identity;
+                }
+                else
+                {
+                    SelectionIndicator.Visibility = Visibility.Hidden;
+                    SelectionIndicator.Opacity = 1.0;
+                    SelectionIndicator.RenderTransform = Transform.Identity;
+                }
+                IsSelectionVisualAnimating = false;
+            };
+
+            SelectionIndicator.Opacity = show ? 0.0 : 1.0;
+            SelectionIndicator.BeginAnimation(OpacityProperty, opacity, HandoffBehavior.SnapshotAndReplace);
+            var translation = new DoubleAnimation(0.0, duration)
+            {
+                EasingFunction = easing,
+                FillBehavior = FillBehavior.Stop
+            };
+            if (_isVerticalOrientation)
+                translate.BeginAnimation(TranslateTransform.YProperty, translation, HandoffBehavior.SnapshotAndReplace);
+            else
+                translate.BeginAnimation(TranslateTransform.XProperty, translation, HandoffBehavior.SnapshotAndReplace);
         }
 
         /// <summary>
@@ -250,6 +433,38 @@ namespace Ink_Canvas.Controls
             InitializeComponent();
             ButtonPanel.Background = Brushes.Transparent;
             IsEnabledChanged += ToolbarImageButton_IsEnabledChanged;
+            TapClickHelper.AttachTap(
+                this,
+                onTap: e =>
+                {
+                    if (!IsEnabled) return;
+                    if (_lastPressedButton == this)
+                    {
+                        PressedBackground.Background = Brushes.Transparent;
+                        _lastPressedButton = null;
+                    }
+                    ButtonMouseUp?.Invoke(this, e);
+                },
+                onPress: e =>
+                {
+                    if (!IsEnabled) return;
+                    if (_lastPressedButton != null && _lastPressedButton != this)
+                    {
+                        _lastPressedButton.PressedBackground.Background = Brushes.Transparent;
+                    }
+                    _lastPressedButton = this;
+                    PressedBackground.Background = new SolidColorBrush(Color.FromArgb(28, 24, 24, 27));
+                    ButtonMouseDown?.Invoke(this, e);
+                },
+                onCancel: () =>
+                {
+                    if (_lastPressedButton == this)
+                    {
+                        PressedBackground.Background = Brushes.Transparent;
+                        _lastPressedButton = null;
+                    }
+                    ButtonMouseLeave?.Invoke(this, new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount));
+                });
         }
 
         private void ToolbarImageButton_IsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -262,36 +477,14 @@ namespace Ink_Canvas.Controls
 
         private void ButtonPanel_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (!IsEnabled) return;
-            if (_lastPressedButton != null && _lastPressedButton != this)
-            {
-                _lastPressedButton.PressedBackground.Background = Brushes.Transparent;
-            }
-            _lastPressedButton = this;
-            PressedBackground.Background = new SolidColorBrush(Color.FromArgb(28, 24, 24, 27));
-            ButtonMouseDown?.Invoke(this, e);
         }
 
         private void ButtonPanel_MouseLeave(object sender, MouseEventArgs e)
         {
-            if (!IsEnabled) return;
-            if (_lastPressedButton == this)
-            {
-                PressedBackground.Background = Brushes.Transparent;
-                _lastPressedButton = null;
-            }
-            ButtonMouseLeave?.Invoke(this, e);
         }
 
         private void ButtonPanel_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (!IsEnabled) return;
-            if (_lastPressedButton == this)
-            {
-                PressedBackground.Background = Brushes.Transparent;
-                _lastPressedButton = null;
-            }
-            ButtonMouseUp?.Invoke(this, e);
         }
     }
 }

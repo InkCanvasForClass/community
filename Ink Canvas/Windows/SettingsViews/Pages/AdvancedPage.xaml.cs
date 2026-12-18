@@ -1,14 +1,11 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
-using Ink_Canvas.SettingsHost;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using ContentDialog = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialog;
-using MessageBox = System.Windows.MessageBox;
 using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
 using ContentDialogResult = Ink_Canvas.Windows.SettingsViews.Handy.ContentDialogResult;
 
@@ -32,21 +29,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             LoadSettings();
             _isLoaded = true;
             RefreshConfigProfileList();
-            UpdateAllSliderTexts();
             SliderTouchHelper.AddTouchSupportToAllSliders(this);
-        }
-
-        private void UpdateAllSliderTexts()
-        {
-            UpdateSliderText(TouchMultiplierSlider, TouchMultiplierText, "{0:F2}");
-            UpdateSliderText(NibModeBoundsWidthSlider, NibModeBoundsWidthText, "{0:0}");
-            UpdateSliderText(FingerModeBoundsWidthSlider, FingerModeBoundsWidthText, "{0:0}");
-        }
-
-        private void UpdateSliderText(Slider slider, TextBlock textBlock, string format)
-        {
-            if (slider == null || textBlock == null) return;
-            textBlock.Text = string.Format(format, slider.Value);
         }
 
         private void Page_Unloaded(object sender, RoutedEventArgs e)
@@ -61,13 +44,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var settings = SettingsManager.Settings;
             if (settings?.Advanced == null) return;
 
-            ToggleSwitchIsSpecialScreen.IsOn = settings.Advanced.IsSpecialScreen;
             ToggleSwitchDisableHardwareAcceleration.IsOn = !settings.Canvas.UseHardwareAcceleration;
-            TouchMultiplierSlider.Value = settings.Advanced.TouchMultiplier;
-            ToggleSwitchEraserBindTouchMultiplier.IsOn = settings.Advanced.EraserBindTouchMultiplier;
-            NibModeBoundsWidthSlider.Value = settings.Advanced.NibModeBoundsWidth;
-            FingerModeBoundsWidthSlider.Value = settings.Advanced.FingerModeBoundsWidth;
-            ToggleSwitchIsQuadIR.IsOn = settings.Advanced.IsQuadIR;
             ToggleSwitchIsLogEnabled.IsOn = settings.Advanced.IsLogEnabled;
             ToggleSwitchIsSaveLogByDate.IsOn = settings.Advanced.IsSaveLogByDate;
             ComboBoxLogLevel.SelectedIndex = LogHelper.LogLevel switch
@@ -78,20 +55,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 _ => 0 // Info / Event
             };
             ToggleSwitchIsSecondConfimeWhenShutdownApp.IsOn = settings.Advanced.IsSecondConfirmWhenShutdownApp;
-
-            CardTouchMultiplier.IsExpanded = settings.Advanced.IsSpecialScreen;
-            UpdateCalibrationStatus();
         }
 
-        #region Special Screen & Touch Multiplier
-
-        private void ToggleSwitchIsSpecialScreen_OnToggled(object sender, RoutedEventArgs e)
-        {
-            if (!_isLoaded) return;
-            SettingsManager.Settings.Advanced.IsSpecialScreen = ToggleSwitchIsSpecialScreen.IsOn;
-            CardTouchMultiplier.IsExpanded = ToggleSwitchIsSpecialScreen.IsOn;
-            SettingsManager.SaveSettingsToFile();
-        }
+        #region Hardware Acceleration
 
         private void ToggleSwitchDisableHardwareAcceleration_Toggled(object sender, RoutedEventArgs e)
         {
@@ -99,96 +65,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsManager.Settings.Canvas.UseHardwareAcceleration = !ToggleSwitchDisableHardwareAcceleration.IsOn;
             SettingsActionHub.OnHardwareAccelerationChanged();
             SettingsManager.SaveSettingsToFile();
-        }
-
-        private void TouchMultiplierSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            UpdateSliderText(TouchMultiplierSlider, TouchMultiplierText, "{0:F2}");
-            if (!_isLoaded) return;
-            var val = Math.Round(TouchMultiplierSlider.Value, 2);
-            TouchMultiplierSlider.Value = val;
-            SettingsManager.Settings.Advanced.TouchMultiplier = val;
-            SettingsManager.SaveSettingsToFile();
-        }
-
-        private void BorderCalculateMultiplier_TouchDown(object sender, TouchEventArgs e)
-        {
-            var args = e.GetTouchPoint(null).Bounds;
-            double value;
-            if (!SettingsManager.Settings.Advanced.IsQuadIR) value = args.Width;
-            else value = Math.Sqrt(args.Width * args.Height);
-
-            TextBlockShowRawValue.Text = value.ToString();
-            TextBlockShowCalculatedMultiplier.Text = (5 / (value * 1.1)).ToString();
-        }
-
-        #endregion
-
-        #region Eraser & Bounds Width
-
-        private void ToggleSwitchEraserBindTouchMultiplier_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (!_isLoaded) return;
-            SettingsManager.Settings.Advanced.EraserBindTouchMultiplier = ToggleSwitchEraserBindTouchMultiplier.IsOn;
-            SettingsManager.SaveSettingsToFile();
-        }
-
-        private void NibModeBoundsWidthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            UpdateSliderText(NibModeBoundsWidthSlider, NibModeBoundsWidthText, "{0:0}");
-            if (!_isLoaded) return;
-            SettingsManager.Settings.Advanced.NibModeBoundsWidth = (int)e.NewValue;
-            SettingsActionHub.OnNibModeBoundsWidthChanged();
-            SettingsManager.SaveSettingsToFile();
-        }
-
-        private void FingerModeBoundsWidthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            UpdateSliderText(FingerModeBoundsWidthSlider, FingerModeBoundsWidthText, "{0:0}");
-            if (!_isLoaded) return;
-            SettingsManager.Settings.Advanced.FingerModeBoundsWidth = (int)e.NewValue;
-            SettingsActionHub.OnFingerModeBoundsWidthChanged();
-            SettingsManager.SaveSettingsToFile();
-        }
-
-        private void ToggleSwitchIsQuadIR_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (!_isLoaded) return;
-            SettingsManager.Settings.Advanced.IsQuadIR = ToggleSwitchIsQuadIR.IsOn;
-            SettingsManager.SaveSettingsToFile();
-        }
-
-        #endregion
-
-        #region Auto Calibrate
-
-        private void BtnStartCalibrate_Click(object sender, RoutedEventArgs e)
-        {
-            GetMainWindow()?.ResetTouchCalibrationInput();
-            if (Window.GetWindow(this) is ISettingsPageHost host)
-                host.NavigateToPage("TouchCalibrationPage");
-        }
-
-        private void ClearCalibration_Click(object sender, RoutedEventArgs e)
-        {
-            if (MessageBox.Show(AdvancedStrings.GetString("CalibrationClearConfirm"), AdvancedStrings.CalibrationTitle,
-                MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            if (!SettingsManager.TrySaveCalibration(null))
-                TextCalibrateStatus.Text = AdvancedStrings.GetString("CalibrationSaveFailed");
-            else UpdateCalibrationStatus();
-        }
-
-        private void UpdateCalibrationStatus()
-        {
-            var record = SettingsManager.Settings.Advanced.TouchCalibration;
-            string key = "CalibrationNone";
-            if (record?.IsValid() == true)
-            {
-                var window = GetMainWindow() ?? Window.GetWindow(this);
-                key = record.Environment.Matches(Ink.TouchCalibrationDisplay.Capture(window, record.Environment.Source))
-                    ? "CalibrationSaved" : "CalibrationMismatch";
-            }
-            TextCalibrateStatus.Text = AdvancedStrings.GetString(key);
         }
 
         #endregion

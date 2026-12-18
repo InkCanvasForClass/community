@@ -46,6 +46,13 @@
                                   Style="{StaticResource SettingsSwitchStyle}"
                                   IsOn="{Binding IsOn, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
                                   Toggled="ToggleSwitch_Toggled" />
+            <TextBlock x:Name="SwitchStateText"
+                       DockPanel.Dock="Right"
+                       Margin="12,0,0,0"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       Foreground="{DynamicResource SecondaryTextBrush}"
+                       Visibility="Collapsed" />
 
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding Header, RelativeSource={RelativeSource AncestorType=UserControl}}"

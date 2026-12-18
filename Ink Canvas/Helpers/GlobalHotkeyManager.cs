@@ -18,11 +18,14 @@ namespace Ink_Canvas.Helpers
     {
         #region Private Fields
         private readonly Dictionary<string, HotkeyInfo> _registeredHotkeys;
-        // 插件注册的热键名集合：注册时跳过上下文门控，上下文刷新（模式/屏幕切换）时不会被批量注销
+        private readonly Dictionary<string, HotkeyConfigItem> _configuredHotkeys;
+        // 插件请求的快捷键定义。与“当前已注册到系统”分离，便于总开关/插件选项切换后恢复。
+        private readonly Dictionary<string, HotkeyInfo> _pluginHotkeyRequests;
+        // 当前实际已注册的插件热键名：不参与上下文门控，普通上下文刷新也不会注销它们。
         private readonly HashSet<string> _pluginHotkeyIds = new HashSet<string>(StringComparer.Ordinal);
         private readonly MainWindow _mainWindow;
         private bool _isDisposed;
-        private bool _hotkeysShouldBeRegistered = true; // 启动时注册热键
+        private bool _hotkeysShouldBeRegistered;
         private bool _isContextHotkeyDisabled;
         private bool _allowContextExemptRegistration;
 
@@ -51,17 +54,56 @@ namespace Ink_Canvas.Helpers
         {
             _mainWindow = mainWindow ?? throw new ArgumentNullException(nameof(mainWindow));
             _registeredHotkeys = new Dictionary<string, HotkeyInfo>();
-            _hotkeysShouldBeRegistered = true; // 启动时注册热键
+            _configuredHotkeys = new Dictionary<string, HotkeyConfigItem>(StringComparer.Ordinal);
+            _pluginHotkeyRequests = new Dictionary<string, HotkeyInfo>(StringComparer.Ordinal);
+            _hotkeysShouldBeRegistered = IsGlobalHotkeysEnabled();
 
             // 初始化多屏幕支持
             InitializeMultiScreenSupport();
 
             // 启动时确保配置文件存在
             EnsureConfigFileExists();
+            LoadConfiguredHotkeysFromFile();
         }
         #endregion
 
         #region Public Methods
+        /// <summary>当前实际已注册到系统的内置快捷键数量。</summary>
+        public int RegisteredHotkeyCount
+        {
+            get
+            {
+                var count = 0;
+                foreach (var hotkeyName in _registeredHotkeys.Keys)
+                {
+                    if (!_pluginHotkeyIds.Contains(hotkeyName))
+                        count++;
+                }
+
+                return count;
+            }
+        }
+
+        /// <summary>当前实际已注册到系统的插件快捷键数量。</summary>
+        public int RegisteredPluginHotkeyCount
+        {
+            get
+            {
+                var count = 0;
+                foreach (var hotkeyName in _pluginHotkeyIds)
+                {
+                    if (_registeredHotkeys.ContainsKey(hotkeyName))
+                        count++;
+                }
+
+                return count;
+            }
+        }
+
+        /// <summary>全局快捷键当前是否处于可注册状态。</summary>
+        public bool IsGlobalHotkeyRegistrationEnabled =>
+            IsGlobalHotkeysEnabled() && _hotkeysShouldBeRegistered && !_isContextHotkeyDisabled;
+
         /// <summary>
         /// 注册全局快捷键
         /// </summary>
@@ -75,6 +117,24 @@ namespace Ink_Canvas.Helpers
             try
             {
                 if (_isDisposed)
+                    return false;
+
+                if (!string.IsNullOrEmpty(hotkeyName))
+                {
+                    var enabled = !_configuredHotkeys.TryGetValue(hotkeyName, out var existing)
+                                  || existing.Enabled;
+                    _configuredHotkeys[hotkeyName] = new HotkeyConfigItem
+                    {
+                        Name = hotkeyName,
+                        Key = key,
+                        Modifiers = modifiers,
+                        Enabled = enabled
+                    };
+                    if (!enabled)
+                        return false;
+                }
+
+                if (!IsGlobalHotkeysEnabled())
                     return false;
 
                 // 检查是否应该注册热键（基于屏幕和模式）
@@ -143,8 +203,8 @@ namespace Ink_Canvas.Helpers
         /// 注册插件热键（经 IHotkeyService 进来）。与内置热键的差异：
         /// 1. 不做「鼠标模式/多屏焦点」上下文门控——插件热键多对应硬件按钮等常驻场景，
         ///    若启动初始化时恰处鼠标模式，按旧逻辑会全部注册失败；
-        /// 2. 登记进 _pluginHotkeyIds，上下文刷新（UnregisterAllHotkeys() 默认路径）不会将其清除。
-        /// 显式停用（DisableHotkeyRegistration）与 Dispose 仍会一并清除。
+        /// 2. 登记进 _pluginHotkeyIds，上下文刷新（UnregisterAllHotkeys() 默认路径）不会将其清除；
+        /// 3. 请求定义保存在 _pluginHotkeyRequests，总开关或插件选项切换后可自动恢复。
         /// </summary>
         public bool RegisterPluginHotkey(string hotkeyName, Key key, ModifierKeys modifiers, Action action)
         {
@@ -152,49 +212,22 @@ namespace Ink_Canvas.Helpers
             {
                 if (_isDisposed || string.IsNullOrEmpty(hotkeyName) || action == null)
                     return false;
-
-                // 同名热键已存在时先移除，再注册
-                if (_registeredHotkeys.ContainsKey(hotkeyName))
-                {
-                    try
-                    {
-                        HotkeyManager.Current.Remove(hotkeyName);
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"[Hotkey] 注册插件热键前清理同名全局热键 {hotkeyName} 失败，将直接覆盖: {ex.Message}", LogHelper.LogType.Info);
-                    }
-
-                    _registeredHotkeys.Remove(hotkeyName);
-                    _pluginHotkeyIds.Remove(hotkeyName);
-                }
-
-                HotkeyManager.Current.AddOrReplace(hotkeyName, key, modifiers, (sender, e) =>
-                {
-                    try
-                    {
-                        // 确保在主线程中执行
-                        _mainWindow.Dispatcher.Invoke(() =>
-                        {
-                            action?.Invoke();
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"执行快捷键 {hotkeyName} 时出错: {ex.Message}", LogHelper.LogType.Error);
-                    }
-                });
-
-                _registeredHotkeys[hotkeyName] = new HotkeyInfo
+                var hotkeyInfo = new HotkeyInfo
                 {
                     Name = hotkeyName,
                     Key = key,
                     Modifiers = modifiers,
                     Action = action
                 };
-                _pluginHotkeyIds.Add(hotkeyName);
+                _pluginHotkeyRequests[hotkeyName] = hotkeyInfo;
 
-                return true;
+                if (!IsPluginHotkeyRegistrationEnabled())
+                {
+                    RemoveActivePluginHotkey(hotkeyName);
+                    return false;
+                }
+
+                return TryRegisterPluginHotkey(hotkeyInfo);
             }
             catch (Exception ex)
             {
@@ -222,13 +255,16 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                if (_isDisposed || !_registeredHotkeys.ContainsKey(hotkeyName))
+                if (_isDisposed || string.IsNullOrEmpty(hotkeyName))
                     return false;
+
+                var hadRequest = _pluginHotkeyRequests.Remove(hotkeyName);
+                if (!_registeredHotkeys.ContainsKey(hotkeyName))
+                    return hadRequest;
 
                 HotkeyManager.Current.Remove(hotkeyName);
                 _registeredHotkeys.Remove(hotkeyName);
                 _pluginHotkeyIds.Remove(hotkeyName);
-                // 成功注销全局快捷键
                 return true;
             }
             catch (Exception ex)
@@ -250,7 +286,7 @@ namespace Ink_Canvas.Helpers
 
         /// <summary>
         /// 注销快捷键。includePluginHotkeys=false 时仅注销内置快捷键（上下文刷新路径）；
-        /// true 时连同插件热键一并注销（显式停用 DisableHotkeyRegistration / Dispose 路径）。
+        /// true 时连同当前已注册的插件热键一并注销；插件请求仍保留，重新启用后可以恢复。
         /// </summary>
         public void UnregisterAllHotkeys(bool includePluginHotkeys)
         {
@@ -344,6 +380,7 @@ namespace Ink_Canvas.Helpers
                         Name = hotkeyConfig.Name,
                         Key = hotkeyConfig.Key,
                         Modifiers = hotkeyConfig.Modifiers,
+                        Enabled = hotkeyConfig.Enabled,
                         Action = null // 不设置动作，仅用于显示
                     });
                 }
@@ -364,6 +401,7 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                _configuredHotkeys.Clear();
                 // 开始注册默认快捷键集合
 
                 // 基本操作快捷键
@@ -413,7 +451,7 @@ namespace Ink_Canvas.Helpers
                 // 开始从配置文件加载快捷键设置
 
                 // 检查是否应该注册快捷键
-                if (!_hotkeysShouldBeRegistered)
+                if (!IsGlobalHotkeysEnabled() || !_hotkeysShouldBeRegistered)
                 {
                     // 当前状态不允许注册快捷键，跳过加载
                     return;
@@ -472,6 +510,33 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>
+        /// 按当前设置同步内置与插件快捷键。总开关关闭时仅停用内置快捷键，
+        /// 插件快捷键是否继续注册由 AllowPluginHotkeysWhenGlobalHotkeysOff 决定。
+        /// </summary>
+        public void RefreshHotkeyRegistrationFromSettings()
+        {
+            try
+            {
+                if (IsGlobalHotkeysEnabled())
+                {
+                    EnableHotkeyRegistration();
+                    UpdateHotkeyStateForToolMode(IsInSelectMode());
+                    return;
+                }
+
+                _isContextHotkeyDisabled = false;
+                _hotkeysShouldBeRegistered = false;
+                StopMousePositionTimer();
+                UnregisterAllHotkeys(false);
+                SynchronizePluginHotkeys();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"按设置刷新快捷键注册状态时出错: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        /// <summary>
         /// 启用快捷键注册功能
         /// 调用此方法后，快捷键将被允许注册
         /// </summary>
@@ -480,6 +545,15 @@ namespace Ink_Canvas.Helpers
             try
             {
                 _isContextHotkeyDisabled = false;
+                if (!IsGlobalHotkeysEnabled())
+                {
+                    _hotkeysShouldBeRegistered = false;
+                    StopMousePositionTimer();
+                    UnregisterAllHotkeys(false);
+                    SynchronizePluginHotkeys();
+                    return;
+                }
+
                 if (!_hotkeysShouldBeRegistered)
                 {
                     _hotkeysShouldBeRegistered = true;
@@ -498,7 +572,7 @@ namespace Ink_Canvas.Helpers
                 }
                 else
                 {
-                    if (_registeredHotkeys.Count == 0)
+                    if (!HasRegisteredBuiltInHotkeys())
                     {
                         if (ShouldEnableHotkeysBasedOnContext())
                         {
@@ -506,6 +580,8 @@ namespace Ink_Canvas.Helpers
                         }
                     }
                 }
+
+                SynchronizePluginHotkeys();
             }
             catch (Exception ex)
             {
@@ -514,8 +590,8 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>
-        /// 禁用快捷键注册功能（显式停用：设置页开关、托盘开关、IHotkeyService.DisableRegistration）。
-        /// 调用此方法后，包括插件热键在内的所有快捷键将被注销。
+        /// 显式停用快捷键注册功能（IHotkeyService.DisableRegistration）。
+        /// 调用此方法后，包括插件热键在内的所有活动快捷键将被注销，但插件请求仍保留以便恢复。
         /// </summary>
         public void DisableHotkeyRegistration()
         {
@@ -524,11 +600,7 @@ namespace Ink_Canvas.Helpers
                 _isContextHotkeyDisabled = false;
                 _hotkeysShouldBeRegistered = false;
 
-                // 停止鼠标位置监控定时器
-                if (_mousePositionTimer != null && _mousePositionTimer.IsEnabled)
-                {
-                    _mousePositionTimer.Stop();
-                }
+                StopMousePositionTimer();
 
                 // 鼠标模式可能仍保留绘图热键，显式停用必须无条件注销全部热键。
                 UnregisterAllHotkeys(true);
@@ -581,11 +653,14 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                if (!IsGlobalHotkeysEnabled())
+                    return;
+
                 var drawingHotkeys = GetHotkeysFromConfigFile();
                 _allowContextExemptRegistration = true;
                 foreach (var hotkey in drawingHotkeys)
                 {
-                    if (!DrawingHotkeyNames.Contains(hotkey.Name))
+                    if (!hotkey.Enabled || !DrawingHotkeyNames.Contains(hotkey.Name))
                         continue;
 
                     var action = GetActionByName(hotkey.Name);
@@ -608,6 +683,15 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                if (!IsGlobalHotkeysEnabled())
+                {
+                    _isContextHotkeyDisabled = false;
+                    _hotkeysShouldBeRegistered = false;
+                    StopMousePositionTimer();
+                    UnregisterAllHotkeys(false);
+                    return;
+                }
+
                 if (isMouseMode)
                 {
                     // 检查设置中是否允许在鼠标模式下启用快捷键
@@ -616,7 +700,7 @@ namespace Ink_Canvas.Helpers
                         // 如果设置允许，则在鼠标模式下也启用快捷键
                         EnableHotkeyRegistration();
 
-                        if (_hotkeysShouldBeRegistered && _registeredHotkeys.Count == 0)
+                        if (_hotkeysShouldBeRegistered && !HasRegisteredBuiltInHotkeys())
                         {
                             LoadHotkeysFromSettings();
                         }
@@ -634,7 +718,7 @@ namespace Ink_Canvas.Helpers
                     // 非鼠标模式下启用快捷键
                     EnableHotkeyRegistration();
 
-                    if (_hotkeysShouldBeRegistered && _registeredHotkeys.Count == 0)
+                    if (_hotkeysShouldBeRegistered && !HasRegisteredBuiltInHotkeys())
                     {
                         LoadHotkeysFromSettings();
                     }
@@ -657,6 +741,26 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                if (_pluginHotkeyRequests.TryGetValue(hotkeyName, out var pluginHotkey))
+                {
+                    var updatedPluginHotkey = new HotkeyInfo
+                    {
+                        Name = hotkeyName,
+                        Key = key,
+                        Modifiers = modifiers,
+                        Action = pluginHotkey.Action
+                    };
+                    _pluginHotkeyRequests[hotkeyName] = updatedPluginHotkey;
+
+                    if (!IsPluginHotkeyRegistrationEnabled())
+                    {
+                        RemoveActivePluginHotkey(hotkeyName);
+                        return true;
+                    }
+
+                    return TryRegisterPluginHotkey(updatedPluginHotkey);
+                }
+
                 if (!_registeredHotkeys.ContainsKey(hotkeyName))
                 {
                     LogHelper.WriteLogToFile($"快捷键 {hotkeyName} 不存在，无法更新", LogHelper.LogType.Warning);
@@ -683,6 +787,72 @@ namespace Ink_Canvas.Helpers
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"更新快捷键 {hotkeyName} 时出错: {ex.Message}", LogHelper.LogType.Error);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 设置单个内置快捷键是否启用。禁用时立即注销，启用时按当前总开关与模式注册。
+        /// </summary>
+        public bool SetHotkeyEnabled(string hotkeyName, bool enabled,
+            Key key = Key.None, ModifierKeys modifiers = ModifierKeys.None)
+        {
+            try
+            {
+                if (_isDisposed || string.IsNullOrEmpty(hotkeyName))
+                    return false;
+                var action = GetActionByName(hotkeyName);
+                if (action == null)
+                    return false;
+
+                if (!_configuredHotkeys.TryGetValue(hotkeyName, out var configuredHotkey))
+                {
+                    if (key == Key.None)
+                    {
+                        LogHelper.WriteLogToFile($"快捷键 {hotkeyName} 不在配置中，无法切换启用状态",
+                            LogHelper.LogType.Warning);
+                        return false;
+                    }
+
+                    configuredHotkey = new HotkeyConfigItem
+                    {
+                        Name = hotkeyName,
+                        Key = key,
+                        Modifiers = modifiers,
+                        Enabled = enabled
+                    };
+                    _configuredHotkeys[hotkeyName] = configuredHotkey;
+                }
+
+                configuredHotkey.Enabled = enabled;
+                if (!enabled)
+                {
+                    UnregisterHotkey(hotkeyName);
+                }
+                else
+                {
+                    var previousContextExempt = _allowContextExemptRegistration;
+                    var contextExempt = _isContextHotkeyDisabled
+                                        && DrawingHotkeyNames.Contains(hotkeyName)
+                                        && MainWindow.Settings?.Appearance?.KeepDrawingHotkeysInMouseMode == true;
+                    _allowContextExemptRegistration = previousContextExempt || contextExempt;
+                    try
+                    {
+                        RegisterHotkey(hotkeyName, configuredHotkey.Key, configuredHotkey.Modifiers, action);
+                    }
+                    finally
+                    {
+                        _allowContextExemptRegistration = previousContextExempt;
+                    }
+                }
+
+                SaveHotkeysToSettings();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"切换快捷键 {hotkeyName} 启用状态时出错: {ex.Message}",
+                    LogHelper.LogType.Error);
                 return false;
             }
         }
@@ -809,6 +979,145 @@ namespace Ink_Canvas.Helpers
         #endregion
 
         #region Private Helper Methods
+        private bool HasRegisteredBuiltInHotkeys()
+        {
+            foreach (var hotkeyName in _registeredHotkeys.Keys)
+            {
+                if (!_pluginHotkeyIds.Contains(hotkeyName))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsPluginHotkeyRegistrationEnabled()
+        {
+            var appearance = MainWindow.Settings?.Appearance;
+            return appearance?.EnableGlobalHotkeys == true
+                   || appearance?.AllowPluginHotkeysWhenGlobalHotkeysOff == true;
+        }
+
+        private bool TryRegisterPluginHotkey(HotkeyInfo hotkeyInfo)
+        {
+            if (_isDisposed || hotkeyInfo == null || string.IsNullOrEmpty(hotkeyInfo.Name))
+                return false;
+
+            // 同名热键已存在时先移除，再注册。
+            if (_registeredHotkeys.ContainsKey(hotkeyInfo.Name))
+            {
+                try
+                {
+                    HotkeyManager.Current.Remove(hotkeyInfo.Name);
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[Hotkey] 注册插件热键前清理同名全局热键 {hotkeyInfo.Name} 失败，将直接覆盖: {ex.Message}",
+                        LogHelper.LogType.Info);
+                }
+
+                _registeredHotkeys.Remove(hotkeyInfo.Name);
+                _pluginHotkeyIds.Remove(hotkeyInfo.Name);
+            }
+
+            var action = hotkeyInfo.Action;
+            HotkeyManager.Current.AddOrReplace(hotkeyInfo.Name, hotkeyInfo.Key, hotkeyInfo.Modifiers,
+                (sender, e) =>
+                {
+                    try
+                    {
+                        // 确保在主线程中执行
+                        _mainWindow.Dispatcher.Invoke(() =>
+                        {
+                            action?.Invoke();
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"执行快捷键 {hotkeyInfo.Name} 时出错: {ex.Message}",
+                            LogHelper.LogType.Error);
+                    }
+                });
+
+            _registeredHotkeys[hotkeyInfo.Name] = hotkeyInfo;
+            _pluginHotkeyIds.Add(hotkeyInfo.Name);
+            return true;
+        }
+
+        private void RemoveActivePluginHotkey(string hotkeyName)
+        {
+            if (!_pluginHotkeyIds.Contains(hotkeyName))
+                return;
+
+            try
+            {
+                HotkeyManager.Current.Remove(hotkeyName);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"注销插件快捷键 {hotkeyName} 时出错: {ex.Message}", LogHelper.LogType.Warning);
+            }
+
+            _registeredHotkeys.Remove(hotkeyName);
+            _pluginHotkeyIds.Remove(hotkeyName);
+        }
+
+        private void UnregisterActivePluginHotkeys()
+        {
+            var activePluginNames = new List<string>();
+            foreach (var hotkeyName in _registeredHotkeys.Keys)
+            {
+                if (_pluginHotkeyIds.Contains(hotkeyName))
+                    activePluginNames.Add(hotkeyName);
+            }
+
+            foreach (var hotkeyName in activePluginNames)
+                RemoveActivePluginHotkey(hotkeyName);
+        }
+
+        private void SynchronizePluginHotkeys()
+        {
+            if (_isDisposed)
+                return;
+
+            // 清理被插件卸载清理器或外部路径移除后遗留的活动 ID。
+            var stalePluginNames = new List<string>();
+            foreach (var hotkeyName in _pluginHotkeyIds)
+            {
+                if (!_registeredHotkeys.ContainsKey(hotkeyName))
+                    stalePluginNames.Add(hotkeyName);
+            }
+            foreach (var hotkeyName in stalePluginNames)
+                _pluginHotkeyIds.Remove(hotkeyName);
+
+            if (!IsPluginHotkeyRegistrationEnabled())
+            {
+                UnregisterActivePluginHotkeys();
+                return;
+            }
+
+            foreach (var hotkeyInfo in new List<HotkeyInfo>(_pluginHotkeyRequests.Values))
+            {
+                if (_pluginHotkeyIds.Contains(hotkeyInfo.Name)
+                    && _registeredHotkeys.TryGetValue(hotkeyInfo.Name, out var active)
+                    && active.Key == hotkeyInfo.Key
+                    && active.Modifiers == hotkeyInfo.Modifiers
+                    && ReferenceEquals(active.Action, hotkeyInfo.Action))
+                {
+                    continue;
+                }
+
+                TryRegisterPluginHotkey(hotkeyInfo);
+            }
+        }
+
+        private void StopMousePositionTimer()
+        {
+            if (_mousePositionTimer != null && _mousePositionTimer.IsEnabled)
+                _mousePositionTimer.Stop();
+        }
+
         /// <summary>
         /// 初始化多屏幕支持
         /// </summary>
@@ -1011,7 +1320,7 @@ namespace Ink_Canvas.Helpers
                 // 无论屏幕是否变化，都检查热键状态
                 // 这样可以确保热键状态始终与当前上下文保持一致
                 bool shouldEnableHotkeys = ShouldEnableHotkeysBasedOnContext();
-                bool currentlyHasHotkeys = _registeredHotkeys.Count > 0;
+                bool currentlyHasHotkeys = HasRegisteredBuiltInHotkeys();
 
                 if (shouldEnableHotkeys && !currentlyHasHotkeys)
                 {
@@ -1039,7 +1348,7 @@ namespace Ink_Canvas.Helpers
                     return;
 
                 bool shouldEnableHotkeys = ShouldEnableHotkeysBasedOnContext();
-                bool currentlyHasHotkeys = _registeredHotkeys.Count > 0;
+                bool currentlyHasHotkeys = HasRegisteredBuiltInHotkeys();
 
                 if (shouldEnableHotkeys && !currentlyHasHotkeys)
                 {
@@ -1067,8 +1376,8 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                // 如果禁用热键注册，则不注册
-                if (!_hotkeysShouldBeRegistered)
+                // 总开关关闭或上下文禁用时不注册
+                if (!IsGlobalHotkeysEnabled() || !_hotkeysShouldBeRegistered)
                     return false;
 
                 // 如果启用基于屏幕的热键注册
@@ -1094,6 +1403,9 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                if (!IsGlobalHotkeysEnabled())
+                    return false;
+
                 // 检查当前是否处于鼠标模式
                 bool isMouseMode = IsInSelectMode();
 
@@ -1185,6 +1497,22 @@ namespace Ink_Canvas.Helpers
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"确保快捷键配置文件存在时出错: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void LoadConfiguredHotkeysFromFile()
+        {
+            _configuredHotkeys.Clear();
+            foreach (var hotkey in GetHotkeysFromConfigFile())
+            {
+                if (string.IsNullOrEmpty(hotkey.Name)) continue;
+                _configuredHotkeys[hotkey.Name] = new HotkeyConfigItem
+                {
+                    Name = hotkey.Name,
+                    Key = hotkey.Key,
+                    Modifiers = hotkey.Modifiers,
+                    Enabled = hotkey.Enabled
+                };
             }
         }
 
@@ -1282,8 +1610,22 @@ namespace Ink_Canvas.Helpers
                     return false;
                 }
 
+                _configuredHotkeys.Clear();
+                foreach (var hotkeyConfig in config.Hotkeys)
+                {
+                    if (string.IsNullOrEmpty(hotkeyConfig.Name)) continue;
+                    _configuredHotkeys[hotkeyConfig.Name] = new HotkeyConfigItem
+                    {
+                        Name = hotkeyConfig.Name,
+                        Key = hotkeyConfig.Key,
+                        Modifiers = hotkeyConfig.Modifiers,
+                        Enabled = hotkeyConfig.Enabled
+                    };
+                }
+
                 // 注册配置中的快捷键
                 int successCount = 0;
+                int recognizedCount = 0;
                 foreach (var hotkeyConfig in config.Hotkeys)
                 {
                     try
@@ -1292,6 +1634,9 @@ namespace Ink_Canvas.Helpers
                         var action = GetActionByName(hotkeyConfig.Name);
                         if (action != null)
                         {
+                            recognizedCount++;
+                            if (!hotkeyConfig.Enabled)
+                                continue;
                             if (RegisterHotkey(hotkeyConfig.Name, hotkeyConfig.Key, hotkeyConfig.Modifiers, action))
                             {
                                 successCount++;
@@ -1316,11 +1661,11 @@ namespace Ink_Canvas.Helpers
                         successCount++;
                 }
 
-                if (successCount > 0)
+                if (recognizedCount > 0)
                 {
                     _hotkeysShouldBeRegistered = true;
                 }
-                return successCount > 0;
+                return recognizedCount > 0;
             }
             catch (Exception ex)
             {
@@ -1352,15 +1697,38 @@ namespace Ink_Canvas.Helpers
                     Hotkeys = new List<HotkeyConfigItem>()
                 };
 
-                // 添加所有已注册的快捷键
-                foreach (var hotkey in _registeredHotkeys.Values)
+                // 配置项和“当前是否已注册”解耦：鼠标模式/暂停期间也不会把用户配置写空。
+                if (_configuredHotkeys.Count > 0)
                 {
-                    config.Hotkeys.Add(new HotkeyConfigItem
+                    foreach (var hotkey in _configuredHotkeys.Values)
                     {
-                        Name = hotkey.Name,
-                        Key = hotkey.Key,
-                        Modifiers = hotkey.Modifiers
-                    });
+                        config.Hotkeys.Add(new HotkeyConfigItem
+                        {
+                            Name = hotkey.Name,
+                            Key = hotkey.Key,
+                            Modifiers = hotkey.Modifiers,
+                            Enabled = hotkey.Enabled
+                        });
+                    }
+                }
+                else
+                {
+                    foreach (var hotkey in _registeredHotkeys.Values)
+                    {
+                        config.Hotkeys.Add(new HotkeyConfigItem
+                        {
+                            Name = hotkey.Name,
+                            Key = hotkey.Key,
+                            Modifiers = hotkey.Modifiers,
+                            Enabled = hotkey.Enabled
+                        });
+                    }
+                }
+
+                if (config.Hotkeys.Count == 0 && File.Exists(HotkeyConfigFile))
+                {
+                    // 没有任何活动配置时保留原文件，绝不把已有快捷键覆盖成空数组。
+                    return true;
                 }
 
                 // 序列化为JSON
@@ -1452,77 +1820,11 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                var isHiddenProperty = _mainWindow.GetType().GetProperty("FloatingBarSelectionBGIsHidden",
-                    BindingFlags.Public | BindingFlags.Instance);
-
-                if (isHiddenProperty != null)
-                {
-                    var isHidden = (bool)isHiddenProperty.GetValue(_mainWindow);
-                    if (isHidden)
-                    {
-                        return true;
-                    }
-
-                    var leftProperty = _mainWindow.GetType().GetProperty("FloatingBarSelectionBGLeft",
-                        BindingFlags.Public | BindingFlags.Instance);
-
-                    if (leftProperty != null)
-                    {
-                        var position = (double)leftProperty.GetValue(_mainWindow);
-
-                        bool isMouseMode;
-
-                        if (position < 5)
-                        {
-                            isMouseMode = true;
-                        }
-                        else if (position < 35)
-                        {
-                            isMouseMode = false;
-                        }
-                        else
-                        {
-                            isMouseMode = false;
-                        }
-
-                        return isMouseMode;
-                    }
-                }
-
-                // 如果无法获取高光状态，则回退到inkCanvas.EditingMode判断
-
-                // 通过反射访问主窗口的inkCanvas字段
-                var inkCanvasField = _mainWindow.GetType().GetField("inkCanvas",
-                    BindingFlags.NonPublic | BindingFlags.Instance);
-
-                if (inkCanvasField != null)
-                {
-                    var inkCanvas = inkCanvasField.GetValue(_mainWindow);
-                    if (inkCanvas != null)
-                    {
-                        // 通过反射访问inkCanvas的EditingMode属性
-                        var editingModeProperty = inkCanvas.GetType().GetProperty("EditingMode");
-                        if (editingModeProperty != null)
-                        {
-                            var editingMode = editingModeProperty.GetValue(inkCanvas);
-                            if (editingMode != null)
-                            {
-                                // 检查是否为批注模式
-                                var isInkMode = editingMode.ToString().Contains("Ink");
-                                var isSelectMode = editingMode.ToString().Contains("Select");
-
-                                // 如果是批注模式或选择模式，则应该注册快捷键（返回false）
-                                // 如果是橡皮擦模式或其他模式，则不应该注册快捷键（返回true）
-                                var shouldNotRegisterHotkeys = !isInkMode && !isSelectMode;
-
-                                return shouldNotRegisterHotkeys;
-                            }
-                        }
-                    }
-                }
-
-                // 如果无法获取任何状态信息，则默认允许快捷键。
-                return false;
+                // 以逻辑工具为准：只有“鼠标”工具才是穿透/放行前台按键的鼠标模式。
+                // 旧逻辑读取 internal 属性失败后回退到 InkCanvas.EditingMode，启动时默认 Ink
+                // 会被误判成批注态，导致一启动就注册全部快捷键。
+                return string.Equals(_mainWindow.GetCurrentSelectedMode(), "cursor",
+                    StringComparison.OrdinalIgnoreCase);
             }
             catch (Exception ex)
             {
@@ -1533,6 +1835,9 @@ namespace Ink_Canvas.Helpers
 
 
         #endregion
+
+        private static bool IsGlobalHotkeysEnabled()
+            => MainWindow.Settings?.Appearance?.EnableGlobalHotkeys == true;
 
         #region IDisposable Implementation
         public void Dispose()
@@ -1577,6 +1882,7 @@ namespace Ink_Canvas.Helpers
             public string Name { get; set; }
             public Key Key { get; set; }
             public ModifierKeys Modifiers { get; set; }
+            public bool Enabled { get; set; } = true;
             public Action Action { get; set; }
 
             public override string ToString()
@@ -1604,6 +1910,7 @@ namespace Ink_Canvas.Helpers
             public string Name { get; set; }
             public Key Key { get; set; }
             public ModifierKeys Modifiers { get; set; }
+            public bool Enabled { get; set; } = true;
         }
         #endregion
     }

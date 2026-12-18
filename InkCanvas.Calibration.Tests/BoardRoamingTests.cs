@@ -78,7 +78,9 @@ namespace InkCanvas.Calibration.Tests
                 SharedMediaTransformPreservesOtherElements, RoamingContinuesAfterImageTransformFailure,
                 RepeatedCanvasTransformsKeepImagesEditable,
                 PopupRepeatedPanKeepsInkVisible, PopupNearEdgeExpandsPreview,
-                LateManipulationDoesNotStartRoaming, PipelineRebindPreservesRoamingMode })
+                LateManipulationDoesNotStartRoaming, PipelineRebindPreservesRoamingMode,
+                DesktopRoamingIsActiveWithoutDisablingBooth, BoothRoamingHighlightIsExclusive,
+                ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
                 catch (Exception ex)
@@ -105,12 +107,13 @@ namespace InkCanvas.Calibration.Tests
             Set(window, "BoardRoamingPopup", new Popup { IsOpen = popupOpen });
             Set(window, "_currentMode", 1);
             Set(window, "_currentToolMode", "roaming");
+            Set(window, "_penToolbarButtons", new Dictionary<int, ToolbarImageButton>());
             Set(window, "_currentWhiteboardIndex", 1);
             Set(window, "frozenPages", new bool[101]);
             Set(window, "pageLastUserInkMutationUtc", new DateTime[101]);
             Set(window, "StrokeInitialHistory", new Dictionary<Stroke, StylusPointCollection>());
             Set(window, "timeMachine", new TimeMachine());
-            foreach (string name in new[] { "dec", "_boardRoamingContactIds", "circles" })
+            foreach (string name in new[] { "dec", "_boardRoamingContacts", "_boardRoamingContactIds", "circles" })
             {
                 var field = typeof(MainWindow).GetField(name, Members);
                 field.SetValue(window, Activator.CreateInstance(field.FieldType));
@@ -121,6 +124,150 @@ namespace InkCanvas.Calibration.Tests
             canvas.Arrange(new Rect(0, 0, 800, 450));
             canvas.UpdateLayout();
             return window;
+        }
+
+        private static void DesktopRoamingIsActiveWithoutDisablingBooth()
+        {
+            var window = CreateWindow(false);
+            Set(window, "_currentMode", 0);
+            Set(window, "_currentToolMode", "roaming");
+            var property = typeof(MainWindow).GetProperty("IsBoardRoamingMode", Members);
+            Check((bool)property.GetValue(window),
+                "Desktop annotation roaming mode was rejected by the whiteboard-only guard");
+
+            Set(window, "_isVideoPresenterSpecialMode", true);
+            Check(!(bool)property.GetValue(window),
+                "Video booth roaming was treated as the whiteboard content-roaming state machine");
+        }
+
+        private static void BoothRoamingHighlightIsExclusive()
+        {
+            var window = CreateWindow(false);
+            Set(window, "_isVideoPresenterSpecialMode", true);
+            var views = new Dictionary<string, FrameworkElement>();
+            Set(window, "_boardToolbarViews", views);
+
+            BoardToolbarButton MakeButton(string id)
+            {
+                var button = new BoardToolbarButton();
+                button.Background = Brushes.Blue;
+                button.Foreground = Brushes.Black;
+                views[id] = button;
+                return button;
+            }
+
+            var pen = MakeButton("board.pen");
+            var select = MakeButton("board.select");
+            var eraser = MakeButton("board.eraser");
+            var strokeEraser = MakeButton("board.strokeEraser");
+            var shape = MakeButton("board.shape");
+            var roaming = MakeButton("board.roaming");
+
+            Call(window, "UpdateBoardRoamingButtonState");
+            foreach (var pair in new[]
+                     {
+                         ("board.pen", pen), ("board.select", select), ("board.eraser", eraser),
+                         ("board.strokeEraser", strokeEraser), ("board.shape", shape)
+                     })
+            {
+                Check(ReferenceEquals(pair.Item2.Background, Brushes.Transparent),
+                    $"Video booth roaming left the previous {pair.Item1} button highlight active");
+            }
+            Check(!ReferenceEquals(roaming.Background, Brushes.Transparent),
+                "Video booth roaming button did not receive the active highlight");
+            Check(ReferenceEquals(roaming.Foreground, Brushes.White)
+                  && ReferenceEquals(roaming.IconGeometryDrawing.Brush, Brushes.White),
+                "Video booth roaming highlight did not apply the active foreground");
+
+            Set(window, "_currentToolMode", "pen");
+            Call(window, "UpdateBoardRoamingButtonState");
+            Check(ReferenceEquals(roaming.Background, Brushes.Transparent),
+                "Leaving video booth roaming did not clear its highlight");
+        }
+
+        private static void ShapeAndPenToolbarHighlightsStayInSync()
+        {
+            var previousSettings = SettingsManager.Settings;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Appearance.Theme = 0;
+                var window = CreateWindow(false);
+                Set(window, "_isVideoPresenterSpecialMode", false);
+                Set(window, "FloatBarForegroundColor", Color.FromRgb(24, 24, 27));
+                var views = new Dictionary<string, FrameworkElement>();
+                Set(window, "_boardToolbarViews", views);
+
+                BoardToolbarButton MakeButton(string id)
+                {
+                    var button = new BoardToolbarButton();
+                    button.Background = Brushes.Blue;
+                    button.Foreground = Brushes.Black;
+                    views[id] = button;
+                    return button;
+                }
+
+                var pen = MakeButton("board.pen");
+                var select = MakeButton("board.select");
+                var eraser = MakeButton("board.eraser");
+                var shape = MakeButton("board.shape");
+                var floatingShape = new ToolbarImageButton();
+                Set(window, "<ShapeDrawFloatingBarBtn>k__BackingField", floatingShape);
+
+                Set(window, "_currentToolMode", "shape");
+                Call(window, "HideSubPanels", "shape", false, false);
+                Check(!ReferenceEquals(shape.Background, Brushes.Transparent)
+                      && ReferenceEquals(pen.Background, Brushes.Transparent)
+                      && ReferenceEquals(select.Background, Brushes.Transparent)
+                      && ReferenceEquals(eraser.Background, Brushes.Transparent),
+                    "Shape mode did not move the board toolbar highlight to the shape button");
+                Color? floatingShapeColor = (floatingShape.Icon.Brush as SolidColorBrush)?.Color;
+                Check(floatingShapeColor == Color.FromRgb(37, 99, 235),
+                    "Shape mode did not highlight the floating toolbar shape icon: "
+                    + $"color={floatingShapeColor}, redStyle={Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.GetUseRedStyle(floatingShape)}, "
+                    + $"theme={SettingsManager.Settings.Appearance.Theme}");
+
+                Set(window, "_currentToolMode", "pen");
+                Call(window, "HideSubPanels", "pen", false, false);
+                Check(!ReferenceEquals(pen.Background, Brushes.Transparent)
+                      && ReferenceEquals(shape.Background, Brushes.Transparent),
+                    "Restoring pen mode did not move the board toolbar highlight away from shape");
+                Check((floatingShape.Icon.Brush as SolidColorBrush)?.Color == Color.FromRgb(24, 24, 27),
+                    "Restoring pen mode left the floating toolbar shape icon highlighted");
+            }
+            finally
+            {
+                SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void VideoBoothComponentUsesEntryLabelWithoutHighlight()
+        {
+            var window = CreateWindow(false);
+            var button = new BoardToolbarButton();
+            var videoBoothLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Board_VideoBooth", "视频展台");
+            var backLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Booth_BackToWhiteboard", "返回白板");
+            var minimizeLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Booth_Minimize", "最小化");
+
+            Set(window, "_isVideoPresenterSpecialMode", true);
+            Set(window, "_boothOpenedFromWhiteboardToolbar", false);
+            Ink_Canvas.Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(button, window);
+            Check(button.Label == minimizeLabel
+                  && ReferenceEquals(button.Background, Brushes.Transparent),
+                "Non-whiteboard video booth entry must show Minimize without an active highlight");
+
+            Set(window, "_boothOpenedFromWhiteboardToolbar", true);
+            Ink_Canvas.Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(button, window);
+            Check(button.Label == backLabel
+                  && ReferenceEquals(button.Background, Brushes.Transparent),
+                "Whiteboard video booth entry must show Back to Whiteboard without an active highlight");
+
+            Set(window, "_isVideoPresenterSpecialMode", false);
+            Set(window, "_boothOpenedFromWhiteboardToolbar", false);
+            Ink_Canvas.Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(button, window);
+            Check(button.Label == videoBoothLabel
+                  && ReferenceEquals(button.Background, Brushes.Transparent),
+                "Inactive video booth component must keep its normal label and transparent background");
         }
 
         private static void AddInk(MainWindow window, Stroke stroke, bool trackHistory = false)

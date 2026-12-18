@@ -170,6 +170,9 @@ namespace Ink_Canvas.Windows
 
             // 画板与墨迹
             settings.Canvas.IsShowCursor = false;
+            settings.Canvas.MouseCursorType = 0;
+            settings.Canvas.CustomMouseCursorPath = "";
+            settings.CursorSettingsMigrated = true;
             settings.Canvas.DisablePressure = false;
             settings.Canvas.HideStrokeWhenSelecting = false;
             settings.Canvas.EnablePalmEraser = false;
@@ -188,6 +191,8 @@ namespace Ink_Canvas.Windows
             settings.Appearance.EnableSplashScreen = true;
             settings.Appearance.EnableTrayIcon = true;
             settings.Appearance.IsShowQuickPanel = true;
+            settings.Appearance.EnableGlobalHotkeys = false;
+            settings.Appearance.AllowPluginHotkeysWhenGlobalHotkeysOff = false;
             settings.Appearance.EnableHotkeysInMouseMode = false;
 
             // PPT 联动
@@ -245,6 +250,9 @@ namespace Ink_Canvas.Windows
 
             // 画板与墨迹
             settings.Canvas.IsShowCursor = false;
+            settings.Canvas.MouseCursorType = 0;
+            settings.Canvas.CustomMouseCursorPath = "";
+            settings.CursorSettingsMigrated = true;
             settings.Canvas.DisablePressure = false;
             settings.Canvas.HideStrokeWhenSelecting = true;
             settings.Canvas.EnablePalmEraser = false;
@@ -262,6 +270,8 @@ namespace Ink_Canvas.Windows
             settings.Appearance.EnableSplashScreen = false;
             settings.Appearance.EnableTrayIcon = true;
             settings.Appearance.IsShowQuickPanel = false;
+            settings.Appearance.EnableGlobalHotkeys = false;
+            settings.Appearance.AllowPluginHotkeysWhenGlobalHotkeysOff = false;
             settings.Appearance.EnableHotkeysInMouseMode = false;
 
             // PPT 联动

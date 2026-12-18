@@ -40,6 +40,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             foreach (UIElement child in InternalChildren)
             {
                 if (child == null) continue;
+                if (child.Visibility == Visibility.Collapsed) continue;
                 if (vertical)
                 {
                     child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
@@ -67,6 +68,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             foreach (UIElement child in InternalChildren)
             {
                 if (child == null) continue;
+                if (child.Visibility == Visibility.Collapsed) continue;
                 if (vertical)
                 {
                     child.Arrange(new Rect(0, offset, finalSize.Width, child.DesiredSize.Height));

@@ -1264,7 +1264,7 @@ namespace Ink_Canvas
                 try
                 {
                     if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-                    Dispatcher.Invoke(() => { currentMargin = ViewboxFloatingBar.Margin; });
+                    Dispatcher.Invoke(() => { currentMargin = FloatingBarTargetMargin; });
                 }
                 catch (Exception)
                 {

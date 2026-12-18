@@ -38,27 +38,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     CardEnablePressureTouchMode.IsOn = settings.Canvas.EnablePressureTouchMode;
                     CardDisablePressure.IsOn = settings.Canvas.DisablePressure;
                     CardUseWinRTInk.IsOn = settings.Canvas.UseWinRTInk;
-
-                    int curveMode = 0;
-                    if (settings.Canvas.UseAdvancedBezierSmoothing) curveMode = 2;
-                    else if (settings.Canvas.FitToCurve) curveMode = 1;
-                    ComboBoxCurveSmoothingMode.SelectedIndex = curveMode;
+                    UpdateInkBackendDependentControls(settings.Canvas.UseWinRTInk);
 
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
                     LoadBrushAutoRestoreColor(settings.Canvas.BrushAutoRestoreColor);
 
-                    // 加载画笔光标类型设置
-                    ComboBoxPenCursorType.SelectedIndex = settings.Canvas.PenCursorType;
-                    CustomPenCursorPathText.Text = settings.Canvas.CustomPenCursorPath ?? string.Empty;
-                    UpdateCustomPenCursorPathVisibility();
-
-                    // 加载视频展台启动模式
-                    int boothModeIndex = (int)settings.Canvas.VideoBoothMode;
-                    if (boothModeIndex < 0 || boothModeIndex > 2) boothModeIndex = 0;
-                    ComboBoxVideoBoothMode.SelectedIndex = boothModeIndex;
-                    CustomBoothPathText.Text = settings.Canvas.VideoBoothCustomAppPath ?? string.Empty;
-                    CustomBoothArgsTextBox.Text = settings.Canvas.VideoBoothCustomAppArgs ?? string.Empty;
-                    UpdateVideoBoothModeUI(boothModeIndex);
+                    // 鼠标光标默认系统指针；手写笔固定显示随笔尖圆点。
+                    ComboBoxMouseCursorType.SelectedIndex = settings.Canvas.MouseCursorType == 1 ? 1 : 0;
+                    CustomMouseCursorPathText.Text = settings.Canvas.CustomMouseCursorPath ?? string.Empty;
+                    UpdateCustomMouseCursorPathVisibility();
 
                     // 加载扩展画布提示自动隐藏延时（设置存储为毫秒，界面以秒为单位）
                     if (settings.Canvas.EdgeExpandAutoHideMs < 1000 || settings.Canvas.EdgeExpandAutoHideMs > 30000)
@@ -82,6 +70,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                     // 更新触发区域预览
                     UpdateAnnotationDotHintPreview(settings.Canvas.AnnotationDotHintClusterRadius);
+
                 }
             }
             catch (Exception ex)
@@ -91,6 +80,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             _isLoaded = true;
             SliderTouchHelper.AddTouchSupportToAllSliders(this);
+        }
+
+        private void ToggleSwitchMultithreadedInk_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+
+            bool isOn = ToggleSwitchMultithreadedInk.IsOn;
+            SettingsManager.Settings.Advanced.IsMultithreadedInkEnabled = isOn;
+            SettingsManager.SaveSettingsToFile();
+
+            if (isOn)
+                (Application.Current.MainWindow as MainWindow)?.MultithreadedInkLayer?.StartRenderThread();
         }
 
         private void LoadBrushAutoRestoreColor(string hex)
@@ -137,37 +138,71 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void ToggleSwitchUseWinRTInk_Toggled(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded) return;
-            SettingsManager.Settings.Canvas.UseWinRTInk = CardUseWinRTInk.IsOn;
-            SettingsManager.SaveSettingsToFile();
-            // 切换实验性墨迹管线：让 MainWindow 按当前逻辑工具挂载/卸载系统湿墨。
-            (Application.Current.MainWindow as MainWindow)?.SyncWinRTInkPipelineWithLogicalTool();
-        }
+            bool enabled = CardUseWinRTInk.IsOn;
+            SettingsManager.Settings.Canvas.UseWinRTInk = enabled;
+            UpdateInkBackendDependentControls(enabled);
 
-        private void ComboBoxCurveSmoothingMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!_isLoaded) return;
-            var item = ComboBoxCurveSmoothingMode?.SelectedItem as ComboBoxItem;
-            if (item == null) return;
-            var tag = item.Tag?.ToString() ?? "0";
-            switch (tag)
+            bool switchedFromRawInput = false;
+            bool restoredRawInput = false;
+            if (enabled && SettingsManager.Settings.Input?.UseRawInputStack == true)
             {
-                case "1":
-                    SettingsManager.Settings.Canvas.FitToCurve = true;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = false;
-                    break;
-                case "2":
-                    SettingsManager.Settings.Canvas.FitToCurve = false;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = true;
-                    break;
-                default:
-                    SettingsManager.Settings.Canvas.FitToCurve = false;
-                    SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing = false;
-                    break;
+                // WinRT 湿墨覆盖层和 RawInput 自绘会同时出墨，必须二选一。
+                SettingsManager.Settings.Input.UseRawInputStack = false;
+                SettingsManager.Settings.Input.RawInputSuspendedForWinRTInk = true;
+                switchedFromRawInput = true;
+            }
+            else if (!enabled
+                && SettingsManager.Settings.Input?.RawInputSuspendedForWinRTInk == true)
+            {
+                SettingsManager.Settings.Input.UseRawInputStack = true;
+                SettingsManager.Settings.Input.RawInputSuspendedForWinRTInk = false;
+                restoredRawInput = true;
             }
             SettingsManager.SaveSettingsToFile();
-            SettingsActionHub.OnCurveSmoothingModeChanged(
-                SettingsManager.Settings.Canvas.FitToCurve,
-                SettingsManager.Settings.Canvas.UseAdvancedBezierSmoothing);
+
+            var mainWindow = Application.Current.MainWindow as MainWindow;
+            if (mainWindow == null) return;
+
+            if (enabled)
+                mainWindow.ResetWinRTInkFailure();
+            if (switchedFromRawInput || restoredRawInput)
+                mainWindow.ApplyRawInputModeChange();
+
+            mainWindow.SyncWinRTInkPipelineWithLogicalTool();
+            if (switchedFromRawInput)
+            {
+                mainWindow.ShowNotification(
+                    "已启用 WinRT 墨迹，RawInput 已停止；墨迹由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。");
+            }
+            else if (restoredRawInput)
+            {
+                mainWindow.ShowNotification(
+                    "已关闭 WinRT 墨迹，并恢复启用前的 RawInput 输入栈。");
+            }
+        }
+
+        private void UpdateInkBackendDependentControls(bool winRtInkEnabled)
+        {
+            bool enabled = !winRtInkEnabled;
+            string tip = winRtInkEnabled
+                ? "此选项只控制 WPF/RawInput 墨迹；WinRT InkPresenter 的平滑、预测和渲染线程由系统管理。"
+                : null;
+
+            if (CardRawInputSmoothing != null)
+            {
+                CardRawInputSmoothing.IsEnabled = enabled;
+                CardRawInputSmoothing.ToolTip = tip;
+            }
+            if (CardRawInputPrediction != null)
+            {
+                CardRawInputPrediction.IsEnabled = enabled;
+                CardRawInputPrediction.ToolTip = tip;
+            }
+            if (ToggleSwitchMultithreadedInk != null)
+            {
+                ToggleSwitchMultithreadedInk.IsEnabled = enabled;
+                ToggleSwitchMultithreadedInk.ToolTip = tip;
+            }
         }
 
         private void BrushAutoRestoreTimesTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -188,10 +223,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void ComboBoxPenCursorType_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ComboBoxMouseCursorType_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isLoaded) return;
-            UpdateCustomPenCursorPathVisibility();
+            UpdateCustomMouseCursorPathVisibility();
         }
 
         private void EdgeExpandHintAutoHideDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -420,14 +455,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void UpdateCustomPenCursorPathVisibility()
+        private void UpdateCustomMouseCursorPathVisibility()
         {
-            if (CardCustomPenCursorPath == null) return;
-            CardCustomPenCursorPath.Visibility =
-                ComboBoxPenCursorType.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            if (CardCustomMouseCursorPath == null) return;
+            CardCustomMouseCursorPath.Visibility =
+                ComboBoxMouseCursorType.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void SelectCustomPenCursor_Click(object sender, RoutedEventArgs e)
+        private void SelectCustomMouseCursor_Click(object sender, RoutedEventArgs e)
         {
             var filter = CanvasStrings.Canvas_CustomPenCursorFilter;
             if (string.IsNullOrWhiteSpace(filter))
@@ -442,85 +477,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (dialog.ShowDialog() == true)
             {
                 var path = dialog.FileName;
-                SettingsManager.Settings.Canvas.CustomPenCursorPath = path;
-                CustomPenCursorPathText.Text = path;
+                SettingsManager.Settings.Canvas.CustomMouseCursorPath = path;
+                CustomMouseCursorPathText.Text = path;
                 SettingsManager.SaveSettingsToFile();
-                SettingsActionHub.OnCustomPenCursorPathChanged();
+                SettingsActionHub.OnCustomMouseCursorPathChanged();
             }
         }
 
-        private void UpdateVideoBoothModeUI(int modeIndex)
-        {
-            bool isCustom = modeIndex == 2;
-            if (ExpanderVideoBoothMode != null)
-            {
-                ExpanderVideoBoothMode.IsExpanded = isCustom;
-            }
-            if (CardCustomBoothPath != null)
-            {
-                CardCustomBoothPath.IsEnabled = isCustom;
-            }
-            if (CardCustomBoothArgs != null)
-            {
-                CardCustomBoothArgs.IsEnabled = isCustom;
-            }
-        }
-
-        private void ComboBoxVideoBoothMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (ComboBoxVideoBoothMode == null) return;
-            int index = ComboBoxVideoBoothMode.SelectedIndex;
-            UpdateVideoBoothModeUI(index);
-
-            if (!_isLoaded) return;
-            if (index >= 0 && index <= 2)
-            {
-                SettingsManager.Settings.Canvas.VideoBoothMode = (VideoBoothMode)index;
-                SettingsManager.SaveSettingsToFile();
-            }
-        }
-
-        private void ExpanderVideoBoothMode_Expanded(object sender, EventArgs e)
-        {
-            if (ComboBoxVideoBoothMode?.SelectedIndex != 2 && ExpanderVideoBoothMode != null)
-            {
-                ExpanderVideoBoothMode.IsExpanded = false;
-            }
-        }
-
-        private void SelectCustomBoothPath_Click(object sender, RoutedEventArgs e)
-        {
-            var filter = CanvasStrings.Canvas_CustomBoothAppFilter;
-            if (string.IsNullOrWhiteSpace(filter))
-                filter = "Executable files (*.exe)|*.exe|All files (*.*)|*.*";
-
-            var dialog = new OpenFileDialog
-            {
-                Filter = filter,
-                Title = CanvasStrings.Canvas_SelectCustomBoothApp
-            };
-
-            if (dialog.ShowDialog() == true)
-            {
-                var path = dialog.FileName;
-                SettingsManager.Settings.Canvas.VideoBoothCustomAppPath = path;
-                CustomBoothPathText.Text = path;
-                SettingsManager.SaveSettingsToFile();
-            }
-        }
-
-        private void TestLaunchCustomBooth_Click(object sender, RoutedEventArgs e)
-        {
-            var path = SettingsManager.Settings?.Canvas?.VideoBoothCustomAppPath;
-            var args = SettingsManager.Settings?.Canvas?.VideoBoothCustomAppArgs;
-            SoftwareLauncher.LaunchCustomBooth(path, args);
-        }
-
-        private void CustomBoothArgsTextBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            if (!_isLoaded) return;
-            SettingsManager.Settings.Canvas.VideoBoothCustomAppArgs = CustomBoothArgsTextBox.Text?.Trim() ?? string.Empty;
-            SettingsManager.SaveSettingsToFile();
-        }
     }
 }

@@ -14,6 +14,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
     internal abstract class ToolbarImageButtonItemBase : IToolbarItem
     {
         public abstract string Id { get; }
+        public virtual string Category => ToolbarCategories.ForFloatingId(Id);
         public abstract string LocalizationKey { get; }
         public virtual ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AlwaysShow().WithHideOnCollapsed();
         public virtual bool DefaultShowSeparateBorder => false;
@@ -28,6 +29,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
         public virtual Func<FrameworkElement> CustomSettingsPanelFactory => null;
 
         public string DisplayName => Strings.GetString(LocalizationKey) ?? LocalizationKey;
+        public virtual string LabelLocalizationKey => LocalizationKey;
 
         protected virtual string IconBrushResourceKey => null;
         protected virtual string LabelBrushResourceKey => null;
@@ -55,14 +57,18 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
         {
             var btn = new ToolbarImageButton
             {
-                Label = Strings.GetString(LocalizationKey) ?? LocalizationKey,
+                Label = Strings.GetString(LabelLocalizationKey)
+                        ?? Strings.GetString(LocalizationKey)
+                        ?? LocalizationKey,
                 Tag = "ToolbarRegistryInjected"
             };
 
-            if (IconKey != null)
+            var iconKey = IconKey;
+            if (iconKey != null)
             {
                 // FontIcon 模式：在 Loaded 后替换 Image 为 FontIcon
-                btn.Loaded += (s, e) => btn.Dispatcher.BeginInvoke(new Action(() => ReplaceImageWithFontIcon(btn)));
+                btn.Loaded += (s, e) => btn.Dispatcher.BeginInvoke(
+                    new Action(() => ReplaceImageWithFontIcon(btn, iconKey.Value)));
             }
             else if (!string.IsNullOrEmpty(IconGeometry))
             {
@@ -98,7 +104,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
             host.Window.RunToolbarUiAction(Id, () => OnClick(host, sender, e));
         }
 
-        private void ReplaceImageWithFontIcon(ToolbarImageButton btn)
+        private void ReplaceImageWithFontIcon(ToolbarImageButton btn, FontIconData icon)
         {
             var buttonContent = FindChildByName<Grid>(btn, "ButtonContent");
             if (buttonContent == null || buttonContent.Children.Count == 0) return;
@@ -108,13 +114,13 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
 
             var fontIcon = new iNKORE.UI.WPF.Modern.Controls.FontIcon
             {
-                Icon = IconKey.Value,
+                Icon = icon,
                 Width = 24,
                 Height = 24,
                 VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 FontSize = 24,
-                Margin = new Thickness(0, -1, 0, 0)
+                Margin = new Thickness(0, 1, 0, 0)
             };
 
             int index = buttonContent.Children.IndexOf(oldIcon);

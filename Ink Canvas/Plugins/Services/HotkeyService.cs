@@ -1,6 +1,5 @@
 ﻿using Ink_Canvas.Helpers;
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Input;
 
@@ -15,8 +14,6 @@ namespace Ink_Canvas.Plugins
         /// 因此这里持 MainWindow 引用，访问时按需 EnsureGlobalHotkeyManagerCreated()。
         /// </summary>
         private readonly MainWindow _mainWindow;
-        private readonly Dictionary<string, (uint Modifiers, uint Key, Action Callback)> _pluginHotkeys
-            = new Dictionary<string, (uint, uint, Action)>();
 
         public HotkeyService(MainWindow mainWindow)
         {
@@ -29,18 +26,12 @@ namespace Ink_Canvas.Plugins
         {
             var manager = Manager;
             if (manager == null || string.IsNullOrEmpty(id) || callback == null) return false;
-            if (_pluginHotkeys.ContainsKey(id)) return false;
 
             try
             {
                 var modKeys = (ModifierKeys)modifiers;
                 var wpfKey = KeyInterop.KeyFromVirtualKey((int)key);
-                var result = manager.RegisterPluginHotkey(id, wpfKey, modKeys, callback);
-                if (result)
-                {
-                    _pluginHotkeys[id] = (modifiers, key, callback);
-                }
-                return result;
+                return manager.RegisterPluginHotkey(id, wpfKey, modKeys, callback);
             }
             catch
             {
@@ -52,13 +43,10 @@ namespace Ink_Canvas.Plugins
         {
             var manager = Manager;
             if (manager == null || string.IsNullOrEmpty(id)) return false;
-            if (!_pluginHotkeys.ContainsKey(id)) return false;
 
             try
             {
-                manager.UnregisterHotkey(id);
-                _pluginHotkeys.Remove(id);
-                return true;
+                return manager.UnregisterHotkey(id);
             }
             catch
             {
@@ -68,7 +56,15 @@ namespace Ink_Canvas.Plugins
 
         public bool IsRegistered(string id)
         {
-            return _pluginHotkeys.ContainsKey(id);
+            if (string.IsNullOrEmpty(id)) return false;
+            try
+            {
+                return Manager?.IsHotkeyRegistered(id) ?? false;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public System.Collections.Generic.IReadOnlyList<PluginHotkeyInfo> GetRegisteredHotkeys()

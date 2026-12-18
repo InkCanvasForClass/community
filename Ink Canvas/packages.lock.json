@@ -17,6 +17,12 @@
           "Fody": "6.9.3"
         }
       },
+      "DirectShowLib.Net": {
+        "type": "Direct",
+        "requested": "[3.0.0, )",
+        "resolved": "3.0.0",
+        "contentHash": "3/8e6+5veSibAfYrcGNmQZjtfxSK7OBPwC2TlVVs+kbkV+Phm94Dj1EEOCLu6/YWjCcPUrNihGxMHnWpoamyYA=="
+      },
       "gong-wpf-dragdrop": {
         "type": "Direct",
         "requested": "[4.0.0, )",
@@ -246,25 +252,10 @@
         "resolved": "2.9.0",
         "contentHash": "GLhd1tQAJeuVO1sj3Wm/dkg0GEVWxk+XGl6rdegMSMHenZuOaWQw4PifWDsjNEC1dtV1/C8JJfK0qfdkM+VIgA=="
       },
-      "WPFMediaKit": {
-        "type": "Direct",
-        "requested": "[3.0.1, )",
-        "resolved": "3.0.1",
-        "contentHash": "6DH89pTjXkSms63vX5p6MamQR/XIFETYdjWgkrnCvs+JpIalDR/T3d+Nu3FsEUYdMnWhSxZIErC6ePwnNGXMjw==",
-        "dependencies": {
-          "DirectShowLib.Net": "3.0.0",
-          "System.Data.DataSetExtensions": "4.5.0"
-        }
-      },
       "AvalonEdit": {
         "type": "Transitive",
         "resolved": "6.3.0.90",
         "contentHash": "WVTb5MxwGqKdeasd3nG5udlV4t6OpvkFanziwI133K0/QJ5FvZmfzRQgpAjGTJhQfIA8GP7AzKQ3sTY9JOFk8Q=="
-      },
-      "DirectShowLib.Net": {
-        "type": "Transitive",
-        "resolved": "3.0.0",
-        "contentHash": "3/8e6+5veSibAfYrcGNmQZjtfxSK7OBPwC2TlVVs+kbkV+Phm94Dj1EEOCLu6/YWjCcPUrNihGxMHnWpoamyYA=="
       },
       "Fody": {
         "type": "Transitive",
@@ -397,6 +388,16 @@
       },
       "inkcanvas.pptagent.contracts": {
         "type": "Project"
+      },
+      "touchsuite.rawinput": {
+        "type": "Project"
+      },
+      "WPFMediaKit": {
+        "type": "Project",
+        "dependencies": {
+          "DirectShowLib.Net": "[3.0.0, )",
+          "System.Data.DataSetExtensions": "[4.5.0, )"
+        }
       }
     },
     "net10.0-windows10.0.19041/win-arm64": {
@@ -405,16 +406,6 @@
         "requested": "[10.0.11, )",
         "resolved": "10.0.11",
         "contentHash": "xyNn8KGbWI88LoUwg3rB8qcpFFST6dr8Ro/qS8GBu2GOwR0v7J82kVFHTiiPtvEKS79VbMTxs/sIKQ+Cq1Zs1g=="
-      },
-      "WPFMediaKit": {
-        "type": "Direct",
-        "requested": "[3.0.1, )",
-        "resolved": "3.0.1",
-        "contentHash": "6DH89pTjXkSms63vX5p6MamQR/XIFETYdjWgkrnCvs+JpIalDR/T3d+Nu3FsEUYdMnWhSxZIErC6ePwnNGXMjw==",
-        "dependencies": {
-          "DirectShowLib.Net": "3.0.0",
-          "System.Data.DataSetExtensions": "4.5.0"
-        }
       },
       "OpenCvSharp4.runtime.win": {
         "type": "Transitive",
@@ -429,16 +420,6 @@
         "resolved": "10.0.11",
         "contentHash": "xyNn8KGbWI88LoUwg3rB8qcpFFST6dr8Ro/qS8GBu2GOwR0v7J82kVFHTiiPtvEKS79VbMTxs/sIKQ+Cq1Zs1g=="
       },
-      "WPFMediaKit": {
-        "type": "Direct",
-        "requested": "[3.0.1, )",
-        "resolved": "3.0.1",
-        "contentHash": "6DH89pTjXkSms63vX5p6MamQR/XIFETYdjWgkrnCvs+JpIalDR/T3d+Nu3FsEUYdMnWhSxZIErC6ePwnNGXMjw==",
-        "dependencies": {
-          "DirectShowLib.Net": "3.0.0",
-          "System.Data.DataSetExtensions": "4.5.0"
-        }
-      },
       "OpenCvSharp4.runtime.win": {
         "type": "Transitive",
         "resolved": "4.13.0.20260627",
@@ -451,16 +432,6 @@
         "requested": "[10.0.11, )",
         "resolved": "10.0.11",
         "contentHash": "xyNn8KGbWI88LoUwg3rB8qcpFFST6dr8Ro/qS8GBu2GOwR0v7J82kVFHTiiPtvEKS79VbMTxs/sIKQ+Cq1Zs1g=="
-      },
-      "WPFMediaKit": {
-        "type": "Direct",
-        "requested": "[3.0.1, )",
-        "resolved": "3.0.1",
-        "contentHash": "6DH89pTjXkSms63vX5p6MamQR/XIFETYdjWgkrnCvs+JpIalDR/T3d+Nu3FsEUYdMnWhSxZIErC6ePwnNGXMjw==",
-        "dependencies": {
-          "DirectShowLib.Net": "3.0.0",
-          "System.Data.DataSetExtensions": "4.5.0"
-        }
       },
       "OpenCvSharp4.runtime.win": {
         "type": "Transitive",

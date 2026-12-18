@@ -303,4 +303,70 @@
   <data name="Nav_FloatingBarSection" xml:space="preserve">
     <value>Floating Bar</value>
   </data>
+  <data name="Nav_InterfaceAndTools" xml:space="preserve">
+    <value>Interface &amp; Toolbars</value>
+  </data>
+  <data name="Nav_WhiteboardAndInput" xml:space="preserve">
+    <value>Whiteboard &amp; Input</value>
+  </data>
+  <data name="Nav_TeachAndAutomation" xml:space="preserve">
+    <value>Teaching &amp; Automation</value>
+  </data>
+  <data name="Nav_NotificationsAndUpdate" xml:space="preserve">
+    <value>Notifications &amp; Updates</value>
+  </data>
+  <data name="Nav_SystemAndData" xml:space="preserve">
+    <value>System &amp; Data</value>
+  </data>
+  <data name="Nav_ToolbarComponentsHub" xml:space="preserve">
+    <value>Toolbar Components</value>
+  </data>
+  <data name="Nav_ToolbarAppearanceHub" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Nav_ToolbarTab_Floating" xml:space="preserve">
+    <value>Floating Toolbar</value>
+  </data>
+  <data name="Nav_ToolbarTab_Board" xml:space="preserve">
+    <value>Whiteboard Toolbar</value>
+  </data>
+  <data name="Nav_ToolbarTab_Themes" xml:space="preserve">
+    <value>Themes</value>
+  </data>
+  <data name="Nav_ToolbarTab_Market" xml:space="preserve">
+    <value>Theme Market</value>
+  </data>
+  <data name="Nav_VideoBooth" xml:space="preserve">
+    <value>Visual Presenter</value>
+  </data>
+  <data name="Nav_VideoBooth_Menu" xml:space="preserve">
+    <value>Menu</value>
+  </data>
+  <data name="Nav_VideoBooth_Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Nav_ToolbarComponentsHub_Tooltip" xml:space="preserve">
+    <value>Components and More menus for whiteboard and floating toolbars</value>
+  </data>
+  <data name="Nav_ToolbarAppearanceHub_Tooltip" xml:space="preserve">
+    <value>Appearance of floating, whiteboard and visual presenter toolbars</value>
+  </data>
+  <data name="Nav_VideoBooth_Tooltip" xml:space="preserve">
+    <value>Visual presenter components, menu and appearance</value>
+  </data>
+  <data name="Nav_Input_Tooltip" xml:space="preserve">
+    <value>Input modes and realtime ink path</value>
+  </data>
+  <data name="Nav_PalmEraser_Tooltip" xml:space="preserve">
+    <value>Palm eraser detection and calibration</value>
+  </data>
+  <data name="Nav_ToolbarTab_VideoBooth" xml:space="preserve">
+    <value>Visual Presenter Toolbar</value>
+  </data>
+  <data name="Nav_Theme" xml:space="preserve">
+    <value>Themes</value>
+  </data>
+  <data name="Nav_Theme_Tooltip" xml:space="preserve">
+    <value>Floating bar themes and theme market</value>
+  </data>
 </root>

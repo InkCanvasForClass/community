@@ -1,0 +1,42 @@
+<handy:SettingsPage x:Class="Ink_Canvas.Windows.SettingsViews.Pages.PalmEraserAdvancedPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:props="clr-namespace:Ink_Canvas.Properties"
+      xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+      xmlns:pe="clr-namespace:Ink_Canvas.PalmEraserPreview"
+      FillViewport="True"
+      Foreground="{DynamicResource PrimaryTextBrush}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Margin="0,0,0,10">
+            <Button Content="返回手掌擦设置"
+                    Click="GoBack_Click"
+                    Padding="12,3"
+                    Margin="0,0,16,0"
+                    VerticalAlignment="Center" />
+            <Button Content="Raw 尺寸覆盖"
+                    Click="OpenRawSizeOverrideWindow_Click"
+                    DockPanel.Dock="Right"
+                    Padding="12,3"
+                    Margin="16,0,0,0"
+                    VerticalAlignment="Center" />
+            <TextBlock Text="{x:Static props:GestureStrings.Gesture_PalmAdvancedSettingsTitle}"
+                       FontSize="20" FontWeight="SemiBold"
+                       Foreground="{DynamicResource PrimaryTextBrush}"
+                       VerticalAlignment="Center" />
+        </DockPanel>
+
+        <Border Grid.Row="1"
+                Background="{DynamicResource RegionBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                ClipToBounds="True">
+            <pe:EraserPreviewPage x:Name="AdvancedPreviewPage" />
+        </Border>
+    </Grid>
+</handy:SettingsPage>

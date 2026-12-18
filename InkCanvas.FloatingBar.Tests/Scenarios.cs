@@ -27,6 +27,7 @@ namespace InkCanvas.FloatingBar.Tests
 
         internal async Task<int> Run()
         {
+            await FlickerAuditCases();
             await WindowCases();
             await ComponentCases();
             await InteractionCases();
@@ -34,6 +35,8 @@ namespace InkCanvas.FloatingBar.Tests
             await SelectionCases();
             await SelectionDisplayCases();
             await MenuCases();
+            await Case("Handy settings maximize keeps content in the work area and restores backdrop",
+                HandySettingsMaximizeAndRestore);
             if (passed + failed == 0)
             {
                 Console.Error.WriteLine($"No test matches '{_filter}'.");
@@ -70,6 +73,8 @@ namespace InkCanvas.FloatingBar.Tests
             appearance.IsAutoCollapseQuickPanel = false;
             appearance.IsShowQuickPanel = true;
             appearance.ToolbarPosition = position;
+            appearance.HorizontalToolbarDockEdge = HorizontalToolbarDockEdge.Bottom;
+            appearance.VerticalToolbarDockEdge = VerticalToolbarDockEdge.Right;
             appearance.ToolbarMotionPreset = preset;
             appearance.ViewboxFloatingBarScaleTransformValue = scale;
             appearance.EnableFloatingBarShadow = true;

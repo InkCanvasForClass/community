@@ -80,6 +80,17 @@ namespace InkCanvas.FloatingBar.Tests
                 $"{middle} distinct intermediate values in {values.Length} samples, range {values.Min():F2}..{values.Max():F2}");
         }
 
+        internal static void EndpointChange(IEnumerable<double> samples, double start, double end,
+            string label, double tolerance = 0.05)
+        {
+            var values = samples.ToArray();
+            Check(values.All(double.IsFinite), label + ": non-finite frame");
+            Check(Math.Abs(end - start) > tolerance * 2,
+                $"{label}: no distinct endpoints ({start:F2} -> {end:F2})");
+            Check(Math.Abs(values[0] - start) <= tolerance && Math.Abs(values[^1] - end) <= tolerance,
+                $"{label}: expected endpoints {start:F2} -> {end:F2}, got {values[0]:F2} -> {values[^1]:F2}");
+        }
+
         internal static void Near(double expected, double actual, string label, double tolerance = 0.01)
             => Check(double.IsFinite(actual) && Math.Abs(expected - actual) <= tolerance, $"{label}: expected {expected:F3} ±{tolerance}, got {actual:F3}");
 
@@ -90,6 +101,18 @@ namespace InkCanvas.FloatingBar.Tests
 
         internal static Rect Bounds(FrameworkElement child, Visual ancestor)
             => child.TransformToAncestor(ancestor).TransformBounds(new Rect(child.RenderSize));
+
+        internal static Rect OwnerBounds(FrameworkElement child, FrameworkElement owner)
+        {
+            var childOrigin = child.PointToScreen(new Point(0, 0));
+            var ownerOrigin = owner.PointToScreen(new Point(0, 0));
+            var dpi = VisualTreeHelper.GetDpi(owner);
+            return new Rect(
+                (childOrigin.X - ownerOrigin.X) / dpi.DpiScaleX,
+                (childOrigin.Y - ownerOrigin.Y) / dpi.DpiScaleY,
+                child.RenderSize.Width,
+                child.RenderSize.Height);
+        }
 
         internal static bool CanHit(FrameworkElement child, FrameworkElement root)
         {

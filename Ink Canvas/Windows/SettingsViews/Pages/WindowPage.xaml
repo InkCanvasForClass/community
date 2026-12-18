@@ -41,12 +41,24 @@
                             SwitchName="ToggleSwitchWindowChromeRendering"
                             Toggled="ToggleSwitchWindowChromeRendering_Toggled" />
 
-                    <controls:LabeledSettingsCard x:Name="CardAvoidFullScreen"
-                            Header="{x:Static props:AdvancedStrings.AvoidFullScreenHelper}"
-                            Description="{x:Static props:AdvancedStrings.AvoidFullScreenHelperHint}"
-                            Icon="{x:Static handy:SettingsIcons.Cancel}"
-                            SwitchName="ToggleSwitchAvoidFullScreen"
-                            Toggled="ToggleSwitchAvoidFullScreen_Toggled" />
+                    <handy:SettingsCard x:Name="CardAvoidFullScreenPolicy"
+                            Header="{x:Static props:AdvancedStrings.AvoidFullScreenPolicy}"
+                            Description="{x:Static props:AdvancedStrings.AvoidFullScreenPolicyHint}"
+                            Margin="0">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.FullScreen}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ComboBoxAvoidFullScreenPolicy"
+                                SelectionChanged="ComboBoxAvoidFullScreenPolicy_SelectionChanged"
+                                MinWidth="220">
+                            <ComboBoxItem Content="{x:Static props:AdvancedStrings.AvoidFullScreenPolicy_Disabled}" Tag="Disabled" />
+                            <ComboBoxItem Content="{x:Static props:AdvancedStrings.AvoidFullScreenPolicy_WorkArea}" Tag="WorkArea" />
+                            <ComboBoxItem Content="{x:Static props:AdvancedStrings.AvoidFullScreenEdge_Top}" Tag="TopGap" />
+                            <ComboBoxItem Content="{x:Static props:AdvancedStrings.AvoidFullScreenEdge_Bottom}" Tag="BottomGap" />
+                            <ComboBoxItem Content="{x:Static props:AdvancedStrings.AvoidFullScreenEdge_Left}" Tag="LeftGap" />
+                            <ComboBoxItem Content="{x:Static props:AdvancedStrings.AvoidFullScreenEdge_Right}" Tag="RightGap" />
+                        </ComboBox>
+                    </handy:SettingsCard>
 
                     <controls:LabeledSettingsCard x:Name="CardMultiScreenSupport"
                             Header="{x:Static props:WindowStrings.MultiScreenSupport}"

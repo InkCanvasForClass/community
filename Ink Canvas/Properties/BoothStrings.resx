@@ -54,6 +54,48 @@
   <data name="Import" xml:space="preserve">
     <value>导入</value>
   </data>
+  <data name="Export" xml:space="preserve">
+    <value>导出</value>
+  </data>
+  <data name="ExportTitle" xml:space="preserve">
+    <value>导出展台照片</value>
+  </data>
+  <data name="ExportSelectAll" xml:space="preserve">
+    <value>全选</value>
+  </data>
+  <data name="ExportSelectNone" xml:space="preserve">
+    <value>全不选</value>
+  </data>
+  <data name="ExportFolder" xml:space="preserve">
+    <value>导出位置</value>
+  </data>
+  <data name="ExportBrowse" xml:space="preserve">
+    <value>浏览…</value>
+  </data>
+  <data name="ExportStart" xml:space="preserve">
+    <value>开始导出</value>
+  </data>
+  <data name="ExportCancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="ExportEmpty" xml:space="preserve">
+    <value>还没有拍摄任何照片</value>
+  </data>
+  <data name="ExportDone" xml:space="preserve">
+    <value>已导出 {0} 张照片到：{1}</value>
+  </data>
+  <data name="ExportFailed" xml:space="preserve">
+    <value>导出失败</value>
+  </data>
+  <data name="BackToWhiteboard" xml:space="preserve">
+    <value>返回白板</value>
+  </data>
+  <data name="Minimize" xml:space="preserve">
+    <value>最小化</value>
+  </data>
+  <data name="ExitBooth" xml:space="preserve">
+    <value>退出展台</value>
+  </data>
   <data name="ToolbarMenu" xml:space="preserve">
     <value>展台菜单</value>
   </data>
@@ -89,6 +131,9 @@
   </data>
   <data name="Resolution_Tooltip" xml:space="preserve">
     <value>展台/截图分辨率</value>
+  </data>
+  <data name="Move" xml:space="preserve">
+    <value>移动</value>
   </data>
   <data name="Rotate" xml:space="preserve">
     <value>旋转</value>
@@ -170,5 +215,32 @@
   </data>
   <data name="ScanModeGrayscale" xml:space="preserve">
     <value>灰度模式</value>
+  </data>
+  <data name="PhotoCorrection" xml:space="preserve">
+    <value>照片矫正</value>
+  </data>
+  <data name="EnablePhotoCorrection" xml:space="preserve">
+    <value>拍照后自动矫正</value>
+  </data>
+  <data name="PhotoCorrectionDesc" xml:space="preserve">
+    <value>拍照后自动检测纸张边缘、拉正透视并增强文字清晰度。</value>
+  </data>
+  <data name="ScanEnhance" xml:space="preserve">
+    <value>文档扫描增强</value>
+  </data>
+  <data name="ScanEnhanceDesc" xml:space="preserve">
+    <value>拍照时自动净化纸张背景并增强文字对比度。</value>
+  </data>
+  <data name="MenuOpacity" xml:space="preserve">
+    <value>菜单不透明度</value>
+  </data>
+  <data name="MenuOpacityDesc" xml:space="preserve">
+    <value>调整视频展台弹出菜单的不透明度。</value>
+  </data>
+  <data name="ToolbarAppearance" xml:space="preserve">
+    <value>工具栏外观</value>
+  </data>
+  <data name="ToolbarAppearanceDesc" xml:space="preserve">
+    <value>视频展台沿用白板工具栏的透明度与缩放设置。</value>
   </data>
 </root>

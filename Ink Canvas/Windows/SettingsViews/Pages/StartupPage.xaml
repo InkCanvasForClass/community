@@ -186,7 +186,7 @@
                                        VerticalAlignment="Center"
                                        MaxWidth="200"
                                        TextTrimming="CharacterEllipsis"
-                                       Foreground="Gray"/>
+                                       Foreground="{DynamicResource SecondaryTextBrush}"/>
                             <Button x:Name="ButtonBrowseCustomSplash"
                                     Content="{x:Static props:StorageStrings.Storage_PathBrowse}"
                                     Padding="10,3"

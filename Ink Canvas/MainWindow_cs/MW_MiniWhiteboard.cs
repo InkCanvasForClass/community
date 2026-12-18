@@ -1,4 +1,5 @@
 using Ink_Canvas.Controls;
+using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
 using System.Windows;
 using System.Windows.Controls.Primitives;
@@ -122,9 +123,16 @@ namespace Ink_Canvas
         /// </summary>
         internal void ShowWhiteboardModeSelectionPopup(FrameworkElement placementTarget)
         {
+            if (AnimationsHelper.IsPopupTargetingOpen(WhiteboardModeSelectionPopup))
+            {
+                AnimationsHelper.HidePopupWithSlideAndFade(WhiteboardModeSelectionPopup);
+                return;
+            }
+
+            HideSubPanels();
             WhiteboardModeSelectionPopup.PlacementTarget = placementTarget;
-            WhiteboardModeSelectionPopup.Placement = PlacementMode.Bottom;
-            WhiteboardModeSelectionPopup.IsOpen = true;
+            AnimationsHelper.ShowPopupWithSlideAndFade(WhiteboardModeSelectionPopup);
+            _popupManager?.BringToFront(WhiteboardModeSelectionPopup);
         }
     }
 }

@@ -1,5 +1,7 @@
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Newtonsoft.Json;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 {
@@ -13,6 +15,9 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         [JsonProperty("settings")]
         public Dictionary<string, object> Settings { get; set; } = new Dictionary<string, object>();
+
+        [JsonProperty("hidingRuleset")]
+        public ToolbarRuleset HidingRuleset { get; set; }
 
         public double? GetSettingDouble(string key)
         {
@@ -89,20 +94,11 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                         {
                             new BoardToolbarGroupEntry
                             {
-                                Id = "navigation",
+                                Id = "workspace",
                                 Components = new List<BoardToolbarComponentEntry>
                                 {
-                                    new BoardToolbarComponentEntry { Id = "board.previousPage" },
-                                    new BoardToolbarComponentEntry { Id = "board.pageInfo" },
-                                    new BoardToolbarComponentEntry { Id = "board.nextPage" }
-                                }
-                            },
-                            new BoardToolbarGroupEntry
-                            {
-                                Id = "videoBooth",
-                                Components = new List<BoardToolbarComponentEntry>
-                                {
-                                    new BoardToolbarComponentEntry { Id = "board.videoBooth" }
+                                    new BoardToolbarComponentEntry { Id = "board.videoBooth" },
+                                    new BoardToolbarComponentEntry { Id = "board.exit" }
                                 }
                             }
                         }
@@ -114,7 +110,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                         {
                             new BoardToolbarGroupEntry
                             {
-                                Id = "gesture",
+                                Id = "view",
                                 Components = new List<BoardToolbarComponentEntry>
                                 {
                                     new BoardToolbarComponentEntry { Id = "board.gesture" },
@@ -128,23 +124,12 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                                 {
                                     new BoardToolbarComponentEntry { Id = "board.select" },
                                     new BoardToolbarComponentEntry { Id = "board.pen" },
-                                    new BoardToolbarComponentEntry { Id = "board.inkFreeze" },
                                     new BoardToolbarComponentEntry { Id = "board.roaming" },
                                     new BoardToolbarComponentEntry { Id = "board.eraser" },
-                                    new BoardToolbarComponentEntry { Id = "board.strokeEraser" },
                                     new BoardToolbarComponentEntry { Id = "board.shape" },
                                     new BoardToolbarComponentEntry { Id = "board.insertImage" },
                                     new BoardToolbarComponentEntry { Id = "board.undo" },
                                     new BoardToolbarComponentEntry { Id = "board.redo" }
-                                }
-                            },
-                            new BoardToolbarGroupEntry
-                            {
-                                Id = "system",
-                                Components = new List<BoardToolbarComponentEntry>
-                                {
-                                    new BoardToolbarComponentEntry { Id = "board.tools" },
-                                    new BoardToolbarComponentEntry { Id = "board.exit" }
                                 }
                             }
                         }
@@ -156,17 +141,94 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                         {
                             new BoardToolbarGroupEntry
                             {
-                                Id = "addPage",
+                                Id = "page",
                                 Components = new List<BoardToolbarComponentEntry>
                                 {
+                                    new BoardToolbarComponentEntry { Id = "board.previousPage" },
+                                    new BoardToolbarComponentEntry { Id = "board.pageInfo" },
+                                    new BoardToolbarComponentEntry { Id = "board.nextPage" },
                                     new BoardToolbarComponentEntry { Id = "board.addNewPage" }
                                 }
                             },
                             new BoardToolbarGroupEntry
                             {
-                                Id = "navigation",
+                                Id = "tools",
                                 Components = new List<BoardToolbarComponentEntry>
                                 {
+                                    new BoardToolbarComponentEntry { Id = "board.tools" }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+        }
+
+        /// <summary>
+        /// 视频展台专用默认布局：左侧保留返回/退出展台，中间为书写工具与展台操作，
+        /// 右侧集中放相册展开与翻页按钮，不再在左侧重复翻页。
+        /// </summary>
+        public static BoardToolbarLayoutSettings CreateDefaultVideoBooth()
+        {
+            return new BoardToolbarLayoutSettings
+            {
+                Areas = new List<BoardToolbarAreaEntry>
+                {
+                    new BoardToolbarAreaEntry
+                    {
+                        Id = "left",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new BoardToolbarGroupEntry
+                            {
+                                Id = "workspace",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new BoardToolbarComponentEntry { Id = "board.videoBooth" },
+                                    new BoardToolbarComponentEntry { Id = "board.exit" }
+                                }
+                            }
+                        }
+                    },
+                    new BoardToolbarAreaEntry
+                    {
+                        Id = "center",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new BoardToolbarGroupEntry
+                            {
+                                Id = "tools",
+                                Components = BoardToolbarRegistry.VideoBoothAnnotationToolIds
+                                    .Select(id => new BoardToolbarComponentEntry { Id = id })
+                                    .ToList()
+                            },
+                            new BoardToolbarGroupEntry
+                            {
+                                Id = "videoBooth",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothCaptureItemId },
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothRotateItemId },
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothCorrectionItemId },
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothScanItemId },
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothImportItemId },
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothExportItemId },
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothMenuItemId }
+                                }
+                            }
+                        }
+                    },
+                    new BoardToolbarAreaEntry
+                    {
+                        Id = "right",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new BoardToolbarGroupEntry
+                            {
+                                Id = "page",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothExpandItemId },
                                     new BoardToolbarComponentEntry { Id = "board.previousPage" },
                                     new BoardToolbarComponentEntry { Id = "board.pageInfo" },
                                     new BoardToolbarComponentEntry { Id = "board.nextPage" }

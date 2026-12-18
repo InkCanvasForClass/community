@@ -46,7 +46,43 @@
     <value>Info</value>
   </data>
   <data name="Hotkey_InfoBarMessage" xml:space="preserve">
-    <value>Customize global hotkeys here. Global hotkeys work in all situations, even when the application is not in focus.</value>
+    <value>Global hotkeys are off by default. When the master switch is on, hotkeys follow the current mode and the rules below; when it is off, you can separately allow plugin hotkeys while built-in host hotkeys stay inactive.</value>
+  </data>
+  <data name="Hotkey_EnableGlobalHotkeys" xml:space="preserve">
+    <value>Enable global hotkeys</value>
+  </data>
+  <data name="Hotkey_EnableGlobalHotkeysHint" xml:space="preserve">
+    <value>Master switch. When off, built-in host hotkeys are not registered; plugin hotkeys can be allowed separately below. When on, hotkeys follow the current mode and the options below.</value>
+  </data>
+  <data name="Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff" xml:space="preserve">
+    <value>Keep plugin hotkeys active when global hotkeys are off</value>
+  </data>
+  <data name="Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint" xml:space="preserve">
+    <value>Allow hotkeys registered by plugins through the hotkey service to remain active. Built-in host hotkeys stay off and ignore mouse mode or other context rules.</value>
+  </data>
+  <data name="Hotkey_StatusOff" xml:space="preserve">
+    <value>Status: off. No hotkeys are registered.</value>
+  </data>
+  <data name="Hotkey_StatusOffPluginEnabled" xml:space="preserve">
+    <value>Status: master switch off. Only allowed plugin hotkeys can be active.</value>
+  </data>
+  <data name="Hotkey_StatusOnActive" xml:space="preserve">
+    <value>Status: on. Hotkeys are active in the current mode.</value>
+  </data>
+  <data name="Hotkey_StatusOnInactive" xml:space="preserve">
+    <value>Status: on, but inactive in the current mode. In mouse mode, enable the matching option below.</value>
+  </data>
+  <data name="Hotkey_StatusOnNoneEnabled" xml:space="preserve">
+    <value>Status: on, but all individual hotkeys are disabled.</value>
+  </data>
+  <data name="Hotkey_StateOn" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="Hotkey_StateOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Hotkey_OtherInputBehavior" xml:space="preserve">
+    <value>Other input behavior</value>
   </data>
   <data name="Hotkey_MouseMode" xml:space="preserve">
     <value>Mouse Mode</value>
@@ -55,25 +91,25 @@
     <value>Enable hotkeys in mouse mode</value>
   </data>
   <data name="Hotkey_EnableHotkeysInMouseModeHint" xml:space="preserve">
-    <value>When on, hotkeys will work even in mouse mode</value>
+    <value>When on, global hotkeys are also registered and active in mouse mode. When off, they only work in annotation/whiteboard modes.</value>
   </data>
   <data name="Hotkey_KeepDrawingHotkeysInMouseMode" xml:space="preserve">
     <value>Keep drawing hotkeys in mouse mode</value>
   </data>
   <data name="Hotkey_KeepDrawingHotkeysInMouseModeHint" xml:space="preserve">
-    <value>When the option above is off, keep drawing tool hotkeys to enter annotation mode; other hotkeys remain available to the foreground app</value>
+    <value>When the option above is off, drawing tool hotkeys remain active in mouse mode to enter annotation; other hotkeys pass through to the foreground app.</value>
   </data>
   <data name="Hotkey_PassThroughMouseWheelInDrawingMode" xml:space="preserve">
     <value>Pass-through mouse wheel in drawing mode</value>
   </data>
   <data name="Hotkey_PassThroughMouseWheelInDrawingModeHint" xml:space="preserve">
-    <value>When on, scrolling the mouse wheel in annotation/drawing mode is forwarded to the window underneath (e.g. PowerPoint, Word), no need to switch to mouse mode</value>
+    <value>When on, scrolling the mouse wheel in annotation/whiteboard mode is forwarded to the window underneath (e.g. PowerPoint, Word).</value>
   </data>
   <data name="Hotkey_EnablePPTPageKeyHook" xml:space="preserve">
     <value>Capture PageUp/PageDown during PowerPoint slide shows</value>
   </data>
   <data name="Hotkey_EnablePPTPageKeyHookHint" xml:space="preserve">
-    <value>When on, a low-level keyboard hook maps PageUp and PageDown to the previous and next slide during PowerPoint slide shows</value>
+    <value>When on, PageUp/PageDown switch to the previous/next slide during PowerPoint slide shows.</value>
   </data>
   <data name="Hotkey_BasicOperations" xml:space="preserve">
     <value>Basic Operations</value>

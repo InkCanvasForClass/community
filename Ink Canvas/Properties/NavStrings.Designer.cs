@@ -217,5 +217,49 @@ namespace Ink_Canvas.Properties
         public static string Menu_ToolbarDesc => ResourceManager.GetString(nameof(Menu_ToolbarDesc), _resourceCulture);
 
         public static string Menu_BoardDesc => ResourceManager.GetString(nameof(Menu_BoardDesc), _resourceCulture);
+
+        public static string Nav_InterfaceAndTools => ResourceManager.GetString(nameof(Nav_InterfaceAndTools), _resourceCulture);
+
+        public static string Nav_WhiteboardAndInput => ResourceManager.GetString(nameof(Nav_WhiteboardAndInput), _resourceCulture);
+
+        public static string Nav_TeachAndAutomation => ResourceManager.GetString(nameof(Nav_TeachAndAutomation), _resourceCulture);
+
+        public static string Nav_NotificationsAndUpdate => ResourceManager.GetString(nameof(Nav_NotificationsAndUpdate), _resourceCulture);
+
+        public static string Nav_SystemAndData => ResourceManager.GetString(nameof(Nav_SystemAndData), _resourceCulture);
+
+        public static string Nav_ToolbarComponentsHub => ResourceManager.GetString(nameof(Nav_ToolbarComponentsHub), _resourceCulture);
+
+        public static string Nav_ToolbarAppearanceHub => ResourceManager.GetString(nameof(Nav_ToolbarAppearanceHub), _resourceCulture);
+
+        public static string Nav_ToolbarTab_Floating => ResourceManager.GetString(nameof(Nav_ToolbarTab_Floating), _resourceCulture);
+
+        public static string Nav_ToolbarTab_Board => ResourceManager.GetString(nameof(Nav_ToolbarTab_Board), _resourceCulture);
+
+        public static string Nav_ToolbarTab_Themes => ResourceManager.GetString(nameof(Nav_ToolbarTab_Themes), _resourceCulture);
+
+        public static string Nav_ToolbarTab_Market => ResourceManager.GetString(nameof(Nav_ToolbarTab_Market), _resourceCulture);
+
+        public static string Nav_VideoBooth => ResourceManager.GetString(nameof(Nav_VideoBooth), _resourceCulture);
+
+        public static string Nav_VideoBooth_Menu => ResourceManager.GetString(nameof(Nav_VideoBooth_Menu), _resourceCulture);
+
+        public static string Nav_VideoBooth_Appearance => ResourceManager.GetString(nameof(Nav_VideoBooth_Appearance), _resourceCulture);
+
+        public static string Nav_ToolbarComponentsHub_Tooltip => ResourceManager.GetString(nameof(Nav_ToolbarComponentsHub_Tooltip), _resourceCulture);
+
+        public static string Nav_ToolbarAppearanceHub_Tooltip => ResourceManager.GetString(nameof(Nav_ToolbarAppearanceHub_Tooltip), _resourceCulture);
+
+        public static string Nav_VideoBooth_Tooltip => ResourceManager.GetString(nameof(Nav_VideoBooth_Tooltip), _resourceCulture);
+
+        public static string Nav_Input_Tooltip => ResourceManager.GetString(nameof(Nav_Input_Tooltip), _resourceCulture);
+
+        public static string Nav_PalmEraser_Tooltip => ResourceManager.GetString(nameof(Nav_PalmEraser_Tooltip), _resourceCulture);
+
+        public static string Nav_ToolbarTab_VideoBooth => ResourceManager.GetString(nameof(Nav_ToolbarTab_VideoBooth), _resourceCulture);
+
+        public static string Nav_Theme => ResourceManager.GetString(nameof(Nav_Theme), _resourceCulture);
+
+        public static string Nav_Theme_Tooltip => ResourceManager.GetString(nameof(Nav_Theme_Tooltip), _resourceCulture);
     }
 }

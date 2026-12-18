@@ -608,8 +608,7 @@ namespace Ink_Canvas
         public void UpdateCustomIconsInComboBox()
         {
             var page = Application.Current.Windows.OfType<Window>()
-                .SelectMany(w => FindVisualChildren<iNKORE.UI.WPF.Modern.Controls.NavigationView>(w))
-                .SelectMany(nv => FindVisualChildren<Windows.SettingsViews.Pages.ToolbarAppearancePage>(nv))
+                .SelectMany(w => FindVisualChildren<Windows.SettingsViews.Pages.ToolbarAppearancePage>(w))
                 .FirstOrDefault();
             if (page == null) return;
 
@@ -852,25 +851,151 @@ namespace Ink_Canvas
 
         #region Gesture
 
+        /// <summary>正在把设置回填到开关 UI 时忽略 Toggled，避免写回或互斥逻辑改到别的上下文。</summary>
+        private bool _isApplyingGestureToggles;
+
+        /// <summary>当前手势上下文：视频展台优先，其次白板，最后桌面批注。</summary>
+        private bool IsBoothGestureContext => _isVideoPresenterSpecialMode;
+
+        private bool IsBoardGestureContext => !_isVideoPresenterSpecialMode && currentMode == 1;
+
+        /// <summary>
+        /// 双指平移/缩放/旋转只服务笔或批注工具。选择、橡皮、形状、漫游和鼠标工具
+        /// 不消费这三个开关，继续走各自的多指擦除/多指绘制路径。
+        /// 某些启动态会保留 cursor + EditingMode.Ink，这时仍视为批注笔。
+        /// </summary>
+        private bool IsCanvasTwoFingerGestureEligibleForCurrentTool()
+        {
+            if (_isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null)
+                return true;
+            if (IsBoardRoamingMode || drawingShapeMode != 0)
+                return false;
+            if (string.Equals(_currentToolMode, "pen", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(_currentToolMode, "color", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrEmpty(_currentToolMode)
+                && !string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
+                return false;
+            return GetPalmLogicalEditingMode() == InkCanvasEditingMode.Ink;
+        }
+
+        private bool GestureMultiTouchEnabledForCurrentContext => IsBoothGestureContext
+            ? Settings.Gesture.IsEnableMultiTouchModeBooth
+            : IsBoardGestureContext ? Settings.Gesture.IsEnableMultiTouchModeBoard : Settings.Gesture.IsEnableMultiTouchMode;
+
+        private bool GestureTwoFingerTranslateConfiguredForCurrentContext => IsBoothGestureContext
+            ? Settings.Gesture.IsEnableTwoFingerTranslateBooth
+            : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerTranslateBoard : Settings.Gesture.IsEnableTwoFingerTranslate;
+
+        private bool GestureTwoFingerZoomConfiguredForCurrentContext => IsBoothGestureContext
+            ? Settings.Gesture.IsEnableTwoFingerZoomBooth
+            : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerZoomBoard : Settings.Gesture.IsEnableTwoFingerZoom;
+
+        private bool GestureTwoFingerRotationConfiguredForCurrentContext => IsBoothGestureContext
+            ? Settings.Gesture.IsEnableTwoFingerRotationBooth
+            : IsBoardGestureContext ? Settings.Gesture.IsEnableTwoFingerRotationBoard : Settings.Gesture.IsEnableTwoFingerRotation;
+
+        /// <summary>
+        /// 三个双指开关的持久化值保持不变；多指书写开启期间只临时抑制它们生效。
+        /// </summary>
+        private bool TwoFingerGesturesSuppressedByMultiTouchWriting =>
+            GestureMultiTouchEnabledForCurrentContext || isInMultiTouchMode;
+
+        private bool GestureTwoFingerTranslateEnabledForCurrentContext =>
+            !TwoFingerGesturesSuppressedByMultiTouchWriting
+            && GestureTwoFingerTranslateConfiguredForCurrentContext;
+
+        private bool GestureTwoFingerZoomEnabledForCurrentContext =>
+            !TwoFingerGesturesSuppressedByMultiTouchWriting
+            && GestureTwoFingerZoomConfiguredForCurrentContext;
+
+        private bool GestureTwoFingerRotationEnabledForCurrentContext =>
+            !TwoFingerGesturesSuppressedByMultiTouchWriting
+            && GestureTwoFingerRotationConfiguredForCurrentContext;
+
+        private void SetGestureMultiTouchEnabledForCurrentContext(bool value)
+        {
+            if (IsBoothGestureContext) Settings.Gesture.IsEnableMultiTouchModeBooth = value;
+            else if (IsBoardGestureContext) Settings.Gesture.IsEnableMultiTouchModeBoard = value;
+            else Settings.Gesture.IsEnableMultiTouchMode = value;
+        }
+
+        private void SetGestureTwoFingerTranslateEnabledForCurrentContext(bool value)
+        {
+            if (IsBoothGestureContext) Settings.Gesture.IsEnableTwoFingerTranslateBooth = value;
+            else if (IsBoardGestureContext) Settings.Gesture.IsEnableTwoFingerTranslateBoard = value;
+            else Settings.Gesture.IsEnableTwoFingerTranslate = value;
+        }
+
+        private void SetGestureTwoFingerZoomEnabledForCurrentContext(bool value)
+        {
+            if (IsBoothGestureContext) Settings.Gesture.IsEnableTwoFingerZoomBooth = value;
+            else if (IsBoardGestureContext) Settings.Gesture.IsEnableTwoFingerZoomBoard = value;
+            else Settings.Gesture.IsEnableTwoFingerZoom = value;
+        }
+
+        private void SetGestureTwoFingerRotationEnabledForCurrentContext(bool value)
+        {
+            if (IsBoothGestureContext) Settings.Gesture.IsEnableTwoFingerRotationBooth = value;
+            else if (IsBoardGestureContext) Settings.Gesture.IsEnableTwoFingerRotationBoard = value;
+            else Settings.Gesture.IsEnableTwoFingerRotation = value;
+        }
+
+        /// <summary>当前上下文对应哪一套手势菜单：桌面用浮动栏菜单，白板/展台用板工具栏菜单。</summary>
+        private GesturePopupContent GesturePopupForCurrentContext
+            => IsBoardGestureContext || IsBoothGestureContext
+                ? BoardGesturePopupContent
+                : FloatingBarGesturePopupContent;
+
+        /// <summary>把当前上下文的手势设置回填到对应菜单的开关上（不触发写回）。</summary>
+        private void RefreshGestureTogglesForCurrentContext()
+        {
+            var content = GesturePopupForCurrentContext;
+            if (content == null) return;
+
+            _isApplyingGestureToggles = true;
+            try
+            {
+                bool multiTouch = GestureMultiTouchEnabledForCurrentContext;
+                content.MultiTouchToggle.IsOn = multiTouch;
+                content.TwoFingerTranslateToggle.IsOn =
+                    GestureTwoFingerTranslateConfiguredForCurrentContext;
+                content.TwoFingerZoomToggle.IsOn =
+                    GestureTwoFingerZoomConfiguredForCurrentContext;
+                content.TwoFingerRotationToggle.IsOn =
+                    GestureTwoFingerRotationConfiguredForCurrentContext;
+                content.TwoFingerTranslateToggle.IsEnabled = !multiTouch;
+                content.TwoFingerZoomToggle.IsEnabled = !multiTouch;
+                content.TwoFingerRotationToggle.IsEnabled = !multiTouch;
+                string suppressedTip = multiTouch
+                    ? "多指书写开启期间暂时停用；关闭多指书写后恢复原设置。"
+                    : null;
+                content.TwoFingerTranslateToggle.ToolTip = suppressedTip;
+                content.TwoFingerZoomToggle.ToolTip = suppressedTip;
+                content.TwoFingerRotationToggle.ToolTip = suppressedTip;
+            }
+            finally
+            {
+                _isApplyingGestureToggles = false;
+            }
+        }
 
         private void ToggleSwitchEnableTwoFingerZoom_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!isLoaded) return;
+            if (!isLoaded || _isApplyingGestureToggles) return;
 
             var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
             bool isOn = toggle.IsOn;
 
-            if (sender == BoardToggleSwitchEnableTwoFingerZoom)
-                Settings.Gesture.IsEnableTwoFingerZoomBoard = isOn;
-            else
-                Settings.Gesture.IsEnableTwoFingerZoom = isOn;
+            SetGestureTwoFingerZoomEnabledForCurrentContext(isOn);
 
             if (isOn)
             {
-                if (sender == BoardToggleSwitchEnableTwoFingerZoom)
-                    BoardToggleSwitchEnableMultiTouchMode.IsOn = false;
-                else
-                    ToggleSwitchEnableMultiTouchMode.IsOn = false;
+                // 同一上下文内：开双指手势会关掉多指书写（其 Toggled 负责退出运行时）。
+                SetGestureMultiTouchEnabledForCurrentContext(false);
+                var content = GesturePopupForCurrentContext;
+                if (content?.MultiTouchToggle != null)
+                    content.MultiTouchToggle.IsOn = false;
             }
 
             CheckEnableTwoFingerGestureBtnColorPrompt();
@@ -880,145 +1005,119 @@ namespace Ink_Canvas
 
         private void ToggleSwitchEnableMultiTouchMode_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!isLoaded) return;
+            if (!isLoaded || _isApplyingGestureToggles) return;
             var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
             bool isOn = toggle.IsOn;
-            bool isBoardSender = sender == BoardToggleSwitchEnableMultiTouchMode;
 
-            if (isBoardSender)
-                Settings.Gesture.IsEnableMultiTouchModeBoard = isOn;
-            else
-                Settings.Gesture.IsEnableMultiTouchMode = isOn;
+            SetGestureMultiTouchEnabledForCurrentContext(isOn);
 
             // 切换多指书写会改变触摸的采集方式：先清掉上一次留下的采集/捕获残余状态，
             // 否则残留的活动触点集合与触摸捕获会影响后续手势判定
             ResetTouchInputStateForMultiTouchToggle();
 
-            if (isOn)
-            {
-                if (!isInMultiTouchMode)
-                {
-                    // 保存当前编辑模式和绘图工具状态
-                    InkCanvasEditingMode currentEditingMode = inkCanvas.EditingMode;
-                    int currentDrawingShapeMode = drawingShapeMode;
-                    bool currentForceEraser = forceEraser;
-
-                    inkCanvas.StylusDown += MainWindow_StylusDown;
-                    inkCanvas.StylusMove += MainWindow_StylusMove;
-                    inkCanvas.StylusUp += MainWindow_StylusUp;
-                    inkCanvas.TouchDown += MainWindow_TouchDown;
-                    inkCanvas.TouchDown -= Main_Grid_TouchDown;
-
-                    // 先设为None再设回原来的模式，避免可能的事件冲突
-                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
-                    // 保存非笔画元素（如图片）
-                    var preservedElements = PreserveNonStrokeElements();
-                    inkCanvas.Children.Clear();
-                    // 恢复非笔画元素
-                    RestoreNonStrokeElements(preservedElements);
-                    isInMultiTouchMode = true;
-
-                    palmEraserWasEnabledBeforeMultiTouch = Settings.Canvas.EnablePalmEraser;
-                    Settings.Canvas.EnablePalmEraser = false;
-                    SaveSettingsToFile();
-
-                    // 恢复到之前的编辑状态
-                    inkCanvas.EditingMode = currentEditingMode;
-                    drawingShapeMode = currentDrawingShapeMode;
-                    forceEraser = currentForceEraser;
-                }
-            }
-            else
-            {
-                if (isInMultiTouchMode)
-                {
-                    // 保存当前编辑模式和绘图工具状态
-                    InkCanvasEditingMode currentEditingMode = inkCanvas.EditingMode;
-                    int currentDrawingShapeMode = drawingShapeMode;
-                    bool currentForceEraser = forceEraser;
-
-                    inkCanvas.StylusDown -= MainWindow_StylusDown;
-                    inkCanvas.StylusMove -= MainWindow_StylusMove;
-                    inkCanvas.StylusUp -= MainWindow_StylusUp;
-                    inkCanvas.TouchDown -= MainWindow_TouchDown;
-                    inkCanvas.TouchDown += Main_Grid_TouchDown;
-
-                    // 先设为None再设回原来的模式，避免可能的事件冲突
-                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
-                    // 保存非笔画元素（如图片）
-                    var preservedElements = PreserveNonStrokeElements();
-                    inkCanvas.Children.Clear();
-                    // 恢复非笔画元素
-                    RestoreNonStrokeElements(preservedElements);
-                    isInMultiTouchMode = false;
-
-                    if (palmEraserWasEnabledBeforeMultiTouch)
-                    {
-                        Settings.Canvas.EnablePalmEraser = true;
-                        SaveSettingsToFile();
-                    }
-
-                    // 恢复到之前的编辑状态
-                    inkCanvas.EditingMode = currentEditingMode;
-                    drawingShapeMode = currentDrawingShapeMode;
-                    forceEraser = currentForceEraser;
-                }
-            }
+            ApplyMultiTouchModeRuntime(isOn);
 
             EnsureRealtimeStylusPipelineBinding();
 
-            // 如果启用多指书写模式，强制禁用同模式下的所有双指手势
-            if (isOn)
-            {
-                if (isBoardSender)
-                {
-                    Settings.Gesture.IsEnableTwoFingerTranslateBoard = false;
-                    Settings.Gesture.IsEnableTwoFingerZoomBoard = false;
-                    Settings.Gesture.IsEnableTwoFingerRotationBoard = false;
-                    if (BoardToggleSwitchEnableTwoFingerTranslate != null)
-                        BoardToggleSwitchEnableTwoFingerTranslate.IsOn = false;
-                    if (BoardToggleSwitchEnableTwoFingerZoom != null)
-                        BoardToggleSwitchEnableTwoFingerZoom.IsOn = false;
-                    if (BoardToggleSwitchEnableTwoFingerRotation != null)
-                        BoardToggleSwitchEnableTwoFingerRotation.IsOn = false;
-                }
-                else
-                {
-                    Settings.Gesture.IsEnableTwoFingerTranslate = false;
-                    Settings.Gesture.IsEnableTwoFingerZoom = false;
-                    Settings.Gesture.IsEnableTwoFingerRotation = false;
-                    if (ToggleSwitchEnableTwoFingerTranslate != null)
-                        ToggleSwitchEnableTwoFingerTranslate.IsOn = false;
-                    if (ToggleSwitchEnableTwoFingerZoom != null)
-                        ToggleSwitchEnableTwoFingerZoom.IsOn = false;
-                    if (ToggleSwitchEnableTwoFingerRotation != null)
-                        ToggleSwitchEnableTwoFingerRotation.IsOn = false;
-                }
-            }
+            // 多指书写期间只临时抑制双指手势，不能覆盖用户原来的三个持久化开关。
+            RefreshGestureTogglesForCurrentContext();
 
             CheckEnableTwoFingerGestureBtnColorPrompt();
             PushWinRTInkGateSnapshots();
             SaveSettingsToFile();
         }
 
+        /// <summary>
+        /// 按目标状态重建多指书写的触摸采集方式（不写开关 UI）。
+        /// 触摸采集靠事件订阅切换，是全局运行时状态；三个模式的手势设置各自独立，
+        /// 切换模式后必须调用此方法把运行时对齐到新模式。
+        /// </summary>
+        private void ApplyMultiTouchModeRuntime(bool enable)
+        {
+            if (inkCanvas == null || isInMultiTouchMode == enable) return;
+
+            var currentEditingMode = inkCanvas.EditingMode;
+            int currentDrawingShapeMode = drawingShapeMode;
+            bool currentForceEraser = forceEraser;
+
+            if (enable)
+            {
+                inkCanvas.StylusDown += MainWindow_StylusDown;
+                inkCanvas.StylusMove += MainWindow_StylusMove;
+                inkCanvas.StylusUp += MainWindow_StylusUp;
+                inkCanvas.TouchDown += MainWindow_TouchDown;
+                inkCanvas.TouchDown -= Main_Grid_TouchDown;
+            }
+            else
+            {
+                inkCanvas.StylusDown -= MainWindow_StylusDown;
+                inkCanvas.StylusMove -= MainWindow_StylusMove;
+                inkCanvas.StylusUp -= MainWindow_StylusUp;
+                inkCanvas.TouchDown -= MainWindow_TouchDown;
+                inkCanvas.TouchDown += Main_Grid_TouchDown;
+            }
+
+            // 先设为 None 再设回原来的模式，避免可能的事件冲突
+            inkCanvas.EditingMode = InkCanvasEditingMode.None;
+            var preservedElements = PreserveNonStrokeElements();
+            inkCanvas.Children.Clear();
+            RestoreNonStrokeElements(preservedElements);
+            isInMultiTouchMode = enable;
+
+            if (enable)
+            {
+                palmEraserWasEnabledBeforeMultiTouch = Settings.Canvas.EnablePalmEraser;
+                Settings.Canvas.EnablePalmEraser = false;
+            }
+            else if (palmEraserWasEnabledBeforeMultiTouch)
+            {
+                Settings.Canvas.EnablePalmEraser = true;
+            }
+
+            inkCanvas.EditingMode = currentEditingMode;
+            drawingShapeMode = currentDrawingShapeMode;
+            forceEraser = currentForceEraser;
+            EnsureRealtimeStylusPipelineBinding();
+            SaveSettingsToFile();
+        }
+
+        /// <summary>
+        /// 切换模式（桌面/白板/展台）后，把多指书写的运行时状态对齐到目标模式自己的设置。
+        /// 否则会出现“开关显示开着但实际手势不生效、必须手动关一次再开”的不一致。
+        /// </summary>
+        private void SyncMultiTouchModeWithCurrentMode()
+        {
+            if (!isLoaded || inkCanvas == null) return;
+
+            bool target = GestureMultiTouchEnabledForCurrentContext;
+            if (isInMultiTouchMode == target)
+            {
+                RefreshGestureTogglesForCurrentContext();
+                CheckEnableTwoFingerGestureBtnColorPrompt();
+                return;
+            }
+
+            ResetTouchInputStateForMultiTouchToggle();
+            ApplyMultiTouchModeRuntime(target);
+            RefreshGestureTogglesForCurrentContext();
+            CheckEnableTwoFingerGestureBtnColorPrompt();
+        }
+
         private void ToggleSwitchEnableTwoFingerTranslate_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!isLoaded) return;
+            if (!isLoaded || _isApplyingGestureToggles) return;
 
             var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
             bool isOn = toggle.IsOn;
 
-            if (sender == BoardToggleSwitchEnableTwoFingerTranslate)
-                Settings.Gesture.IsEnableTwoFingerTranslateBoard = isOn;
-            else
-                Settings.Gesture.IsEnableTwoFingerTranslate = isOn;
+            SetGestureTwoFingerTranslateEnabledForCurrentContext(isOn);
 
             if (isOn)
             {
-                if (sender == BoardToggleSwitchEnableTwoFingerTranslate)
-                    BoardToggleSwitchEnableMultiTouchMode.IsOn = false;
-                else
-                    ToggleSwitchEnableMultiTouchMode.IsOn = false;
+                SetGestureMultiTouchEnabledForCurrentContext(false);
+                var content = GesturePopupForCurrentContext;
+                if (content?.MultiTouchToggle != null)
+                    content.MultiTouchToggle.IsOn = false;
             }
 
             CheckEnableTwoFingerGestureBtnColorPrompt();
@@ -1028,22 +1127,19 @@ namespace Ink_Canvas
 
         private void ToggleSwitchEnableTwoFingerRotation_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!isLoaded) return;
+            if (!isLoaded || _isApplyingGestureToggles) return;
 
             var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
             bool isOn = toggle.IsOn;
 
-            if (sender == BoardToggleSwitchEnableTwoFingerRotation)
-                Settings.Gesture.IsEnableTwoFingerRotationBoard = isOn;
-            else
-                Settings.Gesture.IsEnableTwoFingerRotation = isOn;
+            SetGestureTwoFingerRotationEnabledForCurrentContext(isOn);
 
             if (isOn)
             {
-                if (sender == BoardToggleSwitchEnableTwoFingerRotation)
-                    BoardToggleSwitchEnableMultiTouchMode.IsOn = false;
-                else
-                    ToggleSwitchEnableMultiTouchMode.IsOn = false;
+                SetGestureMultiTouchEnabledForCurrentContext(false);
+                var content = GesturePopupForCurrentContext;
+                if (content?.MultiTouchToggle != null)
+                    content.MultiTouchToggle.IsOn = false;
             }
 
             CheckEnableTwoFingerGestureBtnColorPrompt();
@@ -1105,7 +1201,12 @@ namespace Ink_Canvas
             Settings.Advanced.IsEnableEdgeGestureUtil = false;
             Settings.Advanced.EdgeGestureUtilOnlyAffectBlackboardMode = false;
             Settings.Advanced.IsEnableFullScreenHelper = false;
-            Settings.Advanced.IsEnableAvoidFullScreenHelper = OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows11;
+            bool avoidFullScreenRecommended =
+                OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows11;
+            Settings.Advanced.IsEnableAvoidFullScreenHelper = avoidFullScreenRecommended;
+            Settings.Advanced.AvoidFullScreenPolicy = avoidFullScreenRecommended
+                ? AvoidFullScreenPolicy.WorkArea
+                : AvoidFullScreenPolicy.Disabled;
             Settings.Advanced.IsEnableForceFullScreen = false;
             Settings.Advanced.IsEnableDPIChangeDetection = false;
             Settings.Advanced.IsEnableResolutionChangeDetection = false;
@@ -1191,6 +1292,11 @@ namespace Ink_Canvas
 
             Settings.Canvas.InkWidth = 2.5;
             Settings.Canvas.IsShowCursor = false;
+            Settings.Canvas.MouseCursorType = 0;
+            Settings.Canvas.CustomMouseCursorPath = "";
+            Settings.Canvas.PenCursorType = 0;
+            Settings.Canvas.CustomPenCursorPath = "";
+            Settings.CursorSettingsMigrated = true;
             Settings.Canvas.InkStyle = 0;
             Settings.Canvas.HighlighterWidth = 20;
             Settings.Canvas.EraserSize = 1;
@@ -1198,9 +1304,6 @@ namespace Ink_Canvas
             Settings.Canvas.EraserShapeType = 1;
             Settings.Canvas.HideStrokeWhenSelecting = false;
             Settings.Canvas.ClearCanvasAndClearTimeMachine = false;
-            Settings.Canvas.FitToCurve = false;
-            Settings.Canvas.UseAdvancedBezierSmoothing = true;
-            Settings.Canvas.MergeInkSmoothingWithUndo = false;
             Settings.Canvas.EnablePressureTouchMode = false;
             Settings.Canvas.DisablePressure = false;
             Settings.Canvas.AutoStraightenLine = true;
@@ -1211,6 +1314,8 @@ namespace Ink_Canvas
             Settings.Canvas.LineEndpointSnappingThreshold = 15;
             Settings.Canvas.UsingWhiteboard = false;
             Settings.Canvas.HyperbolaAsymptoteOption = 0;
+            Settings.Appearance.ToolbarIconStyle = 2;
+            Settings.ToolbarOriginalIconDefaultMigrated = true;
 
             Settings.Gesture.IsEnableTwoFingerTranslate = true;
             Settings.Gesture.IsEnableTwoFingerZoom = false;
@@ -1317,36 +1422,22 @@ namespace Ink_Canvas
         {
             try
             {
-                string currentMode = GetCurrentSelectedMode();
-
-                bool isCursorSolid = currentMode == "cursor";
-                bool isPenSolid = currentMode == "pen" || currentMode == "color";
-                bool isCircleEraserSolid = currentMode == "eraser";
-                bool isStrokeEraserSolid = currentMode == "eraserByStrokes";
-                bool isLassoSolid = currentMode == "select";
-
-                void SetIcon(ToolbarImageButton btn, bool isSolid, string solidGeom, string linedGeom)
+                void SetIcon(ToolbarImageButton btn, string iconName)
                 {
                     if (btn == null) return;
-                    InkResourceCache.SetGeometry(btn.Icon, isSolid ? solidGeom : linedGeom);
+                    InkResourceCache.SetGeometry(btn.Icon, ToolbarSvgIcons.Current(iconName));
                 }
 
-                if (Settings.Appearance.UseLegacyFloatingBarUI)
-                {
-                    SetIcon(Cursor_Icon, isCursorSolid, XamlGraphicsIconGeometries.LegacySolidCursorIcon, XamlGraphicsIconGeometries.LegacyLinedCursorIcon);
-                    SetIcon(Pen_Icon, isPenSolid, XamlGraphicsIconGeometries.LegacySolidPenIcon, XamlGraphicsIconGeometries.LegacyLinedPenIcon);
-                    SetIcon(EraserByStrokes_Icon, isStrokeEraserSolid, XamlGraphicsIconGeometries.LegacySolidEraserStrokeIcon, XamlGraphicsIconGeometries.LegacyLinedEraserStrokeIcon);
-                    SetIcon(Eraser_Icon, isCircleEraserSolid, XamlGraphicsIconGeometries.LegacySolidEraserCircleIcon, XamlGraphicsIconGeometries.LegacyLinedEraserCircleIcon);
-                    SetIcon(SymbolIconSelect, isLassoSolid, XamlGraphicsIconGeometries.LegacySolidLassoSelectIcon, XamlGraphicsIconGeometries.LegacyLinedLassoSelectIcon);
-                }
-                else
-                {
-                    SetIcon(Cursor_Icon, isCursorSolid, XamlGraphicsIconGeometries.SolidCursorIcon, XamlGraphicsIconGeometries.LinedCursorIcon);
-                    SetIcon(Pen_Icon, isPenSolid, XamlGraphicsIconGeometries.SolidPenIcon, XamlGraphicsIconGeometries.LinedPenIcon);
-                    SetIcon(EraserByStrokes_Icon, isStrokeEraserSolid, XamlGraphicsIconGeometries.SolidEraserStrokeIcon, XamlGraphicsIconGeometries.LinedEraserStrokeIcon);
-                    SetIcon(Eraser_Icon, isCircleEraserSolid, XamlGraphicsIconGeometries.SolidEraserCircleIcon, XamlGraphicsIconGeometries.LinedEraserCircleIcon);
-                    SetIcon(SymbolIconSelect, isLassoSolid, XamlGraphicsIconGeometries.SolidLassoSelectIcon, XamlGraphicsIconGeometries.LinedLassoSelectIcon);
-                }
+                SetIcon(Cursor_Icon, "cursor");
+                foreach (var penButton in _penToolbarButtons)
+                    SetIcon(penButton.Value, GetPenIconName(penButton.Key));
+                if (_penToolbarButtons.Count == 0)
+                    SetIcon(Pen_Icon, "pen");
+                SetIcon(EraserByStrokes_Icon, "stroke-eraser");
+                SetIcon(Eraser_Icon, "eraser");
+                SetIcon(SymbolIconSelect, "lasso");
+                SetIcon(Roaming_Icon, "roaming");
+                SetIcon(ShapeDrawFloatingBarBtn, "shapes");
             }
             catch (Exception ex)
             {
@@ -1356,41 +1447,23 @@ namespace Ink_Canvas
 
         public string GetCorrectIcon(string iconType, bool isSolid = false)
         {
-            if (Settings.Appearance.UseLegacyFloatingBarUI)
+            string iconName = iconType switch
             {
-                // 使用老版图标
-                switch (iconType)
-                {
-                    case "cursor":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidCursorIcon : XamlGraphicsIconGeometries.LegacyLinedCursorIcon;
-                    case "pen":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidPenIcon : XamlGraphicsIconGeometries.LegacyLinedPenIcon;
-                    case "eraserStroke":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidEraserStrokeIcon : XamlGraphicsIconGeometries.LegacyLinedEraserStrokeIcon;
-                    case "eraserCircle":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidEraserCircleIcon : XamlGraphicsIconGeometries.LegacyLinedEraserCircleIcon;
-                    case "lassoSelect":
-                        return isSolid ? XamlGraphicsIconGeometries.LegacySolidLassoSelectIcon : XamlGraphicsIconGeometries.LegacyLinedLassoSelectIcon;
-                }
-            }
-            else
-            {
-                // 使用新版图标
-                switch (iconType)
-                {
-                    case "cursor":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidCursorIcon : XamlGraphicsIconGeometries.LinedCursorIcon;
-                    case "pen":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidPenIcon : XamlGraphicsIconGeometries.LinedPenIcon;
-                    case "eraserStroke":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidEraserStrokeIcon : XamlGraphicsIconGeometries.LinedEraserStrokeIcon;
-                    case "eraserCircle":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidEraserCircleIcon : XamlGraphicsIconGeometries.LinedEraserCircleIcon;
-                    case "lassoSelect":
-                        return isSolid ? XamlGraphicsIconGeometries.SolidLassoSelectIcon : XamlGraphicsIconGeometries.LinedLassoSelectIcon;
-                }
-            }
-            return "";
+                "cursor" => "cursor",
+                "pen" => "pen",
+                "highlight" => "highlight",
+                "laserPen" => "laser-pen",
+                "eraserStroke" => "stroke-eraser",
+                "eraserCircle" => "eraser",
+                "lassoSelect" => "lasso",
+                "roaming" => "roaming",
+                "shape" or "shapes" => "shapes",
+                _ => null
+            };
+
+            // 图标形态由全局“工具栏图标样式”决定；选中状态由高亮背景和前景色表达。
+            _ = isSolid;
+            return iconName == null ? string.Empty : ToolbarSvgIcons.Current(iconName);
         }
 
         #region 浮动栏按钮显示控制

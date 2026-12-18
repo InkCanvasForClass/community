@@ -1,287 +1,357 @@
-<handy:SettingsPage xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.Windows.SettingsViews.Pages.HomePage"
+<handy:SettingsPage xmlns:props="clr-namespace:Ink_Canvas.Properties"
+      x:Class="Ink_Canvas.Windows.SettingsViews.Pages.HomePage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-      xmlns:local="clr-namespace:Ink_Canvas.Windows.SettingsViews.Pages"
-      xmlns:sys="clr-namespace:System;assembly=mscorlib"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
-
       Title="{x:Static props:HomeStrings.Home_Title}">
 
-<handy:SimpleStackPanel MaxWidth="1000"
-            HorizontalAlignment="Stretch"
-            Spacing="4">
+    <handy:SettingsPage.Resources>
+        <Style x:Key="HomeLeftCard" TargetType="{x:Type handy:SettingsCard}"
+               BasedOn="{StaticResource {x:Type handy:SettingsCard}}">
+            <Setter Property="Margin" Value="0,0,4,8"/>
+        </Style>
+        <Style x:Key="HomeRightCard" TargetType="{x:Type handy:SettingsCard}"
+               BasedOn="{StaticResource {x:Type handy:SettingsCard}}">
+            <Setter Property="Margin" Value="4,0,0,8"/>
+        </Style>
+    </handy:SettingsPage.Resources>
 
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:NotificationStrings.ActionsTitle}" />
+    <handy:SimpleStackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="4">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:NotificationStrings.ActionsTitle}"/>
 
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <handy:SettingsCard Header="{x:Static props:BtnStrings.Restart}" Description="{x:Static props:HomeStrings.Home_RestartApp}"
-                IsClickEnabled="True" Click="BtnRestart_Click" Grid.Column="0" Margin="0,0,4,0">
-                    <handy:SettingsCard.HeaderIcon>
-                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Refresh}" />
-                    </handy:SettingsCard.HeaderIcon>
-                </handy:SettingsCard>
-
-                <handy:SettingsCard Header="{x:Static props:HomeStrings.Home_Reset}" Description="{x:Static props:HomeStrings.Home_ResetSettings}"
-                IsClickEnabled="True" Click="BtnResetToSuggestion_Click" Grid.Column="1" Margin="0,0,4,0">
-                    <handy:SettingsCard.HeaderIcon>
-                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Clear}" />
-                    </handy:SettingsCard.HeaderIcon>
-                </handy:SettingsCard>
-
-                <handy:SettingsCard Header="{x:Static props:FloatingBarStrings.OldUI_Exit}" Description="{x:Static props:HomeStrings.Home_ExitApp}"
-                IsClickEnabled="True" Click="BtnExit_Click" Grid.Column="2">
-                    <handy:SettingsCard.HeaderIcon>
-                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Cancel}" />
-                    </handy:SettingsCard.HeaderIcon>
-                </handy:SettingsCard>
-            </Grid>
-
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:HomeStrings.Home_Basic}" />
-
-            <handy:SettingsCard Header="{x:Static props:StartupStrings.Start}" Description="{x:Static props:NavStrings.Nav_Startup_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="StartupPage">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <handy:SettingsCard Grid.Column="0" Margin="0,0,4,0"
+                                Header="{x:Static props:BtnStrings.Restart}"
+                                Description="{x:Static props:HomeStrings.Home_RestartApp}"
+                                IsClickEnabled="True" Click="BtnRestart_Click">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Play}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Refresh}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_Clock}" Description="{x:Static props:HomeStrings.Home_ClockSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="ClockPage">
+            <handy:SettingsCard Grid.Column="1" Margin="0,0,4,0"
+                                Header="{x:Static props:HomeStrings.Home_Reset}"
+                                Description="{x:Static props:HomeStrings.Home_ResetSettings}"
+                                IsClickEnabled="True" Click="BtnResetToSuggestion_Click">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Stopwatch}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Clear}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:HomeStrings.Home_Privacy}" Description="{x:Static props:HomeStrings.Home_PrivacySettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PrivacyPage">
+            <handy:SettingsCard Grid.Column="2"
+                                Header="{x:Static props:FloatingBarStrings.OldUI_Exit}"
+                                Description="{x:Static props:HomeStrings.Home_ExitApp}"
+                                IsClickEnabled="True" Click="BtnExit_Click">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Shield}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Cancel}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
+        </Grid>
 
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Settings_Nav_Security}" Description="{x:Static props:NavStrings.Settings_Nav_Security_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="SecurityPage">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:HomeStrings.Home_Basic}"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <handy:SettingsCard Grid.Row="0" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:StartupStrings.Start}"
+                                Description="{x:Static props:NavStrings.Nav_Startup_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="StartupPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Permissions}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Play}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_Advanced}" Description="{x:Static props:NavStrings.Nav_Advanced_Settings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AdvancedPage">
+            <handy:SettingsCard Grid.Row="0" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:ThemeStrings.Theme_GroupTitle}"
+                                Description="{x:Static props:NavStrings.Nav_Theme_Settings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AppearancePage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Settings}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Personalize}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_Performance}" Description="{x:Static props:HomeStrings.Home_PerformanceSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PerformancePage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:HomeStrings.Home_Window}"
+                                Description="{x:Static props:HomeStrings.Home_WindowSettings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="WindowPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.SpeedHigh}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Pinned}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:HomeStrings.Home_MainUI}" />
-            <handy:SettingsCard Header="{x:Static props:HomeStrings.Home_Window}" Description="{x:Static props:HomeStrings.Home_WindowSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="WindowPage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:NavStrings.Nav_Shortcuts}"
+                                Description="{x:Static props:NavStrings.Settings_Nav_Hotkey_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="HotkeyPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Pinned}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.KeyboardStandard}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
+        </Grid>
 
-            <handy:SettingsCard Header="{x:Static props:ThemeStrings.Theme_GroupTitle}" Description="{x:Static props:NavStrings.Nav_Theme_Settings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AppearancePage">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:NavStrings.Nav_InterfaceAndTools}"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <handy:SettingsCard Grid.Row="0" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:NavStrings.Nav_ToolbarComponentsHub}"
+                                Description="{x:Static props:NavStrings.Nav_ToolbarComponentsHub_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="ToolbarPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Personalize}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Toolbar}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_Shortcuts}" Description="{x:Static props:NavStrings.Settings_Nav_Hotkey_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="HotkeyPage">
+            <handy:SettingsCard Grid.Row="0" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:NavStrings.Nav_ToolbarAppearanceHub}"
+                                Description="{x:Static props:NavStrings.Nav_ToolbarAppearanceHub_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="ToolbarAppearancePage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.KeyboardStandard}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Palette}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_ToolbarComponents}" Description="{x:Static props:NavStrings.Nav_ToolbarComponents_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="ToolbarPage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:NavStrings.Nav_VideoBooth}"
+                                Description="{x:Static props:NavStrings.Nav_VideoBooth_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="VideoBoothPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Rename}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Video}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_ToolbarAppearance}" Description="{x:Static props:NavStrings.Nav_ToolbarAppearance_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="ToolbarAppearancePage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:NavStrings.Nav_Theme}"
+                                Description="{x:Static props:NavStrings.Nav_Theme_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="ThemePage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Personalize}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Color}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_ToolbarMenu}" Description="{x:Static props:NavStrings.Nav_ToolbarMenu_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="ToolbarMenuPage">
+            <handy:SettingsCard Grid.Row="2" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:ThemeStrings.Theme_SidebarGroupTitle}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="SidebarPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.BulletedList}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Layout}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
+        </Grid>
 
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:CanvasStrings.Canvas_GroupTitle}" />
-            <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_GroupTitle}" Description="{x:Static props:HomeStrings.Home_CanvasSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="CanvasPage">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:NavStrings.Nav_WhiteboardAndInput}"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <handy:SettingsCard Grid.Row="0" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:NavStrings.Nav_CanvasSection}"
+                                Description="{x:Static props:HomeStrings.Home_CanvasSettings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="CanvasPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Edit}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Edit}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:CanvasStrings.InkRecog_Title}" Description="{x:Static props:HomeStrings.Home_InkRecognitionSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="InkRecognitionPage">
+            <handy:SettingsCard Grid.Row="0" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="输入"
+                                Description="{x:Static props:NavStrings.Nav_Input_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="InputPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Draw}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:PPTStrings.GroupTitle}" />
-            <handy:SettingsCard Header="{x:Static props:PPTStrings.GroupTitle}" Description="{x:Static props:HomeStrings.Home_PPTSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PowerPointPage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:GestureStrings.Gesture_PalmEraserPageTitle}"
+                                Description="{x:Static props:NavStrings.Nav_PalmEraser_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PalmEraserPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Slideshow}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.EraseTool}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:NotificationStrings.Type_Update}" />
-            <handy:SettingsCard Header="{x:Static props:NotificationStrings.Type_Update}" Description="{x:Static props:HomeStrings.Home_UpdateSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="UpdatePage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:CanvasStrings.InkRecog_Title}"
+                                Description="{x:Static props:HomeStrings.Home_InkRecognitionSettings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="InkRecognitionPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Sync}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Draw}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
+        </Grid>
 
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:NotificationStrings.DefaultTitle}" />
-            <handy:SettingsCard Header="{x:Static props:NotificationStrings.DefaultTitle}" Description="{x:Static props:NotificationStrings.NavTooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="NotificationPage">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:NavStrings.Nav_TeachAndAutomation}"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <handy:SettingsCard Grid.Row="0" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:PPTStrings.GroupTitle}"
+                                Description="{x:Static props:HomeStrings.Home_PPTSettings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PowerPointPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Message}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Slideshow}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:AnnouncementStrings.CenterTitle}" Description="{x:Static props:AnnouncementStrings.CenterHint}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AnnouncementCenterPage">
+            <handy:SettingsCard Grid.Row="0" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:RandomStrings.Random_Title}"
+                                Description="{x:Static props:HomeStrings.Home_RandomAndTimer}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="RandomDrawPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.BulletedList}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Dice}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:NotificationStrings.Type_Other}" />
-            <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Experimental}" Description="{x:Static props:AdvancedStrings.Experimental}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="ExperimentalPage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:AutomationStrings.Automation_Title}"
+                                Description="{x:Static props:NavStrings.Nav_Automation_Settings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AutomationWorkflowPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.DeveloperTools}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Automation}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_Title}" Description="{x:Static props:StorageStrings.Storage_NavTooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="StoragePage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:NotificationStrings.Type_Update}"
+                                Description="{x:Static props:HomeStrings.Home_UpdateSettings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="UpdatePage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.HardDrive}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Refresh}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
+        </Grid>
 
-            <handy:SettingsCard Header="{x:Static props:StorageStrings.Backup_Title}" Description="{x:Static props:HomeStrings.Home_BackupSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="BackupPage">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:NavStrings.Nav_SystemAndData}"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <handy:SettingsCard Grid.Row="0" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:StorageStrings.Storage_Title}"
+                                Description="{x:Static props:StorageStrings.Storage_NavTooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="StoragePage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Sync}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.HardDrive}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:CloudStorageStrings.CloudStorage_Manage}" Description="{x:Static props:HomeStrings.Home_CloudStorageSettings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="CloudStoragePage">
+            <handy:SettingsCard Grid.Row="0" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:StorageStrings.Backup_Title}"
+                                Description="{x:Static props:HomeStrings.Home_BackupSettings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="BackupPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Cloud}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Save}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:NavStrings.Nav_Board}" />
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_BoardComponents}" Description="{x:Static props:NavStrings.Nav_BoardComponents_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="BoardToolbarPage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:CloudStorageStrings.CloudStorage_Manage}"
+                                Description="{x:Static props:HomeStrings.Home_CloudStorageSettings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="CloudStoragePage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Rename}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Cloud}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_BoardAppearance}" Description="{x:Static props:NavStrings.Nav_BoardAppearance_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="BoardAppearancePage">
+            <handy:SettingsCard Grid.Row="1" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:NavStrings.Nav_Performance}"
+                                Description="{x:Static props:HomeStrings.Home_PerformanceSettings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PerformancePage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Personalize}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.SpeedHigh}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_BoardMenu}" Description="{x:Static props:NavStrings.Nav_BoardMenu_Tooltip}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="BoardMenuPage">
+            <handy:SettingsCard Grid.Row="2" Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:NavStrings.Settings_Nav_Security}"
+                                Description="{x:Static props:NavStrings.Settings_Nav_Security_Tooltip}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="SecurityPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.BulletedList}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Shield}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:AutomationStrings.Automation_Title}" Description="{x:Static props:NavStrings.Nav_Automation_Settings}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AutomationWorkflowPage">
+            <handy:SettingsCard Grid.Row="2" Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:NavStrings.Nav_Advanced}"
+                                Description="{x:Static props:NavStrings.Nav_Advanced_Settings}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AdvancedPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Sync}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Repair}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
+        </Grid>
 
-            <handy:SettingsCard Header="{x:Static props:RandomStrings.Random_Title}" Description="{x:Static props:HomeStrings.Home_RandomAndTimer}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="RandomDrawPage">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:NavStrings.Nav_Plugins}"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <handy:SettingsCard Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:PluginStrings.Market_TabInstalled}"
+                                Description="{x:Static props:NavStrings.Settings_Plugins}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PluginPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.People}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Puzzle}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="Debug" Description="Debug"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="DebugPage">
+            <handy:SettingsCard Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:PluginStrings.Market_Title}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PluginMarketplacePage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.DeveloperTools}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Shop}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
+        </Grid>
 
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:HomeStrings.Home_PluginSettings}" />
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_Plugins}" Description="{x:Static props:NavStrings.Settings_Plugins}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="PluginPage">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                   Text="{x:Static props:NavStrings.Nav_FriendlyLinks}"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <handy:SettingsCard Grid.Column="0" Style="{StaticResource HomeLeftCard}"
+                                Header="{x:Static props:NavStrings.Nav_FriendlyLinks}"
+                                Description="{x:Static props:HomeStrings.Home_FriendlyLinks}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="FriendlyLinksPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Puzzle}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Link}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                Text="{x:Static props:NavStrings.Nav_FriendlyLinks}" />
-            <handy:SettingsCard Header="{x:Static props:NavStrings.Nav_FriendlyLinks}" Description="{x:Static props:HomeStrings.Home_FriendlyLinks}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="FriendlyLinksPage">
+            <handy:SettingsCard Grid.Column="1" Style="{StaticResource HomeRightCard}"
+                                Header="{x:Static props:AboutStrings.Title}"
+                                Description="{x:Static props:HomeStrings.Home_AboutApp}"
+                                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AboutPage">
                 <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Link}" />
+                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}"/>
                 </handy:SettingsCard.HeaderIcon>
             </handy:SettingsCard>
-
-            <handy:SettingsCard Header="{x:Static props:AboutStrings.Title}" Description="{x:Static props:HomeStrings.Home_AboutApp}"
-                IsClickEnabled="True" Click="QuickNavCard_Click" Tag="AboutPage">
-                <handy:SettingsCard.HeaderIcon>
-                    <handy:Icon Glyph="{x:Static handy:SettingsIcons.Info}" />
-                </handy:SettingsCard.HeaderIcon>
-            </handy:SettingsCard>
-
-        </handy:SimpleStackPanel>
+        </Grid>
+    </handy:SimpleStackPanel>
 </handy:SettingsPage>

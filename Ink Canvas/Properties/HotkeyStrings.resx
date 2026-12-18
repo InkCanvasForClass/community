@@ -46,7 +46,43 @@
     <value>说明</value>
   </data>
   <data name="Hotkey_InfoBarMessage" xml:space="preserve">
-    <value>在这里可以自定义全局快捷键。全局快捷键在任何情况下都能生效，即使应用程序不在焦点状态。</value>
+    <value>全局快捷键默认关闭。总开关开启后按当前模式和下方规则生效；总开关关闭时可单独允许插件快捷键继续生效，宿主内置快捷键不会拦截按键。</value>
+  </data>
+  <data name="Hotkey_EnableGlobalHotkeys" xml:space="preserve">
+    <value>启用全局快捷键</value>
+  </data>
+  <data name="Hotkey_EnableGlobalHotkeysHint" xml:space="preserve">
+    <value>总开关。关闭后宿主内置快捷键不会注册；是否保留插件快捷键可在下方单独设置。开启后按当前模式和下方规则生效。</value>
+  </data>
+  <data name="Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff" xml:space="preserve">
+    <value>总开关关闭时仍启用插件快捷键</value>
+  </data>
+  <data name="Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint" xml:space="preserve">
+    <value>仅允许插件通过快捷键服务注册的快捷键继续生效；宿主内置快捷键仍保持关闭，不受鼠标模式等上下文限制。</value>
+  </data>
+  <data name="Hotkey_StatusOff" xml:space="preserve">
+    <value>当前状态：已关闭，不会注册任何快捷键。</value>
+  </data>
+  <data name="Hotkey_StatusOffPluginEnabled" xml:space="preserve">
+    <value>当前状态：总开关已关闭，仅允许的插件快捷键可用。</value>
+  </data>
+  <data name="Hotkey_StatusOnActive" xml:space="preserve">
+    <value>当前状态：已开启，当前模式下正在生效。</value>
+  </data>
+  <data name="Hotkey_StatusOnInactive" xml:space="preserve">
+    <value>当前状态：已开启，但当前模式下未生效；鼠标模式下请开启下方对应选项。</value>
+  </data>
+  <data name="Hotkey_StatusOnNoneEnabled" xml:space="preserve">
+    <value>当前状态：已开启，但所有单项快捷键均已关闭。</value>
+  </data>
+  <data name="Hotkey_StateOn" xml:space="preserve">
+    <value>已开启</value>
+  </data>
+  <data name="Hotkey_StateOff" xml:space="preserve">
+    <value>已关闭</value>
+  </data>
+  <data name="Hotkey_OtherInputBehavior" xml:space="preserve">
+    <value>其他输入行为</value>
   </data>
   <data name="Hotkey_MouseMode" xml:space="preserve">
     <value>鼠标模式</value>
@@ -55,25 +91,25 @@
     <value>在鼠标模式下启用快捷键</value>
   </data>
   <data name="Hotkey_EnableHotkeysInMouseModeHint" xml:space="preserve">
-    <value>开启后，即使在鼠标模式下快捷键也会生效</value>
+    <value>开启后，鼠标模式下也会注册并响应全局快捷键；关闭时只在批注/白板等非鼠标模式下生效。</value>
   </data>
   <data name="Hotkey_KeepDrawingHotkeysInMouseMode" xml:space="preserve">
     <value>鼠标模式下保留绘图快捷键</value>
   </data>
   <data name="Hotkey_KeepDrawingHotkeysInMouseModeHint" xml:space="preserve">
-    <value>即使关闭上方选项时，仍启用绘图工具快捷键，使从鼠标模式进入批注；其他快捷键继续交给前台应用</value>
+    <value>上方选项关闭时，鼠标模式下仍保留切换画笔、画笔类型等绘图快捷键，其他快捷键交给前台应用。</value>
   </data>
   <data name="Hotkey_PassThroughMouseWheelInDrawingMode" xml:space="preserve">
     <value>绘制模式下滚轮穿透</value>
   </data>
   <data name="Hotkey_PassThroughMouseWheelInDrawingModeHint" xml:space="preserve">
-    <value>开启后，批注/绘制模式下滚动鼠标滚轮会直接传给下方窗口（例如 PPT/Word），不再需要切换到鼠标模式</value>
+    <value>开启后，批注/白板模式下滚动鼠标滚轮会直接传给下方窗口（例如 PPT/Word）。</value>
   </data>
   <data name="Hotkey_EnablePPTPageKeyHook" xml:space="preserve">
     <value>PPT 放映时接管 PageUp/PageDown</value>
   </data>
   <data name="Hotkey_EnablePPTPageKeyHookHint" xml:space="preserve">
-    <value>开启后，使用低级键盘钩子在 PowerPoint 放映时将 PageUp 和 PageDown 分别绑定为上一页和下一页</value>
+    <value>开启后，PowerPoint 放映时使用 PageUp/PageDown 切换上一页/下一页。</value>
   </data>
   <data name="Hotkey_BasicOperations" xml:space="preserve">
     <value>基本操作</value>

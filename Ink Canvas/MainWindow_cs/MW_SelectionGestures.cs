@@ -759,18 +759,14 @@ namespace Ink_Canvas
         /// </remarks>
         private void BtnSelect_Click(object sender, RoutedEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryEnterPresentationElementSelection()) return;
 
             forceEraser = true;
             drawingShapeMode = 0;
-            // 视频展台特殊模式下必须保持 IsManipulationEnabled=true，
-            // 否则 WPF 不会把触摸提升为 Manipulation 事件，VideoPresenterSpecialMode_ManipulationDelta
-            // 收不到拖动/缩放事件，用户切到"选择"后无法拖动摄像头画面（Q7 根因之二）。
-            // 普通模式下仍然设为 false（保持原有行为：选择模式下不让 InkCanvas 触发 Manipulation）。
-            if (!_isVideoPresenterSpecialMode)
-            {
-                inkCanvas.IsManipulationEnabled = false;
-            }
+            // 单指套索必须交给 InkCanvas 原生选择状态机。展台下的双指预览手势会在
+            // 第二指落下时再临时打开 Manipulation，不能在这里保留单指手势拦截。
+            inkCanvas.IsManipulationEnabled = false;
             if (inkCanvas.EditingMode == InkCanvasEditingMode.Select)
             {
                 // 视频展台特殊模式下禁用双击/再次点击"选择"全选所有墨迹功能，

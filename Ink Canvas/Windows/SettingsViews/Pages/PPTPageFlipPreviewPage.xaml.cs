@@ -42,7 +42,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var host = Window.GetWindow(this) as ISettingsPageHost;
             if (host != null)
             {
-                host.CompactNavigationEnabled = true;
                 host.HostWindow.Closed += SettingsWindow_Closed;
 
                 // Temporarily set settings window topmost to ensure it stays in front of MainWindow
@@ -116,7 +115,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var host = Window.GetWindow(this) as ISettingsPageHost;
             if (host != null)
             {
-                host.CompactNavigationEnabled = false;
                 host.HostWindow.Closed -= SettingsWindow_Closed;
                 host.HostWindow.Topmost = _originalSettingsWindowTopmost;
             }
@@ -134,7 +132,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                 // Restore AvoidFullScreenHelper based directly on the user's active setting
                 AvoidFullScreenHelper.SetBoardMode(false);
-                if (SettingsManager.Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                if (SettingsManager.Settings.Advanced.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled)
                 {
                     AvoidFullScreenHelper.StartAvoidFullScreen(mw);
                 }

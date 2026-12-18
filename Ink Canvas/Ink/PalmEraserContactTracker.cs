@@ -17,6 +17,9 @@ namespace Ink_Canvas.Ink
         private double _height;
 
         public bool IsPalm { get; private set; }
+        /// <summary>最近一次中值滤波后的接触宽/高（DIP），供上层按面积重算擦除区。</summary>
+        public double MedianWidth { get; private set; }
+        public double MedianHeight { get; private set; }
 
         public void Reset()
         {
@@ -24,6 +27,8 @@ namespace Ink_Canvas.Ink
             _next = 0;
             _width = 0;
             _height = 0;
+            MedianWidth = 0;
+            MedianHeight = 0;
             IsPalm = false;
         }
 
@@ -31,19 +36,31 @@ namespace Ink_Canvas.Ink
         public bool Update(
             double contactWidth, double contactHeight,
             double thresholdWidth, double sizeFactor, bool ellipse,
-            out double width, out double height)
+            out double width, out double height, bool smooth = true)
         {
             width = _width;
             height = _height;
             if (!IsValid(contactWidth, contactHeight, thresholdWidth, sizeFactor))
                 return IsPalm;
 
-            _widths[_next] = contactWidth;
-            _heights[_next] = contactHeight;
-            _next = (_next + 1) % HistoryCapacity;
-            _count = Math.Min(_count + 1, HistoryCapacity);
-            var medianWidth = Median(_widths);
-            var medianHeight = Median(_heights);
+            double medianWidth;
+            double medianHeight;
+            if (smooth)
+            {
+                _widths[_next] = contactWidth;
+                _heights[_next] = contactHeight;
+                _next = (_next + 1) % HistoryCapacity;
+                _count = Math.Min(_count + 1, HistoryCapacity);
+                medianWidth = Median(_widths);
+                medianHeight = Median(_heights);
+            }
+            else
+            {
+                medianWidth = contactWidth;
+                medianHeight = contactHeight;
+            }
+            MedianWidth = medianWidth;
+            MedianHeight = medianHeight;
             if (!IsPalm && !ExceedsThreshold(medianWidth, medianHeight, thresholdWidth))
                 return false;
 

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
@@ -36,6 +37,7 @@ namespace Ink_Canvas.Helpers
         #region Private Fields
         private readonly MainWindow _mainWindow;
         private readonly Dispatcher _dispatcher;
+        private int _navigationVisibilityRequest;
         #endregion
 
         #region Constructor
@@ -104,7 +106,7 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public void UpdateConnectionStatus(bool isConnected)
         {
-            _dispatcher.InvokeAsync(() =>
+            RunOnDispatcher(() =>
             {
                 try
                 {
@@ -118,6 +120,7 @@ namespace Ink_Canvas.Helpers
                         _mainWindow.ArePPTControlsVisible = false;
                         // Old UI removed:                         _mainWindow.BtnPPTSlideShow.Visibility = Visibility.Collapsed;
                         _mainWindow.IsInPPTPresentationMode = false;
+                        _mainWindow.ApplyFloatingBarOpacityForCurrentMode();
                         _mainWindow.RefreshPPTPageKeyHook();
                         _mainWindow.UpdateToolbarComponentVisibility();
                         HideAllNavigationPanels();
@@ -135,7 +138,7 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public void UpdateSlideShowStatus(bool isInSlideShow, int currentSlide = 0, int totalSlides = 0)
         {
-            _dispatcher.InvokeAsync(() =>
+            RunOnDispatcher(() =>
             {
                 try
                 {
@@ -145,6 +148,7 @@ namespace Ink_Canvas.Helpers
 
                         // Old UI removed:                         _mainWindow.BtnPPTSlideShow.Visibility = Visibility.Collapsed;
                         _mainWindow.IsInPPTPresentationMode = true;
+                        _mainWindow.ApplyFloatingBarOpacityForCurrentMode();
                         _mainWindow.RefreshPPTPageKeyHook();
                         _mainWindow.UpdateToolbarComponentVisibility();
 
@@ -162,15 +166,13 @@ namespace Ink_Canvas.Helpers
                                 _mainWindow.ShowPPTModePromptNotification();
                             }), DispatcherPriority.ContextIdle);
                         }
-                        if (MainWindow.Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                        if (MainWindow.Settings.Advanced.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled)
                         {
                             // 设置为画板模式，允许全屏操作
                             AvoidFullScreenHelper.SetBoardMode(true);
                             _dispatcher.BeginInvoke(new Action(() =>
                             {
-                                MainWindow.MoveWindow(new WindowInteropHelper(_mainWindow).Handle, 0, 0,
-                                    System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
-                                    System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, true);
+                                AvoidFullScreenHelper.ApplyBoardBounds(_mainWindow);
 
                                 // MoveWindow 触发的 WM_WINDOWPOSCHANGING + 重绘会打断面板的 ShowWithFadeIn 动画，
                                 // 在窗口尺寸最终确定后重新评估一次翻页面板的可见性。
@@ -185,23 +187,20 @@ namespace Ink_Canvas.Helpers
                     {
                         // Old UI removed:                         _mainWindow.BtnPPTSlideShow.Visibility = Visibility.Visible;
                         _mainWindow.IsInPPTPresentationMode = false;
+                        _mainWindow.ApplyFloatingBarOpacityForCurrentMode();
                         _mainWindow.RefreshPPTPageKeyHook();
                         _mainWindow.UpdateToolbarComponentVisibility();
                         HideAllNavigationPanels();
                         _mainWindow.UpdatePPTTimeCapsuleVisibility();
                         _mainWindow.UpdatePPTQuickPanelVisibility();
-                        if (MainWindow.Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                        if (MainWindow.Settings.Advanced.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled)
                         {
                             // 恢复为非画板模式，重新启用全屏限制
                             AvoidFullScreenHelper.SetBoardMode(false);
 
                             _dispatcher.BeginInvoke(new Action(() =>
                             {
-                                // 退出PPT放映模式，恢复到工作区域大小
-                                var workingArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
-                                MainWindow.MoveWindow(new WindowInteropHelper(_mainWindow).Handle,
-                                    workingArea.X, workingArea.Y,
-                                    workingArea.Width, workingArea.Height, true);
+                                AvoidFullScreenHelper.ApplyIdleBounds(_mainWindow);
                             }), DispatcherPriority.ApplicationIdle);
 
                             _mainWindow.isFullScreenApplied = false; // 标记全屏处理已还原
@@ -220,7 +219,7 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public void UpdateCurrentSlideNumber(int currentSlide, int totalSlides)
         {
-            _dispatcher.InvokeAsync(() =>
+            RunOnDispatcher(() =>
             {
                 try
                 {
@@ -266,7 +265,7 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public void OnSlideShowStateChanged(bool isInSlideShow)
         {
-            _dispatcher.InvokeAsync(() =>
+            RunOnDispatcher(() =>
             {
                 try
                 {
@@ -288,79 +287,90 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public void UpdateNavigationPanelsVisibility()
         {
-            _dispatcher.InvokeAsync(() =>
+            int request = Interlocked.Increment(ref _navigationVisibilityRequest);
+            if (_dispatcher.CheckAccess())
             {
-                try
+                ApplyNavigationPanelsVisibility(request);
+                return;
+            }
+
+            _dispatcher.InvokeAsync(() => ApplyNavigationPanelsVisibility(request));
+        }
+
+        private void ApplyNavigationPanelsVisibility(int request)
+        {
+            if (request != Volatile.Read(ref _navigationVisibilityRequest)) return;
+
+            try
+            {
+                SyncSettings();
+                // 检查是否应该显示PPT按钮
+                // 不仅要检查按钮设置，还要确保确实在PPT放映模式下且页数有效
+                // 放映来源有两种：真实 PowerPoint，或插件注册的外部演示源（PDF 等）。
+                // 外部演示源没有 PPTManager 会话，页数由它自己声明，不能用 PPTManager 判断。
+                bool isExternal = _mainWindow.IsExternalPresentationActive;
+                bool isInSlideShow = isExternal || _mainWindow.PPTManager?.IsInSlideShow == true;
+                int slidesCount = isExternal
+                    ? _mainWindow.ExternalPresentationPageCount
+                    : (_mainWindow.PPTManager?.SlidesCount ?? 0);
+                bool hasValidPageCount = slidesCount > 0;
+
+                bool shouldShowButtons = ShowPPTButton &&
+                                      !_mainWindow.IsWhiteboardMode &&
+                                      _mainWindow.IsInPPTPresentationMode &&
+                                      isInSlideShow &&
+                                      hasValidPageCount &&
+                                      !MainWindow.Settings.Automation.IsAutoFoldInPPTSlideShow;
+
+                if (!shouldShowButtons)
                 {
-                    SyncSettings();
-                    // 检查是否应该显示PPT按钮
-                    // 不仅要检查按钮设置，还要确保确实在PPT放映模式下且页数有效
-                    // 放映来源有两种：真实 PowerPoint，或插件注册的外部演示源（PDF 等）。
-                    // 外部演示源没有 PPTManager 会话，页数由它自己声明，不能用 PPTManager 判断。
-                    bool isExternal = _mainWindow.IsExternalPresentationActive;
-                    bool isInSlideShow = isExternal || _mainWindow.PPTManager?.IsInSlideShow == true;
-                    int slidesCount = isExternal
-                        ? _mainWindow.ExternalPresentationPageCount
-                        : (_mainWindow.PPTManager?.SlidesCount ?? 0);
-                    bool hasValidPageCount = slidesCount > 0;
-
-                    bool shouldShowButtons = ShowPPTButton &&
-                                          !_mainWindow.IsWhiteboardMode &&
-                                          _mainWindow.IsInPPTPresentationMode &&
-                                          isInSlideShow &&
-                                          hasValidPageCount &&
-                                          !MainWindow.Settings.Automation.IsAutoFoldInPPTSlideShow;
-
-                    if (!shouldShowButtons)
-                    {
-                        HideAllNavigationPanels();
-                        return;
-                    }
-
-                    // 设置侧边按钮位置
-                    _mainWindow.LeftSidePanelForPPTNavigation.Margin = new Thickness(0, 0, 0, PPTLSButtonPosition * 2);
-                    _mainWindow.RightSidePanelForPPTNavigation.Margin = new Thickness(0, 0, 0, PPTRSButtonPosition * 2);
-
-                    // 设置底部按钮水平位置
-                    _mainWindow.LeftBottomPanelForPPTNavigation.Margin = new Thickness(6 + PPTLBButtonPosition, 0, 0, 6);
-                    _mainWindow.RightBottomPanelForPPTNavigation.Margin = new Thickness(0, 0, 6 + PPTRBButtonPosition, 6);
-
-                    // 根据显示选项设置面板可见性
-                    var displayOption = PPTButtonsDisplayOption.ToString();
-                    if (displayOption.Length >= 4)
-                    {
-                        var options = displayOption.ToCharArray();
-
-                        // 左下角面板
-                        if (options[0] == '2')
-                            AnimationsHelper.ShowWithFadeIn(_mainWindow.LeftBottomPanelForPPTNavigation);
-                        else
-                            _mainWindow.LeftBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
-
-                        // 右下角面板
-                        if (options[1] == '2')
-                            AnimationsHelper.ShowWithFadeIn(_mainWindow.RightBottomPanelForPPTNavigation);
-                        else
-                            _mainWindow.RightBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
-
-                        // 左侧面板
-                        if (options[2] == '2')
-                            AnimationsHelper.ShowWithFadeIn(_mainWindow.LeftSidePanelForPPTNavigation);
-                        else
-                            _mainWindow.LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
-
-                        // 右侧面板
-                        if (options[3] == '2')
-                            AnimationsHelper.ShowWithFadeIn(_mainWindow.RightSidePanelForPPTNavigation);
-                        else
-                            _mainWindow.RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                    }
+                    HideAllNavigationPanelsCore();
+                    return;
                 }
-                catch (Exception ex)
+
+                // 设置侧边按钮位置
+                _mainWindow.LeftSidePanelForPPTNavigation.Margin = new Thickness(0, 0, 0, PPTLSButtonPosition * 2);
+                _mainWindow.RightSidePanelForPPTNavigation.Margin = new Thickness(0, 0, 0, PPTRSButtonPosition * 2);
+
+                // 设置底部按钮水平位置
+                _mainWindow.LeftBottomPanelForPPTNavigation.Margin = new Thickness(6 + PPTLBButtonPosition, 0, 0, 6);
+                _mainWindow.RightBottomPanelForPPTNavigation.Margin = new Thickness(0, 0, 6 + PPTRBButtonPosition, 6);
+
+                // 根据显示选项设置面板可见性
+                var displayOption = PPTButtonsDisplayOption.ToString();
+                if (displayOption.Length >= 4)
                 {
-                    LogHelper.WriteLogToFile($"更新导航面板显示状态失败: {ex}", LogHelper.LogType.Error);
+                    var options = displayOption.ToCharArray();
+
+                    // 左下角面板
+                    if (options[0] == '2')
+                        AnimationsHelper.ShowWithFadeIn(_mainWindow.LeftBottomPanelForPPTNavigation);
+                    else
+                        _mainWindow.LeftBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
+
+                    // 右下角面板
+                    if (options[1] == '2')
+                        AnimationsHelper.ShowWithFadeIn(_mainWindow.RightBottomPanelForPPTNavigation);
+                    else
+                        _mainWindow.RightBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
+
+                    // 左侧面板
+                    if (options[2] == '2')
+                        AnimationsHelper.ShowWithFadeIn(_mainWindow.LeftSidePanelForPPTNavigation);
+                    else
+                        _mainWindow.LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
+
+                    // 右侧面板
+                    if (options[3] == '2')
+                        AnimationsHelper.ShowWithFadeIn(_mainWindow.RightSidePanelForPPTNavigation);
+                    else
+                        _mainWindow.RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
                 }
-            });
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"更新导航面板显示状态失败: {ex}", LogHelper.LogType.Error);
+            }
         }
 
         /// <summary>
@@ -389,20 +399,36 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public void HideAllNavigationPanels()
         {
-            _dispatcher.InvokeAsync(() =>
+            int request = Interlocked.Increment(ref _navigationVisibilityRequest);
+            if (_dispatcher.CheckAccess())
             {
-                try
-                {
-                    _mainWindow.LeftBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                    _mainWindow.RightBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                    _mainWindow.LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                    _mainWindow.RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLogToFile($"隐藏导航面板失败: {ex}", LogHelper.LogType.Error);
-                }
-            });
+                ApplyHideAllNavigationPanels(request);
+                return;
+            }
+
+            _dispatcher.InvokeAsync(() => ApplyHideAllNavigationPanels(request));
+        }
+
+        private void ApplyHideAllNavigationPanels(int request)
+        {
+            if (request != Volatile.Read(ref _navigationVisibilityRequest)) return;
+
+            try
+            {
+                HideAllNavigationPanelsCore();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"隐藏导航面板失败: {ex}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void HideAllNavigationPanelsCore()
+        {
+            _mainWindow.LeftBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
+            _mainWindow.RightBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
+            _mainWindow.LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
+            _mainWindow.RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
         }
 
         /// <summary>
@@ -552,6 +578,19 @@ namespace Ink_Canvas.Helpers
             {
                 LogHelper.WriteLogToFile($"应用翻页按钮缩放失败: {ex}", LogHelper.LogType.Error);
             }
+        }
+
+        private void RunOnDispatcher(Action action)
+        {
+            if (action == null) return;
+            if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished) return;
+            if (_dispatcher.CheckAccess())
+            {
+                action();
+                return;
+            }
+
+            _dispatcher.Invoke(action);
         }
         #endregion
     }

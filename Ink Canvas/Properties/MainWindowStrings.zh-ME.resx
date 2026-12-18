@@ -447,10 +447,10 @@
     <value>缩进去当收纳怪，社恐模式全开</value>
   </data>
   <data name="Main_Tray_DisableHotkeys" xml:space="preserve">
-    <value>快捷键全被窝封印</value>
+    <value>关闭所有快捷键</value>
   </data>
   <data name="Main_Tray_EnableHotkeys" xml:space="preserve">
-    <value>快捷键解封，放虎归山</value>
+    <value>开启所有快捷键</value>
   </data>
   <data name="Main_Colors_DarkTheme" xml:space="preserve">
     <value>中二之魂觉醒</value>

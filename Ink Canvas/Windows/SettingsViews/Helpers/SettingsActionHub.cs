@@ -10,24 +10,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         #region Canvas
 
-        public static void OnIsShowCursorChanged(bool value)
-        {
-            var mw = GetMainWindow();
-            if (mw != null && mw.inkCanvas != null)
-            {
-                mw.inkCanvas.ForceCursor = value;
-                mw.SetCursorBasedOnEditingMode(mw.inkCanvas);
-            }
-        }
-
-        public static void OnPenCursorTypeChanged(int selectedIndex)
+        public static void OnMouseCursorTypeChanged(int selectedIndex)
         {
             var mw = GetMainWindow();
             if (mw != null && mw.inkCanvas != null)
                 mw.SetCursorBasedOnEditingMode(mw.inkCanvas);
         }
 
-        public static void OnCustomPenCursorPathChanged()
+        public static void OnCustomMouseCursorPathChanged()
         {
             var mw = GetMainWindow();
             if (mw != null && mw.inkCanvas != null)
@@ -66,18 +56,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                     mw.ComboBoxEraserSizeFloatingBar.SelectedIndex = selectedIndex;
                 if (mw.BoardComboBoxEraserSize != null)
                     mw.BoardComboBoxEraserSize.SelectedIndex = selectedIndex;
-            }
-        }
-
-        public static void OnCurveSmoothingModeChanged(bool fitToCurve, bool useAdvancedBezier)
-        {
-            var mw = GetMainWindow();
-            if (mw != null && mw.inkCanvas != null)
-            {
-                if (useAdvancedBezier)
-                    mw.inkCanvas.DefaultDrawingAttributes.FitToCurve = false;
-                else
-                    mw.inkCanvas.DefaultDrawingAttributes.FitToCurve = fitToCurve;
             }
         }
 
@@ -195,7 +173,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         public static void OnFloatingBarMenuOpacityInPPTChanged(double value)
         {
             var mw = GetMainWindow();
-            if (mw != null && mw.currentMode == 2)
+            if (mw != null && mw.IsInPPTPresentationMode)
                 mw.ApplyFloatingBarMenuOpacity();
         }
 
@@ -203,6 +181,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         {
             var mw = GetMainWindow();
             if (mw != null) mw.ApplyBoardMenuOpacity();
+        }
+
+        public static void OnVideoPresenterMenuOpacityChanged(double value)
+        {
+            var mw = GetMainWindow();
+            if (mw != null) mw.ApplyVideoBoothMenuOpacity();
         }
 
         public static void OnTimeDisplayInWhiteboardChanged(bool isOn)
@@ -284,8 +268,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         public static void OnAutoCollapseQuickPanelChanged()
         {
+            // 开关可能是在面板已打开时被切到开启：交给状态机立即补启动（或全部停止）
             var mw = GetMainWindow();
-            if (mw != null) mw.UpdateAutoCollapseQuickPanelTimer();
+            if (mw != null) mw.SyncAutoCollapseState();
+        }
+
+        public static void OnAutoCollapseQuickPanelDelayChanged()
+        {
+            // 延迟变了要按新值重新计时
+            var mw = GetMainWindow();
+            if (mw != null) mw.SyncAutoCollapseState();
         }
 
         public static void OnUnFoldButtonImageTypeChanged(int selectedIndex)
@@ -323,6 +315,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             if (mw != null) mw.UpdateFloatingBarIcons();
         }
 
+        public static void OnToolbarIconStyleChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw == null) return;
+
+            // 图标资源随设置改变，重建两套工具栏让所有内置、共享与展台组件同步换形。
+            mw.RebuildToolbar();
+            mw.RebuildBoardToolbar();
+        }
+
         public static void OnFloatingBarScaleChanged(double actualScale)
         {
             var mw = GetMainWindow();
@@ -347,20 +349,27 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         public static void OnFloatingBarOpacityChanged(double value)
         {
             var mw = GetMainWindow();
-            if (mw != null) mw.ViewboxFloatingBar.Opacity = value;
+            if (mw != null && !mw.IsInPPTPresentationMode)
+                mw.ApplyFloatingBarOpacityForCurrentMode();
         }
 
         public static void OnFloatingBarOpacityInPPTChanged(double value)
         {
             var mw = GetMainWindow();
-            if (mw != null && mw.currentMode == 2)
-                mw.ViewboxFloatingBar.Opacity = value;
+            if (mw != null && mw.IsInPPTPresentationMode)
+                mw.ApplyFloatingBarOpacityForCurrentMode();
         }
 
         public static void OnToolbarPositionChanged(ToolbarPosition position)
         {
             var mw = GetMainWindow();
             if (mw != null) mw.UpdateToolbarPosition();
+        }
+
+        public static void OnToolbarDockEdgeChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw != null) mw.UpdateToolbarDockEdge();
         }
 
         public static void OnReverseToolbarContentChanged(bool isOn)

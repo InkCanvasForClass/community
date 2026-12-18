@@ -13,39 +13,41 @@
         <c:StringToGeometryConverter x:Key="StringToGeometryConverter" />
     </UserControl.Resources>
     <Grid>
-        <controls:PopupShellContent x:Name="Shell" Title="{x:Static props:FloatingBarStrings.Board_EraserOptions}" d:Visibility="Collapsed" />
+        <controls:PopupTabShellContent x:Name="Shell" d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
             <ikw:SimpleStackPanel Margin="10" Spacing="3">
-                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="2"
-                                     VerticalAlignment="Center"
-                                     HorizontalAlignment="Center">
-                    <Label Content="{x:Static props:FloatingBarStrings.Board_Size}" FontWeight="Bold"
-                           Foreground="{DynamicResource FloatingBarForegroundBrush}" FontSize="16"
-                           VerticalAlignment="Center" />
-                    <ComboBox x:Name="ComboBoxEraserSize"
-                                  SelectedIndex="2">
-                        <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_VerySmall}" />
-                        <ComboBoxItem Content="{x:Static props:CommonStrings.Size_Small}" />
-                        <ComboBoxItem Content="{x:Static props:CommonStrings.Size_Medium}" />
-                        <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_Large}" />
-                        <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_VeryLarge}" />
-                    </ComboBox>
+                <ikw:SimpleStackPanel x:Name="_AreaSettingsPanel" Spacing="3">
+                    <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="2"
+                                         VerticalAlignment="Center"
+                                         HorizontalAlignment="Center">
+                        <Label Content="{x:Static props:FloatingBarStrings.Board_Size}" FontWeight="Bold"
+                               Foreground="{DynamicResource FloatingBarForegroundBrush}" FontSize="16"
+                               VerticalAlignment="Center" />
+                        <ComboBox x:Name="ComboBoxEraserSize"
+                                      SelectedIndex="2">
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_VerySmall}" />
+                            <ComboBoxItem Content="{x:Static props:CommonStrings.Size_Small}" />
+                            <ComboBoxItem Content="{x:Static props:CommonStrings.Size_Medium}" />
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_Large}" />
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_VeryLarge}" />
+                        </ComboBox>
+                    </ikw:SimpleStackPanel>
+                    <TabControl x:Name="EraserTypeTabControl"
+                                Style="{StaticResource {x:Static ui:ThemeKeys.TabControlPivotStyleKey}}"
+                                SelectedIndex="1">
+                        <TabControl.Resources>
+                            <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="PivotHeaderItemFontSize">16</sys:Double>
+                            <Style x:Key="CompactPivotTabItem" TargetType="TabItem" BasedOn="{StaticResource TabItemPivotStyle}">
+                                <Setter Property="Height" Value="32" />
+                            </Style>
+                        </TabControl.Resources>
+                        <TabControl.ItemContainerStyle>
+                            <Style TargetType="TabItem" BasedOn="{StaticResource CompactPivotTabItem}" />
+                        </TabControl.ItemContainerStyle>
+                        <TabItem Header="{x:Static props:FloatingBarStrings.Board_EraserShape_Circle}" />
+                        <TabItem Header="{x:Static props:FloatingBarStrings.Board_EraserShape_Blackboard}" />
+                    </TabControl>
                 </ikw:SimpleStackPanel>
-                <TabControl x:Name="EraserTypeTabControl"
-                            Style="{StaticResource {x:Static ui:ThemeKeys.TabControlPivotStyleKey}}"
-                            SelectedIndex="1">
-                    <TabControl.Resources>
-                        <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="PivotHeaderItemFontSize">16</sys:Double>
-                        <Style x:Key="CompactPivotTabItem" TargetType="TabItem" BasedOn="{StaticResource TabItemPivotStyle}">
-                            <Setter Property="Height" Value="32" />
-                        </Style>
-                    </TabControl.Resources>
-                    <TabControl.ItemContainerStyle>
-                        <Style TargetType="TabItem" BasedOn="{StaticResource CompactPivotTabItem}" />
-                    </TabControl.ItemContainerStyle>
-                    <TabItem Header="{x:Static props:FloatingBarStrings.Board_EraserShape_Circle}" />
-                    <TabItem Header="{x:Static props:FloatingBarStrings.Board_EraserShape_Blackboard}" />
-                </TabControl>
                 <Button x:Name="ClearInkButton" Foreground="White"
                         HorizontalAlignment="Center">
                     <Button.Resources>
@@ -61,7 +63,7 @@
                                         <DrawingImage.Drawing>
                                             <DrawingGroup ClipGeometry="M0,0 V24 H24 V0 H0 Z">
                                                 <GeometryDrawing Brush="White"
-                                                                 Geometry="{Binding Source={x:Static icons:XamlGraphicsIconGeometries.ClearInkIconGeometry}, Converter={StaticResource StringToGeometryConverter}}"/>
+                                                                 Geometry="{Binding Source={x:Static icons:ToolbarSvgIcons.ClearInkIconGeometry}, Converter={StaticResource StringToGeometryConverter}}"/>
                                             </DrawingGroup>
                                         </DrawingImage.Drawing>
                                     </DrawingImage>
@@ -88,7 +90,7 @@
                                         <DrawingImage.Drawing>
                                             <DrawingGroup ClipGeometry="M0,0 V24 H24 V0 H0 Z">
                                                 <GeometryDrawing Brush="White"
-                                                                 Geometry="{Binding Source={x:Static icons:XamlGraphicsIconGeometries.ClearInkIconGeometry}, Converter={StaticResource StringToGeometryConverter}}"/>
+                                                                 Geometry="{Binding Source={x:Static icons:ToolbarSvgIcons.ClearInkIconGeometry}, Converter={StaticResource StringToGeometryConverter}}"/>
                                             </DrawingGroup>
                                         </DrawingImage.Drawing>
                                     </DrawingImage>

@@ -1,6 +1,8 @@
 using Ink_Canvas.Controls;
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Helpers.Motion;
 using Ink_Canvas.Properties;
 using Ink_Canvas.WorkflowAutomation;
 using iNKORE.UI.WPF.Modern;
@@ -36,6 +38,8 @@ namespace Ink_Canvas
         /// 当前工具模式
         /// </summary>
         private string _currentToolMode = "cursor";
+        private int _integratedEraserType;
+        private bool _isUpdatingIntegratedEraserTabs;
 
         #region "手勢"按鈕
 
@@ -98,10 +102,16 @@ namespace Ink_Canvas
                 || Settings.Gesture.IsEnableTwoFingerZoom
                 || Settings.Gesture.IsEnableTwoFingerTranslate
                 || Settings.Gesture.IsEnableTwoFingerRotation;
-            bool boardAnyOn = Settings.Gesture.IsEnableMultiTouchModeBoard
-                || Settings.Gesture.IsEnableTwoFingerZoomBoard
-                || Settings.Gesture.IsEnableTwoFingerTranslateBoard
-                || Settings.Gesture.IsEnableTwoFingerRotationBoard;
+            // 展台与白板共用板工具栏菜单，高亮按当前上下文（白板用 Board 槽、展台用 Booth 槽）计算。
+            bool boardAnyOn = IsBoothGestureContext
+                ? (Settings.Gesture.IsEnableMultiTouchModeBooth
+                    || Settings.Gesture.IsEnableTwoFingerZoomBooth
+                    || Settings.Gesture.IsEnableTwoFingerTranslateBooth
+                    || Settings.Gesture.IsEnableTwoFingerRotationBooth)
+                : (Settings.Gesture.IsEnableMultiTouchModeBoard
+                    || Settings.Gesture.IsEnableTwoFingerZoomBoard
+                    || Settings.Gesture.IsEnableTwoFingerTranslateBoard
+                    || Settings.Gesture.IsEnableTwoFingerRotationBoard);
 
             TwoFingerGestureSimpleStackPanel.Opacity = 1;
             TwoFingerGestureSimpleStackPanel.IsHitTestVisible = true;
@@ -110,12 +120,11 @@ namespace Ink_Canvas
             {
                 if (Gesture_Icon != null)
                 {
-                    InkResourceCache.SetGeometry(Gesture_Icon.Icon, XamlGraphicsIconGeometries.EnabledGestureIcon);
-                    InkResourceCache.SetGeometry(Gesture_Icon.Badge, "F0 M24,24z M0,0z " + XamlGraphicsIconGeometries.EnabledGestureIconBadgeCheck);
+                    InkResourceCache.SetGeometry(Gesture_Icon.Icon, ToolbarSvgIcons.EnabledGestureIcon);
+                    InkResourceCache.SetGeometry(Gesture_Icon.Badge, "F0 M24,24z M0,0z");
                     if (!ToolbarRegistry.GetUseRedStyle(Gesture_Icon))
                     {
                         Gesture_Icon.IconBrush = InkResourceCache.GetBrush(Color.FromRgb(37, 99, 235));
-                        Gesture_Icon.Badge.Brush = InkResourceCache.GetBrush(Color.FromRgb(37, 99, 235));
                     }
                 }
             }
@@ -123,7 +132,7 @@ namespace Ink_Canvas
             {
                 if (Gesture_Icon != null)
                 {
-                    InkResourceCache.SetGeometry(Gesture_Icon.Icon, XamlGraphicsIconGeometries.DisabledGestureIcon);
+                    InkResourceCache.SetGeometry(Gesture_Icon.Icon, ToolbarSvgIcons.DisabledGestureIcon);
                     InkResourceCache.SetGeometry(Gesture_Icon.Badge, "F0 M24,24z M0,0z");
                     if (!ToolbarRegistry.GetUseRedStyle(Gesture_Icon))
                     {
@@ -147,8 +156,8 @@ namespace Ink_Canvas
                     InkResourceCache.SetBrush(boardGestureBtn.IconGeometryDrawing2, white);
                     boardGestureBtn.Foreground = white;
                     boardGestureBtn.BorderBrush = Brushes.Transparent;
-                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, XamlGraphicsIconGeometries.EnabledGestureIcon);
-                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing2, "F0 M24,24z M0,0z " + XamlGraphicsIconGeometries.EnabledGestureIconBadgeCheck);
+                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, ToolbarSvgIcons.EnabledGestureIcon);
+                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing2, "F0 M24,24z M0,0z");
                 }
                 else
                 {
@@ -163,7 +172,7 @@ namespace Ink_Canvas
                     InkResourceCache.SetBrush(boardGestureBtn.IconGeometryDrawing2, boardThemeNormalForeground);
                     boardGestureBtn.Foreground = boardThemeNormalForeground;
                     boardGestureBtn.BorderBrush = Brushes.Transparent;
-                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, XamlGraphicsIconGeometries.DisabledGestureIcon);
+                    InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing, ToolbarSvgIcons.DisabledGestureIcon);
                     InkResourceCache.SetGeometry(boardGestureBtn.IconGeometryDrawing2, "F0 M24,24z M0,0z");
                 }
             }
@@ -247,11 +256,11 @@ namespace Ink_Canvas
             _cachedFloatingBarWidth = GetElementWidthForFloatingBar(ViewboxFloatingBar, 200) * scale;
             var dragElement = FindDragHandleInRoot();
             _cachedFloatingBarHeadWidth = GetElementWidthForFloatingBar(dragElement, 50) * scale;
-            _cachedScreenWidth = GetFloatingBarScreenWidth(Settings.Advanced.IsEnableAvoidFullScreenHelper);
+            _cachedScreenWidth = GetFloatingBarScreenWidth(UseWorkingAreaForFloatingBar);
             var scaleY = GetFloatingBarScaleY();
             _cachedFloatingBarHeight = GetElementHeightForFloatingBar(ViewboxFloatingBar, 58) * scaleY;
             _cachedFloatingBarHeadHeight = GetElementHeightForFloatingBar(dragElement, 50) * scaleY;
-            _cachedScreenHeight = GetFloatingBarScreenHeight(Settings.Advanced.IsEnableAvoidFullScreenHelper);
+            _cachedScreenHeight = GetFloatingBarScreenHeight(UseWorkingAreaForFloatingBar);
             _lastFloatingBarSizeCacheTime = now;
         }
 
@@ -280,7 +289,7 @@ namespace Ink_Canvas
             if (isDragDropInEffect) DragFloatingBarTo(e.GetPosition(null));
         }
 
-        internal void DragFloatingBarTo(Point currentPos)
+        internal void DragFloatingBarTo(Point currentPos, Point? screenPx = null)
         {
             if (isDragDropInEffect)
             {
@@ -288,17 +297,60 @@ namespace Ink_Canvas
                 if (Math.Abs(currentPos.X - downPos.X) > 10 || Math.Abs(currentPos.Y - downPos.Y) > 10)
                 {
                     _floatingBarCenteredMode = false;
+                    _floatingBarRestoreCenteredAfterExpand = false;
+
+                    // 若在收起/展开或模式切换动画尚未播完时开始拖动，立刻把把手钉在指针下方落定跨度动画，
+                    // 防止拖动期间宽度继续变化把把手从指针下推走，也保证松手到边缘时能完整播放换边动画。
+                    if (ToolbarRegistry.IsExtentAnimating)
+                    {
+                        var liveHead = currentPos - _floatingBarDragOffset;
+                        SettleExtentAnimationKeepingHead(IsVerticalToolbar ? liveHead.Y : liveHead.X);
+                        if (screenPx.HasValue
+                            && _floatingToolbarWindow != null
+                            && _floatingToolbarWindow.TryGetBarWindowPositionPx(out _floatingBarDragWindowX, out _floatingBarDragWindowY))
+                        {
+                            _floatingBarDragScreenAnchored = true;
+                            _floatingBarDragPointerScreenX = screenPx.Value.X;
+                            _floatingBarDragPointerScreenY = screenPx.Value.Y;
+                        }
+                    }
                 }
 
                 // 始终按按下时在把手上的抓取点定位，不累加换边或夹紧造成的位移。
                 var head = currentPos - _floatingBarDragOffset;
-                RefreshFloatingBarSizeCache();
+                // 拖动中不换边、也不往屏幕里夹：把手在哪边就按哪边摆，整条栏完全跟着指针走
+                //（允许拖出屏幕）。越界翻转统一推到抬手之后，由 EndFloatingBarDrag 里的
+                // PlaceFloatingBarAfterHeadToggle 做一次（那边用的是默认的 constrain:true + allowFlip:true）。
+                // 这样拖动期间位置恒等于指针位置，不会被换边重排打断，也才有条件把拖动交给
+                // 系统的 WM_NCHITTEST→HTCAPTION 循环（系统循环没法在拖动中途改抓取锚点）。
                 var origin = IsVerticalToolbar
                     ? new Point(head.X, PlaceFloatingBarFromHead(head.Y, _cachedFloatingBarHeight,
-                        _cachedFloatingBarHeadHeight, _cachedScreenHeight, constrain: false))
+                        _cachedFloatingBarHeadHeight, _cachedScreenHeight, constrain: false, allowFlip: false))
                     : new Point(PlaceFloatingBarFromHead(head.X, _cachedFloatingBarWidth,
-                        _cachedFloatingBarHeadWidth, _cachedScreenWidth, constrain: false), head.Y);
-                ViewboxFloatingBar.Margin = new Thickness(origin.X, origin.Y, -2000, -200);
+                        _cachedFloatingBarHeadWidth, _cachedScreenWidth, constrain: false, allowFlip: false), head.Y);
+                FloatingBarTargetMargin = new Thickness(origin.X, origin.Y, -2000, -200);
+
+                // 拖动过程按 ~120ms 抽样记一行：指针、窗口、工具栏三处真实坐标对不上时，日志里一眼能看出来
+                //（以前拖动路径一行日志都没有，"往右又往左"只能靠猜）。
+                long traceNow = Environment.TickCount64;
+                if (traceNow - _floatingBarDragTraceTick >= 120)
+                {
+                    _floatingBarDragTraceTick = traceNow;
+                    if (IsFloatingBarTraceEnabled)
+                    {
+                        FloatingBarTrace(
+                            $"drag-move ptr=({currentPos.X:F1},{currentPos.Y:F1}) screenPx={(screenPx.HasValue ? $"({screenPx.Value.X:F0},{screenPx.Value.Y:F0})" : "null")} " +
+                            FloatingBarGeoSnapshot());
+                    }
+                }
+
+                // 拖动是纯平移：按指针的屏幕位移直接搬窗口，不做任何量测/布局。
+                // 以前这里每个鼠标事件都跑一次完整几何（强制布局 + 重新量取 + SetWindowPos + 重写 Margin），
+                // 笔的移动事件到 120~240Hz 时等于每秒几百次布局——那就是拖动卡顿的来源。
+                if (!TryMoveFloatingBarWindowWithPointer(screenPx))
+                {
+                    UpdateFloatingBarWindowGeometry(force: true);
+                }
                 SaveFloatingBarHeadPosition(head);
                 _userHasDraggedFloatingBar = true;
 
@@ -336,6 +388,13 @@ namespace Ink_Canvas
                 _popupManager.RegisterPopup(BoardTwoFingerGestureBorder);
                 _popupManager.RegisterPopup(BoardRoamingPopup);
                 _popupManager.RegisterPopup(BackgroundPalette);
+                Controls.TapClickHelper.ConfigurePopupForTouch(BoothPopup);
+                if (BoothPopup?.Child != null)
+                {
+                    SliderTouchHelper.AddTouchSupportToAllSliders(BoothPopup.Child);
+                }
+                Controls.TapClickHelper.ConfigurePopupForTouch(WhiteboardModeSelectionPopup);
+                Controls.TapClickHelper.ConfigurePopupForTouch(InsertToWhiteboardPopup);
 
                 _popupManager.Initialize(this);
 
@@ -347,24 +406,97 @@ namespace Ink_Canvas
             }
         }
 
-        internal void BeginFloatingBarDrag(Point pointer)
+        /// <summary>拖动起点的窗口位置 / 指针屏幕坐标（物理像素）；拖动期间只按相对位移平移窗口。</summary>
+        private bool _floatingBarDragScreenAnchored;
+        private int _floatingBarDragWindowX;
+        private int _floatingBarDragWindowY;
+        private double _floatingBarDragPointerScreenX;
+        private double _floatingBarDragPointerScreenY;
+
+        /// <summary>上一次写 drag-move 日志的时刻（Environment.TickCount64）：拖动过程按 ~120ms 抽样。</summary>
+        private long _floatingBarDragTraceTick;
+
+        /// <summary>
+        /// 拖动期间只搬窗口：窗口位置 = 拖动起点位置 + 指针相对起点的位移。
+        /// 尺寸、内容偏移、量测一概不碰，所以一个鼠标事件只是一次 SetWindowPos。
+        /// </summary>
+        private bool TryMoveFloatingBarWindowWithPointer(Point? screenPx)
         {
+            if (!_floatingBarDragScreenAnchored || !screenPx.HasValue) return false;
+
+            var window = _floatingToolbarWindow;
+            if (window == null || !window.IsLoaded) return false;
+
+            int x = _floatingBarDragWindowX + (int)Math.Round(screenPx.Value.X - _floatingBarDragPointerScreenX);
+            int y = _floatingBarDragWindowY + (int)Math.Round(screenPx.Value.Y - _floatingBarDragPointerScreenY);
+            window.SetBarWindowPosition(x, y);
+
+            // 缓存就是"已提交的窗口矩形"：拖动直接搬了 HWND，这里不跟上的话，
+            // 抬手那一帧的冻结路径（RepositionFloatingBarWindowOnly）会拿旧矩形把整条栏拉回起点。
+            _floatingBarCachedWindowX = x;
+            _floatingBarCachedWindowY = y;
+            return true;
+        }
+
+
+        /// <summary>拖动收尾：解掉拖动锚点；若没有进行中的跨度/换边动画则补一次几何对齐。</summary>
+        private void EndFloatingBarWindowDragTracking()
+        {
+            _floatingBarDragScreenAnchored = false;
+            if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching)
+            {
+                ScheduleFloatingBarWindowGeometryUpdate();
+            }
+        }
+
+        internal void BeginFloatingBarDrag(Point pointer, Point? screenPx = null)
+        {
+            // 换边裁剪还没播完就又抓起来了：先把裁剪拆掉，否则半途的裁剪会被拖着一走动。
+            CancelFloatingBarHeadFlipAnimation();
+            // 动画落定后的"夹回屏幕"不能在拖动中途触发：拖动期间位置只听指针的。
+            _floatingBarConstrainWhenSettled = false;
+
             if (isViewboxFloatingBarMarginAnimationRunning)
             {
                 ViewboxFloatingBar.BeginAnimation(MarginProperty, null);
                 isViewboxFloatingBarMarginAnimationRunning = false;
             }
 
-            // 拖动是直接接管布局位置的交互：先把弹簧偏移归零，
+            // 拖动是直接接管布局位置的交互：先把补偿和弹簧偏移清掉，
             // 否则残留的视觉偏移会和鼠标位移叠加，表现为"拖起来发飘"。
             FlushFloatingBarCenterFollow();
-            FloatingBarSpring.SnapToLayout();
+            // 弹簧还在飞（居中吸附 / 落位动画没播完）时，把当前视觉位置就地冻结成布局位置，
+            // 而不是瞬间弹回布局终点——那是一按下把手就先跳一段的来源。
+            FreezeFloatingBarSpringIntoLayout();
+            // 拖动会整体改写落位：上一段补间的不动点作废，抬手落位后由落位代码重新捕获。
+            _floatingBarCenterFollowHeadAnchor = double.NaN;
 
             downPos = pointer;
-            _floatingBarDragOffset = downPos - new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop());
+            // 先刷新尺寸缓存再算抓取偏移：否则头宽还是上一段的旧值，偏移再差半个头宽。
             RefreshFloatingBarSizeCache(true);
+            _floatingBarDragOffset = downPos - new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop());
             isDragDropInEffect = true;
             GridForFloatingBarDraging.Visibility = Visibility.Visible;
+
+            // 记下窗口此刻的真实位置和指针位置：之后每个移动事件只做一次相对平移。
+            _floatingBarDragScreenAnchored = screenPx.HasValue
+                && _floatingToolbarWindow != null
+                && _floatingToolbarWindow.TryGetBarWindowPositionPx(out _floatingBarDragWindowX, out _floatingBarDragWindowY);
+            if (_floatingBarDragScreenAnchored)
+            {
+                _floatingBarDragPointerScreenX = screenPx.Value.X;
+                _floatingBarDragPointerScreenY = screenPx.Value.Y;
+            }
+
+            if (IsFloatingBarTraceEnabled)
+            {
+                FloatingBarTrace(
+                    $"drag-begin ptr=({pointer.X:F1},{pointer.Y:F1}) screenPx={(screenPx.HasValue ? $"({screenPx.Value.X:F0},{screenPx.Value.Y:F0})" : "null")} " +
+                    $"anchored={_floatingBarDragScreenAnchored} winAnchor=({_floatingBarDragWindowX},{_floatingBarDragWindowY}) " +
+                    $"dragOffset=({_floatingBarDragOffset.X:F1},{_floatingBarDragOffset.Y:F1}) " +
+                    $"spring=({CurrentFloatingBarSpringOffset.X:F1},{CurrentFloatingBarSpringOffset.Y:F1}) " +
+                    FloatingBarGeoSnapshot());
+            }
         }
 
         /// <summary>
@@ -385,35 +517,88 @@ namespace Ink_Canvas
             if (isClick)
             {
                 var headPos = IsVerticalToolbar ? GetCurrentFloatingBarHeadTop() : GetCurrentFloatingBarHeadLeft();
+                double headExtent = IsVerticalToolbar ? GetFloatingBarHeadScaledHeight() : GetFloatingBarHeadScaledWidth();
+                // 动画途中再次点击时，先把当前 RenderTransform 位移原子并入 Margin。
+                // 直接 SyncBaseline 会把尚未提交的居中补偿清零，整条工具栏会瞬移半段跨度。
+                FlushFloatingBarCenterFollow();
+                if (TryGetFloatingBarHeadOwnerAxis(IsVerticalToolbar, out double renderedHeadAxis))
+                    headPos = renderedHeadAxis;
+                ToolbarRegistry.MotionTrace(
+                    $"把手点击 head={headPos:F2} " +
+                    $"vertical={IsVerticalToolbar} contentVisible={IsFloatingBarContentVisible()} " +
+                    $"speed={Helpers.AnimationSpeed.Multiplier:0.##}x");
+                SetFloatingBarAnimationPinnedHead(headPos + headExtent / 2.0);
+                if (IsFloatingBarMotionEnabled)
+                {
+                    ToolbarRegistry.TriggerHeadClickPulse(BorderFloatingBarMoveControls);
+                }
                 if (IsFloatingBarContentVisible())
                 {
+                    // 移植自 Inkeys ClearBottomDockCenterForFold：居中态点击收起时把手留在原地，内容折入把手背后。
+                    SuspendCenteredModeForHeadCollapse();
                     SetFloatingBarContentVisibility(false);
-                    UpdateToolbarComponentVisibility();
-                    PlaceFloatingBarAfterHeadToggle(headPos, false);
+                    HideAllSelectionHighlights();
                 }
                 else
                 {
+                    // 折叠态点击展开前，按未来展开宽度预先校准方向（对齐 Inkeys：折叠也以未来展开宽度评估）：
+                    // 此时只有 58×58 拖动把手可见，静默换边 0px 跳动，紧接着内容直接朝屏内扇出。
+                    RefreshFloatingBarSizeCache(true);
+                    if (ShouldFlipFloatingBarHead(headPos, useExpandedExtentWhenCollapsed: true))
+                    {
+                        SetFloatingBarHeadPlacement(!FloatingBarHeadAtEnd, suppressHighlightAndGeometry: true);
+                        ViewboxFloatingBar.UpdateLayout();
+                        RefreshFloatingBarSizeCache(true);
+                        SyncFloatingBarCenterFollowBaseline();
+                    }
+
                     SetFloatingBarContentVisibility(true);
-                    UpdateToolbarComponentVisibility();
-                    PlaceFloatingBarAfterHeadToggle(headPos, true);
+                    RefreshFloatingBarHighlightPosition();
                 }
+
+                // 动画期间允许溢出屏幕：把手停在原地、内容该伸出去就伸出去，落定后若真越界再柔和拉回屏内
+                // （见 Placement.cs 的 ConstrainFloatingBarToScreenAfterSettle）。
+                // 关闭动画或没有可动画分段时当场落位。
+                if (ToolbarRegistry.IsExtentAnimating)
+                    _floatingBarConstrainWhenSettled = true;
+                else
+                    PlaceFloatingBarAfterHeadToggle(headPos, IsFloatingBarContentVisible(), constrain: true);
             }
             else
             {
                 var headPos = IsVerticalToolbar ? GetCurrentFloatingBarHeadTop() : GetCurrentFloatingBarHeadLeft();
-                PlaceFloatingBarAfterHeadToggle(
-                    headPos,
-                    IsFloatingBarContentVisible());
-                _popupManager?.MarkNeedsUpdate();
+                var contentVisible = IsFloatingBarContentVisible();
+                bool headAtEndBefore = FloatingBarHeadAtEnd;
 
-                // 差不多靠近底栏且差不多居中：动画吸附回去，并重新进入居中模式
-                TrySnapFloatingBarToCenteredPosition();
+                // 单次 400ms 关键帧换边：把手 0px 漂移、零 HWND 挪动（见 MW_FloatingBarHeadFlip.cs）。
+                bool flipAnimated = TryStartFloatingBarHeadFlipAnimation(headPos, contentVisible);
+                if (IsFloatingBarTraceEnabled)
+                {
+                    bool atEndAfter = FloatingBarHeadAtEnd;
+                    FloatingBarTrace(
+                        $"drag-end head={headPos:F1} contentVisible={contentVisible} atEnd={headAtEndBefore}->{atEndAfter} " +
+                        $"flip={(flipAnimated ? "animation" : (atEndAfter != headAtEndBefore ? "instant" : "none"))} " +
+                        FloatingBarGeoSnapshot());
+                }
+
+                if (!flipAnimated)
+                {
+                    PlaceFloatingBarAfterHeadToggle(
+                        headPos,
+                        contentVisible);
+                    _popupManager?.MarkNeedsUpdate();
+
+                    // 差不多靠近底栏且差不多居中：动画吸附回去，并重新进入居中模式
+                    TrySnapFloatingBarToCenteredPosition();
+                    SetFloatingBarHighlightPosition(_currentToolMode);
+
+                    FloatingBarTraceSnapshot("drag-end-placed");
+                }
             }
 
-            // 每次点击或拖动结束后都重新定位高光
-            SetFloatingBarHighlightPosition(_currentToolMode);
-
             GridForFloatingBarDraging.Visibility = Visibility.Collapsed;
+
+            EndFloatingBarWindowDragTracking();
         }
 
         #endregion 浮動工具欄的拖動實現
@@ -451,6 +636,59 @@ namespace Ink_Canvas
                 BackgroundPalette,
                 BoothPopup
             };
+        }
+
+        private IEnumerable<Popup> EnumerateSubPanelPopups()
+        {
+            foreach (var popup in GetAnimatedSubPanelPopups())
+                yield return popup;
+            yield return BoardRoamingPopup;
+        }
+
+        /// <summary>
+        /// 外部按下即开始收起菜单，而不是等 MouseUp/Click。
+        /// </summary>
+        /// <remarks>
+        /// 点击落在弹层内容（含 ComboBox 下拉、子菜单）内不收起；
+        /// 点在打开菜单的触发按钮上也不提前收起，交给按钮自己的按下/抬起切换逻辑，
+        /// 否则会出现「按下先关、抬起又打开」的闪烁。
+        /// </remarks>
+        internal void DismissSubPanelsOnOutsidePress(object originalSource)
+        {
+            if (originalSource is not DependencyObject source) return;
+
+            bool anyOpen = false;
+            foreach (var popup in EnumerateSubPanelPopups())
+            {
+                if (popup?.IsOpen == true) { anyOpen = true; break; }
+            }
+            if (!anyOpen) return;
+
+            if (IsInsidePopupContent(source)) return;
+
+            foreach (var popup in EnumerateSubPanelPopups())
+            {
+                if (popup?.PlacementTarget is FrameworkElement target && IsDescendantOf(source, target))
+                    return;
+            }
+
+            HideSubPanels();
+        }
+
+        /// <summary>点击源是否位于某个 WPF 弹层（PopupRoot / Popup）的视觉或逻辑树内。</summary>
+        private static bool IsInsidePopupContent(DependencyObject source)
+        {
+            int guard = 0;
+            DependencyObject current = source;
+            while (current != null && guard++ < 256)
+            {
+                if (current.GetType().Name == "PopupRoot" || current is Popup) return true;
+
+                current = current is Visual
+                    ? (DependencyObject)VisualTreeHelper.GetParent(current)
+                    : LogicalTreeHelper.GetParent(current);
+            }
+            return false;
         }
 
         /// <summary>
@@ -542,15 +780,40 @@ namespace Ink_Canvas
         /// <param name="autoAlignCenter">
         ///     是否自動居中浮動工具欄
         /// </param>
-        internal async void HideSubPanels(string mode = null, bool autoAlignCenter = false)
+        private void ResetFloatingPenButtonIcon(ToolbarImageButton button, int variant)
+        {
+            if (button == null) return;
+            if (!ToolbarRegistry.GetUseRedStyle(button))
+                button.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor);
+            button.ClearIconInnerOutline();
+            InkResourceCache.SetGeometry(
+                button.Icon,
+                GetCorrectIcon(GetPenIconType(variant), false));
+        }
+
+        private void ResetFloatingPenButtons()
+        {
+            foreach (var pair in _penToolbarButtons)
+                ResetFloatingPenButtonIcon(pair.Value, pair.Key);
+            if (_penToolbarButtons.Count == 0)
+                ResetFloatingPenButtonIcon(Pen_Icon, 0);
+        }
+
+        internal async void HideSubPanels(
+            string mode = null,
+            bool autoAlignCenter = false,
+            bool hidePopups = true)
         {
             mode = NormalizeToolModeForFreeze(mode);
 
             var boardPen = FindView("board.pen") as BoardToolbarButton;
+            var boardHighlighter = FindView("board.highlighter") as BoardToolbarButton;
+            var boardLaserPen = FindView("board.laserPen") as BoardToolbarButton;
             var boardEraser = FindView("board.eraser") as BoardToolbarButton;
             var boardStrokeEraser = FindView("board.strokeEraser") as BoardToolbarButton;
             var boardSelect = FindView("board.select") as BoardToolbarButton;
             var boardRoaming = FindView("board.roaming") as BoardToolbarButton;
+            var boardShape = FindView("board.shape") as BoardToolbarButton;
             var boardThemeBackground = Application.Current.TryFindResource("FloatingBarBackgroundBrush") as Brush
                 ?? Application.Current.TryFindResource("BoardFloatBarBackground") as Brush
                 ?? Brushes.Transparent;
@@ -560,60 +823,70 @@ namespace Ink_Canvas
             var boardThemeAccent = Application.Current.TryFindResource("FloatingBarAccentBrush") as Brush
                 ?? InkResourceCache.GetBrush(Color.FromRgb(37, 99, 235));
 
-            AnimationsHelper.HidePopupWithSlideAndFade(BorderTools);
-            AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderToolsPopup);
-            AnimationsHelper.HidePopupWithSlideAndFade(PenPalette);
-            AnimationsHelper.HidePopupWithSlideAndFade(BoardPenPalette);
-            AnimationsHelper.HidePopupWithSlideAndFade(BoardEraserSizePanel);
-            AnimationsHelper.HidePopupWithSlideAndFade(EraserSizePanel);
-            AnimationsHelper.HidePopupWithSlideAndFade(BorderDrawShape);
-            AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderDrawShape);
-            HideAllPageListPanels();
-            AnimationsHelper.HidePopupWithSlideAndFade(BoardImageOptionsPanel);
-            AnimationsHelper.HidePopupWithSlideAndFade(TwoFingerGestureBorder);
-            AnimationsHelper.HidePopupWithSlideAndFade(BoardTwoFingerGestureBorder);
-            // 漫游弹窗同样走收起动画：硬置 IsOpen 会截断进行中的动画，画面瞬间消失。
-            // 「收起完成后又把重新打开的菜单关掉」这类竞态已由进度时钟的方向判定兜住
-            // （见 AnimationsHelper.HidePopupWithSlideAndFade 的 HIDE-DONE-SKIPPED 分支）。
-            AnimationsHelper.HidePopupWithSlideAndFade(BoardRoamingPopup);
+            if (hidePopups)
+            {
+                AnimationsHelper.HidePopupWithSlideAndFade(BorderTools);
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderToolsPopup);
+                AnimationsHelper.HidePopupWithSlideAndFade(PenPalette);
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardPenPalette);
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardEraserSizePanel);
+                AnimationsHelper.HidePopupWithSlideAndFade(EraserSizePanel);
+                AnimationsHelper.HidePopupWithSlideAndFade(BorderDrawShape);
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderDrawShape);
+                HideAllPageListPanels();
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardImageOptionsPanel);
+                AnimationsHelper.HidePopupWithSlideAndFade(TwoFingerGestureBorder);
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardTwoFingerGestureBorder);
+                // 漫游弹窗同样走收起动画：硬置 IsOpen 会截断进行中的动画，画面瞬间消失。
+                // 「收起完成后又把重新打开的菜单关掉」这类竞态已由进度时钟的方向判定兜住
+                // （见 AnimationsHelper.HidePopupWithSlideAndFade 的 HIDE-DONE-SKIPPED 分支）。
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardRoamingPopup);
 
-            AnimationsHelper.HidePopupWithSlideAndFade(BackgroundPalette);
+                AnimationsHelper.HidePopupWithSlideAndFade(BackgroundPalette);
 
-            // 视频展台弹窗也属于"子面板"，HideSubPanels 时一并隐藏
-            AnimationsHelper.HidePopupWithSlideAndFade(BoothPopup);
+                // 视频展台弹窗也属于"子面板"，HideSubPanels 时一并隐藏
+                AnimationsHelper.HidePopupWithSlideAndFade(BoothPopup);
 
-            // 上面是按名字硬编码的宿主自带面板；插件注册的弹窗不在其中，
-            // 统一交给 PopupManagerHelper 兜底关闭，保证点击空白处时行为一致。
-            // 已启动关闭动画的要跳过，否则直接置 IsOpen=false 会截断动画。
-            _popupManager?.CloseAllRegisteredPopups(GetAnimatedSubPanelPopups());
+                // 上面是按名字硬编码的宿主自带面板；插件注册的弹窗不在其中，
+                // 统一交给 PopupManagerHelper 兜底关闭，保证点击空白处时行为一致。
+                // 已启动关闭动画的要跳过，否则直接置 IsOpen=false 会截断动画。
+                _popupManager?.CloseAllRegisteredPopups(GetAnimatedSubPanelPopups());
+            }
 
             if (mode != null)
             {
                 if (mode != "clear")
                 {
                     if (Cursor_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Cursor_Icon)) Cursor_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Cursor_Icon.Icon, GetCorrectIcon("cursor", false)); }
-                    if (Pen_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Pen_Icon)) Pen_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); Pen_Icon.ClearIconInnerOutline(); InkResourceCache.SetGeometry(Pen_Icon.Icon, GetCorrectIcon("pen", false)); }
+                    ResetFloatingPenButtons();
                     if (EraserByStrokes_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(EraserByStrokes_Icon)) EraserByStrokes_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(EraserByStrokes_Icon.Icon, GetCorrectIcon("eraserStroke", false)); }
                     if (Eraser_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Eraser_Icon)) Eraser_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Eraser_Icon.Icon, GetCorrectIcon("eraserCircle", false)); }
                     if (SymbolIconSelect != null) { if (!ToolbarRegistry.GetUseRedStyle(SymbolIconSelect)) SymbolIconSelect.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(SymbolIconSelect.Icon, GetCorrectIcon("lassoSelect", false)); }
+                    if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
 
                     bool isDarkThemeForButtons = Settings.Appearance.Theme == 1 ||
                                                  (Settings.Appearance.Theme == 2 && !ThemeHelper.IsSystemThemeLight());
                     if (isDarkThemeForButtons)
                     {
                         if (boardPen != null) { boardPen.Background = Brushes.Transparent; boardPen.IconGeometryDrawing.Brush = boardThemeForeground; boardPen.Foreground = boardThemeForeground; }
+                        if (boardHighlighter != null) { boardHighlighter.Background = Brushes.Transparent; boardHighlighter.IconGeometryDrawing.Brush = boardThemeForeground; boardHighlighter.Foreground = boardThemeForeground; }
+                        if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
                         if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
                         if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
                         if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
                         if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
+                        if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
                     }
                     else
                     {
                         if (boardPen != null) { boardPen.Background = Brushes.Transparent; boardPen.IconGeometryDrawing.Brush = boardThemeForeground; boardPen.Foreground = boardThemeForeground; }
+                        if (boardHighlighter != null) { boardHighlighter.Background = Brushes.Transparent; boardHighlighter.IconGeometryDrawing.Brush = boardThemeForeground; boardHighlighter.Foreground = boardThemeForeground; }
+                        if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
                         if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
                         if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
                         if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
                         if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
+                        if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
                     }
                 }
 
@@ -636,27 +909,37 @@ namespace Ink_Canvas
                     case "pen":
                     case "color":
                         {
-                            if (Pen_Icon != null && Pen_Icon.Icon != null)
+                            var activePenButton = GetPenToolbarButton(penType);
+                            if (activePenButton != null)
                             {
-                                if (!ToolbarRegistry.GetUseRedStyle(Pen_Icon))
+                                Pen_Icon = activePenButton;
+                                if (PenPalette != null)
+                                    PenPalette.PlacementTarget = activePenButton;
+                            }
+                            if (activePenButton != null && activePenButton.Icon != null)
+                            {
+                                if (!ToolbarRegistry.GetUseRedStyle(activePenButton))
                                 {
-                                    if (Settings.Appearance.ShowPenColorOnFloatingBarIcon)
-                                        Pen_Icon.Icon.Brush = InkResourceCache.GetBrush(inkCanvas.DefaultDrawingAttributes.Color);
+                                    if (Settings.Appearance.ShowPenColorOnFloatingBarIcon && penType == 0)
+                                        activePenButton.Icon.Brush = InkResourceCache.GetBrush(inkCanvas.DefaultDrawingAttributes.Color);
                                     else
-                                        Pen_Icon.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
+                                        activePenButton.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
                                 }
-                                InkResourceCache.SetGeometry(Pen_Icon.Icon, GetCorrectIcon("pen", true));
+                                InkResourceCache.SetGeometry(
+                                    activePenButton.Icon,
+                                    GetCorrectIcon(GetPenIconType(penType), true));
                                 // 几何更新后再应用描边，确保描边跟随当前图标几何
-                                if (Settings.Appearance.ShowPenColorOnFloatingBarIcon)
+                                if (Settings.Appearance.ShowPenColorOnFloatingBarIcon && penType == 0)
                                     ApplyPenIconOutlineForContrast();
                                 else
-                                    Pen_Icon.ClearIconInnerOutline();
+                                    activePenButton.ClearIconInnerOutline();
                             }
-                            if (boardPen != null)
+                            var activeBoardPen = GetBoardPenToolbarButton(penType);
+                            if (activeBoardPen != null)
                             {
-                                boardPen.Background = boardThemeAccent;
-                                boardPen.IconGeometryDrawing.Brush = Brushes.White;
-                                boardPen.Foreground = Brushes.White;
+                                activeBoardPen.Background = boardThemeAccent;
+                                activeBoardPen.IconGeometryDrawing.Brush = Brushes.White;
+                                activeBoardPen.Foreground = Brushes.White;
                             }
 
                             SetFloatingBarHighlightPosition("pen");
@@ -682,17 +965,25 @@ namespace Ink_Canvas
                         }
                     case "eraserByStrokes":
                         {
-                            if (EraserByStrokes_Icon != null && EraserByStrokes_Icon.Icon != null)
+                            var integratedEraser = Eraser_Icon != null
+                                                   && ToolGroupViewProperties.GetIntegratedEraser(Eraser_Icon);
+                            var floatingStrokeEraser = integratedEraser ? Eraser_Icon : EraserByStrokes_Icon;
+                            if (floatingStrokeEraser != null && floatingStrokeEraser.Icon != null)
                             {
-                                if (!ToolbarRegistry.GetUseRedStyle(EraserByStrokes_Icon))
-                                    EraserByStrokes_Icon.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
-                                InkResourceCache.SetGeometry(EraserByStrokes_Icon.Icon, GetCorrectIcon("eraserStroke", true));
+                                if (!ToolbarRegistry.GetUseRedStyle(floatingStrokeEraser))
+                                    floatingStrokeEraser.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
+                                InkResourceCache.SetGeometry(
+                                    floatingStrokeEraser.Icon,
+                                    GetCorrectIcon(integratedEraser ? "eraserCircle" : "eraserStroke", true));
                             }
-                            if (boardStrokeEraser != null)
+                            var integratedBoardEraser = boardEraser != null
+                                                        && ToolGroupViewProperties.GetIntegratedEraser(boardEraser);
+                            var boardStrokeTarget = integratedBoardEraser ? boardEraser : boardStrokeEraser;
+                            if (boardStrokeTarget != null)
                             {
-                                boardStrokeEraser.Background = boardThemeAccent;
-                                boardStrokeEraser.IconGeometryDrawing.Brush = Brushes.White;
-                                boardStrokeEraser.Foreground = Brushes.White;
+                                boardStrokeTarget.Background = boardThemeAccent;
+                                boardStrokeTarget.IconGeometryDrawing.Brush = Brushes.White;
+                                boardStrokeTarget.Foreground = Brushes.White;
                             }
 
                             SetFloatingBarHighlightPosition("eraserByStrokes");
@@ -718,6 +1009,12 @@ namespace Ink_Canvas
                         }
                     case "roaming":
                         {
+                            if (Roaming_Icon != null && Roaming_Icon.Icon != null)
+                            {
+                                if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon))
+                                    Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
+                                InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", true));
+                            }
                             if (boardRoaming != null)
                             {
                                 boardRoaming.Background = boardThemeAccent;
@@ -741,10 +1038,14 @@ namespace Ink_Canvas
                             if (isDarkThemeForCursor)
                             {
                                 if (boardPen != null) { boardPen.Background = Brushes.Transparent; boardPen.IconGeometryDrawing.Brush = boardThemeForeground; boardPen.Foreground = boardThemeForeground; }
+                                if (boardHighlighter != null) { boardHighlighter.Background = Brushes.Transparent; boardHighlighter.IconGeometryDrawing.Brush = boardThemeForeground; boardHighlighter.Foreground = boardThemeForeground; }
+                                if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
                                 if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
                                 if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
+                                if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
                                 if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
                                 if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
+                                if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
 
                                 if (BoardInkFreezeBtn != null)
                                 {
@@ -756,10 +1057,14 @@ namespace Ink_Canvas
                             else
                             {
                                 if (boardPen != null) { boardPen.Background = Brushes.Transparent; boardPen.IconGeometryDrawing.Brush = boardThemeForeground; boardPen.Foreground = boardThemeForeground; }
+                                if (boardHighlighter != null) { boardHighlighter.Background = Brushes.Transparent; boardHighlighter.IconGeometryDrawing.Brush = boardThemeForeground; boardHighlighter.Foreground = boardThemeForeground; }
+                                if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
                                 if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
                                 if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
+                                if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
                                 if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
                                 if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
+                                if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
 
                                 if (BoardInkFreezeBtn != null)
                                 {
@@ -774,6 +1079,13 @@ namespace Ink_Canvas
                         }
                     case "shape":
                         {
+                            if (boardShape != null)
+                            {
+                                boardShape.Background = boardThemeAccent;
+                                boardShape.IconGeometryDrawing.Brush = Brushes.White;
+                                boardShape.Foreground = Brushes.White;
+                            }
+                            SetFloatingBarHighlightPosition("shape");
                             break;
                         }
                 }
@@ -785,21 +1097,47 @@ namespace Ink_Canvas
                 // 最后那次居中会把刚恢复的收纳覆盖掉。
                 if (autoAlignCenter) // 控制居中
                 {
-                    var placement = IsInPPTPresentationMode
-                        ? FloatingBarPlacement.PptExpanded
-                        : Topmost
-                            ? FloatingBarPlacement.DesktopExpanded
-                            : FloatingBarPlacement.FullScreenExpanded;
+                    // 工具栏正在播放跨度/换边动画时，居中跟随已逐帧保中心并在落定原子提交，
+                    // 绝不能在 50ms 后异步调 ShowFloatingBar 打断动画造成跳闪。
+                    if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching
+                        && !isFloatingBarFolded && !isDragDropInEffect)
+                    {
+                        var placement = IsInPPTPresentationMode
+                            ? FloatingBarPlacement.PptExpanded
+                            : Topmost
+                                ? FloatingBarPlacement.DesktopExpanded
+                                : FloatingBarPlacement.FullScreenExpanded;
 
-                    // 延迟期间收纳可能刚好发生（退出白板的收纳是异步启动的），
-                    // 折叠否决由落位入口在真正写值前判断，而不是只看这里的一次快照。
-                    await Task.Delay(50);
-                    ShowFloatingBar(placement);
+                        // 组件显隐过渡期间宽度还在变化：此时居中会按中间宽度计算，
+                        // 切回工具后工具栏就横向偏一截（PPT 底部居中尤其明显，约半个组件宽）。
+                        // 等宽度稳定后再落位，避免把过渡中的中间态当成最终宽度。
+                        await WaitForFloatingBarWidthStableAsync();
+                        if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching
+                            && !isFloatingBarFolded && !isDragDropInEffect)
+                        {
+                            ShowFloatingBar(placement);
+                        }
+                    }
                 }
             }
 
             await Task.Delay(150);
             isHidingSubPanelsWhenInking = false;
+        }
+
+        /// <summary>
+        /// 等浮动工具栏组件显隐过渡结束。
+        /// 工具切换会改变可见组件集合，过渡期间 ActualWidth 是中间值；
+        /// 若此刻按该宽度居中，最终工具栏会横向偏移约一个组件宽度的一半。
+        /// 过渡时长由 <see cref="ToolbarRegistry.ToolbarItemShowDurationMs"/> 固定，
+        /// 等一个动画时长即可，不再逐帧轮询宽度。
+        /// </summary>
+        private async Task WaitForFloatingBarWidthStableAsync()
+        {
+            if (Settings?.Appearance?.DisableToolbarAnimation == true)
+                return;
+
+            await Task.Delay(ToolbarRegistry.ToolbarItemShowDurationMs + 16);
         }
 
         #endregion
@@ -840,11 +1178,145 @@ namespace Ink_Canvas
         /// 是否正在显示或隐藏黑板
         /// </summary>
         private bool isDisplayingOrHidingBlackboard;
+        private bool _modeTransitionInputGuardActive;
+        private long _modeTransitionInputGuardStartedTick;
+        private DispatcherTimer _modeTransitionInputGuardTimer;
+        private bool _modeTransitionToolStateRestorePending;
+        private int _modeTransitionToolMutationDepth;
+
+        private bool IsModeTransitionToolMutationBlocked =>
+            _modeTransitionInputGuardActive && _modeTransitionToolMutationDepth == 0;
+
+        private sealed class ModeTransitionToolMutationScope : IDisposable
+        {
+            private MainWindow _owner;
+
+            public ModeTransitionToolMutationScope(MainWindow owner)
+            {
+                _owner = owner;
+                _owner._modeTransitionToolMutationDepth++;
+            }
+
+            public void Dispose()
+            {
+                var owner = _owner;
+                if (owner == null) return;
+                _owner = null;
+                owner._modeTransitionToolMutationDepth = Math.Max(
+                    0, owner._modeTransitionToolMutationDepth - 1);
+            }
+        }
+
+        private IDisposable BeginModeTransitionToolMutationScope()
+            => new ModeTransitionToolMutationScope(this);
+
+        /// <summary>
+        /// 白板/桌面切换时阻止旧模式残留的按下事件继续进入画布。
+        /// 切换期间 WPF 与 RawInput 两套输入都必须被截断；收尾时按目标模式槽做最终工具恢复。
+        /// </summary>
+        private void BeginModeTransitionInputGuard()
+        {
+            if (_modeTransitionInputGuardActive) return;
+
+            _modeTransitionInputGuardActive = true;
+            _modeTransitionInputGuardStartedTick = Environment.TickCount64;
+            _modeTransitionToolStateRestorePending = true;
+
+            try { AbortAllActiveTouchInputs(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { CancelAllRawMouseStrokes(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { TouchSuite.RawInput.RawMouseInput.ResetButtons(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { inkCanvas?.ReleaseAllTouchCaptures(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { inkCanvas?.ReleaseStylusCapture(); } catch (Exception ex) { Debug.WriteLine(ex); }
+            try { inkCanvas?.ReleaseMouseCapture(); } catch (Exception ex) { Debug.WriteLine(ex); }
+
+            if (_modeTransitionInputGuardTimer == null)
+            {
+                _modeTransitionInputGuardTimer = new DispatcherTimer(DispatcherPriority.Input)
+                {
+                    Interval = TimeSpan.FromMilliseconds(120)
+                };
+                _modeTransitionInputGuardTimer.Tick += (_, _) =>
+                    TryCompleteModeTransitionInputGuard(force: false);
+            }
+
+            _modeTransitionInputGuardTimer.Start();
+        }
+
+        private void SuppressCanvasInputDuringModeTransition(RoutedEventArgs e)
+        {
+            if (!_modeTransitionInputGuardActive) return;
+            e.Handled = true;
+        }
+
+        private void TryCompleteModeTransitionInputGuard(bool force)
+        {
+            if (!_modeTransitionInputGuardActive)
+            {
+                _modeTransitionInputGuardTimer?.Stop();
+                return;
+            }
+
+            bool busy = CountActiveCanvasRawContacts() > 0
+                        || _rawGestureActive
+                        || (inkCanvas?.IsStylusCaptured ?? false)
+                        || Helpers.GlobalTouchInput.HasAnyActiveContact()
+                        || dec.Count > 0;
+            long ageMs = Environment.TickCount64 - _modeTransitionInputGuardStartedTick;
+            if (!force && ageMs < 300) return;
+            if (!force && busy && ageMs < 1200) return;
+
+            _modeTransitionInputGuardActive = false;
+            _modeTransitionInputGuardTimer?.Stop();
+
+            if (_modeTransitionToolStateRestorePending)
+            {
+                _modeTransitionToolStateRestorePending = false;
+                _toolStateRestoreWaitingForIdle = false;
+                QueueToolStateRestore();
+            }
+        }
 
         /// <summary>
         /// 进入白板后的程序性切笔是否需要抑制一次笔设置弹窗。
         /// </summary>
         private bool suppressNextPenPaletteOpen;
+
+        private static int _toolbarTraceSequence;
+
+        /// <summary>
+        /// 诊断用：记录浮动工具栏批注形态相关的工具模式、编辑模式与调用栈。
+        /// 复现问题后在本机 Logs/Log.txt 搜索 [ToolbarTrace]，即可定位是哪条路径改了状态。
+        /// </summary>
+        internal void TraceToolbarMode(string tag)
+        {
+            try
+            {
+                var frames = new StackTrace(1, false).GetFrames();
+                var callers = frames == null
+                    ? string.Empty
+                    : string.Join(" <- ", frames
+                        .Take(8)
+                        .Select(frame =>
+                        {
+                            var method = frame.GetMethod();
+                            if (method == null) return "?";
+                            var typeName = method.DeclaringType?.Name ?? "?";
+                            return typeName + "." + method.Name;
+                        }));
+
+                var sequence = Interlocked.Increment(ref _toolbarTraceSequence);
+                LogHelper.WriteLogToFile(
+                    $"[ToolbarTrace] #{sequence} {tag} mode={_currentToolMode} annotating={IsAnnotating} " +
+                    $"editing={inkCanvas?.EditingMode} currentMode={currentMode} ppt={IsInPPTPresentationMode} " +
+                    $"booth={_isVideoPresenterSpecialMode} callers={callers}",
+                    // 默认日志等级是 Trace，Info 会被过滤；用 Trace 保证落盘且不淹没 Warning
+                    LogHelper.LogType.Trace);
+            }
+            catch
+            {
+                // 诊断日志绝不能影响 UI 线程
+            }
+        }
 
         /// <summary>
         /// 白板按钮点击事件处理
@@ -856,8 +1328,28 @@ namespace Ink_Canvas
 
             LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
-            if (isDisplayingOrHidingBlackboard) return;
+            if (isDisplayingOrHidingBlackboard || _modeTransitionInputGuardActive) return;
             isDisplayingOrHidingBlackboard = true;
+            BeginModeTransitionInputGuard();
+            using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
+            TraceToolbarMode("ImageBlackboard begin");
+
+            // 必须在进入白板的副作用之前记录来源。从桌面首次进白板时，
+            // BtnHideInkCanvas_Click 会先把画布切成可见批注态；退出时再看当前状态会误判。
+            bool wasAnnotationCanvasActiveBeforeBoard = currentMode == 0
+                ? IsAnnotationCanvasActive
+                : _wasAnnotationCanvasActiveBeforeBoard;
+            if (currentMode == 0)
+            {
+                _wasAnnotationCanvasActiveBeforeBoard = wasAnnotationCanvasActiveBeforeBoard;
+                _hasAnnotationStateBeforeBoard = true;
+            }
+
+            // 退出白板时整段切换都关闭工具栏显隐动画：工具会从白板笔切回桌面工具，
+            // 不关闭的话用户会看到“批注布局→鼠标布局”的组件收起动画。
+            bool exitingBoard = currentMode != 0;
+            if (exitingBoard)
+                BeginToolbarVisibilityAnimationSuppress();
 
             // 本方法开头会先展开工具栏，因此必须在展开之前记录进入前的形态，
             // 退出白板时才能原样恢复（收纳的还收纳、展开的还展开）。
@@ -875,8 +1367,6 @@ namespace Ink_Canvas
             {
                 _ = UnFoldFloatingBarByCode();
             }
-
-            if (inkCanvas.EditingMode == InkCanvasEditingMode.Select) PenIcon_Click(null, null);
 
             if (currentMode == 0)
             {
@@ -1015,9 +1505,11 @@ namespace Ink_Canvas
                 // 这里不再延时把工具栏展开：展开动作由 SwitchBackground 收尾统一处理，
                 // 否则会出现"先显示工具栏、再收进侧边栏"的两段式。
 
-                if (GetSelectionBGLeft() != 28)
+                string currentMode = GetCurrentSelectedMode();
+                if (currentMode != "pen" && currentMode != "color")
                 {
                     // 退出白板是程序内部的状态同步，不应触发笔设置弹窗。
+                    TraceToolbarMode("whiteboard exit before forced pen");
                     suppressNextPenPaletteOpen = true;
                     PenIcon_Click(null, null);
                 }
@@ -1033,7 +1525,9 @@ namespace Ink_Canvas
                 // 工具栏形态统一由 SwitchBackground 收尾恢复，这里不再抢先显示。
             }
 
+            TraceToolbarMode("ImageBlackboard before SwitchBackground");
             SwitchBackground(null, null);
+            TraceToolbarMode("ImageBlackboard after SwitchBackground");
 
             if (currentMode == 0)
             {
@@ -1065,13 +1559,20 @@ namespace Ink_Canvas
                 }
             }
 
-            if (currentMode == 0 && inkCanvas.Strokes.Count == 0 && !IsInPPTPresentationMode)
+            if (currentMode == 0 &&
+                !wasAnnotationCanvasActiveBeforeBoard &&
+                inkCanvas.Strokes.Count == 0 &&
+                !IsInPPTPresentationMode)
                 CursorIcon_Click(null, null);
 
             new Thread(() =>
             {
                 Thread.Sleep(200);
-                Application.Current.Dispatcher.Invoke(() => { isDisplayingOrHidingBlackboard = false; });
+                Application.Current.Dispatcher.Invoke(() =>
+                {
+                    isDisplayingOrHidingBlackboard = false;
+                    TryCompleteModeTransitionInputGuard(force: false);
+                });
             }).Start();
 
             SwitchToDefaultPen(null, null);
@@ -1083,14 +1584,13 @@ namespace Ink_Canvas
             {
                 UpdateIndexInfoDisplay();
 
-                // 进入白板模式时显式切换到笔模式：SwitchBackground 不会更新 _currentToolMode，
-                // 这里需要复用 PenIcon_Click 的完整切笔逻辑，但应避免被误判为"再次点击笔"而弹出笔设置面板。
-                if (inkCanvas.EditingMode != InkCanvasEditingMode.Ink
-                    && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
-                {
-                    suppressNextPenPaletteOpen = true;
-                    PenIcon_Click(null, null);
-                }
+                // 进入白板时保留用户当前的工具（鼠标/橡皮/框选等），不要强行切到笔，
+                // 否则浮动工具栏会在进入白板后无故进入批注形态。原生湿墨迹管线以
+                // _currentToolMode 为唯一依据，这里只同步一次管线，保证从批注状态进入白板时
+                // 笔输入仍走 Ink 路径。
+                SetFloatingBarHighlightPosition(_currentToolMode);
+                SyncWinRTInkPipelineWithLogicalTool();
+                TraceToolbarMode("whiteboard entry after tool sync");
             }
 
             // 退出白板收尾：走到这里时 SwitchToDefaultPen / CheckColorTheme 等可能改写浮动栏位置的
@@ -1102,6 +1602,30 @@ namespace Ink_Canvas
                 ViewboxFloatingBar.UpdateLayout();
                 RestoreFoldedAppearance();
             }
+
+            // 退出白板：在同一个 UI 操作内直接落定桌面模式的工具状态，
+            // 让浮动栏一次性呈现桌面/鼠标布局，不再出现批注→鼠标的过渡。
+            if (exitingBoard)
+            {
+                try
+                {
+                    ApplyToolState(0);
+                    ApplyModeEntryToolDefault();
+                }
+                finally
+                {
+                    EndToolbarVisibilityAnimationSuppress();
+                }
+            }
+
+            // 白板与桌面各自保存手势设置，但多指书写的触摸采集只有一套运行时状态：
+            // 切换后必须按新模式重建，否则要手动关开一次手势开关才恢复。
+            SyncMultiTouchModeWithCurrentMode();
+
+            TraceToolbarMode("ImageBlackboard end");
+
+            if (currentMode == 0)
+                ClearAnnotationStateBeforeBoard();
         }
 
         #endregion
@@ -1214,6 +1738,8 @@ namespace Ink_Canvas
         /// <param name="e">鼠标按钮事件参数</param>
         internal void SymbolIconSelect_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
+
             if (IsExternalAnnotationActive)
             {
                 if (SetCurrentToolMode(InkCanvasEditingMode.Select))
@@ -1348,7 +1874,7 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
-        private void SymbolIconSettings_Click(object sender, MouseButtonEventArgs e)
+        internal void SymbolIconSettings_Click(object sender, MouseButtonEventArgs e)
         {
             HideSubPanels();
             BtnSettings_Click(null, null);
@@ -1432,7 +1958,7 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
-        private void OperatingGuideWindowIcon_MouseUp(object sender, MouseButtonEventArgs e)
+        internal void OperatingGuideWindowIcon_MouseUp(object sender, MouseButtonEventArgs e)
         {
             AnimationsHelper.HidePopupWithSlideAndFade(BorderTools);
             AnimationsHelper.HidePopupWithSlideAndFade(BoardBorderToolsPopup);
@@ -1448,8 +1974,8 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void SymbolIconRand_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            // 如果控件被隐藏，不处理事件
-            if (BoardRandomDrawToolBtn == null || BoardRandomDrawToolBtn.Visibility != Visibility.Visible) return;
+            // 工具菜单按钮被隐藏时不处理，但允许用户直接放在工具栏上的组件正常打开。
+            if (sender is FrameworkElement source && source.Visibility != Visibility.Visible) return;
 
             LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
@@ -1493,8 +2019,8 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void SymbolIconRandOne_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            // 如果控件被隐藏，不处理事件
-            if (BoardSingleDrawToolBtn == null || BoardSingleDrawToolBtn.Visibility != Visibility.Visible) return;
+            // 工具菜单按钮被隐藏时不处理，但允许用户直接放在工具栏上的组件正常打开。
+            if (sender is FrameworkElement source && source.Visibility != Visibility.Visible) return;
 
             LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
@@ -1574,7 +2100,7 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
-        private void GridInkReplayButton_MouseUp(object sender, MouseButtonEventArgs e)
+        internal void GridInkReplayButton_MouseUp(object sender, MouseButtonEventArgs e)
         {
             if (TryBlockFrozenPageMutation("重播冻结页面内容")) return;
             //if (lastBorderMouseDownObject != sender) return;
@@ -1592,6 +2118,10 @@ namespace Ink_Canvas
             FloatingbarUIForInkReplay.IsHitTestVisible = false;
             BlackboardUIGridForInkReplay.Visibility = Visibility.Hidden;
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
+
+            // 回放会接管整窗（整窗透明 InkCanvas + 底部工具条）。若当前是光标穿透态，
+            // 触摸/点击第一下会被系统按穿透路由给桌面；回放期间强制可交互，结束时再按模式恢复。
+            SetTransparentNotHitThrough();
 
             AnimationsHelper.ShowWithFadeIn(BorderInkReplayToolBox);
             InkReplayPanelStatusText.Text = Properties.MainWindowStrings.Main_InkReplayPlaying;
@@ -1720,6 +2250,7 @@ namespace Ink_Canvas
                     }
 
                     ResetTouchStates();
+                    ApplyTransparentHitTestForCurrentMode("ink-replay-end");
                 });
             }).Start();
         }
@@ -1768,6 +2299,7 @@ namespace Ink_Canvas
                 }
 
                 ResetTouchStates();
+                ApplyTransparentHitTestForCurrentMode("ink-replay-end");
             }
         }
 
@@ -1986,33 +2518,6 @@ namespace Ink_Canvas
             return (useWorkingArea ? screen.WorkingArea.Height : screen.Bounds.Height) / dpiScaleY;
         }
 
-        private double GetSelectionBGLeft()
-        {
-            var (_, _, contentPanel) = GetFirstContentBorderElements();
-            if (contentPanel == null) return 0;
-            foreach (var border in FloatingBarRootPanel.Children.OfType<Border>())
-            {
-                if (border.Tag as string == ToolbarRegistry.ContentBorderTag && border.Child is Grid grid)
-                {
-                    foreach (var gridChild in grid.Children.OfType<System.Windows.Controls.Canvas>())
-                    {
-                        if (gridChild.Tag as string == ToolbarRegistry.SelectionCanvasTag)
-                        {
-                            foreach (var canvasChild in gridChild.Children.OfType<Border>())
-                            {
-                                if (canvasChild.Tag as string == ToolbarRegistry.SelectionBGTag)
-                                {
-                                    var left = System.Windows.Controls.Canvas.GetLeft(canvasChild);
-                                    return double.IsNaN(left) ? 0 : left;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            return 0;
-        }
-
         private StackPanel GetFirstContentPanel()
         {
             if (FloatingBarRootPanel == null) return null;
@@ -2057,17 +2562,20 @@ namespace Ink_Canvas
             return (useWorkingArea ? screen.WorkingArea.Width : screen.Bounds.Width) / dpiScaleX;
         }
 
-        private void SetFloatingBarHeadPlacement(bool headOnRight)
+        private void SetFloatingBarHeadPlacement(bool headOnRight, bool suppressHighlightAndGeometry = false)
         {
             if (FloatingBarRootPanel == null) return;
 
             if (IsVerticalToolbar)
             {
-                SetFloatingBarHeadPlacementVertical(headOnRight);
+                SetFloatingBarHeadPlacementVertical(headOnRight, suppressHighlightAndGeometry);
                 return;
             }
 
             if (isFloatingBarHeadOnRight == headOnRight) return;
+
+            // 换边后把手换到另一端，旧不动点不再对应同一个物理位置，等落位代码重设。
+            _floatingBarCenterFollowHeadAnchor = double.NaN;
 
             var rootChildren = FloatingBarRootPanel.Children;
             var rootList = rootChildren.OfType<FrameworkElement>().ToList();
@@ -2138,15 +2646,26 @@ namespace Ink_Canvas
                 }
             }
 
+            NormalizeFloatingBarRootChildMargins(rootChildren, dragElement, vertical: false);
+            if (dragElement != null) Panel.SetZIndex(dragElement, InkeysToolbarAnimator.HeadZIndex);
+
             isFloatingBarHeadOnRight = headOnRight;
 
-            SetFloatingBarHighlightPosition(_currentToolMode);
+            if (!suppressHighlightAndGeometry)
+            {
+                // 换边后把手相对工具栏起点的距离变了，窗口锚点必须重新量。
+                InvalidateFloatingBarWindowMetrics();
+                SetFloatingBarHighlightPosition(_currentToolMode);
+            }
         }
 
-        private void SetFloatingBarHeadPlacementVertical(bool headOnBottom)
+        private void SetFloatingBarHeadPlacementVertical(bool headOnBottom, bool suppressHighlightAndGeometry = false)
         {
             if (FloatingBarRootPanel == null) return;
             if (isFloatingBarHeadOnBottom == headOnBottom) return;
+
+            // 换边后把手换到另一端，旧不动点不再对应同一个物理位置，等落位代码重设。
+            _floatingBarCenterFollowHeadAnchor = double.NaN;
 
             var rootChildren = FloatingBarRootPanel.Children;
             var rootList = rootChildren.OfType<FrameworkElement>().ToList();
@@ -2217,9 +2736,59 @@ namespace Ink_Canvas
                 }
             }
 
+            NormalizeFloatingBarRootChildMargins(rootChildren, dragElement, vertical: true);
+            if (dragElement != null) Panel.SetZIndex(dragElement, InkeysToolbarAnimator.HeadZIndex);
+
             isFloatingBarHeadOnBottom = headOnBottom;
 
-            SetFloatingBarHighlightPosition(_currentToolMode);
+            if (!suppressHighlightAndGeometry)
+            {
+                // 换边后把手相对工具栏起点的距离变了，窗口锚点必须重新量。
+                InvalidateFloatingBarWindowMetrics();
+                SetFloatingBarHighlightPosition(_currentToolMode);
+            }
+        }
+
+        private static void NormalizeFloatingBarRootChildMargins(
+            UIElementCollection rootChildren, FrameworkElement dragElement, bool vertical)
+        {
+            if (rootChildren == null) return;
+
+            bool hasContentBorders = false;
+            foreach (var elem in rootChildren.OfType<FrameworkElement>())
+            {
+                if (elem.Tag as string == ToolbarRegistry.ContentBorderTag)
+                {
+                    hasContentBorders = true;
+                    break;
+                }
+            }
+
+            if (!hasContentBorders)
+            {
+                if (dragElement != null) dragElement.Margin = new Thickness(0);
+                return;
+            }
+
+            bool isFirst = true;
+            foreach (var elem in rootChildren.OfType<FrameworkElement>())
+            {
+                bool managed = ReferenceEquals(elem, dragElement)
+                    || elem.Tag as string == ToolbarRegistry.ContentBorderTag;
+                if (!managed) continue;
+
+                // 已折叠分段不占布局且不应把后方的拖动把手推偏 3px（折叠态静默换边必须 0px 跳动）。
+                if (elem.Visibility != Visibility.Visible)
+                {
+                    elem.Margin = new Thickness(0);
+                    continue;
+                }
+
+                elem.Margin = isFirst
+                    ? new Thickness(0)
+                    : (vertical ? new Thickness(0, 3, 0, 0) : new Thickness(3, 0, 0, 0));
+                isFirst = false;
+            }
         }
 
         internal void UpdateToolbarPosition()
@@ -2231,6 +2800,8 @@ namespace Ink_Canvas
             _floatingBarCenteredMode = true;
 
             RebuildToolbar();
+            // 方向/布局可能变了：长边和厚度互换，窗口尺寸缓存作废后重新量取。
+            ResetFloatingBarWindowSizeCache();
 
             // 折叠态先巩固外观：重建工具栏、切换演示源都不应把已收纳的浮动栏拉回屏幕内，
             // 也不应让侧边栏把手停留在展开流程收走的状态
@@ -2246,6 +2817,16 @@ namespace Ink_Canvas
                 ShowFloatingBar(FloatingBarPlacement.PptExpanded);
             else
                 PureViewboxFloatingBarMarginAnimationInDesktopMode();
+        }
+
+        internal void UpdateToolbarDockEdge()
+        {
+            _userHasDraggedFloatingBar = false;
+            pointDesktop = NoFloatingBarHeadPosition;
+            pointPPT = NoFloatingBarHeadPosition;
+            _floatingBarCenteredMode = true;
+            _floatingBarRestoreCenteredAfterExpand = false;
+            ApplyFloatingBarPlacementForCurrentMode();
         }
 
         private bool IsDragHandleElement(FrameworkElement element)
@@ -2325,11 +2906,29 @@ namespace Ink_Canvas
 
         private void SetFloatingBarContentVisibility(bool visible)
         {
-            ToolbarRegistry.IsContentCollapsedByUser = !visible;
+            // 点击折叠/展开会整段换掉内容：换边过渡正在播就先拆掉，否则两段动画会抢同一批分段。
+            CancelFloatingBarHeadFlipAnimation();
+
+            ApplyFloatingBarContentCollapsed(!visible);
+        }
+
+        /// <summary>
+        /// 只改"内容收起/展开"这一件事（点击折叠与换边过渡共用）。
+        /// 单独抽出来是为了让换边过渡能自己驱动收起/展开，而不会在调用
+        /// <see cref="SetFloatingBarContentVisibility"/> 时把自己的状态机取消掉。
+        /// </summary>
+        private void ApplyFloatingBarContentCollapsed(bool collapsed)
+        {
+            ToolbarRegistry.IsContentCollapsedByUser = collapsed;
+            TraceToolbarMode("SetFloatingBarContentVisibility(" + !collapsed + ")");
+            // 换边态下抓手就是整条工具栏的不动点：给它补 FLIP 位移等于把锚点搬走，
+            // 所以把抓手排除在让位动画之外（FloatingBarHeadAtEnd = 抓手在末端）。
             ToolbarRegistry.UpdateVisibilityByMode(
                 FloatingBarRootPanel,
                 IsAnnotating,
-                IsInPPTPresentationMode);
+                IsInPPTPresentationMode,
+                FloatingBarHeadAtEnd);
+            RefreshFloatingBarHighlightPosition();
         }
 
         private double ClampFloatingBarLeft(double left, double floatingBarWidth, double screenWidth)
@@ -2341,18 +2940,42 @@ namespace Ink_Canvas
         private bool FloatingBarHeadAtEnd => IsVerticalToolbar ? isFloatingBarHeadOnBottom : isFloatingBarHeadOnRight;
         private bool PreferredFloatingBarHeadAtEnd => Settings.Appearance.ToolbarPosition is ToolbarPosition.Top or ToolbarPosition.Left;
 
+        private double GetFloatingBarEffectiveFlipExtent(bool vertical)
+        {
+            double current = vertical ? _cachedFloatingBarHeight : _cachedFloatingBarWidth;
+            double headExtent = vertical ? _cachedFloatingBarHeadHeight : _cachedFloatingBarHeadWidth;
+            if (!IsFloatingBarContentVisible())
+            {
+                double scale = vertical ? GetFloatingBarScaleY() : GetFloatingBarScaleX();
+                if (!(scale > 0) || !double.IsFinite(scale)) scale = 1.0;
+                double expanded = ToolbarRegistry.LastExpandedTotalExtent * scale;
+                if (!double.IsFinite(expanded) || expanded <= headExtent + 1.0)
+                    expanded = ToolbarRegistry.MaximumPossibleExtent * scale;
+                if (double.IsFinite(expanded) && expanded > headExtent + 1.0)
+                    return expanded;
+            }
+            return current;
+        }
+
         // 只在确定要落位时调用：换边会重排 WPF 可视树，不能用它来试算候选位置。
         private double PlaceFloatingBarFromHead(double head, double extent, double headExtent, double screenExtent,
-            bool constrain = true)
+            bool constrain = true, bool allowFlip = true)
         {
             bool atEnd = FloatingBarHeadAtEnd;
-            if (Settings.Appearance.AutoFlipWhenSpaceInsufficient)
+            // 拖动过程中传 allowFlip:false —— 换边要重排可视树（SetFloatingBarHeadPlacement + UpdateLayout），
+            // 而拖动快路径只按指针位移平移窗口，做不了重排；拖动中换边还会改变抓取点相对窗口的偏移，
+            // 下一个事件又按旧锚点把窗口算回去，表现就是「不抬手不归位」。越界翻转统一推迟到抬手。
+            if (allowFlip && Settings.Appearance.AutoFlipWhenSpaceInsufficient)
             {
-                bool next = FloatingBarEdgeGeometry.ChooseHeadAtEnd(head, extent, headExtent, screenExtent,
-                    atEnd, PreferredFloatingBarHeadAtEnd);
+                double evalExtent = IsFloatingBarContentVisible()
+                    ? extent
+                    : Math.Max(extent, GetFloatingBarEffectiveFlipExtent(IsVerticalToolbar));
+                bool next = FloatingBarEdgeGeometry.ChooseHeadAtEnd(head, evalExtent, headExtent, screenExtent,
+                    atEnd, PreferredFloatingBarHeadAtEnd,
+                    Settings.Appearance.AutoFlipBackWhenSpaceSufficient);
                 if (next != atEnd)
                 {
-                    SetFloatingBarHeadPlacement(next);
+                    SetFloatingBarHeadPlacement(next, suppressHighlightAndGeometry: !IsFloatingBarContentVisible());
                     // 换边会改变把手外边距，用新尺寸保持同一抓取点。
                     ViewboxFloatingBar.UpdateLayout();
                     RefreshFloatingBarSizeCache(true);
@@ -2367,27 +2990,47 @@ namespace Ink_Canvas
                 : head - (atEnd ? Math.Max(0, extent - headExtent) : 0);
         }
 
-        private void PlaceFloatingBarAfterHeadToggle(double head, bool isExpanding)
+        private void PlaceFloatingBarAfterHeadToggle(double head, bool isExpanding, bool constrain = true)
         {
             ViewboxFloatingBar.UpdateLayout();
             RefreshFloatingBarSizeCache(true);
-            var margin = ViewboxFloatingBar.Margin;
+            var margin = FloatingBarTargetMargin;
             if (IsVerticalToolbar)
-                margin.Top = PlaceFloatingBarFromHead(head, _cachedFloatingBarHeight, _cachedFloatingBarHeadHeight, _cachedScreenHeight);
+                margin.Top = PlaceFloatingBarFromHead(head, _cachedFloatingBarHeight, _cachedFloatingBarHeadHeight, _cachedScreenHeight, constrain);
             else
-                margin.Left = PlaceFloatingBarFromHead(head, _cachedFloatingBarWidth, _cachedFloatingBarHeadWidth, _cachedScreenWidth);
+                margin.Left = PlaceFloatingBarFromHead(head, _cachedFloatingBarWidth, _cachedFloatingBarHeadWidth, _cachedScreenWidth, constrain);
 
-            ViewboxFloatingBar.Margin = new Thickness(margin.Left, margin.Top, -2000, -200);
+            FloatingBarTargetMargin = new Thickness(margin.Left, margin.Top, -2000, -200);
             SaveFloatingBarHeadPosition(new Point(GetCurrentFloatingBarHeadLeft(), GetCurrentFloatingBarHeadTop()));
             // 展开首帧就是居中跟随的基准，不能等下一帧再取。
             if (isExpanding) SyncFloatingBarCenterFollowBaseline();
+
+            // 展开补间已经开始、目标 Margin 又刚被改写：同步纠偏一次，别等排队的更新——
+            // 否则第一帧的 RenderTransform 补偿会叠在旧的内容偏移上，整条栏瞬移一下。
+            if (ToolbarRegistry.IsExtentAnimating) UpdateFloatingBarWindowGeometry();
+        }
+
+        /// <summary>抓手中心的 owner 局部 DIP 坐标（真实渲染口径，量不到返回 false）。</summary>
+        private bool TryGetFloatingBarHeadOwnerPoint(out Point ownerPoint)
+        {
+            ownerPoint = default;
+            if (!TryGetFloatingBarHeadScreenPoint(out Point screenPoint)) return false;
+            try
+            {
+                ownerPoint = PointFromScreen(screenPoint);
+                return double.IsFinite(ownerPoint.X) && double.IsFinite(ownerPoint.Y);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private double GetCurrentFloatingBarHeadLeft()
         {
             if (IsVerticalToolbar)
             {
-                return ViewboxFloatingBar.Margin.Left;
+                return FloatingBarTargetMargin.Left;
             }
 
             var floatingBarWidth = GetFloatingBarScaledWidth();
@@ -2395,14 +3038,14 @@ namespace Ink_Canvas
             var headOffset = isFloatingBarHeadOnRight
                 ? Math.Max(0, floatingBarWidth - headWidth)
                 : 0;
-            return ViewboxFloatingBar.Margin.Left + headOffset;
+            return FloatingBarTargetMargin.Left + headOffset;
         }
 
         private double GetCurrentFloatingBarHeadTop()
         {
             if (!IsVerticalToolbar)
             {
-                return ViewboxFloatingBar.Margin.Top;
+                return FloatingBarTargetMargin.Top;
             }
 
             var floatingBarHeight = GetFloatingBarScaledHeight();
@@ -2410,7 +3053,7 @@ namespace Ink_Canvas
             var headOffset = isFloatingBarHeadOnBottom
                 ? Math.Max(0, floatingBarHeight - headHeight)
                 : 0;
-            return ViewboxFloatingBar.Margin.Top + headOffset;
+            return FloatingBarTargetMargin.Top + headOffset;
         }
 
         private static readonly Point NoFloatingBarHeadPosition = new Point(-1, -1);
@@ -2426,7 +3069,9 @@ namespace Ink_Canvas
 
         private bool RestoreCenteredFloatingBarDirection()
         {
-            if (!Settings.Appearance.AutoFlipWhenSpaceInsufficient || FloatingBarHeadAtEnd == PreferredFloatingBarHeadAtEnd)
+            if (!Settings.Appearance.AutoFlipWhenSpaceInsufficient
+                || !Settings.Appearance.AutoFlipBackWhenSpaceSufficient
+                || FloatingBarHeadAtEnd == PreferredFloatingBarHeadAtEnd)
                 return false;
 
             SetFloatingBarHeadPlacement(PreferredFloatingBarHeadAtEnd);
@@ -2542,6 +3187,59 @@ namespace Ink_Canvas
             });
         }
 
+        private Point ComputeDefaultDockedFloatingBarPosition(
+            ToolbarPosition toolbarPosition,
+            double floatingBarWidth,
+            double floatingBarHeight,
+            double screenWidth,
+            double screenHeight,
+            double rightDockScreenWidth,
+            double toolbarHeight,
+            double topInset,
+            double leftInset,
+            bool isPptScene,
+            double scaleX,
+            double scaleY)
+        {
+            switch (toolbarPosition)
+            {
+                case ToolbarPosition.Right:
+                case ToolbarPosition.Left:
+                {
+                    double x = (screenWidth - floatingBarWidth) / 2.0;
+                    double y;
+                    if (Settings.Appearance.HorizontalToolbarDockEdge == HorizontalToolbarDockEdge.Top)
+                    {
+                        y = (isPptScene ? 0.0 : topInset) + 3.0 * scaleY;
+                    }
+                    else if (isPptScene)
+                    {
+                        y = screenHeight - floatingBarHeight + 2.0 * scaleY;
+                    }
+                    else
+                    {
+                        y = toolbarHeight == 0
+                            ? screenHeight - floatingBarHeight - 3.0 * scaleY
+                            : screenHeight - floatingBarHeight - toolbarHeight - scaleY * 3.0;
+                    }
+                    return new Point(x, y);
+                }
+
+                case ToolbarPosition.Top:
+                case ToolbarPosition.Bottom:
+                {
+                    double x = Settings.Appearance.VerticalToolbarDockEdge == VerticalToolbarDockEdge.Left
+                        ? (isPptScene ? 0.0 : leftInset) + 3.0 * scaleX
+                        : rightDockScreenWidth - floatingBarWidth - 3.0 * scaleX;
+                    double y = (screenHeight - floatingBarHeight) / 2.0;
+                    return new Point(x, y);
+                }
+
+                default:
+                    return pos;
+            }
+        }
+
         /// <summary>
         /// 计算目标位置并落位。布局属性一次写到终点，视觉位移交给弹簧在合成线程上收敛。
         /// </summary>
@@ -2559,9 +3257,11 @@ namespace Ink_Canvas
             if (Topmost)
             {
                 ViewboxFloatingBar.Visibility = Visibility.Visible;
-                // 不在这里 Settle：那会把正在进行的背景宽度补间当场掐断，动画就没了。
-                // 动画期间不动 Margin，胶囊从既有锚点展开/收起，收尾由 ExtentSettled 统一处理。
-                ViewboxFloatingBar.UpdateLayout();
+                // 动画进行中跳过整树 UpdateLayout，避免打断当前帧的跨度补间。
+                if (!ToolbarRegistry.IsExtentAnimating && !ToolbarRegistry.IsSideSwitching)
+                {
+                    ViewboxFloatingBar.UpdateLayout();
+                }
             }
             isViewboxFloatingBarMarginAnimationRunning = true;
 
@@ -2578,7 +3278,8 @@ namespace Ink_Canvas
             double toolbarHeight;
             double screenBoundsWidth = screen.Bounds.Width / dpiScaleX;
             double screenBoundsHeight = screen.Bounds.Height / dpiScaleY;
-            if (Settings.Advanced.IsEnableAvoidFullScreenHelper && PosXCaculatedWithTaskbarHeight)
+            double topInset = 0, leftInset = 0;
+            if (UseWorkingAreaForFloatingBar && PosXCaculatedWithTaskbarHeight)
             {
                 screenWidth = screen.WorkingArea.Width / dpiScaleX;
                 screenHeight = screen.WorkingArea.Height / dpiScaleY;
@@ -2589,7 +3290,12 @@ namespace Ink_Canvas
                 screenWidth = screen.Bounds.Width / dpiScaleX;
                 screenHeight = screen.Bounds.Height / dpiScaleY;
                 toolbarHeight = ForegroundWindowInfo.GetTaskbarHeight(screen, dpiScaleY);
+                topInset = Math.Max(0, (screen.WorkingArea.Top - screen.Bounds.Top) / dpiScaleY);
+                leftInset = Math.Max(0, (screen.WorkingArea.Left - screen.Bounds.Left) / dpiScaleX);
             }
+            double rightDockScreenWidth = UseWorkingAreaForFloatingBar && PosXCaculatedWithTaskbarHeight
+                ? screenWidth
+                : screenBoundsWidth;
 
             // 非置顶时使用 rcWork 获取的任务栏高度，确保浮动栏完全隐藏到屏幕底部以下
             if (!Topmost)
@@ -2655,7 +3361,12 @@ namespace Ink_Canvas
             {
                 if (!PosXCaculatedWithTaskbarHeight)
                 {
-                    if (toolbarHeight == 0)
+                    if (MarginFromEdge <= -60 &&
+                        Settings.Appearance.HorizontalToolbarDockEdge == HorizontalToolbarDockEdge.Top)
+                    {
+                        pos.Y = MarginFromEdge * ViewboxFloatingBarScaleTransform.ScaleY - floatingBarHeight;
+                    }
+                    else if (toolbarHeight == 0)
                     {
                         pos.Y = screenHeight - MarginFromEdge * ViewboxFloatingBarScaleTransform.ScaleY;
                     }
@@ -2665,12 +3376,14 @@ namespace Ink_Canvas
                     }
 
                     baseWidth = GetElementWidthForFloatingBar(ViewboxFloatingBar, 200);
-                    if (baseWidth <= 0)
+                    if (baseWidth <= 0 && MarginFromEdge > -60)
                     {
-                        pos.Y = screenHeight - floatingBarHeight -
-                               3 * ViewboxFloatingBarScaleTransform.ScaleY;
+                        pos.Y = Settings.Appearance.HorizontalToolbarDockEdge == HorizontalToolbarDockEdge.Top
+                            ? topInset + 3 * ViewboxFloatingBarScaleTransform.ScaleY
+                            : screenHeight - floatingBarHeight - 3 * ViewboxFloatingBarScaleTransform.ScaleY;
                     }
-                    floatingBarWidth = baseWidth * ViewboxFloatingBarScaleTransform.ScaleX;
+                    if (baseWidth > 0)
+                        floatingBarWidth = baseWidth * ViewboxFloatingBarScaleTransform.ScaleX;
 
                     baseHeight = GetElementHeightForFloatingBar(ViewboxFloatingBar, 58);
                     if (baseHeight <= 0)
@@ -2695,30 +3408,19 @@ namespace Ink_Canvas
                 }
 
                 var toolbarPosition = Settings.Appearance.ToolbarPosition;
-                switch (toolbarPosition)
-                {
-                    case ToolbarPosition.Right:
-                    case ToolbarPosition.Left:
-                        pos.X = (screenWidth - floatingBarWidth) / 2;
-                        if (toolbarHeight == 0)
-                        {
-                            pos.Y = screenHeight - floatingBarHeight -
-                                   3 * ViewboxFloatingBarScaleTransform.ScaleY;
-                        }
-                        else
-                        {
-                            pos.Y = screenHeight - floatingBarHeight -
-                                   toolbarHeight - ViewboxFloatingBarScaleTransform.ScaleY * 3;
-                        }
-                        break;
-
-                    case ToolbarPosition.Top:
-                    case ToolbarPosition.Bottom:
-                        pos.X = screenBoundsWidth - floatingBarWidth -
-                               3 * ViewboxFloatingBarScaleTransform.ScaleX;
-                        pos.Y = (screenHeight - floatingBarHeight) / 2;
-                        break;
-                }
+                pos = ComputeDefaultDockedFloatingBarPosition(
+                    toolbarPosition,
+                    floatingBarWidth,
+                    floatingBarHeight,
+                    screenWidth,
+                    screenHeight,
+                    rightDockScreenWidth,
+                    toolbarHeight,
+                    topInset,
+                    leftInset,
+                    IsPptPlacementScene,
+                    ViewboxFloatingBarScaleTransform.ScaleX,
+                    ViewboxFloatingBarScaleTransform.ScaleY);
 
                 if (MarginFromEdge < 0)
                 {
@@ -2726,27 +3428,6 @@ namespace Ink_Canvas
                         pos.Y = screenHeight - MarginFromEdge * ViewboxFloatingBarScaleTransform.ScaleY;
                     else
                         pos.X = screenWidth - MarginFromEdge * ViewboxFloatingBarScaleTransform.ScaleX;
-                }
-                else if (IsPptPlacementScene)
-                {
-                    // 放映档：横向居中并贴屏幕底边。放映开始窗口期也必须走这里，
-                    // 否则桌面档算出的 Y 会落在任务栏上方，随后被陈旧的 pointDesktop 覆盖。
-                    switch (toolbarPosition)
-                    {
-                        case ToolbarPosition.Right:
-                        case ToolbarPosition.Left:
-                            pos.X = (screenWidth - floatingBarWidth) / 2;
-                            pos.Y = screenHeight - floatingBarHeight +
-                                   2 * ViewboxFloatingBarScaleTransform.ScaleY;
-                            break;
-
-                        case ToolbarPosition.Top:
-                        case ToolbarPosition.Bottom:
-                            pos.X = screenBoundsWidth - floatingBarWidth -
-                                   3 * ViewboxFloatingBarScaleTransform.ScaleX;
-                            pos.Y = (screenHeight - floatingBarHeight) / 2;
-                            break;
-                    }
                 }
 
                 if (MarginFromEdge >= 0)
@@ -2758,13 +3439,18 @@ namespace Ink_Canvas
                 // 自动翻转启用且主按钮位于右侧时，以右侧（主按钮）为固定点重新计算水平位置。
                 // 批注状态变更时工具栏组件显隐会使宽度变化，若沿用居中或保存的左侧位置，
                 // 主按钮会被推出屏幕边缘造成意外遮挡；此处与拖动时的实时翻转逻辑保持一致。
+                // 仅限居中模式：把手锚定模式下上面的 ResolveExpandedFloatingBarPosition 已按保存的把手位置落位。
+                // 这里若再用 FloatingBarTargetMargin.Left + 缓存宽度反推把手，两者都可能是居中跟随
+                // 补偿提交前的旧值：换边后切工具，跟随刚把栏向左托 240px，这里又按旧 Left 把它拉回去，
+                // 宽度对不上时还会被 ClampFloatingBarLeft 夹到屏幕边。同一个不变量不该由两处各算一遍。
                 if (MarginFromEdge >= 0
+                    && _floatingBarCenteredMode
                     && Settings.Appearance.AutoFlipWhenSpaceInsufficient
                     && !IsVerticalToolbar
                     && isFloatingBarHeadOnRight)
                 {
                     RefreshFloatingBarSizeCache(true);
-                    var headLeft = ViewboxFloatingBar.Margin.Left
+                    var headLeft = FloatingBarTargetMargin.Left
                                    + Math.Max(0, _cachedFloatingBarWidth - _cachedFloatingBarHeadWidth);
                     pos.X = ClampFloatingBarLeft(
                         headLeft - Math.Max(0, floatingBarWidth - _cachedFloatingBarHeadWidth),
@@ -2774,7 +3460,9 @@ namespace Ink_Canvas
             }
             else if (IsVerticalToolbar)
             {
-                pos.X = screenWidth - MarginFromEdge * ViewboxFloatingBarScaleTransform.ScaleX;
+                pos.X = Settings.Appearance.VerticalToolbarDockEdge == VerticalToolbarDockEdge.Left
+                    ? MarginFromEdge * ViewboxFloatingBarScaleTransform.ScaleX - floatingBarWidth
+                    : screenWidth - MarginFromEdge * ViewboxFloatingBarScaleTransform.ScaleX;
             }
 
             ToolbarRegistry.MotionTrace(
@@ -2836,7 +3524,8 @@ namespace Ink_Canvas
                 double screenWidth, screenHeight;
                 double toolbarHeight;
                 double screenBoundsWidth = screen.Bounds.Width / dpiScaleX;
-                if (Settings.Advanced.IsEnableAvoidFullScreenHelper)
+                double topInset = 0, leftInset = 0;
+                if (UseWorkingAreaForFloatingBar)
                 {
                     screenWidth = screen.WorkingArea.Width / dpiScaleX;
                     screenHeight = screen.WorkingArea.Height / dpiScaleY;
@@ -2847,7 +3536,10 @@ namespace Ink_Canvas
                     screenWidth = screen.Bounds.Width / dpiScaleX;
                     screenHeight = screen.Bounds.Height / dpiScaleY;
                     toolbarHeight = ForegroundWindowInfo.GetTaskbarHeight(screen, dpiScaleY);
+                    topInset = Math.Max(0, (screen.WorkingArea.Top - screen.Bounds.Top) / dpiScaleY);
+                    leftInset = Math.Max(0, (screen.WorkingArea.Left - screen.Bounds.Left) / dpiScaleX);
                 }
+                double rightDockScreenWidth = UseWorkingAreaForFloatingBar ? screenWidth : screenBoundsWidth;
 
                 double baseWidth = GetElementWidthForFloatingBar(ViewboxFloatingBar, 200);
                 if (baseWidth <= 0)
@@ -2878,30 +3570,19 @@ namespace Ink_Canvas
                 }
 
                 var toolbarPosition = Settings.Appearance.ToolbarPosition;
-                switch (toolbarPosition)
-                {
-                    case ToolbarPosition.Right:
-                    case ToolbarPosition.Left:
-                        pos.X = (screenWidth - floatingBarWidth) / 2;
-                        if (toolbarHeight == 0)
-                        {
-                            pos.Y = screenHeight - floatingBarHeight -
-                                   3 * ViewboxFloatingBarScaleTransform.ScaleY;
-                        }
-                        else
-                        {
-                            pos.Y = screenHeight - floatingBarHeight -
-                                   toolbarHeight - ViewboxFloatingBarScaleTransform.ScaleY * 3;
-                        }
-                        break;
-
-                    case ToolbarPosition.Top:
-                    case ToolbarPosition.Bottom:
-                        pos.X = screenBoundsWidth - floatingBarWidth -
-                               3 * ViewboxFloatingBarScaleTransform.ScaleX;
-                        pos.Y = (screenHeight - floatingBarHeight) / 2;
-                        break;
-                }
+                pos = ComputeDefaultDockedFloatingBarPosition(
+                    toolbarPosition,
+                    floatingBarWidth,
+                    floatingBarHeight,
+                    screenWidth,
+                    screenHeight,
+                    rightDockScreenWidth,
+                    toolbarHeight,
+                    topInset,
+                    leftInset,
+                    isPptScene: false,
+                    ViewboxFloatingBarScaleTransform.ScaleX,
+                    ViewboxFloatingBarScaleTransform.ScaleY);
 
                 pos = ResolveExpandedFloatingBarPosition(pos, pointDesktop,
                     floatingBarWidth, floatingBarHeight, screenWidth, screenHeight);
@@ -3003,22 +3684,19 @@ namespace Ink_Canvas
                 }
 
                 var toolbarPosition = Settings.Appearance.ToolbarPosition;
-                switch (toolbarPosition)
-                {
-                    case ToolbarPosition.Right:
-                    case ToolbarPosition.Left:
-                        pos.X = (screenWidth - floatingBarWidth) / 2;
-                        pos.Y = screenHeight - floatingBarHeight +
-                               2 * ViewboxFloatingBarScaleTransform.ScaleY;
-                        break;
-
-                    case ToolbarPosition.Top:
-                    case ToolbarPosition.Bottom:
-                        pos.X = screenWidth - floatingBarWidth -
-                               3 * ViewboxFloatingBarScaleTransform.ScaleX;
-                        pos.Y = (screenHeight - floatingBarHeight) / 2;
-                        break;
-                }
+                pos = ComputeDefaultDockedFloatingBarPosition(
+                    toolbarPosition,
+                    floatingBarWidth,
+                    floatingBarHeight,
+                    screenWidth,
+                    screenHeight,
+                    screenWidth,
+                    toolbarHeight,
+                    topInset: 0,
+                    leftInset: 0,
+                    isPptScene: true,
+                    ViewboxFloatingBarScaleTransform.ScaleX,
+                    ViewboxFloatingBarScaleTransform.ScaleY);
 
                 pos = ResolveExpandedFloatingBarPosition(pos, pointPPT,
                     floatingBarWidth, floatingBarHeight, screenWidth, screenHeight);
@@ -3054,8 +3732,8 @@ namespace Ink_Canvas
                 {
                     // 检查浮动栏是否真的显示了
                     isFloatingBarVisible = ViewboxFloatingBar.Visibility == Visibility.Visible &&
-                                          ViewboxFloatingBar.Margin.Left >= 0 &&
-                                          ViewboxFloatingBar.Margin.Top >= 0;
+                                          FloatingBarTargetMargin.Left >= 0 &&
+                                          FloatingBarTargetMargin.Top >= 0;
                 });
 
                 if (!isFloatingBarVisible)
@@ -3337,6 +4015,8 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal async void CursorIcon_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
+
             // 用户显式切到鼠标，缩略图导航的自动恢复不再需要（也不该覆盖用户的选择）
             StopPPTNavStatePolling();
             IsCommentMode = false;
@@ -3395,8 +4075,12 @@ namespace Ink_Canvas
             if (!isFloatingBarFolded)
             {
                 HideSubPanels("cursor", true);
-                await Task.Delay(50);
-                ApplyFloatingBarPlacementForCurrentMode();
+                if (!ToolbarRegistry.IsExtentAnimating)
+                {
+                    await Task.Delay(50);
+                    if (!ToolbarRegistry.IsExtentAnimating)
+                        ApplyFloatingBarPlacementForCurrentMode();
+                }
             }
         }
 
@@ -3483,6 +4167,113 @@ namespace Ink_Canvas
 
         }
 
+        private void ApplyPenVariant(int variant)
+        {
+            if (variant == 1)
+                SwitchToHighlighterPen(null, null);
+            else if (variant == 2)
+                SwitchToLaserPen(null, null);
+            else
+                SwitchToDefaultPen(null, null);
+        }
+
+        private void TogglePenPaletteForVariant(FrameworkElement placementTarget)
+        {
+            var popup = currentMode == 0 ? PenPalette : BoardPenPalette;
+            if (popup == null) return;
+            if (placementTarget != null)
+                popup.PlacementTarget = placementTarget;
+
+            if (AnimationsHelper.IsPopupTargetingOpen(PenPalette)
+                || AnimationsHelper.IsPopupTargetingOpen(BoardPenPalette))
+            {
+                AnimationsHelper.HidePopupWithSlideAndFade(PenPalette);
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardPenPalette);
+                return;
+            }
+
+            HideSubPanels();
+            AnimationsHelper.ShowPopupWithSlideAndFade(popup);
+            _popupManager?.BringToFront(popup);
+        }
+
+        /// <summary>
+        /// 分组模式下点击具体的画笔成员时直接切换到对应笔型，不使用整合按钮的“保留上次笔型”逻辑。
+        /// </summary>
+        internal void PenVariantIcon_Click(int variant, object sender, MouseButtonEventArgs e)
+        {
+            if (IsModeTransitionToolMutationBlocked) return;
+            if (TryBlockFrozenPageMutation("切换到画笔")) return;
+
+            var button = sender as ToolbarImageButton;
+            if (button != null)
+            {
+                Pen_Icon = button;
+                if (PenPalette != null)
+                    PenPalette.PlacementTarget = button;
+            }
+
+            var sameVariantActive = IsAnnotating
+                                    && inkCanvas.EditingMode == InkCanvasEditingMode.Ink
+                                    && penType == variant
+                                    && string.Equals(_currentToolMode, "pen", StringComparison.OrdinalIgnoreCase);
+            if (sameVariantActive)
+            {
+                TogglePenPaletteForVariant(button);
+                return;
+            }
+
+            if (!IsAnnotating || inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
+            {
+                suppressNextPenPaletteOpen = true;
+                PenIcon_Click(null, null);
+                suppressNextPenPaletteOpen = false;
+            }
+
+            DisableEraserOverlay();
+            forceEraser = false;
+            forcePointEraser = false;
+            drawingShapeMode = 0;
+            SetCurrentToolMode(InkCanvasEditingMode.Ink);
+            UpdateCurrentToolMode("pen");
+            ApplyPenVariant(variant);
+            if (button != null)
+            {
+                Pen_Icon = button;
+                if (PenPalette != null)
+                    PenPalette.PlacementTarget = button;
+            }
+            UpdateActivePenIconReference();
+            HideSubPanels("pen", true);
+        }
+
+        internal void SelectBoardPenVariant(int variant, FrameworkElement sender)
+        {
+            if (IsModeTransitionToolMutationBlocked) return;
+            if (TryBlockFrozenPageMutation("切换到画笔")) return;
+
+            var sameVariantActive = IsAnnotating
+                                    && inkCanvas.EditingMode == InkCanvasEditingMode.Ink
+                                    && penType == variant
+                                    && string.Equals(_currentToolMode, "pen", StringComparison.OrdinalIgnoreCase);
+            if (sameVariantActive)
+            {
+                TogglePenPaletteForVariant(sender);
+                return;
+            }
+
+            DisableEraserOverlay();
+            forceEraser = false;
+            forcePointEraser = false;
+            drawingShapeMode = 0;
+            SetCurrentToolMode(InkCanvasEditingMode.Ink);
+            UpdateCurrentToolMode("pen");
+            ApplyPenVariant(variant);
+            if (sender != null && BoardPenPalette != null)
+                BoardPenPalette.PlacementTarget = sender;
+            HideSubPanels("pen", true);
+        }
+
         /// <summary>
         /// 画笔图标点击事件处理，用于切换到批注模式或显示画笔调色盘
         /// </summary>
@@ -3490,6 +4281,9 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void PenIcon_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
+
+            TraceToolbarMode("PenIcon_Click begin");
             if (TryBlockFrozenPageMutation("切换到画笔")) return;
 
             CancelBoardRoamingInteraction();
@@ -3548,16 +4342,13 @@ namespace Ink_Canvas
                     BtnColorRed_Click(sender, null);*/
 
                 // 进入批注模式时的全屏处理（仅当未应用过全屏处理时）
-                if (Settings.Advanced.IsEnableAvoidFullScreenHelper && !isFullScreenApplied)
+                if (IsAvoidFullScreenEnabled && !isFullScreenApplied)
                 {
                     // 设置为画板模式，允许全屏操作
                     AvoidFullScreenHelper.SetBoardMode(true);
                     Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        MainWindow.MoveWindow(new WindowInteropHelper(this).Handle, 0, 0,
-                            System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
-                            System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, true);
-                    }), DispatcherPriority.ApplicationIdle);
+                        AvoidFullScreenHelper.ApplyBoardBounds(this)),
+                        DispatcherPriority.ApplicationIdle);
 
                     isFullScreenApplied = true; // 标记已应用全屏处理
                 }
@@ -3681,12 +4472,8 @@ namespace Ink_Canvas
                 }
                 else
                 {
-                    // 切换到批注模式时，确保保存当前图片信息
-                    // 视频展台特殊模式下不执行 SaveStrokes，否则会清空 timeMachine 历史
-                    if (currentMode != 0 && !_isVideoPresenterSpecialMode)
-                    {
-                        SaveStrokes();
-                    }
+                    // 工具模式切换只改变输入路由，不能把当前页导出到白板槽：
+                    // SaveStrokes() 会清空 timeMachine，导致切回笔后撤销/重做同时失效。
                     // 使用集中化的工具模式切换方法
                     SetCurrentToolMode(InkCanvasEditingMode.Ink);
 
@@ -3759,6 +4546,109 @@ namespace Ink_Canvas
             CheckColorTheme();
         }
 
+        private string ApplyIntegratedEraserTypeCore(int eraserType)
+        {
+            _integratedEraserType = eraserType == 1 ? 1 : 0;
+            drawingShapeMode = 0;
+
+            if (_integratedEraserType == 1)
+            {
+                DisableEraserOverlay();
+                forceEraser = true;
+                forcePointEraser = false;
+                inkCanvas.EraserShape = new EllipseStylusShape(5, 5);
+                SetCurrentToolMode(InkCanvasEditingMode.EraseByStroke);
+                UpdateCurrentToolMode("eraserByStrokes");
+                inkCanvas_EditingModeChanged(inkCanvas, null);
+                CancelSingleFingerDragMode();
+                return "eraserByStrokes";
+            }
+
+            forceEraser = false;
+            forcePointEraser = true;
+            EnableEraserOverlay();
+            SetCurrentToolMode(InkCanvasEditingMode.EraseByPoint);
+            UpdateCurrentToolMode("eraser");
+            ApplyAdvancedEraserShape();
+            SetCursorBasedOnEditingMode(inkCanvas);
+            if (Settings.Canvas.EnableEraserAutoSwitchBack)
+                StopEraserAutoSwitchBackTimer();
+            return "eraser";
+        }
+
+        private void ConfigureIntegratedEraserPopups(bool integrated, int selectedIndex)
+        {
+            _isUpdatingIntegratedEraserTabs = true;
+            try
+            {
+                EraserPopupContent?.ConfigureToolTabs(integrated, selectedIndex);
+                BoardEraserPopupContent?.ConfigureToolTabs(integrated, selectedIndex);
+            }
+            finally
+            {
+                _isUpdatingIntegratedEraserTabs = false;
+            }
+        }
+
+        private void SyncIntegratedEraserPopupTab(int selectedIndex)
+        {
+            _isUpdatingIntegratedEraserTabs = true;
+            try
+            {
+                if (EraserPopupContent != null)
+                    EraserPopupContent.SelectedToolIndex = selectedIndex;
+                if (BoardEraserPopupContent != null)
+                    BoardEraserPopupContent.SelectedToolIndex = selectedIndex;
+            }
+            finally
+            {
+                _isUpdatingIntegratedEraserTabs = false;
+            }
+        }
+
+        private void OnIntegratedEraserTabSelectionChanged(EraserPopupContent content, int selectedIndex)
+        {
+            if (_isUpdatingIntegratedEraserTabs || content == null || !content.IntegratedMode) return;
+
+            var mode = ApplyIntegratedEraserTypeCore(selectedIndex);
+            HideSubPanels(mode, autoAlignCenter: false, hidePopups: false);
+            SyncIntegratedEraserPopupTab(_integratedEraserType);
+        }
+
+        internal void HandleIntegratedEraserClick(FrameworkElement sender, MouseButtonEventArgs e)
+        {
+            if (IsModeTransitionToolMutationBlocked) return;
+            if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
+
+            var popup = currentMode == 0 ? EraserSizePanel : BoardEraserSizePanel;
+            var isEraserMode = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint
+                               || inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke;
+            if (isEraserMode)
+            {
+                if (AnimationsHelper.IsPopupTargetingOpen(popup))
+                {
+                    AnimationsHelper.HidePopupWithSlideAndFade(popup);
+                    return;
+                }
+
+                _integratedEraserType = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke ? 1 : 0;
+                ConfigureIntegratedEraserPopups(true, _integratedEraserType);
+                if (sender != null && popup != null)
+                    popup.PlacementTarget = sender;
+                HideSubPanels();
+                AnimationsHelper.ShowPopupWithSlideAndFade(popup);
+                _popupManager?.BringToFront(popup);
+                return;
+            }
+
+            if (!IsAnnotating)
+                PenIcon_Click(sender as ToolbarImageButton, e);
+
+            var mode = ApplyIntegratedEraserTypeCore(_integratedEraserType);
+            ConfigureIntegratedEraserPopups(true, _integratedEraserType);
+            HideSubPanels(mode, true);
+        }
+
         /// <summary>
         /// 橡皮擦图标点击事件处理，用于切换到橡皮擦模式或显示橡皮擦尺寸面板
         /// </summary>
@@ -3766,9 +4656,20 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void EraserIcon_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
+            if (sender is DependencyObject eraserView
+                && ToolGroupViewProperties.GetIntegratedEraser(eraserView))
+            {
+                HandleIntegratedEraserClick(sender as FrameworkElement, e);
+                return;
+            }
 
             bool isAlreadyEraser = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
+            bool eraserSizePanelWasOpen =
+                AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel)
+                || AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel);
+            _integratedEraserType = 0;
             forceEraser = false;
             forcePointEraser = true;
             drawingShapeMode = 0;
@@ -3777,12 +4678,6 @@ namespace Ink_Canvas
             if (!IsAnnotating)
             {
                 PenIcon_Click(sender, e);
-            }
-
-            // 切换到橡皮擦模式时，确保保存当前图片信息
-            if (!isAlreadyEraser && currentMode != 0)
-            {
-                SaveStrokes();
             }
 
             if (!isAlreadyEraser)
@@ -3811,28 +4706,18 @@ namespace Ink_Canvas
                 StopEraserAutoSwitchBackTimer();
             }
 
-            if (isAlreadyEraser)
+            if (isAlreadyEraser && !eraserSizePanelWasOpen)
             {
-                    // IsPopupTargetingOpen(null) 返回 false，正好对应原来 `?.IsOpen != true` 的空值语义。
-                if (!AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel)
-                    && !AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel))
+                ConfigureIntegratedEraserPopups(false, 0);
+                if (currentMode == 0)
                 {
-                    if (currentMode == 0)
-                    {
-                        AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
-                        _popupManager?.BringToFront(EraserSizePanel);
-                    }
-                    else
-                    {
-                        AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
-                        _popupManager?.BringToFront(BoardEraserSizePanel);
-                    }
+                    AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
+                    _popupManager?.BringToFront(EraserSizePanel);
                 }
                 else
                 {
-                    AnimationsHelper.HidePopupWithSlideAndFade(EraserSizePanel);
-                    if (BoardEraserSizePanel != null)
-                        AnimationsHelper.HidePopupWithSlideAndFade(BoardEraserSizePanel);
+                    AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
+                    _popupManager?.BringToFront(BoardEraserSizePanel);
                 }
             }
         }
@@ -3844,9 +4729,14 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         private void BoardEraserIcon_Click(object sender, RoutedEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
 
             bool isAlreadyEraser = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
+            bool eraserSizePanelWasOpen =
+                AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel)
+                || AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel);
+            _integratedEraserType = 0;
             forceEraser = false;
             forcePointEraser = true;
             drawingShapeMode = 0;
@@ -3871,28 +4761,18 @@ namespace Ink_Canvas
                 StopEraserAutoSwitchBackTimer();
             }
 
-            if (isAlreadyEraser)
+            if (isAlreadyEraser && !eraserSizePanelWasOpen)
             {
-                // 同 EraserIcon_Click：两个橡皮尺寸面板共用一个开关，任一在打开状态就整体收起。
-                if (!AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel)
-                    && !AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel))
+                ConfigureIntegratedEraserPopups(false, 0);
+                if (currentMode == 0)
                 {
-                    if (currentMode == 0)
-                    {
-                        AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
-                        _popupManager?.BringToFront(EraserSizePanel);
-                    }
-                    else
-                    {
-                        AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
-                        _popupManager?.BringToFront(BoardEraserSizePanel);
-                    }
+                    AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
+                    _popupManager?.BringToFront(EraserSizePanel);
                 }
                 else
                 {
-                    if (BoardEraserSizePanel != null)
-                        AnimationsHelper.HidePopupWithSlideAndFade(BoardEraserSizePanel);
-                    AnimationsHelper.HidePopupWithSlideAndFade(EraserSizePanel);
+                    AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
+                    _popupManager?.BringToFront(BoardEraserSizePanel);
                 }
             }
         }
@@ -3904,6 +4784,7 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void EraserIconByStrokes_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到线擦")) return;
 
             // 如果当前不在批注模式，先切换到批注模式
@@ -3915,6 +4796,7 @@ namespace Ink_Canvas
             // 禁用高级橡皮擦系统
             DisableEraserOverlay();
 
+            _integratedEraserType = 1;
             forceEraser = true;
             forcePointEraser = false;
 
@@ -3944,11 +4826,13 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数</param>
         internal void BoardEraserIconByStrokes_Click(object sender, MouseButtonEventArgs e)
         {
+            if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到线擦")) return;
 
             // 禁用高级橡皮擦系统
             DisableEraserOverlay();
 
+            _integratedEraserType = 1;
             forceEraser = true;
             forcePointEraser = false;
 
@@ -4257,18 +5141,9 @@ namespace Ink_Canvas
         /// </summary>
         private void DrawShapePromptToPen()
         {
-            if (isLongPressSelected)
-            {
-                // 如果是长按选中的状态，只隐藏面板，不切换到笔模式
-                HideSubPanels("shape");
-            }
-            else
-            {
-                if (IsAnnotating)
-                    HideSubPanels("pen");
-                else
-                    HideSubPanels("cursor");
-            }
+            // 图形现在是独立的逻辑工具：无论临时选择还是长按固定，
+            // 绘制期间都必须保持 shape 高亮，完成后由状态机决定恢复到哪里。
+            HideSubPanels("shape");
         }
 
         /// <summary>
@@ -4489,7 +5364,6 @@ namespace Ink_Canvas
             GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 
             if (isSingleFingerDragMode) ToggleFingerDragMode(null, null);
-            isLongPressSelected = false;
         }
 
         /// <summary>
@@ -4528,7 +5402,7 @@ namespace Ink_Canvas
         // 退出批注模式时的全屏还原处理
         private void RestoreFullScreenOnExitAnnotationMode()
         {
-            if (Settings.Advanced.IsEnableAvoidFullScreenHelper &&
+            if (IsAvoidFullScreenEnabled &&
                 isFullScreenApplied &&
                 currentMode == 0 && // 不在白板模式
                 !IsInPPTPresentationMode) // 不在PPT放映模式
@@ -4537,13 +5411,8 @@ namespace Ink_Canvas
                 AvoidFullScreenHelper.SetBoardMode(false);
 
                 Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    // 退出批注模式，恢复到工作区域大小
-                    var workingArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
-                    MainWindow.MoveWindow(new WindowInteropHelper(this).Handle,
-                        workingArea.Left, workingArea.Top,
-                        workingArea.Width, workingArea.Height, true);
-                }), DispatcherPriority.ApplicationIdle);
+                    AvoidFullScreenHelper.ApplyIdleBounds(this)),
+                    DispatcherPriority.ApplicationIdle);
 
                 isFullScreenApplied = false; // 标记全屏处理已还原
             }
@@ -4555,8 +5424,206 @@ namespace Ink_Canvas
         /// <remarks>
         /// 切换过程中会保存/清理/恢复画笔轨迹，显示或隐藏白板/黑板面板、手势面板与 PPT 控件，调整主题与悬浮工具栏可见性，处理全屏/工作区尺寸恢复或进入全屏，以及在进入白板时检查剪贴板并显示粘贴提示。该方法还会触发隐藏/显示墨迹画布的逻辑（通过调用 BtnHideInkCanvas_Click）。
         /// </remarks>
+        // ================= 按模式独立的工具状态 =================
+        // 0=桌面/屏幕，1=白板/黑板，2=视频展台。
+        // 工具、编辑模式、几何图形、笔类型、橡皮标记与笔色各自保存，切换模式时恢复目标槽。
+        private sealed class ModeToolState
+        {
+            public bool Valid;
+            public string ToolMode = "cursor";
+            public InkCanvasEditingMode EditingMode = InkCanvasEditingMode.None;
+            public int DrawingShapeMode;
+            public int PenType;
+            public int HighlighterColor;
+            public bool ForceEraser;
+            public bool SingleFingerDrag;
+            public int InkColor = -1;
+        }
+
+        private readonly ModeToolState[] _modeToolStates =
+        {
+            new ModeToolState(), new ModeToolState(), new ModeToolState()
+        };
+        private bool _toolStateRestoreQueued;
+
+        /// <summary>当前工具状态属于哪个模式槽：0 桌面、1 白板/黑板、2 视频展台。</summary>
+        private int CurrentToolStateSlot()
+            => _isVideoPresenterSpecialMode ? 2 : (currentMode == 0 ? 0 : 1);
+
+        /// <summary>把当前工具状态写入指定模式槽（模式切换前调用）。</summary>
+        private void CaptureToolState(int slot)
+        {
+            if (slot < 0 || slot >= _modeToolStates.Length) return;
+            var state = _modeToolStates[slot];
+            state.Valid = true;
+            state.ToolMode = string.IsNullOrWhiteSpace(_currentToolMode) ? "cursor" : _currentToolMode;
+            state.EditingMode = inkCanvas?.EditingMode ?? InkCanvasEditingMode.None;
+            state.DrawingShapeMode = drawingShapeMode;
+            state.PenType = penType;
+            state.HighlighterColor = highlighterColor;
+            state.ForceEraser = forceEraser;
+            state.SingleFingerDrag = isSingleFingerDragMode;
+            state.InkColor = currentMode == 0 ? lastDesktopInkColor : lastBoardInkColor;
+        }
+
+        /// <summary>应用指定模式槽的工具状态；没有历史记录时保持现有行为（首次进入的默认态）。</summary>
+        private void ApplyToolState(int slot)
+        {
+            if (slot < 0 || slot >= _modeToolStates.Length) return;
+            var state = _modeToolStates[slot];
+            if (!state.Valid || inkCanvas == null) return;
+
+            try
+            {
+                if (state.InkColor >= 0)
+                {
+                    if (currentMode == 0) lastDesktopInkColor = state.InkColor;
+                    else lastBoardInkColor = state.InkColor;
+                }
+                drawingShapeMode = state.DrawingShapeMode;
+                penType = state.PenType;
+                highlighterColor = state.HighlighterColor;
+                forceEraser = state.ForceEraser;
+                isSingleFingerDragMode = state.SingleFingerDrag;
+
+                // 展台笔工具由 raw 接管时不能让 InkCanvas 回到 Ink：
+                // 否则 WPF DynamicRenderer 会和 raw 自绘争用 InkPresenter，触发跨线程崩溃。
+                bool boothRawPen = _isVideoPresenterSpecialMode
+                    && _rawInputInitialized
+                    && IsRawInputStackEnabled
+                    && Settings?.Input?.UseRawInputStack == true
+                    && (state.ToolMode == "pen" || state.ToolMode == "color");
+                SetCurrentToolMode(boothRawPen ? InkCanvasEditingMode.None : state.EditingMode);
+                UpdateCurrentToolMode(state.ToolMode);
+                CheckColorTheme();
+                CheckPenTypeUIState();
+                SetFloatingBarHighlightPosition(state.ToolMode);
+                SyncWinRTInkPipelineWithLogicalTool();
+                RefreshIdleMiniBarState();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"恢复模式工具状态失败: {ex}", LogHelper.LogType.Warning);
+            }
+        }
+
+        /// <summary>
+        /// 进入模式时的默认工具：
+        /// 白板/黑板默认笔，视频展台默认漫游（方便先拖动、缩放预览画面）。
+        /// </summary>
+        private void ApplyModeEntryToolDefault()
+        {
+            if (inkCanvas == null) return;
+            try
+            {
+                if (_isVideoPresenterSpecialMode)
+                {
+                    drawingShapeMode = 0;
+                    forceEraser = false;
+                    ActivateBoardRoamingMode(togglePopupWhenActive: false, hideSubPanels: false);
+                    // 延迟恢复会晚于进入展台时的同步高亮，最后再按实际逻辑工具落一次高光。
+                    if (IsRoamingToolSelected)
+                        SetFloatingBarHighlightPosition("roaming");
+                    return;
+                }
+
+                if (currentMode == 1)
+                {
+                    drawingShapeMode = 0;
+                    forceEraser = false;
+                    if (_currentToolMode != "pen")
+                        SetCurrentToolMode(InkCanvasEditingMode.Ink);
+                    UpdateCurrentToolMode("pen");
+                    SetFloatingBarHighlightPosition("pen");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"应用模式默认工具失败: {ex}", LogHelper.LogType.Warning);
+            }
+        }
+
+        /// <summary>
+        /// 模式切换收尾后延迟应用目标模式的工具状态。
+        /// 必须晚于 SwitchToDefaultPen / ColorSwitchCheck / CheckColorTheme 等收敛逻辑，
+        /// 否则会被它们重新改成默认笔。
+        /// </summary>
+        /// <summary>工具状态恢复因仍在书写/手势中而挂起，等输入空闲事件再重试。</summary>
+        private bool _toolStateRestoreWaitingForIdle;
+
+        private void QueueToolStateRestore()
+        {
+            if (_toolStateRestoreQueued) return;
+            _toolStateRestoreQueued = true;
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    // 模式切换的残留事件仍可能在这几帧内到达；等输入守卫结束再由这里做最终恢复。
+                    if (_modeTransitionInputGuardActive)
+                    {
+                        _toolStateRestoreQueued = false;
+                        _toolStateRestoreWaitingForIdle = true;
+                        return;
+                    }
+
+                    // 仍在书写/手势中时不要切模式：WPF DynamicRenderer 可能正在触摸线程出墨，
+                    // 此时改 EditingMode 会触发跨线程异常（后台线程未处理异常会直接退出进程）。
+                    if (CountActiveCanvasRawContacts() > 0 || _rawGestureActive
+                        || (inkCanvas != null && inkCanvas.IsStylusCaptured))
+                    {
+                        // 不再起 120ms 重试定时器：挂起等待，接触结束事件（GlobalTouchInput.ContactsEnded）
+                        // 到来时若已空闲就重试。
+                        _toolStateRestoreQueued = false;
+                        _toolStateRestoreWaitingForIdle = true;
+                        return;
+                    }
+
+                    _toolStateRestoreQueued = false;
+                    BeginToolbarVisibilityAnimationSuppress();
+                    try
+                    {
+                        ApplyToolState(CurrentToolStateSlot());
+                        // 恢复完该模式自己的状态后，再落进入模式的默认工具：
+                        // 白板→笔，视频展台→漫游。
+                        ApplyModeEntryToolDefault();
+                    }
+                    finally
+                    {
+                        EndToolbarVisibilityAnimationSuppress();
+                    }
+                }), DispatcherPriority.Loaded);
+            }
+            catch (Exception ex)
+            {
+                // 窗口关闭/调度器已停止时忽略：此时也不需要再恢复界面状态。
+                _toolStateRestoreQueued = false;
+                _toolStateRestoreWaitingForIdle = false;
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+        }
+
+        /// <summary>输入已空闲（接触全部结束）时重试挂起的工具状态恢复。</summary>
+        internal void NotifyCanvasInputIdle()
+        {
+            TryCompleteModeTransitionInputGuard(force: false);
+            if (!_toolStateRestoreWaitingForIdle) return;
+            if (CountActiveCanvasRawContacts() > 0 || _rawGestureActive
+                || (inkCanvas != null && inkCanvas.IsStylusCaptured))
+                return;
+
+            _toolStateRestoreWaitingForIdle = false;
+            QueueToolStateRestore();
+        }
+
         private void SwitchBackground(object sender, RoutedEventArgs e)
         {
+            TraceToolbarMode("SwitchBackground begin");
+            CaptureAnnotationStateBeforeBoard();
+            BeginModeTransitionInputGuard();
+            using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
+            int toolSlotBefore = CurrentToolStateSlot();
+            CaptureToolState(toolSlotBefore);
             if (IsExternalAnnotationActive)
             {
                 inkCanvas.Visibility = Visibility.Visible;
@@ -4601,11 +5668,6 @@ namespace Ink_Canvas
                         VideoPresenter_OnExitWhiteboardMode();
                         currentMode = 0;
 
-                        // 退出白板的公共兜底：所有入口（浮动栏按钮、白板工具栏、热键、自动收纳、IPC）
-                        // 都汇聚到这里，统一按当前放映状态重新评估翻页条可见性。
-                        // 真实 PPT 与外部演示源（插件注册的 PDF 等）都能恢复，非放映场景维持隐藏。
-                        _pptUIManager?.UpdateNavigationPanelsVisibility();
-
                         AutomationBootstrap.Monitor?.NotifyInternalStateChanged();
                         GridBackgroundCover.Visibility = Visibility.Collapsed;
                         AnimationsHelper.HideWithSlideAndFade(BlackboardLeftSide);
@@ -4621,23 +5683,27 @@ namespace Ink_Canvas
                         ClearStrokes(true);
                         RestoreStrokes(true);
 
-                        // 退出白板模式时取消全屏（仅在非PPT模式下）
-                        if (Settings.Advanced.IsEnableAvoidFullScreenHelper &&
+                        // 退出白板时按进入前画布状态恢复：从批注来继续批注全屏，从桌面来才回 rcWork。
+                        if (IsAvoidFullScreenEnabled &&
                             !IsInPPTPresentationMode) // 不在PPT放映模式
                         {
-                            // 恢复为非画板模式，重新启用全屏限制
-                            AvoidFullScreenHelper.SetBoardMode(false);
-
-                            Dispatcher.BeginInvoke(new Action(() =>
+                            if (_wasAnnotationCanvasActiveBeforeBoard)
                             {
-                                // 退出白板模式，恢复到工作区域大小
-                                var workingArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
-                                MainWindow.MoveWindow(new WindowInteropHelper(this).Handle,
-                                    workingArea.Left, workingArea.Top,
-                                    workingArea.Width, workingArea.Height, true);
-                            }), DispatcherPriority.ApplicationIdle);
-
-                            isFullScreenApplied = false; // 标记全屏处理已还原
+                                AvoidFullScreenHelper.SetBoardMode(true);
+                                Dispatcher.BeginInvoke(new Action(() =>
+                                    AvoidFullScreenHelper.ApplyBoardBounds(this)),
+                                    DispatcherPriority.ApplicationIdle);
+                                isFullScreenApplied = true;
+                            }
+                            else
+                            {
+                                // 恢复为非画板模式，重新启用全屏限制
+                                AvoidFullScreenHelper.SetBoardMode(false);
+                                Dispatcher.BeginInvoke(new Action(() =>
+                                    AvoidFullScreenHelper.ApplyIdleBounds(this)),
+                                    DispatcherPriority.ApplicationIdle);
+                                isFullScreenApplied = false;
+                            }
                         }
 
                         // 退出白板：按用户选定的策略恢复，且一步到位。
@@ -4695,17 +5761,14 @@ namespace Ink_Canvas
                         RestoreStrokes();
 
                         // 进入白板模式时全屏（仅在非PPT模式下）
-                        if (Settings.Advanced.IsEnableAvoidFullScreenHelper &&
+                        if (IsAvoidFullScreenEnabled &&
                             !IsInPPTPresentationMode) // 不在PPT放映模式
                         {
                             // 设置为画板模式，允许全屏操作
                             AvoidFullScreenHelper.SetBoardMode(true);
                             Dispatcher.BeginInvoke(new Action(() =>
-                            {
-                                MainWindow.MoveWindow(new WindowInteropHelper(this).Handle, 0, 0,
-                                    System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
-                                    System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, true);
-                            }), DispatcherPriority.ApplicationIdle);
+                                AvoidFullScreenHelper.ApplyBoardBounds(this)),
+                                DispatcherPriority.ApplicationIdle);
 
                             isFullScreenApplied = true; // 标记已应用全屏处理
                         }
@@ -4727,21 +5790,26 @@ namespace Ink_Canvas
                             ColorSwitchCheck();
                         }
 
-                        if (Settings.Advanced.EnableUIAccessTopMost)
-                        {
-                            Topmost = true;
-                        }
-                        else
-                        {
-                            Topmost = false;
-                        }
+                        Topmost = Settings.Advanced.IsAlwaysOnTop;
 
                         CheckClipboardImageAndShowPasteNotificationWhenEnteringBoard();
                         break;
                 }
             }
 
+            // 白板与 PPT 画布共用 MainWindow，而四条翻页条位于独立的 chrome 宿主窗口。
+            // 所有模式入口最终都经过这里：按切换后的状态重新广播一次层级意图，
+            // 压掉切换期间排队中的展开/淡入请求。
+            _pptUIManager?.UpdateNavigationPanelsVisibility();
+
             SyncPdfPageSidebarWithCanvas();
+
+            // 真正发生了模式切换才恢复目标槽；未切换时保持当前状态不动。
+            if (CurrentToolStateSlot() != toolSlotBefore)
+                QueueToolStateRestore();
+
+            if (currentMode == 0)
+                ClearAnnotationStateBeforeBoard();
         }
 
         public int BoundsWidth = 5;
@@ -4749,6 +5817,21 @@ namespace Ink_Canvas
         // 进入白板前的浮动栏形态：退出白板时按它原样恢复（收纳的还收纳，展开的还展开）
         private bool _floatingBarFoldedBeforeBoard;
         private bool _hasFloatingBarStateBeforeBoard;
+        private bool _wasAnnotationCanvasActiveBeforeBoard;
+        private bool _hasAnnotationStateBeforeBoard;
+
+        private void CaptureAnnotationStateBeforeBoard()
+        {
+            if (currentMode != 0 || _hasAnnotationStateBeforeBoard) return;
+            _wasAnnotationCanvasActiveBeforeBoard = IsAnnotationCanvasActive;
+            _hasAnnotationStateBeforeBoard = true;
+        }
+
+        private void ClearAnnotationStateBeforeBoard()
+        {
+            _wasAnnotationCanvasActiveBeforeBoard = false;
+            _hasAnnotationStateBeforeBoard = false;
+        }
 
         private void BtnHideInkCanvas_Click(object sender, RoutedEventArgs e)
         {
@@ -4766,16 +5849,13 @@ namespace Ink_Canvas
                 GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 
                 // 进入批注模式时的全屏处理（仅当未应用过全屏处理时）
-                if (Settings.Advanced.IsEnableAvoidFullScreenHelper && !isFullScreenApplied)
+                if (IsAvoidFullScreenEnabled && !isFullScreenApplied)
                 {
                     // 设置为画板模式，允许全屏操作
                     AvoidFullScreenHelper.SetBoardMode(true);
                     Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        MainWindow.MoveWindow(new WindowInteropHelper(this).Handle, 0, 0,
-                            System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
-                            System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, true);
-                    }), DispatcherPriority.ApplicationIdle);
+                        AvoidFullScreenHelper.ApplyBoardBounds(this)),
+                        DispatcherPriority.ApplicationIdle);
 
                     isFullScreenApplied = true; // 标记已应用全屏处理
                 }
@@ -4863,9 +5943,11 @@ namespace Ink_Canvas
 
         #endregion
 
-        private void InsertImageOptions_MouseUp(object sender, MouseButtonEventArgs e)
+        internal void InsertImageOptions_MouseUp(object sender, MouseButtonEventArgs e)
         {
             if (TryBlockFrozenPageMutation(FloatingBarStrings.Board_InsertImage)) return;
+            if (sender is FrameworkElement target && BoardImageOptionsPanel != null)
+                BoardImageOptionsPanel.PlacementTarget = target;
             // Check if the image options panel is currently visible
             bool isImagePanelVisible = AnimationsHelper.IsPopupTargetingOpen(BoardImageOptionsPanel);
 
@@ -5257,8 +6339,6 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="mode">模式名称</param>
         private ToolbarImageButton _lastHighlightButton;
-        private Storyboard _activeIndicatorStoryboard;
-        private EventHandler _activeIndicatorCompletedHandler;
         private string _pendingHighlightMode;
         private int _highlightPositionVersion;
         private int _highlightLayoutRetryCount;
@@ -5275,7 +6355,7 @@ namespace Ink_Canvas
 
         private void RefreshFloatingBarHighlightPosition()
         {
-            if (IndicatorBarFloatingBar == null) return;
+            if (GridFloatingBarContainer == null) return;
             _highlightLayoutRetryCount = 0;
             int version = ++_highlightPositionVersion;
             Dispatcher.BeginInvoke(new Action(() =>
@@ -5315,10 +6395,15 @@ namespace Ink_Canvas
                 }
 
                 ResetIcon(Cursor_Icon, "cursor");
-                ResetIcon(Pen_Icon, "pen");
+                foreach (var penButton in _penToolbarButtons)
+                    ResetIcon(penButton.Value, GetPenIconType(penButton.Key));
+                if (_penToolbarButtons.Count == 0)
+                    ResetIcon(Pen_Icon, "pen");
                 ResetIcon(Eraser_Icon, "eraserCircle");
                 ResetIcon(EraserByStrokes_Icon, "eraserStroke");
                 ResetIcon(SymbolIconSelect, "lassoSelect");
+                ResetIcon(Roaming_Icon, "roaming");
+                ResetIcon(ShapeDrawFloatingBarBtn, "shapes");
 
                 string targetIconType = null;
                 ToolbarImageButton targetButton = null;
@@ -5331,38 +6416,62 @@ namespace Ink_Canvas
                         break;
                     case "pen":
                     case "color":
-                        targetButton = Pen_Icon;
-                        targetIconType = "pen";
+                        targetButton = GetPenToolbarButton(penType);
+                        targetIconType = GetPenIconType(penType);
                         break;
                     case "eraser":
                         targetButton = Eraser_Icon;
                         targetIconType = "eraserCircle";
                         break;
                     case "eraserByStrokes":
-                        targetButton = EraserByStrokes_Icon;
-                        targetIconType = "eraserStroke";
+                        if (Eraser_Icon != null && ToolGroupViewProperties.GetIntegratedEraser(Eraser_Icon))
+                        {
+                            targetButton = Eraser_Icon;
+                            targetIconType = "eraserCircle";
+                        }
+                        else
+                        {
+                            targetButton = EraserByStrokes_Icon;
+                            targetIconType = "eraserStroke";
+                        }
                         break;
                     case "select":
                         targetButton = SymbolIconSelect;
                         targetIconType = "lassoSelect";
                         break;
+                    case "roaming":
+                        targetButton = Roaming_Icon;
+                        targetIconType = "roaming";
+                        break;
                     case "shape":
                         targetButton = ShapeDrawFloatingBarBtn;
+                        targetIconType = "shapes";
                         break;
                 }
 
                 if (targetButton != null && targetIconType != null)
                 {
+                    if (mode == "pen" || mode == "color")
+                    {
+                        Pen_Icon = targetButton;
+                        if (PenPalette != null)
+                            PenPalette.PlacementTarget = targetButton;
+                    }
+
                     if (!ToolbarRegistry.GetUseRedStyle(targetButton))
                     {
-                        if (Settings.Appearance.ShowPenColorOnFloatingBarIcon && targetButton == Pen_Icon)
+                        if (Settings.Appearance.ShowPenColorOnFloatingBarIcon
+                            && (mode == "pen" || mode == "color")
+                            && penType == 0)
                             targetButton.Icon.Brush = InkResourceCache.GetBrush(inkCanvas.DefaultDrawingAttributes.Color);
                         else
                             targetButton.Icon.Brush = InkResourceCache.GetBrush(highlightBarColor);
                     }
                     InkResourceCache.SetGeometry(targetButton.Icon, GetCorrectIcon(targetIconType, true));
                     // 几何更新后再应用描边，确保描边跟随当前图标几何
-                    if (Settings.Appearance.ShowPenColorOnFloatingBarIcon && targetButton == Pen_Icon)
+                    if (Settings.Appearance.ShowPenColorOnFloatingBarIcon
+                        && (mode == "pen" || mode == "color")
+                        && penType == 0)
                         ApplyPenIconOutlineForContrast();
                     else
                         targetButton.ClearIconInnerOutline();
@@ -5397,6 +6506,7 @@ namespace Ink_Canvas
             }
             _highlightPositionVersion++;
             _floatingBarHighlightRefreshPending = false;
+            ResetFloatingBarSelectionTrackingState();
             StopFloatingBarIndicatorMotion(IndicatorBarFloatingBar);
             _lastHighlightButton = null;
         }
@@ -5415,14 +6525,13 @@ namespace Ink_Canvas
         {
             try
             {
-                var selectionBG = SelectionBGFloatingBar;
-                var indicatorBar = IndicatorBarFloatingBar;
                 var container = GridFloatingBarContainer;
 
-                if (selectionBG == null || indicatorBar == null || container == null) return;
+                if (container == null) return;
 
-                // 宿主被迷你栏、白板或收纳状态隐藏时不要留动画；恢复可见后会重新定位。
-                if (isFloatingBarFolded || ViewboxFloatingBar?.IsVisible != true)
+                // 宿主被迷你栏、白板、收纳或换边/把手折叠隐藏时不要留动画；恢复可见后会重新定位。
+                if (isFloatingBarFolded || ViewboxFloatingBar?.IsVisible != true
+                    || ToolbarRegistry.IsSideSwitching || ToolbarRegistry.IsContentCollapsedByUser)
                 {
                     _floatingBarHighlightRefreshPending = false;
                     HideAllSelectionHighlights();
@@ -5441,16 +6550,22 @@ namespace Ink_Canvas
                         break;
                     case "pen":
                     case "color":
-                        targetButton = Pen_Icon;
+                        targetButton = GetPenToolbarButton(penType);
                         break;
                     case "eraser":
                         targetButton = Eraser_Icon;
                         break;
                     case "eraserByStrokes":
-                        targetButton = EraserByStrokes_Icon;
+                        targetButton = Eraser_Icon != null
+                                       && ToolGroupViewProperties.GetIntegratedEraser(Eraser_Icon)
+                            ? Eraser_Icon
+                            : EraserByStrokes_Icon;
                         break;
                     case "select":
                         targetButton = SymbolIconSelect;
+                        break;
+                    case "roaming":
+                        targetButton = Roaming_Icon;
                         break;
                     case "shape":
                         targetButton = ShapeDrawFloatingBarBtn;
@@ -5461,30 +6576,22 @@ namespace Ink_Canvas
                 if (targetButton == null || !targetButton.IsVisible || !container.IsAncestorOf(targetButton)
                     || ToolbarRegistry.IsElementHiding(targetButton))
                 {
+                    if (ToolbarRegistry.IsExtentAnimating)
+                    {
+                        _floatingBarHighlightRefreshPending = true;
+                        return;
+                    }
+
                     HideAllSelectionHighlights();
                     return;
                 }
 
-                // 让位中不要把中间帧坐标当成最终槽位。MotionSettled 会按最新选择补一次定位。
-                if (ToolbarRegistry.IsElementMoving(targetButton)) return;
-
-                Point nextButtonOrigin;
-                try
-                {
-                    nextButtonOrigin = targetButton.TransformToAncestor(container).Transform(new Point(0, 0));
-                }
-                catch (InvalidOperationException)
-                {
-                    DeferFloatingBarHighlightIfLayoutPending(mode);
-                    return;
-                }
-
-                double nextWidth = targetButton.ActualWidth > 0 ? targetButton.ActualWidth : 44;
-                double nextHeight = targetButton.ActualHeight > 0 ? targetButton.ActualHeight : 44;
-                double nextPos = nextButtonOrigin.X;
-                double nextTop = nextButtonOrigin.Y;
-
-                if (nextWidth <= 0)
+                // 布局未稳定时 TransformToAncestor 会返回 (0,0)，
+                // 直接摆高光就会落在容器左上角——也就是拖动图标那个位置。
+                // 这里用按钮尺寸与布局有效性做判据，不达标就排队等布局。
+                Size renderSize = targetButton.RenderSize;
+                if (!targetButton.IsMeasureValid || !targetButton.IsArrangeValid ||
+                    renderSize.Width < 8 || renderSize.Height < 8)
                 {
                     DeferFloatingBarHighlightIfLayoutPending(mode);
                     return;
@@ -5506,48 +6613,11 @@ namespace Ink_Canvas
                     highlightBarColor = Color.FromRgb(37, 99, 235);
                 }
 
-                selectionBG.Background = InkResourceCache.GetBrush(highlightBackgroundColor);
-                indicatorBar.Background = InkResourceCache.GetBrush(highlightBarColor);
-
                 bool isVertical = IsVerticalToolbar;
-                double indicatorBarSize = 16;
-
-                double nextBarLeft, nextBarTop;
-                double selectionWidth, selectionHeight;
-
-                if (isVertical)
-                {
-                    selectionWidth = 43;
-                    selectionHeight = nextHeight;
-                    nextBarLeft = nextPos + 2 + 43 + 2;
-                    nextBarTop = nextTop + Math.Max(0, (nextHeight - indicatorBarSize) / 2);
-                }
-                else
-                {
-                    selectionWidth = nextWidth;
-                    selectionHeight = 43;
-                    nextBarLeft = nextPos + Math.Max(0, (nextWidth - indicatorBarSize) / 2);
-                    nextBarTop = nextTop + 2 + 43 + 2;
-                }
-
-                // 布局未稳定时 TransformToAncestor 会返回 (0,0)，
-                // 直接摆高光就会落在容器左上角——也就是拖动图标那个位置。
-                // 这里用按钮尺寸是否已就绪做判据，不达标就排队等布局。
-                if (nextWidth < 8 || nextHeight < 8 ||
-                    double.IsNaN(nextPos) || double.IsNaN(nextTop) ||
-                    (Math.Abs(nextPos) < 0.5 && Math.Abs(nextTop) < 0.5 && container.ActualWidth > 0))
-                {
-                    DeferFloatingBarHighlightIfLayoutPending(mode);
-                    return;
-                }
 
                 var previousButton = _lastHighlightButton;
                 bool sameTool = previousButton == targetButton;
-                bool alreadyAtTargetSlot = indicatorBar.IsVisible
-                    && Math.Abs(System.Windows.Controls.Canvas.GetLeft(indicatorBar) - nextBarLeft) < 0.5
-                    && Math.Abs(System.Windows.Controls.Canvas.GetTop(indicatorBar) - nextBarTop) < 0.5
-                    && indicatorBar.Width == (isVertical ? 3 : indicatorBarSize)
-                    && indicatorBar.Height == (isVertical ? indicatorBarSize : 3);
+                // 动画/重排时直接同步选中框与指示条目标几何，不因旧坐标相同而跳过裁剪与透明度刷新。
 
                 _lastHighlightButton = targetButton;
                 if (!Settings.Appearance.DisableToolbarAnimation)
@@ -5557,35 +6627,18 @@ namespace Ink_Canvas
                     targetButton.SetSelectedVisualOffset(true, ToolbarSpringSpec);
                 }
 
-                selectionBG.Width = selectionWidth;
-                selectionBG.Height = selectionHeight;
-                System.Windows.Controls.Canvas.SetLeft(selectionBG, isVertical ? nextPos + 2 : nextPos);
-                System.Windows.Controls.Canvas.SetTop(selectionBG, isVertical ? nextTop : nextTop + 2);
-                selectionBG.Visibility = Visibility.Visible;
-
-                // 重复选中同一个槽位不会让还在拉伸的指示条瞬间结束。
-                if (sameTool && alreadyAtTargetSlot) return;
-
-                // 改选时读取当前可见的两端，而不是上一次请求的目标坐标。
-                // 同一个工具在静止时因重新排版换槽，只需对齐到新位置。
-                Rect source = Rect.Empty;
-                if (previousButton != null && indicatorBar.IsVisible && (!sameTool || _activeIndicatorStoryboard != null))
-                {
-                    source = indicatorBar.TransformToAncestor(container).TransformBounds(new Rect(indicatorBar.RenderSize));
-                }
-
-                StopFloatingBarIndicatorMotion(indicatorBar);
-                System.Windows.Controls.Canvas.SetLeft(indicatorBar, nextBarLeft);
-                System.Windows.Controls.Canvas.SetTop(indicatorBar, nextBarTop);
-                indicatorBar.Width = isVertical ? 3 : indicatorBarSize;
-                indicatorBar.Height = isVertical ? indicatorBarSize : 3;
-                indicatorBar.Opacity = 1.0;
-                indicatorBar.Visibility = Visibility.Visible;
-
-                double span = isVertical ? source.Height : source.Width;
-                if (!source.IsEmpty && span > 0)
-                    AnimateFloatingBarIndicator(indicatorBar, isVertical, isVertical ? source.Top : source.Left, span,
-                        isVertical ? nextBarTop : nextBarLeft, indicatorBarSize);
+                ApplyFloatingBarSelectionVisuals(
+                    container,
+                    targetButton,
+                    targetButton.SelectionBackgroundElement,
+                    targetButton.SelectionIndicatorElement,
+                    previousButton,
+                    sameTool,
+                    mode,
+                    isVertical,
+                    highlightBackgroundColor,
+                    highlightBarColor);
+                return;
             }
             catch (Exception ex)
             {
@@ -5593,69 +6646,11 @@ namespace Ink_Canvas
             }
         }
 
-        private void AnimateFloatingBarIndicator(Border indicator, bool vertical, double start, double span,
-            double target, double restingSpan)
-        {
-            if (Math.Abs(start - target) < 0.5 && Math.Abs(span - restingSpan) < 0.5) return;
-
-            // 先伸展到覆盖当前条和目标槽位，再向目标收拢。两端同曲线，不必在拉伸中途切换缩放原点。
-            double wideStart = Math.Min(start, target);
-            double wideSpan = Math.Max(start + span, target + restingSpan) - wideStart;
-            double startScale = span / restingSpan;
-            double startOffset = start - target;
-            var scale = vertical ? new ScaleTransform(1, startScale) : new ScaleTransform(startScale, 1);
-            var shift = vertical ? new TranslateTransform(0, startOffset) : new TranslateTransform(startOffset, 0);
-            indicator.RenderTransform = new TransformGroup { Children = { scale, shift } };
-
-            var duration = TimeSpan.FromMilliseconds(600);
-            DoubleAnimationUsingKeyFrames Track(double from, double stretched, double to) => new()
-            {
-                Duration = duration,
-                KeyFrames =
-                {
-                    new DiscreteDoubleKeyFrame(from, KeyTime.FromPercent(0)),
-                    new SplineDoubleKeyFrame(stretched, KeyTime.FromPercent(0.333), new KeySpline(0.9, 0.1, 1.0, 0.2)),
-                    new SplineDoubleKeyFrame(to, KeyTime.FromPercent(1), new KeySpline(0.1, 0.9, 0.2, 1.0)),
-                },
-            };
-
-            var position = Track(startOffset, wideStart - target, 0);
-            var extent = Track(startScale, wideSpan / restingSpan, 1);
-            Storyboard.SetTarget(position, indicator);
-            Storyboard.SetTarget(extent, indicator);
-            Storyboard.SetTargetProperty(position, new PropertyPath(vertical
-                ? "(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
-                : "(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.X)"));
-            Storyboard.SetTargetProperty(extent, new PropertyPath(vertical
-                ? "(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
-                : "(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"));
-
-            var storyboard = new Storyboard { FillBehavior = FillBehavior.Stop, Children = { position, extent } };
-            EventHandler completedHandler = null;
-            completedHandler = (_, _) =>
-            {
-                storyboard.Completed -= completedHandler;
-                if (ReferenceEquals(_activeIndicatorCompletedHandler, completedHandler))
-                    _activeIndicatorCompletedHandler = null;
-                if (ReferenceEquals(_activeIndicatorStoryboard, storyboard)) StopFloatingBarIndicatorMotion(indicator);
-            };
-            _activeIndicatorCompletedHandler = completedHandler;
-            storyboard.Completed += completedHandler;
-            _activeIndicatorStoryboard = storyboard;
-            storyboard.Begin(indicator, true);
-        }
-
+        /// <summary>停掉指示条上的残留动画变换，交回实时追踪器或静止几何。</summary>
         private void StopFloatingBarIndicatorMotion(Border indicator)
         {
-            var storyboard = _activeIndicatorStoryboard;
-            _activeIndicatorStoryboard = null;
-            if (storyboard != null && _activeIndicatorCompletedHandler != null)
-            {
-                storyboard.Completed -= _activeIndicatorCompletedHandler;
-                _activeIndicatorCompletedHandler = null;
-            }
+            StopFloatingBarSelectionTracker();
             if (indicator == null) return;
-            storyboard?.Remove(indicator);
             indicator.RenderTransform = null;
         }
 
@@ -5733,7 +6728,7 @@ namespace Ink_Canvas
         /// </summary>
         private void UpdatePenPalettePosition()
         {
-            UpdateSubPanelPosition(Pen_Icon, PenPalette, 193);
+            UpdateSubPanelPosition(GetPenToolbarButton(penType) ?? Pen_Icon, PenPalette, 193);
         }
 
         /// <summary>
@@ -5788,6 +6783,7 @@ namespace Ink_Canvas
 
         private void HideAllSelectionHighlights()
         {
+            ResetFloatingBarSelectionTrackingState();
             if (_lastHighlightButton != null)
                 _lastHighlightButton.SetSelectedVisualOffset(false, ToolbarSpringSpec);
             if (SelectionBGFloatingBar != null)
@@ -5807,10 +6803,16 @@ namespace Ink_Canvas
             {
                 case "cursor": targetButton = Cursor_Icon; break;
                 case "pen":
-                case "color": targetButton = Pen_Icon; break;
+                case "color": targetButton = GetPenToolbarButton(penType); break;
                 case "eraser": targetButton = Eraser_Icon; break;
-                case "eraserByStrokes": targetButton = EraserByStrokes_Icon; break;
+                case "eraserByStrokes":
+                    targetButton = Eraser_Icon != null
+                                   && ToolGroupViewProperties.GetIntegratedEraser(Eraser_Icon)
+                        ? Eraser_Icon
+                        : EraserByStrokes_Icon;
+                    break;
                 case "select": targetButton = SymbolIconSelect; break;
+                case "roaming": targetButton = Roaming_Icon; break;
                 case "shape": targetButton = ShapeDrawFloatingBarBtn; break;
             }
             return FindSelectionElementsForButton(targetButton);
@@ -6013,6 +7015,18 @@ namespace Ink_Canvas
         /// <param name="mode">模式名称</param>
         private void UpdateCurrentToolMode(string mode)
         {
+            TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") begin");
+            if (IsModeTransitionToolMutationBlocked)
+            {
+                TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") blocked by mode transition");
+                return;
+            }
+            if (!string.Equals(mode, "shape", StringComparison.OrdinalIgnoreCase))
+            {
+                isLongPressSelected = false;
+                ResetShapeToolButtonFeedback();
+                DiscardPendingShapeSelectionForToolChange();
+            }
             if (_canvasGestureOwnsTouchInput && !string.Equals(_currentToolMode, mode, StringComparison.Ordinal))
                 ResetCanvasGestureInput(false);
             if (mode != "select") LeavePresentationElementSelection();
@@ -6022,6 +7036,12 @@ namespace Ink_Canvas
                 ResetBoardRoamingContactState();
             }
             _currentToolMode = NormalizeToolModeForFreeze(mode);
+            _globalHotkeyManager?.UpdateHotkeyStateForToolMode(
+                string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase));
+            // 单一事实来源：所有延迟的工具栏高光刷新都必须以当前工具为准，
+            // 否则之前排队的“笔/选择”旧值会在切换完成后把高光又拉回去。
+            _pendingHighlightMode = _currentToolMode;
+            TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") assigned=" + _currentToolMode);
             if (IsExternalAnnotationActive)
             {
                 SyncPresentationAnnotation();
@@ -6051,7 +7071,15 @@ namespace Ink_Canvas
             // 否则会出现指示器已切到鼠标、形态仍停在批注的失步（退出白板时的两步走流程即如此）。
             UpdateToolbarComponentVisibility();
 
+            // WindowChrome 模式下窗口没有逐像素透明，点击穿透必须显式跟随工具模式：
+            // 鼠标模式放开（WS_EX_TRANSPARENT），批注/选择等模式收回，否则要么一直吞点击，
+            // 要么批注时点不到画布。
+            ApplyInputRoutingForCurrentTool("tool-mode");
+
             SyncWinRTInkPipelineWithLogicalTool();
+
+            // 工具栏可能刚经历过重建/显隐/延迟刷新：最后统一以当前工具再落一次图标高光与指示条。
+            SetFloatingBarHighlightPosition(_currentToolMode);
         }
 
         /// <summary>

@@ -70,11 +70,7 @@ namespace Ink_Canvas.Controls
         public QuickPanelButton()
         {
             InitializeComponent();
-        }
-
-        private void ButtonPanel_MouseUp(object sender, MouseButtonEventArgs e)
-        {
-            ButtonMouseUp?.Invoke(this, e);
+            TapClickHelper.AttachTap(ButtonPanel, e => ButtonMouseUp?.Invoke(this, e));
         }
     }
 }

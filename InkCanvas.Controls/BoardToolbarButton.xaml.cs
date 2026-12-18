@@ -154,6 +154,22 @@ namespace Ink_Canvas.Controls
         {
             InitializeComponent();
             Loaded += BoardToolbarButton_Loaded;
+            TapClickHelper.AttachTap(
+                this,
+                onTap: e =>
+                {
+                    if (!IsEnabled) return;
+                    ButtonMouseUp?.Invoke(this, e);
+                },
+                onPress: e =>
+                {
+                    if (!IsEnabled) return;
+                    ButtonMouseDown?.Invoke(this, e);
+                },
+                onCancel: () =>
+                {
+                    ButtonMouseLeave?.Invoke(this, new MouseEventArgs(Mouse.PrimaryDevice, System.Environment.TickCount));
+                });
         }
 
         private void BoardToolbarButton_Loaded(object sender, RoutedEventArgs e)
@@ -188,17 +204,14 @@ namespace Ink_Canvas.Controls
 
         private void ButtonBorder_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            ButtonMouseDown?.Invoke(this, e);
         }
 
         private void ButtonBorder_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            ButtonMouseUp?.Invoke(this, e);
         }
 
         private void ButtonBorder_MouseLeave(object sender, MouseEventArgs e)
         {
-            ButtonMouseLeave?.Invoke(this, e);
         }
     }
 }

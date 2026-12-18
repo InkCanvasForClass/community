@@ -21,21 +21,57 @@ namespace Ink_Canvas.Helpers
     {
         private readonly bool _useWindowChromeRendering;
         private readonly bool _dwmEnabled;
+
         private IntPtr _hwnd;
         private bool _transparentHitThrough;
+
+        // 光标位置感知的穿透：WS_EX_TRANSPARENT 是整窗生效的，会把侧边栏、翻页按钮
+        // 这些可见的半透明内容也一起穿透掉。这里用低级鼠标钩子跟踪光标，光标进入
+        // 可交互区域时临时去掉 WS_EX_TRANSPARENT，移出后再恢复，做到"内容可点、
+        // 空白和阴影照常穿透"。
+        private IntPtr _mouseHook;
+        private LowLevelMouseProc _mouseHookProc;
+        private bool _cursorOverContent;
+        private bool _mouseButtonDown;
+
+        /// <summary>
+        /// 是否启用"光标在可交互内容上时不穿透"的细分命中。
+        /// 只有主窗口这种既需要穿透又保留了可点 UI 的窗口才需要打开。
+        /// </summary>
+        protected virtual bool UseCursorAwareHitThrough => false;
 
         public bool IsUsingWindowChromeRendering => _useWindowChromeRendering && _dwmEnabled;
 
         public string TransparentHitTestState
             => $"chrome={IsUsingWindowChromeRendering} hwnd={_hwnd != IntPtr.Zero} passThrough={_transparentHitThrough}";
 
-        public PerformanceTransparentWin()
+        public PerformanceTransparentWin() : this(preferChromeRendering: true)
+        {
+        }
+
+        /// <param name="preferChromeRendering">
+        /// 是否允许走 WindowChrome 硬件合成。工具栏这类"整屏透明覆盖层"必须保持
+        /// AllowsTransparency 分层窗口：分层窗口的 alpha=0 像素由系统做逐像素命中，
+        /// 空白处的点击才能穿透到别的进程；普通窗口只能靠 WS_EX_TRANSPARENT 整窗穿透，
+        /// 而工具栏需要保留自己按钮的可点击性，不能整窗穿透。
+        /// </param>
+        protected PerformanceTransparentWin(bool preferChromeRendering)
         {
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
 
-            _useWindowChromeRendering = SettingsManager.ReadEnableWindowChromeRendering();
+            // DWM 合成可用时默认走 WindowChrome 玻璃窗口（硬件合成，墨迹帧率约翻倍）。
+            // 透明窗口的"逐像素命中"在普通窗口上不存在，跨进程穿透改由
+            // SetTransparentHitThrough() 动态加 WS_EX_TRANSPARENT 实现，见 ApplyHitThroughExStyle。
             _dwmEnabled = DwmCompositionHelper.IsCompositionEnabled();
+            // 设置项「以 WindowChrome 模式渲染」必须真正生效。原先写成
+            // (_dwmEnabled || 设置项)，只要 DWM 可用就永远走 chrome，设置项形同虚设，
+            // 关掉它也没法回落到 AllowsTransparency 分层窗——而「批注时下面的窗口被冻住」
+            // 正是 chrome 全屏置顶窗引起的：分层窗由系统按像素判定遮挡，不会把被它盖住的
+            // 窗口判成"已遮挡"从而停掉它们的重绘。
+            _useWindowChromeRendering = preferChromeRendering
+                && _dwmEnabled
+                && SettingsManager.ReadEnableWindowChromeRendering();
 
             if (IsUsingWindowChromeRendering)
             {
@@ -46,6 +82,14 @@ namespace Ink_Canvas.Helpers
                 AllowsTransparency = true;
                 Background = Brushes.Transparent;
             }
+
+            try
+            {
+                LogHelper.WriteLogToFile(
+                    $"[诊断] 窗口渲染 chrome={IsUsingWindowChromeRendering} dwm={_dwmEnabled}",
+                    LogHelper.LogType.Trace);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
         private void ConfigureWindowChromeRendering()
@@ -79,27 +123,51 @@ namespace Ink_Canvas.Helpers
 
         private void PerformanceTransparentWin_SourceInitialized(object sender, EventArgs e)
         {
-            if (!IsUsingWindowChromeRendering) return;
-
+            // 分层窗（AllowsTransparency）也要能整窗穿透：墨迹是窗口内容里的不透明像素，
+            // 光靠 WPF 的逐像素命中会让用户点不穿墨迹，必须同样走 WS_EX_TRANSPARENT。
             _hwnd = new WindowInteropHelper(this).Handle;
-            EnsureLayeredWindowStyle();
+            // 穿透状态可能在 SourceInitialized 之前就被设置过，句柄出来后再落一次样式。
+            ApplyHitThroughExStyle();
+            try
+            {
+                long exStyleNow = GetWindowLongPtr(_hwnd, GwlExStyle).ToInt64();
+                LogHelper.WriteLogToFile(
+                    $"[诊断] 渲染 Tier={RenderCapability.Tier >> 16} "
+                    + $"RenderMode={RenderOptions.ProcessRenderMode} "
+                    + $"hwnd=0x{_hwnd.ToInt64():X} layered={((exStyleNow & WsExLayered) != 0)} "
+                    + $"passThrough={_transparentHitThrough}",
+                    LogHelper.LogType.Trace);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             if (HwndSource.FromHwnd(_hwnd) is HwndSource source)
             {
                 source.AddHook(WindowChromeStyleHook);
+            }
+
+            if (_transparentHitThrough)
+            {
+                EnsureMouseHook(true);
+                UpdateCursorAwareHitThrough(true);
             }
         }
 
         private IntPtr WindowChromeStyleHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == (int)WindowMessage.StyleChanging && wParam.ToInt32() == GwlExStyle)
+            if (msg == WmStyleChanging && (int)wParam == GwlExStyle)
             {
-                var styleStruct = Marshal.PtrToStructure<StyleStruct>(lParam);
-                styleStruct.StyleNew |= (int)WsExLayered;
-                Marshal.StructureToPtr(styleStruct, lParam, false);
+                // WPF 的 HwndTarget 会在未设置 AllowsTransparency=true 时主动剥掉
+                // WS_EX_LAYERED。而 WS_EX_TRANSPARENT 必须和 WS_EX_LAYERED 同时存在
+                // 才能让点击/触摸穿透到其它进程（否则样式在、命中测试仍归本窗口）。
+                // 我们的 Hook 注册在 WPF 内部处理之后，这里再写回一次即可覆盖它的结果。
+                var style = Marshal.PtrToStructure<StyleStruct>(lParam);
+                style.StyleNew |= (int)WsExLayered;
+                Marshal.StructureToPtr(style, lParam, false);
                 handled = true;
+                return IntPtr.Zero;
             }
-            else if (msg == (int)WindowMessage.NcHitTest && _transparentHitThrough
-                     && ContentDialog.GetOpenDialog(this) == null)
+
+            if (msg == (int)WindowMessage.NcHitTest && _transparentHitThrough
+                && ContentDialog.GetOpenDialog(this) == null)
             {
                 var point = PointFromScreen(GetPointFromLParam(lParam));
                 if (!ShouldHandleWindowChromeHitTest(point))
@@ -114,16 +182,60 @@ namespace Ink_Canvas.Helpers
 
         public void SetTransparentHitThrough()
         {
-            if (!IsUsingWindowChromeRendering) return;
             _transparentHitThrough = true;
-            EnsureLayeredWindowStyle();
+            if (UseCursorAwareHitThrough)
+            {
+                EnsureMouseHook(true);
+                UpdateCursorAwareHitThrough(true);
+            }
+            ApplyHitThroughExStyle();
         }
 
         public void SetTransparentNotHitThrough()
         {
-            if (!IsUsingWindowChromeRendering) return;
             _transparentHitThrough = false;
-            EnsureLayeredWindowStyle();
+            _cursorOverContent = false;
+            EnsureMouseHook(false);
+            ApplyHitThroughExStyle();
+        }
+
+        /// <summary>
+        /// 给窗口加/去 WS_EX_TRANSPARENT。这是唯一能让点击/触摸穿透到**其它进程**
+        /// 窗口的办法（HTTRANSPARENT 只对同线程窗口有效）。
+        /// </summary>
+        private void ApplyHitThroughExStyle()
+        {
+            if (_hwnd == IntPtr.Zero)
+            {
+                try { _hwnd = new WindowInteropHelper(this).Handle; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
+            if (_hwnd == IntPtr.Zero) return;
+
+            try
+            {
+                long exStyle = GetWindowLongPtr(_hwnd, GwlExStyle).ToInt64();
+                bool wantTransparent = _transparentHitThrough
+                    && !(UseCursorAwareHitThrough && _cursorOverContent);
+                long target = wantTransparent
+                    ? exStyle | WsExTransparent
+                    : exStyle & ~WsExTransparent;
+                // WS_EX_TRANSPARENT 只有和 WS_EX_LAYERED 同时存在才真正跨进程穿透；
+                // WPF 会剥掉 LAYERED，这里补上，WindowChromeStyleHook 也会持续兜底。
+                target |= WsExLayered;
+                if (target == exStyle) return;
+
+                SetWindowLongPtr(_hwnd, GwlExStyle, new IntPtr(target));
+                // 改扩展样式后必须重新触发一次非客户区重算，系统才会刷新命中测试缓存。
+                SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
+
+                LogHelper.WriteLogToFile(
+                    $"[诊断] 穿透样式 passThrough={_transparentHitThrough} "
+                    + $"ex=0x{exStyle:X}->0x{target:X}",
+                    LogHelper.LogType.Trace);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
         protected virtual bool ShouldHandleWindowChromeHitTest(Point windowPoint)
@@ -131,14 +243,182 @@ namespace Ink_Canvas.Helpers
             return InputHitTest(windowPoint) != null;
         }
 
+
+        private void EnsureMouseHook(bool enable)
+        {
+            if (!UseCursorAwareHitThrough) return;
+
+            try
+            {
+                if (enable)
+                {
+                    if (_mouseHook != IntPtr.Zero) return;
+                    _mouseHookProc = MouseHookCallback;
+                    _mouseHook = SetWindowsHookEx(WhMouseLl, _mouseHookProc, GetModuleHandle(null), 0);
+                    if (_mouseHook == IntPtr.Zero)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"[诊断] 光标命中钩子安装失败 err={Marshal.GetLastWin32Error()}",
+                            LogHelper.LogType.Warning);
+                    }
+                    else
+                    {
+                        LogHelper.WriteLogToFile("[诊断] 光标命中钩子已安装", LogHelper.LogType.Trace);
+                    }
+                }
+                else
+                {
+                    if (_mouseHook == IntPtr.Zero) return;
+                    UnhookWindowsHookEx(_mouseHook);
+                    _mouseHook = IntPtr.Zero;
+                    _mouseHookProc = null;
+                    _mouseButtonDown = false;
+                }
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
+        private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                try { HandleMouseHookMessage(wParam.ToInt32(), lParam); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
+
+            return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
+
+        private void HandleMouseHookMessage(int msg, IntPtr lParam)
+        {
+            if (!_transparentHitThrough || !UseCursorAwareHitThrough
+                || _hwnd == IntPtr.Zero)
+            {
+                return;
+            }
+
+            bool isDown = msg == WmLButtonDown || msg == WmRButtonDown || msg == WmMButtonDown;
+            bool isUp = msg == WmLButtonUp || msg == WmRButtonUp || msg == WmMButtonUp;
+            if (!isDown && !isUp && msg != WmMouseMove) return;
+
+            var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
+            var screenPoint = new Point(info.Pt.X, info.Pt.Y);
+
+            if (isDown)
+            {
+                // 按下事件必须先把样式切好再返回，否则这次点击已经被判定为穿透。
+                UpdateCursorAwareHitThrough(true, screenPoint);
+                _mouseButtonDown = true;
+            }
+            else if (isUp)
+            {
+                _mouseButtonDown = false;
+            }
+            else if (!_mouseButtonDown)
+            {
+                UpdateCursorAwareHitThrough(false, screenPoint);
+            }
+        }
+
+        private void UpdateCursorAwareHitThrough(bool force, Point? screenPoint = null)
+        {
+            if (!UseCursorAwareHitThrough || !IsLoaded || _hwnd == IntPtr.Zero) return;
+
+            Point screen = screenPoint ?? GetCursorPosition();
+            Point windowPoint;
+            try { windowPoint = PointFromScreen(screen); }
+            catch { return; }
+
+            bool overContent = windowPoint.X >= 0 && windowPoint.Y >= 0
+                && windowPoint.X <= ActualWidth && windowPoint.Y <= ActualHeight
+                && ShouldHandleWindowChromeHitTest(windowPoint);
+
+            if (overContent != _cursorOverContent)
+            {
+                _cursorOverContent = overContent;
+                ApplyHitThroughExStyle();
+            }
+            else if (force)
+            {
+                ApplyHitThroughExStyle();
+            }
+        }
+
+        private static Point GetCursorPosition()
+        {
+            return GetCursorPos(out var pt) ? new Point(pt.X, pt.Y) : new Point(-1, -1);
+        }
+
         private const int GwlExStyle = -20;
         private const long WsExLayered = 0x00080000L;
+        private const long WsExTransparent = 0x00000020L;
         private const int HtTransparent = -1;
+        private const int WmStyleChanging = 0x007C;
+        private const int WhMouseLl = 14;
+        private const int WmMouseMove = 0x0200;
+        private const int WmLButtonDown = 0x0201;
+        private const int WmLButtonUp = 0x0202;
+        private const int WmRButtonDown = 0x0204;
+        private const int WmRButtonUp = 0x0205;
+        private const int WmMButtonDown = 0x0207;
+        private const int WmMButtonUp = 0x0208;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct StyleStruct
+        {
+            public int StyleOld;
+            public int StyleNew;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MsllHookStruct
+        {
+            public NativePoint Pt;
+            public int MouseData;
+            public int Flags;
+            public int Time;
+            public IntPtr ExtraInfo;
+        }
+
+        private delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetWindowsHookEx(
+            int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out NativePoint lpPoint);
+
+        private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoMove = 0x0002;
+        private const uint SwpNoZOrder = 0x0004;
+        private const uint SwpNoActivate = 0x0010;
+        private const uint SwpFrameChanged = 0x0020;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(
+            IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
         private enum WindowMessage
         {
-            NcHitTest = 0x0084,
-            StyleChanging = 0x007C
+            NcHitTest = 0x0084
         }
 
         private static Point GetPointFromLParam(IntPtr lParam)
@@ -147,22 +427,6 @@ namespace Ink_Canvas.Helpers
             var x = unchecked((short)(value & 0xffff));
             var y = unchecked((short)((value >> 16) & 0xffff));
             return new Point(x, y);
-        }
-
-        private void EnsureLayeredWindowStyle()
-        {
-            if (!IsUsingWindowChromeRendering || _hwnd == IntPtr.Zero) return;
-
-            var exStyle = GetWindowLongPtr(_hwnd, GwlExStyle).ToInt64();
-            if ((exStyle & WsExLayered) == 0)
-                SetWindowLongPtr(_hwnd, GwlExStyle, new IntPtr(exStyle | WsExLayered));
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct StyleStruct
-        {
-            public int StyleOld;
-            public int StyleNew;
         }
 
         private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex)

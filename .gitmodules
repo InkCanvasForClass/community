@@ -1,0 +1,4 @@
+[submodule "touchsuite"]
+	path = touchsuite
+	url = https://github.com/PrefacedCorg/TouchSuite.git
+	branch = main

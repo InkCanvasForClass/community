@@ -164,6 +164,8 @@ namespace Ink_Canvas
         {
             var s = (ContextMenu)sender;
             _activeTrayMenu = s;
+            UpdateDisableAllHotkeysMenuText(
+                s.Items.OfType<MenuItem>().FirstOrDefault(mi => mi.Name == "DisableAllHotkeysMenuItem"));
 
             // 无焦点/置顶模式下弹窗拿不到鼠标捕获，点桌面或别的程序菜单不会消失。
             // 用全局低级鼠标钩子识别"点在菜单外"，不依赖前台窗口。
@@ -180,7 +182,7 @@ namespace Ink_Canvas
             var HideICCMainWindowTrayIconMenuItem = s.Items.OfType<MenuItem>()
                 .FirstOrDefault(mi => mi.Name == "HideICCMainWindowTrayIconMenuItem");
             if (HideICCMainWindowTrayIconMenuItem == null) return;
-            var mainWin = (MainWindow)Current.MainWindow;
+            var mainWin = Current.MainWindow as Ink_Canvas.MainWindow;
             if (mainWin.IsLoaded)
             {
                 // 在无焦点模式下，暂时取消主窗口置顶，让系统菜单能够正常显示
@@ -686,51 +688,33 @@ namespace Ink_Canvas
             {
                 try
                 {
-                    // 获取全局快捷键管理器
-                    var hotkeyManagerField = typeof(MainWindow).GetField("_globalHotkeyManager", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                    var hotkeyManager = hotkeyManagerField?.GetValue(mainWin) as GlobalHotkeyManager;
+                    bool enable = !Ink_Canvas.MainWindow.Settings.Appearance.EnableGlobalHotkeys;
+                    Ink_Canvas.MainWindow.Settings.Appearance.EnableGlobalHotkeys = enable;
+                    Ink_Canvas.MainWindow.SaveSettingsToFile();
 
-                    if (hotkeyManager != null)
-                    {
-                        // 禁用所有快捷键
-                        hotkeyManager.DisableHotkeyRegistration();
+                    var hotkeyManager = mainWin.EnsureGlobalHotkeyManagerCreated();
+                    hotkeyManager?.RefreshHotkeyRegistrationFromSettings();
+                    LogHelper.WriteLogToFile(enable ? "已开启全局快捷键总开关" : "已关闭全局快捷键总开关",
+                        LogHelper.LogType.Event);
 
-                        // 更新菜单项文本和状态
-                        var menuItem = sender as MenuItem;
-                        if (menuItem != null)
-                        {
-                            var headerPanel = menuItem.Header as SimpleStackPanel;
-                            if (headerPanel != null)
-                            {
-                                var textBlock = headerPanel.Children[0] as TextBlock;
-                                if (textBlock != null)
-                                {
-                                    if (textBlock.Text == MainWindowStrings.Main_Tray_DisableHotkeys)
-                                    {
-                                        textBlock.Text = MainWindowStrings.Main_Tray_EnableHotkeys;
-                                        LogHelper.WriteLogToFile("已禁用所有快捷键", LogHelper.LogType.Event);
-                                    }
-                                    else
-                                    {
-                                        textBlock.Text = MainWindowStrings.Main_Tray_DisableHotkeys;
-                                        // 重新启用快捷键
-                                        hotkeyManager.EnableHotkeyRegistration();
-                                        LogHelper.WriteLogToFile("已启用所有快捷键", LogHelper.LogType.Event);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        LogHelper.WriteLogToFile("无法获取全局快捷键管理器", LogHelper.LogType.Error);
-                    }
+                    UpdateDisableAllHotkeysMenuText(sender as MenuItem);
                 }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"禁用/启用快捷键时出错: {ex.Message}", LogHelper.LogType.Error);
                 }
             }
+        }
+
+        private static void UpdateDisableAllHotkeysMenuText(MenuItem menuItem)
+        {
+            if (menuItem?.Header is not SimpleStackPanel headerPanel || headerPanel.Children.Count == 0
+                || headerPanel.Children[0] is not TextBlock textBlock)
+                return;
+
+            textBlock.Text = Ink_Canvas.MainWindow.Settings.Appearance.EnableGlobalHotkeys
+                ? MainWindowStrings.Main_Tray_DisableHotkeys
+                : MainWindowStrings.Main_Tray_EnableHotkeys;
         }
 
         #region 插件托盘服务（ITrayService 宿主支持）

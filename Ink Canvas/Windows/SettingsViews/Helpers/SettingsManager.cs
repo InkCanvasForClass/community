@@ -22,7 +22,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
                 var json = File.ReadAllText(path);
                 var obj = JObject.Parse(json);
-                return obj.SelectToken("startup.enableWindowChromeRendering")?.Value<bool>() ?? false;
+                return obj.SelectToken("startup.enableWindowChromeRendering")?.Value<bool>()
+                    ?? Settings?.Startup?.EnableWindowChromeRendering
+                    ?? true;
             }
             catch (Exception ex)
             {
@@ -281,8 +283,59 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             return true;
         }
 
-        public static bool MigrateUInkDefaultSaveFormat()
+        /// <summary>
+        /// 一次性把墨迹性能相关的推荐档打开：多线程墨迹、实时平滑、笔迹预测、
+        /// WindowChrome 渲染与 RawInput 输入。只执行一次，之后用户的修改不会被覆盖。
+        /// </summary>
+        public static bool MigrateInkPerformanceDefaults()
         {
+            if (Settings == null) return false;
+            if (Settings.InkPerformanceDefaultsMigrated) return false;
+
+            Settings.Advanced ??= new Advanced();
+            Settings.Input ??= new InputSettings();
+            Settings.Startup ??= new Startup();
+
+            Settings.Advanced.IsMultithreadedInkEnabled = true;
+            Settings.Input.RawInputRealtimeSmoothing = true;
+            Settings.Input.RawInputRealtimePrediction = true;
+            Settings.Input.UseRawInputStack = true;
+            Settings.Startup.EnableWindowChromeRendering = true;
+
+            Settings.InkPerformanceDefaultsMigrated = true;
+            return true;
+        }
+
+        public static bool MigrateCursorSettings()
+        {
+            if (Settings == null) return false;
+            if (Settings.CursorSettingsMigrated) return false;
+
+            Settings.Canvas ??= new Canvas();
+            bool migrateCustomMouse = Settings.Canvas.IsShowCursor
+                && Settings.Canvas.PenCursorType == 2
+                && !string.IsNullOrWhiteSpace(Settings.Canvas.CustomPenCursorPath);
+            Settings.Canvas.MouseCursorType = migrateCustomMouse ? 1 : 0;
+            Settings.Canvas.CustomMouseCursorPath = migrateCustomMouse
+                ? Settings.Canvas.CustomPenCursorPath
+                : string.Empty;
+            Settings.CursorSettingsMigrated = true;
+            return true;
+        }
+
+        public static bool MigrateToolbarOriginalIconDefault()
+        {
+            if (Settings == null) return false;
+            if (Settings.ToolbarOriginalIconDefaultMigrated) return false;
+
+            Settings.Appearance ??= new Appearance();
+            if (Settings.Appearance.ToolbarIconStyle == 0)
+                Settings.Appearance.ToolbarIconStyle = 2;
+            Settings.ToolbarOriginalIconDefaultMigrated = true;
+            return true;
+        }
+
+        public static bool MigrateUInkDefaultSaveFormat()        {
             if (Settings == null || Settings.UInkDefaultMigrated) return false;
 
             var automation = Settings.Automation ??= new Automation();
@@ -369,6 +422,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             }
 
             return changed;
+        }
+
+        // 旧版“避免画布全屏”只有 true/false；true 迁移为 rcWork，false 迁移为关闭。
+        public static bool MigrateAvoidFullScreenPolicyDerivedState()
+        {
+            var advanced = Settings?.Advanced;
+            if (advanced == null) return false;
+
+            bool enabled = advanced.AvoidFullScreenPolicy != AvoidFullScreenPolicy.Disabled;
+            if (advanced.IsEnableAvoidFullScreenHelper == enabled) return false;
+
+            advanced.IsEnableAvoidFullScreenHelper = enabled;
+            return true;
         }
     }
 }

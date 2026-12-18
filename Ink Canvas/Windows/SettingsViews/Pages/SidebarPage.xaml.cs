@@ -74,6 +74,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             QuickPanelOpacitySlider.Value = settings.Appearance.QuickPanelOpacity;
             ToggleSwitchAutoCollapseQuickPanel.IsOn = settings.Appearance.IsAutoCollapseQuickPanel;
             AutoCollapseDelaySlider.Value = settings.Appearance.AutoCollapseQuickPanelDelay;
+            ToggleSwitchAutoCollapseOnOutsideClick.IsOn = settings.Appearance.IsAutoCollapseQuickPanelOnOutsideClick;
         }
 
         private void ToggleSwitchEnableQuickPanel_Toggled(object sender, RoutedEventArgs e)
@@ -107,12 +108,22 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsActionHub.OnAutoCollapseQuickPanelChanged();
         }
 
+        private void ToggleSwitchAutoCollapseOnOutsideClick_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            SettingsManager.Settings.Appearance.IsAutoCollapseQuickPanelOnOutsideClick = ToggleSwitchAutoCollapseOnOutsideClick.IsOn;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnAutoCollapseQuickPanelChanged();
+        }
+
         private void AutoCollapseDelaySlider_ValueChanged(object sender, RoutedEventArgs e)
         {
             UpdateSliderText(AutoCollapseDelaySlider, AutoCollapseDelayText, "{0:F1}s");
             if (!_isLoaded) return;
             SettingsManager.Settings.Appearance.AutoCollapseQuickPanelDelay = AutoCollapseDelaySlider.Value;
             SettingsManager.SaveSettingsToFile();
+            // 面板若正在显示，按新延迟值重新计时
+            SettingsActionHub.OnAutoCollapseQuickPanelDelayChanged();
         }
 
         private void QuickPanelBottomOffsetSlider_ValueChanged(object sender, RoutedEventArgs e)

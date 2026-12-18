@@ -84,6 +84,9 @@ namespace Ink_Canvas.Ink.WinRT
         private readonly Action<uint, PointerDeviceType, Point> _onInkPointerPress;
         private readonly Action<uint, PointerDeviceType, Point> _onInkPointerMove;
         private readonly Action<uint, PointerDeviceType, Point> _onInkPointerRelease;
+        private readonly Action<uint, Point, double, double, double> _onPalmPointerPress;
+        private readonly Action<uint, Point, double, double, double> _onPalmPointerMove;
+        private readonly Action<uint, Point> _onPalmPointerRelease;
         private readonly Action<WinRTInkGestureSnapshot> _onTwoFingerGestureStarted;
         private readonly Action<WinRTInkGestureSnapshot> _onTwoFingerGestureDelta;
         private readonly Action _onTwoFingerGestureCompleted;
@@ -97,6 +100,9 @@ namespace Ink_Canvas.Ink.WinRT
         private volatile bool _twoFingerGestureAllowed;
         private volatile bool _palmEraserEnabled;
         private long _palmEraserThresholdDipBits;
+        private volatile bool _palmSizeOverrideEnabled;
+        private long _palmSizeOverrideWidthBits;
+        private long _palmSizeOverrideHeightBits;
         private volatile bool _palmEraserActive;
         private volatile bool _cancelAll;
 
@@ -105,6 +111,7 @@ namespace Ink_Canvas.Ink.WinRT
         private readonly List<uint> _touchPointerOrder = new List<uint>();
         private readonly HashSet<uint> _activeTouchPointers = new HashSet<uint>();
         private readonly HashSet<uint> _gesturePointers = new HashSet<uint>();
+        private readonly HashSet<uint> _palmPointers = new HashSet<uint>();
         private readonly HashSet<uint> _canceledStrokePointers = new HashSet<uint>();
         private readonly HashSet<uint> _chromeForwardedPointers = new HashSet<uint>();
         private readonly HashSet<uint> _inkingPointers = new HashSet<uint>();
@@ -145,7 +152,10 @@ namespace Ink_Canvas.Ink.WinRT
             Action<WinRTInkGestureSnapshot> onTwoFingerGestureDelta,
             Action onTwoFingerGestureCompleted,
             Action<uint> onStrokeEnded,
-            Action onStrokeCanceled)
+            Action onStrokeCanceled,
+            Action<uint, Point, double, double, double> onPalmPointerPress = null,
+            Action<uint, Point, double, double, double> onPalmPointerMove = null,
+            Action<uint, Point> onPalmPointerRelease = null)
         {
             _classifyPointer = classifyPointer ?? throw new ArgumentNullException(nameof(classifyPointer));
             _onChromePointerDown = onChromePointerDown;
@@ -157,6 +167,9 @@ namespace Ink_Canvas.Ink.WinRT
             _onInkPointerPress = onInkPointerPress;
             _onInkPointerMove = onInkPointerMove;
             _onInkPointerRelease = onInkPointerRelease;
+            _onPalmPointerPress = onPalmPointerPress;
+            _onPalmPointerMove = onPalmPointerMove;
+            _onPalmPointerRelease = onPalmPointerRelease;
             _onTwoFingerGestureStarted = onTwoFingerGestureStarted;
             _onTwoFingerGestureDelta = onTwoFingerGestureDelta;
             _onTwoFingerGestureCompleted = onTwoFingerGestureCompleted;
@@ -174,6 +187,23 @@ namespace Ink_Canvas.Ink.WinRT
             set => _palmEraserThresholdDipBits = BitConverter.DoubleToInt64Bits(value);
             get => BitConverter.Int64BitsToDouble(
                 Interlocked.Read(ref _palmEraserThresholdDipBits));
+        }
+        public bool PalmSizeOverrideEnabled
+        {
+            set => _palmSizeOverrideEnabled = value;
+            get => _palmSizeOverrideEnabled;
+        }
+        public double PalmSizeOverrideWidthDip
+        {
+            set => _palmSizeOverrideWidthBits = BitConverter.DoubleToInt64Bits(value);
+            get => BitConverter.Int64BitsToDouble(
+                Interlocked.Read(ref _palmSizeOverrideWidthBits));
+        }
+        public double PalmSizeOverrideHeightDip
+        {
+            set => _palmSizeOverrideHeightBits = BitConverter.DoubleToInt64Bits(value);
+            get => BitConverter.Int64BitsToDouble(
+                Interlocked.Read(ref _palmSizeOverrideHeightBits));
         }
         public bool PalmEraserActive { set => _palmEraserActive = value; }
         public bool IsGestureInProgress => _isGestureInProgress;
@@ -240,6 +270,23 @@ namespace Ink_Canvas.Ink.WinRT
             {
                 TrackTouchPress(pointerId, position);
 
+                if (_palmEraserEnabled
+                    && TryGetPalmContactMetric(e, out var palmWidth, out var palmHeight, out var palmMetric)
+                    && palmMetric >= PalmEraserThresholdDip)
+                {
+                    _palmPointers.Add(pointerId);
+                    e.Handled = true;
+                    try
+                    {
+                        _onPalmPointerPress?.Invoke(
+                            pointerId, position, palmWidth, palmHeight,
+                            e.CurrentPoint.Properties.Pressure);
+                    }
+                    catch (Exception ex) { LogCallbackException("转发手掌擦按下", ex); }
+                    LogGatePress(device, e, "palm-eraser");
+                    return;
+                }
+
                 if (!_multiTouchWriting && _twoFingerGestureAllowed
                     && _activeTouchPointers.Count >= 2)
                 {
@@ -247,23 +294,6 @@ namespace Ink_Canvas.Ink.WinRT
                     e.Handled = true;
                     LogGatePress(device, e, "two-finger-gesture");
                     return;
-                }
-
-                if (_palmEraserEnabled)
-                {
-                    var contactRect = e.CurrentPoint.Properties.ContactRect;
-                    var widthDip = contactRect.Width;
-                    var heightDip = contactRect.Height;
-                    var metric = !double.IsFinite(heightDip)
-                        ? widthDip
-                        : (heightDip <= 0 ? widthDip : Math.Sqrt(widthDip * heightDip));
-                    if (metric >= PalmEraserThresholdDip)
-                    {
-                        _gesturePointers.Add(pointerId);
-                        e.Handled = true;
-                        LogGatePress(device, e, "palm-eraser");
-                        return;
-                    }
                 }
 
                 if (!_multiTouchWriting && _activeTouchPointers.Count >= 2)
@@ -297,6 +327,22 @@ namespace Ink_Canvas.Ink.WinRT
             if (_activeTouchPointers.Contains(pointerId))
             {
                 _touchPoints[pointerId] = position;
+
+                if (_palmPointers.Contains(pointerId))
+                {
+                    e.Handled = true;
+                    if (TryGetPalmContactMetric(e, out var palmWidth, out var palmHeight, out _))
+                    {
+                        try
+                        {
+                            _onPalmPointerMove?.Invoke(
+                                pointerId, position, palmWidth, palmHeight,
+                                e.CurrentPoint.Properties.Pressure);
+                        }
+                        catch (Exception ex) { LogCallbackException("转发手掌擦移动", ex); }
+                    }
+                    return;
+                }
 
                 if (_gesturePointers.Contains(pointerId))
                 {
@@ -395,6 +441,15 @@ namespace Ink_Canvas.Ink.WinRT
             if (_activeTouchPointers.Contains(pointerId))
             {
                 _touchPoints[pointerId] = position;
+                if (_palmPointers.Remove(pointerId))
+                {
+                    try { _onPalmPointerRelease?.Invoke(pointerId, position); }
+                    catch (Exception ex) { LogCallbackException("转发手掌擦抬起", ex); }
+                    e.Handled = true;
+                    RemoveTouch(pointerId);
+                    LogGatePress(device, e, reason + ":palm");
+                    return;
+                }
                 // Flush the increment between the last forwarded delta and this lift while both
                 // contacts are still known, so the canvas always lands on the fingers' final
                 // position. Runs before the release callback below because the roaming bridge
@@ -479,6 +534,29 @@ namespace Ink_Canvas.Ink.WinRT
 
         private Point GetTouchPosition(uint pointerId, Point fallback)
             => _touchPoints.TryGetValue(pointerId, out var position) ? position : fallback;
+
+        private bool TryGetPalmContactMetric(
+            PointerEventArgs e, out double widthDip, out double heightDip, out double metric)
+        {
+            var contactRect = e.CurrentPoint.Properties.ContactRect;
+            widthDip = contactRect.Width;
+            heightDip = contactRect.Height;
+            if (_palmSizeOverrideEnabled)
+            {
+                widthDip = PalmSizeOverrideWidthDip;
+                heightDip = PalmSizeOverrideHeightDip;
+            }
+
+            if (!double.IsFinite(widthDip) || widthDip <= 0
+                || !double.IsFinite(heightDip) || heightDip <= 0)
+            {
+                metric = 0;
+                return false;
+            }
+
+            metric = Math.Sqrt(widthDip * heightDip);
+            return double.IsFinite(metric);
+        }
 
         private void BeginTwoFingerGesture()
         {

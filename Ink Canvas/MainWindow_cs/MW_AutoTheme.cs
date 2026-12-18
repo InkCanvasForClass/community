@@ -125,46 +125,8 @@ namespace Ink_Canvas
         {
             try
             {
-                bool isDarkTheme = IsCurrentThemeDark();
-
-                Color highlightBackgroundColor;
-                Color highlightBarColor;
-
-                if (isDarkTheme)
-                {
-                    highlightBackgroundColor = Color.FromArgb(21, 102, 204, 255);
-                    highlightBarColor = Color.FromRgb(102, 204, 255);
-                }
-                else
-                {
-                    highlightBackgroundColor = Color.FromArgb(21, 59, 130, 246);
-                    highlightBarColor = Color.FromRgb(37, 99, 235);
-                }
-
                 if (FloatingBarRootPanel == null) return;
-                foreach (var border in FloatingBarRootPanel.Children.OfType<Border>())
-                {
-                    if (border.Tag as string == ToolbarRegistry.ContentBorderTag && border.Child is Grid grid)
-                    {
-                        foreach (var gridChild in grid.Children.OfType<System.Windows.Controls.Canvas>())
-                        {
-                            if (gridChild.Tag as string == ToolbarRegistry.SelectionCanvasTag)
-                            {
-                                foreach (var canvasChild in gridChild.Children.OfType<Border>())
-                                {
-                                    if (canvasChild.Tag as string == ToolbarRegistry.SelectionBGTag && canvasChild.Visibility == Visibility.Visible)
-                                    {
-                                        canvasChild.Background = new SolidColorBrush(highlightBackgroundColor);
-                                    }
-                                    else if (canvasChild.Tag as string == ToolbarRegistry.IndicatorBarTag && canvasChild.Visibility == Visibility.Visible)
-                                    {
-                                        canvasChild.Background = new SolidColorBrush(highlightBarColor);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                RefreshFloatingBarHighlightPosition();
             }
             catch (Exception ex)
             {
@@ -191,41 +153,41 @@ namespace Ink_Canvas
                     if (btn != null) InkResourceCache.SetGeometry(btn.Icon, geometry);
                 }
 
-                SetToolbarGeometry(SymbolIconDelete, XamlGraphicsIconGeometries.DeleteIcon);
-                SetToolbarGeometry(ShapeDrawFloatingBarBtn, XamlGraphicsIconGeometries.ShapesIcon);
-                SetToolbarGeometry(SymbolIconUndo, XamlGraphicsIconGeometries.UndoIcon);
-                SetToolbarGeometry(SymbolIconRedo, XamlGraphicsIconGeometries.RedoIcon);
-                SetToolbarGeometry(CursorWithDelFloatingBarBtn, XamlGraphicsIconGeometries.CursorWithDelFloatingBarBtnIcon);
-                SetToolbarGeometry(WhiteboardFloatingBarBtn, XamlGraphicsIconGeometries.WhiteboardFloatingBarBtnIcon);
-                SetToolbarGeometry(ToolsFloatingBarBtn, XamlGraphicsIconGeometries.ToolsFloatingBarBtnIcon);
-                SetToolbarGeometry(Fold_Icon, XamlGraphicsIconGeometries.FoldIcon);
-                SetToolbarGeometry(Gesture_Icon, XamlGraphicsIconGeometries.DisabledGestureIcon);
-                SetToolbarGeometry(Exit_Icon, XamlGraphicsIconGeometries.ExitPresentationIconGeometry);
+                SetToolbarGeometry(SymbolIconDelete, ToolbarSvgIcons.DeleteIcon);
+                SetToolbarGeometry(ShapeDrawFloatingBarBtn, ToolbarSvgIcons.ShapesIcon);
+                SetToolbarGeometry(SymbolIconUndo, ToolbarSvgIcons.UndoIcon);
+                SetToolbarGeometry(SymbolIconRedo, ToolbarSvgIcons.RedoIcon);
+                SetToolbarGeometry(CursorWithDelFloatingBarBtn, ToolbarSvgIcons.CursorWithDelFloatingBarBtnIcon);
+                SetToolbarGeometry(WhiteboardFloatingBarBtn, ToolbarSvgIcons.WhiteboardFloatingBarBtnIcon);
+                SetToolbarGeometry(ToolsFloatingBarBtn, ToolbarSvgIcons.ToolsFloatingBarBtnIcon);
+                SetToolbarGeometry(Fold_Icon, ToolbarSvgIcons.FoldIcon);
+                SetToolbarGeometry(Gesture_Icon, ToolbarSvgIcons.DisabledGestureIcon);
+                SetToolbarGeometry(Exit_Icon, ToolbarSvgIcons.ExitPresentationIconGeometry);
                 UpdateInkFreezeButtonState();
 
-                SetMenuGeometry(TimerToolBtn, XamlGraphicsIconGeometries.TimerIconGeometry);
-                SetMenuGeometry(RandomDrawToolBtn, XamlGraphicsIconGeometries.RandomDrawIconGeometry);
-                SetMenuGeometry(SingleDrawToolBtn, XamlGraphicsIconGeometries.SingleDrawIconGeometry);
-                SetMenuGeometry(SaveToolBtn, XamlGraphicsIconGeometries.SaveIconGeometry);
-                SetMenuGeometry(OpenToolBtn, XamlGraphicsIconGeometries.OpenIconGeometry);
-                SetMenuGeometry(ReplayToolBtn, XamlGraphicsIconGeometries.ReplayIconGeometry);
-                SetMenuGeometry(ScreenshotToolBtn, XamlGraphicsIconGeometries.ScreenshotIconGeometry);
-                SetMenuGeometry(ShapeDrawToolBtn, XamlGraphicsIconGeometries.ShapesIcon);
-                SetMenuGeometry(RedoToolBtn, XamlGraphicsIconGeometries.RedoIcon);
-                SetMenuGeometry(ManualToolBtn, XamlGraphicsIconGeometries.ManualIconGeometry);
-                SetMenuGeometry(SettingsToolBtn, XamlGraphicsIconGeometries.SettingsIconGeometry);
+                SetMenuGeometry(TimerToolBtn, ToolbarSvgIcons.TimerIconGeometry);
+                SetMenuGeometry(RandomDrawToolBtn, ToolbarSvgIcons.RandomDrawIconGeometry);
+                SetMenuGeometry(SingleDrawToolBtn, ToolbarSvgIcons.SingleDrawIconGeometry);
+                SetMenuGeometry(SaveToolBtn, ToolbarSvgIcons.SaveIconGeometry);
+                SetMenuGeometry(OpenToolBtn, ToolbarSvgIcons.OpenIconGeometry);
+                SetMenuGeometry(ReplayToolBtn, ToolbarSvgIcons.ReplayIconGeometry);
+                SetMenuGeometry(ScreenshotToolBtn, ToolbarSvgIcons.ScreenshotIconGeometry);
+                SetMenuGeometry(ShapeDrawToolBtn, ToolbarSvgIcons.ShapesIcon);
+                SetMenuGeometry(RedoToolBtn, ToolbarSvgIcons.RedoIcon);
+                SetMenuGeometry(ManualToolBtn, ToolbarSvgIcons.ManualIconGeometry);
+                SetMenuGeometry(SettingsToolBtn, ToolbarSvgIcons.SettingsIconGeometry);
 
-                SetMenuGeometry(BoardTimerToolBtn, XamlGraphicsIconGeometries.TimerIconGeometry);
-                SetMenuGeometry(BoardRandomDrawToolBtn, XamlGraphicsIconGeometries.RandomDrawIconGeometry);
-                SetMenuGeometry(BoardSingleDrawToolBtn, XamlGraphicsIconGeometries.SingleDrawIconGeometry);
-                SetMenuGeometry(BoardSaveToolBtn, XamlGraphicsIconGeometries.SaveIconGeometry);
-                SetMenuGeometry(BoardOpenToolBtn, XamlGraphicsIconGeometries.OpenIconGeometry);
-                SetMenuGeometry(BoardReplayToolBtn, XamlGraphicsIconGeometries.ReplayIconGeometry);
-                SetMenuGeometry(BoardScreenshotToolBtn, XamlGraphicsIconGeometries.ScreenshotIconGeometry);
-                SetMenuGeometry(BoardShapeDrawToolBtn, XamlGraphicsIconGeometries.ShapesIcon);
-                SetMenuGeometry(BoardRedoToolBtn, XamlGraphicsIconGeometries.RedoIcon);
-                SetMenuGeometry(BoardManualToolBtn, XamlGraphicsIconGeometries.ManualIconGeometry);
-                SetMenuGeometry(BoardSettingsToolBtn, XamlGraphicsIconGeometries.SettingsIconGeometry);
+                SetMenuGeometry(BoardTimerToolBtn, ToolbarSvgIcons.TimerIconGeometry);
+                SetMenuGeometry(BoardRandomDrawToolBtn, ToolbarSvgIcons.RandomDrawIconGeometry);
+                SetMenuGeometry(BoardSingleDrawToolBtn, ToolbarSvgIcons.SingleDrawIconGeometry);
+                SetMenuGeometry(BoardSaveToolBtn, ToolbarSvgIcons.SaveIconGeometry);
+                SetMenuGeometry(BoardOpenToolBtn, ToolbarSvgIcons.OpenIconGeometry);
+                SetMenuGeometry(BoardReplayToolBtn, ToolbarSvgIcons.ReplayIconGeometry);
+                SetMenuGeometry(BoardScreenshotToolBtn, ToolbarSvgIcons.ScreenshotIconGeometry);
+                SetMenuGeometry(BoardShapeDrawToolBtn, ToolbarSvgIcons.ShapesIcon);
+                SetMenuGeometry(BoardRedoToolBtn, ToolbarSvgIcons.RedoIcon);
+                SetMenuGeometry(BoardManualToolBtn, ToolbarSvgIcons.ManualIconGeometry);
+                SetMenuGeometry(BoardSettingsToolBtn, ToolbarSvgIcons.SettingsIconGeometry);
 
                 bool isDarkTheme = IsCurrentThemeDark();
                 Color selectedColor = isDarkTheme ? Color.FromRgb(102, 204, 255) : Color.FromRgb(30, 58, 138);
@@ -244,7 +206,7 @@ namespace Ink_Canvas
                         break;
                     case "pen":
                     case "color":
-                        SetSelectedFloatingBarButtonBrush(Pen_Icon);
+                        SetSelectedFloatingBarButtonBrush(GetPenToolbarButton(penType));
                         break;
                     case "eraser":
                         SetSelectedFloatingBarButtonBrush(Eraser_Icon);
@@ -273,7 +235,10 @@ namespace Ink_Canvas
             }
 
             SetFloatingBarButtonBrush(Cursor_Icon);
-            SetFloatingBarButtonBrush(Pen_Icon);
+            foreach (var penButton in _penToolbarButtons.Values)
+                SetFloatingBarButtonBrush(penButton);
+            if (_penToolbarButtons.Count == 0)
+                SetFloatingBarButtonBrush(Pen_Icon);
             SetFloatingBarButtonBrush(EraserByStrokes_Icon);
             SetFloatingBarButtonBrush(Eraser_Icon);
             SetFloatingBarButtonBrush(SymbolIconSelect);

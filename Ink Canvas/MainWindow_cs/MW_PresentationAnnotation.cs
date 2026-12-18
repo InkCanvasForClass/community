@@ -93,7 +93,7 @@ namespace Ink_Canvas
                 FadeEnabled = penType == 2 && Settings.Canvas.EnableInkFade,
                 FadeDelay = Settings.Canvas.InkFadeTime,
                 FadeSpeed = Settings.Canvas.InkFadeSpeedMultiplier,
-                Smoothing = Settings.Canvas.UseAdvancedBezierSmoothing,
+                Smoothing = Settings.Canvas.UseAsyncInkSmoothing,
                 SmoothingQuality = Settings.Canvas.InkSmoothingQuality,
                 EraserWidth = eraserWidth,
                 EraserShape = isEraserCircleShape ? "circle" : "rectangle",

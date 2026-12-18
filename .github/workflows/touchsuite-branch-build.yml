@@ -1,0 +1,76 @@
+name: Branch Build (TouchSuite submodule)
+
+# 临时工作流：只为功能分支验证编译，使用 touchsuite 子模块提供 TouchSuite.RawInput。
+# 上游合并/依赖方式确定后可直接删除本文件，不影响现有构建工作流。
+
+on:
+  push:
+    branches:
+      - feat/raw-input-ink-smoothness
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.architecture }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x64, x86]
+    steps:
+      - name: Checkout code (with touchsuite)
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore "Ink Canvas/InkCanvasForClass.csproj"
+
+      - name: Build
+        run: msbuild /p:platform="${{ matrix.architecture }}" /p:configuration="Debug" "Ink Canvas/InkCanvasForClass.csproj" /m /p:UseMultiToolTask=true /p:EnforceProcessCountAcrossBuilds=true /verbosity:minimal -maxcpucount /p:RunAnalyzers=false
+
+      - name: Verify build output
+        id: output
+        shell: pwsh
+        run: |
+          $outputPath = "Ink Canvas/bin/Debug/${{ matrix.architecture }}/net10.0-windows10.0.19041.0"
+          $exePath = Join-Path $outputPath "InkCanvasForClass.exe"
+          if (-not (Test-Path -LiteralPath $exePath)) {
+            Write-Error "Build output missing: $exePath"
+            exit 1
+          }
+
+          "path=$outputPath" >> $env:GITHUB_OUTPUT
+          $branchName = "${{ github.ref_name }}" -replace '[^A-Za-z0-9._-]', '-'
+          "artifact_name=InkCanvasForClass.CE.$branchName.${{ matrix.architecture }}" >> $env:GITHUB_OUTPUT
+          Get-ChildItem -LiteralPath $outputPath | Select-Object Name, Length
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.output.outputs.artifact_name }}
+          path: ${{ steps.output.outputs.path }}/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Write job summary
+        shell: pwsh
+        run: |
+          @"
+          ### TouchSuite branch build
+
+          - Architecture: `${{ matrix.architecture }}`
+          - Commit: `${{ github.sha }}`
+          - Artifact: `${{ steps.output.outputs.artifact_name }}`
+          "@ >> $env:GITHUB_STEP_SUMMARY

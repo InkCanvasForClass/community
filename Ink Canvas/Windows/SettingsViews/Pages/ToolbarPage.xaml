@@ -12,7 +12,8 @@
       xmlns:sys="clr-namespace:System;assembly=mscorlib"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       mc:Ignorable="d"
-      Title="{x:Static props:NavStrings.Nav_Toolbar}">
+      FillViewport="True"
+      Title="{x:Static props:NavStrings.Nav_ToolbarComponentsHub}">
 
     <handy:SettingsPage.Resources>
         <ResourceDictionary>
@@ -33,6 +34,14 @@
         <Style x:Key="CompactTabItemPivotStyle" TargetType="TabItem" BasedOn="{StaticResource TabItemPivotStyle}">
             <Setter Property="Height" Value="32"/>
             <Setter Property="Padding" Value="12,4"/>
+        </Style>
+
+        <Style x:Key="WorkspaceTabItemStyle" TargetType="TabItem" BasedOn="{StaticResource TabItemPivotStyle}">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="MinWidth" Value="96"/>
+            <Setter Property="Padding" Value="14,6"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
         </Style>
 
         <DataTemplate x:Key="ToolbarItemTemplate" DataType="{x:Type toolbar:ToolbarComponentEntry}">
@@ -92,7 +101,7 @@
                 <handy:Icon Grid.Column="0" touch:TouchAwareDragDropHelper.IsGripHandle="True"
                              Glyph="{x:Static handy:SettingsIcons.More}" FontSize="24"
                              Cursor="SizeAll" Margin="-1,0,2,0" VerticalAlignment="Center"/>
-                <Grid Grid.Column="1" Width="32" Height="32" Margin="0,-4,4,0" VerticalAlignment="Center">
+                <Grid Grid.Column="1" Width="32" Height="32" Margin="0,0,4,0" VerticalAlignment="Center">
                     <Path Data="{Binding IconGeometry, Converter={StaticResource StringToGeometryConverter}}"
                           Width="32" Height="32" Stretch="Uniform"
                           Fill="{DynamicResource PrimaryTextBrush}"
@@ -105,7 +114,7 @@
                 <StackPanel Grid.Column="2" VerticalAlignment="Top">
                     <TextBlock Text="{Binding DisplayName}" FontWeight="Medium" FontSize="13" Margin="0,0,0,1"
                                HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding Description}" Opacity="0.75" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Description}" Opacity="0.9" FontSize="12" TextWrapping="Wrap"
                                TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
 
@@ -120,14 +129,20 @@
     </ResourceDictionary>
     </handy:SettingsPage.Resources>
 
-    <Grid Margin="24,0,24,0">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto" MinHeight="58"/>
-            <RowDefinition Height="6"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <TabControl x:Name="SurfaceTabControl"
+                Style="{StaticResource TabControlPivotStyle}"
+                ItemContainerStyle="{StaticResource WorkspaceTabItemStyle}"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch">
+        <TabItem Header="{x:Static props:NavStrings.Nav_ToolbarTab_Floating}">
+            <Grid Margin="24,0,24,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" MinHeight="58"/>
+                    <RowDefinition Height="6"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
         <!-- ===== Section 1: 配置文件 ===== -->
         <Grid Grid.Row="0">
@@ -138,7 +153,7 @@
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0"
                        Text="{x:Static props:FloatingBarStrings.ToolbarPage_AddedComponentsHint}"
-                       Opacity="0.65" FontSize="13" TextWrapping="Wrap"
+                       Opacity="0.9" FontSize="13" TextWrapping="Wrap"
                        VerticalAlignment="Center" Margin="0,0,12,0"/>
             <StackPanel Grid.Column="1" Orientation="Vertical" Margin="0,0,8,0">
                 <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ConfigProfiles}"
@@ -195,10 +210,10 @@
                     <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_GroupChildren}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" VerticalAlignment="Center"/>
                 </DockPanel>
                 <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_GroupChildrenHint}"
-                           Opacity="0.65" FontSize="12" Margin="0,0,0,6"/>
+                           Opacity="0.9" FontSize="12" Margin="0,0,0,6"/>
                 <Border BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1" CornerRadius="6" Padding="4"
-                        Background="{DynamicResource SecondaryRegionBrush}"
+                        Background="Transparent"
                         MinHeight="40">
                     <ListView x:Name="GroupChildrenListBox"
                              ItemsSource="{Binding GroupChildren}"
@@ -218,19 +233,7 @@
                     </ListView>
                 </Border>
             </StackPanel>
-            <Border CornerRadius="8" MinHeight="48">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Background" Value="Transparent"/>
-                        <Setter Property="BorderBrush" Value="Transparent"/>
-                        <Setter Property="BorderThickness" Value="0"/>
-                        <Style.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="#15000000"/>
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
+            <Border Style="{StaticResource ToolbarOrderingSurfaceStyle}">
                 <ListView x:Name="AddedList"
                          ItemsSource="{Binding AddedComponents}"
                          ItemTemplate="{StaticResource ToolbarItemTemplate}"
@@ -258,7 +261,10 @@
 
         <!-- ===== Section 3: 组件库 / 组件设置 / 高级设置 ===== -->
         <TabControl Grid.Row="3" x:Name="SettingsTabControl" Margin="0,4,0,0"
+                    Style="{StaticResource TabControlPivotStyle}"
                     ItemContainerStyle="{StaticResource CompactTabItemPivotStyle}"
+                    HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch"
                     SelectedIndex="{Binding SettingsTabIndex}">
             <TabControl.Resources>
                 <sys:Double x:Key="PivotHeaderItemFontSize">16</sys:Double>
@@ -266,16 +272,18 @@
 
             <!-- ===== Tab 1: 组件库 ===== -->
             <TabItem Header="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentLibrary}">
-                <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer PanningMode="VerticalOnly" VerticalScrollBarVisibility="Auto"
+                              touch:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
                     <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentLibraryHint}"
-                                   Opacity="0.65" FontSize="12" Margin="0,0,0,8"/>
+                                   Opacity="0.9" FontSize="12" Margin="0,0,0,8"/>
                         <ListView ItemsSource="{Binding AvailableItems}"
                                  ItemTemplate="{StaticResource LibraryItemTemplate}"
                                  dd:DragDrop.IsDragSource="True"
                                  touch:TouchAwareDragDropHelper.IsEnabled="True"
                                  Background="Transparent" BorderThickness="0"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                  SelectionMode="Single"
                                  SelectionChanged="LibraryList_SelectionChanged">
                             <ListView.ItemContainerStyle>
@@ -294,6 +302,22 @@
                                                helpers:WrapPanelAutoResize.TargetWidth="225"/>
                                 </ItemsPanelTemplate>
                             </ListView.ItemsPanel>
+                            <ListView.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                                       Margin="4,8,0,2"/>
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                    <GroupStyle.Panel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Vertical"/>
+                                        </ItemsPanelTemplate>
+                                    </GroupStyle.Panel>
+                                </GroupStyle>
+                            </ListView.GroupStyle>
                         </ListView>
                     </handy:SimpleStackPanel>
                 </ScrollViewer>
@@ -304,7 +328,8 @@
                 <TabItem.Visibility>
                     <Binding Path="SelectedEntry" Converter="{StaticResource NullToVisibilityConverter}"/>
                 </TabItem.Visibility>
-                <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer PanningMode="VerticalOnly" VerticalScrollBarVisibility="Auto"
+                              touch:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
                     <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentProperties}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -322,7 +347,8 @@
                 <TabItem.Visibility>
                     <Binding Path="SelectedEntry" Converter="{StaticResource NullToVisibilityConverter}"/>
                 </TabItem.Visibility>
-                <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer PanningMode="VerticalOnly" VerticalScrollBarVisibility="Auto"
+                              touch:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
                     <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentProperties}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -361,16 +387,17 @@
                 <TabItem.Visibility>
                     <Binding Path="SelectedEntry" Converter="{StaticResource NullToVisibilityConverter}"/>
                 </TabItem.Visibility>
-                <ScrollViewer PanningMode="VerticalFirst" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer PanningMode="VerticalOnly" VerticalScrollBarVisibility="Auto"
+                              touch:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
                     <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_HideByRules}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4"/>
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_HideByRulesDesc}"
-                                   Opacity="0.65" FontSize="12" Margin="0,0,0,8"/>
+                                   Opacity="0.9" FontSize="12" Margin="0,0,0,8"/>
 
                         <Border BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1" CornerRadius="8" Padding="12"
-                                Background="{DynamicResource SecondaryRegionBrush}">
+                                Background="Transparent">
                             <StackPanel>
                                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
                                     <ComboBox x:Name="ComboBoxRulesetMode"
@@ -394,7 +421,7 @@
                                         <DataTemplate>
                                             <Border BorderBrush="{DynamicResource BorderBrush}"
                                                     BorderThickness="1" CornerRadius="6" Padding="8"
-                                                    Margin="0,4" Background="{DynamicResource RegionBrush}">
+                                                    Margin="0,4" Background="Transparent">
                                                 <StackPanel>
                                                     <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
                                                         <ComboBox SelectedIndex="{Binding Mode, Converter={StaticResource LogicalModeToIntConverter}, Mode=OneWay}"
@@ -467,10 +494,32 @@
                     </handy:SimpleStackPanel>
                 </ScrollViewer>
             </TabItem>
+
+            <!-- ===== Tab 5: 更多菜单 ===== -->
+            <TabItem x:Name="MoreMenuTab" Header="{x:Static props:NavStrings.Nav_ToolbarMenu}">
+                <ScrollViewer PanningMode="VerticalOnly" VerticalScrollBarVisibility="Auto"
+                              touch:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
+                    <local:ToolbarMenuEditor x:Name="FloatingMenuEditor"
+                                             MenuScope="FloatingBar"/>
+                </ScrollViewer>
+            </TabItem>
         </TabControl>
 
         <!-- ===== Section 4: 恢复默认布局 ===== -->
         <Button Grid.Row="4" Content="{x:Static props:FloatingBarStrings.ToolbarPage_ResetLayout}" Click="ButtonReset_Click"
-                Padding="20,10" HorizontalAlignment="Left" Margin="0,12,0,16"/>
-    </Grid>
+                Padding="16,6" HorizontalAlignment="Left" Margin="0,12,0,16"/>
+            </Grid>
+        </TabItem>
+
+        <TabItem Header="{x:Static props:NavStrings.Nav_ToolbarTab_Board}">
+            <local:BoardToolbarPage x:Name="EmbeddedBoardToolbarPage"
+                                    IsEmbedded="True"/>
+        </TabItem>
+
+        <TabItem Header="{x:Static props:NavStrings.Nav_ToolbarTab_VideoBooth}">
+            <local:BoardToolbarPage x:Name="EmbeddedVideoBoothToolbarPage"
+                                    IsVideoBoothScope="True"
+                                    IsEmbedded="True"/>
+        </TabItem>
+    </TabControl>
 </handy:SettingsPage>

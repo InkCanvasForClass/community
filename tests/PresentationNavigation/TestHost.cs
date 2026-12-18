@@ -6,6 +6,16 @@ using System.Windows.Controls;
 // and execute its queued updates on a real WPF dispatcher.
 namespace Ink_Canvas
 {
+    public enum AvoidFullScreenPolicy
+    {
+        WorkArea = 0,
+        TopGap = 1,
+        BottomGap = 2,
+        LeftGap = 3,
+        RightGap = 4,
+        Disabled = 5
+    }
+
     public sealed class MainWindow : Window
     {
         public static dynamic Settings { get; } = CreateSettings();
@@ -31,6 +41,7 @@ namespace Ink_Canvas
         public void UpdatePPTTimeCapsuleVisibility() { }
         public void UpdatePPTQuickPanelVisibility() { }
         public void ShowPPTModePromptNotification() { }
+        public void ApplyFloatingBarOpacityForCurrentMode() { }
         public static void MoveWindow(IntPtr handle, int x, int y, int width, int height, bool repaint) { }
 
         private static dynamic CreateSettings()
@@ -66,6 +77,7 @@ namespace Ink_Canvas
             settings.Automation.IsAutoFoldInPPTSlideShow = false;
             settings.Advanced = new ExpandoObject();
             settings.Advanced.IsEnableAvoidFullScreenHelper = false;
+            settings.Advanced.AvoidFullScreenPolicy = AvoidFullScreenPolicy.Disabled;
             return settings;
         }
     }
@@ -104,6 +116,8 @@ namespace Ink_Canvas.Helpers
     internal static class AvoidFullScreenHelper
     {
         public static void SetBoardMode(bool enabled) { }
+        public static void ApplyBoardBounds(MainWindow window) { }
+        public static void ApplyIdleBounds(MainWindow window) { }
     }
 }
 

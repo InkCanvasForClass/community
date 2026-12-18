@@ -90,6 +90,9 @@
   <data name="Board_Pen" xml:space="preserve">
     <value>Pen</value>
   </data>
+  <data name="Board_WritingPen" xml:space="preserve">
+    <value>Writing pen</value>
+  </data>
   <data name="Board_Roaming" xml:space="preserve">
     <value>Pan</value>
   </data>
@@ -138,6 +141,9 @@
   <data name="Board_VideoBooth" xml:space="preserve">
     <value>Video Booth</value>
   </data>
+  <data name="FloatingBar_VideoBoothShort" xml:space="preserve">
+    <value>Booth</value>
+  </data>
   <data name="FloatingBar_Annotate" xml:space="preserve">
     <value>Annotate</value>
   </data>
@@ -165,6 +171,9 @@
   <data name="FloatingBar_Gesture_MultiTouchWriting" xml:space="preserve">
     <value>Multi-touch writing</value>
   </data>
+  <data name="FloatingBar_Gesture_TwoFinger" xml:space="preserve">
+    <value>Two-finger gestures</value>
+  </data>
   <data name="FloatingBar_Gesture_TwoFingerRotate" xml:space="preserve">
     <value>Two-finger rotate</value>
   </data>
@@ -178,7 +187,7 @@
     <value>Hide</value>
   </data>
   <data name="FloatingBar_LassoSelect" xml:space="preserve">
-    <value>Lasso</value>
+    <value>Lasso select</value>
   </data>
   <data name="FloatingBar_Mouse" xml:space="preserve">
     <value>Mouse</value>
@@ -287,6 +296,21 @@
   </data>
   <data name="ToolbarPage_DisplayMode" xml:space="preserve">
     <value>Display Mode</value>
+  </data>
+  <data name="ToolbarComponent_DisplayModeDesc" xml:space="preserve">
+    <value>Use one button with menu tabs, or show separate buttons in grouped mode</value>
+  </data>
+  <data name="ToolbarComponent_Integrated" xml:space="preserve">
+    <value>Integrated</value>
+  </data>
+  <data name="ToolbarComponent_Grouped" xml:space="preserve">
+    <value>Grouped</value>
+  </data>
+  <data name="ToolbarComponent_GroupedItems" xml:space="preserve">
+    <value>Grouped buttons</value>
+  </data>
+  <data name="ToolbarComponent_GroupedItemsDesc" xml:space="preserve">
+    <value>Choose which buttons are shown in grouped mode. Keep at least one.</value>
   </data>
   <data name="ToolbarPage_QuickPaletteDisplayModeDesc" xml:space="preserve">
     <value>Choose color count for quick palette</value>
@@ -488,6 +512,9 @@
   </data>
   <data name="ToolbarItem_Desc_Group" xml:space="preserve">
     <value>Group multiple tools together</value>
+  </data>
+  <data name="ToolbarItem_Name_Group" xml:space="preserve">
+    <value>Group Components</value>
   </data>
   <data name="ToolbarItem_Desc_Separator" xml:space="preserve">
     <value>Separator</value>

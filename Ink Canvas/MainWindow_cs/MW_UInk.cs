@@ -196,16 +196,15 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile($"[UInk] 保存完成: {actual}, {context.Pages.Count} 页", LogHelper.LogType.Info);
                 int byPosition = context.Workspace.WorkspaceType == (int)UInkWorkspaceType.Presentation
                     ? context.Pages.Count(page => page.Canvas.Binding == 1 && page.Canvas.PageKind != 1 && page.Canvas.PageState != 1) : 0;
-                if (actual != null && Settings?.Advanced?.IsUInkSaveDiagnosticsEnabled == true &&
-                    (byPosition > 0 || newNotice || (!timed && context.DroppedMediaCount != 0) ||
+                if (actual != null && (byPosition > 0 || newNotice || (!timed && context.DroppedMediaCount != 0) ||
                     !string.Equals(actual, path, StringComparison.OrdinalIgnoreCase)))
                 {
                     string message = string.Format(archiving && !string.Equals(actual, path, StringComparison.OrdinalIgnoreCase)
                         ? UInkText("PptArchiveCopy") : MainWindowStrings.Main_Strokes_SaveUInkSuccess, actual);
                     if (context.DroppedMediaCount != 0)
-                        message += "; " + string.Format(UInkText("MediaDropped"), context.DroppedMediaCount);
-                    if (byPosition > 0) message += "; " + string.Format(UInkText("PptByPosition"), byPosition);
-                    LogHelper.WriteLogToFile("[UInk] " + message, LogHelper.LogType.Info);
+                        message += Environment.NewLine + string.Format(UInkText("MediaDropped"), context.DroppedMediaCount);
+                    if (byPosition > 0) message += Environment.NewLine + string.Format(UInkText("PptByPosition"), byPosition);
+                    ShowNotification(message);
                 }
             }
             catch (Exception ex) { ReportUInkSaveFailure(ex); }
@@ -213,7 +212,8 @@ namespace Ink_Canvas
 
         private void ReportUInkSaveFailure(Exception ex)
         {
-            LogHelper.WriteLogToFile($"{MainWindowStrings.Main_Strokes_SaveUInkFailed} | {ex}", LogHelper.LogType.Error);
+            ShowNotification(MainWindowStrings.Main_Strokes_SaveUInkFailed);
+            LogHelper.WriteLogToFile($"UInk 保存失败 | {ex}", LogHelper.LogType.Error);
         }
 
         internal bool HasSavableDocumentContent()
@@ -692,25 +692,8 @@ namespace Ink_Canvas
             int generation = _uinkOpenRequest;
             string notice = await opening;
             if (generation != _uinkOpenRequest) return false;
-            ReportUInkOpenNotice(notice);
+            if (notice != null) ShowNotification(notice);
             return true;
-        }
-
-        // 打开类提示写入日志；打开失败/文件无效/页面冻结这类必须让用户看见的结果仍走通知。
-        private static bool IsUInkOpenFailureNotice(string notice) =>
-            string.Equals(notice, MainWindowStrings.Main_Strokes_UInkInvalid, StringComparison.Ordinal) ||
-            string.Equals(notice, MainWindowStrings.Main_Strokes_OpenFailed, StringComparison.Ordinal) ||
-            string.Equals(notice, MainWindowStrings.Main_Freeze_PageFrozen, StringComparison.Ordinal);
-
-        private void ReportUInkOpenNotice(string notice)
-        {
-            if (string.IsNullOrEmpty(notice)) return;
-            if (IsUInkOpenFailureNotice(notice))
-            {
-                ShowNotification(notice);
-                return;
-            }
-            LogHelper.WriteLogToFile("[UInk] " + notice.Replace(Environment.NewLine, "; "), LogHelper.LogType.Info);
         }
 
         private void WatchUInkResourcesOnClose()
@@ -785,7 +768,7 @@ namespace Ink_Canvas
                     return index;
                 });
                 if (generation != _uinkOpenRequest ||
-                    (pptArchive && (showGeneration != _showGeneration || isEnteredSlideShowEndEvent || currentMode != 0))) return null;
+                    (pptArchive && (showGeneration != _showGeneration || _pptPresentationEndRequested || currentMode != 0))) return null;
                 if (TryBlockFrozenPageMutation("打开 UInk 文件")) return null;
                 if (projection?.Workspace == null || projection.Pages.Count + projection.RetainedPages.Count == 0 ||
                     (pptArchive && projection.Workspace.WorkspaceType != (int)UInkWorkspaceType.Presentation))
@@ -963,7 +946,7 @@ namespace Ink_Canvas
             RestoreMultiTouchModeState(index);
             SyncPdfPageSidebarWithCanvas();
             if (firstVisit && page.HasLayerOrderFallback)
-                ReportUInkOpenNotice(UInkText("LayerOrder") + Environment.NewLine + UInkText("SaveAs"));
+                ShowNotification(UInkText("LayerOrder") + Environment.NewLine + UInkText("SaveAs"));
             return true;
         }
 
@@ -1044,6 +1027,30 @@ namespace Ink_Canvas
             }
 
             var candidates = BindPptPages(projection.Pages, count, Resolve);
+            if (!mismatch && !map.Complete)
+            {
+                // 当前放映拿不到完整 SlideID 表时，缺 ID 不能当作幻灯片已删除；
+                // 否则每次进出放映都会把同一页再保留一份，未绑定页数持续累加。
+                // 只要当前位置没有已知且冲突的 SlideID，就按原 PageIndex 临时恢复并记录观测 ID。
+                var boundPositions = new HashSet<int>(
+                    candidates.Where(page => page.SlideIndex.HasValue).Select(page => page.SlideIndex.Value));
+                foreach (var page in projection.Pages)
+                {
+                    if (candidates.Contains(page) || page.PageKind != 0) continue;
+                    int position = page.Canvas.PageIndex < int.MaxValue ? (int)page.Canvas.PageIndex + 1 : 0;
+                    if (position <= 0 || position > count || boundPositions.Contains(position)) continue;
+                    if (map.Count >= position && map.Key(position).SlideId is int knownId &&
+                        (!page.SlideId.HasValue || page.SlideId.Value != knownId))
+                        continue;
+
+                    page.SlideIndex = position;
+                    page.IsUnbound = false;
+                    candidates.Add(page);
+                    boundPositions.Add(position);
+                    if (page.SlideId is int id)
+                        ObserveShowPage(position, PptPageKey.At(position, id));
+                }
+            }
             var retained = projection.Pages.Except(candidates).Concat(projection.RetainedPages).ToList();
             // 所有 ISF 编码成功后再发布，避免异常留下半个文档。
             var writes = candidates.Select(page =>
@@ -1366,7 +1373,7 @@ namespace Ink_Canvas
         private void ReportUInkMediaNotice(UInkPageData page, UInkMediaRestoreCache resources)
         {
             string notice = TakeUInkMediaNotice(page.ReadResult, resources);
-            ReportUInkOpenNotice(notice);
+            if (notice != null) ShowNotification(notice);
         }
 
         internal static async Task NavigateRestoredPdfAsync(PdfEmbeddedView view, bool previous)

@@ -74,11 +74,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         {
             switch (feature)
             {
-                case FeatureBoard: return XamlGraphicsIconGeometries.WhiteboardFloatingBarBtnIcon;
+                case FeatureBoard: return ToolbarSvgIcons.WhiteboardFloatingBarBtnIcon;
                 case FeatureBooth: return FluentSystemIcons.Video_24_Regular;
-                case FeatureRandom: return XamlGraphicsIconGeometries.RandomDrawIconGeometry;
+                case FeatureRandom: return ToolbarSvgIcons.RandomDrawIconGeometry;
                 case FeatureSettings: return SegoeFluentIcons.Settings;
-                case FeatureAnnotate: return XamlGraphicsIconGeometries.SolidPenIcon;
+                case FeatureAnnotate: return ToolbarSvgIcons.Current("pen");
                 default: return null;
             }
         }

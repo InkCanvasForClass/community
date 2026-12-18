@@ -22,6 +22,33 @@
                                 Title="{x:Static props:HotkeyStrings.Hotkey_InfoBarTitle}"
                                 Message="{x:Static props:HotkeyStrings.Hotkey_InfoBarMessage}" />
 
+                    <controls:LabeledSettingsCard x:Name="CardEnableGlobalHotkeys"
+                            Header="{x:Static props:HotkeyStrings.Hotkey_EnableGlobalHotkeys}"
+                            Description="{x:Static props:HotkeyStrings.Hotkey_EnableGlobalHotkeysHint}"
+                            Icon="{x:Static handy:SettingsIcons.KeyboardStandard}"
+                            SwitchName="ToggleSwitchEnableGlobalHotkeys"
+                            ShowSwitchState="True"
+                            StateOnText="{x:Static props:HotkeyStrings.Hotkey_StateOn}"
+                            StateOffText="{x:Static props:HotkeyStrings.Hotkey_StateOff}"
+                            Toggled="ToggleSwitchEnableGlobalHotkeys_Toggled" />
+
+                    <controls:LabeledSettingsCard x:Name="CardAllowPluginHotkeysWhenGlobalHotkeysOff"
+                            Header="{x:Static props:HotkeyStrings.Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOff}"
+                            Description="{x:Static props:HotkeyStrings.Hotkey_AllowPluginHotkeysWhenGlobalHotkeysOffHint}"
+                            Icon="{x:Static handy:SettingsIcons.Plugin}"
+                            SwitchName="ToggleSwitchAllowPluginHotkeysWhenGlobalHotkeysOff"
+                            ShowSwitchState="True"
+                            StateOnText="{x:Static props:HotkeyStrings.Hotkey_StateOn}"
+                            StateOffText="{x:Static props:HotkeyStrings.Hotkey_StateOff}"
+                            ShowWhen="False"
+                            Toggled="ToggleSwitchAllowPluginHotkeysWhenGlobalHotkeysOff_Toggled" />
+
+                    <TextBlock x:Name="HotkeyStatusText"
+                               Margin="1,0,0,4"
+                               FontSize="12"
+                               Foreground="{DynamicResource SecondaryTextBrush}"
+                               TextWrapping="Wrap" />
+
                     <!-- 鼠标模式 -->
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                                Text="{x:Static props:HotkeyStrings.Hotkey_MouseMode}" />
@@ -31,6 +58,9 @@
                             Description="{x:Static props:HotkeyStrings.Hotkey_EnableHotkeysInMouseModeHint}"
                             Icon="{x:Static handy:SettingsIcons.KeyboardStandard}"
                             SwitchName="ToggleSwitchEnableHotkeysInMouseMode"
+                            ShowSwitchState="True"
+                            StateOnText="{x:Static props:HotkeyStrings.Hotkey_StateOn}"
+                            StateOffText="{x:Static props:HotkeyStrings.Hotkey_StateOff}"
                             Toggled="ToggleSwitchEnableHotkeysInMouseMode_Toggled" />
 
                     <controls:LabeledSettingsCard x:Name="CardKeepDrawingHotkeysInMouseMode"
@@ -38,13 +68,22 @@
                             Description="{x:Static props:HotkeyStrings.Hotkey_KeepDrawingHotkeysInMouseModeHint}"
                             Icon="{x:Static handy:SettingsIcons.PenWorkspace}"
                             SwitchName="ToggleSwitchKeepDrawingHotkeysInMouseMode"
+                            ShowSwitchState="True"
+                            StateOnText="{x:Static props:HotkeyStrings.Hotkey_StateOn}"
+                            StateOffText="{x:Static props:HotkeyStrings.Hotkey_StateOff}"
                             Toggled="ToggleSwitchKeepDrawingHotkeysInMouseMode_Toggled" />
+
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                               Text="{x:Static props:HotkeyStrings.Hotkey_OtherInputBehavior}" />
 
                     <controls:LabeledSettingsCard x:Name="CardPassThroughMouseWheelInDrawingMode"
                             Header="{x:Static props:HotkeyStrings.Hotkey_PassThroughMouseWheelInDrawingMode}"
                             Description="{x:Static props:HotkeyStrings.Hotkey_PassThroughMouseWheelInDrawingModeHint}"
                             Icon="{x:Static handy:SettingsIcons.Mouse}"
                             SwitchName="ToggleSwitchPassThroughMouseWheelInDrawingMode"
+                            ShowSwitchState="True"
+                            StateOnText="{x:Static props:HotkeyStrings.Hotkey_StateOn}"
+                            StateOffText="{x:Static props:HotkeyStrings.Hotkey_StateOff}"
                             Toggled="ToggleSwitchPassThroughMouseWheelInDrawingMode_Toggled" />
 
                     <controls:LabeledSettingsCard x:Name="CardEnablePPTPageKeyHook"
@@ -53,6 +92,9 @@
                             Description="{x:Static props:HotkeyStrings.Hotkey_EnablePPTPageKeyHookHint}"
                             Icon="{x:Static handy:SettingsIcons.KeyboardStandard}"
                             SwitchName="ToggleSwitchEnablePPTPageKeyHook"
+                            ShowSwitchState="True"
+                            StateOnText="{x:Static props:HotkeyStrings.Hotkey_StateOn}"
+                            StateOffText="{x:Static props:HotkeyStrings.Hotkey_StateOff}"
                             Toggled="ToggleSwitchEnablePPTPageKeyHook_Toggled" />
 
                     <!-- 基本操作 -->

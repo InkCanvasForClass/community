@@ -15,41 +15,37 @@
                     Spacing="4">
 
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                        Text="{x:Static props:CanvasStrings.Canvas_GroupTitle}" />
+                        Text="画笔与输入" />
 
-                    <!-- 画笔光标：开关 + 展开后选择系统/内置/自定义光标 -->
-                    <handy:SettingsExpander x:Name="ExpanderShowPenCursor"
+                    <!-- 鼠标光标：默认系统指针，可选自定义皮肤；手写笔固定使用随笔尖圆点 -->
+                    <handy:SettingsExpander x:Name="ExpanderMouseCursor"
                             Header="{x:Static props:CanvasStrings.Canvas_ShowPenCursor}"
                             Description="{x:Static props:CanvasStrings.Canvas_PenCursorTypeHint}"
-                            IsExpanded="{Binding IsOn, ElementName=ToggleSwitchShowCursor, Mode=OneWay}"
-                            d:Visibility="Visible" d:IsExpanded="True">
+                            IsExpanded="True"
+                            d:Visibility="Visible">
                         <handy:SettingsExpander.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}" />
                         </handy:SettingsExpander.HeaderIcon>
-                        <handy:Switch x:Name="ToggleSwitchShowCursor"
-                                helpers:SettingsBinder.PropertyPath="Canvas.IsShowCursor"
-                                helpers:SettingsBinder.SettingsChanged="OnIsShowCursorChanged" />
                         <handy:SettingsExpander.Items>
                             <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_PenCursorType}">
-                                <ComboBox x:Name="ComboBoxPenCursorType" SelectedIndex="1"
-                                          helpers:SettingsBinder.PropertyPath="Canvas.PenCursorType"
-                                          helpers:SettingsBinder.SettingsChanged="OnPenCursorTypeChanged"
-                                          SelectionChanged="ComboBoxPenCursorType_SelectionChanged">
+                                <ComboBox x:Name="ComboBoxMouseCursorType" SelectedIndex="0"
+                                          helpers:SettingsBinder.PropertyPath="Canvas.MouseCursorType"
+                                          helpers:SettingsBinder.SettingsChanged="OnMouseCursorTypeChanged"
+                                          SelectionChanged="ComboBoxMouseCursorType_SelectionChanged">
                                     <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_System}" />
-                                    <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_BuiltIn}" />
                                     <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_Custom}" />
                                 </ComboBox>
                             </handy:SettingsCard>
-                            <handy:SettingsCard x:Name="CardCustomPenCursorPath"
+                            <handy:SettingsCard x:Name="CardCustomMouseCursorPath"
                                     Header="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPath}"
                                     Description="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPathHint}"
                                     Visibility="Collapsed">
                                 <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock x:Name="CustomPenCursorPathText"
+                                    <TextBlock x:Name="CustomMouseCursorPathText"
                                                VerticalAlignment="Center" MaxWidth="300"
                                                TextTrimming="CharacterEllipsis" />
                                     <Button Content="{x:Static props:CanvasStrings.Canvas_SelectCustomPenCursor}"
-                                            Click="SelectCustomPenCursor_Click" />
+                                            Click="SelectCustomMouseCursor_Click" />
                                 </handy:SimpleStackPanel>
                             </handy:SettingsCard>
                         </handy:SettingsExpander.Items>
@@ -77,6 +73,9 @@
                             Icon="{x:Static handy:SettingsIcons.Edit}"
                             SwitchName="ToggleSwitchUseWinRTInk"
                             Toggled="ToggleSwitchUseWinRTInk_Toggled" />
+
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                               Text="画布与橡皮擦" />
 
                     <!-- 简单下拉：声明式绑定 -->
                     <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_EraserSize}"
@@ -143,47 +142,8 @@
                             SwitchName="ToggleSwitchCompressPicturesUploaded"
                             helpers:SettingsBinder.PropertyPath="Canvas.IsCompressPicturesUploaded" />
 
-                    <!-- 视频展台启动方式：内置展台 / 希沃视频展台 / 自定义第三方软件 -->
-                    <handy:SettingsExpander x:Name="ExpanderVideoBoothMode"
-                            Header="{x:Static props:CanvasStrings.Canvas_VideoBoothMode}"
-                            Description="{x:Static props:CanvasStrings.Canvas_VideoBoothModeHint}"
-                            IsExpanded="False"
-                            Expanded="ExpanderVideoBoothMode_Expanded">
-                        <handy:SettingsExpander.HeaderIcon>
-                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Video}" />
-                        </handy:SettingsExpander.HeaderIcon>
-                        <ComboBox x:Name="ComboBoxVideoBoothMode"
-                                  MinWidth="170"
-                                  SelectionChanged="ComboBoxVideoBoothMode_SelectionChanged">
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_VideoBoothMode_BuiltIn}" />
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_VideoBoothMode_Seewo}" />
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_VideoBoothMode_Custom}" />
-                        </ComboBox>
-                        <handy:SettingsExpander.Items>
-                            <handy:SettingsCard x:Name="CardCustomBoothPath"
-                                    Header="{x:Static props:CanvasStrings.Canvas_VideoBoothCustomAppPath}"
-                                    Description="{x:Static props:CanvasStrings.Canvas_VideoBoothCustomAppPathHint}"
-                                    IsEnabled="False">
-                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock x:Name="CustomBoothPathText"
-                                               VerticalAlignment="Center" MaxWidth="280"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <Button Content="{x:Static props:CanvasStrings.Canvas_VideoBoothSelectApp}"
-                                            Click="SelectCustomBoothPath_Click" />
-                                    <Button Content="{x:Static props:CanvasStrings.Canvas_VideoBoothTestLaunch}"
-                                            Click="TestLaunchCustomBooth_Click" />
-                                </handy:SimpleStackPanel>
-                            </handy:SettingsCard>
-                            <handy:SettingsCard x:Name="CardCustomBoothArgs"
-                                    Header="{x:Static props:CanvasStrings.Canvas_VideoBoothCustomAppArgs}"
-                                    Description="{x:Static props:CanvasStrings.Canvas_VideoBoothCustomAppArgsHint}"
-                                    IsEnabled="False">
-                                <TextBox x:Name="CustomBoothArgsTextBox"
-                                         MinWidth="220"
-                                         TextChanged="CustomBoothArgsTextBox_TextChanged" />
-                            </handy:SettingsCard>
-                        </handy:SettingsExpander.Items>
-                    </handy:SettingsExpander>
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                               Text="交互提示" />
 
                     <!-- 边缘扩展画布提示：主开关 + 白板限定子开关。
                          主开关开启时自动展开显示子选项；子开关在总功能关闭时禁用（不可调节）。 -->
@@ -313,6 +273,9 @@
                         </handy:SettingsExpander.Items>
                     </handy:SettingsExpander>
 
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                               Text="几何与图形" />
+
                     <!-- 简单下拉：声明式绑定 -->
                     <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_KeepAsymptote}"
                             Description="{x:Static props:CanvasStrings.Canvas_HyperbolaAsymptoteHint}">
@@ -328,13 +291,6 @@
                     </handy:SettingsCard>
 
                     <controls:LabeledSettingsCard
-                            Header="{x:Static props:CanvasStrings.Canvas_MergeInkSmoothingWithUndo}"
-                            Description="{x:Static props:CanvasStrings.Canvas_MergeInkSmoothingWithUndoHint}"
-                            Icon="{x:Static handy:SettingsIcons.Undo}"
-                            SwitchName="ToggleSwitchMergeInkSmoothingWithUndo"
-                            helpers:SettingsBinder.PropertyPath="Canvas.MergeInkSmoothingWithUndo" />
-
-                    <controls:LabeledSettingsCard
                             Header="{x:Static props:CanvasStrings.Canvas_ShowCircleCenter}"
                             Icon="{x:Static handy:SettingsIcons.CircleRing}"
                             SwitchName="ToggleSwitchShowCircleCenter"
@@ -347,19 +303,48 @@
                             SwitchName="ToggleSwitchShowCoordinateUnitMarks"
                             helpers:SettingsBinder.PropertyPath="Canvas.ShowCoordinateUnitMarks" />
 
-                    <!-- 复杂下拉：映射到两个设置属性，需要 code-behind -->
-                    <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_CurveSmoothingMode}">
+                    <handy:SettingsCard Header="点击几何后立即进入图形状态"
+                            Description="点击几何/图形工具时立即切换到 shape 状态并打开图形菜单。未选择具体图形就关闭菜单会回到原工具；选择图形后保持图形状态，无需长按固定。">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.AreaChart}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="Canvas.ShapeButtonClickEntersShapeMode" />
+                    </handy:SettingsCard>
+
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                               Text="实时墨迹（WPF / RawInput）" />
+
+                    <!-- 实时墨迹平滑：滑动平均 + 弹簧阻尼 + 固定率重采样（TouchSuite.Ink 同款） -->
+                    <handy:SettingsCard x:Name="CardRawInputSmoothing"
+                            Header="启用平滑（WPF/RawInput）"
+                            Description="仅用于 WPF/RawInput 实时墨迹：滑动平均 + 弹簧阻尼 + 固定率重采样。WinRT InkPresenter 使用系统内部平滑，不受此设置影响。">
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
                         </handy:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="ComboBoxCurveSmoothingMode"
-                                  SelectedIndex="2"
-                                  SelectionChanged="ComboBoxCurveSmoothingMode_SelectionChanged">
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_CurveSmoothing_Off}" Tag="0" />
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WPFBezier}" Tag="1" />
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_AdvancedSmoothing}" Tag="2" />
-                        </ComboBox>
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="Input.RawInputRealtimeSmoothing" />
                     </handy:SettingsCard>
+
+                    <!-- 曲率感知前向预测：只画在独立预测层，不写入提交点 -->
+                    <handy:SettingsCard x:Name="CardRawInputPrediction"
+                            Header="启用笔迹预测（WPF/RawInput）"
+                            Description="仅用于 RawInput 自绘层：按运动趋势向前补一小段预测轨迹。WinRT Pointer 的内部预测由系统管理，此开关不会改变 WinRT 行为。">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="Input.RawInputRealtimePrediction" />
+                    </handy:SettingsCard>
+
+                    <!-- 多线程墨迹渲染：与实时平滑/预测同属 RawInput 实时墨迹管线，放在同一区块 -->
+                    <controls:LabeledSettingsCard x:Name="ToggleSwitchMultithreadedInk"
+                        Header="{x:Static props:AdvancedStrings.MultithreadedInk}"
+                        Description="{x:Static props:AdvancedStrings.MultithreadedInkHint}"
+                        Icon="{x:Static handy:SettingsIcons.InkingTool}"
+                        IsOn="False"
+                        helpers:SettingsBinder.PropertyPath="Advanced.IsMultithreadedInkEnabled"
+                        Toggled="ToggleSwitchMultithreadedInk_Toggled"/>
+
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                               Text="画笔恢复与自动切换" />
 
                     <!-- Expander + ToggleSwitch：ToggleSwitch 用声明式，Expander.IsExpanded 由 XAML Binding 驱动 -->
                     <handy:SettingsExpander x:Name="ExpanderBrushAutoRestore"
@@ -457,27 +442,6 @@
                             Icon="{x:Static handy:SettingsIcons.Rotate}"
                             SwitchName="ToggleSwitchEnableTwoFingerRotationOnSelection"
                             helpers:SettingsBinder.PropertyPath="Gesture.IsEnableTwoFingerRotationOnSelection" />
-
-                    <handy:SettingsExpander x:Name="ExpanderEnablePalmEraser"
-                            Header="{x:Static props:GestureStrings.Gesture_EnablePalmEraser}"
-                            Description="{x:Static props:GestureStrings.Gesture_PalmHint}"
-                            IsExpanded="{Binding IsOn, ElementName=ToggleSwitchEnablePalmEraser, Mode=OneWay}"
-                            d:Visibility="Visible" d:IsExpanded="True">
-                        <handy:SettingsExpander.HeaderIcon>
-                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.EraseTool}" />
-                        </handy:SettingsExpander.HeaderIcon>
-                        <handy:Switch x:Name="ToggleSwitchEnablePalmEraser"
-                                helpers:SettingsBinder.PropertyPath="Canvas.EnablePalmEraser" />
-                        <handy:SettingsExpander.Items>
-                            <handy:SettingsCard Header="{x:Static props:GestureStrings.Gesture_PalmSensitivity}">
-                                <ComboBox helpers:SettingsBinder.PropertyPath="Canvas.PalmEraserSensitivity">
-                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSensitivityLow}" />
-                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSensitivityMedium}" />
-                                    <ComboBoxItem Content="{x:Static props:GestureStrings.Gesture_PalmSensitivityHigh}" />
-                                </ComboBox>
-                            </handy:SettingsCard>
-                        </handy:SettingsExpander.Items>
-                    </handy:SettingsExpander>
 
                 </handy:SimpleStackPanel>
 </handy:SettingsPage>

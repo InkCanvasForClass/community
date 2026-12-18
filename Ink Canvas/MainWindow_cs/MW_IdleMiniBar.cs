@@ -210,7 +210,7 @@ namespace Ink_Canvas
 
             _idleMiniBarDragging = true;
             _idleMiniBarDragMoved = false;
-            _idleMiniBarDragStart = e.GetPosition(this);
+            _idleMiniBarDragStart = e.GetPosition(Window.GetWindow(IdleMiniBar) ?? this);
             _idleMiniBarDragStartMargin = IdleMiniBar.Margin;
             IdleMiniBar.CaptureMouse();
         }
@@ -219,7 +219,7 @@ namespace Ink_Canvas
         {
             if (!_idleMiniBarDragging || IdleMiniBar == null) return;
 
-            var cur = e.GetPosition(this);
+            var cur = e.GetPosition(Window.GetWindow(IdleMiniBar) ?? this);
             double dx = cur.X - _idleMiniBarDragStart.X;
             double dy = cur.Y - _idleMiniBarDragStart.Y;
             if (Math.Abs(dx) > 3 || Math.Abs(dy) > 3) _idleMiniBarDragMoved = true;

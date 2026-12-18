@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
+using System.Windows.Navigation;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using HandyControl.Controls;
@@ -45,10 +47,23 @@ namespace Ink_Canvas.Windows.SettingsViews
         private string _currentPageTag;
         private bool _suppressInitialNavigation;
         private bool _compactNavigationEnabled;
+        private bool _isNavCollapsed;
+        private List<SettingsSearchEntry> _searchIndex;
         private string _pendingHighlightKey;
         private bool _updateBadgeDismissed;
         private bool _backdropActive;
-        private HandyControl.Tools.BackdropType _backdropType = HandyControl.Tools.BackdropType.Disable;
+        private bool _backdropUsesLegacyAccent;
+        private string _backdropName;
+
+        // 记录上一次应用的背景，用于区分“用户主动切换”和构造/状态变化时的重应用。
+        private bool _backdropAppliedOnce;
+        private string _lastBackdropName;
+
+        // 覆盖整个窗口（含标题栏）的过渡层，主题/背景切换时盖住中间帧再淡出。
+        private Border _windowTransitionLayer;
+
+        // 背景切换等到过渡层渲染后再执行，避免 DWM 先合成一帧新背景。
+        private EventHandler _pendingBackdropApply;
 
         // 当前实际生效的深浅色；换肤时用来判断要不要播过渡动画。
         private bool _isDarkTheme = true;
@@ -70,9 +85,16 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             ApplyApplicationTheme();
             InitializeComponent();
+            RootFrame.Navigated += RootFrame_Navigated;
             ApplyHandyWindowStyle();
             ApplySkin();
+            SourceInitialized += (_, __) => EnsureWindowHooksApplied();
             ApplyWindowBackdrop(SettingsManager.Settings?.Appearance?.WindowBackdrop);
+
+            // 传统亚克力在构造阶段就会 EnsureHandle 创建句柄，SourceInitialized 已经过去了，
+            // 上面的订阅收不到，这里按已存在的句柄再补一次。
+            EnsureWindowHooksApplied();
+
             BuildNavigation();
 
             AnnouncementService.UnreadCountChanged += UpdateAnnouncementUnreadBadge;
@@ -83,9 +105,9 @@ namespace Ink_Canvas.Windows.SettingsViews
             Closed += OnClosed;
             PreviewKeyDown += OnPreviewKeyDown;
 
-            // 彻底无边框：去掉系统标题栏样式，最小化/最大化/关闭全部由 hc 模板自绘。
-            SourceInitialized += (_, __) => RemoveSystemCaption();
-            StateChanged += (_, __) => RemoveSystemCaption();
+            // 系统标题样式保留给 DWM 做任务栏动画，可见标题/边框仍全部由 hc 模板自绘。
+            // 同时接管最大化尺寸：没有 WS_CAPTION 的窗口默认会铺满整屏，连任务栏一起盖住。
+            StateChanged += OnWindowStateChanged;
 
             // 深浅色热重载：外观页切换主题、以及跟随系统主题变化时实时刷新本窗口。
             SettingsActionHub.ThemeChangeRequested += OnThemeChangeRequested;
@@ -93,6 +115,37 @@ namespace Ink_Canvas.Windows.SettingsViews
         }
 
         #region ISettingsPageHost
+
+        /// <summary>
+        /// 窗口状态变化时补回 DWM 侧背景效果，并还原 hc 的最大化补偿。
+        /// hc 的 Padding / 标题栏 +8 是按“最大化矩形比屏幕外扩一圈”设计的；
+        /// 本窗口的最大化矩形已收敛到工作区，必须还原这些补偿，否则四周会留出一圈空白。
+        /// </summary>
+        private void OnWindowStateChanged(object sender, EventArgs e)
+        {
+            if (WindowState == WindowState.Minimized) return;
+
+            SyncWindowBackdropSurface();
+            if (!_backdropActive) return;
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (WindowState != WindowState.Minimized && _backdropActive)
+                {
+                    if (_backdropUsesLegacyAccent)
+                    {
+                        Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyLegacyEffect(
+                            this, _backdropName, _isDarkTheme);
+                        EnsureWindowChromeCaption();
+                        SyncWindowBackdropSurface();
+                    }
+                    else
+                    {
+                        Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyNativeEffect(this, _backdropName);
+                    }
+                }
+            }), DispatcherPriority.ContextIdle);
+        }
 
         public Window HostWindow => this;
 
@@ -109,40 +162,112 @@ namespace Ink_Canvas.Windows.SettingsViews
             get => _compactNavigationEnabled;
             set
             {
+                if (_compactNavigationEnabled == value) return;
                 _compactNavigationEnabled = value;
-                if (NavPanel != null)
-                {
-                    NavPanel.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
-                }
+                UpdateNavPaneLayout();
             }
+        }
+
+        /// <summary>
+        /// 导航栏布局唯一出口：页面要求隐藏时列宽归零真正腾出空间；
+        /// 否则按用户折叠状态显示 264px 全量导航或 64px 仅图标导航。
+        /// </summary>
+        private void UpdateNavPaneLayout()
+        {
+            if (NavColumn == null || NavPanel == null) return;
+
+            if (NavToggleButton != null)
+            {
+                NavToggleButton.Visibility = _compactNavigationEnabled
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
+
+            if (_compactNavigationEnabled)
+            {
+                NavColumn.Width = new GridLength(0);
+                NavPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            NavPanel.Visibility = Visibility.Visible;
+            NavColumn.Width = new GridLength(_isNavCollapsed ? 64 : 264);
+
+            if (SearchBox != null)
+                SearchBox.Visibility = _isNavCollapsed ? Visibility.Collapsed : Visibility.Visible;
+
+            foreach (var section in _navSectionPanels)
+            {
+                if (section.Children.Count > 0 && section.Children[0] is TextBlock header)
+                    header.Visibility = _isNavCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            foreach (var item in _navItems.Values)
+                item.IsCompact = _isNavCollapsed;
+            if (FriendlyLinksNavItem != null) FriendlyLinksNavItem.IsCompact = _isNavCollapsed;
+            if (AboutNavItem != null) AboutNavItem.IsCompact = _isNavCollapsed;
+
+            if (NavToggleButton != null)
+                NavToggleButton.ToolTip = _isNavCollapsed ? "展开导航栏" : "折叠导航栏";
+        }
+
+        private void NavToggleButton_Click(object sender, RoutedEventArgs e)
+        {
+            _isNavCollapsed = !_isNavCollapsed;
+            if (_isNavCollapsed && SearchBox != null && !string.IsNullOrEmpty(SearchBox.Text))
+                SearchBox.Text = string.Empty;
+            UpdateNavPaneLayout();
+        }
+
+        private void BackButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!TryGoBack())
+                Close();
+        }
+
+        public bool TryGoBack()
+        {
+            if (RootFrame?.CanGoBack != true) return false;
+            RootFrame.GoBack();
+            return true;
         }
 
         public void NavigateToPage(string pageTag)
         {
-            if (string.IsNullOrEmpty(pageTag)) return;
-            if (string.Equals(_currentPageTag, pageTag, StringComparison.OrdinalIgnoreCase)) return;
+            NavigateToPageCore(pageTag, null);
+        }
 
-            if (!TryGetPageType(pageTag, out var pageType))
+        private void NavigateToPageCore(string pageTag, string sectionKey)
+        {
+            if (string.IsNullOrEmpty(pageTag)) return;
+            var target = SettingsPageNavigationMap.Resolve(pageTag, sectionKey);
+            var canonicalTag = target.Tag;
+            if (RootFrame?.Content != null &&
+                string.Equals(ResolvePageTag(RootFrame.Content), canonicalTag, StringComparison.OrdinalIgnoreCase))
             {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 找不到页面类型 [{pageTag}]", LogHelper.LogType.Warning);
+                SelectPageSection(RootFrame.Content, target.SectionKey);
+                return;
+            }
+
+            if (!TryGetPageType(canonicalTag, out var pageType))
+            {
+                LogHelper.WriteLogToFile($"[Settings/Handy] 找不到页面类型 [{canonicalTag}]", LogHelper.LogType.Warning);
                 return;
             }
 
             try
             {
-                var page = SettingsPageCache.GetOrCreate(pageTag, pageType);
+                var page = SettingsPageCache.GetOrCreate(canonicalTag, pageType);
                 if (page is Ink_Canvas.Windows.SettingsViews.Pages.PluginSettingsPage pluginSettingsPage &&
-                    _pluginPageInfos.TryGetValue(pageTag, out var pluginInfo))
+                    _pluginPageInfos.TryGetValue(canonicalTag, out var pluginInfo))
                 {
                     pluginSettingsPage.CurrentPlugin = pluginInfo;
                 }
 
-                _currentPageTag = pageTag;
                 RootFrame.Navigate(page);
+                SelectPageSection(page, target.SectionKey);
 
-                SelectNavigationItem(pageTag);
-
-                if (string.Equals(pageTag, "UpdatePage", StringComparison.OrdinalIgnoreCase) && !_updateBadgeDismissed)
+                if (string.Equals(canonicalTag, "UpdatePage", StringComparison.OrdinalIgnoreCase) && !_updateBadgeDismissed)
                 {
                     _updateBadgeDismissed = true;
                     UpdateUpdateBadgeVisibility();
@@ -150,25 +275,75 @@ namespace Ink_Canvas.Windows.SettingsViews
 
                 ApplyPendingHighlight();
 
-                if (page is Ink_Canvas.Windows.SettingsViews.Pages.FloatingBarThemePage)
+                if (page is Ink_Canvas.Windows.SettingsViews.Pages.FloatingBarThemePage ||
+                    page is Ink_Canvas.Windows.SettingsViews.Pages.ThemePage)
                 {
                     RefreshFloatingBarThemePage();
                 }
             }
             catch (Exception ex)
             {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 导航到 {pageTag} 失败: {ex}", LogHelper.LogType.Error);
+                LogHelper.WriteLogToFile($"[Settings/Handy] 导航到 {canonicalTag} 失败: {ex}", LogHelper.LogType.Error);
             }
+        }
+
+        private static void SelectPageSection(object page, string sectionKey)
+        {
+            if (page == null || string.IsNullOrWhiteSpace(sectionKey)) return;
+
+            switch (page)
+            {
+                case Ink_Canvas.Windows.SettingsViews.Pages.ToolbarPage toolbarPage:
+                    toolbarPage.SelectSection(sectionKey);
+                    break;
+                case Ink_Canvas.Windows.SettingsViews.Pages.ToolbarAppearancePage appearancePage:
+                    appearancePage.SelectSection(sectionKey);
+                    break;
+                case Ink_Canvas.Windows.SettingsViews.Pages.ThemePage themePage:
+                    themePage.SelectSection(sectionKey);
+                    break;
+            }
+        }
+
+        private void RootFrame_Navigated(object sender, NavigationEventArgs e)
+        {
+            var pageTag = ResolvePageTag(e.Content);
+            _currentPageTag = pageTag;
+
+            CompactNavigationEnabled = UsesCompactNavigation(pageTag);
+            if (!string.IsNullOrEmpty(pageTag))
+                SelectNavigationItem(pageTag);
+        }
+
+        private string ResolvePageTag(object content)
+        {
+            if (content == null) return null;
+
+            foreach (var pair in _dynamicPageTypes)
+            {
+                if (SettingsPageCache.TryGet(pair.Key, out var page) && ReferenceEquals(page, content))
+                    return pair.Key;
+            }
+
+            return SettingsPageRegistry.GetTag(content.GetType());
+        }
+
+        private static bool UsesCompactNavigation(string pageTag)
+        {
+            return string.Equals(pageTag, "PalmEraserAdvancedPage", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(pageTag, "TouchCalibrationPage", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(pageTag, "PPTPageFlipPreviewPage", StringComparison.OrdinalIgnoreCase);
         }
 
         public void SelectNavigationItem(string pageTag)
         {
             if (string.IsNullOrEmpty(pageTag) || _navItems.Count == 0) return;
 
+            var canonicalTag = SettingsPageNavigationMap.Resolve(pageTag).Tag;
             SettingsNavItem selectedItem = null;
             foreach (var pair in _navItems)
             {
-                var selected = string.Equals(pair.Key, pageTag, StringComparison.OrdinalIgnoreCase);
+                var selected = string.Equals(pair.Key, canonicalTag, StringComparison.OrdinalIgnoreCase);
                 if (pair.Value.IsSelected != selected)
                 {
                     pair.Value.IsSelected = selected;
@@ -283,7 +458,11 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             try
             {
-                if (RootFrame?.Content is Ink_Canvas.Windows.SettingsViews.Pages.FloatingBarThemePage page)
+                if (RootFrame?.Content is Ink_Canvas.Windows.SettingsViews.Pages.ThemePage themePage)
+                {
+                    themePage.RefreshEmbeddedThemes();
+                }
+                else if (RootFrame?.Content is Ink_Canvas.Windows.SettingsViews.Pages.FloatingBarThemePage page)
                 {
                     page.RefreshThemes();
                 }
@@ -305,36 +484,68 @@ namespace Ink_Canvas.Windows.SettingsViews
         /// </summary>
         public void ApplyWindowBackdrop(string backdropName)
         {
-            try
+            var normalizedName = string.IsNullOrWhiteSpace(backdropName) ? "None" : backdropName;
+
+            // 亚克力（自动）在 Win11 实际就是原生亚克力（= 亚克力 11），在 Win10 实际是传统亚克力
+            // （= 亚克力 10）。底层效果完全一样时只同步选项名，不重铺过渡层、不重建 WindowChrome，
+            // 否则每次切换都会闪一下黑帧。
+            if (_backdropAppliedOnce &&
+                !string.IsNullOrEmpty(_backdropName) &&
+                string.Equals(
+                    Ink_Canvas.Helpers.WindowBackdropHelper.GetEffectiveBackdropKey(_backdropName, _isDarkTheme),
+                    Ink_Canvas.Helpers.WindowBackdropHelper.GetEffectiveBackdropKey(normalizedName, _isDarkTheme),
+                    StringComparison.Ordinal))
             {
-                var type = HandyControl.Tools.BackdropType.Disable;
-                var name = backdropName?.Trim();
-                if (!string.IsNullOrEmpty(name))
+                _backdropName = normalizedName;
+                _lastBackdropName = normalizedName;
+                return;
+            }
+
+            // 背景样式涉及 DWM 背景、窗口底色、页面表面画刷三层同时变化，不同步时会出现硬切。
+            // 只有用户主动切换样式时才铺一层旧底色淡出；构造、状态变化的重应用不做动画。
+            if (_backdropAppliedOnce &&
+                !string.Equals(_lastBackdropName, normalizedName, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastBackdropName = normalizedName;
+                ShowWindowTransition(GetThemeTransitionTint(_isDarkTheme));
+
+                // 等过渡层真正渲染上屏后再切换背景，切换完立刻开始淡出：
+                // Rendering 在渲染前触发，再排一个低于渲染优先级的任务，保证执行时层已可见。
+                if (_pendingBackdropApply != null)
                 {
-                    switch (name.ToLowerInvariant())
-                    {
-                        case "mica":
-                            type = HandyControl.Tools.BackdropType.Mica;
-                            break;
-                        case "acrylic":
-                        case "acrylic10":
-                            type = HandyControl.Tools.BackdropType.Acrylic;
-                            break;
-                        case "tabbed":
-                            type = HandyControl.Tools.BackdropType.Tabbed;
-                            break;
-                        case "none":
-                            type = HandyControl.Tools.BackdropType.Disable;
-                            break;
-                        default:
-                            type = HandyControl.Tools.BackdropType.Auto;
-                            break;
-                    }
+                    CompositionTarget.Rendering -= _pendingBackdropApply;
                 }
 
-                _backdropType = type;
-                _backdropActive = type != HandyControl.Tools.BackdropType.Disable;
-                SystemBackdropType = type;
+                _pendingBackdropApply = (sender, args) =>
+                {
+                    CompositionTarget.Rendering -= _pendingBackdropApply;
+                    _pendingBackdropApply = null;
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        ApplyWindowBackdropCore(normalizedName);
+                        FadeWindowTransition();
+                    }), DispatcherPriority.Loaded);
+                };
+                CompositionTarget.Rendering += _pendingBackdropApply;
+                return;
+            }
+
+            _backdropAppliedOnce = true;
+            _lastBackdropName = normalizedName;
+            ApplyWindowBackdropCore(normalizedName);
+        }
+
+        private void ApplyWindowBackdropCore(string backdropName)
+        {
+            try
+            {
+                // 与 OOBE 共用同一套名称映射：亚克力（自动）优先原生，亚克力 10/模糊强制传统。
+                // 只有效果真正生效时才把窗口背景设为透明，否则半透明表面会直接透出 DWM 白底。
+                var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(
+                    this, backdropName, _isDarkTheme);
+                _backdropName = backdropName;
+                _backdropActive = result.Applied;
+                _backdropUsesLegacyAccent = result.UsesLegacyAccent;
                 NormalizeWindowChrome();
                 EnsureWindowChromeCaption();
                 if (!_backdropActive)
@@ -346,12 +557,33 @@ namespace Ink_Canvas.Windows.SettingsViews
                     Background = Brushes.Transparent;
                 }
 
-                RemoveSystemCaption();
+                HandyWindowChromeHelper.Attach(this);
                 UpdateNavigationBackdrop();
+                // 无背景时必须让表面画刷回退到 hc 主题的不透明色，
+                // 否则深色主题会叠在半透明层上，窗口颜色发灰。
+                SettingsSurfaceResources.ReapplyAll(_isDarkTheme, _backdropActive);
+                SyncWindowBackdropSurface();
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[Settings/Handy] 应用窗口背景失败: {ex.Message}", LogHelper.LogType.Info);
+            }
+        }
+
+        /// <summary>
+        /// The backdrop material owns its own tint. Never layer RegionBrush under an
+        /// active Blur/Acrylic/Mica backdrop, otherwise normal and maximized windows
+        /// show different base colors.
+        /// </summary>
+        private void SyncWindowBackdropSurface()
+        {
+            if (_backdropActive)
+            {
+                Background = Brushes.Transparent;
+            }
+            else
+            {
+                SetResourceReference(BackgroundProperty, "RegionBrush");
             }
         }
 
@@ -384,15 +616,23 @@ namespace Ink_Canvas.Windows.SettingsViews
             if (Style == null) return;
             var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
             if (chrome == null) return;
+            HandyWindowChromeHelper.ApplyWindowChromeFlags(chrome);
             System.Windows.Data.BindingOperations.ClearBinding(chrome, System.Windows.Shell.WindowChrome.CaptionHeightProperty);
             chrome.CaptionHeight = NonClientAreaHeight;
-            chrome.GlassFrameThickness = new Thickness(-1);
-            chrome.ResizeBorderThickness = new Thickness(6);
-            // 系统标题栏已经去掉（RemoveSystemCaption），但 DWM 默认仍会在扩展框顶部画一层
+            // Mica 需要 DWM 扩展玻璃框（-1），而 Win10 的 AccentPolicy 亚克力必须把玻璃框归零，
+            // 否则 DWM 会为可调整大小的窗口画一层不透明系统边框底色，把亚克力整个盖住。
+            chrome.GlassFrameThickness = _backdropActive && _backdropUsesLegacyAccent
+                ? default(Thickness)
+                : _backdropActive ? new Thickness(-1) : default(Thickness);
+            chrome.ResizeBorderThickness = WindowState == WindowState.Maximized
+                ? default(Thickness)
+                : new Thickness(6);
+            // 系统标题栏已经交给自绘模板，但 DWM 默认仍会在扩展框顶部画一层
             // 标题栏颜色（激活态就是系统强调色 #2475D1，半透明画刷叠上去得到 #225FA4）。
             // 把 DWMWA_CAPTION_COLOR 设成 DWMWA_COLOR_NONE 后 DWM 不再画这层颜色，
             // 标题栏区域就能和正文一样透出 Mica；此时背景画刷必须透明，否则会把 Mica 盖住。
             ApplyCaptionColor();
+            HandyWindowChromeHelper.EnableTaskbarAnimation(this);
             if (_backdropActive)
             {
                 NonClientAreaBackground = Brushes.Transparent;
@@ -440,7 +680,11 @@ namespace Ink_Canvas.Windows.SettingsViews
                 if (hwnd == IntPtr.Zero) return;
 
                 int value = isDark ? 1 : 0;
-                int hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref value, sizeof(int));
+                // 18985 之前的 Win10 只认属性 19，之后才支持 20。
+                int attribute = Environment.OSVersion.Version >= new Version(10, 0, 18985)
+                    ? DWMWA_USE_IMMERSIVE_DARK_MODE
+                    : DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY;
+                int hr = DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
                 if (hr != 0)
                 {
                     LogHelper.WriteLogToFile($"[Settings/Handy] 设置 DWM 深色标志失败: hr=0x{hr:X8}", LogHelper.LogType.Info);
@@ -494,57 +738,32 @@ namespace Ink_Canvas.Windows.SettingsViews
                 : FreezeBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
         }
 
-        #region 无系统标题栏
-
-        private const int GWL_STYLE = -16;
-        private const int WS_CAPTION = 0x00C00000;
-        private const uint SWP_NOSIZE = 0x0001;
-        private const uint SWP_NOMOVE = 0x0002;
-        private const uint SWP_NOZORDER = 0x0004;
-        private const uint SWP_NOACTIVATE = 0x0010;
-        private const uint SWP_FRAMECHANGED = 0x0020;
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+        #region DWM 窗口属性
 
         private const int DWMWA_CAPTION_COLOR = 35;
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19;
         private const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+        private bool _windowHooksApplied;
+
         /// <summary>
-        /// 去掉 WS_CAPTION：DWM 不再绘制系统标题栏（激活态是强调色），窗口只剩自绘边框与标题栏。
-        /// 窗口状态变化（最大化/还原）时 WPF 可能把样式加回来，所以状态变化时再执行一次。
+        /// 句柄就绪后接入 HandyControls 的 WindowChrome 策略，并保留 DWM
+        /// 最小化/还原动画所需的原生窗口样式。
+        /// 不依赖 SourceInitialized：传统亚克力在构造函数里就会 EnsureHandle，事件早已过去。
         /// </summary>
-        private void RemoveSystemCaption()
+        private void EnsureWindowHooksApplied()
         {
-            try
-            {
-                var hwnd = new WindowInteropHelper(this).Handle;
-                if (hwnd == IntPtr.Zero) return;
+            if (_windowHooksApplied) return;
 
-                int style = GetWindowLong(hwnd, GWL_STYLE);
-                if ((style & WS_CAPTION) == 0) return;
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
 
-                int newStyle = style & ~WS_CAPTION;
-                SetWindowLong(hwnd, GWL_STYLE, newStyle);
-                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-                LogHelper.WriteLogToFile($"[Settings/Handy] 已去掉系统标题栏样式: 0x{style:X8} -> 0x{newStyle:X8}", LogHelper.LogType.Info);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 去掉系统标题栏失败: {ex.Message}", LogHelper.LogType.Info);
-            }
+            _windowHooksApplied = true;
+            HandyWindowChromeHelper.Attach(this);
         }
 
         #endregion
@@ -578,11 +797,13 @@ namespace Ink_Canvas.Windows.SettingsViews
 
                 try
                 {
-                    HandyControl.Tools.MicaHelper.Apply(this, _backdropType, true);
+                    var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(
+                        this, _backdropName, _isDarkTheme);
+                    _backdropActive = result.Applied;
+                    _backdropUsesLegacyAccent = result.UsesLegacyAccent;
                     ApplyDwmDarkMode(_isDarkTheme);
                     NormalizeWindowChrome();
                     EnsureWindowChromeCaption();
-                    LogHelper.WriteLogToFile($"[Settings/Handy] 窗口显示后重新应用背景: {_backdropType}", LogHelper.LogType.Info);
                 }
                 catch (Exception ex)
                 {
@@ -657,6 +878,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             Loaded -= OnLoaded;
             Closed -= OnClosed;
             PreviewKeyDown -= OnPreviewKeyDown;
+            RootFrame.Navigated -= RootFrame_Navigated;
 
             AnnouncementService.UnreadCountChanged -= UpdateAnnouncementUnreadBadge;
             PluginManager.Instance.PluginLoaded -= PluginManager_PluginsChanged;
@@ -709,7 +931,8 @@ namespace Ink_Canvas.Windows.SettingsViews
                 }
                 else if (entry is SettingsNavEntry single)
                 {
-                    if (string.Equals(single.Tag, "AboutPage", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(single.Tag, "AboutPage", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(single.Tag, "FriendlyLinksPage", StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -730,7 +953,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                 AddNavSection(NavStrings.Nav_Other, otherEntries);
             }
 
-            ConfigureAboutNavItem();
+            ConfigureFixedNavItems();
         }
 
         private void AddNavSection(string title, IEnumerable<SettingsNavEntry> entries)
@@ -798,8 +1021,17 @@ namespace Ink_Canvas.Windows.SettingsViews
             }
         }
 
-        private void ConfigureAboutNavItem()
+        private void ConfigureFixedNavItems()
         {
+            if (FriendlyLinksNavItem != null)
+            {
+                FriendlyLinksNavItem.Tag = "FriendlyLinksPage";
+                FriendlyLinksNavItem.Content = SettingsPageTitles.Get("FriendlyLinksPage");
+                _navItems["FriendlyLinksPage"] = FriendlyLinksNavItem;
+                _navTitles["FriendlyLinksPage"] = SettingsPageTitles.Get("FriendlyLinksPage");
+                _entryOrder.Add("FriendlyLinksPage");
+            }
+
             if (AboutNavItem == null) return;
 
             AboutNavItem.Tag = "AboutPage";
@@ -829,15 +1061,6 @@ namespace Ink_Canvas.Windows.SettingsViews
             {
                 NavigateToPage(tag);
             }
-        }
-
-        private void NavScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-        {
-            if (NavScrollViewer == null || e.Delta == 0) return;
-
-            // 导航栏自己处理滚轮，避免 ScrollViewer 在触摸/内嵌控件上丢失滚动。
-            NavScrollViewer.ScrollToVerticalOffset(NavScrollViewer.VerticalOffset - e.Delta * 0.5);
-            e.Handled = true;
         }
 
         private void SetNavBadge(string pageTag, bool visible)
@@ -912,7 +1135,9 @@ namespace Ink_Canvas.Windows.SettingsViews
                 AddNavItem(pageTag, title, CreatePluginIcon(plugin), parent);
             }
 
-            ApplyNavFilter((SearchBox.Text ?? string.Empty).Trim());
+            var keyword = (SearchBox.Text ?? string.Empty).Trim();
+            if (keyword.Length > 0)
+                ShowSearchResults(keyword);
         }
 
         private void RemovePluginNavItems()
@@ -1020,136 +1245,217 @@ namespace Ink_Canvas.Windows.SettingsViews
             return CreateIcon(SettingsIcons.Settings);
         }
 
-        private string GetNavSearchText(SettingsNavItem item)
-        {
-            string title = null;
-
-            if (item?.Tag is string tag)
-            {
-                if (_navTitles.TryGetValue(tag, out var mapped) && !string.IsNullOrEmpty(mapped))
-                {
-                    title = mapped;
-                }
-                else
-                {
-                    var fallback = SettingsPageTitles.Get(tag);
-                    if (!string.IsNullOrEmpty(fallback) &&
-                        !string.Equals(fallback, tag, StringComparison.OrdinalIgnoreCase))
-                    {
-                        title = fallback;
-                    }
-                }
-            }
-
-            if (string.IsNullOrEmpty(title))
-            {
-                title = item?.Content as string ?? string.Empty;
-            }
-
-            // 分节标题也参与搜索：输入“工具”应命中“工具栏”分节下的“组件 / 外观 / 菜单”。
-            if (item?.Parent is StackPanel section &&
-                section.Children.Count > 0 &&
-                section.Children[0] is TextBlock header &&
-                !string.IsNullOrEmpty(header.Text) &&
-                !string.Equals(header.Text, title, StringComparison.Ordinal))
-            {
-                return header.Text + " " + title;
-            }
-
-            return title;
-        }
-
         #endregion
 
         #region 搜索
 
+        private sealed class SettingsSearchEntry
+        {
+            public string Title { get; set; }
+            public string PageTag { get; set; }
+            public string SectionKey { get; set; }
+            public string HighlightKey { get; set; }
+            public List<string> Keywords { get; } = new List<string>();
+        }
+
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
+            if (SearchResultsViewer == null) return;
+
             var keyword = (SearchBox.Text ?? string.Empty).Trim();
-            ApplyNavFilter(keyword);
+            if (keyword.Length == 0)
+            {
+                ExitSearchMode();
+                return;
+            }
+
+            ShowSearchResults(keyword);
         }
 
         private void SearchBox_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key != Key.Enter) return;
 
-            var keyword = (SearchBox.Text ?? string.Empty).Trim();
-            if (keyword.Length == 0) return;
-
-            var match = _entryOrder
-                .Select(tag => _navItems[tag])
-                .FirstOrDefault(item => item.Visibility == Visibility.Visible);
-
-            if (match?.Tag is string tag)
+            var first = SearchResultsStack?.Children.OfType<SettingsNavItem>().FirstOrDefault();
+            if (first?.Tag is SettingsSearchEntry entry)
             {
-                NavigateToPage(tag);
+                ActivateSearchResult(entry);
+                e.Handled = true;
             }
-
-            e.Handled = true;
         }
 
         /// <summary>
-        /// 搜索暂时只过滤左侧导航：命中标题或分节标题的页面保留，空分节隐藏。
-        /// 页面内的设置项高亮要等阶段 3 的搜索索引。
+        /// 搜索范围为全部设置页里的 SettingsCard / SettingsExpander 标题，
+        /// 以及卡片内 ComboBox 的候选项文本；结果在左侧列表展示，点击跳到对应设置项。
         /// </summary>
-        private void ApplyNavFilter(string keyword)
+        private void ShowSearchResults(string keyword)
         {
-            if (string.IsNullOrEmpty(keyword))
+            EnsureSearchIndex();
+
+            var matches = _searchIndex
+                .Where(entry =>
+                    entry.Title.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    entry.Keywords.Any(text => text.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0))
+                .GroupBy(entry => entry.PageTag + "\n" + entry.SectionKey + "\n" + entry.Title, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .Take(80)
+                .ToList();
+
+            SearchResultsStack.Children.Clear();
+            foreach (var entry in matches)
             {
-                foreach (var item in _navItems.Values)
+                var item = new SettingsNavItem
                 {
-                    item.Visibility = Visibility.Visible;
-                }
+                    Content = entry.Title,
+                    Tag = entry,
+                    Icon = new Icon { Glyph = SettingsIcons.Search, FontSize = 16 },
+                    ToolTip = _navTitles.TryGetValue(entry.PageTag, out var pageTitle) ? pageTitle : entry.PageTag,
+                };
+                item.Click += SearchResult_Click;
+                SearchResultsStack.Children.Add(item);
+            }
 
-                foreach (var section in _navSectionPanels)
-                {
-                    section.Visibility = Visibility.Visible;
-                }
+            NavScrollViewer.Visibility = Visibility.Collapsed;
+            SearchResultsViewer.Visibility = Visibility.Visible;
+            if (FixedNavPanel != null) FixedNavPanel.Visibility = Visibility.Collapsed;
 
-                if (AboutNavItem != null)
-                {
-                    AboutNavItem.Visibility = Visibility.Visible;
-                }
+            SetNavEmptyState(matches.Count == 0);
+            SearchResultsViewer.ScrollToTop();
+        }
 
-                SetNavEmptyState(false);
+        private void ExitSearchMode()
+        {
+            if (SearchResultsViewer == null) return;
 
-                if (!string.IsNullOrEmpty(_currentPageTag) && _navItems.ContainsKey(_currentPageTag))
-                {
-                    SelectNavigationItem(_currentPageTag);
-                }
+            SearchResultsViewer.Visibility = Visibility.Collapsed;
+            NavScrollViewer.Visibility = Visibility.Visible;
+            if (FixedNavPanel != null) FixedNavPanel.Visibility = Visibility.Visible;
+            SearchResultsStack.Children.Clear();
 
+            foreach (var item in _navItems.Values) item.Visibility = Visibility.Visible;
+            foreach (var section in _navSectionPanels) section.Visibility = Visibility.Visible;
+            if (FriendlyLinksNavItem != null) FriendlyLinksNavItem.Visibility = Visibility.Visible;
+            if (AboutNavItem != null) AboutNavItem.Visibility = Visibility.Visible;
+
+            SetNavEmptyState(false);
+
+            if (!string.IsNullOrEmpty(_currentPageTag) && _navItems.ContainsKey(_currentPageTag))
+                SelectNavigationItem(_currentPageTag);
+        }
+
+        private void SearchResult_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is SettingsNavItem { Tag: SettingsSearchEntry entry })
+                ActivateSearchResult(entry);
+        }
+
+        private void ActivateSearchResult(SettingsSearchEntry entry)
+        {
+            if (entry == null) return;
+
+            if (SearchBox != null && SearchBox.Text.Length > 0)
+                SearchBox.Text = string.Empty;
+
+            if (string.Equals(_currentPageTag, entry.PageTag, StringComparison.OrdinalIgnoreCase))
+            {
+                SelectPageSection(RootFrame?.Content, entry.SectionKey);
+                HighlightSetting(entry.HighlightKey);
                 return;
             }
 
-            var anyVisible = false;
-            foreach (var item in _navItems.Values)
+            _pendingHighlightKey = entry.HighlightKey;
+            NavigateToPageCore(entry.PageTag, entry.SectionKey);
+        }
+
+        /// <summary>
+        /// 搜索索引来自开发期生成的 <see cref="SettingsSearchCatalog"/>（见 build/generate-settings-search-catalog.ps1）：
+        /// 启动/搜索时不再实例化任何设置页，只按页面类型映射导航 tag，并把资源键解析成当前语言文案。
+        /// 修改设置卡片标题或 ComboBoxItem 文案后需重新运行生成脚本。
+        /// </summary>
+        private void EnsureSearchIndex()
+        {
+            if (_searchIndex != null) return;
+
+            var entriesByPageType = new Dictionary<string, List<SettingsSearchCatalog.Entry>>(StringComparer.Ordinal);
+            foreach (var catalogEntry in SettingsSearchCatalog.Entries)
             {
-                var title = GetNavSearchText(item);
-                var isMatch = title.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0;
-                item.Visibility = isMatch ? Visibility.Visible : Visibility.Collapsed;
-                anyVisible |= isMatch;
+                if (string.IsNullOrEmpty(catalogEntry.PageTypeName)) continue;
+                if (!entriesByPageType.TryGetValue(catalogEntry.PageTypeName, out var list))
+                {
+                    list = new List<SettingsSearchCatalog.Entry>();
+                    entriesByPageType[catalogEntry.PageTypeName] = list;
+                }
+                list.Add(catalogEntry);
             }
 
-            foreach (var section in _navSectionPanels)
+            var index = new List<SettingsSearchEntry>();
+            foreach (var tag in _entryOrder)
             {
-                var hasVisibleChild = section.Children.OfType<SettingsNavItem>()
-                    .Any(child => child.Visibility == Visibility.Visible);
-                section.Visibility = hasVisibleChild ? Visibility.Visible : Visibility.Collapsed;
+                if (_pluginPageInfos.ContainsKey(tag)) continue;
+
+                var searchTargets = SettingsPageNavigationMap.GetSearchPageTypes(tag);
+                if (searchTargets.Count == 0 && TryGetPageType(tag, out var pageType))
+                    searchTargets = new[] { (pageType, (string)null) };
+
+                foreach (var (targetPageType, sectionKey) in searchTargets)
+                {
+                    if (targetPageType?.FullName == null ||
+                        !entriesByPageType.TryGetValue(targetPageType.FullName, out var pageEntries))
+                    {
+                        continue;
+                    }
+
+                    foreach (var catalogEntry in pageEntries)
+                    {
+                        var title = ResolveCatalogText(catalogEntry.LiteralTitle, catalogEntry.ResourceTypeName, catalogEntry.ResourceProperty);
+                        if (string.IsNullOrWhiteSpace(title)) continue;
+
+                        var entry = new SettingsSearchEntry
+                        {
+                            Title = title,
+                            PageTag = tag,
+                            SectionKey = sectionKey,
+                            HighlightKey = title,
+                        };
+
+                        foreach (var keyword in catalogEntry.LiteralKeywords)
+                        {
+                            if (!string.IsNullOrWhiteSpace(keyword) && !entry.Keywords.Contains(keyword))
+                                entry.Keywords.Add(keyword);
+                        }
+
+                        foreach (var keywordRef in catalogEntry.KeywordRefs)
+                        {
+                            var text = ResolveCatalogText(null, keywordRef.TypeName, keywordRef.Property);
+                            if (!string.IsNullOrWhiteSpace(text) && !entry.Keywords.Contains(text))
+                                entry.Keywords.Add(text);
+                        }
+
+                        index.Add(entry);
+                    }
+                }
             }
 
-            if (AboutNavItem != null)
+            _searchIndex = index;
+        }
+
+        private static readonly Dictionary<string, PropertyInfo> CatalogResourceProperties =
+            new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
+
+        /// <summary>解析静态目录里的文案：字面量直接用，资源键按属性反射取当前语言的值。</summary>
+        private static string ResolveCatalogText(string literal, string typeName, string propertyName)
+        {
+            if (!string.IsNullOrEmpty(literal)) return literal;
+            if (string.IsNullOrEmpty(typeName) || string.IsNullOrEmpty(propertyName)) return null;
+
+            if (!CatalogResourceProperties.TryGetValue(typeName + "." + propertyName, out var property))
             {
-                var aboutTitle = GetNavSearchText(AboutNavItem);
-                var isAboutMatch = aboutTitle.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0;
-                AboutNavItem.Visibility = isAboutMatch ? Visibility.Visible : Visibility.Collapsed;
-                anyVisible |= isAboutMatch;
+                var type = typeof(NavStrings).Assembly.GetType(typeName, false);
+                property = type?.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static);
+                CatalogResourceProperties[typeName + "." + propertyName] = property;
             }
 
-            SetNavEmptyState(!anyVisible);
-
-            // 过滤后内容高度会缩小，必须把视口拉回顶部，否则会停在旧偏移上而看起来像“空列表”。
-            NavScrollViewer?.ScrollToTop();
-            Dispatcher.BeginInvoke(new Action(() => NavScrollViewer?.ScrollToTop()), DispatcherPriority.Background);
+            return property?.GetValue(null) as string;
         }
 
         private void SetNavEmptyState(bool isEmpty)
@@ -1163,25 +1469,18 @@ namespace Ink_Canvas.Windows.SettingsViews
         #endregion
 
         /// <summary>
-        /// Mica/Acrylic 下让左侧导航半透明，避免整块 SecondaryRegionBrush 把系统背景盖死；
-        /// 关闭系统背景时恢复主题不透明色。
+        /// 导航栏始终与窗口背景同色（透明），页面区始终使用次级表面色：
+        /// 有系统背景时该色为半透明覆盖（透出 Mica/亚克力），无背景时回退为主题不透明色。
+        /// 具体色值由 SettingsSurfaceResources 按深浅色/背景状态统一切换。
         /// </summary>
         private void UpdateNavigationBackdrop()
         {
             if (NavPanel == null) return;
 
-            if (!_backdropActive)
-            {
-                NavPanel.SetResourceReference(BackgroundProperty, "SecondaryRegionBrush");
-                if (RootFrame != null) RootFrame.Background = null;
-                return;
-            }
-
-            // 导航栏完全透明，让 Mica 直接从导航区域透上来（与 Win11 设置页一致）。
             NavPanel.Background = Brushes.Transparent;
 
-            // 内容区背景必须透明，Mica 才能在页面空白处透出来；卡片本身是半透明表面。
-            if (RootFrame != null) RootFrame.Background = null;
+            if (RootFrame != null)
+                RootFrame.SetResourceReference(BackgroundProperty, "SecondaryRegionBrush");
         }
 
         #region 主题
@@ -1216,7 +1515,8 @@ namespace Ink_Canvas.Windows.SettingsViews
                     Resources.MergedDictionaries.Add(_windowSurfaceOverrides);
                 }
 
-                SettingsSurfaceResources.ReapplyAll(isDark);
+                // 最大化期间传统亚克力会被 DWM 丢掉，表面必须保持不透明主题色。
+                SettingsSurfaceResources.ReapplyAll(isDark, _backdropActive);
 
                 // 页面在 Frame 里拿不到窗口级 hc:Theme 的隐式控件样式，
                 // 会退回 App 级 iNKORE 样式（浅色下按钮白字、输入框白底）。把窗口解析到的
@@ -1231,6 +1531,13 @@ namespace Ink_Canvas.Windows.SettingsViews
                     : HandyControl.Themes.ApplicationTheme.Light;
                 ThemeManager.SetRequestedTheme(this, isDark ? ElementTheme.Dark : ElementTheme.Light);
                 UpdateSurfaceBrushes(isDark);
+                if (_backdropActive)
+                {
+                    // 传统亚克力的着色取当前主题色，换肤后必须重新应用。
+                    var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(this, _backdropName, isDark);
+                    _backdropActive = result.Applied;
+                    _backdropUsesLegacyAccent = result.UsesLegacyAccent;
+                }
                 UpdateNavigationBackdrop();
                 EnsureWindowChromeCaption();
                 ApplyDwmDarkMode(isDark);
@@ -1302,18 +1609,119 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         private void PlayThemeTransition(bool wasDark)
         {
+            PlayWindowTransition(GetThemeTransitionTint(wasDark));
+        }
+
+        private static Color GetThemeTransitionTint(bool isDark)
+        {
+            // 完全不透明：切换期间 DWM 背景/窗口底色/表面画刷同时变化，任何一帧都不透出底层。
+            return isDark
+                ? Color.FromArgb(0xFF, 0x1C, 0x1C, 0x1C)
+                : Color.FromArgb(0xFF, 0xF3, 0xF3, 0xF3);
+        }
+
+        /// <summary>
+        /// 在窗口模板最上层铺一层底色再淡出。优先覆盖整个窗口（含自绘标题栏），
+        /// 拿不到模板根 Grid 时退回 XAML 里只覆盖内容区的过渡层。
+        /// </summary>
+        private void PlayWindowTransition(Color tint)
+        {
+            ShowWindowTransition(tint);
+            FadeWindowTransition();
+        }
+
+        /// <summary>只铺过渡层、不开始淡出；用于切换完成后再淡出的场景。</summary>
+        private void ShowWindowTransition(Color tint)
+        {
+            var rootGrid = FindWindowRootGrid();
+            if (rootGrid == null)
+            {
+                ShowContentTransition(tint);
+                return;
+            }
+
+            RemoveWindowTransitionLayer();
+
+            var layer = new Border
+            {
+                Background = FreezeBrush(tint),
+                IsHitTestVisible = false,
+                Opacity = 1
+            };
+            Grid.SetRowSpan(layer, Math.Max(2, rootGrid.RowDefinitions.Count));
+            Panel.SetZIndex(layer, int.MaxValue);
+            rootGrid.Children.Add(layer);
+            _windowTransitionLayer = layer;
+        }
+
+        private void FadeWindowTransition()
+        {
+            var layer = _windowTransitionLayer;
+            if (layer == null)
+            {
+                FadeContentTransition();
+                return;
+            }
+
+            var rootGrid = layer.Parent as Grid;
+            var animation = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            animation.Completed += (_, __) =>
+            {
+                if (ReferenceEquals(_windowTransitionLayer, layer))
+                {
+                    rootGrid?.Children.Remove(layer);
+                    _windowTransitionLayer = null;
+                }
+            };
+            layer.BeginAnimation(OpacityProperty, animation);
+        }
+
+        private void RemoveWindowTransitionLayer()
+        {
+            var layer = _windowTransitionLayer;
+            _windowTransitionLayer = null;
+            if (layer == null) return;
+
+            layer.BeginAnimation(OpacityProperty, null);
+            if (layer.Parent is Panel parent)
+            {
+                parent.Children.Remove(layer);
+            }
+        }
+
+        private Grid FindWindowRootGrid()
+        {
+            DependencyObject current = this;
+            for (var depth = 0; depth < 4 && current != null; depth++)
+            {
+                if (VisualTreeHelper.GetChildrenCount(current) == 0) return null;
+                current = VisualTreeHelper.GetChild(current, 0);
+                if (current is Border border) return border.Child as Grid;
+            }
+
+            return null;
+        }
+
+        /// <summary>回退路径：过渡层只能覆盖窗口内容区（不含自绘标题栏）。</summary>
+        private void ShowContentTransition(Color tint)
+        {
             var layer = ThemeTransitionLayer;
             if (layer == null) return;
 
             layer.BeginAnimation(OpacityProperty, null);
 
-            var tint = wasDark
-                ? Color.FromArgb(0xF2, 0x1C, 0x1C, 0x1C)
-                : Color.FromArgb(0xF2, 0xF3, 0xF3, 0xF3);
-
             layer.Background = FreezeBrush(tint);
             layer.Opacity = 1;
             layer.Visibility = Visibility.Visible;
+        }
+
+        private void FadeContentTransition()
+        {
+            var layer = ThemeTransitionLayer;
+            if (layer == null || layer.Visibility != Visibility.Visible) return;
 
             var animation = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
             {
