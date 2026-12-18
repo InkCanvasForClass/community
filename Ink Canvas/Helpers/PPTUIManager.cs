@@ -460,17 +460,35 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public void SetFloatingBarOpacity(double opacity)
         {
-            _dispatcher.InvokeAsync(() =>
+            // 兼容现有调用方；需要保证退出收尾顺序的路径应 await 异步版本。
+            _ = SetFloatingBarOpacityAsync(opacity);
+        }
+
+        /// <summary>
+        /// 设置浮动栏透明度，并在 Dispatcher 实际应用完成后才返回。
+        /// PPT 退出时必须等待该操作，避免窗口位置已恢复而透明度仍停留在放映值。
+        /// </summary>
+        public Task SetFloatingBarOpacityAsync(double opacity)
+        {
+            if (_dispatcher.CheckAccess())
             {
-                try
-                {
-                    _mainWindow.ViewboxFloatingBar.Opacity = opacity;
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLogToFile($"设置浮动栏透明度失败: {ex}", LogHelper.LogType.Error);
-                }
-            });
+                ApplyFloatingBarOpacity(opacity);
+                return Task.CompletedTask;
+            }
+
+            return _dispatcher.InvokeAsync(() => ApplyFloatingBarOpacity(opacity)).Task;
+        }
+
+        private void ApplyFloatingBarOpacity(double opacity)
+        {
+            try
+            {
+                _mainWindow.ViewboxFloatingBar.Opacity = opacity;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"设置浮动栏透明度失败: {ex}", LogHelper.LogType.Error);
+            }
         }
 
         /// <summary>

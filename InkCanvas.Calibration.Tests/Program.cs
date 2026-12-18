@@ -59,9 +59,10 @@ namespace InkCanvas.Calibration.Tests
             int failed = 0;
             var tests = new Action[] { TouchCalibrationTests.RunAll, PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
                 SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
-                PalmGroupInputTests.RunAll, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
+                PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory, CalibrationPreviewSuppressesRemainingFingers, CalibrationPreviewOwnsTouchInput,
                 TemporaryPalmModePreservesAnnotation, PendingPointGroupPreservesAnnotation, TemporaryPalmModeDoesNotNotifyPlugin,
                 EraserSizeSelectionAppliesImmediately, PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller,
+                PptOpacityUpdateWaitsForDispatcher,
                 AutoStartMigrationPreservesOtherSettings, AutoStartMigrationKeepsExplicitValues,
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
@@ -72,7 +73,7 @@ namespace InkCanvas.Calibration.Tests
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat,
                 HandyWindowChromeKeepsNativeAnimationStyles, InstallationPathGuardRejectsTransferFolders,
                 InkResourceCacheTests.RunAll, HotkeyRegistrationTests.RunAll, FloatingBarEdgeFlip,
-                StrokeFileOpenTests.RunAll };
+                StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
@@ -89,8 +90,9 @@ namespace InkCanvas.Calibration.Tests
                 return ShowSettingsWindow(app);
             }
             if (Array.IndexOf(args, "--calibration-only") >= 0) tests = new Action[] { TouchCalibrationTests.RunAll };
-            if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll };
-            if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller };
+            if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory };
+            if (Array.IndexOf(args, "--camera-provider-only") >= 0) tests = new Action[] { CameraProviderRegistryTests.RunAll };
+            if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, PptOpacityUpdateWaitsForDispatcher };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
@@ -142,6 +144,16 @@ namespace InkCanvas.Calibration.Tests
             if (!runs.SequenceEqual(expected))
                 throw new InvalidOperationException(
                     $"{message}: expected [{string.Join(", ", expected)}], actual [{string.Join(", ", runs)}]");
+        }
+
+        private static void PalmEraserUsesBatchedEraseHistory()
+        {
+            Check(!MainWindow.ShouldBatchStrokeEraseHistory(InkCanvasEditingMode.None, false),
+                "ordinary input must not be classified as an erase batch");
+            Check(MainWindow.ShouldBatchStrokeEraseHistory(InkCanvasEditingMode.EraseByPoint, false),
+                "area/point erasing must retain grouped history");
+            Check(MainWindow.ShouldBatchStrokeEraseHistory(InkCanvasEditingMode.None, true),
+                "palm erasing must retain grouped history while InkCanvas is temporarily disabled");
         }
 
         private static void DeleteDirectoryWithRetry(string path)
@@ -2140,6 +2152,49 @@ namespace InkCanvas.Calibration.Tests
             Check(savedIndices.Count == 5, $"Five eraser size choices saved only {savedIndices.Count} distinct index value(s)");
             Check(eventWidths.Count == 5,
                 $"Five eraser size choices produced only {eventWidths.Count} actual hit-test width(s): {string.Join(", ", eventWidths)}");
+        }
+
+        private static void PptOpacityUpdateWaitsForDispatcher()
+        {
+            var previousSettings = SettingsManager.Settings;
+            var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
+            typeof(Window).GetConstructor(Type.EmptyTypes).Invoke(window, Array.Empty<object>());
+            Window toolbar = null;
+
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                toolbar = (Window)Activator.CreateInstance(typeof(Ink_Canvas.Windows.FloatingToolbarWindow),
+                    Members, null, new object[] { window }, null);
+                Set(window, "_floatingToolbarWindow", toolbar);
+
+                var manager = new PPTUIManager(window);
+                var viewbox = (Viewbox)toolbar.FindName("ViewboxFloatingBar");
+                Check(viewbox != null, "Floating toolbar viewbox was not initialized");
+
+                // 调用来自工作线程，必须等 UI Dispatcher 真正写入后才完成。
+                var queued = new ManualResetEventSlim();
+                Task update = Task.Run(async () =>
+                {
+                    Task dispatcherUpdate = manager.SetFloatingBarOpacityAsync(0.37);
+                    queued.Set();
+                    await dispatcherUpdate;
+                });
+                Check(queued.Wait(TimeSpan.FromSeconds(2)), "Opacity update was not queued");
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+                    new Action(() => frame.Continue = false));
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                Check(update.Wait(TimeSpan.FromSeconds(2)), "Awaited opacity update did not complete");
+                Check(Math.Abs(viewbox.Opacity - 0.37) < 0.001,
+                    $"Expected opacity 0.37 after awaited update, got {viewbox.Opacity:F3}");
+            }
+            finally
+            {
+                toolbar?.Close();
+                window.Close();
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void PptEndRequestDoesNotBlockCaller()

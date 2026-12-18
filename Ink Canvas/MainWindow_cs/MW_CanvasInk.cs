@@ -4,6 +4,7 @@ using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Ink;
@@ -19,6 +20,11 @@ namespace Ink_Canvas
     /// </summary>
     public partial class MainWindow
     {
+        /// <summary>插件元素变换控制 UI 标记；使用弱键，避免删除后被宿主标记长期持有。</summary>
+        private static readonly object PluginCanvasTransformControlsMarker = new object();
+        private readonly ConditionalWeakTable<FrameworkElement, object> _pluginCanvasElementsWithTransformControls =
+            new ConditionalWeakTable<FrameworkElement, object>();
+
         /// <summary>当前页是否已冻结（墨迹锁定）。</summary>
         internal bool IsPluginPageFrozen => IsCurrentPageFrozen;
 
@@ -368,6 +374,63 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 选中插件插入的画布元素。首次布局尚未完成时，延迟到 Loaded/布局队列后执行。
+        /// </summary>
+        internal bool TrySelectPluginCanvasElement(FrameworkElement element, bool showTransformControls)
+        {
+            if (!ContainsPluginCanvasElement(element)) return false;
+
+            if (showTransformControls)
+                _pluginCanvasElementsWithTransformControls.GetValue(element, key => PluginCanvasTransformControlsMarker);
+            else
+                _pluginCanvasElementsWithTransformControls.Remove(element);
+
+            try
+            {
+                Action selectWhenReady = () => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!ContainsPluginCanvasElement(element))
+                    {
+                        _pluginCanvasElementsWithTransformControls.Remove(element);
+                        return;
+                    }
+
+                    try
+                    {
+                        SelectElement(element);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"插件选中画布元素失败: {ex.Message}", LogHelper.LogType.Warning);
+                    }
+                }), DispatcherPriority.ContextIdle);
+
+                if (element.IsLoaded)
+                {
+                    selectWhenReady();
+                }
+                else
+                {
+                    RoutedEventHandler loadedHandler = null;
+                    loadedHandler = (sender, args) =>
+                    {
+                        element.Loaded -= loadedHandler;
+                        selectWhenReady();
+                    };
+                    element.Loaded += loadedHandler;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _pluginCanvasElementsWithTransformControls.Remove(element);
+                LogHelper.WriteLogToFile($"插件选中画布元素调度失败: {ex.Message}", LogHelper.LogType.Warning);
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 从当前画布移除插件插入的控件，写入撤销历史（可按 Ctrl+Z 恢复）。冻结页拒绝变更返回 false。
         /// </summary>
         internal bool RemovePluginCanvasElement(FrameworkElement element)
@@ -396,6 +459,7 @@ namespace Ink_Canvas
 
                 timeMachine.CommitElementRemoveHistory(element);
                 inkCanvas.Children.Remove(element);
+                _pluginCanvasElementsWithTransformControls.Remove(element);
                 SyncPdfPageSidebarWithCanvas();
                 return true;
             }

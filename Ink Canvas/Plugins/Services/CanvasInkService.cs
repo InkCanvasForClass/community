@@ -28,6 +28,8 @@ namespace Ink_Canvas.Plugins
 
         public bool IsPenMode => RunOnUi(() => _mainWindow.IsPluginPenMode);
 
+        public PluginInkTool CurrentTool => RunOnUi(() => _mainWindow.GetPluginCurrentTool());
+
         public bool IsPageFrozen => RunOnUi(() => _mainWindow.IsPluginPageFrozen);
 
         public bool CanUndo => RunOnUi(() => _mainWindow.IsUndoEnabled);

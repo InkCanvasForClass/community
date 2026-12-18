@@ -134,17 +134,32 @@ SecurityVerdict verdict = host.EvaluateTrust(packagePath, expectedSha256, declar
 
 ## 宿主提供的服务（经 DI 获取）
 
-约 38 个 `I*Service` 接口，按能力分组。插件通过 `host.GetService<T>()` 获取。
+约 45 个 `I*Service` 接口，按能力分组。插件通过 `host.GetService<T>()` 获取。
 
 ### 画布 / 墨迹
 
 | 接口 | 能力 |
 |------|------|
-| `ICanvasInkService` | 画布墨迹：切笔/写墨迹/清空（`PluginInkTool`：Pen/Highlighter/Eraser/Select 等） |
-| `ICanvasElementService` | 画布元素：插入/移除任意 WPF 控件（拖动/缩放/旋转/撤销历史/冻结页保护） |
+| `ICanvasInkService` | 画布墨迹与工具状态：读取 `CurrentTool`/`CanvasSize`，切换工具、读写墨迹 |
+| `ICanvasElementService` | 画布元素：插入/移除/查询/选中任意 WPF 控件；可请求宿主旋转/删除工具栏与缩放控制点 |
 | `IRecognitionService` | 墨迹识别（`PluginRecognitionEngine`，中文/英文/数学 等） |
 | `IInkEffectService` | 墨迹特效（笔迹发光等） |
 | `ICanvasCompositionService` | 画布合成：导出 PNG / 插入图片 / 粘贴剪贴板图 |
+
+示例：插件无需访问 `MainWindow`/`InkCanvas` 私有成员，即可读取当前工具、画布尺寸，并插入后选中交互控件：
+
+```csharp
+var ink = host.GetService<ICanvasInkService>();
+var elements = host.GetService<ICanvasElementService>();
+
+PluginInkTool currentTool = ink?.CurrentTool ?? PluginInkTool.Pen;
+Size canvasSize = ink?.CanvasSize ?? Size.Empty;
+
+if (elements?.InsertElement(myControl) == true)
+    elements.TrySelectElement(myControl, showTransformControls: true);
+```
+
+`TrySelectElement(..., showTransformControls: true)` 由宿主绑定选择/拖动/触摸事件，并管理旋转/删除工具栏与缩放控制点；插件不应自行反射获取 `inkCanvas`、`MainWindow` 或私有事件处理器。
 
 ### 通知 / 消息
 
@@ -191,12 +206,39 @@ SecurityVerdict verdict = host.EvaluateTrust(packagePath, expectedSha256, declar
 | `ICanvasCoordinateService` | 屏幕物理像素与画布 DIP 坐标互转，处理当前 DPI、多屏和负坐标 |
 | `IInkTextService` | 将文字渲染为 `StrokeCollection` 或直接作为可撤销真实墨迹插入画布 |
 | `ICameraService` | 摄像头 |
+| `ICameraProviderService` | 插件摄像头提供者：把插件采集的画面注册进视频展台摄像头下拉框，宿主负责预览/拍照/分辨率（见下文） |
 | `INameRosterService` | 花名册 |
 | `IUpdateService` | 应用更新（`PluginUpdateChannel`） |
 | `IEventService` | 宿主事件订阅（`TopMostChanged`/`AppExiting`/`CanvasInkChanged` 等） |
 | `IPluginCanvasGestureHandler` | 画布手势处理（作为接口由宿主识别并回调） |
 
-## 深链接：icc://plugin/...
+## 插件摄像头提供者（camera provider，API ≥ 1.14.0）
+
+插件把自己采集的画面（RTSP、视频展台、采集卡、屏幕采集等非 DirectShow 来源）注册成
+宿主「视频展台」摄像头下拉框里的一个摄像头条目，由宿主负责全屏预览、拍照、分辨率切换、
+缩放/旋转/镜像/批注与生命周期。**不需要写原生 COM、不需要注册系统级虚拟摄像头、无需管理员权限。**
+完整说明见 [`docs/camera-provider.md`](../docs/camera-provider.md)。
+
+```csharp
+// Initialize 阶段注册
+var cameraProvider = host.GetService<ICameraProviderService>();
+cameraProvider?.RegisterProvider(new MyCameraProvider());   // 实现 IPluginCameraProvider
+```
+
+要点：
+
+- `IPluginCameraProvider.ProviderId` 必须与插件 `manifest.Id` 一致：宿主卸载插件时按它兜底清理。
+- `GetCameras()` 返回 `PluginCameraDescriptor[]`（Id / DisplayName / Capabilities），
+  宿主据此填下拉框与分辨率下拉框；`DisplayName` 建议带「（插件）」后缀以便与 USB 摄像头区分。
+- `StartCamera(cameraId, sink)` 启动采集并保存 `sink`；采集线程调用
+  `sink.Submit(byte[] bgr24, width, height, stride, timestampMs)` 推帧。
+  像素格式固定 **BGR24 / top-down**，`stride = (w*3+3)&~3`。
+- `StopCamera` 应尽快返回；返回后不得再 `Submit`（`Submit` 返回 false 也意味着应停采集）。
+- 分辨率下拉框由 `Capabilities` 填充；`SetCameraFormat` 返回 false 时表示不支持所请求格式，宿主保留当前采集会话，并按实际推送的帧尺寸渲染。
+- 属性调节（亮度/对比度等）当前对插件摄像头不生效，展台属性滑块自动置灰。
+- 与 DirectShow 虚拟摄像头路线互不冲突，可长期共存：本接口只对宿主可见，随插件安装/卸载。
+
+
 
 插件可注册 URI 处理器，宿主把 `icc://plugin/<pluginId>/<subPath>?<query>` 派发给对应插件。
 
@@ -296,5 +338,5 @@ formats.RegisterFormat("文档", new[] { "docx", "pdf" }, path => OpenDocument(p
 4. 新增服务接口 = 对外契约变更，走 NuGet 发版，同步更新插件市场
 5. UI 文案做 i18n（默认/en-US/zh-ME），插件内同理
 6. 修改 `InkCanvas.PluginSdk` 后构建校验：主解决方案 Debug x64 + PowerPointAddIn 双构建
-7. 当前 net10 分支新增打开格式接口（`IOpenFileFormatService`）后，`HostApiRequirement.CurrentApiVersion` 为 `1.14.0`；使用该接口的插件 manifest 应声明 `ApiVersion: 1.14.0`。
+7. 当前 net10 分支新增画布工具状态与元素选中 API 后，`HostApiRequirement.CurrentApiVersion` 为 `1.15.0`；仅使用 `IOpenFileFormatService` 的插件至少声明 `ApiVersion: 1.14.0`，使用 `ICanvasInkService.CurrentTool` 或 `ICanvasElementService.TrySelectElement` 的插件应声明 `ApiVersion: 1.15.0`。
 8. 屏幕截图/UIA 数据属于敏感上下文：插件默认只在用户主动触发时读取，发送到模型前应在 UI 中明确提示并提供关闭选项。
