@@ -6403,6 +6403,7 @@ namespace Ink_Canvas
                 ResetIcon(EraserByStrokes_Icon, "eraserStroke");
                 ResetIcon(SymbolIconSelect, "lassoSelect");
                 ResetIcon(Roaming_Icon, "roaming");
+                ResetIcon(ShapeDrawFloatingBarBtn, "shapes");
 
                 string targetIconType = null;
                 ToolbarImageButton targetButton = null;
@@ -6444,6 +6445,7 @@ namespace Ink_Canvas
                         break;
                     case "shape":
                         targetButton = ShapeDrawFloatingBarBtn;
+                        targetIconType = "shapes";
                         break;
                 }
 

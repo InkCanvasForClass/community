@@ -74,7 +74,9 @@ namespace Ink_Canvas
         private void HandleRawMouseEvent(RawMouseInput.Event ev, long ticks)
         {
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
-            if (Settings?.Input?.UseRawInputMouse != true) return;
+            // 展台笔工具已把 WPF InkCanvas 固定在 None 以避免 DynamicRenderer 与 raw 触摸争用；
+            // 此时若关闭了 Raw 鼠标而直接返回，展台内鼠标将无任何落笔路径，因此展台笔模式仍走 raw。
+            if (Settings?.Input?.UseRawInputMouse != true && !CanRawStackOwnBoothInk()) return;
             if (ev.Injected || ev.Promoted) return;
             if (_modeTransitionInputGuardActive)
             {

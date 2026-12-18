@@ -189,27 +189,37 @@ namespace Ink_Canvas
         {
             FinishSlideDecode();
             // Agent 已携带的页表只保留引用，到需要解析页序时才建立索引。
+            PptSlideMap fallbackMap = null;
             if (_lastFlipWithSlideIds != null)
             {
-                RememberShowMap(PptSlideMap.FromAgent(_lastFlipWithSlideIds));
+                fallbackMap = PptSlideMap.FromAgent(_lastFlipWithSlideIds);
                 _lastFlipWithSlideIds = null;
+                if (fallbackMap.Complete) return RememberShowMap(fallbackMap);
             }
             if (state == null && _pptManager is PPTAgentLinkManager agent) state = agent.CurrentState;
-            if (state != null) return RememberShowMap(PptSlideMap.FromAgent(state));
+            if (state != null)
+            {
+                fallbackMap = PptSlideMap.FromAgent(state);
+                if (fallbackMap.Complete) return RememberShowMap(fallbackMap);
+            }
             try
             {
                 if (presentation == null) presentation = (window ?? GetSingleShowWindow())?.Presentation;
                 var slides = presentation?.Slides;
-                if (slides == null) return RememberShowMap(new PptSlideMap(null));
-                var ids = new int[slides.Count];
-                for (int i = 0; i < ids.Length; i++)
+                if (slides != null)
                 {
-                    try { ids[i] = slides[i + 1].SlideID; }
-                    catch (COMException) { } // 单页取不到 ID 时仅该页按位置写出。
+                    var ids = new int[slides.Count];
+                    for (int i = 0; i < ids.Length; i++)
+                    {
+                        try { ids[i] = slides[i + 1].SlideID; }
+                        catch (COMException) { } // 单页取不到 ID 时仅该页按位置写出。
+                    }
+                    var comMap = new PptSlideMap(ids);
+                    if (comMap.Complete || fallbackMap == null) return RememberShowMap(comMap);
                 }
-                return RememberShowMap(new PptSlideMap(ids));
             }
-            catch (COMException) { return RememberShowMap(new PptSlideMap(null)); }
+            catch (COMException) { }
+            return RememberShowMap(fallbackMap ?? new PptSlideMap(null));
         }
 
         // 最近一次完整表之后才观察到的新 ID，在下一次完整查询前不能判为已删。

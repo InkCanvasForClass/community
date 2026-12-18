@@ -1027,6 +1027,30 @@ namespace Ink_Canvas
             }
 
             var candidates = BindPptPages(projection.Pages, count, Resolve);
+            if (!mismatch && !map.Complete)
+            {
+                // 当前放映拿不到完整 SlideID 表时，缺 ID 不能当作幻灯片已删除；
+                // 否则每次进出放映都会把同一页再保留一份，未绑定页数持续累加。
+                // 只要当前位置没有已知且冲突的 SlideID，就按原 PageIndex 临时恢复并记录观测 ID。
+                var boundPositions = new HashSet<int>(
+                    candidates.Where(page => page.SlideIndex.HasValue).Select(page => page.SlideIndex.Value));
+                foreach (var page in projection.Pages)
+                {
+                    if (candidates.Contains(page) || page.PageKind != 0) continue;
+                    int position = page.Canvas.PageIndex < int.MaxValue ? (int)page.Canvas.PageIndex + 1 : 0;
+                    if (position <= 0 || position > count || boundPositions.Contains(position)) continue;
+                    if (map.Count >= position && map.Key(position).SlideId is int knownId &&
+                        (!page.SlideId.HasValue || page.SlideId.Value != knownId))
+                        continue;
+
+                    page.SlideIndex = position;
+                    page.IsUnbound = false;
+                    candidates.Add(page);
+                    boundPositions.Add(position);
+                    if (page.SlideId is int id)
+                        ObserveShowPage(position, PptPageKey.At(position, id));
+                }
+            }
             var retained = projection.Pages.Except(candidates).Concat(projection.RetainedPages).ToList();
             // 所有 ISF 编码成功后再发布，避免异常留下半个文档。
             var writes = candidates.Select(page =>
