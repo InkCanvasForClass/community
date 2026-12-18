@@ -308,6 +308,7 @@ namespace Ink_Canvas.Helpers
         private readonly Dictionary<IntPtr, RECT> _originalWindowBounds = new Dictionary<IntPtr, RECT>();
         private readonly Dictionary<IntPtr, FailedInterceptState> _failedWindows = new Dictionary<IntPtr, FailedInterceptState>();
         private readonly object _scanLock = new object();
+        private readonly Dictionary<uint, string> _processNameCache = new Dictionary<uint, string>();
         private readonly Timer _scanTimer;
         private readonly Dispatcher _dispatcher;
         private bool _isRunning;
@@ -1022,69 +1023,77 @@ namespace Ink_Canvas.Helpers
 
         private void ScanForWindows(object state)
         {
-            if (!_isRunning) return;
+            // Timer 会在线程池上调度回调。扫描耗时超过间隔时，不等待锁，
+            // 直接丢弃重叠 tick，避免线程池线程排队等待同一把扫描锁。
+            if (!_isRunning || !Monitor.TryEnter(_scanLock))
+                return;
 
-            lock (_scanLock)
+            try
             {
                 if (!_isRunning) return;
 
                 try
-            {
-                // 简化的扫描逻辑
-                var interceptedCount = 0;
-                CleanupInvalidWindows();
-
-                // 重置所有规则的发现状态
-                foreach (var rule in _interceptRules.Values)
                 {
-                    rule.FoundWindows.Clear();
-                    rule.foundHwnd = false;
-                    rule.outHwnd = IntPtr.Zero;
-                }
+                    var interceptedCount = 0;
+                    CleanupInvalidWindows();
 
-                // 枚举所有窗口
-                PInvoke.EnumWindows(EnumWindowsCallback, IntPtr.Zero);
-
-                // 处理找到的窗口
-                foreach (var rule in _interceptRules.Values)
-                {
-                    if (!rule.IsEnabled || rule.FoundWindows.Count == 0) continue;
-
-                    foreach (var hWnd in rule.FoundWindows)
+                    // 重置所有规则的发现状态，并清空本轮进程名缓存。
+                    foreach (var rule in _interceptRules.Values)
                     {
-                        // 若处于失败冷却期，跳过重试以防日志刷屏
-                        if (_failedWindows.TryGetValue(hWnd, out var failState) && DateTime.UtcNow < failState.NextRetryUtc)
-                        {
-                            continue;
-                        }
+                        rule.FoundWindows.Clear();
+                        rule.foundHwnd = false;
+                        rule.outHwnd = IntPtr.Zero;
+                    }
 
-                        bool shouldIntercept = !_interceptedWindows.ContainsKey(hWnd) ||
-                                             (_interceptedWindows.ContainsKey(hWnd) && IsWindowVisibleToUser(new HWND(hWnd)));
+                    _processNameCache.Clear();
 
-                        if (shouldIntercept)
+                    // EnumWindows 仅枚举顶层窗口；每个顶层窗口的后代由独立回调枚举一次。
+                    PInvoke.EnumWindows(EnumWindowsCallback, IntPtr.Zero);
+
+                    // 处理找到的窗口
+                    foreach (var rule in _interceptRules.Values)
+                    {
+                        if (!rule.IsEnabled || rule.FoundWindows.Count == 0) continue;
+
+                        foreach (var hWnd in rule.FoundWindows)
                         {
-                            InterceptWindow(hWnd, rule);
-                            interceptedCount++;
+                            // 若处于失败冷却期，跳过重试以防日志刷屏
+                            if (_failedWindows.TryGetValue(hWnd, out var failState) && DateTime.UtcNow < failState.NextRetryUtc)
+                            {
+                                continue;
+                            }
+
+                            bool shouldIntercept = !_interceptedWindows.ContainsKey(hWnd) ||
+                                                 (_interceptedWindows.ContainsKey(hWnd) && IsWindowVisibleToUser(new HWND(hWnd)));
+
+                            if (shouldIntercept)
+                            {
+                                InterceptWindow(hWnd, rule);
+                                interceptedCount++;
+                            }
                         }
                     }
-                }
 
-                // 更新统计
-                if (interceptedCount == 0)
+                    // 更新统计
+                    if (interceptedCount == 0)
+                    {
+                        _consecutiveEmptyScans++;
+                    }
+                    else
+                    {
+                        _consecutiveEmptyScans = 0;
+                        _lastSuccessfulScan = DateTime.Now;
+                    }
+                }
+                catch (Exception ex)
                 {
+                    LogHelper.WriteLogToFile($"扫描窗口时发生错误: {ex.Message}", LogHelper.LogType.Error);
                     _consecutiveEmptyScans++;
                 }
-                else
-                {
-                    _consecutiveEmptyScans = 0;
-                    _lastSuccessfulScan = DateTime.Now;
-                }
             }
-            catch (Exception ex)
+            finally
             {
-                LogHelper.WriteLogToFile($"扫描窗口时发生错误: {ex.Message}", LogHelper.LogType.Error);
-                _consecutiveEmptyScans++;
-            }
+                Monitor.Exit(_scanLock);
             }
         }
 
@@ -1093,35 +1102,54 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                // 递归枚举子窗口
-                PInvoke.EnumChildWindows(hWnd, EnumWindowsCallback, lParam);
+                ProcessWindowForRules(hWnd);
 
-                // 基本检查
-                if (!PInvoke.IsWindow(hWnd) || !PInvoke.IsWindowVisible(hWnd)) return true;
-
-                // 检查每个启用的规则
-                foreach (var rule in _interceptRules.Values)
-                {
-                    if (!rule.IsEnabled) continue;
-
-                    if (MatchesRulePrecise(hWnd, rule))
-                    {
-                        IntPtr windowHandle = hWnd;
-                        if (rule.FoundWindows.Add(windowHandle))
-                        {
-                            // 保留首个命中句柄供现有诊断/调用方使用，同时收集同一规则的全部窗口。
-                            rule.outHwnd = rule.outHwnd == IntPtr.Zero ? windowHandle : rule.outHwnd;
-                            rule.foundHwnd = true;
-                        }
-                    }
-                }
-
+                // EnumChildWindows 会递归枚举该顶层窗口的全部后代。
+                // 子窗口回调只处理当前句柄，不再递归调用 EnumChildWindows。
+                PInvoke.EnumChildWindows(hWnd, EnumChildWindowsCallback, lParam);
                 return true;
             }
             catch (Exception ex)
             {
-                LogHelper.WriteLogToFile($"枚举窗口回调错误: {ex.Message}", LogHelper.LogType.Error);
+                LogHelper.WriteLogToFile($"枚举顶层窗口时发生错误: {ex.Message}", LogHelper.LogType.Error);
                 return true;
+            }
+        }
+
+        private BOOL EnumChildWindowsCallback(HWND hWnd, LPARAM lParam)
+        {
+            try
+            {
+                ProcessWindowForRules(hWnd);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"枚举子窗口时发生错误: {ex.Message}", LogHelper.LogType.Error);
+            }
+
+            return true;
+        }
+
+        private void ProcessWindowForRules(HWND hWnd)
+        {
+            // 基本检查
+            if (!PInvoke.IsWindow(hWnd) || !PInvoke.IsWindowVisible(hWnd))
+                return;
+
+            foreach (var rule in _interceptRules.Values)
+            {
+                if (!rule.IsEnabled) continue;
+
+                if (MatchesRulePrecise(hWnd, rule))
+                {
+                    IntPtr windowHandle = hWnd;
+                    if (rule.FoundWindows.Add(windowHandle))
+                    {
+                        // 保留首个命中句柄供现有诊断/调用方使用，同时收集同一规则的全部窗口。
+                        rule.outHwnd = rule.outHwnd == IntPtr.Zero ? windowHandle : rule.outHwnd;
+                        rule.foundHwnd = true;
+                    }
+                }
             }
         }
 
@@ -1170,18 +1198,7 @@ namespace Ink_Canvas.Helpers
                 HWND hwnd = new HWND(hWnd);
                 if (!PInvoke.IsWindow(hwnd)) return false;
 
-                // 检查进程名
-                if (!string.IsNullOrEmpty(rule.ProcessName))
-                {
-                    var processName = GetWindowProcessName(hwnd);
-                    bool processMatched = string.Equals(processName, rule.ProcessName, StringComparison.OrdinalIgnoreCase)
-                        || rule.ProcessNameAliases.Any(alias =>
-                            string.Equals(processName, alias, StringComparison.OrdinalIgnoreCase));
-                    if (!processMatched)
-                        return false;
-                }
-
-                // 检查类名
+                // 先检查类名和标题，尽可能在访问进程信息前排除无关窗口。
                 if (!string.IsNullOrEmpty(rule.ClassNamePattern))
                 {
                     var classNameStr = ReadWindowClassName(hwnd);
@@ -1191,14 +1208,12 @@ namespace Ink_Canvas.Helpers
                         if (!classNameStr.Equals(rule.ClassNamePattern, StringComparison.OrdinalIgnoreCase))
                             return false;
                     }
-                    else
+                    else if (!classNameStr.Contains(rule.ClassNamePattern, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!classNameStr.Contains(rule.ClassNamePattern, StringComparison.OrdinalIgnoreCase))
-                            return false;
+                        return false;
                     }
                 }
 
-                // 检查窗口标题
                 if (!string.IsNullOrEmpty(rule.WindowTitlePattern))
                 {
                     var titleStr = ReadWindowText(hwnd);
@@ -1208,11 +1223,21 @@ namespace Ink_Canvas.Helpers
                         if (!titleStr.Equals(rule.WindowTitlePattern, StringComparison.OrdinalIgnoreCase))
                             return false;
                     }
-                    else
+                    else if (!titleStr.Contains(rule.WindowTitlePattern, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!titleStr.Contains(rule.WindowTitlePattern, StringComparison.OrdinalIgnoreCase))
-                            return false;
+                        return false;
                     }
+                }
+
+                // 仅对通过类名/标题筛选的窗口查询进程名；同一 PID 在本轮扫描中只查询一次。
+                if (!string.IsNullOrEmpty(rule.ProcessName))
+                {
+                    var processName = GetWindowProcessName(hwnd);
+                    bool processMatched = string.Equals(processName, rule.ProcessName, StringComparison.OrdinalIgnoreCase)
+                        || rule.ProcessNameAliases.Any(alias =>
+                            string.Equals(processName, alias, StringComparison.OrdinalIgnoreCase));
+                    if (!processMatched)
+                        return false;
                 }
 
                 // 检查窗口样式
@@ -1341,15 +1366,22 @@ namespace Ink_Canvas.Helpers
             PInvoke.GetWindowThreadProcessId(hwnd, out uint processId);
             if (processId == 0) return string.Empty;
 
+            if (_processNameCache.TryGetValue(processId, out var cachedProcessName))
+                return cachedProcessName;
+
+            string processName;
             try
             {
                 using var process = Process.GetProcessById((int)processId);
-                return process.ProcessName;
+                processName = process.ProcessName;
             }
             catch
             {
-                return string.Empty;
+                processName = string.Empty;
             }
+
+            _processNameCache[processId] = processName;
+            return processName;
         }
 
         private string ReadWindowText(HWND hwnd)
