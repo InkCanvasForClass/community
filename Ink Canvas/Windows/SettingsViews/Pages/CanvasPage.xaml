@@ -103,6 +103,14 @@
                         </ComboBox>
                     </ui:SettingsCard>
 
+                    <!-- 冻结按钮默认行为：开启时定格屏幕背景，关闭时冻结当前墨迹 -->
+                    <controls:LabeledSettingsCard
+                            Header="{x:Static props:CanvasStrings.Canvas_FreezeBackgroundByDefault}"
+                            Description="{x:Static props:CanvasStrings.Canvas_FreezeBackgroundByDefaultHint}"
+                            Icon="{x:Static ui:SegoeFluentIcons.Lock}"
+                            SwitchName="ToggleSwitchFreezeBackgroundByDefault"
+                            helpers:SettingsBinder.PropertyPath="Canvas.FreezeBackgroundByDefault" />
+
                     <!-- 简单开关：声明式绑定 -->
                     <controls:LabeledSettingsCard
                             Header="{x:Static props:CanvasStrings.Canvas_HideInkOnExit}"
