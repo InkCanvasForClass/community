@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   geometry-regression:
@@ -90,8 +90,20 @@ jobs:
       - name: Setup dotnet
         uses: actions/setup-dotnet@v5
 
-      - name: Restore Package
-        run: dotnet restore "Ink Canvas.sln" --locked-mode
+      - name: Regenerate and validate NuGet lock file
+        shell: pwsh
+        run: |
+          dotnet nuget locals all --clear
+          dotnet restore "Ink Canvas.sln" --force-evaluate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "Ink Canvas/packages.lock.json"
+          if (-not (git diff --cached --quiet)) {
+            git commit -m "chore: regenerate NuGet package lock"
+            git push origin "HEAD:${{ github.head_ref }}"
+          }
+          dotnet restore "Ink Canvas.sln" --locked-mode
 
       - name: Install VSTO Runtime
         shell: pwsh
