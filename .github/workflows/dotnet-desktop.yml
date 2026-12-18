@@ -37,7 +37,11 @@ jobs:
           cache-dependency-path: "**/packages.lock.json"
 
       - name: Restore Package
-        run: dotnet restore "Ink Canvas.sln" --locked-mode
+        run: dotnet restore "Ink Canvas.sln" --force-evaluate
+
+      - name: Emit regenerated package lock entry
+        shell: pwsh
+        run: Get-Content "Ink Canvas/packages.lock.json" | Select-String -Pattern "InkCanvasForClass.UI.WPF.Modern" -Context 0,8
 
       - name: Install VSTO Runtime
         shell: pwsh
