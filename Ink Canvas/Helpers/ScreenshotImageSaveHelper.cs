@@ -5,21 +5,28 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
+using OpenCvSharp;
+using OpenCvSharp.Extensions;
 
 namespace Ink_Canvas.Helpers
 {
     /// <summary>
-    /// 截图落盘统一入口：按设置选择格式（PNG/JPG）、JPG 质量、缩放档位（像素倍率 <=1）。
+    /// 截图落盘统一入口：按设置选择格式（PNG/JPG/WEBP）、压缩方式与质量、缩放档位（像素倍率 <=1）。
+    /// PNG 始终无损；JPG 始终有损；WEBP 可在有损（可调质量）与无损之间切换。
     /// 手动截图（存桌面）不走本类，保持原 PNG 原尺寸行为。
     /// </summary>
     internal static class ScreenshotImageSaveHelper
     {
-        /// <summary>格式枚举值：0 = PNG（无损），1 = JPG（有损）。</summary>
+        /// <summary>格式枚举值：0 = PNG（无损），1 = JPG（有损），2 = WEBP（有损/无损）。</summary>
         public const int FormatPng = 0;
         public const int FormatJpeg = 1;
+        public const int FormatWebp = 2;
 
         /// <summary>缩放档位：0=100% 1=75% 2=50% 3=25%。</summary>
         private static readonly double[] ScaleSteps = { 1.0, 0.75, 0.5, 0.25 };
+
+        /// <summary>libwebp 约定质量 &gt;100 时使用无损压缩。</summary>
+        private const int WebpLosslessQuality = 101;
 
         /// <summary>
         /// 根据当前设置返回保存文件应使用的扩展名（小写，含点）。
@@ -31,12 +38,16 @@ namespace Ink_Canvas.Helpers
 
         internal static string GetExtension(int format)
         {
-            return format == FormatJpeg ? ".jpg" : ".png";
+            return format switch
+            {
+                FormatJpeg => ".jpg",
+                FormatWebp => ".webp",
+                _ => ".png"
+            };
         }
 
         /// <summary>
         /// 按设置把位图保存到 path（扩展名由调用方用 <see cref="GetExtension"/> 生成）。
-        /// JPG 质量低于 100 时走指定编码器，其余直接 ImageFormat 保存。
         /// 调用方负责 Dispose bitmap。
         /// </summary>
         internal static void Save(Bitmap bitmap, string path)
@@ -47,13 +58,17 @@ namespace Ink_Canvas.Helpers
             var scaled = ScaleImage(bitmap, settings.ScreenshotScaleMode);
             try
             {
-                if (settings.ScreenshotSaveFormat == FormatJpeg)
+                switch (settings.ScreenshotSaveFormat)
                 {
-                    SaveJpeg(scaled, path, settings.ScreenshotJpegQuality);
-                }
-                else
-                {
-                    scaled.Save(path, ImageFormat.Png);
+                    case FormatJpeg:
+                        SaveJpeg(scaled, path, settings.ScreenshotJpegQuality);
+                        break;
+                    case FormatWebp:
+                        SaveWebp(scaled, path, settings.ScreenshotWebpLossless, settings.ScreenshotJpegQuality);
+                        break;
+                    default:
+                        scaled.Save(path, ImageFormat.Png);
+                        break;
                 }
             }
             finally
@@ -64,8 +79,8 @@ namespace Ink_Canvas.Helpers
 
         private static void SaveJpeg(Bitmap bitmap, string path, long quality)
         {
-            // 质量钳制到 [1, 100]；100 交给编码器等价无损参数，也走编码器保证一致性
-            quality = Math.Max(1, Math.Min(100, quality));
+            // 质量钳制到 [0, 100]，与界面的 0~100 滑块一致
+            quality = Math.Max(0, Math.Min(100, quality));
             var jpegEncoder = GetJpegEncoder();
             if (jpegEncoder == null)
             {
@@ -79,6 +94,41 @@ namespace Ink_Canvas.Helpers
             {
                 encoderParams.Param[0] = qualityParam;
                 bitmap.Save(path, jpegEncoder, encoderParams);
+            }
+        }
+
+        /// <summary>
+        /// 使用 OpenCV（libwebp）编码 WebP。
+        /// 质量参数 1~100 为有损；libwebp 约定 &gt;100 走无损，这里用 101。
+        /// 截图本身不透明，先转为 BGR 再编码，避免多余的 alpha 通道。
+        /// </summary>
+        private static void SaveWebp(Bitmap bitmap, string path, bool lossless, long quality)
+        {
+            using var mat = BitmapConverter.ToMat(bitmap);
+            Mat bgr = null;
+            try
+            {
+                var source = mat;
+                if (mat.Channels() == 4)
+                {
+                    bgr = new Mat();
+                    Cv2.CvtColor(mat, bgr, ColorConversionCodes.BGRA2BGR);
+                    source = bgr;
+                }
+
+                // libwebp 有损质量有效范围为 1~100，界面上的 0 按 1 处理
+                var webpQuality = lossless
+                    ? WebpLosslessQuality
+                    : (int)Math.Max(1, Math.Min(100, quality));
+                Cv2.ImEncode(".webp", source, out var encoded,
+                    new ImageEncodingParam(ImwriteFlags.WebPQuality, webpQuality));
+                if (encoded == null || encoded.Length == 0)
+                    throw new InvalidOperationException("WebP 编码器返回了空数据");
+                File.WriteAllBytes(path, encoded);
+            }
+            finally
+            {
+                bgr?.Dispose();
             }
         }
 

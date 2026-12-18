@@ -1,28 +1,49 @@
-<handy:SettingsPage x:Class="Ink_Canvas.Windows.SettingsViews.Pages.AutomationWorkflowPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:d="http://schemas.microsoft.com/expression/blend" xmlns:local="clr-namespace:Ink_Canvas.Windows.SettingsViews.Pages" xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls" xmlns:c="clr-namespace:Ink_Canvas.Converter" xmlns:props="clr-namespace:Ink_Canvas.Properties" xmlns:sys="clr-namespace:System;assembly=mscorlib" xmlns:dd="urn:gong-wpf-dragdrop" xmlns:touch="clr-namespace:Ink_Canvas.Helpers" xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy" Title="{x:Static props:AutomationStrings.Automation_Title}">
-  <FrameworkElement.Resources>
-    <ResourceDictionary>
-      <c:BooleanToVisibilityConverter x:Key="BoolToVis" />
-      <c:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVis" />
-      <sys:Double x:Key="SettingsCardSpacing">4</sys:Double>
-      <sys:Double x:Key="SettingsCardHeaderIconMaxSize">24</sys:Double>
-      <Style x:Key="StateIndicatorStyle" TargetType="{x:Type Ellipse}">
-        <Style.Triggers>
-          <DataTrigger Value="2" Binding="{Binding State, Mode=OneWay}">
-            <Setter Property="Fill" Value="#FF008000" />
-            <Setter Property="FrameworkElement.ToolTip" Value="已满足" />
-          </DataTrigger>
-          <DataTrigger Value="1" Binding="{Binding State, Mode=OneWay}">
-            <Setter Property="Fill" Value="#FFCD5C5C" />
-            <Setter Property="FrameworkElement.ToolTip" Value="不满足" />
-          </DataTrigger>
-        </Style.Triggers>
-        <Setter Property="Fill" Value="#FFA9A9A9" />
-        <Setter Property="FrameworkElement.ToolTip" Value="未知" />
-      </Style>
-      <local:RulesetLogicalModeToIntConverter x:Key="LogicalModeToIntConverter" />
-    </ResourceDictionary>
-  </FrameworkElement.Resources>
+<handy:SettingsPage x:Class="Ink_Canvas.Windows.SettingsViews.Pages.AutomationWorkflowPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:d="http://schemas.microsoft.com/expression/blend" xmlns:local="clr-namespace:Ink_Canvas.Windows.SettingsViews.Pages" xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls" xmlns:c="clr-namespace:Ink_Canvas.Converter" xmlns:props="clr-namespace:Ink_Canvas.Properties" xmlns:sys="clr-namespace:System;assembly=mscorlib" xmlns:dd="urn:gong-wpf-dragdrop" xmlns:touch="clr-namespace:Ink_Canvas.Helpers" xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy" xmlns:hc="https://handyorg.github.io/handycontrol" Title="{x:Static props:AutomationStrings.Automation_Title}">
+
+  <!-- 本页是三栏固定布局，不能套用 SettingsPage 默认的外层 ScrollViewer（会撑成无限高度，
+       导致内部面板无法获得可视区高度、触屏无法滚动）。这里只保留标题，内容区填满剩余高度。 -->
+  <handy:SettingsPage.Template>
+    <ControlTemplate TargetType="{x:Type handy:SettingsPage}">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="{TemplateBinding Title}"
+                   Margin="40,24,40,0"
+                   FontSize="28"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource PrimaryTextBrush}"
+                   TextWrapping="Wrap" />
+        <ContentPresenter Grid.Row="1"
+                          Content="{TemplateBinding Content}" />
+      </Grid>
+    </ControlTemplate>
+  </handy:SettingsPage.Template>
   <Grid>
+    <Grid.Resources>
+      <ResourceDictionary>
+        <c:BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <c:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVis" />
+        <sys:Double x:Key="SettingsCardSpacing">4</sys:Double>
+        <sys:Double x:Key="SettingsCardHeaderIconMaxSize">24</sys:Double>
+        <Style x:Key="StateIndicatorStyle" TargetType="{x:Type Ellipse}">
+          <Style.Triggers>
+            <DataTrigger Value="2" Binding="{Binding State, Mode=OneWay}">
+              <Setter Property="Fill" Value="#FF008000" />
+              <Setter Property="FrameworkElement.ToolTip" Value="已满足" />
+            </DataTrigger>
+            <DataTrigger Value="1" Binding="{Binding State, Mode=OneWay}">
+              <Setter Property="Fill" Value="#FFCD5C5C" />
+              <Setter Property="FrameworkElement.ToolTip" Value="不满足" />
+            </DataTrigger>
+          </Style.Triggers>
+          <Setter Property="Fill" Value="#FFA9A9A9" />
+          <Setter Property="FrameworkElement.ToolTip" Value="未知" />
+        </Style>
+        <local:RulesetLogicalModeToIntConverter x:Key="LogicalModeToIntConverter" />
+      </ResourceDictionary>
+    </Grid.Resources>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="280" MinWidth="220" />
       <ColumnDefinition Width="Auto" />
@@ -86,7 +107,7 @@
     </Grid>
     <GridSplitter Grid.Column="1" Width="1" Background="{DynamicResource BorderBrush}" />
     <Grid Column="2">
-      <ScrollViewer Name="PresetPanel" PanningMode="VerticalFirst">
+      <ScrollViewer Name="PresetPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalFirst">
         <Grid Margin="20,0,20,0">
           <FrameworkElement.Resources>
             <ResourceDictionary>
@@ -235,21 +256,21 @@
                 <handy:SettingsCard.HeaderIcon>
                   <handy:Icon Glyph="{x:Static handy:SettingsIcons.Back}" />
                 </handy:SettingsCard.HeaderIcon>
-                <ComboBox Name="ComboBoxExitWhiteboardFoldMode" MinWidth="260" SelectionChanged="ComboBoxExitWhiteboardFoldMode_SelectionChanged">
+                <hc:ComboBox Name="ComboBoxExitWhiteboardFoldMode" MinWidth="260" SelectionChanged="ComboBoxExitWhiteboardFoldMode_SelectionChanged">
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.FoldMode_ExitFold_Restore}" />
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.FoldMode_ExitFold_Fold}" />
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.FoldMode_ExitFold_Unfold}" />
-                </ComboBox>
+                </hc:ComboBox>
               </handy:SettingsCard>
               <handy:SettingsCard Header="{x:Static props:AutomationStrings.FoldMode_ExitPPT}" Description="{x:Static props:AutomationStrings.FoldMode_ExitPPTHint}">
                 <handy:SettingsCard.HeaderIcon>
                   <Image Width="20" Height="20" Source="/Resources/Icons-png/PPTTools.png" />
                 </handy:SettingsCard.HeaderIcon>
-                <ComboBox Name="ComboBoxExitPPTFoldMode" MinWidth="260" SelectionChanged="ComboBoxExitPPTFoldMode_SelectionChanged">
+                <hc:ComboBox Name="ComboBoxExitPPTFoldMode" MinWidth="260" SelectionChanged="ComboBoxExitPPTFoldMode_SelectionChanged">
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.FoldMode_ExitFold_Restore}" />
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.FoldMode_ExitFold_Fold}" />
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.FoldMode_ExitFold_Unfold}" />
-                </ComboBox>
+                </hc:ComboBox>
               </handy:SettingsCard>
               <controls:LabeledSettingsCard Name="CardKeepFoldAfterSoftwareExit" Header="{x:Static props:AutomationStrings.Automation_KeepFoldAfterExit}" Description="{x:Static props:AutomationStrings.Automation_KeepFoldAfterExitHint}" Icon="{x:Static handy:SettingsIcons.Pinned}" Toggled="ToggleSwitchKeepFoldAfterSoftwareExit_Toggled" />
               <TextBlock Text="{x:Static props:AutomationStrings.AutoKill_Title}" Style="{StaticResource SettingsSectionHeaderStyle}" />
@@ -265,55 +286,63 @@
               <controls:LabeledSettingsCard Name="CardAutoEnterAnnotationModeWhenExitFoldMode" Header="{x:Static props:AutomationStrings.FoldMode_ExitToAnnotation}" Description="{x:Static props:AutomationStrings.FoldMode_ExitToAnnotationHint}" Icon="{x:Static handy:SettingsIcons.Edit}" Toggled="ToggleSwitchAutoEnterAnnotationModeWhenExitFoldMode_Toggled" />
               <controls:LabeledSettingsCard Name="CardAutoEnterAnnotationAfterKillHite" Header="{x:Static props:AutomationStrings.AutoKill_HiteAfterKillEnterAnnotation}" IconSource="/Resources/Icons-png/HiteAnnotation.png" Toggled="ToggleSwitchAutoEnterAnnotationAfterKillHite_Toggled" />
               <TextBlock Text="{x:Static props:StorageStrings.AutoSave_Title}" Style="{StaticResource SettingsSectionHeaderStyle}" />
-              <handy:SettingsExpander Header="{x:Static props:StorageStrings.Storage_ScreenshotSettings}" Description="{x:Static props:StorageStrings.Storage_ScreenshotSettingsDesc}" IsExpanded="{Binding IsOn, ElementName=ToggleSwitchSaveScreenshotsInDateFolders, Mode=OneWay}">
-                <handy:SettingsExpander.HeaderIcon>
+              <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_ScreenshotSettings}" Description="{x:Static props:StorageStrings.Storage_ScreenshotSettingsDesc}">
+                <handy:SettingsCard.HeaderIcon>
                   <handy:Icon Glyph="{x:Static handy:SettingsIcons.Camera}" />
-                </handy:SettingsExpander.HeaderIcon>
+                </handy:SettingsCard.HeaderIcon>
                 <handy:Switch x:Name="ToggleSwitchSaveScreenshotsInDateFolders" Toggled="ToggleSwitchSaveScreenshotsInDateFolders_Toggled" />
-                <handy:SettingsExpander.Items>
+              </handy:SettingsCard>
                   <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_ScreenshotFormat}">
-                    <handy:SettingsCard.HeaderIcon>
-                      <handy:Icon Glyph="{x:Static handy:SettingsIcons.Photo}" />
-                    </handy:SettingsCard.HeaderIcon>
-                    <ComboBox Name="ComboBoxScreenshotFormat" SelectionChanged="ComboBoxScreenshotFormat_SelectionChanged">
-                      <ComboBoxItem Content="PNG" Tag="0" />
-                      <ComboBoxItem Content="JPG" Tag="1" />
-                    </ComboBox>
-                  </handy:SettingsCard>
-                  <handy:SettingsCard x:Name="CardScreenshotJpegQuality" Header="{x:Static props:StorageStrings.Storage_ScreenshotJpegQuality}" Visibility="Collapsed">
-                    <handy:SettingsCard.HeaderIcon>
-                      <handy:Icon Glyph="{x:Static handy:SettingsIcons.Crop}" />
-                    </handy:SettingsCard.HeaderIcon>
-                    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                      <TextBlock Name="ScreenshotJpegQualityText" VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right" />
-                      <Slider Name="ScreenshotJpegQualitySlider" Width="200" Minimum="50" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="None" ValueChanged="ScreenshotJpegQualitySlider_ValueChanged" />
-                    </handy:SimpleStackPanel>
-                  </handy:SettingsCard>
-                  <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_ScreenshotScale}">
-                    <handy:SettingsCard.HeaderIcon>
-                      <handy:Icon Glyph="{x:Static handy:SettingsIcons.Zoom}" />
-                    </handy:SettingsCard.HeaderIcon>
-                    <ComboBox Name="ComboBoxScreenshotScale" SelectionChanged="ComboBoxScreenshotScale_SelectionChanged">
-                      <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotScale_100}" Tag="0" />
-                      <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotScale_75}" Tag="1" />
-                      <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotScale_50}" Tag="2" />
-                      <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotScale_25}" Tag="3" />
-                    </ComboBox>
-                  </handy:SettingsCard>
-                  <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_AutoSaveInkOnScreenshot}">
-                    <handy:SettingsCard.HeaderIcon>
-                      <handy:Icon Glyph="{x:Static handy:SettingsIcons.Save}" />
-                    </handy:SettingsCard.HeaderIcon>
-                    <handy:Switch x:Name="ToggleSwitchAutoSaveStrokesAtScreenshot" Toggled="ToggleSwitchAutoSaveStrokesAtScreenshot_Toggled" />
-                  </handy:SettingsCard>
-                  <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_AutoScreenshotOnClear}">
-                    <handy:SettingsCard.HeaderIcon>
-                      <handy:Icon Glyph="{x:Static handy:SettingsIcons.Save}" />
-                    </handy:SettingsCard.HeaderIcon>
-                    <handy:Switch x:Name="ToggleSwitchAutoSaveStrokesAtClear" Toggled="ToggleSwitchAutoSaveStrokesAtClear_Toggled" />
-                  </handy:SettingsCard>
-                </handy:SettingsExpander.Items>
-              </handy:SettingsExpander>
+                <handy:SettingsCard.HeaderIcon>
+                  <handy:Icon Glyph="{x:Static handy:SettingsIcons.Photo}" />
+                </handy:SettingsCard.HeaderIcon>
+                <hc:ComboBox Name="ComboBoxScreenshotFormat" SelectionChanged="ComboBoxScreenshotFormat_SelectionChanged">
+                  <ComboBoxItem Content="PNG" Tag="0" />
+                  <ComboBoxItem Content="JPG" Tag="1" />
+                  <ComboBoxItem Content="WEBP" Tag="2" />
+                </hc:ComboBox>
+              </handy:SettingsCard>
+              <handy:SettingsCard x:Name="CardScreenshotWebpMode" Header="{x:Static props:StorageStrings.Storage_ScreenshotWebpMode}" Description="{x:Static props:StorageStrings.Storage_ScreenshotWebpModeDesc}" Visibility="Collapsed">
+                <handy:SettingsCard.HeaderIcon>
+                  <handy:Icon Glyph="{x:Static handy:SettingsIcons.Photo}" />
+                </handy:SettingsCard.HeaderIcon>
+                <hc:ComboBox Name="ComboBoxScreenshotWebpMode" SelectionChanged="ComboBoxScreenshotWebpMode_SelectionChanged">
+                  <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotWebpLossless}" Tag="0" />
+                  <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotWebpLossy}" Tag="1" />
+                </hc:ComboBox>
+              </handy:SettingsCard>
+              <handy:SettingsCard x:Name="CardScreenshotJpegQuality" Header="{x:Static props:StorageStrings.Storage_ScreenshotJpegQuality}" Visibility="Collapsed">
+                <handy:SettingsCard.HeaderIcon>
+                  <handy:Icon Glyph="{x:Static handy:SettingsIcons.Crop}" />
+                </handy:SettingsCard.HeaderIcon>
+                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Name="ScreenshotJpegQualityText" VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right" />
+                  <Slider Name="ScreenshotJpegQualitySlider" Width="200" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="None" ValueChanged="ScreenshotJpegQualitySlider_ValueChanged" />
+                </handy:SimpleStackPanel>
+              </handy:SettingsCard>
+              <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_ScreenshotScale}">
+                <handy:SettingsCard.HeaderIcon>
+                  <handy:Icon Glyph="{x:Static handy:SettingsIcons.Zoom}" />
+                </handy:SettingsCard.HeaderIcon>
+                <hc:ComboBox Name="ComboBoxScreenshotScale" SelectionChanged="ComboBoxScreenshotScale_SelectionChanged">
+                  <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotScale_100}" Tag="0" />
+                  <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotScale_75}" Tag="1" />
+                  <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotScale_50}" Tag="2" />
+                  <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_ScreenshotScale_25}" Tag="3" />
+                </hc:ComboBox>
+              </handy:SettingsCard>
+              <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_AutoSaveInkOnScreenshot}">
+                <handy:SettingsCard.HeaderIcon>
+                  <handy:Icon Glyph="{x:Static handy:SettingsIcons.Save}" />
+                </handy:SettingsCard.HeaderIcon>
+                <handy:Switch x:Name="ToggleSwitchAutoSaveStrokesAtScreenshot" Toggled="ToggleSwitchAutoSaveStrokesAtScreenshot_Toggled" />
+              </handy:SettingsCard>
+              <handy:SettingsCard Header="{x:Static props:StorageStrings.Storage_AutoScreenshotOnClear}">
+                <handy:SettingsCard.HeaderIcon>
+                  <handy:Icon Glyph="{x:Static handy:SettingsIcons.Save}" />
+                </handy:SettingsCard.HeaderIcon>
+                <handy:Switch x:Name="ToggleSwitchAutoSaveStrokesAtClear" Toggled="ToggleSwitchAutoSaveStrokesAtClear_Toggled" />
+              </handy:SettingsCard>
               <controls:LabeledSettingsCard Name="CardSaveStrokesAsXML" Header="{x:Static props:StorageStrings.Storage_SaveAsXml}" Icon="{x:Static handy:SettingsIcons.Save}" Toggled="ToggleSwitchSaveStrokesAsXML_Toggled" />
               <controls:LabeledSettingsCard Name="CardSaveStrokesAsUInk" Header="{x:Static props:StorageStrings.Storage_SaveAsUInk}" Icon="{x:Static handy:SettingsIcons.Save}" Toggled="ToggleSwitchSaveStrokesAsUInK_Toggled" />
               <controls:LabeledSettingsCard Name="CardEnableAutoSaveStrokes" Header="{x:Static props:StorageStrings.Storage_AutoSaveInk}" Description="{x:Static props:CanvasStrings.CanvasAndInkPanel_Hint_9}" Icon="{x:Static handy:SettingsIcons.Save}" Toggled="ToggleSwitchEnableAutoSaveStrokes_Toggled" />
@@ -321,26 +350,26 @@
                 <handy:SettingsCard.HeaderIcon>
                   <handy:Icon Glyph="{x:Static handy:SettingsIcons.QuietHours}" />
                 </handy:SettingsCard.HeaderIcon>
-                <ComboBox Name="ComboBoxAutoSaveStrokesInterval" SelectionChanged="ComboBoxAutoSaveStrokesInterval_SelectionChanged">
+                <hc:ComboBox Name="ComboBoxAutoSaveStrokesInterval" SelectionChanged="ComboBoxAutoSaveStrokesInterval_SelectionChanged">
                   <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_1Min}" Tag="1" />
                   <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_3Min}" Tag="3" />
                   <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_5Min}" Tag="5" />
                   <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_10Min}" Tag="10" />
                   <ComboBoxItem Content="{x:Static props:StorageStrings.Storage_AutoSaveInterval_30Min}" Tag="30" />
-                </ComboBox>
+                </hc:ComboBox>
               </handy:SettingsCard>
               <controls:LabeledSettingsCard Name="CardAutoDelSavedFiles" Header="{x:Static props:StorageStrings.Storage_AutoDeleteTitle}" Icon="{x:Static handy:SettingsIcons.Delete}" Toggled="ToggleSwitchAutoDelSavedFiles_Toggled" />
               <handy:SettingsCard Header="{x:Static props:AutomationStrings.Storage_AutoDeleteDaysThreshold}">
                 <handy:SettingsCard.HeaderIcon>
                   <handy:Icon Glyph="{x:Static handy:SettingsIcons.Calendar}" />
                 </handy:SettingsCard.HeaderIcon>
-                <ComboBox Name="ComboBoxAutoDelSavedFilesDaysThreshold" SelectionChanged="ComboBoxAutoDelSavedFilesDaysThreshold_SelectionChanged">
+                <hc:ComboBox Name="ComboBoxAutoDelSavedFilesDaysThreshold" SelectionChanged="ComboBoxAutoDelSavedFilesDaysThreshold_SelectionChanged">
                   <ComboBoxItem Content="7" />
                   <ComboBoxItem Content="14" />
                   <ComboBoxItem Content="30" />
                   <ComboBoxItem Content="60" />
                   <ComboBoxItem Content="90" />
-                </ComboBox>
+                </hc:ComboBox>
               </handy:SettingsCard>
               <handy:SettingsCard Header="{x:Static props:AutomationStrings.Storage_MinAutomationStrokes}">
                 <handy:SettingsCard.HeaderIcon>
@@ -354,7 +383,7 @@
                 <handy:SettingsExpander.HeaderIcon>
                   <handy:Icon Glyph="{x:Static handy:SettingsIcons.Edit}" />
                 </handy:SettingsExpander.HeaderIcon>
-                <ComboBox Name="ComboBoxSaveFileNamePreset" SelectionChanged="ComboBoxSaveFileNamePreset_SelectionChanged">
+                <hc:ComboBox Name="ComboBoxSaveFileNamePreset" SelectionChanged="ComboBoxSaveFileNamePreset_SelectionChanged">
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.Automation_SaveFileName_Timestamp}" Tag="{}{datetime}" />
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.Automation_SaveFileName_Date}" Tag="{}{date}" />
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.Automation_SaveFileName_DateTime}" Tag="{}{date}_{time}" />
@@ -362,7 +391,7 @@
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.Automation_SaveFileName_DateModePage}" Tag="{}{date}_{mode}_Page-{page}" />
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.Automation_SaveFileName_DateModePageCount}" Tag="{}{date}_{mode}_Page-{page}_Strokes-{count}" />
                   <ComboBoxItem Content="{x:Static props:AutomationStrings.Automation_SaveFileName_Custom}" Tag="__custom__" />
-                </ComboBox>
+                </hc:ComboBox>
                 <handy:SettingsExpander.Items>
                   <handy:SettingsCard x:Name="CardCustomSaveFileNameTemplate" Header="{x:Static props:AutomationStrings.Automation_SaveFileName_CustomTemplate_Header}" Description="{x:Static props:AutomationStrings.Automation_SaveFileName_CustomTemplate_Desc}" Visibility="Collapsed">
                     <TextBox Name="TextBoxCustomSaveFileNameTemplate" MinWidth="260" LostFocus="TextBoxCustomSaveFileNameTemplate_LostFocus" />
@@ -493,7 +522,7 @@
           </Grid>
         </Grid>
       </ScrollViewer>
-      <ScrollViewer Name="WorkflowEditorPanel" Visibility="Collapsed" Padding="16,8">
+      <ScrollViewer Name="WorkflowEditorPanel" Visibility="Collapsed" Padding="16,8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalFirst">
         <StackPanel DataContext="{Binding SelectedWorkflow, Mode=OneWay}">
           <FrameworkElement.Style>
             <Style TargetType="{x:Type StackPanel}">
@@ -543,7 +572,7 @@
                           <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="10" VerticalAlignment="Center" Opacity="0.45" />
                         </Border>
                         <Button Grid.Column="1" Content="✕" Padding="4,0" Margin="0,0,8,0" ToolTip="删除" Tag="{Binding}" Click="BtnRemoveTrigger_Click" />
-                        <ComboBox Grid.Column="2" ItemsSource="{x:Static local:AutomationWorkflowPage.RegisteredTriggersList}" DisplayMemberPath="Name" SelectedValuePath="Id" Padding="8,6" MinWidth="150" VerticalAlignment="Center" SelectedValue="{Binding Id, Mode=TwoWay}" Tag="{Binding}" SelectionChanged="ComboBoxTriggerType_SelectionChanged" />
+                        <hc:ComboBox Grid.Column="2" ItemsSource="{x:Static local:AutomationWorkflowPage.RegisteredTriggersList}" DisplayMemberPath="Name" SelectedValuePath="Id" MinWidth="150" VerticalAlignment="Center" SelectedValue="{Binding Id, Mode=TwoWay}" Tag="{Binding}" SelectionChanged="ComboBoxTriggerType_SelectionChanged" />
                       </Grid>
                     </Border>
                   </DataTemplate>
@@ -562,10 +591,10 @@
               <TextBlock Name="ConditionDisabledHint" Text="工作流运行时不会考虑条件。" Opacity="0.5" Margin="0,0,0,8" />
               <StackPanel Name="ConditionEditorPanel">
                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                  <ComboBox Name="ComboBoxRulesetMode" Padding="8,6" Margin="0,0,8,0" SelectionChanged="ComboBoxRulesetMode_SelectionChanged">
+                  <hc:ComboBox Name="ComboBoxRulesetMode" Margin="0,0,8,0" SelectionChanged="ComboBoxRulesetMode_SelectionChanged">
                     <ComboBoxItem Content="当以下任意条件组满足时" />
                     <ComboBoxItem Content="当以下所有条件组满足时" />
-                  </ComboBox>
+                  </hc:ComboBox>
                   <CheckBox Name="CheckBoxRulesetReversed" Content="反转" Margin="0,0,8,0" VerticalAlignment="Center" Checked="CheckBoxRulesetReversed_Changed" Unchecked="CheckBoxRulesetReversed_Changed" />
                   <Button Content="添加组" Padding="8,4" VerticalAlignment="Center" Click="BtnAddRuleGroup_Click" />
                   <Ellipse Name="EllipseRulesetState" Width="10" Height="10" Margin="8,0,0,0" VerticalAlignment="Center" Fill="#FFA9A9A9" />
@@ -584,10 +613,10 @@
                           </Border>
                           <StackPanel Grid.Column="1">
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
-                              <ComboBox Padding="8,6" Margin="0,0,8,0" SelectedIndex="{Binding Mode, Converter={StaticResource LogicalModeToIntConverter}, Mode=TwoWay}" Tag="{Binding}" SelectionChanged="ComboBoxGroupMode_SelectionChanged">
+                              <hc:ComboBox Margin="0,0,8,0" SelectedIndex="{Binding Mode, Converter={StaticResource LogicalModeToIntConverter}, Mode=TwoWay}" Tag="{Binding}" SelectionChanged="ComboBoxGroupMode_SelectionChanged">
                                 <ComboBoxItem Content="当以下任意条件满足时" />
                                 <ComboBoxItem Content="当以下所有条件满足时" />
-                              </ComboBox>
+                              </hc:ComboBox>
                               <CheckBox Content="反转" Margin="0,0,8,0" VerticalAlignment="Center" IsChecked="{Binding IsReversed}" Checked="CheckBoxGroupReversed_Changed" Unchecked="CheckBoxGroupReversed_Changed" />
                               <Button Content="添加规则" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center" Tag="{Binding}" Click="BtnAddRuleToGroup_Click" />
                               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -611,7 +640,7 @@
                                     <Button Grid.Column="0" Content="✕" FontSize="10" Padding="4,1" Margin="0,0,4,0" ToolTip="删除" Tag="{Binding}" Click="BtnRemoveRule_Click" />
                                     <Ellipse Grid.Column="1" Width="8" Height="8" Margin="0,0,4,0" VerticalAlignment="Center" Style="{StaticResource StateIndicatorStyle}" />
                                     <CheckBox Grid.Column="2" Content="反转" Margin="0,0,4,0" VerticalAlignment="Center" IsChecked="{Binding IsReversed}" Checked="CheckBoxRuleReversed_Changed" Unchecked="CheckBoxRuleReversed_Changed" />
-                                    <ComboBox Grid.Column="3" ItemsSource="{x:Static local:AutomationWorkflowPage.RegisteredRulesList}" DisplayMemberPath="Name" SelectedValuePath="Id" Padding="8,6" SelectedValue="{Binding Id, Mode=TwoWay}" Tag="{Binding}" SelectionChanged="ComboBoxRuleType_SelectionChanged" />
+                                    <hc:ComboBox Grid.Column="3" ItemsSource="{x:Static local:AutomationWorkflowPage.RegisteredRulesList}" DisplayMemberPath="Name" SelectedValuePath="Id" SelectedValue="{Binding Id, Mode=TwoWay}" Tag="{Binding}" SelectionChanged="ComboBoxRuleType_SelectionChanged" />
                                     <local:AutomationSettingsPresenter SettingsChanged="RuleSettingsPresenter_SettingsChanged" Grid.Column="4" Margin="8,0,0,0" VerticalAlignment="Center" Item="{Binding}" />
                                   </Grid>
                                 </DataTemplate>
@@ -647,7 +676,7 @@
                           <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="10" VerticalAlignment="Center" Opacity="0.45" />
                         </Border>
                         <Button Grid.Column="1" Content="✕" Padding="4,0" Margin="0,0,8,0" ToolTip="删除" Tag="{Binding}" Click="BtnRemoveAction_Click" />
-                        <ComboBox Grid.Column="2" ItemsSource="{x:Static local:AutomationWorkflowPage.RegisteredActionsList}" DisplayMemberPath="Name" SelectedValuePath="Id" Padding="8,6" MinWidth="150" VerticalAlignment="Center" SelectedValue="{Binding Id, Mode=TwoWay}" Tag="{Binding}" SelectionChanged="ComboBoxActionType_SelectionChanged" />
+                        <hc:ComboBox Grid.Column="2" ItemsSource="{x:Static local:AutomationWorkflowPage.RegisteredActionsList}" DisplayMemberPath="Name" SelectedValuePath="Id" MinWidth="150" VerticalAlignment="Center" SelectedValue="{Binding Id, Mode=TwoWay}" Tag="{Binding}" SelectionChanged="ComboBoxActionType_SelectionChanged" />
                         <local:AutomationSettingsPresenter SettingsChanged="ActionSettingsPresenter_SettingsChanged" Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center" Item="{Binding}" />
                       </Grid>
                     </Border>
