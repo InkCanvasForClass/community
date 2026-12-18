@@ -187,38 +187,54 @@ namespace InkCanvas.Calibration.Tests
 
         private static void ShapeAndPenToolbarHighlightsStayInSync()
         {
-            var window = CreateWindow(false);
-            Set(window, "_isVideoPresenterSpecialMode", false);
-            var views = new Dictionary<string, FrameworkElement>();
-            Set(window, "_boardToolbarViews", views);
-
-            BoardToolbarButton MakeButton(string id)
+            var previousSettings = SettingsManager.Settings;
+            try
             {
-                var button = new BoardToolbarButton();
-                button.Background = Brushes.Blue;
-                button.Foreground = Brushes.Black;
-                views[id] = button;
-                return button;
+                SettingsManager.Settings = new Settings();
+                var window = CreateWindow(false);
+                Set(window, "_isVideoPresenterSpecialMode", false);
+                Set(window, "FloatBarForegroundColor", Color.FromRgb(24, 24, 27));
+                var views = new Dictionary<string, FrameworkElement>();
+                Set(window, "_boardToolbarViews", views);
+
+                BoardToolbarButton MakeButton(string id)
+                {
+                    var button = new BoardToolbarButton();
+                    button.Background = Brushes.Blue;
+                    button.Foreground = Brushes.Black;
+                    views[id] = button;
+                    return button;
+                }
+
+                var pen = MakeButton("board.pen");
+                var select = MakeButton("board.select");
+                var eraser = MakeButton("board.eraser");
+                var shape = MakeButton("board.shape");
+                var floatingShape = new ToolbarImageButton();
+                Set(window, "<ShapeDrawFloatingBarBtn>k__BackingField", floatingShape);
+
+                Set(window, "_currentToolMode", "shape");
+                Call(window, "HideSubPanels", "shape", false, false);
+                Check(!ReferenceEquals(shape.Background, Brushes.Transparent)
+                      && ReferenceEquals(pen.Background, Brushes.Transparent)
+                      && ReferenceEquals(select.Background, Brushes.Transparent)
+                      && ReferenceEquals(eraser.Background, Brushes.Transparent),
+                    "Shape mode did not move the board toolbar highlight to the shape button");
+                Check((floatingShape.Icon.Brush as SolidColorBrush)?.Color == Color.FromRgb(37, 99, 235),
+                    "Shape mode did not highlight the floating toolbar shape icon");
+
+                Set(window, "_currentToolMode", "pen");
+                Call(window, "HideSubPanels", "pen", false, false);
+                Check(!ReferenceEquals(pen.Background, Brushes.Transparent)
+                      && ReferenceEquals(shape.Background, Brushes.Transparent),
+                    "Restoring pen mode did not move the board toolbar highlight away from shape");
+                Check((floatingShape.Icon.Brush as SolidColorBrush)?.Color == Color.FromRgb(24, 24, 27),
+                    "Restoring pen mode left the floating toolbar shape icon highlighted");
             }
-
-            var pen = MakeButton("board.pen");
-            var select = MakeButton("board.select");
-            var eraser = MakeButton("board.eraser");
-            var shape = MakeButton("board.shape");
-
-            Set(window, "_currentToolMode", "shape");
-            Call(window, "HideSubPanels", "shape", false, false);
-            Check(!ReferenceEquals(shape.Background, Brushes.Transparent)
-                  && ReferenceEquals(pen.Background, Brushes.Transparent)
-                  && ReferenceEquals(select.Background, Brushes.Transparent)
-                  && ReferenceEquals(eraser.Background, Brushes.Transparent),
-                "Shape mode did not move the board toolbar highlight to the shape button");
-
-            Set(window, "_currentToolMode", "pen");
-            Call(window, "HideSubPanels", "pen", false, false);
-            Check(!ReferenceEquals(pen.Background, Brushes.Transparent)
-                  && ReferenceEquals(shape.Background, Brushes.Transparent),
-                "Restoring pen mode did not move the board toolbar highlight away from shape");
+            finally
+            {
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void VideoBoothComponentUsesEntryLabelWithoutHighlight()

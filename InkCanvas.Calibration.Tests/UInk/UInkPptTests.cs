@@ -51,6 +51,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             suite.Test(nameof(ClearedRestoredArchiveCanReplaceOriginal), ClearedRestoredArchiveCanReplaceOriginal);
             suite.Test(nameof(UInkShowArchiveRestoresAfterReorder), UInkShowArchiveRestoresAfterReorder);
             suite.Test(nameof(UInkShowArchiveKeepsUnboundAndPositionPages), UInkShowArchiveKeepsUnboundAndPositionPages);
+            suite.Test(nameof(UInkShowArchiveDoesNotAccumulateUnboundPages), UInkShowArchiveDoesNotAccumulateUnboundPages);
             suite.Test(nameof(LegacyOnlyShowArchiveRestores), LegacyOnlyShowArchiveRestores);
             suite.Test(nameof(UInkShowArchiveWinsOverLegacy), UInkShowArchiveWinsOverLegacy);
             suite.Test(nameof(XmlShowArchiveKeepsLegacyBehavior), XmlShowArchiveKeepsLegacyBehavior);
@@ -516,6 +517,41 @@ namespace InkCanvas.Calibration.Tests.UInk
             var bound = projection.Pages.Single(page => page.SlideId == 42);
             bound.EnsureMaterialized();
             c.Near(20, ArchiveStrokeX(bound.FinalStrokes), "next archive keeps slide 42 ink on its own page", 0.02);
+        });
+
+        private static void UInkShowArchiveDoesNotAccumulateUnboundPages(UInkChecks c) => WithShowArchive(async folder =>
+        {
+            int[] ids = { 41, 42 };
+            var first = ArchiveShow(ids, out var canvas, out _);
+            AddArchiveStroke(canvas, 10);
+            await first.SavePptShowArchiveAsync(folder, ids.Length);
+
+            for (int cycle = 0; cycle < 3; cycle++)
+            {
+                var reopened = ArchiveShow(ids, out var restored, out var agent);
+                var emptyMap = new PptSlideMap(null);
+                typeof(MainWindow).GetField("_showSlides", fields).SetValue(reopened, emptyMap);
+                typeof(MainWindow).GetField("_confirmedSlides", fields).SetValue(reopened, emptyMap);
+                typeof(PPTAgentLinkManager).GetField("_lastState", fields).SetValue(agent, new PPTState
+                {
+                    SlideIds = null, SlideId = 41, SlideIndex = 1, TotalSlides = ids.Length
+                });
+
+                string archive = await reopened.LoadPptShowArchiveAsync(folder, 0);
+                string notice = await reopened.RestorePptShowUInkAsync(archive, ids.Length);
+                c.Equal(PptRestoreNotice(0, 2), notice, $"cycle {cycle}: incomplete slide map restores both pages");
+                c.Near(10, ArchiveStrokeX(restored.Strokes), $"cycle {cycle}: archived stroke survives", 0.02);
+
+                var fullMap = new PptSlideMap(ids);
+                typeof(MainWindow).GetField("_showSlides", fields).SetValue(reopened, fullMap);
+                typeof(MainWindow).GetField("_confirmedSlides", fields).SetValue(reopened, fullMap);
+                SetArchiveAgentState(agent, ids, 1, 41);
+                await reopened.SavePptShowArchiveAsync(folder, ids.Length);
+
+                var projection = UInkIccMapper.BuildPageIndex(
+                    UInkReader.Read(Path.Combine(folder, "slides.uink")), 1, 1);
+                c.Equal(0, projection.RetainedPages.Count, $"cycle {cycle}: no retained duplicates");
+            }
         });
 
         private static void LegacyOnlyShowArchiveRestores(UInkChecks c) => WithShowArchive(async folder =>

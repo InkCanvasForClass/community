@@ -458,7 +458,10 @@ namespace InkCanvas.Calibration.Tests
 
         private static void PointGroupingRetainsRealPalmInput()
         {
-            using var fixture = new Fixture(TranslationSettings());
+            var settings = TranslationSettings();
+            settings.Canvas.EnablePalmEraser = true;
+            settings.Canvas.PalmMultiTouchEnabled = true;
+            using var fixture = new Fixture(settings);
             SettingsManager.Settings.Advanced.TouchCalibration = new TouchCalibrationRecord
             {
                 UsePointGrouping = true, OutlineWidth = 100, OutlineHeight = 80,
@@ -2048,40 +2051,43 @@ namespace InkCanvas.Calibration.Tests
 
         private static void BoothPenMouseUsesRawInputStack()
         {
-            var settings = TranslationSettings();
-            settings.Input.UseRawInputStack = true;
-            settings.Input.UseRawInputMouse = true;
-            settings.Input.ContinuousCanvasInput = true;
-            settings.Input.RawInputRealtimeSmoothing = false;
+            foreach (bool rawMouse in new[] { true, false })
+            {
+                var settings = TranslationSettings();
+                settings.Input.UseRawInputStack = true;
+                settings.Input.UseRawInputMouse = rawMouse;
+                settings.Input.ContinuousCanvasInput = true;
+                settings.Input.RawInputRealtimeSmoothing = false;
 
-            using var fixture = new Fixture(settings, InkCanvasEditingMode.None, "pen");
-            Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
-            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
-            Set(fixture.Window, "_rawInputInitialized", true);
+                using var fixture = new Fixture(settings, InkCanvasEditingMode.None, "pen");
+                Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+                Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                Set(fixture.Window, "_rawInputInitialized", true);
 
-            int strokesBefore = fixture.Canvas.Strokes.Count;
-            Point downPoint = fixture.Window.PointToScreen(new Point(220, 180));
-            Point movePoint = fixture.Window.PointToScreen(new Point(260, 200));
-            Point upPoint = fixture.Window.PointToScreen(new Point(300, 220));
-            var handleMouse = typeof(MainWindow).GetMethod("HandleRawMouseEvent", Members);
+                int strokesBefore = fixture.Canvas.Strokes.Count;
+                Point downPoint = fixture.Window.PointToScreen(new Point(220, 180));
+                Point movePoint = fixture.Window.PointToScreen(new Point(260, 200));
+                Point upPoint = fixture.Window.PointToScreen(new Point(300, 220));
+                var handleMouse = typeof(MainWindow).GetMethod("HandleRawMouseEvent", Members);
 
-            object MakeEv(bool down, bool up, bool move, bool leftDown) =>
-                new TouchSuite.RawInput.RawMouseInput.Event(
-                    IntPtr.Zero, 0,
-                    (int)Math.Round((down ? downPoint : up ? upPoint : movePoint).X),
-                    (int)Math.Round((down ? downPoint : up ? upPoint : movePoint).Y),
-                    down, up, move, 0, 0u, leftDown, 0, 0, 0, false, false);
+                object MakeEv(bool down, bool up, bool move, bool leftDown) =>
+                    new TouchSuite.RawInput.RawMouseInput.Event(
+                        IntPtr.Zero, 0,
+                        (int)Math.Round((down ? downPoint : up ? upPoint : movePoint).X),
+                        (int)Math.Round((down ? downPoint : up ? upPoint : movePoint).Y),
+                        down, up, move, 0, 0u, leftDown, 0, 0, 0, false, false);
 
-            handleMouse.Invoke(fixture.Window, new[] { MakeEv(true, false, false, true), 0L });
-            handleMouse.Invoke(fixture.Window, new[] { MakeEv(false, false, true, true), 0L });
-            handleMouse.Invoke(fixture.Window, new[] { MakeEv(false, true, false, false), 0L });
-            Pump();
+                handleMouse.Invoke(fixture.Window, new[] { MakeEv(true, false, false, true), 0L });
+                handleMouse.Invoke(fixture.Window, new[] { MakeEv(false, false, true, true), 0L });
+                handleMouse.Invoke(fixture.Window, new[] { MakeEv(false, true, false, false), 0L });
+                Pump();
 
-            Check(fixture.Canvas.Strokes.Count == strokesBefore + 1,
-                "Video booth pen tool ignored RawInput mouse writing");
-            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
-                "Video booth RawInput mouse writing re-enabled WPF InkCanvas");
+                Check(fixture.Canvas.Strokes.Count == strokesBefore + 1,
+                    $"Video booth pen tool ignored RawInput mouse writing (rawMouse={rawMouse})");
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                    $"Video booth RawInput mouse writing re-enabled WPF InkCanvas (rawMouse={rawMouse})");
+            }
         }
 
         // Initialize the WPF base only, without starting the app's hardware, plugins or background services.

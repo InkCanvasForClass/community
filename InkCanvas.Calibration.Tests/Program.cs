@@ -186,6 +186,10 @@ namespace InkCanvas.Calibration.Tests
             var window = (MainWindow)FormatterServices.GetUninitializedObject(typeof(MainWindow));
             // Initialize WPF only, without starting the canvas, plugins or background services.
             typeof(Window).GetConstructor(Type.EmptyTypes).Invoke(window, Array.Empty<object>());
+            var lifecycleField = typeof(MainWindow).GetField("_pptPresentationLifecycle", Members);
+            if (lifecycleField != null && lifecycleField.GetValue(window) == null)
+                lifecycleField.SetValue(window, Activator.CreateInstance(lifecycleField.FieldType, true));
+            var targetMarginProperty = typeof(MainWindow).GetProperty("FloatingBarTargetMargin", Members);
             Window toolbar = null;
             try
             {
@@ -195,9 +199,13 @@ namespace InkCanvas.Calibration.Tests
                     "AutoFlipBackWhenSpaceSufficient must default to false");
                 appearance.DisableToolbarAnimation = true;
                 SettingsManager.Settings.Advanced.IsEnableAvoidFullScreenHelper = true;
+                SettingsManager.Settings.Advanced.AvoidFullScreenPolicy = AvoidFullScreenPolicy.WorkArea;
                 toolbar = (Window)Activator.CreateInstance(typeof(Ink_Canvas.Windows.FloatingToolbarWindow),
                     Members, null, new object[] { window }, null);
                 Set(window, "_floatingToolbarWindow", toolbar);
+                var springField = typeof(MainWindow).GetField("_floatingBarWindowSpring", Members);
+                if (springField != null && springField.GetValue(window) == null)
+                    springField.SetValue(window, Activator.CreateInstance(springField.FieldType, true));
                 Set(window, "GridForFloatingBarDraging", new Grid());
                 foreach (var popup in new[] { "BorderTools", "BoardBorderToolsPopup", "BorderDrawShape", "BoardBorderDrawShape" })
                     Set(window, popup, new Popup());
@@ -222,51 +230,59 @@ namespace InkCanvas.Calibration.Tests
                     double edge = preferEnd ? 10 : screen - 60;
                     double oppositeEdge = preferEnd ? screen - 60 : 10;
                     double start = preferEnd ? edge - 150 : edge;
-                    bar.Margin = vertical ? new Thickness(100, start, -2000, -200) : new Thickness(start, 100, -2000, -200);
+                    var initialMargin = vertical ? new Thickness(100, start, -2000, -200) : new Thickness(start, 100, -2000, -200);
+                    bar.Margin = initialMargin;
+                    targetMarginProperty.SetValue(window, initialMargin);
                     Set(window, "_floatingBarCenterLineTarget", screen / 2);
                     Set(window, "_floatingBarCenterTopTarget", 600d);
                     Set(window, "_floatingBarCenteredMode", false);
                     void CheckEdge(string stage, double expectedHead)
                     {
-                        Check((root.Children.IndexOf(head) == 0) == preferEnd, $"{position}/{stage}: flipped outward");
+                        double extent = Field<double>(window, vertical ? "_cachedFloatingBarHeight" : "_cachedFloatingBarWidth");
+                        double headExtent = Field<double>(window, vertical ? "_cachedFloatingBarHeadHeight" : "_cachedFloatingBarHeadWidth");
+                        Check((root.Children.IndexOf(head) == 0) == preferEnd,
+                            $"{position}/flip={flipContent}/{stage}: flipped outward " +
+                            $"(head={expectedHead:F1}, extent={extent:F1}, headExtent={headExtent:F1}, screen={screen:F1})");
                         double actual = (double)Call(window, vertical ? "GetCurrentFloatingBarHeadTop" : "GetCurrentFloatingBarHeadLeft");
                         Check(Math.Abs(actual - expectedHead) < 0.01, $"{position}/{stage}: handle {expectedHead} -> {actual}");
                     }
 
-                    var button = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left);
-                    Call(window, "SymbolIconEmoji_MouseDown", null, button);
+                    Call(window, "HandleFloatingBarHeadMouseDown", new Point(0, 0), null);
                     Set(window, "downPos", new Point(-10000, -10000)); // drag, not a click
-                    Call(window, "SymbolIconEmoji_MouseMove", null, new MouseEventArgs(Mouse.PrimaryDevice, 0));
-                    CheckEdge("move", edge);
-                    Call(window, "SymbolIconEmoji_MouseUp", null, button);
+                    Call(window, "HandleFloatingBarHeadPointerMove", new Point(0, 0), null);
+                    Check((root.Children.IndexOf(head) == 0) == !preferEnd,
+                        $"{position}/move: flipped before release");
+                    double movedHead = (double)Call(window, vertical ? "GetCurrentFloatingBarHeadTop" : "GetCurrentFloatingBarHeadLeft");
+                    Check(Math.Abs(movedHead - edge) < 0.01, $"{position}/move: handle {edge} -> {movedHead}");
+                    Call(window, "HandleFloatingBarHeadPointerUp", new Point(0, 0));
                     CheckEdge("release outside snap target", edge);
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, false);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, false, true);
                     CheckEdge("collapse", edge);
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true, true);
                     CheckEdge("expand", edge);
                     double threshold = preferEnd ? 155 : screen - 205;
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", threshold, true);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", threshold, true, true);
                     CheckEdge("hysteresis", threshold);
 
                     // 默认关闭「空间充足时自动翻回」：移到空间充足的屏幕中央仍保持当前翻转方向
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", screen / 2, true);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", screen / 2, true, true);
                     CheckEdge("stay flipped when flip-back disabled", screen / 2);
 
                     // 移到另一侧边缘空间不足时，依然会自动翻回（因为当前侧空间不足）
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", oppositeEdge, true);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", oppositeEdge, true, true);
                     Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: did not flip when opposite edge lacked space");
 
                     // 重新翻出后开启「空间充足时自动翻回」：阈值内滞回保持，移回中央后自动翻回预设方向
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true, true);
                     CheckEdge("re-flipped at edge", edge);
                     appearance.AutoFlipBackWhenSpaceSufficient = true;
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", threshold, true);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", threshold, true, true);
                     CheckEdge("flip-back hysteresis", threshold);
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", screen / 2, true);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", screen / 2, true, true);
                     Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: did not return to preferred side when flip-back enabled");
 
                     appearance.AutoFlipWhenSpaceInsufficient = false;
-                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true);
+                    Call(window, "PlaceFloatingBarAfterHeadToggle", edge, true, true);
                     Check((root.Children.IndexOf(head) != 0) == preferEnd, $"{position}: flipped while disabled");
                 }
 
@@ -289,37 +305,40 @@ namespace InkCanvas.Calibration.Tests
                     host.Show();
                 }
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                var viewport = (UIElement)toolbar.Content;
                 double screenWidth = (double)Call(window, "GetFloatingBarScreenWidth", true);
                 double anchor = screenWidth - 60;
-                Call(window, "PlaceFloatingBarAfterHeadToggle", anchor, true);
+                Call(window, "PlaceFloatingBarAfterHeadToggle", anchor, true, true);
+                Call(window, "UpdateFloatingBarWindowGeometry", true, false);
+                double RenderedHeadLeft() => window.PointFromScreen(head.PointToScreen(new Point())).X;
                 foreach (double width in new[] { 270d, 80d })
                 {
                     segment.Width = width;
                     Call(window, "OnFloatingBarExtentFrame");
                     bar.UpdateLayout();
-                    double actual = head.TranslatePoint(new Point(), viewport).X;
+                    double actual = RenderedHeadLeft();
                     Check(Math.Abs(actual - anchor) < 1, $"frame {width}: expected handle {anchor:F2}, got {actual:F2}");
                     Call(window, "OnFloatingBarExtentSettled");
-                    Check(Math.Abs(head.TranslatePoint(new Point(), viewport).X - anchor) < 1,
+                    Check(Math.Abs(RenderedHeadLeft() - anchor) < 1,
                         "size change moved the handle when committing the final margin");
                 }
 
                 Set(window, "_floatingBarCenterLineTarget", screenWidth / 2);
                 Set(window, "_floatingBarCenterTopTarget", 600d);
                 segment.Width = screenWidth - 100;
-                Call(window, "PlaceFloatingBarAfterHeadToggle", anchor, true);
-                bar.Margin = new Thickness(bar.Margin.Left, 600, 0, 0);
+                Call(window, "PlaceFloatingBarAfterHeadToggle", anchor, true, true);
+                var currentTargetMargin = (Thickness)targetMarginProperty.GetValue(window);
+                targetMarginProperty.SetValue(window, new Thickness(currentTargetMargin.Left, 600, -2000, -200));
                 Call(window, "TrySnapFloatingBarToCenteredPosition");
                 Check(root.Children.IndexOf(head) != 0 && !Field<bool>(window, "_floatingBarCenteredMode"),
                     "a wide ribbon near the bottom must not snap away from the edge");
 
                 segment.Width = 150;
-                Call(window, "PlaceFloatingBarAfterHeadToggle", screenWidth / 2 - 100, true);
+                Call(window, "PlaceFloatingBarAfterHeadToggle", screenWidth / 2 - 100, true, true);
                 Call(window, "TrySnapFloatingBarToCenteredPosition");
                 bar.UpdateLayout();
+                var centeredMargin = (Thickness)targetMarginProperty.GetValue(window);
                 Check(root.Children.IndexOf(head) == 0 && Field<bool>(window, "_floatingBarCenteredMode") &&
-                    Math.Abs(bar.Margin.Left + bar.ActualWidth / 2 - screenWidth / 2) < 1,
+                    Math.Abs(centeredMargin.Left + bar.ActualWidth / 2 - screenWidth / 2) < 1,
                     "a genuine center snap must still center the ribbon in its preferred direction");
             }
             finally
@@ -2012,74 +2031,105 @@ namespace InkCanvas.Calibration.Tests
 
         private static void PointRouteSaves()
         {
-            var page = new TouchCalibrationPage();
-            Set(page, "_host", new Window());
-            Field<TextBox>(page, "OutlineWidth").Text = "100";
-            Field<TextBox>(page, "OutlineHeight").Text = "80";
-            Field<Button>(page, "SimulateButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            var save = SaveButton(page);
-            Check(save.Visibility == Visibility.Visible && save.IsEnabled, "The position-only calibration route has no usable save button");
-            Field<ComboBox>(page, "GroupCount").SelectedIndex = 2;
-            Field<Slider>(page, "GroupWindow").Value = 300;
-            Field<Slider>(page, "GroupTolerance").Value = 1.5;
-            Field<Slider>(page, "SizeAdjustment").Value = 1.5;
-            save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            var record = SettingsManager.Settings.Advanced.TouchCalibration;
-            Check(record?.IsValid() == true, "Position-only calibration was not saved");
-            var restored = ReadSaved();
-            Check(restored?.IsValid() == true && restored.OutlineWidth == 100 && restored.OutlineHeight == 80,
-                "Position-only calibration was not persisted");
-            Check(restored.SizeAdjustment == 1.5, "Size adjustment was not persisted");
-            Check((int)restored.GetType().GetProperty("MinimumContacts").GetValue(restored) == 4, "Contact count was not persisted");
-            Check((int)restored.GetType().GetProperty("WindowMilliseconds").GetValue(restored) == 300, "Time window was not persisted");
+            var previousSettings = SettingsManager.Settings;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                var page = new TouchCalibrationPage();
+                Set(page, "_host", new Window());
+                Field<TextBox>(page, "OutlineWidth").Text = "100";
+                Field<TextBox>(page, "OutlineHeight").Text = "80";
+                var canvas = SettingsManager.Settings.Canvas;
+                canvas.PalmMultiTouchMinimumContacts = 4;
+                canvas.PalmMultiTouchWindowMs = 300;
+                canvas.PalmMultiTouchTolerance = 1.5;
+                Field<Button>(page, "SimulateButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var save = SaveButton(page);
+                Check(save.Visibility == Visibility.Visible && save.IsEnabled, "The position-only calibration route has no usable save button");
+                Field<Slider>(page, "SizeAdjustment").Value = 1.5;
+                save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var record = SettingsManager.Settings.Advanced.TouchCalibration;
+                Check(record?.IsValid() == true, "Position-only calibration was not saved");
+                var restored = ReadSaved();
+                Check(restored?.IsValid() == true && restored.OutlineWidth == 100 && restored.OutlineHeight == 80,
+                    "Position-only calibration was not persisted");
+                Check(restored.SizeAdjustment == 1.5, "Size adjustment was not persisted");
+                Check((int)restored.GetType().GetProperty("MinimumContacts").GetValue(restored) == 4, "Contact count was not persisted");
+                Check((int)restored.GetType().GetProperty("WindowMilliseconds").GetValue(restored) == 300, "Time window was not persisted");
+                Check((double)restored.GetType().GetProperty("GroupTolerance").GetValue(restored) == 1.5, "Group tolerance was not persisted");
+            }
+            finally
+            {
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void AreaRouteSaves()
         {
-            var page = new TouchCalibrationPage();
-            Field<TextBox>(page, "OutlineWidth").Text = "60";
-            Field<TextBox>(page, "OutlineHeight").Text = "60";
-            Set(page, "_environment", new TouchCalibrationEnvironment
+            var previousSettings = SettingsManager.Settings;
+            try
             {
-                Source = "WPF", Display = "DISPLAY1", PixelWidth = 1920, PixelHeight = 1080, DpiX = 1, DpiY = 1
-            });
-            Field<Button>(page, "NextButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            AddPresses(Field<TouchCalibrationSampler>(page, "_palm"), 30);
-            Field<Button>(page, "NextButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            AddPresses(Field<TouchCalibrationSampler>(page, "_finger"), 10);
-            Field<Button>(page, "NextButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Field<Button>(page, "SkipButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            var save = SaveButton(page);
-            Check(save.Visibility == Visibility.Visible && save.IsEnabled, "Area calibration has no usable save button");
-            save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Check(ReadSaved()?.PalmArea == 900, "Area calibration was not persisted");
+                SettingsManager.Settings = new Settings();
+                var page = new TouchCalibrationPage();
+                Set(page, "_host", new Window());
+                Field<TextBox>(page, "OutlineWidth").Text = "60";
+                Field<TextBox>(page, "OutlineHeight").Text = "60";
+                Set(page, "_environment", new TouchCalibrationEnvironment
+                {
+                    Source = "WPF", Display = "DISPLAY1", PixelWidth = 1920, PixelHeight = 1080, DpiX = 1, DpiY = 1
+                });
+                Field<Button>(page, "NextButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                AddPresses(Field<TouchCalibrationSampler>(page, "_palm"), 30);
+                Field<Button>(page, "NextButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                AddPresses(Field<TouchCalibrationSampler>(page, "_finger"), 10);
+                Field<Button>(page, "NextButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Field<Button>(page, "SkipButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var save = SaveButton(page);
+                Check(save.Visibility == Visibility.Visible && save.IsEnabled, "Area calibration has no usable save button");
+                save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(ReadSaved()?.PalmArea == 900, "Area calibration was not persisted");
+            }
+            finally
+            {
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void FailedSaveRetainsDraft()
         {
-            var page = new TouchCalibrationPage();
-            Set(page, "_step", 4);
-            var draft = new TouchCalibrationRecord
-            {
-                FingerArea = 100, PalmArea = 900, OutlineWidth = 60, OutlineHeight = 60, AreaMultiplier = 4,
-                Environment = new TouchCalibrationEnvironment
-                { Source = "WPF", Display = "DISPLAY1", PixelWidth = 1920, PixelHeight = 1080, DpiX = 1, DpiY = 1 }
-            };
-            Set(page, "_draft", draft);
-            Call(page, "ShowStep");
-            var previous = SettingsManager.Settings.Advanced.TouchCalibration;
-            string root = App.RootPath;
-            string blocked = Path.Combine(root, "not-a-directory");
-            File.WriteAllText(blocked, "test");
-            App.RootPath = blocked;
+            var previousSettings = SettingsManager.Settings;
             try
             {
-                SaveButton(page).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Check(ReferenceEquals(SettingsManager.Settings.Advanced.TouchCalibration, previous), "Failed save changed the live calibration");
-                Check(ReferenceEquals(Field<TouchCalibrationRecord>(page, "_draft"), draft), "Failed save discarded the draft");
-                Check(SaveButton(page).Visibility == Visibility.Visible, "Failed save removed the retry button");
+                SettingsManager.Settings = new Settings();
+                var page = new TouchCalibrationPage();
+                Set(page, "_step", 4);
+                var draft = new TouchCalibrationRecord
+                {
+                    FingerArea = 100, PalmArea = 900, OutlineWidth = 60, OutlineHeight = 60, AreaMultiplier = 4,
+                    Environment = new TouchCalibrationEnvironment
+                    { Source = "WPF", Display = "DISPLAY1", PixelWidth = 1920, PixelHeight = 1080, DpiX = 1, DpiY = 1 }
+                };
+                Set(page, "_draft", draft);
+                Call(page, "ShowStep");
+                var previous = SettingsManager.Settings.Advanced.TouchCalibration;
+                string root = App.RootPath;
+                Directory.CreateDirectory(root);
+                string blocked = Path.Combine(root, "not-a-directory");
+                File.WriteAllText(blocked, "test");
+                App.RootPath = blocked;
+                try
+                {
+                    SaveButton(page).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(ReferenceEquals(SettingsManager.Settings.Advanced.TouchCalibration, previous), "Failed save changed the live calibration");
+                    Check(ReferenceEquals(Field<TouchCalibrationRecord>(page, "_draft"), draft), "Failed save discarded the draft");
+                    Check(SaveButton(page).Visibility == Visibility.Visible, "Failed save removed the retry button");
+                }
+                finally { App.RootPath = root; }
             }
-            finally { App.RootPath = root; }
+            finally
+            {
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void AddPresses(TouchCalibrationSampler sampler, double side)
