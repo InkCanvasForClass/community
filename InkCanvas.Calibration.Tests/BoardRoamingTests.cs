@@ -191,6 +191,7 @@ namespace InkCanvas.Calibration.Tests
             try
             {
                 SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Appearance.Theme = 0;
                 var window = CreateWindow(false);
                 Set(window, "_isVideoPresenterSpecialMode", false);
                 Set(window, "FloatBarForegroundColor", Color.FromRgb(24, 24, 27));
@@ -220,8 +221,11 @@ namespace InkCanvas.Calibration.Tests
                       && ReferenceEquals(select.Background, Brushes.Transparent)
                       && ReferenceEquals(eraser.Background, Brushes.Transparent),
                     "Shape mode did not move the board toolbar highlight to the shape button");
-                Check((floatingShape.Icon.Brush as SolidColorBrush)?.Color == Color.FromRgb(37, 99, 235),
-                    "Shape mode did not highlight the floating toolbar shape icon");
+                Color? floatingShapeColor = (floatingShape.Icon.Brush as SolidColorBrush)?.Color;
+                Check(floatingShapeColor == Color.FromRgb(37, 99, 235),
+                    "Shape mode did not highlight the floating toolbar shape icon: "
+                    + $"color={floatingShapeColor}, redStyle={Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.GetUseRedStyle(floatingShape)}, "
+                    + $"theme={SettingsManager.Settings.Appearance.Theme}");
 
                 Set(window, "_currentToolMode", "pen");
                 Call(window, "HideSubPanels", "pen", false, false);

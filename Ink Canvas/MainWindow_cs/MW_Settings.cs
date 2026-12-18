@@ -1292,6 +1292,11 @@ namespace Ink_Canvas
 
             Settings.Canvas.InkWidth = 2.5;
             Settings.Canvas.IsShowCursor = false;
+            Settings.Canvas.MouseCursorType = 0;
+            Settings.Canvas.CustomMouseCursorPath = "";
+            Settings.Canvas.PenCursorType = 0;
+            Settings.Canvas.CustomPenCursorPath = "";
+            Settings.CursorSettingsMigrated = true;
             Settings.Canvas.InkStyle = 0;
             Settings.Canvas.HighlighterWidth = 20;
             Settings.Canvas.EraserSize = 1;
@@ -1309,6 +1314,8 @@ namespace Ink_Canvas
             Settings.Canvas.LineEndpointSnappingThreshold = 15;
             Settings.Canvas.UsingWhiteboard = false;
             Settings.Canvas.HyperbolaAsymptoteOption = 0;
+            Settings.Appearance.ToolbarIconStyle = 2;
+            Settings.ToolbarOriginalIconDefaultMigrated = true;
 
             Settings.Gesture.IsEnableTwoFingerTranslate = true;
             Settings.Gesture.IsEnableTwoFingerZoom = false;

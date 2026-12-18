@@ -1611,6 +1611,21 @@
                 </Border>
             </Border>
         </Grid>
+        <!-- 手写笔圆点光标：仅随笔悬停显示，不参与命中测试 -->
+        <Canvas x:Name="DrawingCursorLayer" Panel.ZIndex="9998"
+                IsHitTestVisible="False">
+            <Ellipse x:Name="PenCursorDot"
+                     Width="5" Height="5"
+                     Fill="#40FF0000"
+                     Stroke="#40B8B8B8"
+                     StrokeThickness="0.5"
+                     Visibility="Collapsed"
+                     IsHitTestVisible="False">
+                <Ellipse.RenderTransform>
+                    <TranslateTransform x:Name="PenCursorDotTransform" />
+                </Ellipse.RenderTransform>
+            </Ellipse>
+        </Canvas>
         <!-- 多鼠标软件光标层：仅多鼠标模式显示，不吃输入事件 -->
         <Canvas x:Name="RawCursorLayer" Panel.ZIndex="10000"
                 IsHitTestVisible="False" Visibility="Collapsed" />

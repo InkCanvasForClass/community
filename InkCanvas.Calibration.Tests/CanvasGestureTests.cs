@@ -81,6 +81,10 @@ namespace InkCanvas.Calibration.Tests
                     RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar,
                     BoothPenMouseUsesRawInputStack,
                     MultiMouseHandBackNotStolenByOtherCanvasMouse,
+                    RawInputPenUsesCanvasPipelineAndPressure,
+                    RawInputPenTakesPriorityOverTouch,
+                    MouseCursorDefaultsAndCustomOverride,
+                    LegacyCursorAndOriginalIconMigrations,
                     MultiTouchPalmEraseAndWriteRaw,
                     DesktopGestureDefersStrokeMutationUntilRelease,
                     BoothZoomDefersInkMutationUntilRelease,
@@ -1246,6 +1250,16 @@ namespace InkCanvas.Calibration.Tests
         private static object RawContactEvent(int id, string kind, float x, float y)
             => RawContactEvent(id, kind, x, y, 4f, 4f);
 
+        private static object RawContactEvent(int id, string kind, float x, float y, float pressure)
+        {
+            var evType = typeof(TouchSuite.RawInput.ContactTracker.ContactEvent);
+            var kindType = typeof(TouchSuite.RawInput.ContactTracker.Kind);
+            return Activator.CreateInstance(evType, new object[]
+            {
+                id, Enum.Parse(kindType, kind), x, y, 4f, 4f, pressure, 4, 4
+            });
+        }
+
         private static object RawContactEvent(int id, string kind, float x, float y,
             float width, float height)
         {
@@ -2087,6 +2101,167 @@ namespace InkCanvas.Calibration.Tests
                     $"Video booth pen tool ignored RawInput mouse writing (rawMouse={rawMouse})");
                 Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
                     $"Video booth RawInput mouse writing re-enabled WPF InkCanvas (rawMouse={rawMouse})");
+            }
+        }
+
+        private static void RawInputPenUsesCanvasPipelineAndPressure()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.UseRawInputMouse = false;
+            settings.Input.RawInputRealtimeSmoothing = false;
+            settings.Input.ContinuousCanvasInput = true;
+            settings.Canvas.InkStyle = 2;
+            settings.Canvas.DisablePressure = false;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+
+            var downPen = typeof(MainWindow).GetMethod("HandleRawContactDownWithKind", Members);
+            var move = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
+            var up = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+            int before = fixture.Canvas.Strokes.Count;
+
+            downPen.Invoke(fixture.Window, new[] { RawContactEvent(71, "Down", 300, 220, 0.72f), 0L, true });
+            move.Invoke(fixture.Window, new[] { RawContactEvent(71, "Move", 330, 232, 0.91f), 0L });
+            move.Invoke(fixture.Window, new[] { RawContactEvent(71, "Move", 360, 245, 0.64f), 0L });
+
+            var contacts = Field<System.Collections.IDictionary>(fixture.Window, "_rawContacts");
+            var panState = contacts[71];
+            Check(panState != null && Field<bool>(panState, "IsPen"),
+                "RawInput pen down was not classified as a pen contact");
+            Check(Field<bool>(fixture.Window, "_rawStackHasWriting")
+                  && Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Contains(1000071),
+                "RawInput pen did not enter the Raw canvas stroke pipeline");
+
+            up.Invoke(fixture.Window, new[] { RawContactEvent(71, "Up", 360, 245, 0.64f) });
+            Pump();
+
+            Check(fixture.Canvas.Strokes.Count == before + 1,
+                "RawInput pen did not commit exactly one canvas stroke");
+            var committed = fixture.Canvas.Strokes[fixture.Canvas.Strokes.Count - 1];
+            float min = committed.StylusPoints.Min(p => p.PressureFactor);
+            float max = committed.StylusPoints.Max(p => p.PressureFactor);
+            Check(min <= 0.65f && max >= 0.90f,
+                $"RawInput pen pressure was not preserved ({min:F2}..{max:F2})");
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink,
+                "RawInput pen did not restore Ink editing mode after lift");
+        }
+
+        private static void RawInputPenTakesPriorityOverTouch()
+        {
+            foreach (bool fingerFirst in new[] { false, true })
+            {
+                var settings = TranslationSettings();
+                settings.Input.UseRawInputStack = true;
+                settings.Input.RawInputRealtimeSmoothing = false;
+                settings.Input.ContinuousCanvasInput = true;
+                settings.Canvas.InkStyle = 2;
+                settings.Gesture.IsEnableMultiTouchModeBoard = true;
+                using var fixture = new Fixture(settings);
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+                Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                Set(fixture.Window, "_rawInputInitialized", true);
+
+                var downPen = typeof(MainWindow).GetMethod("HandleRawContactDownWithKind", Members);
+                var downTouch = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+                var move = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
+                var up = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+                int before = fixture.Canvas.Strokes.Count;
+
+                if (fingerFirst)
+                {
+                    downTouch.Invoke(fixture.Window, new[] { RawContactEvent(81, "Down", 500, 300), 0L });
+                    move.Invoke(fixture.Window, new[] { RawContactEvent(81, "Move", 520, 310), 0L });
+                }
+
+                downPen.Invoke(fixture.Window, new[] { RawContactEvent(82, "Down", 300, 220, 0.8f), 0L, true });
+                move.Invoke(fixture.Window, new[] { RawContactEvent(82, "Move", 340, 235, 0.75f), 0L });
+                downTouch.Invoke(fixture.Window, new[] { RawContactEvent(81, "Down", 500, 300), 0L });
+                move.Invoke(fixture.Window, new[] { RawContactEvent(81, "Move", 530, 320), 0L });
+
+                var active = Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds");
+                Check(active.Count == 1 && active.Contains(1000082),
+                    $"RawInput pen did not exclusively own active stroke (fingerFirst={fingerFirst})");
+                Check(!Field<bool>(fixture.Window, "_rawGestureActive"),
+                    $"Touch contact started a gesture during RawInput pen writing (fingerFirst={fingerFirst})");
+
+                up.Invoke(fixture.Window, new[] { RawContactEvent(82, "Up", 340, 235, 0.75f) });
+                up.Invoke(fixture.Window, new[] { RawContactEvent(81, "Up", 530, 320) });
+                Pump();
+
+                Check(fixture.Canvas.Strokes.Count == before + 1,
+                    $"RawInput pen/touch overlap committed the wrong stroke count (fingerFirst={fingerFirst})");
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink,
+                    $"RawInput pen/touch overlap failed to restore Ink mode (fingerFirst={fingerFirst})");
+            }
+        }
+
+        private static void MouseCursorDefaultsAndCustomOverride()
+        {
+            var settings = new Settings();
+            Check(settings.Canvas.MouseCursorType == 0,
+                "Mouse cursor must default to the system pointer");
+            Check(!MainWindow.ShouldUseCustomMouseCursor(settings, out _),
+                "Default mouse cursor was unexpectedly treated as custom");
+
+            settings.Canvas.MouseCursorType = 1;
+            settings.Canvas.CustomMouseCursorPath = @"C:\cursors\custom.cur";
+            Check(MainWindow.ShouldUseCustomMouseCursor(settings, out string path)
+                  && path == settings.Canvas.CustomMouseCursorPath,
+                "Custom mouse cursor setting was not selected");
+
+            var dotAttributes = new DrawingAttributes { Width = 2.5, Height = 2.5 };
+            Check(Math.Abs(MainWindow.ResolvePenCursorDotDiameter(dotAttributes) - 5.0) < 0.001,
+                "Thin pen cursor dot must keep the 5 DIP minimum diameter");
+            dotAttributes.Width = 24;
+            dotAttributes.Height = 24;
+            Check(Math.Abs(MainWindow.ResolvePenCursorDotDiameter(dotAttributes) - 24.0) < 0.001,
+                "Pen cursor dot diameter must follow the brush width");
+
+            string encoded = RawInputDeviceUsage.Encode(@"\\?\HID#PEN", 0x0D, 0x20);
+            Check(RawInputDeviceUsage.TryDecode(encoded, out ushort page, out ushort usage, out string plain)
+                  && page == 0x0D && usage == 0x20 && plain == @"\\?\HID#PEN"
+                  && RawInputDeviceUsage.Strip(encoded) == @"\\?\HID#PEN",
+                "RawInput helper usage annotation did not round-trip");
+        }
+
+        private static void LegacyCursorAndOriginalIconMigrations()
+        {
+            var previous = SettingsManager.Settings;
+            try
+            {
+                var settings = new Settings
+                {
+                    CursorSettingsMigrated = false,
+                    ToolbarOriginalIconDefaultMigrated = false
+                };
+                settings.Canvas.IsShowCursor = true;
+                settings.Canvas.PenCursorType = 2;
+                settings.Canvas.CustomPenCursorPath = @"C:\cursors\legacy.cur";
+                settings.Appearance.ToolbarIconStyle = 0;
+                SettingsManager.Settings = settings;
+
+                Check(SettingsManager.MigrateCursorSettings()
+                      && settings.Canvas.MouseCursorType == 1
+                      && settings.Canvas.CustomMouseCursorPath == @"C:\cursors\legacy.cur",
+                    "Legacy custom pen cursor was not migrated to custom mouse cursor");
+                Check(SettingsManager.MigrateToolbarOriginalIconDefault()
+                      && settings.Appearance.ToolbarIconStyle == 2
+                      && settings.ToolbarOriginalIconDefaultMigrated,
+                    "Legacy default outline toolbar icons were not migrated to original icons");
+                Check(!SettingsManager.MigrateCursorSettings()
+                      && !SettingsManager.MigrateToolbarOriginalIconDefault(),
+                    "Cursor/toolbar default migrations were not one-shot");
+
+                var fresh = new Settings();
+                Check(fresh.Appearance.ToolbarIconStyle == 2,
+                    "Fresh settings must default to original toolbar icons");
+            }
+            finally
+            {
+                SettingsManager.Settings = previous;
             }
         }
 

@@ -178,6 +178,16 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile("[Ink] 迁移墨迹性能推荐档（多线程/平滑/预测/WindowChrome/RawInput）后保存失败", LogHelper.LogType.Warning);
             }
 
+            if (SettingsManager.MigrateCursorSettings() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Cursor] 迁移鼠标光标/手写笔圆点设置后保存失败", LogHelper.LogType.Warning);
+            }
+
+            if (SettingsManager.MigrateToolbarOriginalIconDefault() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Toolbar] 迁移默认原版图标设置后保存失败", LogHelper.LogType.Warning);
+            }
+
             if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))
             {
                 LogHelper.WriteLogToFile("[AutoStart] 启动时校验或修复开机自启快捷方式失败", LogHelper.LogType.Warning);
@@ -478,16 +488,7 @@ namespace Ink_Canvas
                     isUselightThemeColor = true;
                 }
 
-                if (Settings.Canvas.IsShowCursor)
-                {
-                    inkCanvas.ForceCursor = true;
-                    SetCursorBasedOnEditingMode(inkCanvas);
-                }
-                else
-                {
-                    inkCanvas.ForceCursor = false;
-                    inkCanvas.UseCustomCursor = false;
-                }
+                SetCursorBasedOnEditingMode(inkCanvas);
 
 
                 // 初始化屏蔽压感开关状态

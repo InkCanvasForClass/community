@@ -15,7 +15,7 @@
 
         <handy:SettingsExpander x:Name="ExpanderInputMode"
                 Header="触摸输入来源"
-                Description="二选一：系统 Pointer/WPF 触摸，或直接解析 HID 报文的 RawInput 输入栈。启用 WinRT 墨迹时，非 RawInput 路径由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。"
+                Description="二选一：系统 Pointer/WPF 输入，或直接解析 HID 报文的 RawInput 输入栈（触摸、手写笔、鼠标同栈）。启用 WinRT 墨迹时，非 RawInput 路径由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。"
                 IsExpanded="True">
             <handy:SettingsExpander.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}" />
@@ -54,7 +54,7 @@
         </handy:SettingsExpander>
 
         <handy:SettingsCard Header="当前输入路径"
-                Description="RawInput：画布上的触摸、鼠标书写与手掌擦由 raw 驱动，双指手势由 raw 计算，选择/橡皮/形状通过合成鼠标复用 WPF 逻辑；工具栏、菜单、其他窗口仍由 WPF 处理。">
+                Description="RawInput：画布上的触摸、手写笔、鼠标书写与手掌擦由 raw 驱动，双指手势由 raw 计算，选择/橡皮/形状通过 WPF/合成鼠标复用原逻辑；工具栏、菜单、其他窗口仍由 WPF 处理。">
             <TextBlock x:Name="TextBlockInputSummary" Text="--" TextWrapping="Wrap"
                        MaxWidth="520" HorizontalAlignment="Left" />
         </handy:SettingsCard>

@@ -43,10 +43,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
                     LoadBrushAutoRestoreColor(settings.Canvas.BrushAutoRestoreColor);
 
-                    // 加载画笔光标类型设置
-                    ComboBoxPenCursorType.SelectedIndex = settings.Canvas.PenCursorType;
-                    CustomPenCursorPathText.Text = settings.Canvas.CustomPenCursorPath ?? string.Empty;
-                    UpdateCustomPenCursorPathVisibility();
+                    // 鼠标光标默认系统指针；手写笔固定显示随笔尖圆点。
+                    ComboBoxMouseCursorType.SelectedIndex = settings.Canvas.MouseCursorType == 1 ? 1 : 0;
+                    CustomMouseCursorPathText.Text = settings.Canvas.CustomMouseCursorPath ?? string.Empty;
+                    UpdateCustomMouseCursorPathVisibility();
 
                     // 加载扩展画布提示自动隐藏延时（设置存储为毫秒，界面以秒为单位）
                     if (settings.Canvas.EdgeExpandAutoHideMs < 1000 || settings.Canvas.EdgeExpandAutoHideMs > 30000)
@@ -223,10 +223,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void ComboBoxPenCursorType_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ComboBoxMouseCursorType_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isLoaded) return;
-            UpdateCustomPenCursorPathVisibility();
+            UpdateCustomMouseCursorPathVisibility();
         }
 
         private void EdgeExpandHintAutoHideDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -455,14 +455,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void UpdateCustomPenCursorPathVisibility()
+        private void UpdateCustomMouseCursorPathVisibility()
         {
-            if (CardCustomPenCursorPath == null) return;
-            CardCustomPenCursorPath.Visibility =
-                ComboBoxPenCursorType.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            if (CardCustomMouseCursorPath == null) return;
+            CardCustomMouseCursorPath.Visibility =
+                ComboBoxMouseCursorType.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void SelectCustomPenCursor_Click(object sender, RoutedEventArgs e)
+        private void SelectCustomMouseCursor_Click(object sender, RoutedEventArgs e)
         {
             var filter = CanvasStrings.Canvas_CustomPenCursorFilter;
             if (string.IsNullOrWhiteSpace(filter))
@@ -477,10 +477,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (dialog.ShowDialog() == true)
             {
                 var path = dialog.FileName;
-                SettingsManager.Settings.Canvas.CustomPenCursorPath = path;
-                CustomPenCursorPathText.Text = path;
+                SettingsManager.Settings.Canvas.CustomMouseCursorPath = path;
+                CustomMouseCursorPathText.Text = path;
                 SettingsManager.SaveSettingsToFile();
-                SettingsActionHub.OnCustomPenCursorPathChanged();
+                SettingsActionHub.OnCustomMouseCursorPathChanged();
             }
         }
 

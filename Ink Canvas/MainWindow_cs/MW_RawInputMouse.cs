@@ -269,6 +269,7 @@ namespace Ink_Canvas
         {
             if (active == _rawMultiMouseActive) return;
             _rawMultiMouseActive = active;
+            if (active) ClearActivePenDrawingCursor(restoreSystemCursor: false);
 
             CancelAllRawMouseStrokes();
             RawMouseInput.ResetButtons();

@@ -17,39 +17,35 @@
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                         Text="画笔与输入" />
 
-                    <!-- 画笔光标：开关 + 展开后选择系统/内置/自定义光标 -->
-                    <handy:SettingsExpander x:Name="ExpanderShowPenCursor"
+                    <!-- 鼠标光标：默认系统指针，可选自定义皮肤；手写笔固定使用随笔尖圆点 -->
+                    <handy:SettingsExpander x:Name="ExpanderMouseCursor"
                             Header="{x:Static props:CanvasStrings.Canvas_ShowPenCursor}"
                             Description="{x:Static props:CanvasStrings.Canvas_PenCursorTypeHint}"
-                            IsExpanded="{Binding IsOn, ElementName=ToggleSwitchShowCursor, Mode=OneWay}"
-                            d:Visibility="Visible" d:IsExpanded="True">
+                            IsExpanded="True"
+                            d:Visibility="Visible">
                         <handy:SettingsExpander.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}" />
                         </handy:SettingsExpander.HeaderIcon>
-                        <handy:Switch x:Name="ToggleSwitchShowCursor"
-                                helpers:SettingsBinder.PropertyPath="Canvas.IsShowCursor"
-                                helpers:SettingsBinder.SettingsChanged="OnIsShowCursorChanged" />
                         <handy:SettingsExpander.Items>
                             <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_PenCursorType}">
-                                <ComboBox x:Name="ComboBoxPenCursorType" SelectedIndex="1"
-                                          helpers:SettingsBinder.PropertyPath="Canvas.PenCursorType"
-                                          helpers:SettingsBinder.SettingsChanged="OnPenCursorTypeChanged"
-                                          SelectionChanged="ComboBoxPenCursorType_SelectionChanged">
+                                <ComboBox x:Name="ComboBoxMouseCursorType" SelectedIndex="0"
+                                          helpers:SettingsBinder.PropertyPath="Canvas.MouseCursorType"
+                                          helpers:SettingsBinder.SettingsChanged="OnMouseCursorTypeChanged"
+                                          SelectionChanged="ComboBoxMouseCursorType_SelectionChanged">
                                     <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_System}" />
-                                    <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_BuiltIn}" />
                                     <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_Custom}" />
                                 </ComboBox>
                             </handy:SettingsCard>
-                            <handy:SettingsCard x:Name="CardCustomPenCursorPath"
+                            <handy:SettingsCard x:Name="CardCustomMouseCursorPath"
                                     Header="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPath}"
                                     Description="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPathHint}"
                                     Visibility="Collapsed">
                                 <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock x:Name="CustomPenCursorPathText"
+                                    <TextBlock x:Name="CustomMouseCursorPathText"
                                                VerticalAlignment="Center" MaxWidth="300"
                                                TextTrimming="CharacterEllipsis" />
                                     <Button Content="{x:Static props:CanvasStrings.Canvas_SelectCustomPenCursor}"
-                                            Click="SelectCustomPenCursor_Click" />
+                                            Click="SelectCustomMouseCursor_Click" />
                                 </handy:SimpleStackPanel>
                             </handy:SettingsCard>
                         </handy:SettingsExpander.Items>

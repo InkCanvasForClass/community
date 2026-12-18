@@ -250,28 +250,28 @@
     <value>开启后画坐标系会按 1 cm 间隔自动加刻度，数学老师狂喜，送分题 +1。</value>
   </data>
   <data name="Canvas_ShowPenCursor" xml:space="preserve">
-    <value>位置感应</value>
+    <value>滑鼠游標</value>
   </data>
   <data name="Canvas_PenCursorType" xml:space="preserve">
-    <value>光标皮肤</value>
+    <value>滑鼠游標類型</value>
   </data>
   <data name="Canvas_PenCursorTypeHint" xml:space="preserve">
-    <value>皮肤自由</value>
+    <value>滑鼠預設使用系統指標，也可改為自訂游標；手寫筆懸停時顯示隨筆尖圓點。</value>
   </data>
   <data name="Canvas_PenCursorType_System" xml:space="preserve">
-    <value>原味系统光标</value>
+    <value>系統滑鼠指標</value>
   </data>
   <data name="Canvas_PenCursorType_BuiltIn" xml:space="preserve">
     <value>出厂默认</value>
   </data>
   <data name="Canvas_PenCursorType_Custom" xml:space="preserve">
-    <value>DIY 大师</value>
+    <value>自訂游標</value>
   </data>
   <data name="Canvas_CustomPenCursorPath" xml:space="preserve">
     <value>仓库地址</value>
   </data>
   <data name="Canvas_CustomPenCursorPathHint" xml:space="preserve">
-    <value>没选文件就用软件自带的，兜底机制启动。</value>
+    <value>未選擇或無法載入時回退到系統滑鼠指標</value>
   </data>
   <data name="Canvas_SelectCustomPenCursor" xml:space="preserve">
     <value>验货中…</value>
@@ -430,7 +430,7 @@
     <value>启用 WinRT 墨迹引擎（WinRT 专属 / 内测中）</value>
   </data>
   <data name="Canvas_UseWinRTInkHint" xml:space="preserve">
-    <value>启用系统湿墨渲染与独立墨迹线程，需在笔工具下生效。RawInput 与 WinRT 湿墨互斥；开启时停止 RawInput，由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。关闭后回退 WPF 原生墨迹。内测功能，可能不兼容部分设备。</value>
+    <value>啟用系統濕墨渲染與獨立墨跡執行緒，需在筆工具下生效。WinRT 與 RawInput 自繪互斥：開啟時暫停 RawInput，由 WinRT 覆蓋層直接接收系統 Pointer；關閉後恢復原本的 RawInput 或 WPF 原生墨跡。內測功能，可能不兼容部分裝置。</value>
   </data>
   <data name="Canvas_WetInkRendererFailed" xml:space="preserve">
     <value>墨迹渲染初始化失败，已回退默认墨迹模式</value>

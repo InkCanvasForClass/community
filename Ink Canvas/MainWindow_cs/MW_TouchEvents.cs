@@ -1272,6 +1272,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void MainWindow_StylusDown(object sender, StylusDownEventArgs e)
         {
+            if (ShouldSkipRawOwnedPenStylusEvent(e, isUp: false)) return;
             NoteDebugStylus(e);
             if (IsExternalAnnotationActive) return;
             if (IsBoardRoamingMode) return;
@@ -1404,6 +1405,7 @@ namespace Ink_Canvas
         /// </remarks>
         private async void MainWindow_StylusUp(object sender, StylusEventArgs e)
         {
+            if (ShouldSkipRawOwnedPenStylusEvent(e, isUp: true)) return;
             if (IsBoardRoamingMode)
             {
                 return;
@@ -1596,6 +1598,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void MainWindow_StylusMove(object sender, StylusEventArgs e)
         {
+            if (ShouldSkipRawOwnedPenStylusEvent(e, isUp: false)) return;
             NoteDebugStylus(e);
             if (IsBoardRoamingMode) return;
             if (IsBoothPreviewPointerTool()) return;

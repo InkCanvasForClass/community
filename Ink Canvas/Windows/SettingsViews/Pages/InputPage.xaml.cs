@@ -91,7 +91,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
             else
             {
-                TextBlockInputSummary.Text = "当前：WPF 原生触摸（已生效）";
+                TextBlockInputSummary.Text = "当前：系统 Pointer / WPF 原生输入（已生效）";
             }
         }
     }

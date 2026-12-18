@@ -522,6 +522,7 @@ namespace InkCanvas.Calibration.Tests
         private static void PageConstruction()
         {
             _ = new TouchCalibrationPage();
+            _ = new CanvasPage();
             _ = new PalmEraserPage();
             _ = new PalmEraserAdvancedPage();
             var toolbarPage = new ToolbarPage();

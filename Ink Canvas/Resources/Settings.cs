@@ -24,6 +24,18 @@ namespace Ink_Canvas
         [JsonProperty("inkPerformanceDefaultsMigrated")]
         public bool InkPerformanceDefaultsMigrated { get; set; }
 
+        /// <summary>
+        /// 是否已把旧版“画笔光标”设置迁移到“鼠标系统指针 / 自定义光标 + 手写笔圆点”。
+        /// </summary>
+        [JsonProperty("cursorSettingsMigrated")]
+        public bool CursorSettingsMigrated { get; set; }
+
+        /// <summary>
+        /// 是否已把旧版默认工具栏图标（镂空）迁移到原版图标。
+        /// </summary>
+        [JsonProperty("toolbarOriginalIconDefaultMigrated")]
+        public bool ToolbarOriginalIconDefaultMigrated { get; set; }
+
         [JsonProperty("advanced")]
         public Advanced Advanced { get; set; } = new Advanced();
 
@@ -551,12 +563,25 @@ namespace Ink_Canvas
         [JsonProperty("highlighterAlpha")]
         public double HighlighterAlpha { get; set; } = 255;
 
+        /// <summary>旧版统一的光标显示开关，仅保留用于首次启动迁移。</summary>
         [JsonProperty("isShowCursor")]
         public bool IsShowCursor { get; set; }
-        /// <summary>画笔光标类型：0 系统光标，1 软件内置光标（默认），2 用户自定义光标。</summary>
+
+        /// <summary>
+        /// 鼠标在画笔模式下的光标：0 系统鼠标指针（默认），1 用户自定义光标。
+        /// </summary>
+        [JsonProperty("mouseCursorType")]
+        public int MouseCursorType { get; set; }
+
+        /// <summary>鼠标自定义光标文件路径（MouseCursorType == 1 时使用）。</summary>
+        [JsonProperty("customMouseCursorPath")]
+        public string CustomMouseCursorPath { get; set; } = "";
+
+        /// <summary>旧版画笔光标类型，仅保留用于首次启动迁移。</summary>
         [JsonProperty("penCursorType")]
         public int PenCursorType { get; set; } = 1;
-        /// <summary>用户自定义光标文件路径（当 PenCursorType == 2 时使用）。</summary>
+
+        /// <summary>旧版自定义画笔光标路径，仅保留用于首次启动迁移。</summary>
         [JsonProperty("customPenCursorPath")]
         public string CustomPenCursorPath { get; set; } = "";
         /// <summary>笔锋存储值：0 基于点集，1 基于速率，2 关闭，3 实时笔锋（速度与压感混合）。界面下拉顺序为实时笔锋、点集、速率、关闭。</summary>
@@ -1253,7 +1278,7 @@ namespace Ink_Canvas
         /// 统一作用于浮动工具栏、白板工具栏和视频展台工具栏。
         /// </summary>
         [JsonProperty("toolbarIconStyle")]
-        public int ToolbarIconStyle { get; set; } = 0;
+        public int ToolbarIconStyle { get; set; } = 2;
 
         [JsonProperty("compactFloatingBar")]
         public bool CompactFloatingBar { get; set; } = false;

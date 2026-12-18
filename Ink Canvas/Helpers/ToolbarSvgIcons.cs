@@ -17,16 +17,21 @@ namespace Ink_Canvas
         public static string Solid(string name) => Get(name, true);
 
         public static bool IsSolidStyleEnabled
-            => (SettingsManager.Settings?.Appearance?.ToolbarIconStyle ?? 0) == 1;
+            => (SettingsManager.Settings?.Appearance?.ToolbarIconStyle ?? 2) == 1;
 
         public static bool IsOriginalStyleEnabled
-            => (SettingsManager.Settings?.Appearance?.ToolbarIconStyle ?? 0) == 2;
+            => (SettingsManager.Settings?.Appearance?.ToolbarIconStyle ?? 2) == 2;
 
         /// <summary>Returns the icon in the style selected by the global toolbar icon setting.</summary>
         public static string Current(string name)
-            => IsOriginalStyleEnabled
-                ? ToolbarOriginalIcons.GetGeometry(name)
-                : Get(name, IsSolidStyleEnabled);
+        {
+            if (IsOriginalStyleEnabled)
+            {
+                string original = ToolbarOriginalIcons.GetGeometry(name);
+                if (!string.IsNullOrEmpty(original)) return original;
+            }
+            return Get(name, IsSolidStyleEnabled);
+        }
 
         public static FontIconData? GetOriginalFontIcon(string name)
             => IsOriginalStyleEnabled ? ToolbarOriginalIcons.GetFontIcon(name) : null;

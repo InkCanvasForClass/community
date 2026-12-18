@@ -92,7 +92,6 @@ namespace Ink_Canvas
         public int BoothResolutionWidth => _boothResolutionWidth;
         public int BoothResolutionHeight => _boothResolutionHeight;
 
-        private static Cursor _cachedPenCursor = null;
         private static readonly object _cursorLock = new object();
         private static Cursor _cachedCustomCursor = null;
         private static string _cachedCustomCursorPath = null;
@@ -595,6 +594,12 @@ namespace Ink_Canvas
             AddHandler(ManipulationCompletedEvent,
                 new EventHandler<ManipulationCompletedEventArgs>(
                     (s, e) => SuppressCanvasInputDuringModeTransition(e)), true);
+
+            // 物理笔圆点光标：必须在 RawInput 路由之前挂载，接触时由路由继续拦截 WPF 湿墨。
+            PreviewStylusDown += MainWindow_PreviewStylusDownForDrawingCursor;
+            PreviewStylusMove += MainWindow_PreviewStylusMoveForDrawingCursor;
+            PreviewStylusUp += MainWindow_PreviewStylusUpForDrawingCursor;
+            StylusLeave += MainWindow_StylusLeaveForDrawingCursor;
 
             // 菜单/弹层在外部按下的一刻就开始收起，不再等抬起；用 handledEventsToo 保证
             // 画布触摸已被 raw 接管（Handled）时也能触发。
@@ -1373,27 +1378,6 @@ namespace Ink_Canvas
 
             // 使用辅助方法设置光标
             SetCursorBasedOnEditingMode(inkCanvas1);
-            if (Settings.Canvas.IsShowCursor)
-            {
-                if (inkCanvas1.EditingMode == InkCanvasEditingMode.Ink ||
-                    inkCanvas1.EditingMode == InkCanvasEditingMode.Select ||
-                    drawingShapeMode != 0)
-                    inkCanvas1.ForceCursor = true;
-                else
-                    inkCanvas1.ForceCursor = false;
-            }
-            else
-            {
-                // 套索选择模式下始终强制显示光标，即使用户设置不显示光标
-                if (inkCanvas1.EditingMode == InkCanvasEditingMode.Select)
-                {
-                    inkCanvas1.ForceCursor = true;
-                }
-                else
-                {
-                    inkCanvas1.ForceCursor = false;
-                }
-            }
 
             if (inkCanvas1.EditingMode == InkCanvasEditingMode.Ink) forcePointEraser = !forcePointEraser;
 
@@ -2360,6 +2344,26 @@ namespace Ink_Canvas
         // 添加一个辅助方法，根据当前编辑模式设置光标
         public void SetCursorBasedOnEditingMode(InkCanvas canvas)
         {
+            if (canvas == null) return;
+
+            if (canvas == inkCanvas && !IsPenDrawingCursorEligible())
+            {
+                _penCursorDotVisible = false;
+                _penCursorInContact = false;
+                _penSystemCursorHidden = false;
+                HidePenCursorDotVisual();
+            }
+
+            // 物理笔悬停/接触时由软件圆点接管，期间任何模式刷新都不能把系统箭头放回来。
+            if (_penSystemCursorHidden && (_penCursorDotVisible || _penCursorInContact)
+                && IsPenDrawingCursorEligible())
+            {
+                canvas.UseCustomCursor = true;
+                canvas.ForceCursor = true;
+                canvas.Cursor = Cursors.None;
+                return;
+            }
+
             // 套索选择模式下光标始终显示，无论用户设置如何
             if (canvas.EditingMode == InkCanvasEditingMode.Select)
             {
@@ -2388,67 +2392,22 @@ namespace Ink_Canvas
                 return;
             }
 
-            // 其他模式按照用户设置处理
-            if (Settings.Canvas.IsShowCursor)
+            // 普通画笔模式下，鼠标默认保留系统指针，只有用户选了自定义皮肤才替换。
+            if (IsPenDrawingCursorEligible()
+                && ShouldUseCustomMouseCursor(Settings, out string customPath))
             {
-                canvas.UseCustomCursor = true;
-                canvas.ForceCursor = true;
-
-                // 根据编辑模式和光标类型设置不同的光标
-                if (canvas.EditingMode == InkCanvasEditingMode.Ink)
+                Cursor customCursor = LoadCustomCursor(customPath);
+                if (customCursor != null)
                 {
-                    int cursorType = Settings.Canvas.PenCursorType;
-                    Cursor targetCursor = null;
-
-                    switch (cursorType)
-                    {
-                        case 0: // 系统光标
-                            targetCursor = Cursors.Arrow;
-                            break;
-
-                        case 2: // 用户自定义光标
-                            targetCursor = LoadCustomCursor(Settings.Canvas.CustomPenCursorPath);
-                            break;
-
-                        default: // 1 - 软件内置光标（默认）
-                            targetCursor = LoadBuiltInPenCursor();
-                            break;
-                    }
-
-                    canvas.Cursor = targetCursor ?? LoadBuiltInPenCursor();
+                    canvas.UseCustomCursor = true;
+                    canvas.ForceCursor = true;
+                    canvas.Cursor = customCursor;
+                    return;
                 }
             }
-            else
-            {
-                canvas.UseCustomCursor = false;
-                canvas.ForceCursor = false;
-            }
-        }
-
-        private static Cursor LoadBuiltInPenCursor()
-        {
-            if (_cachedPenCursor == null)
-            {
-                lock (_cursorLock)
-                {
-                    if (_cachedPenCursor == null)
-                    {
-                        try
-                        {
-                            var sri = Application.GetResourceStream(new Uri("Resources/Cursors/Pen.cur", UriKind.Relative));
-                            if (sri != null)
-                            {
-                                _cachedPenCursor = new Cursor(sri.Stream);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            LogHelper.WriteLogToFile($"加载 Pen 光标资源失败: {ex.Message}", LogHelper.LogType.Error);
-                        }
-                    }
-                }
-            }
-            return _cachedPenCursor;
+            canvas.UseCustomCursor = false;
+            canvas.ForceCursor = false;
+            canvas.Cursor = null;
         }
 
         private static Cursor LoadCustomCursor(string path)
@@ -2567,6 +2526,7 @@ namespace Ink_Canvas
         // 手写笔输入
         private void inkCanvas_StylusDown(object sender, StylusDownEventArgs e)
         {
+            if (ShouldSkipRawOwnedPenStylusEvent(e, isUp: false)) return;
             if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke)
             {
                 if (BeginSecAgentStrokeErase(e.GetPosition(inkCanvas)))
@@ -2601,6 +2561,7 @@ namespace Ink_Canvas
 
         private void inkCanvas_StylusMove(object sender, StylusEventArgs e)
         {
+            if (ShouldSkipRawOwnedPenStylusEvent(e, isUp: false)) return;
             if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke
                 && MoveSecAgentStrokeErase(e.GetPosition(inkCanvas)))
             {
@@ -2616,6 +2577,7 @@ namespace Ink_Canvas
         // 手写笔抬起事件（用于橡皮擦自动切换）
         private void inkCanvas_StylusUp(object sender, StylusEventArgs e)
         {
+            if (ShouldSkipRawOwnedPenStylusEvent(e, isUp: true)) return;
             EndSecAgentStrokeErase();
             if (IsBoardRoamingMode && IsTouchStylusDevice(e.StylusDevice)) return;
             if (IsBoardRoamingMode)
@@ -3023,6 +2985,7 @@ namespace Ink_Canvas
         private void Window_Deactivated(object sender, EventArgs e)
         {
             // 500ms 维护计时器会在下一个 tick 重新强制置顶，无需在此重复调用
+            ClearActivePenDrawingCursor(restoreSystemCursor: true);
 
             // 窗口失活时，触点若走 TouchLeave 而非 TouchUp，触摸活动集合会残留，
             // 导致 EndTouchInkInputIfIdle 永远不退出、IsManipulationEnabled 永远不恢复。

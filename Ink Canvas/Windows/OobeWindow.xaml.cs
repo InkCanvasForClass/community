@@ -108,7 +108,6 @@ namespace Ink_Canvas.Windows
             {
                 if (_settings.Canvas != null)
                 {
-                    CardShowCursor.IsOn = _settings.Canvas.IsShowCursor;
                     CardDisablePressure.IsOn = _settings.Canvas.DisablePressure;
                     CardHideStrokeWhenSelecting.IsOn = _settings.Canvas.HideStrokeWhenSelecting;
                     CardEnablePalmEraser.IsOn = _settings.Canvas.EnablePalmEraser;
@@ -221,7 +220,6 @@ namespace Ink_Canvas.Windows
             {
                 if (_settings.Canvas != null)
                 {
-                    _settings.Canvas.IsShowCursor = CardShowCursor.IsOn;
                     _settings.Canvas.DisablePressure = CardDisablePressure.IsOn;
                     _settings.Canvas.HideStrokeWhenSelecting = CardHideStrokeWhenSelecting.IsOn;
                     _settings.Canvas.EnablePalmEraser = CardEnablePalmEraser.IsOn;

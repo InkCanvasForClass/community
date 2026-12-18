@@ -10,24 +10,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         #region Canvas
 
-        public static void OnIsShowCursorChanged(bool value)
-        {
-            var mw = GetMainWindow();
-            if (mw != null && mw.inkCanvas != null)
-            {
-                mw.inkCanvas.ForceCursor = value;
-                mw.SetCursorBasedOnEditingMode(mw.inkCanvas);
-            }
-        }
-
-        public static void OnPenCursorTypeChanged(int selectedIndex)
+        public static void OnMouseCursorTypeChanged(int selectedIndex)
         {
             var mw = GetMainWindow();
             if (mw != null && mw.inkCanvas != null)
                 mw.SetCursorBasedOnEditingMode(mw.inkCanvas);
         }
 
-        public static void OnCustomPenCursorPathChanged()
+        public static void OnCustomMouseCursorPathChanged()
         {
             var mw = GetMainWindow();
             if (mw != null && mw.inkCanvas != null)

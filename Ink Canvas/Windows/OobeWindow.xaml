@@ -298,12 +298,6 @@
                                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
                                                Text="{x:Static props:OobeStrings.Oobe_Step2Title}" />
 
-                                    <controls:LabeledSettingsCard x:Name="CardShowCursor"
-                                                                  Header="{x:Static props:CanvasStrings.Canvas_ShowPenCursor}"
-                                                                  Description="{x:Static props:OobeStrings.Oobe_ShowPenCursorDesc}"
-                                                                  Icon="{x:Static local:OobeIcons.TouchPointer}"
-                                                                  SwitchName="ToggleSwitchShowCursor" />
-
                                     <controls:LabeledSettingsCard x:Name="CardDisablePressure"
                                                                   Header="{x:Static props:CanvasStrings.Canvas_IgnorePressure}"
                                                                   Description="{x:Static props:OobeStrings.Oobe_IgnorePressureDesc}"

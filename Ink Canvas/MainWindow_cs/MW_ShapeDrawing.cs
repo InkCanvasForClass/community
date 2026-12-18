@@ -2308,10 +2308,7 @@ namespace Ink_Canvas
                 MouseTouchMove(e.GetPosition(inkCanvas));
             }
 
-            if (Settings.Canvas.IsShowCursor)
-            {
-                SetCursorBasedOnEditingMode(inkCanvas);
-            }
+            SetCursorBasedOnEditingMode(inkCanvas);
         }
 
         /// <summary>
@@ -2683,26 +2680,14 @@ namespace Ink_Canvas
         /// <param name="e">鼠标事件参数</param>
         private void MainWindow_OnMouseMove(object sender, MouseEventArgs e)
         {
-            if (Settings.Canvas.IsShowCursor)
-            {
-                SetCursorBasedOnEditingMode(inkCanvas);
-                return;
-            }
-
-            if (inkCanvas.ActiveEditingMode != InkCanvasEditingMode.Ink || IsBoardRoamingMode)
+            // 物理笔的提升鼠标事件由 PreviewStylus 圆点状态机处理。
+            if (e.StylusDevice != null
+                && e.StylusDevice.TabletDevice?.Type != TabletDeviceType.Touch)
                 return;
 
-            // 只隐藏书写区内的笔光标，让工具栏和其他控件继续使用自己的光标。
-            if (inkCanvas.IsMouseOver && e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Stylus)
-            {
-                inkCanvas.Cursor = Cursors.None;
-                inkCanvas.UseCustomCursor = true;
-                inkCanvas.ForceCursor = true;
-            }
-            else if (inkCanvas.UseCustomCursor && inkCanvas.Cursor == Cursors.None)
-            {
-                SetCursorBasedOnEditingMode(inkCanvas);
-            }
+            // 真实鼠标重新移动时立即收回笔圆点，恢复系统指针或用户自定义鼠标皮肤。
+            ClearActivePenDrawingCursor(restoreSystemCursor: false);
+            SetCursorBasedOnEditingMode(inkCanvas);
         }
     }
 }

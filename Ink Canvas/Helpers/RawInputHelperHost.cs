@@ -74,7 +74,7 @@ namespace Ink_Canvas.Helpers
                 int postMessageFailures = 0;
                 InputThread.ItemSink = item =>
                 {
-                    if (buffer.TryPublish(item))
+                    if (buffer.TryPublish(AnnotateDeviceUsage(item)))
                     {
                         bool posted = parentWindow != IntPtr.Zero
                             && PostMessageW(parentWindow, (uint)InputThread.WakeMessage,
@@ -159,6 +159,29 @@ namespace Ink_Canvas.Helpers
                     return arg.Substring(prefix.Length);
             }
             return "";
+        }
+
+        private static InputItem AnnotateDeviceUsage(InputItem item)
+        {
+            if (item.IsMouse || item.Frames == null || item.Frames.Count == 0)
+                return item;
+
+            List<RawHidTouch.RawFrame> annotated = null;
+            for (int i = 0; i < item.Frames.Count; i++)
+            {
+                RawHidTouch.RawFrame frame = item.Frames[i];
+                if (frame.DeviceHandle == IntPtr.Zero
+                    || !RawHidTouch.TryGetUsage(frame.DeviceHandle, out ushort usagePage, out ushort usage))
+                    continue;
+
+                annotated ??= new List<RawHidTouch.RawFrame>(item.Frames);
+                annotated[i] = frame with
+                {
+                    DeviceName = RawInputDeviceUsage.Encode(frame.DeviceName, usagePage, usage)
+                };
+            }
+
+            return annotated == null ? item : new InputItem(annotated, item.Ticks);
         }
 
         private static IntPtr ReadWindowHandle(string[] args, string prefix)

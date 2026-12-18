@@ -250,28 +250,28 @@
     <value>开启后，绘制坐标系会按 1 cm 间隔自动添加刻度。</value>
   </data>
   <data name="Canvas_ShowPenCursor" xml:space="preserve">
-    <value>显示画笔光标</value>
+    <value>鼠标光标</value>
   </data>
   <data name="Canvas_PenCursorType" xml:space="preserve">
-    <value>画笔光标类型</value>
+    <value>鼠标光标类型</value>
   </data>
   <data name="Canvas_PenCursorTypeHint" xml:space="preserve">
-    <value>选择显示画笔光标时使用的光标样式</value>
+    <value>鼠标默认使用系统指针，也可改为自定义光标；手写笔悬停时显示随笔尖圆点。</value>
   </data>
   <data name="Canvas_PenCursorType_System" xml:space="preserve">
-    <value>系统光标</value>
+    <value>系统鼠标指针</value>
   </data>
   <data name="Canvas_PenCursorType_BuiltIn" xml:space="preserve">
     <value>软件内置光标</value>
   </data>
   <data name="Canvas_PenCursorType_Custom" xml:space="preserve">
-    <value>用户自定义光标</value>
+    <value>自定义光标</value>
   </data>
   <data name="Canvas_CustomPenCursorPath" xml:space="preserve">
     <value>自定义光标文件</value>
   </data>
   <data name="Canvas_CustomPenCursorPathHint" xml:space="preserve">
-    <value>未选择文件时将回退到软件内置光标</value>
+    <value>未选择或无法加载时将回退到系统鼠标指针</value>
   </data>
   <data name="Canvas_SelectCustomPenCursor" xml:space="preserve">
     <value>选择光标文件…</value>
@@ -430,7 +430,7 @@
     <value>启用 WinRT 墨迹引擎（WinRT 专属 / 实验性）</value>
   </data>
   <data name="Canvas_UseWinRTInkHint" xml:space="preserve">
-    <value>启用系统 Wet Ink 渲染与独立墨迹线程，需在笔工具下生效。RawInput 与 WinRT 湿墨互斥；开启时停止 RawInput，由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。关闭后回退 WPF 原生墨迹。实验性功能，可能与部分设备不兼容。</value>
+    <value>启用系统 Wet Ink 渲染与独立墨迹线程，需在笔工具下生效。WinRT 与 RawInput 自绘互斥：开启时暂停 RawInput，由 WinRT 覆盖层直接接收系统 Pointer；关闭后恢复原来的 RawInput 或 WPF 原生墨迹。实验性功能，可能与部分设备不兼容。</value>
   </data>
   <data name="Canvas_WetInkRendererFailed" xml:space="preserve">
     <value>墨迹渲染初始化失败，已回退到默认墨迹模式</value>

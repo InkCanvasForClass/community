@@ -306,6 +306,35 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             return true;
         }
 
+        public static bool MigrateCursorSettings()
+        {
+            if (Settings == null) return false;
+            if (Settings.CursorSettingsMigrated) return false;
+
+            Settings.Canvas ??= new Canvas();
+            bool migrateCustomMouse = Settings.Canvas.IsShowCursor
+                && Settings.Canvas.PenCursorType == 2
+                && !string.IsNullOrWhiteSpace(Settings.Canvas.CustomPenCursorPath);
+            Settings.Canvas.MouseCursorType = migrateCustomMouse ? 1 : 0;
+            Settings.Canvas.CustomMouseCursorPath = migrateCustomMouse
+                ? Settings.Canvas.CustomPenCursorPath
+                : string.Empty;
+            Settings.CursorSettingsMigrated = true;
+            return true;
+        }
+
+        public static bool MigrateToolbarOriginalIconDefault()
+        {
+            if (Settings == null) return false;
+            if (Settings.ToolbarOriginalIconDefaultMigrated) return false;
+
+            Settings.Appearance ??= new Appearance();
+            if (Settings.Appearance.ToolbarIconStyle == 0)
+                Settings.Appearance.ToolbarIconStyle = 2;
+            Settings.ToolbarOriginalIconDefaultMigrated = true;
+            return true;
+        }
+
         public static bool MigrateUInkDefaultSaveFormat()        {
             if (Settings == null || Settings.UInkDefaultMigrated) return false;
 
