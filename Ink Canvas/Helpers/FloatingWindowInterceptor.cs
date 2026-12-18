@@ -1102,11 +1102,11 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                ProcessWindowForRules(hWnd);
-
                 // EnumChildWindows 会递归枚举该顶层窗口的全部后代。
                 // 子窗口回调只处理当前句柄，不再递归调用 EnumChildWindows。
+                // 保持原实现的后序处理顺序：先处理后代，再处理当前顶层窗口。
                 PInvoke.EnumChildWindows(hWnd, EnumChildWindowsCallback, lParam);
+                ProcessWindowForRules(hWnd);
                 return true;
             }
             catch (Exception ex)
