@@ -86,6 +86,7 @@ namespace InkCanvas.Calibration.Tests
                     RawInputPenUsesCanvasPipelineAndPressure,
                     RawInputPenTakesPriorityOverTouch,
                     RawInputPenAndTouchTrackersStayIsolated,
+                    RawInputRepeatedStrokesReleaseTransientState,
                     MouseCursorDefaultsAndCustomOverride,
                     LegacyCursorAndOriginalIconMigrations,
                     MultiTouchPalmEraseAndWriteRaw,
@@ -2300,6 +2301,65 @@ namespace InkCanvas.Calibration.Tests
                 "Isolated RawInput pen failed to commit exactly one stroke");
             Check(contacts.Count == 0,
                 "RawInput contacts remained after both pen and touch lifted");
+        }
+
+        private static void RawInputRepeatedStrokesReleaseTransientState()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.RawInputRealtimeSmoothing = false;
+            settings.Input.ContinuousCanvasInput = true;
+            settings.Canvas.InkStyle = 2;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            var committedLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "CommittedInkLayer", committedLayer);
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+
+            var downPen = typeof(MainWindow).GetMethod("HandleRawContactDownWithKind", Members);
+            var move = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
+            var up = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
+            int strokesBefore = fixture.Canvas.Strokes.Count;
+
+            for (int i = 0; i < 250; i++)
+            {
+                int stableId = 10_000 + i;
+                downPen.Invoke(fixture.Window, new[]
+                {
+                    RawContactEvent(stableId, "Down", 300, 220, 0.55f), 0L, true
+                });
+                move.Invoke(fixture.Window, new[]
+                {
+                    RawContactEvent(stableId, "Move", 320, 228, 0.7f), 0L
+                });
+                up.Invoke(fixture.Window, new[]
+                {
+                    RawContactEvent(stableId, "Up", 320, 228, 0.7f)
+                });
+            }
+            Pump();
+            Call(fixture.Window, "ReleaseCommittedInkVisualCacheIfIdle");
+
+            Check(fixture.Canvas.Strokes.Count == strokesBefore + 250,
+                "Repeated RawInput strokes did not all commit");
+            Check(Field<System.Collections.ICollection>(fixture.Window, "_rawContacts").Count == 0,
+                "Repeated RawInput strokes retained contact states");
+            Check(Field<System.Collections.ICollection>(fixture.Window, "_rawModelers").Count == 0,
+                "Repeated RawInput strokes retained smoothing modelers");
+            var strokeVisuals = (System.Collections.ICollection)typeof(MainWindow)
+                .GetProperty("StrokeVisualList", Members).GetValue(fixture.Window);
+            var visualCanvases = (System.Collections.ICollection)typeof(MainWindow)
+                .GetProperty("VisualCanvasList", Members).GetValue(fixture.Window);
+            Check(strokeVisuals.Count == 0 && visualCanvases.Count == 0,
+                "Repeated RawInput strokes retained live stroke visuals");
+            Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 0
+                  && Field<HashSet<int>>(fixture.Window, "_activeRealtimeTouchStrokeIds").Count == 0,
+                "Repeated RawInput strokes retained active stroke ids");
+            Check(Field<Dictionary<Stroke, DrawingGroup>>(
+                    fixture.Window, "_committedStrokeVisuals").Count == 0
+                  && committedLayer.Visuals.Count == 0,
+                "Repeated RawInput strokes retained committed drawing visuals after idle release");
         }
 
         private static RawHidTouch.RawFrame MakeRawHidFrame(

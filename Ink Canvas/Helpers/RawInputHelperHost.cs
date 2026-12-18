@@ -78,7 +78,17 @@ namespace Ink_Canvas.Helpers
                 int postMessageFailures = 0;
                 InputThread.ItemSink = item =>
                 {
-                    if (buffer.TryPublish(AnnotateDeviceUsage(item)))
+                    bool published;
+                    try
+                    {
+                        published = buffer.TryPublish(AnnotateDeviceUsage(item));
+                    }
+                    finally
+                    {
+                        // The reusable frame list only needs to live for the synchronous publish.
+                        AnnotatedFrames.Clear();
+                    }
+                    if (published)
                     {
                         bool posted = parentWindow != IntPtr.Zero
                             && PostMessageW(parentWindow, (uint)InputThread.WakeMessage,
@@ -180,6 +190,10 @@ namespace Ink_Canvas.Helpers
         {
             if (item.IsMouse || item.Frames == null || item.Frames.Count == 0)
                 return item;
+
+            // Bound the hot-plug cache in a long-running helper; encoding is cheap to rebuild.
+            if (EncodedDeviceNames.Count > 64)
+                EncodedDeviceNames.Clear();
 
             bool changed = false;
             AnnotatedFrames.Clear();
