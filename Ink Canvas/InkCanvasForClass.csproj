@@ -129,7 +129,7 @@
     <PackageReference Include="gong-wpf-dragdrop" Version="4.0.0" />
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.4.1" />
     <!-- 组织维护的非官方 fork：包 ID 为 InkCanvasForClass.UI.WPF.Modern，程序集仍叫 iNKORE.UI.WPF.Modern -->
-    <PackageReference Include="InkCanvasForClass.UI.WPF.Modern" Version="0.11.0-icc.9d408d8" />
+    <PackageReference Include="InkCanvasForClass.UI.WPF.Modern" Version="0.11.0-icc.1d361c1" />
     <PackageReference Include="iNKORE.UI.WPF" Version="1.2.8" />
     <!-- HandyControls（ghost1372 fork，MIT）：阶段2 起新设置窗口使用；旧壳仍用上面两个 iNKORE 包 -->
     <PackageReference Include="HandyControls" Version="3.7.0" />
