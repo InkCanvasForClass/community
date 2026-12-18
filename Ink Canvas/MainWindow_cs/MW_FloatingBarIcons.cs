@@ -4487,6 +4487,11 @@ namespace Ink_Canvas
         /// </remarks>
         private void SwitchBackground(object sender, RoutedEventArgs e)
         {
+            // A desktop snapshot must never become the background of the whiteboard.
+            // All board-entry paths converge here, including startup and automation.
+            if (currentMode == 0)
+                ClearScreenBackgroundFreeze();
+
             if (GridTransparencyFakeBackground.Background == Brushes.Transparent)
             {
                 if (currentMode == 0)

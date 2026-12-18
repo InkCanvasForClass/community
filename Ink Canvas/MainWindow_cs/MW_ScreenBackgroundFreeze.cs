@@ -34,6 +34,19 @@ namespace Ink_Canvas
             UpdateScreenBackgroundFreezeButtonState();
         }
 
+        /// <summary>
+        /// A frozen desktop frame is meaningful only in desktop annotation mode.
+        /// Clear it before the shared background switch enters whiteboard mode.
+        /// </summary>
+        internal void ClearScreenBackgroundFreeze()
+        {
+            if (ImageScreenFreezeBackground == null) return;
+
+            ImageScreenFreezeBackground.Source = null;
+            ImageScreenFreezeBackground.Visibility = Visibility.Collapsed;
+            UpdateScreenBackgroundFreezeButtonState();
+        }
+
         internal async void ToggleScreenBackgroundFreeze_MouseUp(object sender, MouseButtonEventArgs e)
         {
             if (IsScreenBackgroundFrozen)
