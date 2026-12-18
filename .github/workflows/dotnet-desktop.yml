@@ -36,6 +36,9 @@ jobs:
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
+      - name: Clear NuGet caches
+        run: dotnet nuget locals all --clear
+
       - name: Restore Package
         run: dotnet restore "Ink Canvas.sln" --force-evaluate
 
