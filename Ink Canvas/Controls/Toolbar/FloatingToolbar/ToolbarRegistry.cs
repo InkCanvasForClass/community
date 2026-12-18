@@ -1452,6 +1452,23 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             _defaultConfigEnsured = true;
         }
 
+        private static void MigrateScreenBackgroundFreezeItem(ToolbarLayoutSettings layout, string configName)
+        {
+            if (layout?.Components == null ||
+                ContainsComponent(layout.Components, "builtin.screenBackgroundFreeze"))
+                return;
+
+            layout.Components.Add(new ToolbarComponentEntry
+            {
+                Id = "builtin.screenBackgroundFreeze",
+                HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed()
+            });
+            SaveConfigFile(configName, layout);
+            LogHelper.WriteLogToFile(
+                $"ToolbarRegistry: 已将屏幕背景冻结组件加入现有配置 [{configName}]",
+                LogHelper.LogType.Info);
+        }
+
         public static ToolbarLayoutSettings LoadActiveConfig()
         {
             var configName = SettingsManager.Settings?.ToolbarConfigName;
@@ -1460,19 +1477,24 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
             var layout = LoadConfigFile(configName);
             if (layout != null && layout.Components != null && layout.Components.Count > 0)
+            {
+                MigrateScreenBackgroundFreezeItem(layout, configName);
                 return layout;
+            }
 
             var files = ListConfigFiles();
             if (files.Count > 0 && files[0] != configName)
             {
                 layout = LoadConfigFile(files[0]);
                 if (layout != null && layout.Components != null && layout.Components.Count > 0)
+                {
+                    MigrateScreenBackgroundFreezeItem(layout, files[0]);
                     return layout;
+                }
             }
 
             return CreateDefaultLayout();
         }
-
         /// <summary>
         /// 修正旧版配置文件中 ConditionId 大小写不一致的问题。
         /// 例如旧版使用 "isPptMode"，新版代码使用 "isPPTMode"，

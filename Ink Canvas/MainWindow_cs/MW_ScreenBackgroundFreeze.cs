@@ -23,6 +23,8 @@ namespace Ink_Canvas
     public partial class MainWindow : PerformanceTransparentWin
     {
         private ToolbarImageButton ScreenBackgroundFreezeIcon;
+        private bool _screenFreezeCaptureInProgress;
+        private int _screenFreezeCaptureGeneration;
 
         private bool IsScreenBackgroundFrozen =>
             ImageScreenFreezeBackground?.Source != null &&
@@ -40,6 +42,9 @@ namespace Ink_Canvas
         /// </summary>
         internal void ClearScreenBackgroundFreeze()
         {
+            // Invalidate a capture that is suspended while the user enters whiteboard mode.
+            _screenFreezeCaptureGeneration++;
+
             if (ImageScreenFreezeBackground == null) return;
 
             ImageScreenFreezeBackground.Source = null;
@@ -59,9 +64,11 @@ namespace Ink_Canvas
             }
 
             // This is a desktop-annotation feature, not a whiteboard-page operation.
-            if (currentMode != 0 || ImageScreenFreezeBackground == null)
+            if (currentMode != 0 || ImageScreenFreezeBackground == null || _screenFreezeCaptureInProgress)
                 return;
 
+            _screenFreezeCaptureInProgress = true;
+            int captureGeneration = ++_screenFreezeCaptureGeneration;
             var previousVisibility = Visibility;
             try
             {
@@ -72,11 +79,19 @@ namespace Ink_Canvas
                 await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
                 await Task.Delay(80);
 
+                // A global hotkey or automation may have entered whiteboard mode during
+                // the await above. Never publish a stale desktop frame into that mode.
+                if (captureGeneration != _screenFreezeCaptureGeneration || currentMode != 0)
+                    return;
+
                 BitmapSource frozenFrame;
                 using (var bitmap = CaptureCurrentDisplay())
                 {
                     frozenFrame = CreateFrozenFrame(bitmap);
                 }
+
+                if (captureGeneration != _screenFreezeCaptureGeneration || currentMode != 0)
+                    return;
 
                 ImageScreenFreezeBackground.Source = frozenFrame;
                 ImageScreenFreezeBackground.Visibility = Visibility.Visible;
@@ -91,6 +106,8 @@ namespace Ink_Canvas
             finally
             {
                 Visibility = previousVisibility;
+                _screenFreezeCaptureInProgress = false;
+                UpdateScreenBackgroundFreezeButtonState();
             }
         }
 
