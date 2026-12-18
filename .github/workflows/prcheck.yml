@@ -100,10 +100,11 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if ("${{ matrix.architecture }}" -eq "x64") {
             git add "Ink Canvas/packages.lock.json"
-          }
-          if ("${{ matrix.architecture }}" -eq "x64" -and -not (git diff --cached --quiet)) {
-            git commit -m "chore: regenerate NuGet package lock"
-            git push origin "HEAD:${{ github.head_ref }}"
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "chore: regenerate NuGet package lock"
+              git push origin "HEAD:${{ github.head_ref }}"
+            }
           }
           dotnet restore "Ink Canvas.sln" --locked-mode
 
