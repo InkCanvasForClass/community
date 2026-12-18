@@ -788,6 +788,40 @@ namespace InkCanvas.Calibration.Tests
 
         private static void ToolbarLibraryDefaults()
         {
+            var spriteIconNames = new[]
+            {
+                "cursor", "lasso", "roaming", "pen", "eraser", "stroke-eraser",
+                "gesture-disabled", "gesture", "shapes", "undo", "redo", "clear",
+                "freeze", "tools", "insert-image", "save", "open", "replay",
+                "screenshot", "timer", "random-draw", "single-draw", "mini-whiteboard",
+                "whiteboard", "manual", "settings", "video-booth", "cursor-with-delete",
+                "fold", "exit", "group", "palette", "previous-page", "next-page",
+                "page-info", "new-page", "background-color", "booth-capture",
+                "booth-rotate", "booth-correction", "booth-scan", "booth-import",
+                "booth-export", "booth-menu", "booth-expand", "board-exit", "separator",
+                "check-badge", "highlight", "laser-pen"
+            };
+            foreach (var iconName in spriteIconNames)
+            {
+                var outlineMarkup = ToolbarSvgIcons.Outline(iconName);
+                var solidMarkup = ToolbarSvgIcons.Solid(iconName);
+                Check(!string.IsNullOrEmpty(outlineMarkup) && !string.IsNullOrEmpty(solidMarkup),
+                    $"Toolbar icon [{iconName}] must exist in both outline and solid sprites");
+                Check(outlineMarkup != solidMarkup,
+                    $"Toolbar icon [{iconName}] must have distinct outline and solid geometry");
+                foreach (var style in new[] { "outline", "solid" })
+                {
+                    var markup = style == "outline" ? outlineMarkup : solidMarkup;
+                    var bounds = Geometry.Parse(markup).Bounds;
+                    Check(bounds.Width > 0 && bounds.Height > 0
+                          && bounds.Left >= -0.01d && bounds.Top >= -0.01d
+                          && bounds.Right <= 24.01d && bounds.Bottom <= 24.01d,
+                        $"Toolbar icon [{iconName}] [{style}] must fit inside the 24x24 grid");
+                    Check(Math.Abs(bounds.Top + bounds.Height / 2d - 12d) < 0.02d,
+                        $"Toolbar icon [{iconName}] [{style}] must stay vertically centered");
+                }
+            }
+
             var floatingLibrary = ToolbarRegistry.GetAvailableItems();
             var floatingLibraryIds = floatingLibrary.Select(item => item.Id).ToList();
             Check(floatingLibraryIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() == floatingLibraryIds.Count,

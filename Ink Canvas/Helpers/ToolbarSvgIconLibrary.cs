@@ -10,13 +10,15 @@ namespace Ink_Canvas.Helpers
     /// <summary>
     /// Loads the embedded toolbar SVG sprites and returns WPF geometry markup.
     /// The SVG files remain the visual source of truth; WPF only needs the
-    /// geometric outline so the existing foreground/theme brushes keep working.
+    /// filled outline so the existing foreground/theme brushes keep working.
+    /// Stroke-based source paths are widened into filled geometry when loaded.
     /// </summary>
     internal static class ToolbarSvgIconLibrary
     {
         private const string OutlineResourceName = "InkCanvas.ToolbarIcons.Outline.svg";
         private const string SolidResourceName = "InkCanvas.ToolbarIcons.Solid.svg";
         private const double TargetSize = 24d;
+        private static readonly Brush StrokeBrush = Brushes.Black;
 
         private static readonly Lazy<IReadOnlyDictionary<string, string>> OutlineIcons =
             new Lazy<IReadOnlyDictionary<string, string>>(() => LoadSprite(OutlineResourceName));
@@ -71,11 +73,35 @@ namespace Ink_Canvas.Helpers
                         var data = pathElement.Attribute("d")?.Value;
                         if (string.IsNullOrWhiteSpace(data)) continue;
 
+                        var strokeValue = pathElement.Attribute("stroke")?.Value;
+                        var hasStroke = !string.IsNullOrWhiteSpace(strokeValue)
+                            && !string.Equals(strokeValue, "none", StringComparison.OrdinalIgnoreCase);
+                        if (hasStroke)
+                        {
+                            var sourceGeometry = Geometry.Parse(data);
+                            var pen = CreateStrokePen(pathElement);
+                            if (pen != null)
+                            {
+                                var widened = sourceGeometry.GetWidenedPathGeometry(pen);
+                                if (!widened.IsEmpty())
+                                    group.Children.Add(widened);
+                            }
+                            continue;
+                        }
+
+                        var fillValue = pathElement.Attribute("fill")?.Value;
+                        if (string.Equals(fillValue, "none", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
                         var fillRule = pathElement.Attribute("fill-rule")?.Value;
                         var prefix = string.Equals(fillRule, "evenodd", StringComparison.OrdinalIgnoreCase)
                             ? "F0 "
                             : "F1 ";
-                        group.Children.Add(Geometry.Parse(prefix + data));
+                        var fillGeometry = Geometry.Parse(prefix + data);
+                        // Bake each path's fill rule before merging. GeometryGroup uses
+                        // one fill rule for all children, which otherwise fills over
+                        // even-odd cutouts such as lens holes and icon negative space.
+                        group.Children.Add(fillGeometry.GetOutlinedPathGeometry());
                     }
 
                     if (group.Children.Count == 0) continue;
@@ -95,6 +121,44 @@ namespace Ink_Canvas.Helpers
             }
 
             return icons;
+        }
+
+        private static Pen CreateStrokePen(XElement pathElement)
+        {
+            var widthText = pathElement.Attribute("stroke-width")?.Value;
+            if (!double.TryParse(widthText, NumberStyles.Float, CultureInfo.InvariantCulture, out var width)
+                || width <= 0)
+            {
+                width = 1.8d;
+            }
+
+            return new Pen(StrokeBrush, width)
+            {
+                StartLineCap = ParseLineCap(pathElement.Attribute("stroke-linecap")?.Value),
+                EndLineCap = ParseLineCap(pathElement.Attribute("stroke-linecap")?.Value),
+                DashCap = ParseLineCap(pathElement.Attribute("stroke-linecap")?.Value),
+                LineJoin = ParseLineJoin(pathElement.Attribute("stroke-linejoin")?.Value)
+            };
+        }
+
+        private static PenLineCap ParseLineCap(string value)
+        {
+            return (value ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "square" => PenLineCap.Square,
+                "flat" or "butt" => PenLineCap.Flat,
+                _ => PenLineCap.Round
+            };
+        }
+
+        private static PenLineJoin ParseLineJoin(string value)
+        {
+            return (value ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "bevel" => PenLineJoin.Bevel,
+                "miter" => PenLineJoin.Miter,
+                _ => PenLineJoin.Round
+            };
         }
 
         private static PathGeometry CenterVertically(PathGeometry geometry)
