@@ -114,6 +114,10 @@ namespace Ink_Canvas.Properties
 
         public static string FloatingBar_Freeze => ResourceManager.GetString(nameof(FloatingBar_Freeze), _resourceCulture);
 
+        public static string FloatingBar_FreezeBackground => ResourceManager.GetString(nameof(FloatingBar_FreezeBackground), _resourceCulture);
+
+        public static string FloatingBar_UnfreezeBackground => ResourceManager.GetString(nameof(FloatingBar_UnfreezeBackground), _resourceCulture);
+
         public static string FloatingBar_Geometry => ResourceManager.GetString(nameof(FloatingBar_Geometry), _resourceCulture);
 
         public static string FloatingBar_Gesture_MultiTouchWriting => ResourceManager.GetString(nameof(FloatingBar_Gesture_MultiTouchWriting), _resourceCulture);
@@ -189,6 +193,8 @@ namespace Ink_Canvas.Properties
         public static string ToolbarItem_Desc_Group => ResourceManager.GetString(nameof(ToolbarItem_Desc_Group), _resourceCulture);
 
         public static string ToolbarItem_Desc_InkFreeze => ResourceManager.GetString(nameof(ToolbarItem_Desc_InkFreeze), _resourceCulture);
+
+        public static string ToolbarItem_Desc_FreezeBackground => ResourceManager.GetString(nameof(ToolbarItem_Desc_FreezeBackground), _resourceCulture);
 
         public static string ToolbarItem_Desc_Pen => ResourceManager.GetString(nameof(ToolbarItem_Desc_Pen), _resourceCulture);
 

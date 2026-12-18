@@ -159,6 +159,12 @@
   <data name="FloatingBar_Freeze" xml:space="preserve">
     <value>冻结</value>
   </data>
+  <data name="FloatingBar_FreezeBackground" xml:space="preserve">
+    <value>冻结背景</value>
+  </data>
+  <data name="FloatingBar_UnfreezeBackground" xml:space="preserve">
+    <value>恢复动态背景</value>
+  </data>
   <data name="FloatingBar_Geometry" xml:space="preserve">
     <value>几何</value>
   </data>
@@ -461,6 +467,9 @@
   </data>
   <data name="ToolbarItem_Desc_InkFreeze" xml:space="preserve">
     <value>墨迹冻结</value>
+  </data>
+  <data name="ToolbarItem_Desc_FreezeBackground" xml:space="preserve">
+    <value>将当前屏幕画面定格为背景，并继续在上面书写</value>
   </data>
   <data name="ToolbarItem_Desc_Eraser" xml:space="preserve">
     <value>区域橡皮擦</value>

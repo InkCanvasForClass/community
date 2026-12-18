@@ -1,0 +1,149 @@
+using Ink_Canvas.Controls;
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
+using Ink_Canvas.Helpers;
+using Ink_Canvas.Properties;
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Windows.Forms;
+
+namespace Ink_Canvas
+{
+    /// <summary>
+    /// Captures the current display as a static background while leaving the InkCanvas
+    /// and its input pipeline untouched, so teachers can continue annotating the image.
+    /// </summary>
+    public partial class MainWindow : PerformanceTransparentWin
+    {
+        private ToolbarImageButton ScreenBackgroundFreezeIcon;
+
+        private bool IsScreenBackgroundFrozen =>
+            ImageScreenFreezeBackground?.Source != null &&
+            ImageScreenFreezeBackground.Visibility == Visibility.Visible;
+
+        internal void AttachScreenBackgroundFreezeButton(ToolbarImageButton button)
+        {
+            ScreenBackgroundFreezeIcon = button;
+            UpdateScreenBackgroundFreezeButtonState();
+        }
+
+        internal async void ToggleScreenBackgroundFreeze_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (IsScreenBackgroundFrozen)
+            {
+                ImageScreenFreezeBackground.Source = null;
+                ImageScreenFreezeBackground.Visibility = Visibility.Collapsed;
+                UpdateScreenBackgroundFreezeButtonState();
+                ShowNotification(FloatingBarStrings.FloatingBar_UnfreezeBackground);
+                return;
+            }
+
+            // This is a desktop-annotation feature, not a whiteboard-page operation.
+            if (currentMode != 0 || ImageScreenFreezeBackground == null)
+                return;
+
+            var previousVisibility = Visibility;
+            try
+            {
+                // Hide the owner window (and its owned floating toolbar) before capture.
+                // Otherwise the screenshot would bake ICC's toolbar/ink into the background
+                // and the live ink would appear twice after the window is restored.
+                Visibility = Visibility.Hidden;
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+                await Task.Delay(80);
+
+                BitmapSource frozenFrame;
+                using (var bitmap = CaptureCurrentDisplay())
+                {
+                    frozenFrame = CreateFrozenFrame(bitmap);
+                }
+
+                ImageScreenFreezeBackground.Source = frozenFrame;
+                ImageScreenFreezeBackground.Visibility = Visibility.Visible;
+                UpdateScreenBackgroundFreezeButtonState();
+                ShowNotification(FloatingBarStrings.FloatingBar_FreezeBackground);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"冻结屏幕背景失败: {ex}", LogHelper.LogType.Error);
+                ShowNotification("冻结屏幕背景失败");
+            }
+            finally
+            {
+                Visibility = previousVisibility;
+            }
+        }
+
+        private Bitmap CaptureCurrentDisplay()
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            var bounds = Screen.FromHandle(handle).Bounds;
+            var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            try
+            {
+                using (var graphics = Graphics.FromImage(bitmap))
+                {
+                    graphics.CopyFromScreen(
+                        bounds.Left,
+                        bounds.Top,
+                        0,
+                        0,
+                        bounds.Size,
+                        CopyPixelOperation.SourceCopy);
+                }
+
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
+        }
+
+        private static BitmapSource CreateFrozenFrame(Bitmap bitmap)
+        {
+            IntPtr hBitmap = bitmap.GetHbitmap();
+            try
+            {
+                var source = Imaging.CreateBitmapSourceFromHBitmap(
+                    hBitmap,
+                    IntPtr.Zero,
+                    Int32Rect.Empty,
+                    BitmapSizeOptions.FromEmptyOptions());
+                source.Freeze();
+                return source;
+            }
+            finally
+            {
+                DeleteObject(hBitmap);
+            }
+        }
+
+        private void UpdateScreenBackgroundFreezeButtonState()
+        {
+            if (ScreenBackgroundFreezeIcon == null) return;
+
+            bool frozen = IsScreenBackgroundFrozen;
+            ScreenBackgroundFreezeIcon.Label = frozen
+                ? FloatingBarStrings.FloatingBar_UnfreezeBackground
+                : FloatingBarStrings.FloatingBar_FreezeBackground;
+            InkResourceCache.SetGeometry(
+                ScreenBackgroundFreezeIcon.Icon,
+                frozen
+                    ? XamlGraphicsIconGeometries.UnfreezeIconGeometry
+                    : XamlGraphicsIconGeometries.FreezeIconGeometry);
+        }
+
+        [DllImport("gdi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DeleteObject(IntPtr hObject);
+    }
+}

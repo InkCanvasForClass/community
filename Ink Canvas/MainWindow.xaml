@@ -209,6 +209,14 @@
                                Text="正在查找展台设备..." />
                 </Grid>
             </Grid>
+            <!-- 静态屏幕背景位于墨迹画布下方；冻结后仍可正常书写、擦除和批注。 -->
+            <Image x:Name="ImageScreenFreezeBackground"
+                   Stretch="Fill"
+                   IsHitTestVisible="False"
+                   SnapsToDevicePixels="True"
+                   RenderOptions.BitmapScalingMode="HighQuality"
+                   Visibility="Collapsed"
+                   Panel.ZIndex="1" />
         </Grid>
         <Grid Name="GridTransparencyFakeBackground" Opacity="0" />
         <Label Name="Label" Visibility="Collapsed" Foreground="Gray" Content="0" />

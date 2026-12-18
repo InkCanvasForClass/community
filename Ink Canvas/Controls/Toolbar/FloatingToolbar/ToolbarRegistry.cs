@@ -4653,6 +4653,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                     new ToolbarComponentEntry { Id = "builtin.pen", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.quickColorPalette", HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
+                    new ToolbarComponentEntry { Id = "builtin.screenBackgroundFreeze", HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed() },
                     new ToolbarComponentEntry
                     {
                         Id = "builtin.clear",

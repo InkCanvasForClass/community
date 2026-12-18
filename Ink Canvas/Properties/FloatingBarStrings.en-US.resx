@@ -159,6 +159,12 @@
   <data name="FloatingBar_Freeze" xml:space="preserve">
     <value>Freeze</value>
   </data>
+  <data name="FloatingBar_FreezeBackground" xml:space="preserve">
+    <value>Freeze background</value>
+  </data>
+  <data name="FloatingBar_UnfreezeBackground" xml:space="preserve">
+    <value>Unfreeze background</value>
+  </data>
   <data name="FloatingBar_Geometry" xml:space="preserve">
     <value>Shapes</value>
   </data>
@@ -461,6 +467,9 @@
   </data>
   <data name="ToolbarItem_Desc_InkFreeze" xml:space="preserve">
     <value>Ink freeze</value>
+  </data>
+  <data name="ToolbarItem_Desc_FreezeBackground" xml:space="preserve">
+    <value>Freeze the current screen as a static background for writing</value>
   </data>
   <data name="ToolbarItem_Desc_Eraser" xml:space="preserve">
     <value>Area eraser</value>
