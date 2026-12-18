@@ -234,6 +234,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+          submodules: recursive
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
