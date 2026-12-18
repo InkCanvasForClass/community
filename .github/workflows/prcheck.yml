@@ -93,6 +93,8 @@ jobs:
       - name: Regenerate and validate NuGet lock file
         shell: pwsh
         run: |
+          git fetch origin "${{ github.head_ref }}"
+          git checkout -B lock-refresh FETCH_HEAD
           dotnet nuget locals all --clear
           dotnet restore "Ink Canvas.sln" --force-evaluate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
