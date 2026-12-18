@@ -52,7 +52,7 @@ namespace Ink_Canvas
                 ImageScreenFreezeBackground.Source = null;
                 ImageScreenFreezeBackground.Visibility = Visibility.Collapsed;
                 UpdateInkFreezeButtonState();
-                ShowNotification(FloatingBarStrings.FloatingBar_UnfreezeBackground);
+                ShowNotification(FloatingBarStrings.FloatingBar_Unfreeze);
                 return;
             }
 
@@ -96,7 +96,7 @@ namespace Ink_Canvas
                 ImageScreenFreezeBackground.Source = frozenFrame;
                 ImageScreenFreezeBackground.Visibility = Visibility.Visible;
                 UpdateInkFreezeButtonState();
-                ShowNotification(FloatingBarStrings.FloatingBar_FreezeBackground);
+                ShowNotification(FloatingBarStrings.FloatingBar_Freeze);
             }
             catch (Exception ex)
             {

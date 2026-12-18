@@ -237,13 +237,10 @@ namespace Ink_Canvas
             bool inkFrozen = IsCurrentPageFrozen;
             bool isFrozen = screenFrozen || inkFrozen;
 
-            Freeze_Icon.Label = screenFrozen
-                ? FloatingBarStrings.FloatingBar_UnfreezeBackground
-                : inkFrozen
-                    ? FloatingBarStrings.FloatingBar_Unfreeze
-                    : _freezeBackgroundMode
-                        ? FloatingBarStrings.FloatingBar_FreezeBackground
-                        : FloatingBarStrings.FloatingBar_Freeze;
+            // Keep one action name regardless of the selected freeze mode.
+            Freeze_Icon.Label = isFrozen
+                ? FloatingBarStrings.FloatingBar_Unfreeze
+                : FloatingBarStrings.FloatingBar_Freeze;
 
             InkResourceCache.SetGeometry(Freeze_Icon.Icon, isFrozen
                 ? XamlGraphicsIconGeometries.UnfreezeIconGeometry
@@ -256,9 +253,7 @@ namespace Ink_Canvas
             if (!ToolbarRegistry.GetUseRedStyle(Freeze_Icon))
                 Freeze_Icon.Icon.Brush = InkResourceCache.GetBrush(isFrozen ? frozenColor : foreground);
 
-            Freeze_Icon.ToolTip = _freezeBackgroundMode
-                ? FloatingBarStrings.FloatingBar_FreezeBackground + " · " + FloatingBarStrings.ToolbarItem_Desc_InkFreeze
-                : FloatingBarStrings.ToolbarItem_Desc_InkFreeze + " · " + FloatingBarStrings.FloatingBar_FreezeBackground;
+            Freeze_Icon.ToolTip = FloatingBarStrings.FloatingBar_Freeze;
         }
 
         internal async void ToggleInkFreeze_MouseUp(object sender, MouseButtonEventArgs e)

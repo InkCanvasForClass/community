@@ -157,13 +157,13 @@
     <value>退出</value>
   </data>
   <data name="FloatingBar_Freeze" xml:space="preserve">
-    <value>冻结墨迹</value>
+    <value>冻结</value>
   </data>
   <data name="FloatingBar_FreezeBackground" xml:space="preserve">
-    <value>冻结背景</value>
+    <value>背景</value>
   </data>
   <data name="FloatingBar_UnfreezeBackground" xml:space="preserve">
-    <value>恢复动态背景</value>
+    <value>解冻</value>
   </data>
   <data name="FloatingBar_Geometry" xml:space="preserve">
     <value>几何</value>

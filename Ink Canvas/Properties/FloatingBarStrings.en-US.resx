@@ -157,13 +157,13 @@
     <value>Exit</value>
   </data>
   <data name="FloatingBar_Freeze" xml:space="preserve">
-    <value>Freeze ink</value>
+    <value>Freeze</value>
   </data>
   <data name="FloatingBar_FreezeBackground" xml:space="preserve">
-    <value>Freeze background</value>
+    <value>Background</value>
   </data>
   <data name="FloatingBar_UnfreezeBackground" xml:space="preserve">
-    <value>Unfreeze background</value>
+    <value>Unfreeze</value>
   </data>
   <data name="FloatingBar_Geometry" xml:space="preserve">
     <value>Shapes</value>
