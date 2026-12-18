@@ -19,6 +19,7 @@ using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Newtonsoft.Json;
+using TouchSuite.RawInput;
 using WpfInkCanvas = System.Windows.Controls.InkCanvas;
 
 namespace InkCanvas.Calibration.Tests
@@ -68,6 +69,7 @@ namespace InkCanvas.Calibration.Tests
                     FrozenAndPresentationPoliciesAreRespected, NextRealtimeStrokeCanStart,
                     CommittedInkLayerFollowsGestureAndDoesNotFlashBack,
                     CommittedInkUsesSingleBatchVisual,
+                    CommittedInkVisualCacheReleasesWhenIdle,
                     EditingModeChangeDoesNotInvalidateUnchangedCommittedInk,
                     LineErasePreviewsUntilRelease,
                     AbortRawContactsAllowsNextStroke,
@@ -83,6 +85,7 @@ namespace InkCanvas.Calibration.Tests
                     MultiMouseHandBackNotStolenByOtherCanvasMouse,
                     RawInputPenUsesCanvasPipelineAndPressure,
                     RawInputPenTakesPriorityOverTouch,
+                    RawInputPenAndTouchTrackersStayIsolated,
                     MouseCursorDefaultsAndCustomOverride,
                     LegacyCursorAndOriginalIconMigrations,
                     MultiTouchPalmEraseAndWriteRaw,
@@ -928,6 +931,43 @@ namespace InkCanvas.Calibration.Tests
             Pump();
             Check(committedLayer.Visuals.Count == 1 && drawings.Count == fixture.Canvas.Strokes.Count,
                 "Refreshing a committed stroke broke the single-visual batch");
+        }
+
+        private static void CommittedInkVisualCacheReleasesWhenIdle()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            var committedLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "CommittedInkLayer", committedLayer);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            Set(fixture.Window, "_committedInkSelfRender", true);
+
+            Call(fixture.Window, "RebuildCommittedStrokeVisuals");
+            var drawings = Field<Dictionary<Stroke, DrawingGroup>>(
+                fixture.Window, "_committedStrokeVisuals");
+            Check(drawings.Count == fixture.Canvas.Strokes.Count && committedLayer.Visuals.Count == 1,
+                "Committed ink cache was not populated before idle release");
+
+            Set(fixture.Window, "_committedInkSelfRender", false);
+            Call(fixture.Window, "UpdateCommittedInkRendering");
+            Check(Field<DispatcherTimer>(fixture.Window, "_committedInkVisualIdleTimer") != null,
+                "Idle visual-cache release timer was not scheduled");
+
+            Call(fixture.Window, "ReleaseCommittedInkVisualCacheIfIdle");
+            Check(drawings.Count == 0 && committedLayer.Visuals.Count == 0,
+                "Idle release kept duplicate committed drawing groups");
+            Check(Field<bool>(fixture.Window, "_committedRebuildNeeded"),
+                "Idle release did not invalidate the released visual cache");
+
+            fixture.Canvas.Strokes.Add(new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(30, 30),
+                new StylusPoint(40, 40)
+            }));
+            Pump();
+            Check(drawings.Count == 0,
+                "Hidden committed-ink cache rebuilt drawing groups outside Raw writing");
         }
 
         private static void EditingModeChangeDoesNotInvalidateUnchangedCommittedInk()
@@ -2198,6 +2238,80 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void RawInputPenAndTouchTrackersStayIsolated()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.RawInputRealtimeSmoothing = false;
+            settings.Input.ContinuousCanvasInput = true;
+            settings.Canvas.InkStyle = 2;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            Set(fixture.Window, "_rawInputUsesHelper", true);
+            Set(fixture.Window, "_rawContactTracker", new ContactTracker(800, 450));
+            Set(fixture.Window, "_rawPenContactTracker", new ContactTracker(800, 450));
+
+            var process = typeof(MainWindow).GetMethod("ProcessRawFrame", Members);
+            int strokesBefore = fixture.Canvas.Strokes.Count;
+
+            var penDown = new RawHidTouch.RawContact(
+                0, false, 0, true, 500, 500, 1000, 1000, 0, 0, 0.72);
+            process.Invoke(fixture.Window, new object[]
+            {
+                MakeRawHidFrame("PEN", 0x0D, 0x20, false, penDown),
+                10L
+            });
+
+            var contacts = Field<System.Collections.IDictionary>(fixture.Window, "_rawContacts");
+            object penState = contacts[500001];
+            Check(penState != null && Field<bool>(penState, "IsPen"),
+                "Raw pen frame did not allocate a pen-namespaced stable id");
+
+            var touchDown = new RawHidTouch.RawContact(
+                0, false, 0, true, 650, 500, 1000, 1000, 20, 20, 0.5);
+            process.Invoke(fixture.Window, new object[]
+            {
+                MakeRawHidFrame("TOUCH", 0x0D, 0x04, false, touchDown),
+                20L
+            });
+
+            // 触摸设备明确报 0 接触时，只能结束触摸轨迹，绝不能连带结束正在书写的笔。
+            process.Invoke(fixture.Window, new object[]
+            {
+                MakeRawHidFrame("TOUCH", 0x0D, 0x04, true),
+                30L
+            });
+
+            Check(contacts.Count == 1 && contacts.Contains(500001) && Field<bool>(penState, "StrokeActive"),
+                "Touch count-zero frame terminated the active RawInput pen stroke");
+
+            var penUp = new RawHidTouch.RawContact(
+                0, false, 0, false, 500, 500, 1000, 1000, 0, 0, 0.72);
+            process.Invoke(fixture.Window, new object[]
+            {
+                MakeRawHidFrame("PEN", 0x0D, 0x20, false, penUp),
+                40L
+            });
+            Pump();
+
+            Check(fixture.Canvas.Strokes.Count == strokesBefore + 1,
+                "Isolated RawInput pen failed to commit exactly one stroke");
+            Check(contacts.Count == 0,
+                "RawInput contacts remained after both pen and touch lifted");
+        }
+
+        private static RawHidTouch.RawFrame MakeRawHidFrame(
+            string tag, ushort usagePage, ushort usage, bool countZero,
+            params RawHidTouch.RawContact[] contacts)
+        {
+            return new RawHidTouch.RawFrame(
+                0, 1, countZero, contacts, 0, tag, contacts.Length,
+                new IntPtr(usage == 0x20 ? 0x101 : 0x102),
+                RawInputDeviceUsage.Encode(tag, usagePage, usage));
+        }
+
         private static void MouseCursorDefaultsAndCustomOverride()
         {
             var settings = new Settings();
@@ -2225,6 +2339,11 @@ namespace InkCanvas.Calibration.Tests
                   && page == 0x0D && usage == 0x20 && plain == @"\\?\HID#PEN"
                   && RawInputDeviceUsage.Strip(encoded) == @"\\?\HID#PEN",
                 "RawInput helper usage annotation did not round-trip");
+
+            int packedCounts = RawInputDeviceUsage.PackHelperDeviceCounts(3, 2);
+            Check(RawInputDeviceUsage.UnpackHelperTouchDeviceCount(packedCounts) == 3
+                  && RawInputDeviceUsage.UnpackHelperPenDeviceCount(packedCounts) == 2,
+                "RawInput helper touch/pen counts did not round-trip");
         }
 
         private static void LegacyCursorAndOriginalIconMigrations()

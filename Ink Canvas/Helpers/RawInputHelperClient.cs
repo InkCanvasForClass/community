@@ -53,7 +53,10 @@ namespace Ink_Canvas.Helpers
             _stopEventName = $"Local\\ICC.RawInput.Stop.{suffix}";
         }
 
-        internal int TouchDeviceCount => _buffer?.TouchDeviceCount ?? 0;
+        internal int TouchDeviceCount =>
+            RawInputDeviceUsage.UnpackHelperTouchDeviceCount(_buffer?.TouchDeviceCount ?? 0);
+        internal int PenDeviceCount =>
+            RawInputDeviceUsage.UnpackHelperPenDeviceCount(_buffer?.TouchDeviceCount ?? 0);
         internal bool HelperElevated => _buffer?.IsHelperElevated == true;
         internal int HelperPid => _buffer?.HelperPid ?? 0;
         internal long DroppedItems => _buffer?.DroppedItems ?? 0;
@@ -126,7 +129,7 @@ namespace Ink_Canvas.Helpers
                         StartReaderThread();
                         detail =
                             $"helper pid={_buffer.HelperPid} elevated={_buffer.IsHelperElevated} "
-                            + $"touchDevices={_buffer.TouchDeviceCount} "
+                            + $"touchDevices={TouchDeviceCount} penDevices={PenDeviceCount} "
                             + $"wake={(_parentWindow != IntPtr.Zero ? "PostMessage" : "event")} "
                             + $"log={_helperLogPath}";
                         return true;

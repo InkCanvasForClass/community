@@ -418,6 +418,10 @@ namespace Ink_Canvas.Helpers
                 int pageListCount = ReadInstanceCollectionCount(mw, "blackBoardSidePageListViewObservableCollection");
                 sb.AppendLine($"  MainWindow.PageListView Observable      : {pageListCount} 项");
 
+                // RawInput 自绘缓存：每条已提交笔画保留一个 DrawingGroup，用于书写期间批量渲染。
+                int committedVisuals = ReadInstanceCollectionCount(mw, "_committedStrokeVisuals");
+                sb.AppendLine($"  MainWindow.CommittedInkVisuals          : {committedVisuals} 项");
+
                 // InkSmoothingManager 性能监控器(若暴露了 InkSmoothingPerformanceMonitor.SampleCount)
                 long smSample = ReadInkSmoothingSampleCount(mw);
                 sb.AppendLine($"  InkSmoothingManager SampleCount         : {smSample}");

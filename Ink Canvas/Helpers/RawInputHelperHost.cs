@@ -20,6 +20,8 @@ namespace Ink_Canvas.Helpers
         internal const string ParentWindowArg = "--rawinput-hwnd=";
 
         private static readonly object LogGate = new();
+        private static readonly List<RawHidTouch.RawFrame> AnnotatedFrames = new();
+        private static readonly Dictionary<IntPtr, (string Source, ushort Page, ushort Usage, string Encoded)> EncodedDeviceNames = new();
         private static string _logPath;
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -41,6 +43,8 @@ namespace Ink_Canvas.Helpers
             RawInputSharedRingBuffer buffer = null;
             EventWaitHandle wakeEvent = null;
             EventWaitHandle stopEvent = null;
+            EncodedDeviceNames.Clear();
+            AnnotatedFrames.Clear();
             try
             {
                 string sharedMemoryName = ReadArg(args, SharedMemoryArg);
@@ -103,6 +107,7 @@ namespace Ink_Canvas.Helpers
                 }
 
                 int touchDeviceCount = 0;
+                int penDeviceCount = 0;
                 foreach (var device in devices)
                 {
                     if (device.UsagePage == 0x0D
@@ -110,15 +115,23 @@ namespace Ink_Canvas.Helpers
                     {
                         touchDeviceCount++;
                     }
+                    else if (device.UsagePage == 0x0D && device.Usage == 0x20)
+                    {
+                        penDeviceCount++;
+                    }
                     AppendLog(
                         $"device usage=0x{device.UsagePage:X2}:0x{device.Usage:X2} "
                         + $"handle=0x{device.Handle.ToInt64():X} {device.Name}");
                 }
 
                 bool elevated = IsElevated();
-                buffer.MarkReady(touchDeviceCount, Environment.ProcessId, elevated);
+                buffer.MarkReady(
+                    RawInputDeviceUsage.PackHelperDeviceCounts(touchDeviceCount, penDeviceCount),
+                    Environment.ProcessId,
+                    elevated);
                 AppendLog(
-                    $"ready touchDevices={touchDeviceCount} elevated={elevated} "
+                    $"ready touchDevices={touchDeviceCount} penDevices={penDeviceCount} "
+                    + $"elevated={elevated} "
                     + $"parent={parentPid}");
 
                 using var parent = Process.GetProcessById(parentPid);
@@ -145,6 +158,8 @@ namespace Ink_Canvas.Helpers
                 try { InputThread.Stop(); }
                 catch { }
                 RawInputDiagnostics.Sink = null;
+                EncodedDeviceNames.Clear();
+                AnnotatedFrames.Clear();
                 stopEvent?.Dispose();
                 wakeEvent?.Dispose();
                 buffer?.Dispose();
@@ -166,22 +181,32 @@ namespace Ink_Canvas.Helpers
             if (item.IsMouse || item.Frames == null || item.Frames.Count == 0)
                 return item;
 
-            List<RawHidTouch.RawFrame> annotated = null;
+            bool changed = false;
+            AnnotatedFrames.Clear();
             for (int i = 0; i < item.Frames.Count; i++)
             {
                 RawHidTouch.RawFrame frame = item.Frames[i];
                 if (frame.DeviceHandle == IntPtr.Zero
                     || !RawHidTouch.TryGetUsage(frame.DeviceHandle, out ushort usagePage, out ushort usage))
-                    continue;
-
-                annotated ??= new List<RawHidTouch.RawFrame>(item.Frames);
-                annotated[i] = frame with
                 {
-                    DeviceName = RawInputDeviceUsage.Encode(frame.DeviceName, usagePage, usage)
-                };
+                    AnnotatedFrames.Add(frame);
+                    continue;
+                }
+
+                if (!EncodedDeviceNames.TryGetValue(frame.DeviceHandle, out var cached)
+                    || !string.Equals(cached.Source, frame.DeviceName, StringComparison.Ordinal)
+                    || cached.Page != usagePage || cached.Usage != usage)
+                {
+                    cached = (frame.DeviceName, usagePage, usage,
+                        RawInputDeviceUsage.Encode(frame.DeviceName, usagePage, usage));
+                    EncodedDeviceNames[frame.DeviceHandle] = cached;
+                }
+
+                AnnotatedFrames.Add(frame with { DeviceName = cached.Encoded });
+                changed = true;
             }
 
-            return annotated == null ? item : new InputItem(annotated, item.Ticks);
+            return changed ? new InputItem(AnnotatedFrames, item.Ticks) : item;
         }
 
         private static IntPtr ReadWindowHandle(string[] args, string prefix)

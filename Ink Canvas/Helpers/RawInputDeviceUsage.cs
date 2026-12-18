@@ -11,6 +11,8 @@ namespace Ink_Canvas.Helpers
     {
         private const char Prefix = '\u001E';
         private const char Separator = '\u001F';
+        private const int DeviceCountMask = 0xFFFF;
+        private const int PenDeviceCountMax = 0x7FFF;
 
         public static string Encode(string deviceName, ushort usagePage, ushort usage)
         {
@@ -49,5 +51,22 @@ namespace Ink_Canvas.Helpers
             int separator = deviceName.IndexOf(Separator, 1);
             return separator >= 0 ? deviceName.Substring(separator + 1) : deviceName;
         }
+
+        /// <summary>
+        /// Packs touch and pen device counts into the single integer published by the
+        /// shared ring's ready header without changing the TouchSuite submodule ABI.
+        /// </summary>
+        public static int PackHelperDeviceCounts(int touchCount, int penCount)
+        {
+            touchCount = Math.Max(0, Math.Min(DeviceCountMask, touchCount));
+            penCount = Math.Max(0, Math.Min(PenDeviceCountMax, penCount));
+            return (penCount << 16) | touchCount;
+        }
+
+        public static int UnpackHelperTouchDeviceCount(int packed)
+            => packed & DeviceCountMask;
+
+        public static int UnpackHelperPenDeviceCount(int packed)
+            => (packed >> 16) & PenDeviceCountMax;
     }
 }

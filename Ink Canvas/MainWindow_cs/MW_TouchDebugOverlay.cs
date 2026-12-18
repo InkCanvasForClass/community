@@ -256,7 +256,8 @@ namespace Ink_Canvas
             foreach (var pair in _rawContacts)
             {
                 var state = pair.Value;
-                if (state.SuppressedByUi) continue;
+                // 手写笔由独立的 WPF 笔调试行显示倾角/压感；这里只画触摸接触框。
+                if (state.SuppressedByUi || state.IsPen) continue;
 
                 any = true;
                 double width = Math.Max(state.LastW, 2);

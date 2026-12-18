@@ -44,6 +44,15 @@ namespace Ink_Canvas
         /// <summary>raw 笔画的 id 基址，避开 WPF TouchDevice.Id（通常很小）和鼠标实时笔锋 id。</summary>
         private const int RawStrokeIdBase = 1_000_000;
 
+        /// <summary>
+        /// 手写笔使用独立 ContactTracker，避免触摸屏的接触数/抬手帧把笔轨迹一起结束。
+        /// 同一 Tracker 内的手写笔 StableId 加这个偏移，与触摸（1..）和鼠标（2_500_000+）分开。
+        /// </summary>
+        private const int RawPenStableIdOffset = 500_000;
+
+        /// <summary>Raw 输入停笔后保留自绘缓存的空闲时长；超时释放重复的 DrawingGroup 几何。</summary>
+        private static readonly TimeSpan CommittedInkVisualIdleTimeout = TimeSpan.FromSeconds(3);
+
         /// <summary>输入线程唤醒后的批量处理间隔。</summary>
         private const int RawInputFlushIntervalMs = 30;
 
@@ -55,6 +64,7 @@ namespace Ink_Canvas
         private IntPtr _rawMainWindowHandle;
         private HwndSource _rawInputHwndSource;
         private ContactTracker _rawContactTracker;
+        private ContactTracker _rawPenContactTracker;
         private DispatcherTimer _rawInputFlushTimer;
         private RawInputHelperClient _rawInputHelperClient;
         private bool _rawInputUsesHelper;
@@ -199,9 +209,13 @@ namespace Ink_Canvas
                 // 有宽高的设备照常读取，手掌擦仍能工作；没有宽高的只放弃手掌判定。
                 RawHidTouch.RequireContactSize = false;
 
-                _rawContactTracker = new ContactTracker(
-                    RawGetSystemMetrics(SM_CXVIRTUALSCREEN),
-                    RawGetSystemMetrics(SM_CYVIRTUALSCREEN));
+                int virtualWidth = RawGetSystemMetrics(SM_CXVIRTUALSCREEN);
+                int virtualHeight = RawGetSystemMetrics(SM_CYVIRTUALSCREEN);
+                _rawContactTracker = new ContactTracker(virtualWidth, virtualHeight);
+                _rawPenContactTracker = new ContactTracker(virtualWidth, virtualHeight);
+                _rawHidDeviceHandles.Clear();
+                _rawPenDeviceHandles.Clear();
+                _rawSizeDiagLogged.Clear();
 
                 bool hasTouchDevice = false;
                 bool hasPenDevice = false;
@@ -221,9 +235,7 @@ namespace Ink_Canvas
                     {
                         _rawInputUsesHelper = true;
                         hasTouchDevice = _rawInputHelperClient.TouchDeviceCount > 0;
-                        // Helper 的共享环只发布触摸设备数；helper 进程自身已注册
-                        // 0x0D:0x20，先按“可能有笔”接入路由，收到帧后再精确分类。
-                        hasPenDevice = true;
+                        hasPenDevice = _rawInputHelperClient.PenDeviceCount > 0;
                         LogHelper.WriteLogToFile(
                             $"[Raw输入] 已启动独立 RawInput helper：{helperDetail}",
                             LogHelper.LogType.Info);
@@ -253,6 +265,7 @@ namespace Ink_Canvas
                         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                         DisposeRawInputWindowHook();
                         _rawContactTracker = null;
+                        _rawPenContactTracker = null;
                         _rawMainWindowHandle = IntPtr.Zero;
                         return;
                     }
@@ -289,6 +302,7 @@ namespace Ink_Canvas
                     _rawInputUsesHelper = false;
                     DisposeRawInputWindowHook();
                     _rawContactTracker = null;
+                    _rawPenContactTracker = null;
                     _rawMainWindowHandle = IntPtr.Zero;
                     return;
                 }
@@ -341,8 +355,12 @@ namespace Ink_Canvas
 
                 if (hasTouchDevice || hasPenDevice)
                 {
+                    int digitizerCount = _rawInputUsesHelper
+                        ? (_rawInputHelperClient?.TouchDeviceCount ?? 0)
+                          + (_rawInputHelperClient?.PenDeviceCount ?? 0)
+                        : _rawHidDeviceHandles.Count;
                     LogHelper.WriteLogToFile(
-                        $"[Raw输入] 已接管画布数字化器输入，设备数={_rawHidDeviceHandles.Count} "
+                        $"[Raw输入] 已接管画布数字化器输入，设备数={digitizerCount} "
                         + $"（触摸={hasTouchDevice}, 笔={hasPenDevice}）",
                         LogHelper.LogType.Info);
                 }
@@ -416,6 +434,7 @@ namespace Ink_Canvas
         private bool _committedInkSelfRender;
         private bool _committedRebuildNeeded = true;
         private Matrix _committedGestureMatrix = Matrix.Identity;
+        private DispatcherTimer _committedInkVisualIdleTimer;
 
         /// <summary>收藏当前笔迹集合，内容任何增删都同步到自绘层。</summary>
         private void SubscribeCommittedStrokes()
@@ -448,8 +467,18 @@ namespace Ink_Canvas
 
             foreach (Stroke stroke in e.Removed)
                 RemoveCommittedStrokeVisual(stroke);
-            foreach (Stroke stroke in e.Added)
-                AddCommittedStrokeVisual(stroke);
+
+            if (_committedInkSelfRender)
+            {
+                foreach (Stroke stroke in e.Added)
+                    AddCommittedStrokeVisual(stroke);
+            }
+            else if ((e.Added != null && e.Added.Count > 0)
+                     || (e.Removed != null && e.Removed.Count > 0))
+            {
+                // 隐藏期间不复制新笔画的几何；下一次 Raw 书写时统一重建。
+                _committedRebuildNeeded = true;
+            }
         }
 
         private long _strokeRemovalLogTick;
@@ -522,6 +551,14 @@ namespace Ink_Canvas
             // 只要曾经有任何异常路径让 _committedInkSelfRender 与 InkPresenter 的真实可见性
             // 不同步，已提交墨迹就会永久隐藏（表现为抬笔后墨迹消失）。
             _committedInkSelfRender = wantSelfRender;
+            if (wantSelfRender)
+            {
+                StopCommittedInkVisualIdleTimer();
+            }
+            else if (_committedStrokeVisuals.Count > 0 || _committedBatchVisual != null)
+            {
+                ScheduleCommittedInkVisualIdleRelease();
+            }
             if (_rawInkPresenter == null
                 || inkCanvas == null
                 || !_rawInkPresenter.IsDescendantOf(inkCanvas))
@@ -541,6 +578,43 @@ namespace Ink_Canvas
                     ? Visibility.Visible
                     : Visibility.Collapsed;
             }
+        }
+
+        private void ScheduleCommittedInkVisualIdleRelease()
+        {
+            if (_committedInkVisualIdleTimer != null) return;
+            _committedInkVisualIdleTimer = new DispatcherTimer(
+                DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = CommittedInkVisualIdleTimeout
+            };
+            _committedInkVisualIdleTimer.Tick += CommittedInkVisualIdleTimer_Tick;
+            _committedInkVisualIdleTimer.Start();
+        }
+
+        private void StopCommittedInkVisualIdleTimer()
+        {
+            if (_committedInkVisualIdleTimer == null) return;
+            _committedInkVisualIdleTimer.Stop();
+            _committedInkVisualIdleTimer.Tick -= CommittedInkVisualIdleTimer_Tick;
+            _committedInkVisualIdleTimer = null;
+        }
+
+        private void CommittedInkVisualIdleTimer_Tick(object sender, EventArgs e)
+            => ReleaseCommittedInkVisualCacheIfIdle();
+
+        private void ReleaseCommittedInkVisualCacheIfIdle()
+        {
+            StopCommittedInkVisualIdleTimer();
+            if (_committedInkSelfRender
+                || (_rawInputInitialized && (HasActiveRawInput || HasActiveCanvasRawMouse())))
+                return;
+
+            ClearCommittedStrokeVisuals();
+            _committedRebuildNeeded = true;
+            _committedGestureMatrix = Matrix.Identity;
+            if (CommittedInkLayer != null)
+                CommittedInkLayer.RenderTransform = Transform.Identity;
         }
 
         /// <summary>
@@ -712,6 +786,7 @@ namespace Ink_Canvas
         /// <summary>停栈/关开关时还原：InkPresenter 重新显示，自绘层收起并清空缓存。</summary>
         private void RestoreCommittedInkSelfRender()
         {
+            StopCommittedInkVisualIdleTimer();
             if (_rawInkPresenter != null)
                 _rawInkPresenter.Opacity = 1;
             _committedInkSelfRender = false;
@@ -963,6 +1038,10 @@ namespace Ink_Canvas
 
             RawInputDiagnostics.Sink = null;
             _rawContactTracker = null;
+            _rawPenContactTracker = null;
+            _rawHidDeviceHandles.Clear();
+            _rawPenDeviceHandles.Clear();
+            _rawSizeDiagLogged.Clear();
             _rawDrainPending = false;
             _rawInputItems.Clear();
             _rawMainWindowHandle = IntPtr.Zero;
@@ -1055,7 +1134,7 @@ namespace Ink_Canvas
         private void DrainRawInput()
         {
             _rawDrainPending = false;
-            if (!_rawInputInitialized || _rawContactTracker == null) return;
+            if (!_rawInputInitialized || _rawContactTracker == null || _rawPenContactTracker == null) return;
 
             _rawInputItems.Clear();
             bool hasItems = _rawInputUsesHelper
@@ -1152,7 +1231,7 @@ namespace Ink_Canvas
 
         private void RawInputFlushTimer_Tick(object sender, EventArgs e)
         {
-            if (!_rawInputInitialized || _rawContactTracker == null) return;
+            if (!_rawInputInitialized || _rawContactTracker == null || _rawPenContactTracker == null) return;
 
             MaybeDetectRawInputStall();
             ClearStalePredictions();
@@ -1164,6 +1243,11 @@ namespace Ink_Canvas
                 {
                     foreach (var ev in _rawContactEvents)
                         ProcessRawContactEvent(ev, 0);
+                }
+                if (_rawPenContactTracker.FlushPendingLifts(_rawContactEvents))
+                {
+                    foreach (var ev in _rawContactEvents)
+                        ProcessRawContactEvent(OffsetRawPenContactEvent(ev), 0, true);
                 }
 
                 FlushStaleRawContacts();
@@ -1210,10 +1294,12 @@ namespace Ink_Canvas
             _rawFrameCount++;
             Helpers.HudDiagnosticsRuntime.NotifyCanvasActivity();
             _rawLastInputTick = Environment.TickCount64;
-            _rawLastTouchTick = _rawLastInputTick;
+            if (!isPenFrame)
+                _rawLastTouchTick = _rawLastInputTick;
             _rawLastDevice = frame.Device ?? "-";
 
-            LogRawSizeDiagnosticsOnce(frame);
+            if (!isPenFrame)
+                LogRawSizeDiagnosticsOnce(frame);
 
             _rawTrackInputs.Clear();
             foreach (var contact in frame.Contacts)
@@ -1240,12 +1326,35 @@ namespace Ink_Canvas
             }
 
             _rawContactEvents.Clear();
-            _rawContactTracker.Sync(_rawTrackInputs, frame.CountZero, _rawContactEvents);
-            PublishRawFrameToCalibration(_rawTrackInputs);
+            ContactTracker tracker = isPenFrame ? _rawPenContactTracker : _rawContactTracker;
+            tracker.Sync(_rawTrackInputs, frame.CountZero, _rawContactEvents);
+            if (!isPenFrame)
+                PublishRawFrameToCalibration(_rawTrackInputs);
             foreach (var ev in _rawContactEvents)
-                ProcessRawContactEvent(ev, ticks, isPenFrame);
+            {
+                ContactTracker.ContactEvent routed = isPenFrame
+                    ? OffsetRawPenContactEvent(ev)
+                    : ev;
+                ProcessRawContactEvent(routed, ticks, isPenFrame);
+            }
 
-            PublishRawFrameToPalmPreview(frame);
+            if (!isPenFrame)
+                PublishRawFrameToPalmPreview(frame);
+        }
+
+        private static ContactTracker.ContactEvent OffsetRawPenContactEvent(
+            ContactTracker.ContactEvent ev)
+        {
+            return new ContactTracker.ContactEvent(
+                ev.StableId + RawPenStableIdOffset,
+                ev.Kind,
+                ev.X,
+                ev.Y,
+                ev.W,
+                ev.H,
+                ev.Pressure01,
+                ev.RawW,
+                ev.RawH);
         }
 
         private static readonly List<RawTouchCalibrationContact> _rawCalibrationContacts = new();
@@ -2576,6 +2685,7 @@ namespace Ink_Canvas
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
             if (!IsTouchStylusDevice(e.StylusDevice))
             {
+                NoteDebugStylus(e);
                 HandleRawInputPenStylusRouter(e);
                 return;
             }
@@ -2991,7 +3101,8 @@ namespace Ink_Canvas
                 : (parentElevated ? "进程内线程（管理员权限）" : "进程内线程");
             int touchDeviceCount = _rawInputUsesHelper
                 ? Math.Max(_rawHidDeviceHandles.Count,
-                    _rawInputHelperClient?.TouchDeviceCount ?? 0)
+                    (_rawInputHelperClient?.TouchDeviceCount ?? 0)
+                    + (_rawInputHelperClient?.PenDeviceCount ?? 0))
                 : _rawHidDeviceHandles.Count;
 
             string promotedLine;

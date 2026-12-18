@@ -76,8 +76,13 @@ namespace Ink_Canvas
 
         private void MainWindow_PreviewStylusDownForDrawingCursor(object sender, StylusDownEventArgs e)
         {
-            if (e.StylusDevice == null || IsTouchStylusDevice(e.StylusDevice) || e.StylusDevice.Inverted)
+            if (e.StylusDevice == null || IsTouchStylusDevice(e.StylusDevice))
                 return;
+            if (e.StylusDevice.Inverted)
+            {
+                ClearActivePenDrawingCursor(restoreSystemCursor: true);
+                return;
+            }
             UpdatePenHoverCursor(e.GetPosition(inkCanvas), inContact: true);
         }
 
