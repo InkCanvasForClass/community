@@ -60,7 +60,7 @@ namespace InkCanvas.FloatingBar.Tests
             var drift = new List<(bool show, double distance)>();
             foreach (bool show in new[] { false, true })
             {
-                var samples = await Record("head toggle", () => Do(ToggleHead), () => (bounds: Bar, opacity: VisualOpacity(item), shadow: _window.FloatingBarRootPanel.Effect != null), () => Idle);
+                var samples = await Record("head toggle", () => Do(ToggleHead), () => (bounds: Bar, opacity: VisualOpacity(item), shadow: _window.FloatingToolbarWindowInstance.IsFloatingBarShadowActive), () => Idle);
                 Travel(samples.Select(f => Span(f.bounds)), Span(samples[0].bounds), Span(Bar), true, "capsule extent", 1);
                 Travel(samples.Select(f => f.opacity), show ? 0 : 1, show ? 1 : 0, true, "content opacity", 0.005);
                 Check(samples.Any(s => !s.shadow), "shadow was not suspended during extent motion");
@@ -77,7 +77,7 @@ namespace InkCanvas.FloatingBar.Tests
                     Near(ScreenCenter, Center(Bar), "settled center", 2);
                     Check(!segment.ClipToBounds && segment.RenderTransform.Value.IsIdentity, "capsule clip/transform left behind");
                     Check(_window.GridFloatingBarContainer.RenderTransform.Value.IsIdentity, "center compensation left behind");
-                    Check(_window.FloatingBarRootPanel.Effect is System.Windows.Media.Effects.DropShadowEffect, "shadow did not return");
+                    Check(_window.FloatingToolbarWindowInstance.IsFloatingBarShadowActive, "shadow did not return");
                 });
             }
             foreach (var sample in drift)

@@ -9,7 +9,6 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 namespace Ink_Canvas
 {
     public partial class MainWindow
@@ -737,43 +736,14 @@ namespace Ink_Canvas
             }
         }
 
-        private static DropShadowEffect _floatingBarShadowEffect;
-
-        private static DropShadowEffect FloatingBarShadowEffect
-        {
-            get
-            {
-                if (_floatingBarShadowEffect == null)
-                {
-                    // ShadowDepth=0 表示四周等距的柔和阴影，让边框在白色背景下依然可辨
-                    _floatingBarShadowEffect = new DropShadowEffect
-                    {
-                        Color = Colors.Black,
-                        ShadowDepth = 0,
-                        Opacity = 0.6
-                    };
-                }
-                return _floatingBarShadowEffect;
-            }
-        }
-
         /// <summary>
         /// 应用/移除浮动工具栏的四边投影阴影（Issue #569）。阴影大小取自设置里的滑块值。
         /// </summary>
         internal void ApplyFloatingBarShadow()
         {
-            if (StackPanelFloatingBarRoot == null) return;
-
-            if (Settings.Appearance.EnableFloatingBarShadow)
-            {
-                var effect = FloatingBarShadowEffect;
-                effect.BlurRadius = Settings.Appearance.FloatingBarShadowSize;
-                StackPanelFloatingBarRoot.Effect = effect;
-            }
-            else
-            {
-                StackPanelFloatingBarRoot.Effect = null;
-            }
+            FloatingToolbarWindowInstance?.SetFloatingBarShadow(
+                Settings.Appearance.EnableFloatingBarShadow,
+                Settings.Appearance.FloatingBarShadowSize);
         }
 
         /// <summary>逐帧回调是否已挂（事件是静态的，重复挂会重复触发）。</summary>
@@ -793,19 +763,18 @@ namespace Ink_Canvas
         /// 动画期间先摘掉整条工具栏的阴影，落定后再按设置恢复。
         /// </summary>
         /// <remarks>
-        /// DropShadowEffect 挂在整棵子树的最外层：动画每帧都在改跨度，于是每帧都要把
-        /// 整条栏重新栅格化、再跑一遍模糊。4K（200% 缩放）下这一笔比动画本身还贵，
-        /// 而阴影在运动过程中本来就很难被注意到——所以让它在动画期间让路。
+        /// 阴影位于独立穿透窗口，但动画每帧仍在改跨度，继续刷新几何会让阴影窗口跟随重绘。
+        /// 阴影在运动过程中本来就很难被注意到，所以让它在动画期间让路，落定后一次重建。
         /// 恢复不用定时器：动画本身就跑在 <see cref="CompositionTarget.Rendering"/> 上，
         /// 在同一处帧回调里等 <see cref="ToolbarRegistry.IsMotionActive"/> 变 false 即可，
         /// 帧一停就摘钩，既没有轮询间隔也没有兜底时长。
         /// </remarks>
         private void SuspendFloatingBarShadowForMotion()
         {
-            if (StackPanelFloatingBarRoot == null) return;
             if (!Settings.Appearance.EnableFloatingBarShadow) return;
-
-            StackPanelFloatingBarRoot.Effect = null;
+            var window = FloatingToolbarWindowInstance;
+            if (window == null) return;
+            window.SetFloatingBarShadowSuspended(true);
 
             if (_floatingBarShadowRestoreHooked) return;
             _floatingBarShadowRestoreHooked = true;
@@ -818,7 +787,9 @@ namespace Ink_Canvas
 
             CompositionTarget.Rendering -= RestoreFloatingBarShadowWhenIdle;
             _floatingBarShadowRestoreHooked = false;
+            // 动画期间可能改过阴影开关/大小：先在暂停态同步设置，再一次性恢复，避免重复重建。
             ApplyFloatingBarShadow();
+            FloatingToolbarWindowInstance?.SetFloatingBarShadowSuspended(false);
         }
 
         /// <summary>
