@@ -36,18 +36,8 @@ jobs:
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
-      - name: Clear NuGet caches and discard stale lock file for regeneration
-        shell: pwsh
-        run: |
-          dotnet nuget locals all --clear
-          Remove-Item "Ink Canvas/packages.lock.json" -Force
-
       - name: Restore Package
-        run: dotnet restore "Ink Canvas.sln"
-
-      - name: Emit regenerated package lock entry
-        shell: pwsh
-        run: Get-Content "Ink Canvas/packages.lock.json" | Select-String -Pattern "InkCanvasForClass.UI.WPF.Modern" -Context 0,8
+        run: dotnet restore "Ink Canvas.sln" --locked-mode
 
       - name: Install VSTO Runtime
         shell: pwsh
