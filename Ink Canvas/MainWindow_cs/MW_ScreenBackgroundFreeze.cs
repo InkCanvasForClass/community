@@ -70,8 +70,15 @@ namespace Ink_Canvas
             _screenFreezeCaptureInProgress = true;
             int captureGeneration = ++_screenFreezeCaptureGeneration;
             var previousVisibility = Visibility;
+            var liquidGlassBar = _liquidGlassBar;
+            bool wasLiquidGlassBarVisible = liquidGlassBar?.IsVisible == true;
             try
             {
+                // The liquid-glass toolbar is intentionally unowned, so hiding this window
+                // does not hide it. Hide it explicitly to keep it out of the frozen snapshot.
+                if (wasLiquidGlassBarVisible)
+                    liquidGlassBar.Hide();
+
                 // Hide the owner window (and its owned floating toolbar) before capture.
                 // Otherwise the screenshot would bake ICC's toolbar/ink into the background
                 // and the live ink would appear twice after the window is restored.
@@ -106,8 +113,22 @@ namespace Ink_Canvas
             finally
             {
                 Visibility = previousVisibility;
-                _screenFreezeCaptureInProgress = false;
-                UpdateScreenBackgroundFreezeButtonState();
+                try
+                {
+                    if (wasLiquidGlassBarVisible && liquidGlassBar != null)
+                        liquidGlassBar.Show();
+                }
+                catch (Exception restoreException)
+                {
+                    LogHelper.WriteLogToFile(
+                        "恢复液态玻璃浮动栏失败: " + restoreException.Message,
+                        LogHelper.LogType.Warning);
+                }
+                finally
+                {
+                    _screenFreezeCaptureInProgress = false;
+                    UpdateScreenBackgroundFreezeButtonState();
+                }
             }
         }
 
