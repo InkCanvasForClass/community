@@ -12,7 +12,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
         public override string IconGeometry => XamlGraphicsIconGeometries.FreezeIconGeometry;
 
         protected override void OnClick(IToolbarHost host, object sender, MouseButtonEventArgs e)
-            => host.Window.ToggleInkFreeze_MouseUp(sender, e);
+            => host.Window.ToggleFreezeMode_MouseUp(sender, e);
 
         protected override void AfterBuild(IToolbarHost host, ToolbarImageButton view)
             => host.Window.AttachInkFreezeBtn(view);

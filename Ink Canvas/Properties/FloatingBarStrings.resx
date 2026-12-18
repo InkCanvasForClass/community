@@ -157,7 +157,7 @@
     <value>退出</value>
   </data>
   <data name="FloatingBar_Freeze" xml:space="preserve">
-    <value>冻结</value>
+    <value>冻结墨迹</value>
   </data>
   <data name="FloatingBar_FreezeBackground" xml:space="preserve">
     <value>冻结背景</value>

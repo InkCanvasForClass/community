@@ -1452,20 +1452,16 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             _defaultConfigEnsured = true;
         }
 
-        private static void MigrateScreenBackgroundFreezeItem(ToolbarLayoutSettings layout, string configName)
+        private static void RemoveLegacyScreenBackgroundFreezeItem(ToolbarLayoutSettings layout, string configName)
         {
-            if (layout?.Components == null ||
-                ContainsComponent(layout.Components, "builtin.screenBackgroundFreeze"))
-                return;
+            if (layout?.Components == null) return;
 
-            layout.Components.Add(new ToolbarComponentEntry
-            {
-                Id = "builtin.screenBackgroundFreeze",
-                HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed()
-            });
+            int removed = StripPluginEntry(layout.Components, "builtin.screenBackgroundFreeze");
+            if (removed <= 0) return;
+
             SaveConfigFile(configName, layout);
             LogHelper.WriteLogToFile(
-                $"ToolbarRegistry: 已将屏幕背景冻结组件加入现有配置 [{configName}]",
+                $"ToolbarRegistry: 已将旧的独立屏幕冻结组件合并到冻结模式按钮 [{configName}]",
                 LogHelper.LogType.Info);
         }
 
@@ -1478,7 +1474,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             var layout = LoadConfigFile(configName);
             if (layout != null && layout.Components != null && layout.Components.Count > 0)
             {
-                MigrateScreenBackgroundFreezeItem(layout, configName);
+                RemoveLegacyScreenBackgroundFreezeItem(layout, configName);
                 return layout;
             }
 
@@ -1488,7 +1484,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 layout = LoadConfigFile(files[0]);
                 if (layout != null && layout.Components != null && layout.Components.Count > 0)
                 {
-                    MigrateScreenBackgroundFreezeItem(layout, files[0]);
+                    RemoveLegacyScreenBackgroundFreezeItem(layout, files[0]);
                     return layout;
                 }
             }
@@ -4675,7 +4671,6 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                     new ToolbarComponentEntry { Id = "builtin.pen", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.quickColorPalette", HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
-                    new ToolbarComponentEntry { Id = "builtin.screenBackgroundFreeze", HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed() },
                     new ToolbarComponentEntry
                     {
                         Id = "builtin.clear",

@@ -157,7 +157,7 @@
     <value>Exit</value>
   </data>
   <data name="FloatingBar_Freeze" xml:space="preserve">
-    <value>Freeze</value>
+    <value>Freeze ink</value>
   </data>
   <data name="FloatingBar_FreezeBackground" xml:space="preserve">
     <value>Freeze background</value>

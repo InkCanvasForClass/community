@@ -22,19 +22,12 @@ namespace Ink_Canvas
     /// </summary>
     public partial class MainWindow : PerformanceTransparentWin
     {
-        private ToolbarImageButton ScreenBackgroundFreezeIcon;
         private bool _screenFreezeCaptureInProgress;
         private int _screenFreezeCaptureGeneration;
 
         private bool IsScreenBackgroundFrozen =>
             ImageScreenFreezeBackground?.Source != null &&
             ImageScreenFreezeBackground.Visibility == Visibility.Visible;
-
-        internal void AttachScreenBackgroundFreezeButton(ToolbarImageButton button)
-        {
-            ScreenBackgroundFreezeIcon = button;
-            UpdateScreenBackgroundFreezeButtonState();
-        }
 
         /// <summary>
         /// A frozen desktop frame is meaningful only in desktop annotation mode.
@@ -49,7 +42,7 @@ namespace Ink_Canvas
 
             ImageScreenFreezeBackground.Source = null;
             ImageScreenFreezeBackground.Visibility = Visibility.Collapsed;
-            UpdateScreenBackgroundFreezeButtonState();
+            UpdateInkFreezeButtonState();
         }
 
         internal async void ToggleScreenBackgroundFreeze_MouseUp(object sender, MouseButtonEventArgs e)
@@ -58,7 +51,7 @@ namespace Ink_Canvas
             {
                 ImageScreenFreezeBackground.Source = null;
                 ImageScreenFreezeBackground.Visibility = Visibility.Collapsed;
-                UpdateScreenBackgroundFreezeButtonState();
+                UpdateInkFreezeButtonState();
                 ShowNotification(FloatingBarStrings.FloatingBar_UnfreezeBackground);
                 return;
             }
@@ -102,7 +95,7 @@ namespace Ink_Canvas
 
                 ImageScreenFreezeBackground.Source = frozenFrame;
                 ImageScreenFreezeBackground.Visibility = Visibility.Visible;
-                UpdateScreenBackgroundFreezeButtonState();
+                UpdateInkFreezeButtonState();
                 ShowNotification(FloatingBarStrings.FloatingBar_FreezeBackground);
             }
             catch (Exception ex)
@@ -127,7 +120,7 @@ namespace Ink_Canvas
                 finally
                 {
                     _screenFreezeCaptureInProgress = false;
-                    UpdateScreenBackgroundFreezeButtonState();
+                    UpdateInkFreezeButtonState();
                 }
             }
         }
@@ -176,21 +169,6 @@ namespace Ink_Canvas
             {
                 DeleteObject(hBitmap);
             }
-        }
-
-        private void UpdateScreenBackgroundFreezeButtonState()
-        {
-            if (ScreenBackgroundFreezeIcon == null) return;
-
-            bool frozen = IsScreenBackgroundFrozen;
-            ScreenBackgroundFreezeIcon.Label = frozen
-                ? FloatingBarStrings.FloatingBar_UnfreezeBackground
-                : FloatingBarStrings.FloatingBar_FreezeBackground;
-            InkResourceCache.SetGeometry(
-                ScreenBackgroundFreezeIcon.Icon,
-                frozen
-                    ? XamlGraphicsIconGeometries.UnfreezeIconGeometry
-                    : XamlGraphicsIconGeometries.FreezeIconGeometry);
         }
 
         [DllImport("gdi32.dll", SetLastError = true)]

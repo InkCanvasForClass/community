@@ -6,6 +6,7 @@ using System;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -30,6 +31,7 @@ namespace Ink_Canvas
         private DateTime lastFreezeBlockNotificationUtc = DateTime.MinValue;
 
         private Ink_Canvas.Controls.BoardToolbarButton BoardInkFreezeBtn;
+        private bool _freezeBackgroundMode = true;
 
         private int GetCurrentFreezePageIndex()
             => currentMode == 0 ? 0 : CurrentWhiteboardIndex;
@@ -160,6 +162,105 @@ namespace Ink_Canvas
             return true;
         }
 
+        /// <summary>
+        /// Right-click to choose the preferred freeze mode; left-click toggles it.
+        /// Desktop background freeze is the default mode.
+        /// </summary>
+        internal void ShowFreezeModeMenu(ToolbarImageButton button)
+        {
+            if (button == null) return;
+
+            var menu = new ContextMenu
+            {
+                PlacementTarget = button,
+                Placement = PlacementMode.Bottom,
+                StaysOpen = false
+            };
+
+            var backgroundItem = new MenuItem
+            {
+                Header = FloatingBarStrings.FloatingBar_FreezeBackground,
+                IsCheckable = true,
+                IsChecked = _freezeBackgroundMode
+            };
+            backgroundItem.Click += (s, e) => SetFreezeBackgroundMode(true);
+
+            var inkItem = new MenuItem
+            {
+                Header = FloatingBarStrings.ToolbarItem_Desc_InkFreeze,
+                IsCheckable = true,
+                IsChecked = !_freezeBackgroundMode
+            };
+            inkItem.Click += (s, e) => SetFreezeBackgroundMode(false);
+
+            menu.Items.Add(backgroundItem);
+            menu.Items.Add(inkItem);
+            menu.IsOpen = true;
+        }
+
+        private void SetFreezeBackgroundMode(bool useBackground)
+        {
+            _freezeBackgroundMode = useBackground;
+            UpdateInkFreezeButtonState();
+        }
+
+        internal void ToggleFreezeMode_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (e?.ChangedButton == MouseButton.Right)
+            {
+                ShowFreezeModeMenu(sender as ToolbarImageButton);
+                return;
+            }
+
+            // Always release the active freeze with the same button, even if the
+            // preferred mode was changed after freezing.
+            if (IsScreenBackgroundFrozen)
+            {
+                ToggleScreenBackgroundFreeze_MouseUp(sender, e);
+                return;
+            }
+
+            if (IsCurrentPageFrozen || currentMode != 0 || !_freezeBackgroundMode)
+            {
+                ToggleInkFreeze_MouseUp(sender, e);
+                return;
+            }
+
+            ToggleScreenBackgroundFreeze_MouseUp(sender, e);
+        }
+
+        private void UpdateUnifiedFreezeButtonState()
+        {
+            if (Freeze_Icon == null) return;
+
+            bool screenFrozen = IsScreenBackgroundFrozen;
+            bool inkFrozen = IsCurrentPageFrozen;
+            bool isFrozen = screenFrozen || inkFrozen;
+
+            Freeze_Icon.Label = screenFrozen
+                ? FloatingBarStrings.FloatingBar_UnfreezeBackground
+                : inkFrozen
+                    ? FloatingBarStrings.FloatingBar_Unfreeze
+                    : _freezeBackgroundMode
+                        ? FloatingBarStrings.FloatingBar_FreezeBackground
+                        : FloatingBarStrings.FloatingBar_Freeze;
+
+            InkResourceCache.SetGeometry(Freeze_Icon.Icon, isFrozen
+                ? XamlGraphicsIconGeometries.UnfreezeIconGeometry
+                : XamlGraphicsIconGeometries.FreezeIconGeometry);
+
+            var foreground = FloatBarForegroundColor;
+            var frozenColor = IsCurrentThemeDark()
+                ? Color.FromRgb(102, 204, 255)
+                : Color.FromRgb(30, 58, 138);
+            if (!ToolbarRegistry.GetUseRedStyle(Freeze_Icon))
+                Freeze_Icon.Icon.Brush = InkResourceCache.GetBrush(isFrozen ? frozenColor : foreground);
+
+            Freeze_Icon.ToolTip = _freezeBackgroundMode
+                ? FloatingBarStrings.FloatingBar_FreezeBackground + " · " + FloatingBarStrings.ToolbarItem_Desc_InkFreeze
+                : FloatingBarStrings.ToolbarItem_Desc_InkFreeze + " · " + FloatingBarStrings.FloatingBar_FreezeBackground;
+        }
+
         internal async void ToggleInkFreeze_MouseUp(object sender, MouseButtonEventArgs e)
         {
             try
@@ -199,19 +300,7 @@ namespace Ink_Canvas
         {
             try
             {
-                if (Freeze_Icon != null)
-                {
-                    bool isFrozen = IsCurrentPageFrozen;
-                    Freeze_Icon.Label = isFrozen ? FloatingBarStrings.FloatingBar_Unfreeze : FloatingBarStrings.FloatingBar_Freeze;
-                    InkResourceCache.SetGeometry(Freeze_Icon.Icon, isFrozen
-                        ? XamlGraphicsIconGeometries.UnfreezeIconGeometry
-                        : XamlGraphicsIconGeometries.FreezeIconGeometry);
-
-                    var foreground = FloatBarForegroundColor;
-                    var frozenColor = IsCurrentThemeDark() ? Color.FromRgb(102, 204, 255) : Color.FromRgb(30, 58, 138);
-                    if (!ToolbarRegistry.GetUseRedStyle(Freeze_Icon))
-                        Freeze_Icon.Icon.Brush = InkResourceCache.GetBrush(isFrozen ? frozenColor : foreground);
-                }
+                UpdateUnifiedFreezeButtonState();
 
                 if (BoardInkFreezeBtn != null)
                 {
