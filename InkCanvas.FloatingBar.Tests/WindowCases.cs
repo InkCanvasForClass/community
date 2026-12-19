@@ -196,6 +196,11 @@ namespace InkCanvas.FloatingBar.Tests
         [DllImport("user32.dll")]
         private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetLayeredWindowAttributes(
+            IntPtr hwnd, out uint colorKey, out byte alpha, out uint flags);
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetWindowRect(IntPtr hwnd, out ChromeRect rect);
@@ -245,6 +250,7 @@ namespace InkCanvas.FloatingBar.Tests
             Check((exStyle & (WsExTransparent | WsExToolWindow | WsExLayered | WsExNoActivate))
                   == (WsExTransparent | WsExToolWindow | WsExLayered | WsExNoActivate),
                 $"{label}: shadow window is not layered click-through: 0x{exStyle:X8}");
+            // 这几个样式同时决定下层窗口的遮挡判断：缺了它们，透明阴影会被视为不透明块。
 
             ChromeRect hostRect = default;
             ChromeRect shadowRect = default;
@@ -486,6 +492,14 @@ namespace InkCanvas.FloatingBar.Tests
                 await System.Windows.Threading.Dispatcher.Yield(
                     System.Windows.Threading.DispatcherPriority.Render);
                 var shadowHandle = probe.ShadowHandle;
+                if (DwmCompositionHelper.IsCompositionEnabled())
+                {
+                    Check(GetLayeredWindowAttributes(
+                            shadowHandle, out _, out byte layerAlpha, out uint layerFlags)
+                          && (layerFlags & 0x00000002) != 0
+                          && layerAlpha == 255,
+                        "WindowChrome shadow window layered attributes were not initialized");
+                }
                 int styleBefore = GetWindowLong(shadowHandle, -20);
                 SetWindowLong(shadowHandle, -20, styleBefore & ~0x00080000);
                 int styleAfter = GetWindowLong(shadowHandle, -20);

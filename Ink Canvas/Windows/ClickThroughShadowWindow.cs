@@ -64,6 +64,12 @@ namespace Ink_Canvas.Windows
         private const int WsExToolWindow = 0x00000080;
         private const int WsExLayered = 0x00080000;
         private const int WsExNoActivate = 0x08000000;
+        private const uint LwaAlpha = 0x00000002;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetLayeredWindowAttributes(
+            IntPtr hwnd, uint colorKey, byte alpha, uint flags);
 
         private readonly bool _useWindowChromeRendering;
         private readonly WpfCanvas _shadowCanvas;
@@ -154,6 +160,11 @@ namespace Ink_Canvas.Windows
             _hwnd = new WindowInteropHelper(this).Handle;
             if (_hwnd == IntPtr.Zero) return;
 
+            // 先挂 Hook，再改扩展样式；自身 SetWindowLong 触发的 WM_STYLECHANGING
+            // 也能立刻把 HwndTarget 清掉的 WS_EX_LAYERED 补回来。
+            if (HwndSource.FromHwnd(_hwnd) is HwndSource source)
+                source.AddHook(ShadowWindowProc);
+
             var hwnd = new HWND(_hwnd);
             int exStyle = PInvoke.GetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
             PInvoke.SetWindowLong(
@@ -174,8 +185,12 @@ namespace Ink_Canvas.Windows
                 | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER
                 | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
 
-            if (HwndSource.FromHwnd(_hwnd) is HwndSource source)
-                source.AddHook(ShadowWindowProc);
+            if (_useWindowChromeRendering)
+            {
+                // WindowChrome 路径没有走 WPF 的 UpdateLayeredWindow；补回 WS_EX_LAYERED 后
+                // 必须设置一次分层属性，窗口才会被合成显示。
+                SetLayeredWindowAttributes(_hwnd, 0, 255, LwaAlpha);
+            }
         }
 
         private IntPtr ShadowWindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -183,7 +198,9 @@ namespace Ink_Canvas.Windows
             if (msg == WmStyleChanging && (int)wParam == GwlExStyle)
             {
                 // HwndTarget 在 AllowsTransparency=false 时会主动清掉 WS_EX_LAYERED；
-                // 在 WPF 处理之后补回，让 WindowChrome 渲染路径仍能跨进程点击穿透。
+                // 在 WPF 处理之后补回。WS_EX_TRANSPARENT 负责点击穿透；
+                // WS_EX_TRANSPARENT / WS_EX_TOOLWINDOW 也避免下层窗口的遮挡跟踪
+                // 把透明阴影当作不透明窗口而停止渲染。
                 var style = Marshal.PtrToStructure<StyleStruct>(lParam);
                 style.StyleNew |= WsExLayered | WsExTransparent | WsExNoActivate | WsExToolWindow;
                 Marshal.StructureToPtr(style, lParam, false);
