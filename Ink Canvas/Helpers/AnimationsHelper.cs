@@ -844,7 +844,10 @@ namespace Ink_Canvas.Helpers
             double targetOpacity = GetPopupTargetOpacity(popup);
             child.BeginAnimation(UIElement.OpacityProperty, null);
             child.Opacity = targetOpacity * sample.OpacityWeight;
-            PopupRoundedRegion.Refresh(popup);
+            if (progress >= 1.0 - 1e-6)
+                PopupRoundedRegion.Refresh(popup);
+            else
+                PopupRoundedRegion.BeginMotion(popup);
         }
 
         private static void StopClock(AnimationToken token)

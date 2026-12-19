@@ -54,6 +54,8 @@ namespace Ink_Canvas.Helpers
             public int RadiusX;
             public int RadiusY;
             public IntPtr GlassHwnd;
+            public bool IsInMotion;
+            public bool ClipApplied;
 
             public void Invalidate()
             {
@@ -158,8 +160,24 @@ namespace Ink_Canvas.Helpers
 
         internal static void Refresh(Popup popup)
         {
-            if (popup != null && popup.IsOpen && GetCornerRadius(popup) > 0)
-                UpdateRegion(popup);
+            if (popup == null || !popup.IsOpen || GetCornerRadius(popup) <= 0) return;
+            if (States.TryGetValue(popup, out State state))
+                state.IsInMotion = false;
+            UpdateRegion(popup);
+        }
+
+        internal static void BeginMotion(Popup popup)
+        {
+            if (popup == null || !popup.IsOpen || GetCornerRadius(popup) <= 0) return;
+            State state = States.GetOrCreateValue(popup);
+            state.IsInMotion = true;
+            // 动画期间不改 HWND 外形：先确保 DWM glass 已就绪，再清空旧命中区域，
+            // 避免 SetWindowRgn 与 WPF 合成帧时序错位；落定后 Refresh 一次性收紧。
+            UpdateRegion(popup);
+            if (state.ClipApplied && state.Hwnd != IntPtr.Zero && IsWindow(state.Hwnd))
+                SetWindowRgn(state.Hwnd, IntPtr.Zero, true);
+            state.ClipApplied = false;
+            state.Invalidate();
         }
 
         private static void Attach(Popup popup)
@@ -249,6 +267,8 @@ namespace Ink_Canvas.Helpers
 
             ApplyGlassFrame(source, state);
 
+            if (state.IsInMotion) return;
+
             if (!GetClientRect(source.Handle, out NativeRect rect)) return;
             int clientWidth = rect.Right - rect.Left;
             int clientHeight = rect.Bottom - rect.Top;
@@ -325,6 +345,7 @@ namespace Ink_Canvas.Helpers
             state.RegionBottom = regionBottom;
             state.RadiusX = radiusX;
             state.RadiusY = radiusY;
+            state.ClipApplied = true;
         }
 
         private static void ApplyGlassFrame(HwndSource source, State state)
@@ -352,6 +373,8 @@ namespace Ink_Canvas.Helpers
             if (state.Hwnd != IntPtr.Zero && IsWindow(state.Hwnd))
                 SetWindowRgn(state.Hwnd, IntPtr.Zero, true);
             state.GlassHwnd = IntPtr.Zero;
+            state.IsInMotion = false;
+            state.ClipApplied = false;
             state.Source = null;
             state.Invalidate();
         }
