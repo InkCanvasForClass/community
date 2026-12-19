@@ -126,7 +126,7 @@ float4 main(PS_INPUT input) : SV_TARGET
     }
 
     float d = 0.0;
-    if (input.mode == 0)
+    if (input.mode == 0 || input.mode == 5)
     {
         d = GetInkDist_Convex(input.pixPos, input.p1, input.p2, input.r1, input.r2);
     }
@@ -145,7 +145,7 @@ float4 main(PS_INPUT input) : SV_TARGET
     float alpha = 1.0 - smoothstep(-aaWidth * 0.5, aaWidth * 0.5, d);
 
     // Thin-line anti-aliasing from Inkeys inkPixelShader.hlsl lines 645-657.
-    if (input.mode == 0 && min(input.r1, input.r2) < 1.0)
+    if ((input.mode == 0 || input.mode == 5) && min(input.r1, input.r2) < 1.0)
     {
         float thinDistance = GetInkDist_Convex(
             input.pos.xy, input.p1, input.p2, input.r1, input.r2);
@@ -159,6 +159,14 @@ float4 main(PS_INPUT input) : SV_TARGET
 
     if (alpha <= 0.0)
         discard;
+
+    if (input.mode == 5)
+    {
+        float outAlpha = input.aux0.a * alpha;
+        if (outAlpha <= 0.0)
+            discard;
+        return float4(input.aux0.rgb * outAlpha, outAlpha);
+    }
 
     return float4(alpha, alpha, alpha, alpha);
 }

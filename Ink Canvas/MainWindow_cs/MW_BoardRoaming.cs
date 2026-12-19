@@ -45,6 +45,7 @@ namespace Ink_Canvas
         private Transform _boardRoamingOriginalRenderTransform;
         private Matrix _boardRoamingInputInverse;
         private TranslateTransform _boardRoamingRenderTranslation;
+        private bool _boardRoamingGpuPreviewActive;
         private bool _isCommittingBoardRoaming;
         private bool _isBoardRoamingPopupDrag;
         private bool _boardRoamingInputEventsAttached;
@@ -241,8 +242,16 @@ namespace Ink_Canvas
             _isBoardRoamingPointerDown = true;
             _boardRoamingLastPoint = point;
             _boardRoamingPendingTranslation = new Vector();
-            if (PluginCanvasViewportTransformChanged == null)
+            if (PluginCanvasViewportTransformChanged == null && IsGpuInkActive)
             {
+                _boardRoamingStrokeHistory = null;
+                _boardRoamingOriginalRenderTransform = null;
+                _boardRoamingRenderTranslation = null;
+                _boardRoamingGpuPreviewActive = true;
+            }
+            else if (PluginCanvasViewportTransformChanged == null)
+            {
+                _boardRoamingGpuPreviewActive = false;
                 _boardRoamingStrokeHistory = null;
                 _boardRoamingOriginalRenderTransform = inkCanvas.RenderTransform;
                 _boardRoamingRenderTranslation = new TranslateTransform();
@@ -254,6 +263,7 @@ namespace Ink_Canvas
             else
             {
                 // 插件视口需要每个增量同步，保留实时内容变换，避免重复移动插件子元素。
+                _boardRoamingGpuPreviewActive = false;
                 _boardRoamingOriginalRenderTransform = null;
                 _boardRoamingRenderTranslation = null;
                 _boardRoamingStrokeHistory = new Dictionary<Stroke, StylusPointCollection>();
@@ -315,6 +325,7 @@ namespace Ink_Canvas
             finally
             {
                 _gpuInkHost?.ClearPreviewTransform(flushIfNeeded: true);
+                _boardRoamingGpuPreviewActive = false;
                 if (_boardRoamingRenderTranslation != null)
                     inkCanvas.SetCurrentValue(UIElement.RenderTransformProperty,
                         _boardRoamingOriginalRenderTransform ?? Transform.Identity);
@@ -648,6 +659,8 @@ namespace Ink_Canvas
             _gpuInkHost?.BeginBatchUpdate();
             try
             {
+                double angleDeg = Math.Atan2(matrix.M12, matrix.M11) * (180.0 / Math.PI);
+                bool rotateTip = Math.Abs(angleDeg) > 1e-4;
                 foreach (var stroke in inkCanvas.Strokes)
                 {
                     stroke.Transform(matrix, false);
@@ -656,6 +669,14 @@ namespace Ink_Canvas
                         try
                         {
                             ScaleStrokeDrawingAttributes(stroke, scale, scale);
+                        }
+                        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    }
+                    if (rotateTip)
+                    {
+                        try
+                        {
+                            RotateStrokeTipIfNeeded(stroke, angleDeg);
                         }
                         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                     }
@@ -752,11 +773,14 @@ namespace Ink_Canvas
                     foreach (var stroke in strokes)
                         stroke.Transform(matrix, false);
                     _gpuInkHost?.ClearPreviewTransform();
-                    foreach (UIElement child in inkCanvas.Children)
+                    if (!_boardRoamingGpuPreviewActive)
                     {
-                        var transform = child.RenderTransform?.Value ?? Matrix.Identity;
-                        transform.Translate(delta.X, delta.Y);
-                        child.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(transform));
+                        foreach (UIElement child in inkCanvas.Children)
+                        {
+                            var transform = child.RenderTransform?.Value ?? Matrix.Identity;
+                            transform.Translate(delta.X, delta.Y);
+                            child.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(transform));
+                        }
                     }
                     if (circles != null)
                         foreach (var circle in circles)
@@ -1199,6 +1223,32 @@ namespace Ink_Canvas
         private void TranslateBoardRoamingContent(double deltaX, double deltaY)
         {
             if (!_isBoardRoamingPointerDown || !double.IsFinite(deltaX) || !double.IsFinite(deltaY)) return;
+
+            if (_boardRoamingGpuPreviewActive)
+            {
+                var gpuTranslation = _boardRoamingPendingTranslation + new Vector(deltaX, deltaY);
+                if (!double.IsFinite(gpuTranslation.X) || !double.IsFinite(gpuTranslation.Y)) return;
+                _boardRoamingPendingTranslation = gpuTranslation;
+                _gpuInkHost?.SetPreviewTransform(new Matrix(1, 0, 0, 1, gpuTranslation.X, gpuTranslation.Y));
+                if (inkCanvas != null && inkCanvas.Children.Count > 0)
+                {
+                    foreach (UIElement child in inkCanvas.Children)
+                    {
+                        var transform = child.RenderTransform?.Value ?? Matrix.Identity;
+                        transform.Translate(deltaX, deltaY);
+                        child.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(transform));
+                    }
+                }
+                _boardRoamingViewportWorldPosition = new Point(-gpuTranslation.X, -gpuTranslation.Y);
+                if (_isVideoPresenterSpecialMode)
+                {
+                    _boothPreviewTranslateX = _boardRoamingBoothStartX + gpuTranslation.X;
+                    _boothPreviewTranslateY = _boardRoamingBoothStartY + gpuTranslation.Y;
+                    ApplyBoothPreviewTransform();
+                }
+                RefreshBoardRoamingPopup(false);
+                return;
+            }
 
             if (_boardRoamingRenderTranslation == null)
             {

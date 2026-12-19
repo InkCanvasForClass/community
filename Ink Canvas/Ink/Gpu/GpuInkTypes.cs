@@ -33,6 +33,26 @@ namespace Ink_Canvas.Ink.Gpu
     }
 
     /// <summary>
+    /// 16-byte persistent scene segment descriptor matching GpuInkCommon.hlsli SceneSeg.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct GpuSceneSegment
+    {
+        public uint I0;
+        public uint I1;
+        public uint PackedColor;
+        public uint Pad;
+
+        public GpuSceneSegment(uint i0, uint i1, uint packedColor)
+        {
+            I0 = i0;
+            I1 = i1;
+            PackedColor = packedColor;
+            Pad = 0;
+        }
+    }
+
+    /// <summary>
     /// 80-byte constant buffer matching GpuInkCommon.hlsli InkDrawConstants.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -123,7 +143,8 @@ namespace Ink_Canvas.Ink.Gpu
 
             if (da.StylusTip == StylusTip.Rectangle)
             {
-                bool axisAligned = (t.M12 == 0 && t.M21 == 0) || (t.M11 == 0 && t.M22 == 0);
+                bool axisAligned = (Math.Abs(t.M12) < 1e-5 && Math.Abs(t.M21) < 1e-5)
+                    || (Math.Abs(t.M11) < 1e-5 && Math.Abs(t.M22) < 1e-5);
                 if (!axisAligned)
                 {
                     entry.Kind = GpuStrokeKind.D2DFallback;

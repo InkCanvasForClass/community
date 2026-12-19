@@ -132,7 +132,7 @@ namespace Ink_Canvas
             var x = transform.Transform(new Point(1, 0)) - origin;
             var y = transform.Transform(new Point(0, 1)) - origin;
             var toWindow = new Matrix(x.X, x.Y, y.X, y.Y, origin.X, origin.Y);
-            if (_canvasGestureDeferredActive && _canvasGestureDeferredMatrix.HasInverse)
+            if (_canvasGestureDeferredActive && !_canvasGestureDeferredGpuOnly && _canvasGestureDeferredMatrix.HasInverse)
             {
                 // p_win = (p_local * M_deferred) * M_base_to_win, so strip M_deferred first.
                 var invDeferred = _canvasGestureDeferredMatrix;

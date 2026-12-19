@@ -29,6 +29,7 @@ namespace InkCanvas.Calibration.Tests
             TestSingleStrokeTailAppendFlushesSynchronously();
             TestBatchedAddAndMutateUsesIncrementalSyncFlush();
             TestOffCanvasStrokeAppearsDuringPreviewPanAndZoom();
+            TestHighlighterRotationRotatesNibAngle();
             TestRealUInkBenchmark();
         }
 
@@ -393,8 +394,8 @@ namespace InkCanvas.Calibration.Tests
 
             Check(stroke.StylusPoints[0].X == -200, "Preview pan must not mutate stroke points");
             Check(host.HasPreviewTransform, "HasPreviewTransform must be true during preview");
-            Check(host.VisualTransform != null && Math.Abs(host.VisualTransform.Value.OffsetX - (-300)) < 1e-4,
-                $"Expected inverse visual transform OffsetX=-300, got {host.VisualTransform?.Value}");
+            Check(host.VisualTransform == null,
+                $"GPU-only preview must leave VisualTransform null (no WPF transform fight), got {host.VisualTransform?.Value}");
 
             var afterPan = SamplePixel(host.ReadBackPixels(), 400, 150, 150);
             Check(afterPan.A >= 250 && afterPan.R >= 250,
@@ -424,6 +425,60 @@ namespace InkCanvas.Calibration.Tests
                 $"Committed stroke must remain red at (150,150), got BGRA=({afterCommit.B},{afterCommit.G},{afterCommit.R},{afterCommit.A})");
 
             Console.WriteLine("  [PASS] TestOffCanvasStrokeAppearsDuringPreviewPanAndZoom");
+        }
+
+        private static void TestHighlighterRotationRotatesNibAngle()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 400, Height = 300 };
+            inkCanvas.Measure(new Size(400, 300));
+            inkCanvas.Arrange(new Rect(0, 0, 400, 300));
+
+            using var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "Host attach failed for highlighter rotation test");
+            host.FlushNow();
+
+            // Horizontal highlighter stroke with narrow width (8) and tall vertical nib (40).
+            var stroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(150, 150, 0.5f), new StylusPoint(250, 150, 0.5f) },
+                new DrawingAttributes
+                {
+                    Color = Color.FromRgb(0, 255, 0),
+                    Width = 8,
+                    Height = 40,
+                    IgnorePressure = true,
+                    FitToCurve = false,
+                    IsHighlighter = true,
+                    StylusTip = StylusTip.Rectangle
+                });
+            stroke.AddPropertyData(UInkConversion.ImportedOpacityGuid, 0.5f);
+            inkCanvas.Strokes.Add(stroke);
+
+            // Rotate 90° around (200, 150): stroke becomes vertical (200,100)-(200,200) and nib becomes 40px wide horizontally.
+            var rot = Matrix.Identity;
+            rot.RotateAt(90, 200, 150);
+            host.SetPreviewTransform(rot);
+            host.FlushNow();
+
+            var previewSide = SamplePixel(host.ReadBackPixels(), 400, 215, 150);
+            Check(previewSide.A >= 100 && previewSide.G >= 100,
+                $"Rotated highlighter nib must cover (215,150) during preview, got BGRA=({previewSide.B},{previewSide.G},{previewSide.R},{previewSide.A})");
+
+            // Commit rotation to stroke points and StylusTipTransform atomically.
+            host.BeginBatchUpdate();
+            stroke.Transform(rot, false);
+            Ink_Canvas.MainWindow.RotateStrokeTipIfNeeded(stroke, 90);
+            host.ClearPreviewTransform();
+            host.EndBatchUpdate(flushImmediately: true);
+
+            var entryAfter = GpuStrokeCacheEntry.Build(stroke);
+            Check(entryAfter.Kind == GpuStrokeKind.RectNib,
+                $"90°-rotated highlighter should stay on RectNib fast path, got {entryAfter.Kind}");
+
+            var commitSide = SamplePixel(host.ReadBackPixels(), 400, 215, 150);
+            Check(commitSide.A >= 100 && commitSide.G >= 100,
+                $"Rotated highlighter nib must cover (215,150) after commit, got BGRA=({commitSide.B},{commitSide.G},{commitSide.R},{commitSide.A})");
+
+            Console.WriteLine("  [PASS] TestHighlighterRotationRotatesNibAngle");
         }
 
         private static void TestRealUInkBenchmark()
@@ -488,6 +543,27 @@ namespace InkCanvas.Calibration.Tests
             long tPreview = sw.ElapsedMilliseconds;
             Check(preview != null, "RenderPreviewBitmap should return a valid bitmap");
 
+            // Benchmark 10 consecutive GPU preview pan/zoom frames (persistent VRAM scene cache + LOD).
+            // Warm up once to build the persistent scene buffer.
+            var warmPan = Matrix.Identity;
+            warmPan.ScaleAt(0.5, 0.5, 960, 540);
+            warmPan.Translate(10, 5);
+            host.SetPreviewTransform(warmPan);
+            host.FlushNow();
+
+            sw.Restart();
+            for (int f = 1; f <= 10; f++)
+            {
+                var m = Matrix.Identity;
+                double s = 0.45 + 0.05 * f;
+                m.ScaleAt(s, s, 960, 540);
+                m.Translate(f * 12, f * 6);
+                host.SetPreviewTransform(m);
+                host.FlushNow();
+            }
+            double avgPreviewMs = sw.Elapsed.TotalMilliseconds / 10.0;
+            host.ClearPreviewTransform(flushIfNeeded: true);
+
             Console.WriteLine($"  [BENCH] Real .uink ({strokes.Count} strokes, hw={host.IsHardware}, d3dImg={host.UsingD3DImage}):");
             Console.WriteLine($"          UInkReader.Read:        {tRead} ms");
             Console.WriteLine($"          UInkPageProjection:     {tProj} ms");
@@ -496,12 +572,14 @@ namespace InkCanvas.Calibration.Tests
             Console.WriteLine($"          Incremental 1-stroke:   {tAppend} ms");
             Console.WriteLine($"          Dirty-rect 1-erase:     {tErase} ms");
             Console.WriteLine($"          Minimap 352x198:        {tPreview} ms");
+            Console.WriteLine($"          Preview pan/zoom avg:   {avgPreviewMs:F2} ms/frame (10 frames)");
 
             Check(coveragePct > 5.0, $"Expected >5% lit pixels on real .uink, got {coveragePct:F2}%");
             Check(tFullGpu < 250, $"Full GPU render too slow: {tFullGpu}ms (limit 250ms)");
             Check(tAppend < 25, $"Incremental append too slow: {tAppend}ms (limit 25ms)");
             Check(tErase < 50, $"Dirty-rect erase too slow: {tErase}ms (limit 50ms)");
             Check(tPreview < 100, $"Minimap preview too slow: {tPreview}ms (limit 100ms)");
+            Check(avgPreviewMs < 15.0, $"Preview pan/zoom too slow: {avgPreviewMs:F2}ms/frame (limit 15ms)");
 
             Console.WriteLine("  [PASS] TestRealUInkBenchmark");
         }

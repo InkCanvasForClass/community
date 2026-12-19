@@ -3090,8 +3090,21 @@ namespace Ink_Canvas
                 CommitDeferredCanvasGesturePreview();
 
             var strokes = selection.Count > 0 ? selection : inkCanvas.Strokes;
+            double angleDeg = Math.Atan2(matrix.M12, matrix.M11) * (180.0 / Math.PI);
+            bool rotateTip = Math.Abs(angleDeg) > 1e-4;
             foreach (var stroke in strokes)
+            {
                 stroke.Transform(matrix, false);
+                if (rotateTip)
+                {
+                    RotateStrokeTipIfNeeded(stroke, angleDeg);
+                    if (_gestureTipBaselines != null && _gestureTipBaselines.TryGetValue(stroke, out var baseline))
+                    {
+                        baseline.Rotate(angleDeg);
+                        _gestureTipBaselines[stroke] = baseline;
+                    }
+                }
+            }
             // 缩放期间不逐帧改 Width/Height：InkPresenter 会为每条笔迹重新光栅化，
             // 手势会明显卡顿。改用笔尖变换做等价比预览，结束手势时一次性写回。
             // 少数未建立手势历史/基线的旧路径（如单指拖拽）没有基线，退回逐帧缩放。

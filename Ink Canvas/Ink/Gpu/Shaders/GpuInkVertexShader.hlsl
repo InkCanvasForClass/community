@@ -65,9 +65,27 @@ PS_INPUT main(uint id : SV_VertexID)
         return output;
     }
 
-    uint realIndex = bufferOffset + itemIndex;
-    InkPoint data1 = InkData[realIndex];
-    InkPoint data2 = InkData[realIndex + 1];
+    InkPoint data1;
+    InkPoint data2;
+    if (mode == 5)
+    {
+        SceneSeg seg = SceneSegs[bufferOffset + itemIndex];
+        data1 = InkData[seg.i0];
+        data2 = InkData[seg.i1];
+        uint c = seg.packedColor;
+        output.aux0 = float4(
+            (c & 0xFFu) / 255.0,
+            ((c >> 8) & 0xFFu) / 255.0,
+            ((c >> 16) & 0xFFu) / 255.0,
+            ((c >> 24) & 0xFFu) / 255.0);
+    }
+    else
+    {
+        uint realIndex = bufferOffset + itemIndex;
+        data1 = InkData[realIndex];
+        data2 = InkData[realIndex + 1];
+    }
+
     float2 p1 = float2(
         data1.pos.x * viewTransform.x + data1.pos.y * viewTransform2.x + viewTransform.z,
         data1.pos.x * viewTransform2.y + data1.pos.y * viewTransform.y + viewTransform.w);
@@ -75,27 +93,35 @@ PS_INPUT main(uint id : SV_VertexID)
         data2.pos.x * viewTransform.x + data2.pos.y * viewTransform2.x + viewTransform.z,
         data2.pos.x * viewTransform2.y + data2.pos.y * viewTransform.y + viewTransform.w);
 
-    // Mode 1: Axis-aligned swept rectangular nib (constant highlighter or variable rect nib).
+    // Mode 1: Swept rectangular nib rotated with the view transform (constant highlighter or variable rect nib).
     if (mode == 1)
     {
-        float2 absScale = float2(
-            length(float2(viewTransform.x, viewTransform2.y)),
-            length(float2(viewTransform2.x, viewTransform.y)));
+        float2 axX = float2(viewTransform.x, viewTransform2.y);
+        float2 axY = float2(viewTransform2.x, viewTransform.y);
+        float lenX = length(axX);
+        float lenY = length(axY);
+        float2 u = lenX > 1e-5 ? axX / lenX : float2(1.0, 0.0);
+        float2 v = float2(-u.y, u.x);
+        if (dot(v, axY) < 0.0) v = -v;
+        float2 p1r = float2(dot(p1, u), dot(p1, v));
+        float2 p2r = float2(dot(p2, u), dot(p2, v));
+        float2 absScale = float2(lenX, lenY);
         float2 half0 = float2(data1.r1, data1.r2) * absScale;
         float2 half1 = float2(data2.r1, data2.r2) * absScale;
 
         if (all(abs(half0 - half1) <= 1e-4))
         {
-            float2 rectMin = min(p1, p2) - half0 - 2.0;
-            float2 rectMax = max(p1, p2) + half0 + 2.0;
-            float2 worldPos = lerp(rectMin, rectMax, templatePos);
+            float2 rectMin = min(p1r, p2r) - half0 - 2.0;
+            float2 rectMax = max(p1r, p2r) + half0 + 2.0;
+            float2 localPos = lerp(rectMin, rectMax, templatePos);
+            float2 worldPos = u * localPos.x + v * localPos.y;
             output.pos = float4(
                 (worldPos.x / screenWidth) * 2.0 - 1.0,
                 -((worldPos.y / screenHeight) * 2.0 - 1.0),
                 0.0, 1.0);
-            output.pixPos = worldPos;
-            output.p1 = p1;
-            output.p2 = p2;
+            output.pixPos = localPos;
+            output.p1 = p1r;
+            output.p2 = p2r;
             output.r1 = half0.x;
             output.r2 = half0.y;
             output.aux1 = float2(0.0, 0.0); // constant nib
@@ -104,7 +130,7 @@ PS_INPUT main(uint id : SV_VertexID)
         else
         {
             // Ported from Inkeys inkVertexShader.hlsl lines 156-184.
-            float2 segment = p2 - p1;
+            float2 segment = p2r - p1r;
             bool zeroLength = dot(segment, segment) <= 1e-10;
             if (zeroLength) segment = 0.0;
             float2 localMin = min(-half0, segment - half1);
@@ -119,36 +145,50 @@ PS_INPUT main(uint id : SV_VertexID)
                 plane0 = GetEraserRectSweepPlane(segment, half0, half1, sideNormal, localMin);
                 plane1 = GetEraserRectSweepPlane(segment, half0, half1, -sideNormal, localMin);
             }
-            output.p1 = p1 + localMin;
-            output.p2 = p1 + localMax;
+            output.p1 = p1r + localMin;
+            output.p2 = p1r + localMax;
             output.aux0 = float4(plane0.xy, plane1.xy);
             output.r1 = plane0.z;
             output.r2 = plane1.z;
             output.aux1 = float2(1.0, 0.0); // variable rect sweep
             float2 rectMin = output.p1 - 2.0;
             float2 rectMax = output.p2 + 2.0;
-            float2 worldPos = lerp(rectMin, rectMax, templatePos);
+            float2 localPos = lerp(rectMin, rectMax, templatePos);
+            float2 worldPos = u * localPos.x + v * localPos.y;
             output.pos = float4(
                 (worldPos.x / screenWidth) * 2.0 - 1.0,
                 -((worldPos.y / screenHeight) * 2.0 - 1.0),
                 0.0, 1.0);
-            output.pixPos = worldPos;
+            output.pixPos = localPos;
             return output;
         }
     }
 
-    // Mode 0: Variable-width uneven capsule (RoundCapsule).
+    // Mode 0 / Mode 5: Variable-width uneven capsule (RoundCapsule).
     // Ported from Inkeys inkVertexShader.hlsl lines 364-446.
     float det = viewTransform.x * viewTransform.y - viewTransform2.x * viewTransform2.y;
     float radiusScale = sqrt(abs(det));
     float r1 = data1.r1 * radiusScale;
     float r2 = data2.r1 * radiusScale;
 
+    float maxRadius = max(r1, r2);
+    if (mode == 5)
+    {
+        float pad = maxRadius + 2.0;
+        if (max(p1.x, p2.x) + pad < 0.0 ||
+            min(p1.x, p2.x) - pad > screenWidth ||
+            max(p1.y, p2.y) + pad < 0.0 ||
+            min(p1.y, p2.y) - pad > screenHeight)
+        {
+            output.pos = float4(2.0, 2.0, 0.0, 1.0);
+            return output;
+        }
+    }
+
     float2 segment = p2 - p1;
     float segmentLength = length(segment);
     float2 tangent = segmentLength > 0.001 ? segment / segmentLength : float2(1.0, 0.0);
     float2 normal = float2(-tangent.y, tangent.x);
-    float maxRadius = max(r1, r2);
 
     float localX = lerp(-r1 - 2.0, segmentLength + r2 + 2.0, templatePos.x);
     float localY = lerp(-maxRadius - 2.0, maxRadius + 2.0, templatePos.y);

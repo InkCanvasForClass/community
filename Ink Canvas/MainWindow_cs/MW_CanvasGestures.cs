@@ -51,6 +51,7 @@ namespace Ink_Canvas
         private CacheMode _canvasGestureDeferredOriginalCacheMode;
         private Matrix _canvasGestureDeferredMatrix = Matrix.Identity;
         private bool _canvasGestureDeferredActive;
+        private bool _canvasGestureDeferredGpuOnly;
 
         private bool IsCanvasGestureManipulationSuppressed
             => !_isVideoPresenterSpecialMode && _pluginCanvasGestureHandler == null
@@ -230,6 +231,18 @@ namespace Ink_Canvas
             da.Height = Math.Clamp(da.Height * scaleY, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
         }
 
+        internal static void RotateStrokeTipIfNeeded(Stroke stroke, double angleDeg)
+        {
+            if (stroke?.DrawingAttributes == null || !double.IsFinite(angleDeg) || Math.Abs(angleDeg) <= 1e-4)
+                return;
+            var da = stroke.DrawingAttributes;
+            if (da.StylusTip != StylusTip.Rectangle && Math.Abs(da.Width - da.Height) <= 1e-4)
+                return;
+            var tip = da.StylusTipTransform;
+            tip.Rotate(angleDeg);
+            da.StylusTipTransform = tip;
+        }
+
         /// <summary>收尾：恢复原始笔尖变换，并把累计缩放一次性写回 Width/Height。</summary>
         private void CommitGestureTipPreview()
         {
@@ -288,6 +301,18 @@ namespace Ink_Canvas
                 || _canvasGestureStrokePoints == null || InkCanvasGridForInkReplay == null)
                 return false;
 
+            if (IsGpuInkActive)
+            {
+                _canvasGestureDeferredTarget = null;
+                _canvasGestureDeferredOriginalTransform = null;
+                _canvasGestureDeferredOriginalCacheMode = null;
+                _canvasGestureDeferredMatrix = Matrix.Identity;
+                _committedGestureMatrix = Matrix.Identity;
+                _canvasGestureDeferredGpuOnly = true;
+                _canvasGestureDeferredActive = true;
+                return true;
+            }
+
             var target = InkCanvasGridForInkReplay;
             var originalTransform = target.RenderTransform;
             if (originalTransform != null && !originalTransform.Value.IsIdentity)
@@ -298,6 +323,7 @@ namespace Ink_Canvas
             _canvasGestureDeferredOriginalCacheMode = target.CacheMode;
             _canvasGestureDeferredMatrix = Matrix.Identity;
             _committedGestureMatrix = Matrix.Identity;
+            _canvasGestureDeferredGpuOnly = false;
             if (CommittedInkLayer != null)
                 CommittedInkLayer.RenderTransform = Transform.Identity;
             target.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(Matrix.Identity));
@@ -319,10 +345,19 @@ namespace Ink_Canvas
             if (!_canvasGestureDeferredActive) return;
 
             _canvasGestureDeferredMatrix = Matrix.Multiply(_canvasGestureDeferredMatrix, deltaMatrix);
-            var transform = new MatrixTransform(_canvasGestureDeferredMatrix);
-            if (transform.CanFreeze) transform.Freeze();
-            _canvasGestureDeferredTarget?.SetCurrentValue(UIElement.RenderTransformProperty, transform);
-            _gpuInkHost?.SetPreviewTransform(_canvasGestureDeferredMatrix);
+            if (_canvasGestureDeferredGpuOnly)
+            {
+                _gpuInkHost?.SetPreviewTransform(_canvasGestureDeferredMatrix);
+                if (inkCanvas != null && inkCanvas.Children.Count > 0)
+                    TransformCanvasImages(deltaMatrix);
+            }
+            else
+            {
+                var transform = new MatrixTransform(_canvasGestureDeferredMatrix);
+                if (transform.CanFreeze) transform.Freeze();
+                _canvasGestureDeferredTarget?.SetCurrentValue(UIElement.RenderTransformProperty, transform);
+                _gpuInkHost?.SetPreviewTransform(_canvasGestureDeferredMatrix);
+            }
 
             if (enableZoom && (Math.Abs(scale.X - 1) > 1e-9 || Math.Abs(scale.Y - 1) > 1e-9))
                 PreviewGestureTipScale(scale.X, scale.Y, applyToStrokes: false);
@@ -335,13 +370,13 @@ namespace Ink_Canvas
         /// next touch delta.
         /// </summary>
         private Point MapCanvasGestureInputPoint(Point point)
-            => _canvasGestureDeferredActive
+            => _canvasGestureDeferredActive && !_canvasGestureDeferredGpuOnly
                 ? _canvasGestureDeferredMatrix.Transform(point)
                 : point;
 
         private Point MapCanvasGesturePointToTransformedLocal(Point point)
         {
-            if (!_canvasGestureDeferredActive || !_canvasGestureDeferredMatrix.HasInverse)
+            if (!_canvasGestureDeferredActive || _canvasGestureDeferredGpuOnly || !_canvasGestureDeferredMatrix.HasInverse)
                 return point;
             var inverse = _canvasGestureDeferredMatrix;
             inverse.Invert();
@@ -356,10 +391,12 @@ namespace Ink_Canvas
             var originalTransform = _canvasGestureDeferredOriginalTransform;
             var originalCacheMode = _canvasGestureDeferredOriginalCacheMode;
             var matrix = _canvasGestureDeferredMatrix;
+            bool wasGpuOnly = _canvasGestureDeferredGpuOnly;
             bool changed = !matrix.IsIdentity;
             bool wasSelfRendering = _committedInkSelfRender;
             bool previousApplying = _isApplyingCanvasGesture;
             _canvasGestureDeferredActive = false;
+            _canvasGestureDeferredGpuOnly = false;
             _canvasGestureDeferredTarget = null;
             _canvasGestureDeferredOriginalTransform = null;
             _canvasGestureDeferredOriginalCacheMode = null;
@@ -376,18 +413,25 @@ namespace Ink_Canvas
                     _gpuInkHost?.BeginBatchUpdate();
                     try
                     {
+                        double angleDeg = Math.Atan2(matrix.M12, matrix.M11) * (180.0 / Math.PI);
                         foreach (Stroke stroke in inkCanvas.Strokes)
                             stroke.Transform(matrix, false);
-                        // Commit final widths inside the same GPU batch so position and width
-                        // update atomically before RenderTransform resets to Identity.
+                        // Commit final widths and nib rotation inside the same GPU batch so position,
+                        // width, and highlighter angle update atomically before preview clears.
                         CommitGestureTipPreview();
+                        if (Math.Abs(angleDeg) > 1e-4)
+                        {
+                            foreach (Stroke stroke in inkCanvas.Strokes)
+                                RotateStrokeTipIfNeeded(stroke, angleDeg);
+                        }
                         _gpuInkHost?.ClearPreviewTransform();
                     }
                     finally
                     {
                         _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                     }
-                    TransformCanvasImages(matrix);
+                    if (!wasGpuOnly)
+                        TransformCanvasImages(matrix);
                     UpdateGestureCircleGeometry();
                     _committedGestureMatrix = Matrix.Identity;
                     _committedRebuildNeeded = true;
@@ -473,7 +517,7 @@ namespace Ink_Canvas
 
         private Point GetCanvasGestureTouchPoint(TouchDevice device)
         {
-            if (_canvasGestureDeferredActive && _canvasGestureDeferredTarget != null
+            if (_canvasGestureDeferredActive && !_canvasGestureDeferredGpuOnly && _canvasGestureDeferredTarget != null
                 && VisualTreeHelper.GetParent(_canvasGestureDeferredTarget) is IInputElement parent)
                 return device.GetTouchPoint(parent).Position;
             return device.GetTouchPoint(inkCanvas).Position;
