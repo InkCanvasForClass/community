@@ -1879,11 +1879,37 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             _info = info;
         }
 
+        private void BindVisibilityRefresh(FrameworkElement view)
+        {
+            if (view == null || _info.VisibilityCondition == null) return;
+
+            Action refresh = () =>
+            {
+                Action apply = () =>
+                {
+                    bool visible;
+                    try { visible = _info.VisibilityCondition(); }
+                    catch { visible = false; }
+                    view.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                };
+
+                if (view.Dispatcher.CheckAccess()) apply();
+                else if (!view.Dispatcher.HasShutdownStarted && !view.Dispatcher.HasShutdownFinished)
+                    view.Dispatcher.BeginInvoke(apply);
+            };
+
+            _info.BindVisibilityRefresh?.Invoke(refresh);
+            refresh();
+        }
+
         public FrameworkElement BuildView(IToolbarHost host)
         {
             var view = _info.ViewFactory?.Invoke();
             if (view != null)
+            {
                 view.Tag = ToolbarRegistry.InjectedTag;
+                BindVisibilityRefresh(view);
+            }
 
             // 如果提供了弹窗内容工厂，自动创建 Popup 并绑定按钮点击
             if (_info.PopupContentFactory != null && view is ToolbarImageButton btn)
