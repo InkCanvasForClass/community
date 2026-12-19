@@ -243,7 +243,7 @@
                SnapsToDevicePixels="True"
                RenderOptions.BitmapScalingMode="HighQuality"
                Visibility="Collapsed"
-               Panel.ZIndex="1" />
+               Panel.ZIndex="0" />
         <Grid Name="GridTransparencyFakeBackground" Opacity="0" />
         <Label Name="Label" Visibility="Collapsed" Foreground="Gray" Content="0" />
         <Grid Name="InkCanvasGridForInkReplay" d:Visibility="Collapsed">
