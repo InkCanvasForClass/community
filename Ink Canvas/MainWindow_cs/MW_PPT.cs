@@ -595,17 +595,7 @@ namespace Ink_Canvas
                 _pptManager.IsSupportWPS = Settings.PowerPointSettings.IsSupportWPS;
                 _pptManager.SkipAnimationsWhenNavigating = Settings.PowerPointSettings.SkipAnimationsWhenGoNext;
 
-                // 注册事件。各管理器可能在 COM STA 线程、ROT 轮询线程或 Agent 监听线程上直接 raise，
-                // 处理器又是 async void：在非 UI 线程上跑到第一个 await 之后，后续会落在线程池，
-                // 再去访问 ViewboxFloatingBar 就是跨线程访问（日志里的“重设折叠位置失败”）。
-                // 因此在事件边界统一封送回 UI 线程。
-                _pptManager.PPTConnectionChanged += isConnected => DispatchPPTEvent(() => OnPPTConnectionChanged(isConnected));
-                _pptManager.SlideShowBegin += payload => DispatchPPTEvent(() => OnPPTSlideShowBegin(payload));
-                _pptManager.SlideShowNextSlide += payload => DispatchPPTEvent(() => OnPPTSlideShowNextSlide(payload));
-                _pptManager.SlideShowEnd += payload => DispatchPPTEvent(() => OnPPTSlideShowEnd(payload));
-                _pptManager.PresentationOpen += payload => DispatchPPTEvent(() => OnPPTPresentationOpen(payload));
-                _pptManager.PresentationClose += payload => DispatchPPTEvent(() => OnPPTPresentationClose(payload));
-                _pptManager.SlideShowStateChanged += isInSlideShow => DispatchPPTEvent(() => OnPPTSlideShowStateChanged(isInSlideShow));
+                SubscribePPTManagerEvents();
 
                 _singlePPTInkManager = new PPTInkManager(_memoryStreams, LegacySlideKey);
                 _singlePPTInkManager.IsAutoSaveEnabled = Settings.PowerPointSettings.IsAutoSaveStrokesInPowerPoint;
@@ -623,6 +613,21 @@ namespace Ink_Canvas
             {
                 LogHelper.WriteLogToFile($"PPT管理器初始化失败: {ex}", LogHelper.LogType.Error);
             }
+        }
+
+        private void SubscribePPTManagerEvents()
+        {
+            // 注册事件。各管理器可能在 COM STA 线程、ROT 轮询线程或 Agent 监听线程上直接 raise，
+            // 处理器又是 async void：在非 UI 线程上跑到第一个 await 之后，后续会落在线程池，
+            // 再去访问 ViewboxFloatingBar 就是跨线程访问（日志里的“重设折叠位置失败”）。
+            // 因此在事件边界统一封送回 UI 线程。
+            _pptManager.PPTConnectionChanged += isConnected => DispatchPPTEvent(() => OnPPTConnectionChanged(isConnected));
+            _pptManager.SlideShowBegin += payload => DispatchPPTEvent(() => OnPPTSlideShowBegin(payload));
+            _pptManager.SlideShowNextSlide += payload => DispatchPPTEvent(() => OnPPTSlideShowNextSlide(payload));
+            _pptManager.SlideShowEnd += payload => DispatchPPTEvent(() => OnPPTSlideShowEnd(payload));
+            _pptManager.PresentationOpen += payload => DispatchPPTEvent(() => OnPPTPresentationOpen(payload));
+            _pptManager.PresentationClose += payload => DispatchPPTEvent(() => OnPPTPresentationClose(payload));
+            _pptManager.SlideShowStateChanged += isInSlideShow => DispatchPPTEvent(() => OnPPTSlideShowStateChanged(isInSlideShow));
         }
 
         /// <summary>
@@ -1463,6 +1468,12 @@ namespace Ink_Canvas
             try
             {
                 if (IsExternalPresentationActive) return;
+
+                LogHelper.WriteLogToFile(
+                    $"[PPT] 放映联动状态变化: manager={_pptManager?.GetType().Name ?? "none"},inSlideShow={isInSlideShow}," +
+                    $"phase={PptLifecyclePhase},uiMode={IsInPPTPresentationMode},pptManager={_pptManager?.IsInSlideShow == true}," +
+                    $"folded={isFloatingBarFolded},external={IsExternalPresentationActive}",
+                    LogHelper.LogType.Trace);
 
                 // 通知UI管理器放映状态变化
                 _pptUIManager?.OnSlideShowStateChanged(isInSlideShow);

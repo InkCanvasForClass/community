@@ -34,6 +34,7 @@ namespace InkCanvas.FloatingBar.Tests
             await WindowCases();
             await ComponentCases();
             await InteractionCases();
+            await PptAutoFoldCases();
             await DockingCases();
             await SelectionCases();
             await SelectionDisplayCases();

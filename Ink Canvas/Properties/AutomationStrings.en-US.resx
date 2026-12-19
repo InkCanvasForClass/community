@@ -306,4 +306,10 @@
   <data name="FileAssoc_ExitedFoldMode" xml:space="preserve">
     <value>Exited fold mode and restored floating bar</value>
   </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPpt" xml:space="preserve">
+    <value>Pause other apps’ auto-fold during slide shows</value>
+  </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPptHint" xml:space="preserve">
+    <value>While ICC recognizes a slide show, pause auto-fold triggered by other apps, including document cameras and whiteboards, even when switching to them. Manual folding and “Auto-fold during slide show” still apply. App auto-fold resumes after the slide show ends.</value>
+  </data>
 </root>
