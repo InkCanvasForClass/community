@@ -152,7 +152,7 @@ namespace Ink_Canvas
                         0,
                         0,
                         bounds.Size,
-                        CopyPixelOperation.SourceCopy);
+                        CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
                 }
 
                 return bitmap;
@@ -192,7 +192,7 @@ namespace Ink_Canvas
             public int Bottom;
         }
 
-        [DllImport("user32.dll", SetLastError = true)]
+        [DllImport("user32.dll", EntryPoint = "GetWindowRect", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetScreenFreezeWindowRect(IntPtr hWnd, out NativeRect rect);
 
