@@ -192,8 +192,6 @@ namespace Ink_Canvas
             }
             finally
             {
-                if (bitmapDc != IntPtr.Zero)
-                    throw new InvalidOperationException("释放位图设备上下文失败。");
                 if (screenDc != IntPtr.Zero)
                     ReleaseDC(IntPtr.Zero, screenDc);
                 if (!captureSucceeded)
