@@ -42,7 +42,8 @@ namespace Ink_Canvas
         {
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return false;
             if (!CanRawStackOwnTouchInput()) return false;
-            return _rawInputUsesHelper || _rawPenDeviceHandles.Count > 0;
+            return _rawPenDeviceHandles.Count > 0
+                || (_rawInputUsesHelper && (_rawInputHelperClient?.PenDeviceCount ?? 0) > 0);
         }
 
         private bool IsPenDrawingCursorEligible()

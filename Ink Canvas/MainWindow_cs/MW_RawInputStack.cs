@@ -124,6 +124,8 @@ namespace Ink_Canvas
         private long _rawLastInputTick;
         /// <summary>最后一次收到触摸 HID 帧的时刻，用于识别触摸屏提升出来的绝对坐标鼠标副本。</summary>
         private long _rawLastTouchTick;
+        /// <summary>最后一次收到笔 HID 帧的时刻，用于识别数位板笔提升出来的绝对坐标鼠标副本。</summary>
+        private long _rawLastPenTick;
         /// <summary>最后一次收到 WPF 触摸（TouchDown/Move/Up）的时刻。物理笔与鼠标不算，避免用笔书写时误判 raw 停摆。</summary>
         private long _wpfLastInputTick;
         private long _rawWatchdogRestartTick;
@@ -272,10 +274,9 @@ namespace Ink_Canvas
 
                     foreach (var device in devices)
                     {
-                        if (device.UsagePage != 0x0D) continue;
-                        if (device.Usage == 0x04 || device.Usage == 0x22 || device.Usage == 0x05)
+                        if (RawInputDeviceUsage.IsTouchUsage(device.UsagePage, device.Usage))
                             _rawHidDeviceHandles.Add(device.Handle);
-                        else if (device.Usage == 0x20)
+                        else if (RawInputDeviceUsage.IsPenUsage(device.UsagePage, device.Usage))
                         {
                             _rawHidDeviceHandles.Add(device.Handle);
                             _rawPenDeviceHandles.Add(device.Handle);
@@ -334,14 +335,13 @@ namespace Ink_Canvas
                     PreviewTouchUp += MainWindow_RawInputTouchRouterUp;
                 }
 
+                // 触摸与物理笔都在 PreviewStylus 阶段决定是否由 RawInput 接管；始终挂载以支持热插拔数位板。
+                PreviewStylusDown += MainWindow_RawInputStylusRouter;
+                PreviewStylusMove += MainWindow_RawInputStylusRouter;
+                PreviewStylusUp += MainWindow_RawInputStylusRouter;
+
                 if (hasTouchDevice || hasPenDevice)
                 {
-                    // 触摸与物理笔都在 PreviewStylus 阶段决定是否由 RawInput 接管。
-                    // 物理笔在 WPF 内仍保留悬停事件来驱动圆点光标；接触阶段则由 raw 自绘。
-                    PreviewStylusDown += MainWindow_RawInputStylusRouter;
-                    PreviewStylusMove += MainWindow_RawInputStylusRouter;
-                    PreviewStylusUp += MainWindow_RawInputStylusRouter;
-
                     // WinRT 湿墨覆盖层由系统 InkPresenter 单独驱动，会和 raw 墨迹重复出墨。
                     try { ShutdownWinRTInkPipeline(); }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -1323,7 +1323,9 @@ namespace Ink_Canvas
             _rawFrameCount++;
             Helpers.HudDiagnosticsRuntime.NotifyCanvasActivity();
             _rawLastInputTick = Environment.TickCount64;
-            if (!isPenFrame)
+            if (isPenFrame)
+                _rawLastPenTick = _rawLastInputTick;
+            else
                 _rawLastTouchTick = _rawLastInputTick;
             _rawLastDevice = frame.Device ?? "-";
 
@@ -1340,10 +1342,15 @@ namespace Ink_Canvas
                 float pressure = contact.Pressure01.HasValue
                     ? (float)contact.Pressure01.Value
                     : 0.5f;
+                // Graphics tablets typically do not declare ContactId (0x0D:0x51).
+                // Use the pen link slot as a stable CID on the isolated pen tracker so fast
+                // pen strokes do not split under ContactTracker's nearest-neighbor radius.
+                bool hasCid = isPenFrame ? true : contact.HasCid;
+                int contactId = isPenFrame && !contact.HasCid ? contact.Link : contact.ContactId;
                 _rawTrackInputs.Add(new ContactTracker.TrackIn(
                     contact.Link,
-                    contact.HasCid,
-                    contact.ContactId,
+                    hasCid,
+                    contactId,
                     contact.Down,
                     (float)x,
                     (float)y,
@@ -1483,11 +1490,10 @@ namespace Ink_Canvas
             if (!RawHidTouch.TryGetUsage(handle, out ushort usagePage, out ushort usage))
                 return false;
 
-            if (usagePage != 0x0D) return false;
-            if (usage != 0x04 && usage != 0x20 && usage != 0x22 && usage != 0x05) return false;
+            if (!RawInputDeviceUsage.IsDigitizerUsage(usagePage, usage)) return false;
 
             _rawHidDeviceHandles.Add(handle);
-            if (usage == 0x20) _rawPenDeviceHandles.Add(handle);
+            if (RawInputDeviceUsage.IsPenUsage(usagePage, usage)) _rawPenDeviceHandles.Add(handle);
             return true;
         }
 
@@ -1496,11 +1502,11 @@ namespace Ink_Canvas
             if (frame == null) return false;
             if (RawInputDeviceUsage.TryDecode(frame.DeviceName,
                     out ushort decodedPage, out ushort decodedUsage, out _))
-                return decodedPage == 0x0D && decodedUsage == 0x20;
+                return RawInputDeviceUsage.IsPenUsage(decodedPage, decodedUsage);
 
             if (frame.DeviceHandle != IntPtr.Zero
                 && RawHidTouch.TryGetUsage(frame.DeviceHandle, out ushort usagePage, out ushort usage))
-                return usagePage == 0x0D && usage == 0x20;
+                return RawInputDeviceUsage.IsPenUsage(usagePage, usage);
 
             return frame.DeviceHandle != IntPtr.Zero
                 && _rawPenDeviceHandles.Contains(frame.DeviceHandle);

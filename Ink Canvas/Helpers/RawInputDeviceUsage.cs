@@ -14,6 +14,15 @@ namespace Ink_Canvas.Helpers
         private const int DeviceCountMask = 0xFFFF;
         private const int PenDeviceCountMax = 0x7FFF;
 
+        public static bool IsPenUsage(ushort usagePage, ushort usage)
+            => usagePage == 0x0D && (usage == 0x01 || usage == 0x02 || usage == 0x20);
+
+        public static bool IsTouchUsage(ushort usagePage, ushort usage)
+            => usagePage == 0x0D && (usage == 0x04 || usage == 0x22 || usage == 0x05);
+
+        public static bool IsDigitizerUsage(ushort usagePage, ushort usage)
+            => IsTouchUsage(usagePage, usage) || IsPenUsage(usagePage, usage);
+
         public static string Encode(string deviceName, ushort usagePage, ushort usage)
         {
             string plain = Strip(deviceName);

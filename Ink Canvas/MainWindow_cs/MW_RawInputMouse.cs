@@ -95,7 +95,9 @@ namespace Ink_Canvas
             if ((ev.Flags & 0x01) != 0)
             {
                 long nowTick = Environment.TickCount64;
-                if (CountActiveCanvasRawContacts() > 0 || nowTick - _rawLastTouchTick < 250)
+                if (CountActiveCanvasRawContacts() > 0
+                    || nowTick - _rawLastTouchTick < 250
+                    || nowTick - _rawLastPenTick < 250)
                 {
                     DiscardRawMouseStroke(ev.PointerId);
                     if (++_promotedMouseDropLogCount <= 30)

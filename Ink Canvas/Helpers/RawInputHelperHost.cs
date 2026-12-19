@@ -120,12 +120,11 @@ namespace Ink_Canvas.Helpers
                 int penDeviceCount = 0;
                 foreach (var device in devices)
                 {
-                    if (device.UsagePage == 0x0D
-                        && (device.Usage == 0x04 || device.Usage == 0x22 || device.Usage == 0x05))
+                    if (RawInputDeviceUsage.IsTouchUsage(device.UsagePage, device.Usage))
                     {
                         touchDeviceCount++;
                     }
-                    else if (device.UsagePage == 0x0D && device.Usage == 0x20)
+                    else if (RawInputDeviceUsage.IsPenUsage(device.UsagePage, device.Usage))
                     {
                         penDeviceCount++;
                     }

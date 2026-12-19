@@ -2246,6 +2246,7 @@ namespace InkCanvas.Calibration.Tests
             settings.Input.RawInputRealtimeSmoothing = false;
             settings.Input.ContinuousCanvasInput = true;
             settings.Canvas.InkStyle = 2;
+            settings.Canvas.DisablePressure = false;
             using var fixture = new Fixture(settings);
             var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
             Set(fixture.Window, "_rawMainWindowHandle", hwnd);
@@ -2301,6 +2302,51 @@ namespace InkCanvas.Calibration.Tests
                 "Isolated RawInput pen failed to commit exactly one stroke");
             Check(contacts.Count == 0,
                 "RawInput contacts remained after both pen and touch lifted");
+
+            // Verify 0x0D:0x01 (Digitizer) and 0x0D:0x02 (Pen) tablet frames also commit with pressure.
+            foreach (ushort penUsage in new ushort[] { 0x01, 0x02 })
+            {
+                int tabletBefore = fixture.Canvas.Strokes.Count;
+                var tabDown = new RawHidTouch.RawContact(
+                    1, false, 0, true, 400, 400, 1000, 1000, 0, 0, 0.35);
+                var tabMove = new RawHidTouch.RawContact(
+                    1, false, 0, true, 460, 420, 1000, 1000, 0, 0, 0.85);
+                var tabUp = new RawHidTouch.RawContact(
+                    1, false, 0, false, 460, 420, 1000, 1000, 0, 0, 0.85);
+                process.Invoke(fixture.Window, new object[]
+                {
+                    MakeRawHidFrame($"TAB_{penUsage:X2}", 0x0D, penUsage, false, tabDown),
+                    50L
+                });
+                process.Invoke(fixture.Window, new object[]
+                {
+                    MakeRawHidFrame($"TAB_{penUsage:X2}", 0x0D, penUsage, false, tabMove),
+                    60L
+                });
+                process.Invoke(fixture.Window, new object[]
+                {
+                    MakeRawHidFrame($"TAB_{penUsage:X2}", 0x0D, penUsage, false, tabUp),
+                    70L
+                });
+                Pump();
+                Check(fixture.Canvas.Strokes.Count == tabletBefore + 1,
+                    $"RawInput tablet usage 0x0D:0x{penUsage:X2} failed to commit stroke");
+                var tabStroke = fixture.Canvas.Strokes[fixture.Canvas.Strokes.Count - 1];
+                Check(tabStroke.StylusPoints.Min(p => p.PressureFactor) <= 0.36f
+                      && tabStroke.StylusPoints.Max(p => p.PressureFactor) >= 0.84f,
+                    $"RawInput tablet usage 0x0D:0x{penUsage:X2} did not preserve pressure");
+            }
+
+            // Helper mode with zero pen devices must not swallow WPF stylus events.
+            var canCapture = typeof(MainWindow).GetMethod("CanRawInputCapturePhysicalPen", Members);
+            var penHandles = Field<HashSet<IntPtr>>(fixture.Window, "_rawPenDeviceHandles");
+            penHandles.Clear();
+            Set(fixture.Window, "_rawInputHelperClient", null);
+            Check(!(bool)canCapture.Invoke(fixture.Window, null),
+                "CanRawInputCapturePhysicalPen must be false in helper mode when no pen device exists");
+            penHandles.Add(new IntPtr(0x201));
+            Check((bool)canCapture.Invoke(fixture.Window, null),
+                "CanRawInputCapturePhysicalPen must be true once a tablet pen handle is seen");
         }
 
         private static void RawInputRepeatedStrokesReleaseTransientState()
@@ -2310,6 +2356,7 @@ namespace InkCanvas.Calibration.Tests
             settings.Input.RawInputRealtimeSmoothing = false;
             settings.Input.ContinuousCanvasInput = true;
             settings.Canvas.InkStyle = 2;
+            settings.Canvas.DisablePressure = false;
             using var fixture = new Fixture(settings);
             var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
             var committedLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
@@ -2399,6 +2446,22 @@ namespace InkCanvas.Calibration.Tests
                   && page == 0x0D && usage == 0x20 && plain == @"\\?\HID#PEN"
                   && RawInputDeviceUsage.Strip(encoded) == @"\\?\HID#PEN",
                 "RawInput helper usage annotation did not round-trip");
+
+            Check(RawInputDeviceUsage.IsPenUsage(0x0D, 0x01)
+                  && RawInputDeviceUsage.IsPenUsage(0x0D, 0x02)
+                  && RawInputDeviceUsage.IsPenUsage(0x0D, 0x20)
+                  && !RawInputDeviceUsage.IsPenUsage(0x0D, 0x04),
+                "RawInputDeviceUsage.IsPenUsage must match 0x01/0x02/0x20 and exclude touch");
+
+            var cursorSettings = TranslationSettings();
+            cursorSettings.Canvas.MouseCursorType = 0;
+            using var cursorFixture = new Fixture(cursorSettings);
+            cursorFixture.Canvas.EditingMode = InkCanvasEditingMode.Ink;
+            cursorFixture.Window.SetCursorBasedOnEditingMode(cursorFixture.Canvas);
+            Check(cursorFixture.Canvas.UseCustomCursor
+                  && cursorFixture.Canvas.ForceCursor
+                  && cursorFixture.Canvas.Cursor == Cursors.Arrow,
+                "Default pen mode cursor must explicitly use Arrow to prevent WPF's 1px dot cursor");
 
             int packedCounts = RawInputDeviceUsage.PackHelperDeviceCounts(3, 2);
             Check(RawInputDeviceUsage.UnpackHelperTouchDeviceCount(packedCounts) == 3
