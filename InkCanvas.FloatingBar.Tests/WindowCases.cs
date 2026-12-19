@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using Ink_Canvas;
@@ -59,6 +61,10 @@ namespace InkCanvas.FloatingBar.Tests
             await Case("floating bar shadow yields during motion and returns", FloatingBarShadowMotion);
             await Case("floating bar shadow follows layout changes", FloatingBarShadowLayoutFollow);
             await Case("shadow mask keeps silhouette interior transparent", ShadowMaskKeepsInteriorTransparent);
+            await Case("screen chrome shadows use separate click-through window", ScreenChromeShadows);
+            await Case("side panel shadow follows visibility and transforms", SidePanelShadow);
+            await Case("whiteboard popup shadow uses click-through window", WhiteboardPopupShadow);
+            await Case("liquid glass bar shadow is external", LiquidGlassBarShadow);
             await Case("PPT disconnect restores desktop toolbar opacity", async () =>
             {
                 await Prepare();
@@ -209,6 +215,89 @@ namespace InkCanvas.FloatingBar.Tests
                 if (current == upper) return true;
             }
             return false;
+        }
+
+        private static bool SameWindowRect(ChromeRect a, ChromeRect b)
+            => a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
+
+        private static bool RectNear(Rect expected, Rect actual, double tolerance)
+            => Math.Abs(expected.Left - actual.Left) <= tolerance
+               && Math.Abs(expected.Top - actual.Top) <= tolerance
+               && Math.Abs(expected.Right - actual.Right) <= tolerance
+               && Math.Abs(expected.Bottom - actual.Bottom) <= tolerance;
+
+        private static void CheckClickThroughShadowWindow(
+            IntPtr host,
+            IntPtr shadow,
+            IntPtr owner,
+            string label)
+        {
+            Check(host != IntPtr.Zero && shadow != IntPtr.Zero && owner != IntPtr.Zero,
+                $"{label}: missing window handle");
+            const int WsExTransparent = 0x00000020;
+            const int WsExLayered = 0x00080000;
+            const int WsExNoActivate = 0x08000000;
+            int exStyle = GetWindowLong(shadow, -20);
+            Check((exStyle & (WsExTransparent | WsExLayered | WsExNoActivate))
+                  == (WsExTransparent | WsExLayered | WsExNoActivate),
+                $"{label}: shadow window is not layered click-through: 0x{exStyle:X8}");
+
+            ChromeRect hostRect = default;
+            ChromeRect shadowRect = default;
+            Check(GetWindowRect(host, out hostRect)
+                  && GetWindowRect(shadow, out shadowRect),
+                $"{label}: failed to read host/shadow bounds");
+            Check(SameWindowRect(hostRect, shadowRect),
+                $"{label}: shadow bounds differ from host bounds");
+            Check(IsWindowAbove(host, shadow),
+                $"{label}: shadow is not directly below the host window");
+            Check(IsWindowAbove(shadow, owner),
+                $"{label}: shadow is not above the owner window "
+                + $"(topmost host/shadow/owner={((GetWindowLong(host, -20) & 8) != 0)}/"
+                + $"{((GetWindowLong(shadow, -20) & 8) != 0)}/"
+                + $"{((GetWindowLong(owner, -20) & 8) != 0)})");
+        }
+
+        private static (FrameworkElement Element, System.Windows.Controls.Panel Parent, int Index)[]
+            CaptureElementLocations(IEnumerable<FrameworkElement> elements)
+        {
+            return elements.Select(element =>
+            {
+                var parent = element?.Parent as System.Windows.Controls.Panel;
+                int index = parent != null && element != null
+                    ? parent.Children.IndexOf(element)
+                    : -1;
+                return (element, parent, index);
+            }).ToArray();
+        }
+
+        private static void RestoreElementLocations(
+            (FrameworkElement Element, System.Windows.Controls.Panel Parent, int Index)[] locations)
+        {
+            foreach (var location in locations)
+            {
+                if (location.Element == null || location.Parent == null) continue;
+                if (ReferenceEquals(location.Element.Parent, location.Parent)) continue;
+                if (location.Element.Parent is System.Windows.Controls.Panel currentParent)
+                    currentParent.Children.Remove(location.Element);
+                int index = Math.Min(
+                    Math.Max(0, location.Index),
+                    location.Parent.Children.Count);
+                location.Parent.Children.Insert(index, location.Element);
+            }
+        }
+
+        private static void RestoreWindowVisibility(Window window, bool wasVisible)
+        {
+            if (window == null) return;
+            if (wasVisible)
+            {
+                if (!window.IsVisible) window.Show();
+            }
+            else if (window.IsVisible)
+            {
+                window.Hide();
+            }
         }
 
         private async Task FloatingBarShadowWindow()
@@ -396,10 +485,417 @@ namespace InkCanvas.FloatingBar.Tests
                     "shadow blur leaked to the far window corner");
                 Check(Alpha(2528, 75) > 0,
                     "shadow blurred past the WPF layout width cap was clipped");
+
+                probe.UpdateShadows(
+                    new[]
+                    {
+                        new ClickThroughShadowSpec(
+                            new RectangleGeometry(new Rect(40, 40, 120, 70), 8, 8),
+                            Colors.Black,
+                            16,
+                            0,
+                            315,
+                            0.6,
+                            1),
+                        new ClickThroughShadowSpec(
+                            new RectangleGeometry(new Rect(300, 40, 120, 70), 8, 8),
+                            Colors.Black,
+                            8,
+                            4,
+                            270,
+                            0.3,
+                            0.8)
+                    },
+                    700,
+                    180);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.Render);
+                probe.ShadowVisual.UpdateLayout();
+                Check(probe.LayerCount == 2, "multi-shadow update did not keep both layers");
+
+                var multiBitmap = new RenderTargetBitmap(700, 180, 96, 96, PixelFormats.Pbgra32);
+                multiBitmap.Render(probe.ShadowVisual);
+                byte MultiAlpha(int x, int y)
+                {
+                    var pixel = new byte[4];
+                    multiBitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                    return pixel[3];
+                }
+
+                Check(MultiAlpha(100, 75) == 0 && MultiAlpha(360, 75) == 0,
+                    "multi-shadow mask leaked into either silhouette interior");
+                Check(MultiAlpha(232, 75) == 0,
+                    "multi-shadow masks overlapped in empty space");
+                Check(MultiAlpha(32, 75) > 0 && MultiAlpha(424, 75) > 0,
+                    "multi-shadow layers lost part of their outer halo");
             }
             finally
             {
                 probe.Close();
+            }
+        }
+
+        private async Task ScreenChromeShadows()
+        {
+            var screen = _window.ScreenChromeWindowInstance;
+            Window[] chromeWindows =
+            {
+                screen,
+                _window.LeftSidePanelChromeWindowInstance,
+                _window.RightSidePanelChromeWindowInstance
+            };
+            bool[] chromeWasVisible = chromeWindows
+                .Select(window => window?.IsVisible == true)
+                .ToArray();
+            var originalLocations = CaptureElementLocations(new FrameworkElement[]
+            {
+                _window.FloatingbarUIForInkReplay,
+                _window.LeftBottomPanelForPPTNavigation,
+                _window.RightBottomPanelForPPTNavigation,
+                _window.LeftSidePanelForPPTNavigation,
+                _window.RightSidePanelForPPTNavigation,
+                _window.PPTTimeCapsuleContainer,
+                _window.PPTQuickPanelContainer,
+                _window.DynamicNotification,
+                _window.PPTEnhancedPreviewLoadingOverlay,
+                _window.QuickDrawFloatingButton
+            });
+
+            _window.ShowScreenChromeWindow();
+            _window.AdoptPassThroughChromeElements();
+            await System.Windows.Threading.Dispatcher.Yield(
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            await Prepare();
+            var host = screen?.ShadowHost;
+            Check(host != null, "screen chrome has no shadow host");
+
+            var bars = new[]
+            {
+                _window.LeftBottomPanelForPPTNavigation,
+                _window.RightBottomPanelForPPTNavigation,
+                _window.LeftSidePanelForPPTNavigation,
+                _window.RightSidePanelForPPTNavigation
+            };
+            foreach (var bar in bars)
+                Check(bar.ShadowTarget.Effect == null,
+                    $"PPT nav bar {bar.Name} still renders its own shadow; "
+                    + $"window={Window.GetWindow(bar)?.Title ?? "<none>"}, enabled={bar.IsShadowEnabled}");
+            Check(_window.PPTTimeCapsule.MainCapsule.Effect == null,
+                "PPT time capsule still renders its own shadow");
+            Check(_window.PPTQuickPanel.ContentShellBorder.Effect == null
+                  && _window.PPTQuickPanel.ArrowButtonBorder.Effect == null,
+                "PPT quick panel still renders its own shadow");
+            Check(_window.DynamicNotification.RootBorder.Effect == null,
+                "dynamic notification still renders its own shadow");
+            Check(_window.QuickDrawFloatingButton.RootBorder.Effect == null,
+                "quick-draw button still renders its own shadow");
+
+            var containers = new FrameworkElement[]
+            {
+                _window.PPTTimeCapsuleContainer,
+                _window.PPTQuickPanelContainer,
+                _window.DynamicNotification,
+                _window.QuickDrawFloatingButton
+            };
+            var savedVisibility = containers.Select(element => element.Visibility).ToArray();
+            var savedBarVisibility = bars.Select(bar => bar.Visibility).ToArray();
+            double savedNotificationOpacity = _window.DynamicNotification.Opacity;
+            try
+            {
+                foreach (var bar in bars) bar.Visibility = Visibility.Collapsed;
+                foreach (var element in containers) element.Visibility = Visibility.Collapsed;
+                await Until("screen chrome shadows clear when targets are hidden",
+                    () => !host.IsShadowActive && host.ShadowLayerCount == 0);
+
+                var activeBar = bars[0];
+                activeBar.SetBarScale(1.0);
+                activeBar.Visibility = Visibility.Visible;
+                await Until("single PPT nav bar shadow appears",
+                    () => host.IsShadowActive && host.ShadowLayerCount == 1);
+                await Until("single PPT nav bar shadow geometry",
+                    () => RectNear(
+                        Bounds(activeBar.ShadowTarget, screen),
+                        host.ShadowGeometryBoundsDip,
+                        1));
+
+                CheckClickThroughShadowWindow(
+                    new WindowInteropHelper(screen).Handle,
+                    host.ShadowHandle,
+                    new WindowInteropHelper(_window).Handle,
+                    "screen chrome");
+
+                activeBar.SetBarScale(1.25);
+                await Until("PPT nav bar shadow follows scale",
+                    () => RectNear(
+                        Bounds(activeBar.ShadowTarget, screen),
+                        host.ShadowGeometryBoundsDip,
+                        1));
+
+                activeBar.SetShadow(false, 16);
+                await Until("disabled PPT nav bar shadow disappears",
+                    () => !host.IsShadowActive && host.ShadowLayerCount == 0);
+                activeBar.SetShadow(true, 16);
+                await Until("re-enabled PPT nav bar shadow returns",
+                    () => host.IsShadowActive && host.ShadowLayerCount == 1);
+                Check(activeBar.ShadowTarget.Effect == null,
+                    "re-enabling shadow attached the effect back inside the host window");
+
+                activeBar.Visibility = Visibility.Collapsed;
+                await Until("screen chrome shadow clears before next target",
+                    () => !host.IsShadowActive && host.ShadowLayerCount == 0);
+
+                _window.PPTTimeCapsuleContainer.Visibility = Visibility.Visible;
+                await Until("time capsule shadow renders as its own layer", () =>
+                    host.IsShadowActive
+                    && host.ShadowLayerCount == 1
+                    && RectNear(
+                        Bounds(_window.PPTTimeCapsule.MainCapsule, screen),
+                        host.ShadowGeometryBoundsDip,
+                        1));
+                _window.PPTTimeCapsuleContainer.Visibility = Visibility.Collapsed;
+
+                _window.PPTQuickPanelContainer.Visibility = Visibility.Visible;
+                await Until("PPT quick panel shadow renders as an external layer",
+                    () => host.IsShadowActive && host.ShadowLayerCount >= 1);
+                _window.PPTQuickPanelContainer.Visibility = Visibility.Collapsed;
+
+                _window.DynamicNotification.Opacity = 1;
+                _window.DynamicNotification.Visibility = Visibility.Visible;
+                await Until("notification shadow renders as an external layer", () =>
+                    host.IsShadowActive
+                    && host.ShadowLayerCount == 1
+                    && RectNear(
+                        Bounds(_window.DynamicNotification.RootBorder, screen),
+                        host.ShadowGeometryBoundsDip,
+                        1));
+                _window.DynamicNotification.Visibility = Visibility.Collapsed;
+
+                _window.QuickDrawFloatingButton.Visibility = Visibility.Visible;
+                await Until("quick-draw button shadow renders as an external layer", () =>
+                    host.IsShadowActive
+                    && host.ShadowLayerCount == 1
+                    && RectNear(
+                        Bounds(_window.QuickDrawFloatingButton.RootBorder, screen),
+                        host.ShadowGeometryBoundsDip,
+                        1));
+            }
+            finally
+            {
+                bars[0].SetBarScale(1.0);
+                for (int i = 0; i < bars.Length; i++)
+                    bars[i].Visibility = savedBarVisibility[i];
+                for (int i = 0; i < containers.Length; i++)
+                    containers[i].Visibility = savedVisibility[i];
+                _window.DynamicNotification.Opacity = savedNotificationOpacity;
+                _window.ApplyPPTNavBarShadow();
+                for (int i = 0; i < chromeWindows.Length; i++)
+                {
+                    if (!chromeWasVisible[i])
+                        chromeWindows[i]?.Hide();
+                }
+                RestoreElementLocations(originalLocations);
+                for (int i = 0; i < chromeWindows.Length; i++)
+                {
+                    if (chromeWasVisible[i])
+                        RestoreWindowVisibility(chromeWindows[i], true);
+                }
+            }
+        }
+
+        private async Task SidePanelShadow()
+        {
+            Window[] chromeWindows =
+            {
+                _window.ScreenChromeWindowInstance,
+                _window.LeftSidePanelChromeWindowInstance,
+                _window.RightSidePanelChromeWindowInstance
+            };
+            bool[] chromeWasVisible = chromeWindows
+                .Select(window => window?.IsVisible == true)
+                .ToArray();
+            _window.ShowScreenChromeWindow();
+            await System.Windows.Threading.Dispatcher.Yield(
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            await Prepare();
+            var side = _window.LeftSidePanelChromeWindowInstance;
+            var host = side?.ShadowHost;
+            var panel = _window.LeftUnFoldButtonQuickPanel;
+            var target = _window.LeftQuickPanelBorder;
+            Check(host != null && panel != null && target != null,
+                "left side-panel shadow fixture is incomplete");
+            Check(target.Effect == null, "quick panel still renders its shadow inside the chrome window");
+
+            Visibility savedVisibility = panel.Visibility;
+            double savedOpacity = panel.Opacity;
+            Thickness savedMargin = panel.Margin;
+            Transform savedTransform = panel.RenderTransform;
+            try
+            {
+                panel.Visibility = Visibility.Visible;
+                panel.Opacity = 1;
+                panel.Margin = new Thickness(8, savedMargin.Top, savedMargin.Right, savedMargin.Bottom);
+                var offset = new TranslateTransform();
+                panel.RenderTransform = offset;
+
+                await Until("side-panel shadow appears",
+                    () => host.IsShadowActive && host.ShadowLayerCount == 1);
+                await Until("side-panel shadow geometry",
+                    () => RectNear(Bounds(target, side), host.ShadowGeometryBoundsDip, 1));
+                CheckClickThroughShadowWindow(
+                    new WindowInteropHelper(side).Handle,
+                    host.ShadowHandle,
+                    new WindowInteropHelper(_window).Handle,
+                    "side panel");
+
+                offset.X = 21;
+                await Until("side-panel shadow follows render transform",
+                    () => RectNear(Bounds(target, side), host.ShadowGeometryBoundsDip, 1)
+                          && host.ShadowGeometryBoundsDip.Left > 20);
+
+                    offset.BeginAnimation(
+                        TranslateTransform.XProperty,
+                        new DoubleAnimation(21, 49, TimeSpan.FromMilliseconds(180)));
+                    await Until("side-panel shadow follows animated transform", () =>
+                        offset.X >= 48.5
+                        && RectNear(Bounds(target, side), host.ShadowGeometryBoundsDip, 1));
+                    offset.BeginAnimation(TranslateTransform.XProperty, null);
+                    offset.X = 21;
+
+                    panel.BeginAnimation(
+                        UIElement.OpacityProperty,
+                        new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(140)));
+                    await Until("side-panel shadow follows animated opacity",
+                        () => !host.IsShadowActive && host.ShadowLayerCount == 0);
+                    panel.BeginAnimation(UIElement.OpacityProperty, null);
+                    panel.Opacity = 1;
+                    await Until("side-panel shadow restores after opacity animation",
+                        () => host.IsShadowActive && host.ShadowLayerCount == 1);
+
+                panel.Visibility = Visibility.Collapsed;
+                await Until("side-panel shadow hides with the quick panel",
+                    () => !host.IsShadowActive && host.ShadowLayerCount == 0);
+            }
+            finally
+            {
+                panel.Visibility = savedVisibility;
+                panel.Opacity = savedOpacity;
+                panel.Margin = savedMargin;
+                if (savedTransform == null)
+                    panel.ClearValue(UIElement.RenderTransformProperty);
+                else
+                    panel.RenderTransform = savedTransform;
+                for (int i = 0; i < chromeWindows.Length; i++)
+                    RestoreWindowVisibility(chromeWindows[i], chromeWasVisible[i]);
+            }
+        }
+
+        private async Task WhiteboardPopupShadow()
+        {
+            await Prepare();
+            var popup = _window.WhiteboardModeSelectionPopup;
+            var content = _window.WhiteboardModeSelectionContent;
+            if (popup.IsOpen) popup.IsOpen = false;
+
+            var placementTarget = new System.Windows.Controls.Border
+            {
+                Width = 40,
+                Height = 40,
+                Background = Brushes.Transparent
+            };
+            if (_window.Content is System.Windows.Controls.Panel rootPanel)
+                rootPanel.Children.Add(placementTarget);
+            _window.UpdateLayout();
+
+            ClickThroughShadowHost host = null;
+            try
+            {
+                _window.ShowWhiteboardModeSelectionPopup(placementTarget);
+                await Until("whiteboard popup opens with a shadow host", () =>
+                {
+                    host = _window.GetPopupShadowHost(popup);
+                    return popup.IsOpen && host != null;
+                });
+                Check(content.ShadowBorder.Effect == null,
+                    "popup still renders its shadow inside the popup HWND");
+                await Until("whiteboard popup shadow becomes active",
+                    () => host.IsShadowActive && host.ShadowLayerCount == 1);
+
+                var source = PresentationSource.FromVisual(content) as HwndSource;
+                Check(source != null && source.RootVisual != null,
+                    "popup content has no HwndSource");
+                var ownerHandle = new WindowInteropHelper(_window).Handle;
+                AnimationsHelper.BringPopupToFrontLight(popup);
+                await Until("whiteboard popup raised above owner",
+                    () => IsWindowAbove(source.Handle, ownerHandle));
+                await Until("whiteboard popup shadow follows z-order",
+                    () => IsWindowAbove(source.Handle, host.ShadowHandle)
+                          && IsWindowAbove(host.ShadowHandle, ownerHandle));
+                CheckClickThroughShadowWindow(
+                    source.Handle,
+                    host.ShadowHandle,
+                    ownerHandle,
+                    "whiteboard popup");
+                await Until("whiteboard popup shadow geometry", () => RectNear(
+                    content.ShadowBorder.TransformToAncestor(source.RootVisual)
+                        .TransformBounds(new Rect(content.ShadowBorder.RenderSize)),
+                    host.ShadowGeometryBoundsDip,
+                    1));
+
+                popup.IsOpen = false;
+                await Until("whiteboard popup shadow closes with popup",
+                    () => !host.IsShadowActive
+                          && _window.GetPopupShadowHost(popup) == null
+                          && !AnimationsHelper.IsPopupTargetingOpen(popup));
+
+                _window.ShowWhiteboardModeSelectionPopup(placementTarget);
+                await Until("whiteboard popup reopens with a fresh shadow host", () =>
+                {
+                    host = _window.GetPopupShadowHost(popup);
+                    return popup.IsOpen && host != null;
+                });
+                Check(content.ShadowBorder.Effect == null,
+                    "reopened popup attached its shadow back inside the popup HWND");
+                await Until("reopened whiteboard popup shadow becomes active",
+                    () => host.IsShadowActive && host.ShadowLayerCount == 1);
+                popup.IsOpen = false;
+                await Until("reopened popup shadow closes", () =>
+                    !host.IsShadowActive && _window.GetPopupShadowHost(popup) == null);
+            }
+            finally
+            {
+                if (popup.IsOpen) popup.IsOpen = false;
+                if (placementTarget.Parent is System.Windows.Controls.Panel panel)
+                    panel.Children.Remove(placementTarget);
+            }
+        }
+
+        private async Task LiquidGlassBarShadow()
+        {
+            await Prepare();
+            var bar = new LiquidGlassBarWindow(_window)
+            {
+                Left = -10000,
+                Top = -10000,
+                ShowActivated = false
+            };
+            try
+            {
+                var host = bar.ShadowHost;
+                Check(host != null, "liquid glass bar has no shadow host");
+                Check(bar.ShadowHostGrid.Effect == null,
+                    "liquid glass bar still renders its shadow inside the bar window");
+                bar.Show();
+                await Until("liquid glass bar shadow becomes active",
+                    () => host.IsShadowActive && host.ShadowLayerCount == 1);
+                CheckClickThroughShadowWindow(
+                    new WindowInteropHelper(bar).Handle,
+                    host.ShadowHandle,
+                    new WindowInteropHelper(_window).Handle,
+                    "liquid glass bar");
+            }
+            finally
+            {
+                bar.Close();
             }
         }
 

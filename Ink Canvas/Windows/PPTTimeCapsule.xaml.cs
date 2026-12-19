@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 
 namespace Ink_Canvas.Windows
@@ -73,6 +74,12 @@ namespace Ink_Canvas.Windows
             Loaded += PPTTimeCapsule_Loaded;
             Unloaded += PPTTimeCapsule_Unloaded;
             IsVisibleChanged += PPTTimeCapsule_IsVisibleChanged;
+        }
+
+        internal void AttachExternalShadow(ClickThroughShadowHost host)
+        {
+            if (MainCapsule?.Effect is DropShadowEffect effect)
+                host?.RegisterBorderShadow(MainCapsule, effect);
         }
 
         private void PPTTimeCapsule_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)

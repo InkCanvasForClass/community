@@ -21,6 +21,7 @@ namespace Ink_Canvas.Helpers
         /// <summary>自己维护层级、不参与自动置顶管理的窗口（如浮动工具栏窗口）。</summary>
         private static readonly HashSet<Window> ExcludedWindows = new HashSet<Window>();
         private static readonly HashSet<IntPtr> ExcludedHandles = new HashSet<IntPtr>();
+        private static readonly Dictionary<Window, IntPtr> ExcludedWindowHandles = new Dictionary<Window, IntPtr>();
         private static readonly object SyncRoot = new object();
         private static ZOrderWatcher _zOrderWatcher;
         private static Window _mainWindow;
@@ -206,12 +207,8 @@ namespace Ink_Canvas.Helpers
             {
                 lock (SyncRoot)
                 {
-                    ExcludedWindows.Add(window);
                     var handle = new WindowInteropHelper(window).Handle;
-                    if (handle != IntPtr.Zero)
-                    {
-                        ExcludedHandles.Add(handle);
-                    }
+                    TrackExcludedWindowLocked(window, handle);
                     UnregisterWindowCore(window);
                     ApplyZOrderCore();
                 }
@@ -237,15 +234,33 @@ namespace Ink_Canvas.Helpers
             });
         }
 
+        public static void UnexcludeWindow(Window window)
+        {
+            if (window == null) return;
+
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    window.Closed -= ExcludedWindow_Closed;
+                    ExcludedWindows.Remove(window);
+                    if (ExcludedWindowHandles.TryGetValue(window, out IntPtr handle))
+                    {
+                        ExcludedHandles.Remove(handle);
+                        ExcludedWindowHandles.Remove(window);
+                    }
+                }
+            });
+        }
+
         private static bool IsWindowExcluded(Window window)
         {
             if (window == null) return false;
             if (ExcludedWindows.Contains(window)) return true;
             if (window.Tag is string tag && tag.Contains("ExcludeFromTopmostManager"))
             {
-                ExcludedWindows.Add(window);
                 var h = new WindowInteropHelper(window).Handle;
-                if (h != IntPtr.Zero) ExcludedHandles.Add(h);
+                TrackExcludedWindowLocked(window, h);
                 return true;
             }
             return false;
@@ -262,6 +277,7 @@ namespace Ink_Canvas.Helpers
                     if (new WindowInteropHelper(win).Handle == handle)
                     {
                         ExcludedHandles.Add(handle);
+                        ExcludedWindowHandles[win] = handle;
                         return true;
                     }
                 }
@@ -378,9 +394,44 @@ namespace Ink_Canvas.Helpers
             lock (SyncRoot)
             {
                 ExcludedWindows.Remove(window);
+                if (ExcludedWindowHandles.TryGetValue(window, out IntPtr handle))
+                {
+                    ExcludedHandles.Remove(handle);
+                    ExcludedWindowHandles.Remove(window);
+                }
             }
 
             UnregisterWindow(window);
+        }
+
+        private static void TrackExcludedWindowLocked(Window window, IntPtr handle)
+        {
+            if (window == null) return;
+
+            ExcludedWindows.Add(window);
+            if (handle != IntPtr.Zero)
+            {
+                ExcludedHandles.Add(handle);
+                ExcludedWindowHandles[window] = handle;
+            }
+            window.Closed -= ExcludedWindow_Closed;
+            window.Closed += ExcludedWindow_Closed;
+        }
+
+        private static void ExcludedWindow_Closed(object sender, EventArgs e)
+        {
+            if (sender is not Window window) return;
+            window.Closed -= ExcludedWindow_Closed;
+
+            lock (SyncRoot)
+            {
+                ExcludedWindows.Remove(window);
+                if (ExcludedWindowHandles.TryGetValue(window, out IntPtr handle))
+                {
+                    ExcludedHandles.Remove(handle);
+                    ExcludedWindowHandles.Remove(window);
+                }
+            }
         }
 
         private static void ScanOpenWindows()

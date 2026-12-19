@@ -14,6 +14,35 @@ using WpfCanvas = System.Windows.Controls.Canvas;
 
 namespace Ink_Canvas.Windows
 {
+    internal readonly struct ClickThroughShadowSpec
+    {
+        internal ClickThroughShadowSpec(
+            Geometry geometry,
+            Color color,
+            double blurRadius,
+            double shadowDepth,
+            double direction,
+            double shadowOpacity,
+            double elementOpacity)
+        {
+            Geometry = geometry;
+            Color = color;
+            BlurRadius = blurRadius;
+            ShadowDepth = shadowDepth;
+            Direction = direction;
+            ShadowOpacity = shadowOpacity;
+            ElementOpacity = elementOpacity;
+        }
+
+        internal Geometry Geometry { get; }
+        internal Color Color { get; }
+        internal double BlurRadius { get; }
+        internal double ShadowDepth { get; }
+        internal double Direction { get; }
+        internal double ShadowOpacity { get; }
+        internal double ElementOpacity { get; }
+    }
+
     /// <summary>
     /// 独立承载投影的点击穿透窗口。
     /// </summary>
@@ -22,7 +51,7 @@ namespace Ink_Canvas.Windows
     /// 从 Win32 顶层窗口命中里剔除；即使下方是本进程窗口，点击也会先落到承载阴影的 HWND。
     /// 因此阴影必须拆到独立窗口，并使用 WS_EX_TRANSPARENT + WS_EX_LAYERED 让系统直接跳过它，
     /// 这样同进程主窗口与其他进程窗口都能收到鼠标。
-    /// 内容区域通过外部反选遮罩挖空，只保留轮廓外的柔和阴影，不遮挡、也不染黑半透明工具栏本体。
+    /// 内容区域通过外部反选遮罩挖空，只保留轮廓外的柔和阴影，不遮挡、也不染黑半透明主体。
     /// </remarks>
     internal sealed class ClickThroughShadowWindow : Window
     {
@@ -32,11 +61,10 @@ namespace Ink_Canvas.Windows
         private const int WsExNoActivate = 0x08000000;
 
         private readonly WpfCanvas _shadowCanvas;
-        private readonly WpfCanvas _maskedCanvas;
-        private readonly Path _shadowSource;
-        private readonly DropShadowEffect _shadowEffect;
         private IntPtr _hwnd;
         private bool _hasGeometry;
+        private Geometry _sourceGeometry;
+        private int _layerCount;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct WinPoint
@@ -55,9 +83,10 @@ namespace Ink_Canvas.Windows
             public WinPoint MaxTrackSize;
         }
 
-        internal ClickThroughShadowWindow(Window owner)
+        internal ClickThroughShadowWindow(Window owner = null)
         {
-            Owner = owner;
+            if (owner != null)
+                Owner = owner;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
@@ -70,24 +99,12 @@ namespace Ink_Canvas.Windows
             Left = -10000;
             Top = -10000;
 
-            _shadowEffect = new DropShadowEffect
+            _shadowCanvas = new WpfCanvas
             {
-                Color = Colors.Black,
-                ShadowDepth = 0,
-                BlurRadius = 16,
-                Opacity = 0.6
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false
             };
-            _shadowSource = new Path
-            {
-                Fill = Brushes.Black,
-                Effect = _shadowEffect,
-                IsHitTestVisible = false,
-                Visibility = Visibility.Collapsed
-            };
-            _maskedCanvas = new WpfCanvas { IsHitTestVisible = false };
-            _maskedCanvas.Children.Add(_shadowSource);
-            _shadowCanvas = new WpfCanvas { IsHitTestVisible = false };
-            _shadowCanvas.Children.Add(_maskedCanvas);
             Content = _shadowCanvas;
 
             SourceInitialized += OnSourceInitialized;
@@ -97,13 +114,15 @@ namespace Ink_Canvas.Windows
 
         internal UIElement ShadowVisual => _shadowCanvas;
 
-        internal Geometry ShadowGeometry => _shadowSource.Data;
+        internal Geometry ShadowGeometry => _sourceGeometry;
 
         internal Size ShadowCanvasSizeDip =>
             new Size(_shadowCanvas.Width, _shadowCanvas.Height);
 
+        internal int LayerCount => _layerCount;
+
         internal bool IsShadowActive =>
-            IsVisible && _hasGeometry && _shadowSource.Visibility == Visibility.Visible;
+            IsVisible && _hasGeometry && _layerCount > 0;
 
         private void OnSourceInitialized(object sender, EventArgs e)
         {
@@ -155,66 +174,160 @@ namespace Ink_Canvas.Windows
             double heightDip,
             double blurRadius)
         {
+            var specs = new List<ClickThroughShadowSpec>();
+            if (silhouettes != null)
+            {
+                foreach (Geometry silhouette in silhouettes)
+                {
+                    if (silhouette == null || silhouette.IsEmpty()) continue;
+                    specs.Add(new ClickThroughShadowSpec(
+                        silhouette,
+                        Colors.Black,
+                        blurRadius,
+                        shadowDepth: 0,
+                        direction: 315,
+                        shadowOpacity: 0.6,
+                        elementOpacity: 1));
+                }
+            }
+            UpdateShadows(specs, widthDip, heightDip);
+        }
+
+        internal void UpdateShadows(
+            IReadOnlyList<ClickThroughShadowSpec> specs,
+            double widthDip,
+            double heightDip)
+        {
             widthDip = Math.Max(1, widthDip);
             heightDip = Math.Max(1, heightDip);
             _shadowCanvas.Width = widthDip;
             _shadowCanvas.Height = heightDip;
-            _maskedCanvas.Width = widthDip;
-            _maskedCanvas.Height = heightDip;
+            ClearLayers();
 
-            if (silhouettes == null || silhouettes.Count == 0)
-            {
-                ClearShadow();
+            if (specs == null || specs.Count == 0)
                 return;
-            }
 
-            var sourceGeometry = new GeometryGroup { FillRule = FillRule.Nonzero };
-            Geometry outsideGeometry = new RectangleGeometry(
-                new Rect(-1, -1, widthDip + 2, heightDip + 2));
-            foreach (Geometry silhouette in silhouettes)
+            var windowRect = new Rect(0, 0, widthDip, heightDip);
+            var combinedSource = new GeometryGroup { FillRule = FillRule.Nonzero };
+
+            foreach (ClickThroughShadowSpec spec in specs)
             {
-                if (silhouette == null || silhouette.IsEmpty()) continue;
-                sourceGeometry.Children.Add(silhouette);
+                Geometry geometry = spec.Geometry;
+                if (geometry == null || geometry.IsEmpty()) continue;
+
+                Rect sourceBounds = geometry.Bounds;
+                if (sourceBounds.IsEmpty
+                    || !double.IsFinite(sourceBounds.X) || !double.IsFinite(sourceBounds.Y)
+                    || !double.IsFinite(sourceBounds.Width) || !double.IsFinite(sourceBounds.Height)
+                    || sourceBounds.Width <= 0 || sourceBounds.Height <= 0)
+                    continue;
+
+                double blur = double.IsFinite(spec.BlurRadius)
+                    ? Math.Max(0, spec.BlurRadius)
+                    : 0;
+                double depth = double.IsFinite(spec.ShadowDepth)
+                    ? Math.Max(0, spec.ShadowDepth)
+                    : 0;
+                double direction = double.IsFinite(spec.Direction) ? spec.Direction : 315;
+                double shadowOpacity = double.IsFinite(spec.ShadowOpacity)
+                    ? Math.Clamp(spec.ShadowOpacity, 0, 1)
+                    : 1;
+                double elementOpacity = double.IsFinite(spec.ElementOpacity)
+                    ? Math.Clamp(spec.ElementOpacity, 0, 1)
+                    : 1;
+                if (elementOpacity <= 0.001) continue;
+
+                // 每层只保留目标附近的紧凑画布，避免整屏遮罩按层数重复分配离屏表面。
+                double padding = blur * 2 + depth + 8;
+                Rect layerRect = Rect.Inflate(sourceBounds, padding, padding);
+                layerRect.Intersect(windowRect);
+                if (layerRect.IsEmpty || layerRect.Width <= 0.01 || layerRect.Height <= 0.01)
+                    continue;
+
+                var translate = new TranslateTransform(-layerRect.X, -layerRect.Y);
+                var localSource = new GeometryGroup
+                {
+                    FillRule = FillRule.Nonzero,
+                    Transform = translate
+                };
+                localSource.Children.Add(geometry);
+                if (localSource.CanFreeze) localSource.Freeze();
+
+                Geometry outsideGeometry = new RectangleGeometry(
+                    new Rect(-1, -1, layerRect.Width + 2, layerRect.Height + 2));
                 outsideGeometry = new CombinedGeometry(
-                    GeometryCombineMode.Exclude, outsideGeometry, silhouette);
+                    GeometryCombineMode.Exclude, outsideGeometry, localSource);
+                if (outsideGeometry.CanFreeze) outsideGeometry.Freeze();
+
+                var effect = new DropShadowEffect
+                {
+                    Color = spec.Color,
+                    BlurRadius = blur,
+                    ShadowDepth = depth,
+                    Direction = direction,
+                    Opacity = shadowOpacity
+                };
+                if (effect.CanFreeze) effect.Freeze();
+
+                var path = new Path
+                {
+                    Fill = Brushes.Black,
+                    Data = localSource,
+                    Effect = effect,
+                    IsHitTestVisible = false
+                };
+
+                var maskDrawing = new GeometryDrawing(Brushes.White, null, outsideGeometry);
+                if (maskDrawing.CanFreeze) maskDrawing.Freeze();
+                var maskBrush = new DrawingBrush(maskDrawing)
+                {
+                    Stretch = Stretch.Fill,
+                    TileMode = TileMode.None,
+                    AlignmentX = AlignmentX.Left,
+                    AlignmentY = AlignmentY.Top,
+                    Viewbox = new Rect(0, 0, layerRect.Width, layerRect.Height),
+                    ViewboxUnits = BrushMappingMode.Absolute,
+                    Viewport = new Rect(0, 0, layerRect.Width, layerRect.Height),
+                    ViewportUnits = BrushMappingMode.Absolute
+                };
+                if (maskBrush.CanFreeze) maskBrush.Freeze();
+
+                var layer = new WpfCanvas
+                {
+                    Width = layerRect.Width,
+                    Height = layerRect.Height,
+                    Opacity = elementOpacity,
+                    OpacityMask = maskBrush,
+                    IsHitTestVisible = false
+                };
+                WpfCanvas.SetLeft(layer, layerRect.X);
+                WpfCanvas.SetTop(layer, layerRect.Y);
+                layer.Children.Add(path);
+
+                _shadowCanvas.Children.Add(layer);
+                _layerCount++;
+                combinedSource.Children.Add(geometry);
             }
 
-            if (sourceGeometry.Children.Count == 0)
-            {
-                ClearShadow();
+            if (_layerCount == 0)
                 return;
-            }
 
-            if (sourceGeometry.CanFreeze) sourceGeometry.Freeze();
-            if (outsideGeometry.CanFreeze) outsideGeometry.Freeze();
-
-            _shadowSource.Data = sourceGeometry;
-            var maskDrawing = new GeometryDrawing(Brushes.White, null, outsideGeometry);
-            if (maskDrawing.CanFreeze) maskDrawing.Freeze();
-            var maskBrush = new DrawingBrush(maskDrawing)
-            {
-                Stretch = Stretch.Fill,
-                TileMode = TileMode.None,
-                AlignmentX = AlignmentX.Left,
-                AlignmentY = AlignmentY.Top,
-                Viewbox = new Rect(0, 0, widthDip, heightDip),
-                ViewboxUnits = BrushMappingMode.Absolute,
-                Viewport = new Rect(0, 0, widthDip, heightDip),
-                ViewportUnits = BrushMappingMode.Absolute
-            };
-            if (maskBrush.CanFreeze) maskBrush.Freeze();
-            _maskedCanvas.OpacityMask = maskBrush;
-            _shadowEffect.BlurRadius = Math.Max(0, blurRadius);
-            _shadowSource.Visibility = Visibility.Visible;
+            if (combinedSource.CanFreeze) combinedSource.Freeze();
+            _sourceGeometry = combinedSource;
             _hasGeometry = true;
         }
 
         internal void ClearShadow()
         {
+            ClearLayers();
+        }
+
+        private void ClearLayers()
+        {
             _hasGeometry = false;
-            _shadowSource.Visibility = Visibility.Collapsed;
-            _shadowSource.Data = null;
-            _maskedCanvas.OpacityMask = null;
+            _sourceGeometry = null;
+            _layerCount = 0;
+            _shadowCanvas.Children.Clear();
         }
 
         internal void SetBoundsPx(int x, int y, int width, int height)

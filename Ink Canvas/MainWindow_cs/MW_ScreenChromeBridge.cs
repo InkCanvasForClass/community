@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using Ink_Canvas.Controls;
@@ -28,8 +31,20 @@ namespace Ink_Canvas
         private SidePanelChromeWindow _leftSidePanelChromeWindow;
         private SidePanelChromeWindow _rightSidePanelChromeWindow;
         private bool _chromeWindowHooksAttached;
+        private bool _popupShadowHostsAttached;
+        private readonly Dictionary<Popup, ClickThroughShadowHost> _popupShadowHosts = new();
 
         internal ScreenChromeWindow ScreenChromeWindowInstance => _screenChromeWindow;
+
+        internal SidePanelChromeWindow LeftSidePanelChromeWindowInstance => _leftSidePanelChromeWindow;
+
+        internal SidePanelChromeWindow RightSidePanelChromeWindowInstance => _rightSidePanelChromeWindow;
+
+        internal ClickThroughShadowHost GetPopupShadowHost(Popup popup)
+        {
+            if (popup == null) return null;
+            return _popupShadowHosts.TryGetValue(popup, out var host) ? host : null;
+        }
 
         #region 视树直通
 
@@ -80,6 +95,13 @@ namespace Ink_Canvas
             {
                 _chromeWindowHooksAttached = true;
                 AttachScreenChromeWindowHooks();
+            }
+
+            if (!_popupShadowHostsAttached)
+            {
+                _popupShadowHostsAttached = true;
+                AttachPopupShadowHost(WhiteboardModeSelectionPopup, WhiteboardModeSelectionContent);
+                AttachPopupShadowHost(InsertToWhiteboardPopup, InsertToWhiteboardContent);
             }
         }
 
@@ -137,6 +159,12 @@ namespace Ink_Canvas
                 catch { /* 退出期间忽略 */ }
                 try { _rightSidePanelChromeWindow?.Close(); }
                 catch { /* 退出期间忽略 */ }
+                foreach (ClickThroughShadowHost host in _popupShadowHosts.Values)
+                {
+                    try { host.Dispose(); }
+                    catch { /* 退出期间忽略 */ }
+                }
+                _popupShadowHosts.Clear();
 
                 _screenChromeWindow = null;
                 _leftSidePanelChromeWindow = null;
@@ -180,6 +208,46 @@ namespace Ink_Canvas
             AdoptChromeElement(DynamicNotification);
             AdoptChromeElement(PPTEnhancedPreviewLoadingOverlay);
             AdoptChromeElement(QuickDrawFloatingButton);
+
+            ClickThroughShadowHost shadowHost = _screenChromeWindow.ShadowHost;
+            if (shadowHost == null) return;
+            LeftBottomPanelForPPTNavigation?.AttachExternalShadow(shadowHost);
+            RightBottomPanelForPPTNavigation?.AttachExternalShadow(shadowHost);
+            LeftSidePanelForPPTNavigation?.AttachExternalShadow(shadowHost);
+            RightSidePanelForPPTNavigation?.AttachExternalShadow(shadowHost);
+            PPTTimeCapsule?.AttachExternalShadow(shadowHost);
+            PPTQuickPanel?.AttachExternalShadow(shadowHost);
+            DynamicNotification?.AttachExternalShadow(shadowHost);
+            QuickDrawFloatingButton?.AttachExternalShadow(shadowHost);
+        }
+
+        private void AttachPopupShadowHost(
+            Popup popup,
+            WhiteboardModeSelectionPopupContent content)
+        {
+            if (popup == null || content == null) return;
+
+            popup.Opened += (s, e) =>
+            {
+                DisposePopupShadowHost(popup);
+                if (PresentationSource.FromVisual(content) is not HwndSource source
+                    || source.Handle == IntPtr.Zero)
+                    return;
+
+                var host = new ClickThroughShadowHost(this, source, content);
+                content.AttachExternalShadow(host);
+                _popupShadowHosts[popup] = host;
+                host.Invalidate();
+            };
+            popup.Closed += (s, e) => DisposePopupShadowHost(popup);
+        }
+
+        private void DisposePopupShadowHost(Popup popup)
+        {
+            if (popup == null || !_popupShadowHosts.TryGetValue(popup, out var host))
+                return;
+            _popupShadowHosts.Remove(popup);
+            host.Dispose();
         }
 
         private void AdoptChromeElement(UIElement element)

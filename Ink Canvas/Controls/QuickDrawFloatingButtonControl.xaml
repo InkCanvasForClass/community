@@ -6,7 +6,8 @@
              mc:Ignorable="d"
              Width="65" Height="45">
     
-    <Border Background="{DynamicResource QuickDrawFloatingButtonBackground}" 
+    <Border x:Name="RootBorder"
+            Background="{DynamicResource QuickDrawFloatingButtonBackground}"
             CornerRadius="8" 
             BorderThickness="1" 
             BorderBrush="{DynamicResource QuickDrawFloatingButtonBorderBrush}">

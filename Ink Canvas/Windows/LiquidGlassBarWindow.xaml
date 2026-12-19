@@ -64,7 +64,7 @@
     </Window.Resources>
 
     <!-- 外层留出投影空间；投影不能画在玻璃层内，否则会被着色器一起折射 -->
-    <Grid Margin="14">
+    <Grid x:Name="ShadowHostGrid" Margin="14">
         <Grid.Effect>
             <DropShadowEffect BlurRadius="22" ShadowDepth="5" Direction="270"
                               Opacity="0.34" Color="#000000" />

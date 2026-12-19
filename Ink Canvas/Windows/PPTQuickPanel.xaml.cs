@@ -13,6 +13,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using SystemEvents = Microsoft.Win32.SystemEvents;
@@ -129,6 +130,15 @@ namespace Ink_Canvas.Windows
             IsVisibleChanged += PPTQuickPanel_IsVisibleChanged;
 
             MagnifierWindow.Closed2 += OnMagnifierClosed;
+        }
+
+        internal void AttachExternalShadow(ClickThroughShadowHost host)
+        {
+            if (host == null) return;
+            if (ContentShellBorder.Effect is DropShadowEffect contentShadow)
+                host.RegisterBorderShadow(ContentShellBorder, contentShadow);
+            if (ArrowButtonBorder.Effect is DropShadowEffect arrowShadow)
+                host.RegisterBorderShadow(ArrowButtonBorder, arrowShadow);
         }
 
         private void OnMagnifierClosed(object sender, EventArgs e)

@@ -2,7 +2,9 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using Ink_Canvas.Windows;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using VerticalAlignment = System.Windows.VerticalAlignment;
@@ -21,6 +23,12 @@ namespace Ink_Canvas.Controls
         public QuickDrawFloatingButtonControl()
         {
             InitializeComponent();
+        }
+
+        internal void AttachExternalShadow(ClickThroughShadowHost host)
+        {
+            if (RootBorder.Effect is DropShadowEffect effect)
+                host?.RegisterBorderShadow(RootBorder, effect);
         }
 
         /// <summary>

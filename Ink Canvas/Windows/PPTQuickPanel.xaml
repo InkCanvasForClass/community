@@ -86,7 +86,8 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- 内容区域外壳：圆角 + 背景 + 阴影 (只覆盖内容列，折叠后完全滑出视区) -->
-                <Border Grid.Column="1"
+                <Border x:Name="ContentShellBorder"
+                        Grid.Column="1"
                         CornerRadius="12">
                     <Border.Background>
                         <SolidColorBrush x:Name="ContentBackgroundBrush" Color="#CC1F1F1F"/>
