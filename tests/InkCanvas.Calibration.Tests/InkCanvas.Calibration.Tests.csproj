@@ -8,8 +8,8 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Ink Canvas\InkCanvasForClass.csproj" />
-    <ProjectReference Include="..\touchsuite\src\TouchSuite.RawInput\TouchSuite.RawInput.csproj" />
+    <ProjectReference Include="..\..\Ink Canvas\InkCanvasForClass.csproj" />
+    <ProjectReference Include="..\..\touchsuite\src\TouchSuite.RawInput\TouchSuite.RawInput.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />

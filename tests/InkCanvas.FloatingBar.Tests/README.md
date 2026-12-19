@@ -7,8 +7,8 @@
 在有交互式桌面的 Windows x64 上安装 .NET 6 Desktop Runtime，打开 ICC-CE 仓库根目录：
 
 ```powershell
-dotnet build InkCanvas.FloatingBar.Tests -c Debug -p:Platform=x64
-dotnet InkCanvas.FloatingBar.Tests/bin/x64/Debug/net6.0-windows10.0.19041.0/InkCanvas.FloatingBar.Tests.dll
+dotnet build tests/InkCanvas.FloatingBar.Tests -c Debug -p:Platform=x64
+dotnet tests/InkCanvas.FloatingBar.Tests/bin/x64/Debug/net6.0-windows10.0.19041.0/InkCanvas.FloatingBar.Tests.dll
 ```
 
 可以在第二条命令末尾附加 `--filter "quick panel"`，按用例名称片段复跑。一项失败不会停止其余用例；退出码 `0` 为全部通过，`1` 为断言或测试启动失败，`2` 为参数错误或没有命中用例。运行使用测试输出中的独立 `runs/<id>/` 存放本轮配置及日志；测试窗口不抢焦点，真实 WPF 菜单可能短暂出现在屏幕上。

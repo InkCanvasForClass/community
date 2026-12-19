@@ -6,7 +6,7 @@
 ## 跑法
 
 ```bash
-dotnet run --project InkCanvas.PopupDiagnostics
+dotnet run --project tests/InkCanvas.PopupDiagnostics
 # 退出码 0 = 全部通过
 ```
 

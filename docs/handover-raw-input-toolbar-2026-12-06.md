@@ -106,8 +106,8 @@
 | `InkCanvas.Controls/Helpers/TapClickHelper.cs` | 统一触控/笔/鼠标轻点与 `PopupRoot` 手势关闭工具（新增） |
 | `InkCanvas.Controls/*Button.xaml.cs`, `Popups/Popup*TitleBar.xaml.cs` | 控件层全面接入 `TapClickHelper` |
 | `Ink Canvas/Helpers/PopupManagerHelper.cs`, `PopupOverflowRoom.cs`, `MainWindow.xaml.cs` | 弹窗触摸配置、滑块触摸支持、停靠边子菜单定位与边框按钮 `AttachTap` |
-| `InkCanvas.Calibration.Tests/CanvasGestureTests.cs` | RawInput 脏区/非误切自绘层、预测/Flush、多鼠标交还权、手势自绘层回归测试 |
-| `InkCanvas.FloatingBar.Tests/{DockingCases,MenuCases,SelectionDisplayCases,Scenarios}.cs` | 四向停靠/居中吸附、弹层触屏首下轻点、四向指示栏实时跟随回归测试 |
+| `tests/InkCanvas.Calibration.Tests/CanvasGestureTests.cs` | RawInput 脏区/非误切自绘层、预测/Flush、多鼠标交还权、手势自绘层回归测试 |
+| `tests/InkCanvas.FloatingBar.Tests/{DockingCases,MenuCases,SelectionDisplayCases,Scenarios}.cs` | 四向停靠/居中吸附、弹层触屏首下轻点、四向指示栏实时跟随回归测试 |
 
 ---
 
@@ -117,8 +117,8 @@
 
 ```powershell
 dotnet build "Ink Canvas/InkCanvasForClass.csproj" -c Debug --no-restore
-dotnet build "InkCanvas.FloatingBar.Tests/InkCanvas.FloatingBar.Tests.csproj" -c Debug --no-restore
-dotnet build "InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj" -c Debug --no-restore
+dotnet build "tests/InkCanvas.FloatingBar.Tests/InkCanvas.FloatingBar.Tests.csproj" -c Debug --no-restore
+dotnet build "tests/InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj" -c Debug --no-restore
 ```
 
 - `InkCanvasForClass.csproj`：**0 错误**（仅存在既有警告 `AnnouncementService.cs` `CS0414`）。

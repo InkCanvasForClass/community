@@ -62,20 +62,20 @@ dotnet build "InkCanvas.SettingsTreeView\InkCanvas.SettingsTreeView.csproj"
 | 项目 | csproj 路径 | 目标框架 | 说明 |
 | --- | --- | --- | --- |
 | InkCanvas.PowerPointAddIn | `InkCanvas.PowerPointAddIn/InkCanvas.PowerPointAddIn.csproj` | net472（VSTO） | 单独用 MSBuild 编译，见上文命令 2 |
-| InkCanvas.Calibration.Tests | `InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj` | net10.0-windows10.0.19041.0 | 校准、手势和动画回归测试，按需单独运行 |
-| InkCanvas.WinRTRecognition.Tests | `InkCanvas.WinRTRecognition.Tests/InkCanvas.WinRTRecognition.Tests.csproj` | net10.0-windows10.0.19041.0 | WinRT 图形、手写识别及内存压测，按需单独运行 |
-| InkCanvas.PPT.Tests | `InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj` | net10.0-windows10.0.19041.0 | PPT 联动离线回归与可选 PowerPoint 冒烟，见[测试指南](../InkCanvas.PPT.Tests/README.md) |
+| InkCanvas.Calibration.Tests | `tests/InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj` | net10.0-windows10.0.19041.0 | 校准、手势和动画回归测试，按需单独运行 |
+| InkCanvas.WinRTRecognition.Tests | `tests/InkCanvas.WinRTRecognition.Tests/InkCanvas.WinRTRecognition.Tests.csproj` | net10.0-windows10.0.19041.0 | WinRT 图形、手写识别及内存压测，按需单独运行 |
+| InkCanvas.PPT.Tests | `tests/InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj` | net10.0-windows10.0.19041.0 | PPT 联动离线回归与可选 PowerPoint 冒烟，见[测试指南](../tests/InkCanvas.PPT.Tests/README.md) |
 
 ### WinRT 墨迹识别测试
 
 需要 Windows 10 2004（19041）或更新版本及 .NET 10 SDK。测试进程通过 `InkRecognitionManager` 指定 WinRT 后端，不启动主窗口、不读写用户配置。
 
 ```powershell
-dotnet run --project InkCanvas.WinRTRecognition.Tests -c Debug -p:Platform=x64
+dotnet run --project tests/InkCanvas.WinRTRecognition.Tests -c Debug -p:Platform=x64
 # 延长压测（默认 1000 轮，范围 1–5000）
-dotnet run --project InkCanvas.WinRTRecognition.Tests -c Debug -p:Platform=x64 -- --stress-iterations 5000
+dotnet run --project tests/InkCanvas.WinRTRecognition.Tests -c Debug -p:Platform=x64 -- --stress-iterations 5000
 # 分开启动进程，只运行指定负载的压测
-$project = 'InkCanvas.WinRTRecognition.Tests'
+$project = 'tests/InkCanvas.WinRTRecognition.Tests'
 dotnet run --project $project -c Debug -p:Platform=x64 -- --stress-only shape --stress-iterations 2000
 dotnet run --project $project -c Debug -p:Platform=x64 -- --stress-only handwriting --stress-iterations 2000
 # 越界纠正（每类默认 200 轮，独立进程测量）
