@@ -2315,6 +2315,20 @@ namespace Ink_Canvas
         public bool IsInkToShapeRectangle { get; set; } = true;
         [JsonProperty("isInkToShapeRounded")]
         public bool IsInkToShapeRounded { get; set; } = true;
+        /// <summary>Enable semantic recognition of hand-drawn wireframe solids.</summary>
+        [JsonProperty("enableSolidGeometryRecognition")]
+        public bool EnableSolidGeometryRecognition { get; set; } = true;
+        /// <summary>Recent stroke context used for solid geometry recognition (5-80).</summary>
+        [JsonProperty("solidGeometryContextStrokeCount")]
+        public int SolidGeometryContextStrokeCount { get; set; } = 20;
+        [JsonProperty("solidGeometryEnableCuboid")]
+        public bool SolidGeometryEnableCuboid { get; set; } = true;
+        [JsonProperty("solidGeometryEnableSquarePyramid")]
+        public bool SolidGeometryEnableSquarePyramid { get; set; } = true;
+        [JsonProperty("solidGeometryEnableTriangularPrism")]
+        public bool SolidGeometryEnableTriangularPrism { get; set; } = true;
+        [JsonProperty("solidGeometryEnableTetrahedron")]
+        public bool SolidGeometryEnableTetrahedron { get; set; } = true;
         [JsonProperty("lineStraightenSensitivity")]
         public double LineStraightenSensitivity { get; set; } = 0.20;
         [JsonProperty("lineNormalizationThreshold")]
