@@ -9,7 +9,7 @@ on:
       version_type:
         description: "Version bump type"
         required: true
-        default: "patch"
+        default: "build"
         type: choice
         options:
           - patch
@@ -72,7 +72,7 @@ jobs:
             # 从 push tag 事件获取原始标签名
             $tagName = "${{ github.ref }}".Replace("refs/tags/", "")
             $cleanVersion = $tagName
-            
+
             echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
             echo "version=$cleanVersion" >> $env:GITHUB_OUTPUT
             echo "Using pushed tag: $tagName, version: $cleanVersion"
@@ -80,7 +80,7 @@ jobs:
             # 从 workflow_dispatch 计算新版本（4位格式）
             $currentVersion = "${{ steps.get_version.outputs.current_version }}"
             $versionParts = $currentVersion.Split('.')
-            
+
             # 确保版本号格式正确（至少4部分）
             if ($versionParts.Length -ge 4) {
               $major = [int]$versionParts[0]
@@ -100,36 +100,36 @@ jobs:
                 exit 1
               }
             }
-            
+
             $versionType = "${{ github.event.inputs.version_type }}"
             $isPrerelease = "${{ github.event.inputs.prerelease }}" -eq "true"
-            
+
             switch ($versionType) {
-              "major" { 
+              "major" {
                 $major++
                 $minor = 0
                 $patch = 0
                 $build = 0
               }
-              "minor" { 
+              "minor" {
                 $minor++
                 $patch = 0
                 $build = 0
               }
-              "patch" { 
+              "patch" {
                 $patch++
                 $build = 0
               }
-              "build" { 
+              "build" {
                 $build++
               }
             }
-            
+
             # 生成新版本号（4位格式，如1.7.18.0）
             $newVersion = "$major.$minor.$patch.$build"
-            
+
             $tagName = $newVersion
-            
+
             echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
             echo "version=$newVersion" >> $env:GITHUB_OUTPUT
             echo "New tag: $tagName, version: $newVersion"
@@ -234,6 +234,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+          submodules: recursive
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
@@ -358,7 +359,7 @@ jobs:
           Move-Item -Path "temp_lang/ChineseSimplified.isl" -Destination "C:/Program Files (x86)/Inno Setup 6/Languages/ChineseSimplified.isl" -Force
           # 清理临时目录
           Remove-Item -Path "temp_lang" -Recurse -Force
-          
+
       - name: Create Release Archive
         id: create_archive
         if: steps.check-exe.outputs.build_success == 'true'
@@ -458,7 +459,7 @@ jobs:
           if (Test-Path $installerName) {
             # 获取文件大小（字节）
             $fileSize = (Get-Item $installerName).Length
-            
+
             echo "installer_size=$fileSize" >> $env:GITHUB_OUTPUT
           } else {
             Write-Error "Installer file not found: $installerName"
@@ -498,29 +499,29 @@ jobs:
               echo "## ✅ Release Build Successful"
               echo ""
               echo "**Version:** ${{ needs.prepare.outputs.version }}"
-              echo "**Tag:** \`${{ needs.prepare.outputs.tag_name }}\`"
+              echo "**Tag:** `${{ needs.prepare.outputs.tag_name }}`"
               echo "**Release Type:** ${{ needs.prepare.outputs.is_prerelease == 'true' && 'Pre-release' || 'Release' }}"
               echo "**Architecture:** ${{ matrix.architecture }} (${{ matrix.mode }})"
-              echo "**Commit:** \`${{ github.sha }}\`"
+              echo "**Commit:** `${{ github.sha }}`"
               echo "**Run:** #${{ github.run_number }}"
               echo ""
-              
+
               if [ -n "${{ steps.calculate_size.outputs.zip_size }}" ]; then
                 echo "**Archive Size:** ${{ steps.calculate_size.outputs.zip_size }} bytes"
               fi
-              
+
               if [ -n "${{ steps.calculate_installer_size.outputs.installer_size }}" ]; then
                 echo "**Installer Size:** ${{ steps.calculate_installer_size.outputs.installer_size }} bytes"
               fi
-              
+
             else
               echo "## ❌ Release Build Failed"
               echo ""
               echo "**Version:** ${{ needs.prepare.outputs.version }}"
-              echo "**Tag:** \`${{ needs.prepare.outputs.tag_name }}\`"
+              echo "**Tag:** `${{ needs.prepare.outputs.tag_name }}`"
               echo "**Architecture:** ${{ matrix.architecture }} (${{ matrix.mode }})"
               echo "**Event:** ${{ github.event_name }} (${{ github.event.action || 'N/A' }})"
-              echo "**Commit:** \`${{ github.sha }}\`"
+              echo "**Commit:** `${{ github.sha }}`"
               echo "**Run:** #${{ github.run_number }}"
               echo ""
               echo "Check build logs for details."
@@ -699,14 +700,73 @@ jobs:
           scope: InkCanvasForClass/community-beta
           identity: repo-sync
 
+      - name: Update AutomaticUpdateVersionControl in beta repo
+        env:
+          GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+        run: |
+          CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
+
+          SHA=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=main" --jq '.sha' 2>/dev/null || echo "")
+
+          gh api \
+            --method PUT \
+            /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
+            -f message="Update AutomaticUpdateVersionControl.txt" \
+            -f content="$CONTENT" \
+            -f branch="main" \
+            ${SHA:+-f sha="$SHA"}
+
+      - name: Create GitHub Release on beta repo
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag_name }}
+          name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 6)
+          body: |
+            ${{ needs.release.outputs.enhanced_changelog }}
+          draft: false
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+          files: |
+            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*.zip
+          fail_on_unmatched_files: false
+          repository: "InkCanvasForClass/community-beta"
+          token: ${{ steps.octo-sts-beta.outputs.token }}
+        env:
+          GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+
+      - name: Update community repo AutomaticUpdateVersionControl
+        if: ${{needs.prepare.outputs.is_prerelease == 'false'}}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
+
+          SHA=$(gh api "/repos/InkCanvasForClass/community/contents/AutomaticUpdateVersionControl.txt?ref=net6" --jq '.sha' 2>/dev/null || echo "")
+
+          gh api \
+            --method PUT \
+            /repos/InkCanvasForClass/community/contents/AutomaticUpdateVersionControl.txt \
+            -f message="Update AutomaticUpdateVersionControl.txt" \
+            -f content="$CONTENT" \
+            -f branch="net6" \
+            ${SHA:+-f sha="$SHA"}
+
+      # Mirror synchronization is optional: both token minting and sync failures
+      # must not turn an otherwise successful release into a failed workflow.
       - name: Get download token
         uses: octo-sts/action@main
         id: octo-sts-downloads
+        continue-on-error: true
         with:
           scope: InkCanvasForClass/downloads
           identity: repo-sync
 
+      - name: Warn when downloads token is unavailable
+        if: ${{ steps.octo-sts-downloads.outputs.token == '' }}
+        run: echo "::warning::Could not acquire the downloads mirror token; skipping optional mirror synchronization."
+
       - name: Sync downloads repos(Universal)
+        if: ${{ steps.octo-sts-downloads.outputs.token != '' }}
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
         run: |
@@ -743,53 +803,3 @@ jobs:
             git commit -m "Add $VERSION Release"
           fi
           git push origin main
-
-      - name: Update AutomaticUpdateVersionControl in beta repo
-        env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
-        run: |
-          CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
-
-          SHA=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=net6" --jq '.sha' 2>/dev/null || echo "")
-
-          gh api \
-            --method PUT \
-            /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
-            -f message="Update AutomaticUpdateVersionControl.txt" \
-            -f content="$CONTENT" \
-            -f branch="net6" \
-            ${SHA:+-f sha="$SHA"}
-
-      - name: Create GitHub Release on beta repo
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag_name }}
-          name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 6)
-          body: |
-            ${{ needs.release.outputs.enhanced_changelog }}
-          draft: false
-          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          files: |
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*.zip
-          fail_on_unmatched_files: false
-          repository: "InkCanvasForClass/community-beta"
-          token: ${{ steps.octo-sts-beta.outputs.token }}
-        env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
-
-      - name: Update community repo AutomaticUpdateVersionControl
-        if: ${{needs.prepare.outputs.is_prerelease == 'false'}}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
-
-          SHA=$(gh api "/repos/InkCanvasForClass/community/contents/AutomaticUpdateVersionControl.txt?ref=net6" --jq '.sha' 2>/dev/null || echo "")
-
-          gh api \
-            --method PUT \
-            /repos/InkCanvasForClass/community/contents/AutomaticUpdateVersionControl.txt \
-            -f message="Update AutomaticUpdateVersionControl.txt" \
-            -f content="$CONTENT" \
-            -f branch="net6" \
-            ${SHA:+-f sha="$SHA"}
