@@ -1452,16 +1452,32 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             _defaultConfigEnsured = true;
         }
 
-        private static void RemoveLegacyScreenBackgroundFreezeItem(ToolbarLayoutSettings layout, string configName)
+        private static void MigrateFreezeToolbarItem(ToolbarLayoutSettings layout, string configName)
         {
             if (layout?.Components == null) return;
 
-            int removed = StripPluginEntry(layout.Components, "builtin.screenBackgroundFreeze");
-            if (removed <= 0) return;
+            // Remove the temporary standalone background-freeze item introduced by
+            // earlier builds, then guarantee the unified freeze action exists in
+            // layouts created before this feature was added.
+            int removedLegacyItem = StripPluginEntry(
+                layout.Components, "builtin.screenBackgroundFreeze");
+            bool addedUnifiedItem = false;
+
+            if (!ContainsComponent(layout.Components, "builtin.inkFreeze"))
+            {
+                layout.Components.Add(new ToolbarComponentEntry
+                {
+                    Id = "builtin.inkFreeze",
+                    HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed()
+                });
+                addedUnifiedItem = true;
+            }
+
+            if (!addedUnifiedItem && removedLegacyItem == 0) return;
 
             SaveConfigFile(configName, layout);
             LogHelper.WriteLogToFile(
-                $"ToolbarRegistry: 已将旧的独立屏幕冻结组件合并到冻结模式按钮 [{configName}]",
+                $"ToolbarRegistry: 已迁移工具栏冻结组件 [{configName}]（移除旧独立项并确保统一冻结按钮存在）",
                 LogHelper.LogType.Info);
         }
 
@@ -1474,7 +1490,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             var layout = LoadConfigFile(configName);
             if (layout != null && layout.Components != null && layout.Components.Count > 0)
             {
-                RemoveLegacyScreenBackgroundFreezeItem(layout, configName);
+                MigrateFreezeToolbarItem(layout, configName);
                 return layout;
             }
 
@@ -1484,7 +1500,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 layout = LoadConfigFile(files[0]);
                 if (layout != null && layout.Components != null && layout.Components.Count > 0)
                 {
-                    RemoveLegacyScreenBackgroundFreezeItem(layout, files[0]);
+                    MigrateFreezeToolbarItem(layout, files[0]);
                     return layout;
                 }
             }

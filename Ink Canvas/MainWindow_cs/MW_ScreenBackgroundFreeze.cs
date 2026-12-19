@@ -12,7 +12,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using System.Windows.Forms;
 
 namespace Ink_Canvas
 {
@@ -128,7 +127,20 @@ namespace Ink_Canvas
         private Bitmap CaptureCurrentDisplay()
         {
             var handle = new WindowInteropHelper(this).Handle;
-            var bounds = Screen.FromHandle(handle).Bounds;
+            if (!GetWindowRect(handle, out var nativeBounds))
+                throw new InvalidOperationException("无法获取冻结背景窗口的屏幕范围。");
+
+            // Capture exactly the visible overlay bounds. In the Windows 11
+            // avoid-full-screen path the overlay may occupy only the working area;
+            // capturing the full monitor would include the taskbar and stretch it.
+            var bounds = Rectangle.FromLTRB(
+                nativeBounds.Left,
+                nativeBounds.Top,
+                nativeBounds.Right,
+                nativeBounds.Bottom);
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+                throw new InvalidOperationException("冻结背景窗口范围无效。");
+
             var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
             try
             {
@@ -170,6 +182,19 @@ namespace Ink_Canvas
                 DeleteObject(hBitmap);
             }
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
 
         [DllImport("gdi32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
