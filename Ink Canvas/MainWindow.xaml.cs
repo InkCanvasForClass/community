@@ -2409,6 +2409,17 @@ namespace Ink_Canvas
                     return;
                 }
             }
+            if (IsPenDrawingCursorEligible()
+                || canvas.EditingMode == InkCanvasEditingMode.Ink
+                || canvas.EditingMode == InkCanvasEditingMode.InkAndGesture
+                || canvas.EditingMode == InkCanvasEditingMode.GestureOnly)
+            {
+                // Avoid WPF InkCanvas's built-in 1px PenCursorManager dot when entering annotation mode.
+                canvas.UseCustomCursor = true;
+                canvas.ForceCursor = true;
+                canvas.Cursor = Cursors.Arrow;
+                return;
+            }
             canvas.UseCustomCursor = false;
             canvas.ForceCursor = false;
             canvas.Cursor = null;
