@@ -33,6 +33,7 @@
     <Configurations>Debug;Release</Configurations>
     <Platforms>AnyCPU;x86;x64;ARM64;ARM64EC</Platforms>
     <LangVersion>12</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CA1416;NU1701;MSB3270;CS8012;NETSDK1138;CS9269</NoWarn>
     <!-- PolySharp (传递依赖，经 Vortice→SharpGen.Runtime 引入) 在 .NET 10 SDK 下与既有的
          UnscopedRefAttribute 定义冲突 (CS0101/CS0579)。该 polyfill 类型已由其他来源提供，
@@ -130,6 +131,10 @@
                       LogicalName="InkCanvas.ToolbarIcons.Outline.svg" />
     <EmbeddedResource Include="Resources\Icons\Toolbar\toolbar-icons-solid.svg"
                       LogicalName="InkCanvas.ToolbarIcons.Solid.svg" />
+    <EmbeddedResource Include="Ink\Gpu\Shaders\GpuInkVertexShader.cso"
+                      LogicalName="InkCanvas.GpuInk.VS.cso" />
+    <EmbeddedResource Include="Ink\Gpu\Shaders\GpuInkPixelShader.cso"
+                      LogicalName="InkCanvas.GpuInk.PS.cso" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Costura.Fody" Version="6.2.0">

@@ -1,0 +1,42 @@
+// GpuInkCommon.hlsli
+// Ported and adapted from Inkeys (https://github.com/Alan-CRL/Inkeys)
+// Source: Inkeys/Drawing/Draw3/Assets/ink.hlsli
+// Copyright (c) 2023-2026 AlanCRL Studio. Licensed under GPL-3.0.
+// Modifications: Simplified constant buffer and point layout for InkCanvasForClass
+// D3D11 GPU stroke renderer (per-stroke R8 coverage union + L2 premultiplied resolve).
+
+cbuffer InkDrawConstants : register(b0)
+{
+    float screenWidth;
+    float screenHeight;
+    uint mode;          // 0=RoundCapsule, 1=RectNibSweep, 2=ClearCoverageRect, 3=ResolveCoverageToL2, 4=ClearL2Rect
+    uint bufferOffset;
+
+    float4 color;       // straight RGBA
+    float4 viewTransform; // (scaleX, scaleY, offsetX, offsetY): DIP -> RT pixel
+    float4 rectBounds;  // (minX, minY, maxX, maxY) in RT pixel coords
+};
+
+struct InkPoint
+{
+    float2 pos;
+    float r1;
+    float r2;
+};
+
+StructuredBuffer<InkPoint> InkData : register(t0);
+Texture2D<float> CoverageTex : register(t1);
+
+struct PS_INPUT
+{
+    float4 pos : SV_POSITION;
+    float2 pixPos : TEXCOORD0;
+
+    nointerpolation float2 p1 : VAL_START;
+    nointerpolation float2 p2 : VAL_END;
+    nointerpolation float r1 : VAL_RAD_START;
+    nointerpolation float r2 : VAL_RAD_END;
+    nointerpolation float4 aux0 : VAL_AUX0;
+    nointerpolation float2 aux1 : VAL_AUX1;
+    nointerpolation uint mode : VAL_MODE;
+};

@@ -328,6 +328,8 @@ namespace Ink_Canvas
             if (stroke == null)
                 return;
 
+            try
+            {
             // 诊断：任何来源（raw 自绘 / WPF 原生 / WinRT）的落墨都会经过这里。
             {
                 float pMin = 1f, pMax = 0f;
@@ -1122,6 +1124,11 @@ namespace Ink_Canvas
             {
                 var canvasStrokeForHw = wasStraightened ? strokeForHandwritingBeautify : strokeAfterTailSync;
                 ScheduleHandwritingGlyphReplaceAfterStrokeCollected(canvasStrokeForHw);
+            }
+            }
+            finally
+            {
+                _gpuInkHost?.FlushPendingIfNotBatched();
             }
         }
 
@@ -2291,6 +2298,7 @@ namespace Ink_Canvas
         private void ReplaceStrokesSafely(StrokeCollection strokesToRemove, Stroke replacementStroke, Stroke fallbackOriginalStroke = null)
         {
             if (replacementStroke == null) return;
+            _gpuInkHost?.BeginBatchUpdate();
             try
             {
                 SetNewBackupOfStroke();
@@ -2308,12 +2316,14 @@ namespace Ink_Canvas
             finally
             {
                 _currentCommitType = CommitReason.UserInput;
+                _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
             }
         }
 
         private void ReplaceStrokesSafely(StrokeCollection strokesToRemove, StrokeCollection replacementStrokes, Stroke fallbackOriginalStroke = null)
         {
             if (replacementStrokes == null || replacementStrokes.Count == 0) return;
+            _gpuInkHost?.BeginBatchUpdate();
             try
             {
                 SetNewBackupOfStroke();
@@ -2331,6 +2341,7 @@ namespace Ink_Canvas
             finally
             {
                 _currentCommitType = CommitReason.UserInput;
+                _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
             }
         }
 

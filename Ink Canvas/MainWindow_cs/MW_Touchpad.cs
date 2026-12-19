@@ -76,7 +76,12 @@ namespace Ink_Canvas
             // Pinch compatibility messages carry MK_CONTROL; Keyboard.Modifiers may not reflect it.
             int delta = unchecked((short)(wParam.ToInt64() >> 16));
             bool control = (wParam.ToInt64() & 0x0008) != 0;
-            handled = HandleBoardTouchpadWheel(delta, message == wmMouseHWheel, control, inkCanvas.PointFromScreen(screenPoint));
+            var wheelTarget = _canvasGestureDeferredActive && _canvasGestureDeferredTarget != null
+                && VisualTreeHelper.GetParent(_canvasGestureDeferredTarget) is Visual parentVisual
+                ? parentVisual
+                : inkCanvas;
+            handled = HandleBoardTouchpadWheel(delta, message == wmMouseHWheel, control,
+                wheelTarget.PointFromScreen(screenPoint));
             return IntPtr.Zero;
         }
 
@@ -127,6 +132,13 @@ namespace Ink_Canvas
             var x = transform.Transform(new Point(1, 0)) - origin;
             var y = transform.Transform(new Point(0, 1)) - origin;
             var toWindow = new Matrix(x.X, x.Y, y.X, y.Y, origin.X, origin.Y);
+            if (_canvasGestureDeferredActive && _canvasGestureDeferredMatrix.HasInverse)
+            {
+                // p_win = (p_local * M_deferred) * M_base_to_win, so strip M_deferred first.
+                var invDeferred = _canvasGestureDeferredMatrix;
+                invDeferred.Invert();
+                toWindow = Matrix.Multiply(invDeferred, toWindow);
+            }
             if (!toWindow.HasInverse) return;
             var fromWindow = toWindow;
             fromWindow.Invert();
@@ -170,6 +182,7 @@ namespace Ink_Canvas
             _boardTouchpadWheelTimer?.Stop();
             try
             {
+                CommitDeferredCanvasGesturePreview();
                 CommitGestureTipPreview();
                 CommitCanvasGestureHistory();
                 MarkCurrentPageInkChanged();

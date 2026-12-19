@@ -2649,7 +2649,8 @@ namespace InkCanvas.Calibration.Tests
             }
             private TouchPoint CreateTouchPoint(IInputElement relativeTo, Point position)
             {
-                var point = relativeTo is UIElement element ? _canvas.TranslatePoint(position, element) : position;
+                var root = PresentationSource.FromVisual(_canvas)?.RootVisual as UIElement ?? _canvas;
+                var point = relativeTo is UIElement element ? root.TranslatePoint(position, element) : position;
                 return new TouchPoint(this, point, new Rect(point, ContactSize), _action);
             }
             public override TouchPoint GetTouchPoint(IInputElement relativeTo) =>

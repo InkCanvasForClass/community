@@ -1466,8 +1466,16 @@ namespace Ink_Canvas
                     {
                         if (!stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                             stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
-                        inkCanvas.Strokes.Add(stroke);
-                        inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                        _gpuInkHost?.BeginBatchUpdate();
+                        try
+                        {
+                            inkCanvas.Strokes.Add(stroke);
+                            inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                        }
+                        finally
+                        {
+                            _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -1539,6 +1547,7 @@ namespace Ink_Canvas
                 return;
             }
 
+            bool committedStroke = false;
             try
             {
                 var strokeVisual = GetStrokeVisual(e.StylusDevice.Id);
@@ -1547,16 +1556,26 @@ namespace Ink_Canvas
 
                 if (stroke != null)
                 {
-                    inkCanvas.Strokes.Add(stroke);
-                    await Task.Delay(5);
+                    committedStroke = true;
+                    _gpuInkHost?.BeginBatchUpdate();
+                    try
+                    {
+                        inkCanvas.Strokes.Add(stroke);
+                        inkCanvas_StrokeCollected(inkCanvas,
+                            new InkCanvasStrokeCollectedEventArgs(stroke));
+                    }
+                    finally
+                    {
+                        _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    }
+                    if (!IsGpuInkActive)
+                        await Task.Delay(5);
                     RemoveVisualCanvas(e.StylusDevice.Id);
-
-                    inkCanvas_StrokeCollected(inkCanvas,
-                    new InkCanvasStrokeCollectedEventArgs(stroke));
                 }
                 else
                 {
-                    await Task.Delay(5);
+                    if (!IsGpuInkActive)
+                        await Task.Delay(5);
                     RemoveVisualCanvas(e.StylusDevice.Id);
                 }
             }
@@ -1572,7 +1591,8 @@ namespace Ink_Canvas
                 {
                     RealtimeInkFrameScheduler.Cancel(strokeVisual);
                     strokeVisual.ClearPrediction();
-                    InkLiveRender.ClearStroke(strokeVisual);
+                    if (!committedStroke || !InkLiveRender.Enabled)
+                        InkLiveRender.ClearStroke(strokeVisual);
                 }
                 StrokeVisualList.Remove(e.StylusDevice.Id);
                 VisualCanvasList.Remove(e.StylusDevice.Id);
@@ -2746,8 +2766,16 @@ namespace Ink_Canvas
                         && !stroke.ContainsPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid))
                         stroke.AddPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid, true);
                     // 先收起这一笔的自绘预览，再由主窗口画出，避免同帧双份。
-                    inkCanvas.Strokes.Add(stroke);
-                    inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                    _gpuInkHost?.BeginBatchUpdate();
+                    try
+                    {
+                        inkCanvas.Strokes.Add(stroke);
+                        inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                    }
+                    finally
+                    {
+                        _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    }
                 }
             }
             catch (Exception ex)
@@ -3079,8 +3107,7 @@ namespace Ink_Canvas
                     {
                         try
                         {
-                            stroke.DrawingAttributes.Width *= scale.X;
-                            stroke.DrawingAttributes.Height *= scale.Y;
+                            ScaleStrokeDrawingAttributes(stroke, scale.X, scale.Y);
                         }
                         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                     }

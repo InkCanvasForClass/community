@@ -73,7 +73,9 @@ namespace InkCanvas.Calibration.Tests
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat,
                 HandyWindowChromeKeepsNativeAnimationStyles, InstallationPathGuardRejectsTransferFolders,
                 InkResourceCacheTests.RunAll, HotkeyRegistrationTests.RunAll, FloatingBarEdgeFlip,
-                StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, InkGeometrySemanticTests.RunAll };
+                StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, InkGeometrySemanticTests.RunAll,
+                GpuInkRendererTests.RunAll };
+            if (Array.IndexOf(args, "--gpu-ink-only") >= 0) tests = new Action[] { GpuInkRendererTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };

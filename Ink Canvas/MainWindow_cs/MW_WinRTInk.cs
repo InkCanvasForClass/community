@@ -1937,18 +1937,27 @@ namespace Ink_Canvas
                 }
 
                 // Dry ink is the single source of truth: add first so StrokesChanged / TimeMachine
-                // / dirty-page hooks fire before post-processing.
-                foreach (var stroke in strokes)
+                // / dirty-page hooks fire before post-processing. Batch GPU updates so the final
+                // dry stroke is presented before the wet-ink retirement fence begins counting frames.
+                _gpuInkHost?.BeginBatchUpdate();
+                try
                 {
-                    inkCanvas.Strokes.Add(stroke);
-                    committedStrokes.Add(stroke);
-                }
+                    foreach (var stroke in strokes)
+                    {
+                        inkCanvas.Strokes.Add(stroke);
+                        committedStrokes.Add(stroke);
+                    }
 
-                // Keep the wet ink on the overlay until several WPF composition frames paint the
-                // dry stroke, then retire it (EndDry removes the wet ink). Mirrors the previous
-                // native pipeline's wet→dry handoff to avoid a dry-missing/wet-gone flash.
-                foreach (var stroke in strokes)
-                    ProcessCommittedStroke(stroke);
+                    // Keep the wet ink on the overlay until several WPF composition frames paint the
+                    // dry stroke, then retire it (EndDry removes the wet ink). Mirrors the previous
+                    // native pipeline's wet→dry handoff to avoid a dry-missing/wet-gone flash.
+                    foreach (var stroke in strokes)
+                        ProcessCommittedStroke(stroke);
+                }
+                finally
+                {
+                    _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                }
 
                 inkCanvas.InvalidateVisual();
 

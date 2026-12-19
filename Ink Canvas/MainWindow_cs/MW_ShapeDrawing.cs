@@ -2369,8 +2369,16 @@ namespace Ink_Canvas
                     {
                         if (!stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                             stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
-                        inkCanvas.Strokes.Add(stroke);
-                        inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                        _gpuInkHost?.BeginBatchUpdate();
+                        try
+                        {
+                            inkCanvas.Strokes.Add(stroke);
+                            inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                        }
+                        finally
+                        {
+                            _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                        }
                     }
                 }
                 catch (Exception ex)

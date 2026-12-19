@@ -221,6 +221,15 @@ namespace Ink_Canvas
             _gestureTipPreviewActive = true;
         }
 
+        internal static void ScaleStrokeDrawingAttributes(Stroke stroke, double scaleX, double scaleY)
+        {
+            if (stroke?.DrawingAttributes == null) return;
+            if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0) return;
+            var da = stroke.DrawingAttributes;
+            da.Width = Math.Clamp(da.Width * scaleX, DrawingAttributes.MinWidth, DrawingAttributes.MaxWidth);
+            da.Height = Math.Clamp(da.Height * scaleY, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
+        }
+
         /// <summary>收尾：恢复原始笔尖变换，并把累计缩放一次性写回 Width/Height。</summary>
         private void CommitGestureTipPreview()
         {
@@ -237,6 +246,7 @@ namespace Ink_Canvas
             // 否则会残留到下一次图形绘制的撤销记录里。
             var previousGuard = _isApplyingCanvasGesture;
             _isApplyingCanvasGesture = true;
+            _gpuInkHost?.BeginBatchUpdate();
             try
             {
                 foreach (var pair in _gestureTipBaselines)
@@ -247,14 +257,14 @@ namespace Ink_Canvas
                         if (stroke.DrawingAttributes.StylusTipTransform != pair.Value)
                             stroke.DrawingAttributes.StylusTipTransform = pair.Value;
                         if (!applyScale) continue;
-                        stroke.DrawingAttributes.Width = Math.Max(0.1, stroke.DrawingAttributes.Width * _gestureTipScaleX);
-                        stroke.DrawingAttributes.Height = Math.Max(0.1, stroke.DrawingAttributes.Height * _gestureTipScaleY);
+                        ScaleStrokeDrawingAttributes(stroke, _gestureTipScaleX, _gestureTipScaleY);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 }
             }
             finally
             {
+                _gpuInkHost?.EndBatchUpdate();
                 _isApplyingCanvasGesture = previousGuard;
             }
 
@@ -273,7 +283,7 @@ namespace Ink_Canvas
         /// </summary>
         private bool TryBeginDeferredCanvasGesturePreview()
         {
-            if (_canvasGestureDeferredActive || currentMode != 0 || IsBoardRoamingMode
+            if (_canvasGestureDeferredActive || (currentMode != 0 && !IsGpuInkActive) || IsBoardRoamingMode
                 || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
                 || _canvasGestureStrokePoints == null || InkCanvasGridForInkReplay == null)
                 return false;
@@ -291,12 +301,15 @@ namespace Ink_Canvas
             if (CommittedInkLayer != null)
                 CommittedInkLayer.RenderTransform = Transform.Identity;
             target.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(Matrix.Identity));
-            target.SetCurrentValue(UIElement.CacheModeProperty, new BitmapCache
+            if (!(IsGpuInkActive && inkCanvas?.Children.Count == 0))
             {
-                RenderAtScale = 1,
-                SnapsToDevicePixels = false,
-                EnableClearType = false
-            });
+                target.SetCurrentValue(UIElement.CacheModeProperty, new BitmapCache
+                {
+                    RenderAtScale = 1,
+                    SnapsToDevicePixels = false,
+                    EnableClearType = false
+                });
+            }
             _canvasGestureDeferredActive = true;
             return true;
         }
@@ -359,8 +372,19 @@ namespace Ink_Canvas
                     // Avoid rebuilding every committed DrawingVisual from item notifications while
                     // committing the model. One rebuild below is enough for the cached ink layer.
                     if (wasSelfRendering) _committedInkSelfRender = false;
-                    foreach (Stroke stroke in inkCanvas.Strokes)
-                        stroke.Transform(matrix, false);
+                    _gpuInkHost?.BeginBatchUpdate();
+                    try
+                    {
+                        foreach (Stroke stroke in inkCanvas.Strokes)
+                            stroke.Transform(matrix, false);
+                        // Commit final widths inside the same GPU batch so position and width
+                        // update atomically before RenderTransform resets to Identity.
+                        CommitGestureTipPreview();
+                    }
+                    finally
+                    {
+                        _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    }
                     TransformCanvasImages(matrix);
                     UpdateGestureCircleGeometry();
                     _committedGestureMatrix = Matrix.Identity;
@@ -444,6 +468,14 @@ namespace Ink_Canvas
             }
         }
 
+        private Point GetCanvasGestureTouchPoint(TouchDevice device)
+        {
+            if (_canvasGestureDeferredActive && _canvasGestureDeferredTarget != null
+                && VisualTreeHelper.GetParent(_canvasGestureDeferredTarget) is IInputElement parent)
+                return device.GetTouchPoint(parent).Position;
+            return device.GetTouchPoint(inkCanvas).Position;
+        }
+
         private void RebaseCanvasGesture()
         {
             _canvasGestureFirstContactId = -1;
@@ -455,10 +487,8 @@ namespace Ink_Canvas
             }
             if (_canvasGestureSecondContactId != -1)
             {
-                _canvasGestureFirstPoint = _canvasGestureContacts[_canvasGestureFirstContactId]
-                    .GetTouchPoint(inkCanvas).Position;
-                _canvasGestureSecondPoint = _canvasGestureContacts[_canvasGestureSecondContactId]
-                    .GetTouchPoint(inkCanvas).Position;
+                _canvasGestureFirstPoint = GetCanvasGestureTouchPoint(_canvasGestureContacts[_canvasGestureFirstContactId]);
+                _canvasGestureSecondPoint = GetCanvasGestureTouchPoint(_canvasGestureContacts[_canvasGestureSecondContactId]);
             }
             _canvasGestureAppliedMatrix = Matrix.Identity;
             _canvasGestureAppliedScale = 1;
@@ -491,10 +521,8 @@ namespace Ink_Canvas
             if (_canvasGestureContacts.Count < 2 || (e.TouchDevice.Id != _canvasGestureFirstContactId
                 && e.TouchDevice.Id != _canvasGestureSecondContactId)) return true;
 
-            var firstPoint = _canvasGestureContacts[_canvasGestureFirstContactId]
-                .GetTouchPoint(inkCanvas).Position;
-            var secondPoint = _canvasGestureContacts[_canvasGestureSecondContactId]
-                .GetTouchPoint(inkCanvas).Position;
+            var firstPoint = GetCanvasGestureTouchPoint(_canvasGestureContacts[_canvasGestureFirstContactId]);
+            var secondPoint = GetCanvasGestureTouchPoint(_canvasGestureContacts[_canvasGestureSecondContactId]);
             var initialVector = _canvasGestureSecondPoint - _canvasGestureFirstPoint;
             var vector = secondPoint - firstPoint;
             var initialCenter = _canvasGestureFirstPoint + initialVector / 2;

@@ -1476,6 +1476,7 @@ namespace Ink_Canvas
         {
             LogHelper.WriteLogToFile($"[Startup] 主窗口加载开始，启动模式={App.CurrentStartupMode}", LogHelper.LogType.Info);
             SuppressNativeInkCanvasSelectionAdorners();
+            InitializeGpuInkHost();
             loadPenCanvas();
             // 先把工具栏窗口显示出来（不激活），再注入按钮：元素的 IsLoaded / 模板应用
             // 都要依赖窗口已呈现，否则首帧拿不到真实宽高。
@@ -1774,6 +1775,7 @@ namespace Ink_Canvas
             }
 
             UpdateWinRTInkTarget();
+            _gpuInkHost?.NotifyDpiChanged();
         }
 
         private void HandleFloatingBarRecovery()
@@ -2006,6 +2008,7 @@ namespace Ink_Canvas
 
             // 先停输入栈：后续清理会让 inkCanvas/页面陆续失效，输入线程不应再投递新触点。
             ShutdownRawInputStack();
+            ShutdownGpuInkHost();
 
             // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。
             // 先等待保存，再启动退出保险丝，避免保险丝提前中断写入。

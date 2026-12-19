@@ -644,6 +644,7 @@ namespace Ink_Canvas
             var previousHistoryCommit = _isCommittingBoardRoaming;
             _currentCommitType = CommitReason.CodeInput;
             _isCommittingBoardRoaming = true;
+            _gpuInkHost?.BeginBatchUpdate();
             try
             {
                 foreach (var stroke in inkCanvas.Strokes)
@@ -653,8 +654,7 @@ namespace Ink_Canvas
                     {
                         try
                         {
-                            stroke.DrawingAttributes.Width *= scale;
-                            stroke.DrawingAttributes.Height *= scale;
+                            ScaleStrokeDrawingAttributes(stroke, scale, scale);
                         }
                         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                     }
@@ -723,6 +723,7 @@ namespace Ink_Canvas
             }
             finally
             {
+                _gpuInkHost?.EndBatchUpdate();
                 _isCommittingBoardRoaming = previousHistoryCommit;
                 _currentCommitType = previousCommitType;
                 _boardRoamingPreviewDirty = true;
@@ -742,6 +743,7 @@ namespace Ink_Canvas
                 var previousCommitType = _currentCommitType;
                 _currentCommitType = CommitReason.CodeInput;
                 _isCommittingBoardRoaming = true;
+                _gpuInkHost?.BeginBatchUpdate();
                 try
                 {
                     var matrix = Matrix.Identity;
@@ -761,6 +763,7 @@ namespace Ink_Canvas
                 }
                 finally
                 {
+                    _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                     _isCommittingBoardRoaming = false;
                     _currentCommitType = previousCommitType;
                 }
@@ -1102,6 +1105,10 @@ namespace Ink_Canvas
 
             try
             {
+                BitmapSource gpuStrokesBitmap = IsGpuInkActive
+                    ? _gpuInkHost.RenderPreviewBitmap(previewWidth, previewHeight, scale, translationX, translationY)
+                    : null;
+
                 var drawingVisual = new DrawingVisual();
                 using (var context = drawingVisual.RenderOpen())
                 {
@@ -1126,9 +1133,16 @@ namespace Ink_Canvas
                         context.DrawRectangle(brush, null, bounds);
                         context.Pop();
                     }
-                    // 直接绘制内容，不读取实时 InkCanvas 的空/正在重排的视觉边界。
-                    inkCanvas.Strokes.Draw(context);
+                    if (gpuStrokesBitmap == null)
+                    {
+                        // 直接绘制内容，不读取实时 InkCanvas 的空/正在重排的视觉边界。
+                        inkCanvas.Strokes.Draw(context);
+                    }
                     context.Pop();
+                    if (gpuStrokesBitmap != null)
+                    {
+                        context.DrawImage(gpuStrokesBitmap, new Rect(0, 0, previewWidth, previewHeight));
+                    }
                     context.Pop();
                 }
                 var bitmap = new RenderTargetBitmap((int)Math.Ceiling(previewWidth), (int)Math.Ceiling(previewHeight),

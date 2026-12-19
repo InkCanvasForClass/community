@@ -235,6 +235,14 @@
 - **独立边框段当做一个组件**：宽=高的方形不参与跨度补间；段内组件与该方形背景一起进退（背景淡出/淡入 + 0.82 缩放），两者都收完才折掉排布占位。
 - **居中跟随**：整条栏的居中补偿逐帧按当前视觉跨度计算，退场/入场中的方形按不透明度折算回跨度，避免收起/展开首帧的横向跳动。
 
+### D3D11 GPU 墨迹渲染器（移植自 Inkeys）
+
+本项目的 D3D11 GPU 墨迹渲染器及其着色器移植并改编自 [Inkeys](https://github.com/Alan-CRL/Inkeys) 的 Draw3 渲染管线（著作权归 AlanCRL Studio 所有，© 2023–2026，以 **GNU General Public License v3.0** 发布）。本项目保留上游版权声明，并以同一许可证（GPL-3.0）公开全部修改后的源代码：
+
+- **着色器（HLSL）**：`Ink Canvas/Ink/Gpu/Shaders/GpuInkCommon.hlsli`、`GpuInkVertexShader.hlsl`、`GpuInkPixelShader.hlsl` 改编自 Inkeys 的 `Inkeys/Drawing/Draw3/Assets/ink.hlsli`、`inkVertexShader.hlsl`、`inkPixelShader.hlsl`。
+- **渲染管线（C# / Vortice.Direct3D11）**：`Ink Canvas/Ink/Gpu/GpuInkD3D11Engine.cs` 移植并改编自 Inkeys 的 `Draw3.Renderer.cpp` 与 `Draw3.RendererPrimitives.cpp`。
+- **主要复用技术**：不等宽胶囊有向距离场（`sdUnevenCapsule_Vertical` / `GetInkDist_Convex`）与细线抗锯齿（`GetInkLocalRadius`）、轴对齐矩形笔尖扫掠距离场（`GetFixedNibSweepDist` / `GetEraserRectSweepPlane`）、逐笔覆盖率并集（`MAX` 混合至 `R8_UNORM` 离屏目标后按预乘 Alpha 合成至 L2 `BGRA8` 表面，避免半透明荧光笔接头重复叠加），以及动态 `StructuredBuffer` 环形上传。
+
 ### ClassIsland
 
 本项目的「组件排序」与「自动化」功能参考并沿用了 [ClassIsland](https://github.com/ClassIsland/ClassIsland) 的实现。ClassIsland 以 GPL-3.0 发布，著作权归 ClassIsland 项目及 [HelloWRC](https://github.com/HelloWRC) 等贡献者所有；本项目保留其版权声明，并以同一许可证（GPL-3.0）公开全部对应源代码。此外，本项目的点名功能支持通过 `classisland://` 协议调用 ClassIsland 完成外部点名。

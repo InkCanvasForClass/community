@@ -211,6 +211,14 @@ The program extracts `IACore.dll`, `IALoader.dll` and `IAWinFX.dll` (Microsoft T
 
 This project uses portions of the code from [Inkeys](https://github.com/Alan-CRL/Inkeys). That code is released under GPL-3.0; the copyright belongs to AlanCRL Studio (© 2023–2026). This project retains the copyright notices and publishes the complete corresponding source code under the same license (GPL-3.0).
 
+### D3D11 GPU Ink Renderer (Ported from Inkeys)
+
+This project's D3D11 GPU ink renderer and shaders are ported and adapted from the Draw3 rendering pipeline of [Inkeys](https://github.com/Alan-CRL/Inkeys) (copyright © 2023–2026 AlanCRL Studio, released under **GNU General Public License v3.0**). This project retains upstream copyright notices and publishes all corresponding modified source code under GPL-3.0:
+
+- **Shaders (HLSL)**: `Ink Canvas/Ink/Gpu/Shaders/GpuInkCommon.hlsli`, `GpuInkVertexShader.hlsl`, and `GpuInkPixelShader.hlsl` are adapted from Inkeys' `Inkeys/Drawing/Draw3/Assets/ink.hlsli`, `inkVertexShader.hlsl`, and `inkPixelShader.hlsl`.
+- **Pipeline (C# / Vortice.Direct3D11)**: `Ink Canvas/Ink/Gpu/GpuInkD3D11Engine.cs` is ported and adapted from Inkeys' `Draw3.Renderer.cpp` and `Draw3.RendererPrimitives.cpp`.
+- **Techniques reused**: Uneven-capsule SDF (`sdUnevenCapsule_Vertical` / `GetInkDist_Convex`) with thin-line anti-aliasing (`GetInkLocalRadius`), axis-aligned rectangular nib sweep SDF (`GetFixedNibSweepDist` / `GetEraserRectSweepPlane`), per-stroke coverage-union rendering (`MAX` blend into an `R8_UNORM` target followed by premultiplied source-over resolve onto the L2 `BGRA8` surface to prevent highlighter joint double-blending), and dynamic `StructuredBuffer` ring uploads.
+
 ### DesktopDrawpadBlocker (Floating Window Interception)
 
 This project's floating-window interception module uses and adapts portions of [DesktopDrawpadBlocker](https://github.com/Alan-CRL/DesktopDrawpadBlocker), notably its window-identification data (combinations of window titles, class names, and related attributes) and parts of the matching implementation. The original project was developed by [Alan-CRL (AlanCRL Studio)](https://github.com/Alan-CRL) and is released under the **GNU General Public License v3.0 (GPL-3.0)**. The implementation in this repository has been extended and modified; the relevant code is in `Ink Canvas/Helpers/FloatingWindowInterceptor.cs`. We explicitly acknowledge the code-derivation relationship with DesktopDrawpadBlocker and retain this source and copyright attribution while publishing the corresponding modified source under GPL-3.0.

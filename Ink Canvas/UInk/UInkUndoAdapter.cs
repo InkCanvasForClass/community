@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Windows.Ink;
 using Ink_Canvas.Helpers;
 
@@ -45,7 +46,8 @@ namespace Ink_Canvas.UInk
         }
 
         internal static void AppendCanvas(UInkCanvasRecord record, UInkPageData page,
-            UInkStrokeCollection final, List<TimeMachineHistory> history, UInkPageConverter convert, Action<string> note)
+            UInkStrokeCollection final, List<TimeMachineHistory> history, UInkPageConverter convert, Action<string> note,
+            UInkCoordinateMap map = null, Action<int, string> offsetNote = null)
         {
             var blocks = record.Blocks;
             ValidateObjects(blocks,note);
@@ -53,6 +55,21 @@ namespace Ink_Canvas.UInk
             // CLEAR-4/7/12：P1 已按原始帧验证 Clear 的独占组；每层分别取最后一个有效切点。
             while (start > 0 && blocks[start - 1] is not UInkClear) start--;
             if (start > 0) note("CLEAR-7");
+
+            (Stroke Stroke, List<string> Notes)[] preconvertedInk = null;
+            int tailCount = blocks.Count - start;
+            if (map != null && tailCount >= 64)
+            {
+                preconvertedInk = new (Stroke, List<string>)[tailCount];
+                Parallel.For(0, tailCount, idx =>
+                {
+                    if (blocks[start + idx] is not UInkInk ink) return;
+                    List<string> notes = null;
+                    Stroke converted = UInkConversion.InkToStroke(ink, map, rule => (notes ??= new List<string>()).Add(rule));
+                    preconvertedInk[idx] = (converted, notes);
+                });
+            }
+
             for (int i = start; i < blocks.Count;)
             {
                 long group = GroupKey(blocks[i]);
@@ -62,8 +79,10 @@ namespace Ink_Canvas.UInk
                 // INK-3：先确定连续组边界，空组不会把两侧同编号的组连接起来。
                 do
                 {
-                    var block = blocks[i++];
+                    int blockIndex = i++;
+                    var block = blocks[blockIndex];
                     Stroke stroke = null;
+                    StrokeCollection parts = null;
                     if (block is UInkMedia media)
                     {
                         page.Media.Add(media);
@@ -73,7 +92,24 @@ namespace Ink_Canvas.UInk
                     {
                         if (block is UInkInk { RenderOnlyWhenLatest: true } || block is UInkShape { RenderOnlyWhenLatest: true })
                             note("INK-15");
-                        stroke = convert(block, out var parts);
+                        if (preconvertedInk != null && block is UInkInk)
+                        {
+                            var pre = preconvertedInk[blockIndex - start];
+                            if (pre.Notes != null)
+                            {
+                                int offset = (block as UInkContentBlock)?.StreamOffset ?? -1;
+                                foreach (var rule in pre.Notes)
+                                {
+                                    if (offsetNote != null && offset >= 0) offsetNote(offset, rule);
+                                    else note(rule);
+                                }
+                            }
+                            stroke = pre.Stroke;
+                        }
+                        else
+                        {
+                            stroke = convert(block, out parts);
+                        }
                         if (stroke == null)
                         {
                             if (block is not UInkInk ink || ink.InkType != (int)UInkInkType.Erase) note("unconvertible");

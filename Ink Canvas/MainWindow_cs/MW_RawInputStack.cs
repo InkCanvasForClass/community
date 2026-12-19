@@ -477,6 +477,12 @@ namespace Ink_Canvas
             foreach (Stroke stroke in e.Removed)
                 RemoveCommittedStrokeVisual(stroke);
 
+            if (IsGpuInkActive)
+            {
+                _committedRebuildNeeded = true;
+                return;
+            }
+
             if (_committedInkSelfRender)
             {
                 foreach (Stroke stroke in e.Added)
@@ -544,6 +550,20 @@ namespace Ink_Canvas
         /// </summary>
         private void UpdateCommittedInkRendering()
         {
+            if (IsGpuInkActive)
+            {
+                StopCommittedInkVisualIdleTimer();
+                _committedInkSelfRender = false;
+                if (_rawInkPresenter != null)
+                    _rawInkPresenter.Opacity = 1;
+                if (CommittedInkLayer != null)
+                {
+                    CommittedInkLayer.RenderTransform = Transform.Identity;
+                    CommittedInkLayer.Visibility = Visibility.Collapsed;
+                }
+                return;
+            }
+
             SubscribeCommittedStrokes();
 
             bool wantSelfRender = _rawInputInitialized && (HasActiveRawInput || HasActiveCanvasRawMouse());
@@ -632,7 +652,7 @@ namespace Ink_Canvas
         /// </summary>
         internal void SyncCommittedInkLayerForGesture(Matrix deltaMatrix, bool allStrokesTransformed)
         {
-            if (CommittedInkLayer == null) return;
+            if (CommittedInkLayer == null || IsGpuInkActive) return;
 
             if (!allStrokesTransformed)
             {

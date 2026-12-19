@@ -135,7 +135,8 @@ namespace Ink_Canvas.UInk
                         foreach (var record in layers)
                         {
                             decode(record);
-                            UInkUndoAdapter.AppendCanvas(record, data, final, history, ToStroke, note);
+                            UInkUndoAdapter.AppendCanvas(record, data, final, history, ToStroke, note,
+                                map, (offset, rule) => { read.Offset = offset; read.Note(rule); });
                         }
                         bool sawInk = false;
                         foreach (var item in data.Items)

@@ -1,0 +1,449 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Ink;
+using System.Windows.Input;
+using System.Windows.Media;
+using Ink_Canvas.Helpers;
+using Ink_Canvas.Ink.Gpu;
+using Ink_Canvas.UInk;
+
+namespace InkCanvas.Calibration.Tests
+{
+    internal static class GpuInkRendererTests
+    {
+        private const string SampleUInkPath = @"C:\Users\PrefacedCorg\Downloads\132600507_25454c3f.uink";
+
+        public static void RunAll()
+        {
+            TestRoundCapsuleVariableWidth();
+            TestHighlighterNoDoubleBlend();
+            TestFilledGlyphStrokeFallback();
+            TestHostAttachAppendEraseDetach();
+            TestShrinkDrawZoomBackPreservesOriginalStrokeWidth();
+            TestDoubleBufferedAtomicBatchFlush();
+            TestSingleStrokeTailAppendFlushesSynchronously();
+            TestBatchedAddAndMutateUsesIncrementalSyncFlush();
+            TestRealUInkBenchmark();
+        }
+
+        private static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException("GpuInkRendererTests FAILED: " + message);
+        }
+
+        private static (byte B, byte G, byte R, byte A) SamplePixel(byte[] bgra, int width, int x, int y)
+        {
+            int idx = (y * width + x) * 4;
+            return (bgra[idx], bgra[idx + 1], bgra[idx + 2], bgra[idx + 3]);
+        }
+
+        private static void TestRoundCapsuleVariableWidth()
+        {
+            using var engine = GpuInkD3D11Engine.TryCreate();
+            Check(engine != null && engine.IsHealthy, "D3D11 engine should initialize");
+            Check(engine.EnsureSurfaceSize(400, 200), "EnsureSurfaceSize(400,200) should succeed");
+
+            var pts = new StylusPointCollection
+            {
+                new StylusPoint(50, 100, 0.2f),
+                new StylusPoint(200, 100, 0.9f),
+                new StylusPoint(350, 100, 0.5f)
+            };
+            var da = new DrawingAttributes
+            {
+                Color = Colors.Red,
+                Width = 20,
+                Height = 20,
+                IgnorePressure = false,
+                FitToCurve = false,
+                StylusTip = StylusTip.Ellipse
+            };
+            var stroke = new Stroke(pts, da);
+            var entry = GpuStrokeCacheEntry.Build(stroke);
+            engine.RenderFull(new[] { (stroke, entry) }, 1f, 1f);
+
+            byte[] pixels = engine.ReadBackL2Pixels();
+            Check(pixels != null, "ReadBackPixels should succeed");
+
+            var center = SamplePixel(pixels, 400, 200, 100);
+            var far = SamplePixel(pixels, 400, 10, 10);
+            Check(center.A >= 250 && center.R >= 250 && center.G <= 5 && center.B <= 5,
+                $"Expected premultiplied red at (200,100), got BGRA=({center.B},{center.G},{center.R},{center.A})");
+            Check(far.A == 0 && far.R == 0 && far.G == 0 && far.B == 0,
+                $"Expected transparent at (10,10), got BGRA=({far.B},{far.G},{far.R},{far.A})");
+
+            Console.WriteLine($"  [PASS] TestRoundCapsuleVariableWidth (hw={engine.IsHardware}, d3dImg={engine.UsingD3DImage})");
+        }
+
+        private static void TestHighlighterNoDoubleBlend()
+        {
+            using var engine = GpuInkD3D11Engine.TryCreate();
+            Check(engine != null && engine.EnsureSurfaceSize(400, 300), "Engine setup for highlighter test");
+
+            // Self-overlapping zig-zag stroke crossing (200,150) twice.
+            var pts = new StylusPointCollection
+            {
+                new StylusPoint(100, 150, 0.5f),
+                new StylusPoint(300, 150, 0.5f),
+                new StylusPoint(100, 150, 0.5f),
+                new StylusPoint(300, 150, 0.5f)
+            };
+            var da = new DrawingAttributes
+            {
+                Color = Color.FromRgb(0, 255, 0),
+                Width = 24,
+                Height = 48,
+                IgnorePressure = true,
+                FitToCurve = false,
+                IsHighlighter = true,
+                StylusTip = StylusTip.Rectangle
+            };
+            var stroke = new Stroke(pts, da);
+            stroke.AddPropertyData(UInkConversion.ImportedOpacityGuid, 0.35f);
+
+            var entry = GpuStrokeCacheEntry.Build(stroke);
+            Check(entry.Kind == GpuStrokeKind.RectNib, $"Expected RectNib, got {entry.Kind}");
+            engine.RenderFull(new[] { (stroke, entry) }, 1f, 1f);
+
+            byte[] pixels = engine.ReadBackL2Pixels();
+            var overlap = SamplePixel(pixels, 400, 200, 150);
+            int expectedA = (int)Math.Round(0.35 * 255);
+            Check(Math.Abs(overlap.A - expectedA) <= 4,
+                $"Self-overlapping highlighter must not double-blend: expected A~{expectedA}, got A={overlap.A} (G={overlap.G})");
+            Check(Math.Abs(overlap.G - expectedA) <= 4 && overlap.R <= 2 && overlap.B <= 2,
+                $"Expected premultiplied green at overlap, got BGRA=({overlap.B},{overlap.G},{overlap.R},{overlap.A})");
+
+            Console.WriteLine($"  [PASS] TestHighlighterNoDoubleBlend (A={overlap.A}, expected~{expectedA})");
+        }
+
+        private static void TestFilledGlyphStrokeFallback()
+        {
+            using var engine = GpuInkD3D11Engine.TryCreate();
+            Check(engine != null && engine.EnsureSurfaceSize(300, 300), "Engine setup for D2D fallback test");
+
+            var rectGeom = new RectangleGeometry(new Rect(40, 40, 80, 80));
+            var glyphDa = new DrawingAttributes { Color = Colors.Blue, Width = 2, Height = 2 };
+            var glyph = FilledGlyphStroke.TryCreate(rectGeom, glyphDa);
+            Check(glyph != null, "FilledGlyphStroke.TryCreate should succeed");
+
+            var line = new Stroke(
+                new StylusPointCollection { new StylusPoint(160, 200, 0.5f), new StylusPoint(260, 200, 0.5f) },
+                new DrawingAttributes { Color = Colors.Red, Width = 12, Height = 12, IgnorePressure = true });
+
+            var items = new List<(Stroke, GpuStrokeCacheEntry)>
+            {
+                (glyph, GpuStrokeCacheEntry.Build(glyph)),
+                (line, GpuStrokeCacheEntry.Build(line))
+            };
+            Check(items[0].Item2.Kind == GpuStrokeKind.D2DFallback, "FilledGlyphStroke should use D2DFallback");
+            engine.RenderFull(items, 1f, 1f);
+
+            byte[] pixels = engine.ReadBackL2Pixels();
+            var pGlyph = SamplePixel(pixels, 300, 80, 80);
+            var pLine = SamplePixel(pixels, 300, 210, 200);
+            Check(pGlyph.A >= 250 && pGlyph.B >= 250 && pGlyph.R <= 5,
+                $"Expected blue FilledGlyphStroke pixel at (80,80), got BGRA=({pGlyph.B},{pGlyph.G},{pGlyph.R},{pGlyph.A})");
+            Check(pLine.A >= 250 && pLine.R >= 250 && pLine.B <= 5,
+                $"Expected red normal stroke pixel at (210,200), got BGRA=({pLine.B},{pLine.G},{pLine.R},{pLine.A})");
+
+            Console.WriteLine("  [PASS] TestFilledGlyphStrokeFallback");
+        }
+
+        private static void TestHostAttachAppendEraseDetach()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 640, Height = 480 };
+            inkCanvas.Measure(new Size(640, 480));
+            inkCanvas.Arrange(new Rect(0, 0, 640, 480));
+
+            var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "GpuInkCanvasHost.TryAttach should succeed");
+
+            var s1 = new Stroke(
+                new StylusPointCollection { new StylusPoint(60, 100, 0.5f), new StylusPoint(260, 100, 0.5f) },
+                new DrawingAttributes { Color = Colors.Red, Width = 16, Height = 16, IgnorePressure = true });
+            var s2 = new Stroke(
+                new StylusPointCollection { new StylusPoint(60, 300, 0.5f), new StylusPoint(260, 300, 0.5f) },
+                new DrawingAttributes { Color = Colors.Blue, Width = 16, Height = 16, IgnorePressure = true });
+
+            inkCanvas.Strokes.Add(s1);
+            host.FlushNow();
+            byte[] after1 = host.ReadBackPixels();
+            var p1 = SamplePixel(after1, 640, 150, 100);
+            Check(p1.A >= 250 && p1.R >= 250, $"Stroke 1 should be rendered red, got A={p1.A}, R={p1.R}");
+
+            // Tail append s2 (incremental path)
+            inkCanvas.Strokes.Add(s2);
+            host.FlushNow();
+            byte[] after2 = host.ReadBackPixels();
+            var p2 = SamplePixel(after2, 640, 150, 300);
+            Check(p2.A >= 250 && p2.B >= 250, $"Stroke 2 should be appended blue, got A={p2.A}, B={p2.B}");
+
+            // Remove s1 (dirty-rect erase path)
+            inkCanvas.Strokes.Remove(s1);
+            host.FlushNow();
+            byte[] afterErase = host.ReadBackPixels();
+            var p1Erased = SamplePixel(afterErase, 640, 150, 100);
+            var p2Kept = SamplePixel(afterErase, 640, 150, 300);
+            Check(p1Erased.A == 0, $"Stroke 1 region should be cleared after remove, got A={p1Erased.A}");
+            Check(p2Kept.A >= 250 && p2Kept.B >= 250, $"Stroke 2 must remain intact, got A={p2Kept.A}, B={p2Kept.B}");
+
+            // Dispose and verify InkPresenter._renderer.Strokes is restored.
+            host.Dispose();
+            var presenter = typeof(System.Windows.Controls.InkCanvas)
+                .GetField("_inkPresenter", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.GetValue(inkCanvas);
+            var renderer = typeof(InkPresenter)
+                .GetField("_renderer", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.GetValue(presenter);
+            var restoredStrokes = renderer?.GetType()
+                .GetProperty("Strokes", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.GetValue(renderer);
+            Check(ReferenceEquals(restoredStrokes, inkCanvas.Strokes),
+                "Disposing GpuInkCanvasHost must restore Renderer.Strokes to InkCanvas.Strokes");
+
+            Console.WriteLine("  [PASS] TestHostAttachAppendEraseDetach");
+        }
+
+        private static void TestShrinkDrawZoomBackPreservesOriginalStrokeWidth()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 640, Height = 480 };
+            inkCanvas.Measure(new Size(640, 480));
+            inkCanvas.Arrange(new Rect(0, 0, 640, 480));
+
+            using var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "Host attach failed for shrink-draw-zoom test");
+
+            var original = new Stroke(
+                new StylusPointCollection { new StylusPoint(100, 200, 0.5f), new StylusPoint(300, 200, 0.5f) },
+                new DrawingAttributes { Color = Colors.Red, Width = 3.0, Height = 3.0, IgnorePressure = true });
+            var reference = new Stroke(
+                new StylusPointCollection { new StylusPoint(100, 300, 0.5f), new StylusPoint(300, 300, 0.5f) },
+                new DrawingAttributes { Color = Colors.Blue, Width = 3.0, Height = 3.0, IgnorePressure = true });
+
+            inkCanvas.Strokes.Add(original);
+            host.FlushNow();
+
+            // Shrink by 0.005x (width becomes 0.015, which previously got clamped to 0.1!).
+            var mOut = Matrix.Identity;
+            mOut.ScaleAt(0.005, 0.005, 320, 240);
+            original.Transform(mOut, false);
+            Ink_Canvas.MainWindow.ScaleStrokeDrawingAttributes(original, 0.005, 0.005);
+            Check(Math.Abs(original.DrawingAttributes.Width - 0.015) < 1e-6,
+                $"Shrunk width must not clamp to 0.1; expected 0.015, got {original.DrawingAttributes.Width}");
+
+            // Draw a new stroke while zoomed out.
+            var zoomedOutStroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(310, 240, 0.5f), new StylusPoint(330, 240, 0.5f) },
+                new DrawingAttributes { Color = Colors.Green, Width = 3.0, Height = 3.0, IgnorePressure = true });
+            inkCanvas.Strokes.Add(zoomedOutStroke);
+            host.FlushNow();
+
+            // Zoom back in by 200x (back to 1.0x for the original stroke).
+            var mIn = Matrix.Identity;
+            mIn.ScaleAt(200.0, 200.0, 320, 240);
+            original.Transform(mIn, false);
+            Ink_Canvas.MainWindow.ScaleStrokeDrawingAttributes(original, 200.0, 200.0);
+            inkCanvas.Strokes.Remove(zoomedOutStroke);
+            inkCanvas.Strokes.Add(reference);
+            host.FlushNow();
+
+            Check(Math.Abs(original.DrawingAttributes.Width - 3.0) < 1e-4,
+                $"Round-tripped width should be 3.0, got {original.DrawingAttributes.Width}");
+            Check(Math.Abs(original.StylusPoints[0].X - 100.0) < 0.1 && Math.Abs(original.StylusPoints[0].Y - 200.0) < 0.1,
+                $"Round-tripped start point drifted: {original.StylusPoints[0].ToPoint()}");
+
+            byte[] pixels = host.ReadBackPixels();
+            int origLit = 0, refLit = 0;
+            for (int y = 180; y <= 220; y++)
+                if (SamplePixel(pixels, 640, 200, y).A > 0) origLit++;
+            for (int y = 280; y <= 320; y++)
+                if (SamplePixel(pixels, 640, 200, y).A > 0) refLit++;
+            Check(origLit > 0 && Math.Abs(origLit - refLit) <= 1,
+                $"Round-tripped stroke thickness mismatch: orig={origLit}px vs ref={refLit}px");
+
+            Console.WriteLine($"  [PASS] TestShrinkDrawZoomBackPreservesOriginalStrokeWidth (orig={origLit}px, ref={refLit}px, width={original.DrawingAttributes.Width:F4})");
+        }
+
+        private static void TestDoubleBufferedAtomicBatchFlush()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 640, Height = 480 };
+            inkCanvas.Measure(new Size(640, 480));
+            inkCanvas.Arrange(new Rect(0, 0, 640, 480));
+
+            using var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "Host attach failed for atomic batch flush test");
+
+            var s = new Stroke(
+                new StylusPointCollection { new StylusPoint(60, 100, 0.5f), new StylusPoint(200, 100, 0.5f) },
+                new DrawingAttributes { Color = Colors.Red, Width = 10, Height = 10, IgnorePressure = true });
+            inkCanvas.Strokes.Add(s);
+            host.FlushNow();
+
+            var before = SamplePixel(host.ReadBackPixels(), 640, 130, 100);
+            Check(before.A >= 250 && before.R >= 250, "Initial stroke pixel should be red");
+
+            // Transform + width scale inside batch, flush synchronously without pumping Dispatcher.
+            var m = Matrix.Identity;
+            m.Translate(0, 150);
+            host.BeginBatchUpdate();
+            s.Transform(m, false);
+            Ink_Canvas.MainWindow.ScaleStrokeDrawingAttributes(s, 2.0, 2.0);
+            host.EndBatchUpdate(flushImmediately: true);
+
+            byte[] after = host.ReadBackPixels();
+            var oldPos = SamplePixel(after, 640, 130, 100);
+            var newPos = SamplePixel(after, 640, 130, 250);
+            Check(oldPos.A == 0, $"Old position must be cleared immediately after sync flush, got A={oldPos.A}");
+            Check(newPos.A >= 250 && newPos.R >= 250, $"New position must be drawn immediately after sync flush, got A={newPos.A}, R={newPos.R}");
+
+            Console.WriteLine("  [PASS] TestDoubleBufferedAtomicBatchFlush");
+        }
+
+        private static void TestSingleStrokeTailAppendFlushesSynchronously()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 400, Height = 300 };
+            inkCanvas.Measure(new Size(400, 300));
+            inkCanvas.Arrange(new Rect(0, 0, 400, 300));
+
+            using var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "Host attach failed for sync tail append test");
+            host.FlushNow();
+
+            var stroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(50, 120, 0.5f), new StylusPoint(250, 120, 0.5f) },
+                new DrawingAttributes { Color = Colors.Red, Width = 12, Height = 12, IgnorePressure = true });
+
+            // Add without calling FlushNow() or pumping the Dispatcher.
+            inkCanvas.Strokes.Add(stroke);
+
+            Check(!host.HasPendingWork, "Single tail-appended stroke must flush synchronously");
+            byte[] pixels = host.ReadBackPixels();
+            var px = SamplePixel(pixels, 400, 150, 120);
+            Check(px.A >= 250 && px.R >= 250,
+                $"Expected immediately rendered red pixel at (150,120), got BGRA=({px.B},{px.G},{px.R},{px.A})");
+
+            Console.WriteLine("  [PASS] TestSingleStrokeTailAppendFlushesSynchronously");
+        }
+
+        private static void TestBatchedAddAndMutateUsesIncrementalSyncFlush()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 400, Height = 300 };
+            inkCanvas.Measure(new Size(400, 300));
+            inkCanvas.Arrange(new Rect(0, 0, 400, 300));
+
+            using var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "Host attach failed for batched add+mutate test");
+            host.FlushNow();
+
+            var stroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(50, 60, 0.5f), new StylusPoint(250, 60, 0.5f) },
+                new DrawingAttributes { Color = Colors.Green, Width = 12, Height = 12, IgnorePressure = true });
+
+            host.BeginBatchUpdate();
+            inkCanvas.Strokes.Add(stroke);
+            // Simulate ProcessCommittedStroke mutating StylusPoints before the stroke has ever been drawn.
+            stroke.StylusPoints = new StylusPointCollection
+            {
+                new StylusPoint(50, 180, 0.5f),
+                new StylusPoint(250, 180, 0.5f)
+            };
+            Check(host.HasPendingWork, "Work must stay pending while inside BeginBatchUpdate");
+            host.EndBatchUpdate(flushImmediately: true);
+
+            Check(!host.HasPendingWork, "EndBatchUpdate(flushImmediately: true) must drain pending work");
+            byte[] pixels = host.ReadBackPixels();
+            var oldPos = SamplePixel(pixels, 400, 150, 60);
+            var newPos = SamplePixel(pixels, 400, 150, 180);
+            Check(oldPos.A == 0, $"Mutated-away position (150,60) must remain transparent, got A={oldPos.A}");
+            Check(newPos.A >= 250 && newPos.G >= 120,
+                $"Mutated target position (150,180) must be painted green immediately, got BGRA=({newPos.B},{newPos.G},{newPos.R},{newPos.A})");
+
+            Console.WriteLine("  [PASS] TestBatchedAddAndMutateUsesIncrementalSyncFlush");
+        }
+
+        private static void TestRealUInkBenchmark()
+        {
+            if (!File.Exists(SampleUInkPath))
+            {
+                Console.WriteLine($"  [SKIP] TestRealUInkBenchmark (sample file not found: {SampleUInkPath})");
+                return;
+            }
+
+            var sw = Stopwatch.StartNew();
+            var read = UInkReader.Read(SampleUInkPath, new UInkReadOptions { MaterializeContent = false });
+            long tRead = sw.ElapsedMilliseconds;
+            Check(read.Status != UInkReadStatus.Rejected, "UInkReader.Read failed on sample file");
+
+            sw.Restart();
+            var proj = UInkPageProjection.Build(read, 1.0, 1.0, null, UInkConversion.BlockToStroke);
+            long tProj = sw.ElapsedMilliseconds;
+            Check(proj.Pages.Count > 0, "Expected at least 1 page");
+            var strokes = proj.Pages[0].FinalStrokes;
+            Check(strokes.Count > 0, "Expected strokes on page 0");
+
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 1920, Height = 1080 };
+            inkCanvas.Measure(new Size(1920, 1080));
+            inkCanvas.Arrange(new Rect(0, 0, 1920, 1080));
+
+            using var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "GpuInkCanvasHost.TryAttach failed on benchmark canvas");
+
+            sw.Restart();
+            inkCanvas.Strokes.Add(strokes);
+            long tAdd = sw.ElapsedMilliseconds;
+            host.FlushNow();
+            long tFullGpu = sw.ElapsedMilliseconds;
+
+            byte[] pixels = host.ReadBackPixels();
+            int litPixels = 0;
+            for (int i = 3; i < pixels.Length; i += 4)
+                if (pixels[i] > 0) litPixels++;
+            double coveragePct = 100.0 * litPixels / (1920.0 * 1080.0);
+
+            // Incremental append 1 new stroke
+            var extraStroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(100, 100, 0.5f), new StylusPoint(500, 200, 0.7f) },
+                new DrawingAttributes { Color = Colors.Yellow, Width = 8, Height = 8, IgnorePressure = false });
+            sw.Restart();
+            inkCanvas.Strokes.Add(extraStroke);
+            host.FlushNow();
+            long tAppend = sw.ElapsedMilliseconds;
+
+            // Dirty-rect erase 1 stroke
+            sw.Restart();
+            inkCanvas.Strokes.Remove(extraStroke);
+            host.FlushNow();
+            long tErase = sw.ElapsedMilliseconds;
+
+            // Minimap preview render (352x198)
+            var bounds = strokes.GetBounds();
+            double scale = Math.Min(352.0 / Math.Max(1.0, bounds.Width), 198.0 / Math.Max(1.0, bounds.Height));
+            sw.Restart();
+            var preview = host.RenderPreviewBitmap(352, 198, scale, -bounds.X * scale, -bounds.Y * scale);
+            long tPreview = sw.ElapsedMilliseconds;
+            Check(preview != null, "RenderPreviewBitmap should return a valid bitmap");
+
+            Console.WriteLine($"  [BENCH] Real .uink ({strokes.Count} strokes, hw={host.IsHardware}, d3dImg={host.UsingD3DImage}):");
+            Console.WriteLine($"          UInkReader.Read:        {tRead} ms");
+            Console.WriteLine($"          UInkPageProjection:     {tProj} ms");
+            Console.WriteLine($"          Strokes.Add (detached): {tAdd} ms");
+            Console.WriteLine($"          Add + GPU Full Render:  {tFullGpu} ms (lit={coveragePct:F2}% of 1920x1080)");
+            Console.WriteLine($"          Incremental 1-stroke:   {tAppend} ms");
+            Console.WriteLine($"          Dirty-rect 1-erase:     {tErase} ms");
+            Console.WriteLine($"          Minimap 352x198:        {tPreview} ms");
+
+            Check(coveragePct > 5.0, $"Expected >5% lit pixels on real .uink, got {coveragePct:F2}%");
+            Check(tFullGpu < 250, $"Full GPU render too slow: {tFullGpu}ms (limit 250ms)");
+            Check(tAppend < 25, $"Incremental append too slow: {tAppend}ms (limit 25ms)");
+            Check(tErase < 50, $"Dirty-rect erase too slow: {tErase}ms (limit 50ms)");
+            Check(tPreview < 100, $"Minimap preview too slow: {tPreview}ms (limit 100ms)");
+
+            Console.WriteLine("  [PASS] TestRealUInkBenchmark");
+        }
+    }
+}
