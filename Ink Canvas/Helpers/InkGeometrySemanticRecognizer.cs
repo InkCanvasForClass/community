@@ -417,9 +417,13 @@ namespace Ink_Canvas.Helpers
 
                 // A WPF Stroke is indivisible. If any selected source also owns a
                 // pruned branch, replacing it would silently erase user ink.
+                var representedSources = candidate.Edges
+                    .SelectMany(edge => edge.SourceStrokes)
+                    .ToHashSet();
                 var discardedSources = component.Edges
                     .Where(edge => !candidate.Edges.Contains(edge))
                     .SelectMany(edge => edge.SourceStrokes)
+                    .Where(source => !representedSources.Contains(source))
                     .ToHashSet();
                 if (candidate.SourceStrokes.Any(discardedSources.Contains))
                     return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
@@ -473,7 +477,8 @@ namespace Ink_Canvas.Helpers
             if (stroke == null || stroke.StylusPoints == null || stroke.StylusPoints.Count < 2)
                 return false;
 
-            if (stroke.DrawingAttributes != null && stroke.DrawingAttributes.IsHighlighter)
+            if (stroke.DrawingAttributes != null &&
+                UInk.UInkConversion.IsLogicalHighlighter(stroke))
                 return false;
 
             var points = new List<Point>(stroke.StylusPoints.Count);
