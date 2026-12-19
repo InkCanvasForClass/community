@@ -690,7 +690,7 @@ namespace Ink_Canvas.Controls.Toolbar
                     window.SymbolIconDelete_MouseUp(sender, e);
                     break;
                 case SharedToolbarAction.InkFreeze:
-                    if (floating) window.ToggleInkFreeze_MouseUp(sender, e);
+                    if (floating) window.ToggleFreezeMode_MouseUp(sender, e);
                     else window.ToggleInkFreeze();
                     break;
                 case SharedToolbarAction.Gesture:

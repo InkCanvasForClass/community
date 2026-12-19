@@ -138,6 +138,12 @@
   <data name="Canvas_GroupTitle" xml:space="preserve">
     <value>画板</value>
   </data>
+  <data name="Canvas_FreezeBackgroundByDefault" xml:space="preserve">
+    <value>冻结背景</value>
+  </data>
+  <data name="Canvas_FreezeBackgroundByDefaultHint" xml:space="preserve">
+    <value>开启后，工具栏“冻结”定格当前屏幕画面；关闭后冻结当前页面墨迹。</value>
+  </data>
   <data name="Canvas_HideInkOnExit" xml:space="preserve">
     <value>退出画板模式后隐藏墨迹</value>
   </data>
@@ -458,5 +464,23 @@
   </data>
   <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
     <value>已保留原放映归档，本场批注已另存至 {0}。</value>
+  </data>
+  <data name="InkRecog_SolidGeometry" xml:space="preserve">
+    <value>立体几何识别</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContext" xml:space="preserve">
+    <value>识别上下文笔画数</value>
+  </data>
+  <data name="InkRecog_SolidCuboid" xml:space="preserve">
+    <value>长方体 / 正方体</value>
+  </data>
+  <data name="InkRecog_SolidSquarePyramid" xml:space="preserve">
+    <value>四棱锥</value>
+  </data>
+  <data name="InkRecog_SolidTriangularPrism" xml:space="preserve">
+    <value>三棱柱</value>
+  </data>
+  <data name="InkRecog_SolidTetrahedron" xml:space="preserve">
+    <value>四面体</value>
   </data>
 </root>

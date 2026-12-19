@@ -105,6 +105,53 @@
                         </handy:SettingsExpander.Items>
                     </handy:SettingsExpander>
 
+                    <handy:SettingsExpander x:Name="ExpanderSolidGeometry"
+                            Header="{x:Static props:CanvasStrings.InkRecog_SolidGeometry}"
+                            Visibility="{Binding IsOn, ElementName=CardEnableInkToShape, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            IsExpanded="{Binding IsOn, ElementName=ToggleSwitchEnableSolidGeometryRecognition, Mode=OneWay}"
+                            d:Visibility="Visible" d:IsExpanded="True">
+                        <handy:SettingsExpander.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Settings}" />
+                        </handy:SettingsExpander.HeaderIcon>
+                        <handy:Switch x:Name="ToggleSwitchEnableSolidGeometryRecognition"
+                                Toggled="ToggleSwitchEnableSolidGeometryRecognition_Toggled" />
+                        <handy:SettingsExpander.Items>
+                            <handy:SettingsCard Header="{x:Static props:CanvasStrings.InkRecog_SolidGeometryContext}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="SolidGeometryContextText"
+                                               VerticalAlignment="Center" FontFamily="{StaticResource MonoUIFontFamily}" TextAlignment="Right" />
+                                    <Slider x:Name="SolidGeometryContextSlider" Width="200" Minimum="5" Maximum="80"
+                                            Value="20" TickFrequency="5" IsSnapToTickEnabled="True"
+                                            ValueChanged="SolidGeometryContextSlider_ValueChanged" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard HorizontalContentAlignment="Left">
+                                <CheckBox x:Name="ToggleCheckboxSolidGeometryCuboid"
+                                          Content="{x:Static props:CanvasStrings.InkRecog_SolidCuboid}"
+                                          Checked="SolidGeometryType_CheckedChanged"
+                                          Unchecked="SolidGeometryType_CheckedChanged" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard HorizontalContentAlignment="Left">
+                                <CheckBox x:Name="ToggleCheckboxSolidGeometrySquarePyramid"
+                                          Content="{x:Static props:CanvasStrings.InkRecog_SolidSquarePyramid}"
+                                          Checked="SolidGeometryType_CheckedChanged"
+                                          Unchecked="SolidGeometryType_CheckedChanged" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard HorizontalContentAlignment="Left">
+                                <CheckBox x:Name="ToggleCheckboxSolidGeometryTriangularPrism"
+                                          Content="{x:Static props:CanvasStrings.InkRecog_SolidTriangularPrism}"
+                                          Checked="SolidGeometryType_CheckedChanged"
+                                          Unchecked="SolidGeometryType_CheckedChanged" />
+                            </handy:SettingsCard>
+                            <handy:SettingsCard HorizontalContentAlignment="Left">
+                                <CheckBox x:Name="ToggleCheckboxSolidGeometryTetrahedron"
+                                          Content="{x:Static props:CanvasStrings.InkRecog_SolidTetrahedron}"
+                                          Checked="SolidGeometryType_CheckedChanged"
+                                          Unchecked="SolidGeometryType_CheckedChanged" />
+                            </handy:SettingsCard>
+                        </handy:SettingsExpander.Items>
+                    </handy:SettingsExpander>
+
                     <handy:SettingsExpander x:Name="ExpanderAutoStraightenLine"
                             Header="{x:Static props:CanvasStrings.InkRecog_AutoStraightLine}"
                             IsExpanded="{Binding IsOn, ElementName=ToggleSwitchAutoStraightenLine, Mode=OneWay}"

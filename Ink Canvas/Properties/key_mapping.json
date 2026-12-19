@@ -295,6 +295,30 @@
                                           "NewKey":  "InkRecog_EnableInkRecognition",
                                           "Group":  "CanvasStrings"
                                       },
+    "InkRecog_SolidGeometry":  {
+        "NewKey":  "InkRecog_SolidGeometry",
+        "Group":  "CanvasStrings"
+    },
+    "InkRecog_SolidGeometryContext":  {
+        "NewKey":  "InkRecog_SolidGeometryContext",
+        "Group":  "CanvasStrings"
+    },
+    "InkRecog_SolidCuboid":  {
+        "NewKey":  "InkRecog_SolidCuboid",
+        "Group":  "CanvasStrings"
+    },
+    "InkRecog_SolidSquarePyramid":  {
+        "NewKey":  "InkRecog_SolidSquarePyramid",
+        "Group":  "CanvasStrings"
+    },
+    "InkRecog_SolidTriangularPrism":  {
+        "NewKey":  "InkRecog_SolidTriangularPrism",
+        "Group":  "CanvasStrings"
+    },
+    "InkRecog_SolidTetrahedron":  {
+        "NewKey":  "InkRecog_SolidTetrahedron",
+        "Group":  "CanvasStrings"
+    },
     "ThemePanel_Hint_1":  {
                               "NewKey":  "ThemePanel_Hint_1",
                               "Group":  "ThemeStrings"

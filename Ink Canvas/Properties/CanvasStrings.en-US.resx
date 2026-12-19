@@ -138,6 +138,12 @@
   <data name="Canvas_GroupTitle" xml:space="preserve">
     <value>Canvas</value>
   </data>
+  <data name="Canvas_FreezeBackgroundByDefault" xml:space="preserve">
+    <value>Freeze screen background by default</value>
+  </data>
+  <data name="Canvas_FreezeBackgroundByDefaultHint" xml:space="preserve">
+    <value>When enabled, the Freeze button captures the current screen; when disabled, it freezes the current ink instead.</value>
+  </data>
   <data name="Canvas_HideInkOnExit" xml:space="preserve">
     <value>Hide ink when leaving canvas</value>
   </data>
@@ -458,5 +464,23 @@
   </data>
   <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
     <value>The original slide archive was preserved. This show was saved to {0}.</value>
+  </data>
+  <data name="InkRecog_SolidGeometry" xml:space="preserve">
+    <value>Solid geometry recognition</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContext" xml:space="preserve">
+    <value>Recent strokes used as recognition context</value>
+  </data>
+  <data name="InkRecog_SolidCuboid" xml:space="preserve">
+    <value>Cuboid / cube</value>
+  </data>
+  <data name="InkRecog_SolidSquarePyramid" xml:space="preserve">
+    <value>Square pyramid</value>
+  </data>
+  <data name="InkRecog_SolidTriangularPrism" xml:space="preserve">
+    <value>Triangular prism</value>
+  </data>
+  <data name="InkRecog_SolidTetrahedron" xml:space="preserve">
+    <value>Tetrahedron</value>
   </data>
 </root>

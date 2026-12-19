@@ -104,6 +104,10 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_GroupTitle => ResourceManager.GetString(nameof(Canvas_GroupTitle), _resourceCulture);
 
+        public static string Canvas_FreezeBackgroundByDefault => ResourceManager.GetString(nameof(Canvas_FreezeBackgroundByDefault), _resourceCulture);
+
+        public static string Canvas_FreezeBackgroundByDefaultHint => ResourceManager.GetString(nameof(Canvas_FreezeBackgroundByDefaultHint), _resourceCulture);
+
         public static string Canvas_HideInkOnExit => ResourceManager.GetString(nameof(Canvas_HideInkOnExit), _resourceCulture);
 
         public static string Canvas_HideStrokeWhenSelectingHint => ResourceManager.GetString(nameof(Canvas_HideStrokeWhenSelectingHint), _resourceCulture);
@@ -221,6 +225,18 @@ namespace Ink_Canvas.Properties
         public static string InkRecog_BlockTriFakePressure => ResourceManager.GetString(nameof(InkRecog_BlockTriFakePressure), _resourceCulture);
 
         public static string InkRecog_EnableInkRecognition => ResourceManager.GetString(nameof(InkRecog_EnableInkRecognition), _resourceCulture);
+
+        public static string InkRecog_SolidGeometry => ResourceManager.GetString(nameof(InkRecog_SolidGeometry), _resourceCulture);
+
+        public static string InkRecog_SolidGeometryContext => ResourceManager.GetString(nameof(InkRecog_SolidGeometryContext), _resourceCulture);
+
+        public static string InkRecog_SolidCuboid => ResourceManager.GetString(nameof(InkRecog_SolidCuboid), _resourceCulture);
+
+        public static string InkRecog_SolidSquarePyramid => ResourceManager.GetString(nameof(InkRecog_SolidSquarePyramid), _resourceCulture);
+
+        public static string InkRecog_SolidTriangularPrism => ResourceManager.GetString(nameof(InkRecog_SolidTriangularPrism), _resourceCulture);
+
+        public static string InkRecog_SolidTetrahedron => ResourceManager.GetString(nameof(InkRecog_SolidTetrahedron), _resourceCulture);
 
         public static string InkRecog_FixEllipse => ResourceManager.GetString(nameof(InkRecog_FixEllipse), _resourceCulture);
 
