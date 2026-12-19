@@ -32,6 +32,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             UpdateSliderText(LineStraightenSensitivitySlider, LineStraightenSensitivityText, "{0:F2}");
             UpdateSliderText(PauseStraightenDelaySlider, PauseStraightenDelayText, "{0:0} ms");
             UpdateSliderText(LineEndpointSnappingThresholdSlider, LineEndpointSnappingThresholdText, "{0:0}");
+            UpdateSliderText(SolidGeometryContextSlider, SolidGeometryContextText, "{0:0}");
         }
 
         private void UpdateSliderText(Slider slider, TextBlock textBlock, string format)
@@ -63,6 +64,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     ToggleCheckboxEnableInkToShapeRectangle.IsChecked = settings.InkToShape.IsInkToShapeRectangle;
                     ToggleCheckboxEnableInkToShapeRounded.IsChecked = settings.InkToShape.IsInkToShapeRounded;
                     LineStraightenSensitivitySlider.Value = settings.InkToShape.LineStraightenSensitivity;
+                    ToggleSwitchEnableSolidGeometryRecognition.IsOn = settings.InkToShape.EnableSolidGeometryRecognition;
+                    SolidGeometryContextSlider.Value = Math.Max(5, Math.Min(80, settings.InkToShape.SolidGeometryContextStrokeCount));
+                    ToggleCheckboxSolidGeometryCuboid.IsChecked = settings.InkToShape.SolidGeometryEnableCuboid;
+                    ToggleCheckboxSolidGeometrySquarePyramid.IsChecked = settings.InkToShape.SolidGeometryEnableSquarePyramid;
+                    ToggleCheckboxSolidGeometryTriangularPrism.IsChecked = settings.InkToShape.SolidGeometryEnableTriangularPrism;
+                    ToggleCheckboxSolidGeometryTetrahedron.IsChecked = settings.InkToShape.SolidGeometryEnableTetrahedron;
                 }
 
                 if (settings.Canvas != null)
@@ -171,6 +178,34 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             if (!_isLoaded) return;
             SettingsManager.Settings.InkToShape.IsInkToShapeRounded = (bool)ToggleCheckboxEnableInkToShapeRounded.IsChecked;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void ToggleSwitchEnableSolidGeometryRecognition_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            SettingsManager.Settings.InkToShape.EnableSolidGeometryRecognition =
+                ToggleSwitchEnableSolidGeometryRecognition.IsOn;
+            ExpanderSolidGeometry.IsExpanded = ToggleSwitchEnableSolidGeometryRecognition.IsOn;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void SolidGeometryContextSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            UpdateSliderText(SolidGeometryContextSlider, SolidGeometryContextText, "{0:0}");
+            if (!_isLoaded) return;
+            SettingsManager.Settings.InkToShape.SolidGeometryContextStrokeCount = (int)Math.Round(e.NewValue);
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void SolidGeometryType_CheckedChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            var settings = SettingsManager.Settings.InkToShape;
+            settings.SolidGeometryEnableCuboid = ToggleCheckboxSolidGeometryCuboid.IsChecked == true;
+            settings.SolidGeometryEnableSquarePyramid = ToggleCheckboxSolidGeometrySquarePyramid.IsChecked == true;
+            settings.SolidGeometryEnableTriangularPrism = ToggleCheckboxSolidGeometryTriangularPrism.IsChecked == true;
+            settings.SolidGeometryEnableTetrahedron = ToggleCheckboxSolidGeometryTetrahedron.IsChecked == true;
             SettingsManager.SaveSettingsToFile();
         }
 

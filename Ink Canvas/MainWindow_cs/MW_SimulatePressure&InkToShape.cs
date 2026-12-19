@@ -634,9 +634,12 @@ namespace Ink_Canvas
                     strokeForHandwritingBeautify = inkCanvas.Strokes[inkCanvas.Strokes.Count - 1];
 
 
-                if (ShapeRecognitionRouter.ShouldRunShapeRecognition(
-                        Settings.InkToShape.IsInkToShapeEnabled,
-                        ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine)))
+                bool runRegularShapeRecognition = ShapeRecognitionRouter.ShouldRunShapeRecognition(
+                    Settings.InkToShape.IsInkToShapeEnabled,
+                    ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine));
+                bool runSolidGeometryRecognition = Settings.InkToShape.IsInkToShapeEnabled &&
+                    Settings.InkToShape.EnableSolidGeometryRecognition;
+                if (runRegularShapeRecognition || runSolidGeometryRecognition)
                 {
                     async Task InkToShapeProcessCoreAsync()
                     {
@@ -661,6 +664,104 @@ namespace Ink_Canvas
 
                             // 处理矩形参考线系统
                             ProcessRectangleGuideLines(e.Stroke);
+
+                            // Recognize a complete hand-drawn wireframe independently of the 2D shape engine.
+                            var geometryActiveStroke = wasStraightened &&
+                                                       straightStrokeForHandwritingKey != null &&
+                                                       inkCanvas.Strokes.Contains(straightStrokeForHandwritingKey)
+                                ? straightStrokeForHandwritingKey
+                                : e.Stroke;
+                            var geometryResult = InkGeometryRecognitionResult.Empty;
+                            if (runSolidGeometryRecognition)
+                            {
+                                geometryResult = InkGeometrySemanticRecognizer.Recognize(
+                                    inkCanvas.Strokes,
+                                    geometryActiveStroke,
+                                    Settings.InkToShape.SolidGeometryContextStrokeCount,
+                                    Settings.InkToShape.SolidGeometryEnableCuboid,
+                                    Settings.InkToShape.SolidGeometryEnableSquarePyramid,
+                                    Settings.InkToShape.SolidGeometryEnableTriangularPrism,
+                                    Settings.InkToShape.SolidGeometryEnableTetrahedron);
+                            }
+
+                            if (geometryResult.IsSuccess)
+                            {
+                                var geometryReplacements = new StrokeCollection();
+                                foreach (var segment in geometryResult.Segments)
+                                {
+                                    var attributes = segment.SourceStroke?.DrawingAttributes?.Clone()
+                                                     ?? inkCanvas.DefaultDrawingAttributes.Clone();
+                                    attributes.FitToCurve = false;
+                                    double dx = segment.End.X - segment.Start.X;
+                                    double dy = segment.End.Y - segment.Start.Y;
+                                    double length = Math.Sqrt(dx * dx + dy * dy);
+                                    if (length < 0.5)
+                                        continue;
+
+                                    bool dashed = segment.Visibility == InkGeometryEdgeVisibility.Hidden ||
+                                                  segment.LineStyle == InkGeometryLineStyle.Dashed;
+                                    double dashLength = Math.Max(8.0, attributes.Width * 4.0);
+                                    double gapLength = Math.Max(5.0, attributes.Width * 2.0);
+                                    double period = dashLength + gapLength;
+                                    if (dashed)
+                                    {
+                                        for (double offset = 0; offset < length; offset += period)
+                                        {
+                                            double endOffset = Math.Min(length, offset + dashLength);
+                                            var dashPoints = new StylusPointCollection
+                                            {
+                                                new StylusPoint(segment.Start.X + dx * (offset / length),
+                                                    segment.Start.Y + dy * (offset / length), 0.5f),
+                                                new StylusPoint(segment.Start.X + dx * (endOffset / length),
+                                                    segment.Start.Y + dy * (endOffset / length), 0.5f)
+                                            };
+                                            var dashStroke = new Stroke(dashPoints)
+                                            {
+                                                DrawingAttributes = attributes.Clone()
+                                            };
+                                            dashStroke.AddPropertyData(
+                                                Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                            UInk.IccShapeDescriptor.Recognize(
+                                                dashStroke, UInk.IccShapeDescriptor.Tool.Line);
+                                            geometryReplacements.Add(dashStroke);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        var linePoints = new StylusPointCollection
+                                        {
+                                            new StylusPoint(segment.Start.X, segment.Start.Y, 0.5f),
+                                            new StylusPoint(segment.End.X, segment.End.Y, 0.5f)
+                                        };
+                                        var correctedEdge = new Stroke(linePoints)
+                                        {
+                                            DrawingAttributes = attributes.Clone()
+                                        };
+                                        correctedEdge.AddPropertyData(
+                                            Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
+                                        UInk.IccShapeDescriptor.Recognize(
+                                            correctedEdge, UInk.IccShapeDescriptor.Tool.Line);
+                                        geometryReplacements.Add(correctedEdge);
+                                    }
+                                }
+
+                                if (geometryReplacements.Count > 0)
+                                {
+                                    ReplaceStrokesSafely(
+                                        geometryResult.StrokesToRemove,
+                                        geometryReplacements,
+                                        geometryActiveStroke);
+                                    newStrokes = new StrokeCollection();
+                                    LogHelper.WriteLogToFile(
+                                        $"[几何语义] 识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，拓扑规则评分={geometryResult.TopologyScore:P0}",
+                                        LogHelper.LogType.Info);
+                                    return;
+                                }
+                            }
+
+                            // Keep the existing 2D correction path gated by its original settings.
+                            if (!runRegularShapeRecognition)
+                                return;
 
                             InkShapeRecognitionResult result = InkShapeRecognitionResult.Empty;
                             if (useWinRt)

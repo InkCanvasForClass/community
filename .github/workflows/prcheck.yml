@@ -15,6 +15,21 @@ permissions:
   contents: read
 
 jobs:
+  geometry-regression:
+    name: Geometry Regression (offline x64)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+      - name: Run solid geometry semantic regressions
+        run: dotnet run --project tests/InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --geometry-only
+
   palm-eraser-regression:
     name: Palm Eraser Undo Regression (offline x64)
     runs-on: windows-latest
