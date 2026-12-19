@@ -537,7 +537,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     DetailReadmeFallback.Visibility = Visibility.Collapsed;
                 });
             }
-            catch (System.Threading.OperationCanceledException)
+            catch (System.OperationCanceledException)
             {
                 // Selection changed or the page was unloaded; this is not a README failure.
             }
