@@ -181,8 +181,16 @@ namespace InkCanvas.FloatingBar.Tests
                     "annotation mode should not be click-through");
                 Check((annotationStyle & WsExToolWindow) != 0,
                     "annotation mode is missing WS_EX_TOOLWINDOW and can freeze lower windows");
-                if (_window.IsUsingWindowChromeRendering)
+                if (DwmCompositionHelper.IsCompositionEnabled())
                 {
+                    Check(_window.IsUsingWindowChromeRendering,
+                        "main window unexpectedly fell back from WindowChrome rendering");
+                    Check(!_window.AllowsTransparency,
+                        "WindowChrome main window enabled AllowsTransparency");
+                    var chrome = WindowChrome.GetWindowChrome(_window);
+                    Check(chrome != null
+                          && chrome.GlassFrameThickness == WindowChrome.GlassFrameCompleteThickness,
+                        "WindowChrome main window lost its DWM glass frame");
                     Check((annotationStyle & WsExLayered) != 0,
                         "annotation WindowChrome window lost WS_EX_LAYERED");
                 }
