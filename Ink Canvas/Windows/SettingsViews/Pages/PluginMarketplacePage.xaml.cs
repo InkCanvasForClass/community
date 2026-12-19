@@ -23,6 +23,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private MergedPluginInfo _selectedPlugin;
 
         private bool _marketSubscribed;
+        private bool _isRefreshingPluginList;
 
         // Prevent stale README responses from replacing the currently selected plugin's document.
         private long _readmeRequestVersion;
@@ -94,7 +95,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
             // 官方源始终可见在最前
             SourceCombo.Items.Insert(0, PluginMarketSourcesService.DisplayNameOf(PluginMarketSourcesService.OfficialSource));
-            if (string.Equals(active.Id, PluginMarketSourcesService.OfficialSource.Id, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(active.Id, PluginMarketSourcesService.OfficialSource.Id, StringComparison.Ordinal))
                 selected = 0;
             SourceCombo.SelectedIndex = selected;
         }
@@ -224,17 +225,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     var selectedPluginId = _selectedPlugin?.Id;
                     _allPlugins = _market.MergedPlugins ?? new List<MergedPluginInfo>();
+                    var updated = string.IsNullOrEmpty(selectedPluginId)
+                        ? null
+                        : _allPlugins.FirstOrDefault(p => p.Id == selectedPluginId);
+
+                    // Update the selected model before rebuilding the list so the old instance
+                    // is not mistaken for a removed plugin and its README state stays intact.
+                    if (updated != null)
+                        _selectedPlugin = updated;
+
                     RefreshList();
 
-                    if (!string.IsNullOrEmpty(selectedPluginId))
-                    {
-                        var updated = _allPlugins.FirstOrDefault(p => p.Id == selectedPluginId);
-                        if (updated != null)
-                        {
-                            _selectedPlugin = updated;
-                            ShowDetail(updated);
-                        }
-                    }
+                    if (updated != null)
+                        ShowDetail(updated);
                 }
             });
         }
@@ -257,17 +260,26 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 return true;
             }).ToList();
 
-            PluginListBox.Items.Clear();
-            foreach (var p in filtered)
+            _isRefreshingPluginList = true;
+            try
             {
-                PluginListBox.Items.Add(CreatePluginListItem(p));
+                PluginListBox.Items.Clear();
+                foreach (var p in filtered)
+                {
+                    var item = CreatePluginListItem(p);
+                    PluginListBox.Items.Add(item);
+                    if (_selectedPlugin != null && string.Equals(p.Id, _selectedPlugin.Id, StringComparison.Ordinal))
+                        PluginListBox.SelectedItem = item;
+                }
+            }
+            finally
+            {
+                _isRefreshingPluginList = false;
             }
 
-            // 如果当前选中的插件不在列表中，清空详情
-            if (_selectedPlugin != null && !filtered.Contains(_selectedPlugin))
-            {
+            // 如果当前选中的插件不在筛选结果中，清空详情。
+            if (_selectedPlugin != null && !filtered.Any(p => string.Equals(p.Id, _selectedPlugin.Id, StringComparison.Ordinal)))
                 ShowEmptyState();
-            }
         }
 
         private iNKORE.UI.WPF.Modern.Controls.ListViewItem CreatePluginListItem(MergedPluginInfo p)
@@ -463,6 +475,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 CancelReadmeLoad();
                 DetailReadmeViewer.Document = null;
+                DetailReadmeFallback.Text = PluginStrings.Market_NoReadme;
                 DetailReadmeFallback.Visibility = Visibility.Visible;
                 return;
             }
@@ -537,9 +550,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     DetailReadmeFallback.Visibility = Visibility.Collapsed;
                 });
             }
-            catch (System.OperationCanceledException)
+            catch (System.OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
-                // Selection changed or the page was unloaded; this is not a README failure.
+                // The selected plugin changed or the page was unloaded.
             }
             catch (Exception ex)
             {
@@ -588,6 +601,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void PluginListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (_isRefreshingPluginList) return;
+
             var selectedItem = PluginListBox.SelectedItem as iNKORE.UI.WPF.Modern.Controls.ListViewItem;
             var plugin = selectedItem?.Tag as MergedPluginInfo;
             if (plugin != null)
