@@ -158,19 +158,33 @@ namespace Ink_Canvas
                 if (screenDc == IntPtr.Zero)
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "无法获取桌面设备上下文。");
 
-                bitmapDc = bitmap.GetHdc();
-                if (!BitBlt(
-                    bitmapDc,
-                    0,
-                    0,
-                    bounds.Width,
-                    bounds.Height,
-                    screenDc,
-                    bounds.Left,
-                    bounds.Top,
-                    Srccopy | CaptureBlt))
+                using (var bitmapGraphics = Graphics.FromImage(bitmap))
                 {
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "复制屏幕背景失败。");
+                    bitmapDc = bitmapGraphics.GetHdc();
+                    try
+                    {
+                        if (!BitBlt(
+                            bitmapDc,
+                            0,
+                            0,
+                            bounds.Width,
+                            bounds.Height,
+                            screenDc,
+                            bounds.Left,
+                            bounds.Top,
+                            Srccopy | CaptureBlt))
+                        {
+                            throw new Win32Exception(Marshal.GetLastWin32Error(), "复制屏幕背景失败。");
+                        }
+                    }
+                    finally
+                    {
+                        if (bitmapDc != IntPtr.Zero)
+                        {
+                            bitmapGraphics.ReleaseHdc(bitmapDc);
+                            bitmapDc = IntPtr.Zero;
+                        }
+                    }
                 }
 
                 captureSucceeded = true;
@@ -179,7 +193,7 @@ namespace Ink_Canvas
             finally
             {
                 if (bitmapDc != IntPtr.Zero)
-                    bitmap.ReleaseHdc(bitmapDc);
+                    throw new InvalidOperationException("释放位图设备上下文失败。");
                 if (screenDc != IntPtr.Zero)
                     ReleaseDC(IntPtr.Zero, screenDc);
                 if (!captureSucceeded)
