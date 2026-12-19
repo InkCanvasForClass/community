@@ -23,6 +23,12 @@ namespace Ink_Canvas.Helpers
             typeof(PopupRoundedRegion),
             new PropertyMetadata(0d, OnCornerRadiusChanged));
 
+        public static readonly DependencyProperty BackdropBrushProperty = DependencyProperty.RegisterAttached(
+            "BackdropBrush",
+            typeof(Brush),
+            typeof(PopupRoundedRegion),
+            new PropertyMetadata(null, OnBackdropBrushChanged));
+
         public static double GetCornerRadius(DependencyObject element)
         {
             return (double)element.GetValue(CornerRadiusProperty);
@@ -31,6 +37,16 @@ namespace Ink_Canvas.Helpers
         public static void SetCornerRadius(DependencyObject element, double value)
         {
             element.SetValue(CornerRadiusProperty, value);
+        }
+
+        public static Brush GetBackdropBrush(DependencyObject element)
+        {
+            return (Brush)element.GetValue(BackdropBrushProperty);
+        }
+
+        public static void SetBackdropBrush(DependencyObject element, Brush value)
+        {
+            element.SetValue(BackdropBrushProperty, value);
         }
 
         private sealed class State
@@ -52,6 +68,8 @@ namespace Ink_Canvas.Helpers
             public int RegionBottom;
             public int RadiusX;
             public int RadiusY;
+            public bool HasBackdropColor;
+            public Color BackdropColor;
 
             public void Invalidate()
             {
@@ -64,6 +82,11 @@ namespace Ink_Canvas.Helpers
                 RegionBottom = 0;
                 RadiusX = 0;
                 RadiusY = 0;
+            }
+
+            public void InvalidateBackdropColor()
+            {
+                HasBackdropColor = false;
             }
         }
 
@@ -123,6 +146,15 @@ namespace Ink_Canvas.Helpers
             {
                 Detach(popup, state);
                 States.Remove(popup);
+            }
+        }
+
+        private static void OnBackdropBrushChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is Popup popup && popup.IsOpen && States.TryGetValue(popup, out State state))
+            {
+                state.InvalidateBackdropColor();
+                UpdateRegion(popup);
             }
         }
 
@@ -224,8 +256,11 @@ namespace Ink_Canvas.Helpers
                     return IntPtr.Zero;
                 };
                 source.AddHook(state.SourceHook);
+                state.InvalidateBackdropColor();
                 state.Invalidate();
             }
+
+            ApplyBackdropColor(popup, source, state);
 
             if (!GetClientRect(source.Handle, out NativeRect rect)) return;
             int clientWidth = rect.Right - rect.Left;
@@ -303,6 +338,30 @@ namespace Ink_Canvas.Helpers
             state.RegionBottom = regionBottom;
             state.RadiusX = radiusX;
             state.RadiusY = radiusY;
+        }
+
+        private static void ApplyBackdropColor(Popup popup, HwndSource source, State state)
+        {
+            if (source.CompositionTarget == null) return;
+
+            Brush brush = GetBackdropBrush(popup)
+                          ?? popup.TryFindResource("FloatingBarAccentBrush") as Brush
+                          ?? popup.TryFindResource("FloatingBarBorderBrush") as Brush;
+            Color color = Color.FromRgb(0, 0, 0);
+            if (brush is SolidColorBrush solid)
+            {
+                color = solid.Color;
+            }
+            else if (brush is GradientBrush gradient && gradient.GradientStops.Count > 0)
+            {
+                color = gradient.GradientStops[0].Color;
+            }
+            color = Color.FromArgb(255, color.R, color.G, color.B);
+
+            if (state.HasBackdropColor && state.BackdropColor == color) return;
+            source.CompositionTarget.BackgroundColor = color;
+            state.BackdropColor = color;
+            state.HasBackdropColor = true;
         }
 
         private static void Detach(Popup popup, State state)

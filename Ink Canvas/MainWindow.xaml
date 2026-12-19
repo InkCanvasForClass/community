@@ -1289,11 +1289,11 @@
                 <localControls:GesturePopupContent x:Name="FloatingBarGesturePopupContent" />
             </Popup>
             <!--白板按钮右键二级菜单-->
-            <Popup x:Name="WhiteboardModeSelectionPopup" Placement="Custom" AllowsTransparency="False" helpers:PopupRoundedRegion.CornerRadius="6" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="WhiteboardModeSelectionPopup" Placement="Custom" AllowsTransparency="False" helpers:PopupRoundedRegion.CornerRadius="6" helpers:PopupRoundedRegion.BackdropBrush="{DynamicResource CardStrokeColorDefaultBrush}" StaysOpen="True" IsOpen="False">
                 <localControls:WhiteboardModeSelectionPopupContent x:Name="WhiteboardModeSelectionContent" />
             </Popup>
             <!--墨迹选择栏：插入白板目标选择菜单-->
-            <Popup x:Name="InsertToWhiteboardPopup" Placement="Custom" AllowsTransparency="False" helpers:PopupRoundedRegion.CornerRadius="6" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="InsertToWhiteboardPopup" Placement="Custom" AllowsTransparency="False" helpers:PopupRoundedRegion.CornerRadius="6" helpers:PopupRoundedRegion.BackdropBrush="{DynamicResource CardStrokeColorDefaultBrush}" StaysOpen="True" IsOpen="False">
                 <localControls:WhiteboardModeSelectionPopupContent x:Name="InsertToWhiteboardContent" />
             </Popup>
         </Grid>

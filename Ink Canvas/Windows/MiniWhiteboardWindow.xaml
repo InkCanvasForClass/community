@@ -211,6 +211,7 @@
         <Popup x:Name="ColorPalettePopup" PlacementTarget="{Binding ElementName=ColorBtn}"
                Placement="Top" StaysOpen="True" AllowsTransparency="False"
                helpers:PopupRoundedRegion.CornerRadius="6"
+               helpers:PopupRoundedRegion.BackdropBrush="{DynamicResource FloatingBarBorderBrush}"
                HorizontalOffset="-30" VerticalOffset="-4"
                Closed="ColorPalettePopup_Closed">
             <Border Background="{DynamicResource FloatingBarPopupBackgroundBrush}"
