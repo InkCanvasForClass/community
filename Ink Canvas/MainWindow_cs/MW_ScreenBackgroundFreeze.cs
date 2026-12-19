@@ -127,7 +127,7 @@ namespace Ink_Canvas
         private Bitmap CaptureCurrentDisplay()
         {
             var handle = new WindowInteropHelper(this).Handle;
-            if (!GetWindowRect(handle, out var nativeBounds))
+            if (!GetScreenFreezeWindowRect(handle, out var nativeBounds))
                 throw new InvalidOperationException("无法获取冻结背景窗口的屏幕范围。");
 
             // Capture exactly the visible overlay bounds. In the Windows 11
@@ -194,7 +194,7 @@ namespace Ink_Canvas
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+        private static extern bool GetScreenFreezeWindowRect(IntPtr hWnd, out NativeRect rect);
 
         [DllImport("gdi32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
