@@ -180,7 +180,9 @@ namespace Ink_Canvas.Helpers
             dictionary["FloatingBarAccentBrush"] = new SolidColorBrush(Color.FromRgb(37, 99, 235));
             dictionary["FloatingBarButtonHoverBrush"] = new SolidColorBrush(Color.FromArgb(0x22, 0x25, 0x63, 0xEB));
             dictionary["FloatingBarButtonPressedBrush"] = new SolidColorBrush(Color.FromArgb(0x44, 0x25, 0x63, 0xEB));
-            dictionary["FloatingBarPopupBackgroundBrush"] = Application.Current.TryFindResource("ToolsPopupBackground") ?? dictionary["FloatingBarBackgroundBrush"];
+            dictionary["FloatingBarPopupBackgroundBrush"] = MakeOpaqueBrush(
+                Application.Current.TryFindResource("ToolsPopupBackground") as Brush
+                ?? dictionary["FloatingBarBackgroundBrush"] as Brush);
             dictionary["FloatingBarPopupInnerBackgroundBrush"] = Application.Current.TryFindResource("ToolsPopupInnerBackground") ?? dictionary["FloatingBarBackgroundBrush"];
             dictionary["FloatingBarPopupInnerBorderBrush"] = Application.Current.TryFindResource("ToolsPopupInnerBorderBrush") ?? dictionary["FloatingBarBorderBrush"];
             dictionary["FloatingBarPopupTitleForegroundBrush"] = Application.Current.TryFindResource("ToolsPopupTitleForeground") ?? dictionary["FloatingBarForegroundBrush"];
@@ -196,12 +198,25 @@ namespace Ink_Canvas.Helpers
 
             try
             {
-                var dictionary = theme.IsBuiltIn
-                    ? CreateBuiltInThemeDictionary()
-                    : new ResourceDictionary
+                ResourceDictionary dictionary;
+                if (theme.IsBuiltIn)
+                {
+                    dictionary = CreateBuiltInThemeDictionary();
+                }
+                else
+                {
+                    var themeDictionary = new ResourceDictionary
                     {
                         Source = new Uri(Path.Combine(theme.Path, "Theme.xaml"), UriKind.Absolute)
                     };
+                    var popupSource = themeDictionary["FloatingBarPopupBackgroundBrush"] as Brush
+                                      ?? themeDictionary["FloatingBarBackgroundBrush"] as Brush;
+                    dictionary = new ResourceDictionary();
+                    dictionary.MergedDictionaries.Add(themeDictionary);
+                    // 非透明弹层不再经过分层窗口的逐像素 alpha，统一派生不透明弹层底色，
+                    // 防止暗色/半透明浮动栏主题把弹层背景一起带成半透明。
+                    dictionary["FloatingBarPopupBackgroundBrush"] = MakeOpaqueBrush(popupSource);
+                }
 
                 var resources = Application.Current.Resources;
                 if (_themeDictionary != null) resources.MergedDictionaries.Remove(_themeDictionary);
@@ -271,6 +286,22 @@ namespace Ink_Canvas.Helpers
             };
             // 追加到末尾，优先级高于 _themeDictionary 与亮/暗主题字典
             resources.MergedDictionaries.Add(_colorfulOverlayDictionary);
+        }
+
+        private static Brush MakeOpaqueBrush(Brush brush)
+        {
+            Color color = Color.FromRgb(0x1F, 0x1F, 0x1F);
+            if (brush is SolidColorBrush solid)
+            {
+                color = solid.Color;
+            }
+            else if (brush is GradientBrush gradient && gradient.GradientStops.Count > 0)
+            {
+                color = gradient.GradientStops[0].Color;
+            }
+            var opaque = new SolidColorBrush(Color.FromArgb(0xFF, color.R, color.G, color.B));
+            opaque.Freeze();
+            return opaque;
         }
     }
 }

@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
+using Ink_Canvas.Windows;
 
 namespace Ink_Canvas.Controls
 {
@@ -101,10 +102,40 @@ namespace Ink_Canvas.Controls
             // 关闭长按/轻扫等系统手势，避免触摸首击被手势识别器吞掉。
             TapClickHelper.DisableStylusGestures(this);
             _shadowEffect = RootBorder.Effect as DropShadowEffect;
+            _shadowEnabled = _shadowEffect != null;
             ApplyDirection(Direction);
         }
 
         private readonly DropShadowEffect _shadowEffect;
+        private bool _shadowEnabled;
+        private bool _externalShadowHosted;
+        private ClickThroughShadowHost _externalShadowHost;
+
+        internal Border ShadowTarget => RootBorder;
+
+        internal DropShadowEffect ShadowEffect => _shadowEffect;
+
+        internal bool IsShadowEnabled => _shadowEnabled;
+
+        internal event EventHandler ShadowChanged;
+
+        internal void AttachExternalShadow(ClickThroughShadowHost host)
+        {
+            if (_shadowEffect == null || host == null) return;
+            _externalShadowHosted = true;
+            if (!ReferenceEquals(_externalShadowHost, host))
+            {
+                if (_externalShadowHost != null)
+                    ShadowChanged -= _externalShadowHost.OnShadowSourceChanged;
+                _externalShadowHost = host;
+                ShadowChanged += host.OnShadowSourceChanged;
+            }
+            RootBorder.Effect = null;
+            host.RegisterBorderShadow(
+                RootBorder,
+                _shadowEffect,
+                () => _shadowEnabled);
+        }
 
         /// <summary>
         /// 应用翻页按钮的四边投影阴影（Issue #569）：enabled 控制开关，blurRadius 控制阴影大小。
@@ -113,8 +144,10 @@ namespace Ink_Canvas.Controls
         public void SetShadow(bool enabled, double blurRadius)
         {
             if (_shadowEffect == null) return;
+            _shadowEnabled = enabled;
             _shadowEffect.BlurRadius = blurRadius;
-            RootBorder.Effect = enabled ? _shadowEffect : null;
+            RootBorder.Effect = !_externalShadowHosted && enabled ? _shadowEffect : null;
+            ShadowChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public void ApplyShadowSettings(PowerPointSettings settings)

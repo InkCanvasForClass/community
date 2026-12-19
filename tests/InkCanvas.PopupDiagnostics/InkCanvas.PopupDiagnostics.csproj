@@ -21,10 +21,10 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- 纯数学：曲线形状与时钟规则 -->
-    <Compile Include="..\Ink Canvas\Helpers\Motion\PopupCurve.cs" Link="Linked\Motion\PopupCurve.cs" />
-    <Compile Include="..\Ink Canvas\Helpers\Motion\PopupTiming.cs" Link="Linked\Motion\PopupTiming.cs" />
+    <Compile Include="..\..\Ink Canvas\Helpers\Motion\PopupCurve.cs" Link="Linked\Motion\PopupCurve.cs" />
+    <Compile Include="..\..\Ink Canvas\Helpers\Motion\PopupTiming.cs" Link="Linked\Motion\PopupTiming.cs" />
     <!-- 依赖 WPF：缩放原点换算与过冲留白 -->
-    <Compile Include="..\Ink Canvas\Helpers\PopupScaleOrigin.cs" Link="Linked\PopupScaleOrigin.cs" />
-    <Compile Include="..\Ink Canvas\Helpers\PopupOverflowRoom.cs" Link="Linked\PopupOverflowRoom.cs" />
+    <Compile Include="..\..\Ink Canvas\Helpers\PopupScaleOrigin.cs" Link="Linked\PopupScaleOrigin.cs" />
+    <Compile Include="..\..\Ink Canvas\Helpers\PopupOverflowRoom.cs" Link="Linked\PopupOverflowRoom.cs" />
   </ItemGroup>
 </Project>

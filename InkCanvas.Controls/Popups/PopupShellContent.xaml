@@ -5,7 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:controls="clr-namespace:Ink_Canvas.Controls"
              mc:Ignorable="d">
-    <Border CornerRadius="8" Background="{DynamicResource FloatingBarBackgroundBrush}"
+    <Border CornerRadius="8" Background="{DynamicResource FloatingBarPopupBackgroundBrush}"
             BorderBrush="{DynamicResource FloatingBarAccentBrush}" BorderThickness="3">
         <controls:SpacingStackPanel Margin="-1">
             <controls:PopupTitleBar x:Name="TitleBar"

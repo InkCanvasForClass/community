@@ -22,6 +22,7 @@ namespace Ink_Canvas
         public RandWindow(Settings settings)
         {
             InitializeComponent();
+            RoundedWindowChrome.Apply(this);
             AnimationsHelper.ShowWithSlideFromBottomAndFade(this, 0.25);
             BorderBtnHelp.Visibility = settings.RandSettings.DisplayRandWindowNamesInputBtn == false ? Visibility.Collapsed : Visibility.Visible;
             RandMaxPeopleOneTime = settings.RandSettings.RandWindowOnceMaxStudents;

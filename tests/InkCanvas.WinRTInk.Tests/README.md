@@ -5,7 +5,7 @@
 在仓库根目录执行：
 
 ```powershell
-dotnet run --project InkCanvas.WinRTInk.Tests/InkCanvas.WinRTInk.Tests.csproj -c Debug -p:Platform=x64
+dotnet run --project tests/InkCanvas.WinRTInk.Tests/InkCanvas.WinRTInk.Tests.csproj -c Debug -p:Platform=x64
 ```
 
 ## 交互检查
@@ -30,8 +30,8 @@ dotnet run --project InkCanvas.WinRTInk.Tests/InkCanvas.WinRTInk.Tests.csproj -c
 在交互式 Windows 桌面，从仓库根目录运行：
 
 ```powershell
-dotnet build InkCanvas.WinRTInk.Tests/InkCanvas.WinRTInk.Tests.csproj -c Debug -p:Platform=x64
-powershell.exe -NoProfile -File .\InkCanvas.WinRTInk.Tests\Test-FloatingBarPassthrough.ps1
+dotnet build tests/InkCanvas.WinRTInk.Tests/InkCanvas.WinRTInk.Tests.csproj -c Debug -p:Platform=x64
+powershell.exe -NoProfile -File .\tests\InkCanvas.WinRTInk.Tests\Test-FloatingBarPassthrough.ps1
 ```
 
 脚本只在测试窗口处于前台且落点属于测试进程时发送合成鼠标和触摸输入。运行期间请勿操作鼠标或切换窗口。脚本验证鼠标仅移入画布、写完一笔后点浮动栏、点完继续书写，以及覆盖层的局部和整区穿透；以真实收到的点击数和干墨数判定是否通过，不以发送过转发消息判定。
@@ -39,7 +39,7 @@ powershell.exe -NoProfile -File .\InkCanvas.WinRTInk.Tests\Test-FloatingBarPasst
 ## 自动冒烟测试
 
 ```powershell
-dotnet run --project InkCanvas.WinRTInk.Tests/InkCanvas.WinRTInk.Tests.csproj -c Debug -p:Platform=x64 -- --smoke
+dotnet run --project tests/InkCanvas.WinRTInk.Tests/InkCanvas.WinRTInk.Tests.csproj -c Debug -p:Platform=x64 -- --smoke
 ```
 
 冒烟测试创建实际窗口与系统 InkPresenter，检查覆盖层位置、三种模式下的原生命中结果或 DWM 隐藏状态、浮动栏本体及透明边缘的命中，以及关闭后两个原生句柄都被销毁。不移动鼠标、不注入任何输入；实际书写和按钮点击请在交互窗口中检查。

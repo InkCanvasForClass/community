@@ -33,6 +33,7 @@ namespace Ink_Canvas.Windows
             Action stopTimerCallback)
         {
             InitializeComponent();
+            RoundedWindowChrome.Apply(this);
             if (!SettingsManager.Settings.Timer.IsOpenTransparency)
             {
                 MainBorder.Background = (Brush)FindResource("NewTimerWindowBackground");

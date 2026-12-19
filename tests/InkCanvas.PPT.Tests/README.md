@@ -5,8 +5,8 @@
 在仓库根目录执行。`net6` 分支使用 Windows、.NET 10 SDK 和 **x64 .NET 6 Desktop Runtime**。测试不启动 ICC 主窗口、演示软件，不注册加载项；命名管道和测试目录均与正式应用隔离。
 
 ```powershell
-dotnet test InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj -c Debug -p:Platform=x64 --filter 'Category!=Office'
-dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --ppt-only
+dotnet test tests/InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj -c Debug -p:Platform=x64 --filter 'Category!=Office'
+dotnet run --project tests/InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --ppt-only
 ```
 
 | 边界 | 回归内容 |
@@ -16,7 +16,7 @@ dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csp
 | 墨迹与预览 | WPF 墨迹按页写入/还原和清空，同名文稿标识隔离；PNG 缓存命中、版本/尺寸变化、取消、缺页和损坏修复，清理不删除墨迹或 `Position` |
 | 界面与放映退出 | 四种方向的翻页栏、页码显示、预览当前页及展开/收拢；在独立的既有回归中验证 COM 放映结束使用托管快照，以及退出请求不阻塞调用线程 |
 
-[PR Check](../.github/workflows/prcheck.yml) 在 Windows 上单独运行上述两条命令一次，不安装 Office 或 VSTO，也不修改发布产物。
+[PR Check](../../.github/workflows/prcheck.yml) 在 Windows 上单独运行上述两条命令一次，不安装 Office 或 VSTO，也不修改发布产物。
 
 ## Microsoft PowerPoint 实机冒烟
 
@@ -25,7 +25,7 @@ dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csp
 ```powershell
 $env:ICC_PPT_OFFICE_SMOKE = '1'
 try {
-    dotnet test InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj -c Debug -p:Platform=x64 --filter 'Category=Office' --blame-hang-timeout 120s --blame-hang-dump-type none
+    dotnet test tests/InkCanvas.PPT.Tests/InkCanvas.PPT.Tests.csproj -c Debug -p:Platform=x64 --filter 'Category=Office' --blame-hang-timeout 120s --blame-hang-dump-type none
 } finally {
     Remove-Item Env:ICC_PPT_OFFICE_SMOKE
 }
@@ -54,4 +54,4 @@ try {
 | PPT-11 | 各受支持模式，触摸/双屏 | 在 100% 与至少一种缩放比例下检查四处导航条，试一次非主屏放映、收纳与退出 | 页面/位置与放映屏一致；点按不穿透控件，放映退出后浮动栏回到预期位置 |
 | PPT-12 | 装载测试插件的 ICC | 通过 `IPowerPointService` 记录 `SlideshowStarted`、`SlideChanged`、`SlideshowEnded`；亦可验证内置放映触发器 | 每次生命周期正确通知，翻页携带当前页而非上一页；断开后查询不崩溃，Agent 的路径/缩略图能力不按 COM/ROT 的能力验收 |
 
-独立构建命令与 VSTO 构建顺序见[编译规范](../rules/build.md)。
+独立构建命令与 VSTO 构建顺序见[编译规范](../../rules/build.md)。

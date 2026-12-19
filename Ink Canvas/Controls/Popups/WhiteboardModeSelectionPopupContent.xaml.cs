@@ -1,5 +1,7 @@
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media.Effects;
+using Ink_Canvas.Windows;
 
 namespace Ink_Canvas.Controls
 {
@@ -9,8 +11,12 @@ namespace Ink_Canvas.Controls
     /// </summary>
     public partial class WhiteboardModeSelectionPopupContent : UserControl
     {
+        private readonly DropShadowEffect _shadowEffect;
+
         public Border FullWhiteboardBtn => FullWhiteboardMenuItem;
         public Border MiniWhiteboardBtn => MiniWhiteboardMenuItem;
+
+        internal Border ShadowBorder => RootBorder;
 
         public event MouseButtonEventHandler FullWhiteboardClick;
         public event MouseButtonEventHandler MiniWhiteboardClick;
@@ -18,8 +24,15 @@ namespace Ink_Canvas.Controls
         public WhiteboardModeSelectionPopupContent()
         {
             InitializeComponent();
+            _shadowEffect = RootBorder.Effect as DropShadowEffect;
             TapClickHelper.AttachTap(FullWhiteboardMenuItem, e => FullWhiteboardClick?.Invoke(FullWhiteboardMenuItem, e));
             TapClickHelper.AttachTap(MiniWhiteboardMenuItem, e => MiniWhiteboardClick?.Invoke(MiniWhiteboardMenuItem, e));
+        }
+
+        internal void AttachExternalShadow(ClickThroughShadowHost host)
+        {
+            if (_shadowEffect != null)
+                host?.RegisterBorderShadow(RootBorder, _shadowEffect);
         }
     }
 }

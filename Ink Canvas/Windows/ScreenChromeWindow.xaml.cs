@@ -23,12 +23,16 @@ namespace Ink_Canvas.Windows
     public partial class ScreenChromeWindow : Helpers.PerformanceTransparentWin
     {
         private readonly MainWindow _owner;
+        private readonly ClickThroughShadowHost _shadowHost;
+
+        internal ClickThroughShadowHost ShadowHost => _shadowHost;
 
         internal ScreenChromeWindow(MainWindow owner) : base(preferChromeRendering: false)
         {
             _owner = owner;
 
             InitializeComponent();
+            _shadowHost = new ClickThroughShadowHost(owner, this);
 
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = -10000;
@@ -79,6 +83,8 @@ namespace Ink_Canvas.Windows
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+            _shadowHost?.SyncShadowBounds();
+            _shadowHost?.SyncShadowZOrder();
         }
 
         /// <summary>把本窗口排到主窗口正上方（Topmost 跟随主窗口）。</summary>
@@ -105,6 +111,7 @@ namespace Ink_Canvas.Windows
                 SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+            _shadowHost?.SyncShadowZOrder();
         }
     }
 }

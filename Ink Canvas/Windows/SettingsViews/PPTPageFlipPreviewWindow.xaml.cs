@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using Windows.Win32;
@@ -14,6 +15,13 @@ namespace Ink_Canvas.Windows.SettingsViews
     public partial class PPTPageFlipPreviewWindow : Window
     {
         public static PPTPageFlipPreviewWindow ActiveInstance { get; private set; }
+
+        private const int DwmwaWindowCornerPreference = 33;
+        private const int DwmwcpDoNotRound = 1;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(
+            IntPtr hwnd, int attribute, ref int value, int size);
 
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TRANSPARENT = 0x00000020;
@@ -45,6 +53,10 @@ namespace Ink_Canvas.Windows.SettingsViews
                 var hwnd = new WindowInteropHelper(this).Handle;
                 int extendedStyle = PInvoke.GetWindowLong(new HWND(hwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
                 PInvoke.SetWindowLong(new HWND(hwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, extendedStyle | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
+
+                // 全屏预览窗是纯黑不透明内容，Win11 默认圆角会在屏幕四角漏出桌面。
+                int noRound = DwmwcpDoNotRound;
+                DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref noRound, sizeof(int));
 
                 // 精确定位到主屏幕整个边界（与 MainWindow 一致，避免 Maximized 导致的几像素溢出）
                 var screen = System.Windows.Forms.Screen.PrimaryScreen;

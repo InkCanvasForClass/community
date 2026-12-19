@@ -8,6 +8,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using Ink_Canvas.Windows;
 
 namespace Ink_Canvas.Controls
 {
@@ -29,6 +31,12 @@ namespace Ink_Canvas.Controls
         {
             InitializeComponent();
             RootContainer.SizeChanged += RootContainer_SizeChanged;
+        }
+
+        internal void AttachExternalShadow(ClickThroughShadowHost host)
+        {
+            if (RootBorder.Effect is DropShadowEffect effect)
+                host?.RegisterBorderShadow(RootBorder, effect);
         }
 
         public void Show(NotificationMessage message)

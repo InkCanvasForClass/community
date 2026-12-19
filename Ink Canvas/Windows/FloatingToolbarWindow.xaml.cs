@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -54,6 +55,16 @@ namespace Ink_Canvas.Windows
         private const long ZOrderWarningIntervalMs = 5000;
         private long _lastZOrderWarningTick;
 
+        private ClickThroughShadowWindow _floatingBarShadowWindow;
+        private bool _floatingBarShadowEnabled;
+        private double _floatingBarShadowSize = 16;
+        private bool _floatingBarShadowSuspended;
+        private bool _floatingBarShadowUpdatePending;
+        private bool _floatingBarShadowLayoutSynced;
+        private ulong _floatingBarShadowLayoutHash;
+        private DependencyPropertyDescriptor _floatingBarOpacityDescriptor;
+        private EventHandler _floatingBarOpacityChangedHandler;
+
         internal FloatingToolbarWindow(MainWindow owner) : base(preferChromeRendering: false)
         {
             _owner = owner;
@@ -91,6 +102,24 @@ namespace Ink_Canvas.Windows
             PreviewStylusDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
             PreviewMouseDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
 
+            IsVisibleChanged += (s, e) => UpdateFloatingBarShadowVisibility();
+            LocationChanged += (s, e) => SyncFloatingBarShadowBounds();
+            SizeChanged += (s, e) =>
+            {
+                SyncFloatingBarShadowBounds();
+                ScheduleFloatingBarShadowVisualUpdate();
+            };
+            DpiChanged += (s, e) =>
+            {
+                SyncFloatingBarShadowBounds();
+                ScheduleFloatingBarShadowVisualUpdate();
+            };
+            ContentHost.IsVisibleChanged += (s, e) => UpdateFloatingBarShadowVisibility();
+            ViewboxFloatingBar.IsVisibleChanged += (s, e) => UpdateFloatingBarShadowVisibility();
+            StackPanelFloatingBarRoot.IsVisibleChanged += (s, e) => UpdateFloatingBarShadowVisibility();
+            StackPanelFloatingBarRoot.LayoutUpdated += OnFloatingBarShadowLayoutUpdated;
+            Closed += (s, e) => DisposeFloatingBarShadowWindow();
+
             SourceInitialized += OnSourceInitialized;
         }
 
@@ -110,6 +139,10 @@ namespace Ink_Canvas.Windows
                 source.AddHook(WindowProc);
             }
 
+            AttachFloatingBarShadowOpacityHooks();
+            EnsureFloatingBarShadowWindow();
+            SyncFloatingBarShadowBounds();
+            UpdateFloatingBarShadowVisibility();
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -234,6 +267,8 @@ namespace Ink_Canvas.Windows
                 changed = true;
             }
 
+            if (changed)
+                ScheduleFloatingBarShadowVisualUpdate();
             return changed;
         }
 
@@ -253,6 +288,7 @@ namespace Ink_Canvas.Windows
             if (ContentHost == null) return;
             if (width > 0 && !double.IsNaN(width)) ContentHost.Width = width;
             if (height > 0 && !double.IsNaN(height)) ContentHost.Height = height;
+            ScheduleFloatingBarShadowVisualUpdate();
         }
 
         /// <summary>按主窗口算好的屏幕位置摆放自己（物理像素），尺寸不变、不改 Z 序、不激活。</summary>
@@ -284,6 +320,7 @@ namespace Ink_Canvas.Windows
 
             _lastWindowX = x;
             _lastWindowY = y;
+            SyncFloatingBarShadowBounds();
             return true;
         }
 
@@ -389,6 +426,7 @@ namespace Ink_Canvas.Windows
                     SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
                     SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                     SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+                SyncFloatingBarShadowZOrder();
                 return;
             }
 
@@ -405,6 +443,348 @@ namespace Ink_Canvas.Windows
                 SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+            SyncFloatingBarShadowZOrder();
+        }
+
+        internal bool IsFloatingBarShadowActive =>
+            _floatingBarShadowWindow?.IsShadowActive == true;
+
+        internal IntPtr FloatingBarShadowHandle =>
+            _floatingBarShadowWindow?.ShadowHandle ?? IntPtr.Zero;
+
+        internal Rect FloatingBarShadowBoundsDip =>
+            _floatingBarShadowWindow?.ShadowGeometry?.Bounds ?? Rect.Empty;
+
+        internal Size FloatingBarShadowCanvasSizeDip =>
+            _floatingBarShadowWindow?.ShadowCanvasSizeDip ?? Size.Empty;
+
+        internal UIElement FloatingBarShadowVisual =>
+            _floatingBarShadowWindow?.ShadowVisual;
+
+        internal void SetFloatingBarShadow(bool enabled, double blurRadius)
+        {
+            _floatingBarShadowEnabled = enabled;
+            _floatingBarShadowSize = Math.Max(0, Math.Min(60, blurRadius));
+            UpdateFloatingBarShadowVisibility();
+        }
+
+        internal void SetFloatingBarShadowSuspended(bool suspended)
+        {
+            if (_floatingBarShadowSuspended == suspended) return;
+            _floatingBarShadowSuspended = suspended;
+            UpdateFloatingBarShadowVisibility();
+        }
+
+        private void AttachFloatingBarShadowOpacityHooks()
+        {
+            if (_floatingBarOpacityDescriptor != null) return;
+            _floatingBarOpacityDescriptor = DependencyPropertyDescriptor.FromProperty(
+                UIElement.OpacityProperty, typeof(UIElement));
+            if (_floatingBarOpacityDescriptor == null) return;
+            _floatingBarOpacityChangedHandler = (s, e) => UpdateFloatingBarShadowOpacity();
+            _floatingBarOpacityDescriptor.AddValueChanged(this, _floatingBarOpacityChangedHandler);
+            if (ContentHost != null)
+                _floatingBarOpacityDescriptor.AddValueChanged(ContentHost, _floatingBarOpacityChangedHandler);
+            if (GridFloatingBarContainer != null)
+                _floatingBarOpacityDescriptor.AddValueChanged(GridFloatingBarContainer, _floatingBarOpacityChangedHandler);
+            if (ViewboxFloatingBar != null)
+                _floatingBarOpacityDescriptor.AddValueChanged(ViewboxFloatingBar, _floatingBarOpacityChangedHandler);
+            if (StackPanelFloatingBarRoot != null)
+                _floatingBarOpacityDescriptor.AddValueChanged(StackPanelFloatingBarRoot, _floatingBarOpacityChangedHandler);
+        }
+
+        private void EnsureFloatingBarShadowWindow()
+        {
+            if (_floatingBarShadowWindow != null || _owner == null || !_owner.IsLoaded) return;
+            _floatingBarShadowWindow = new ClickThroughShadowWindow(_owner)
+            {
+                Topmost = Topmost
+            };
+            Helpers.WindowTopmostManager.ExcludeWindow(_floatingBarShadowWindow);
+        }
+
+        private void DisposeFloatingBarShadowWindow()
+        {
+            if (StackPanelFloatingBarRoot != null)
+                StackPanelFloatingBarRoot.LayoutUpdated -= OnFloatingBarShadowLayoutUpdated;
+
+            if (_floatingBarOpacityDescriptor != null && _floatingBarOpacityChangedHandler != null)
+            {
+                _floatingBarOpacityDescriptor.RemoveValueChanged(this, _floatingBarOpacityChangedHandler);
+                if (ContentHost != null)
+                    _floatingBarOpacityDescriptor.RemoveValueChanged(ContentHost, _floatingBarOpacityChangedHandler);
+                if (GridFloatingBarContainer != null)
+                    _floatingBarOpacityDescriptor.RemoveValueChanged(GridFloatingBarContainer, _floatingBarOpacityChangedHandler);
+                if (ViewboxFloatingBar != null)
+                    _floatingBarOpacityDescriptor.RemoveValueChanged(ViewboxFloatingBar, _floatingBarOpacityChangedHandler);
+                if (StackPanelFloatingBarRoot != null)
+                    _floatingBarOpacityDescriptor.RemoveValueChanged(StackPanelFloatingBarRoot, _floatingBarOpacityChangedHandler);
+            }
+            _floatingBarOpacityDescriptor = null;
+            _floatingBarOpacityChangedHandler = null;
+
+            try { _floatingBarShadowWindow?.Close(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            _floatingBarShadowWindow = null;
+        }
+
+        private void UpdateFloatingBarShadowVisibility()
+        {
+            EnsureFloatingBarShadowWindow();
+            if (_floatingBarShadowWindow == null) return;
+
+            bool visible = _floatingBarShadowEnabled
+                && !_floatingBarShadowSuspended
+                && IsVisible
+                && IsLoaded
+                && ContentHost != null && ContentHost.IsVisible
+                && ViewboxFloatingBar != null && ViewboxFloatingBar.IsVisible
+                && StackPanelFloatingBarRoot != null && StackPanelFloatingBarRoot.IsVisible;
+
+            if (!visible)
+            {
+                _floatingBarShadowWindow.HideShadow();
+                return;
+            }
+
+            UpdateFloatingBarShadowVisual();
+        }
+
+        private void ScheduleFloatingBarShadowVisualUpdate()
+        {
+            if (_floatingBarShadowUpdatePending || !IsLoaded
+                || !_floatingBarShadowEnabled || _floatingBarShadowSuspended || !IsVisible)
+                return;
+
+            _floatingBarShadowUpdatePending = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _floatingBarShadowUpdatePending = false;
+                UpdateFloatingBarShadowVisual();
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        private void OnFloatingBarShadowLayoutUpdated(object sender, EventArgs e)
+        {
+            if (_floatingBarShadowUpdatePending || !_floatingBarShadowEnabled
+                || _floatingBarShadowSuspended || !IsVisible || !IsLoaded)
+                return;
+
+            ulong layoutHash = ComputeFloatingBarShadowLayoutHash();
+            if (_floatingBarShadowLayoutSynced && layoutHash == _floatingBarShadowLayoutHash)
+                return;
+
+            ScheduleFloatingBarShadowVisualUpdate();
+        }
+
+        private void UpdateFloatingBarShadowVisual()
+        {
+            if (_floatingBarShadowWindow == null) return;
+            if (!_floatingBarShadowEnabled || _floatingBarShadowSuspended || !IsVisible || !IsLoaded
+                || ContentHost == null || !ContentHost.IsVisible
+                || ViewboxFloatingBar == null || !ViewboxFloatingBar.IsVisible
+                || StackPanelFloatingBarRoot == null || !StackPanelFloatingBarRoot.IsVisible
+                || !TryGetFloatingBarClientSizeDip(out double widthDip, out double heightDip))
+            {
+                _floatingBarShadowWindow.HideShadow();
+                return;
+            }
+
+            double opacity = ResolveFloatingBarShadowOpacity();
+            List<Geometry> silhouettes = BuildFloatingBarShadowSilhouettes();
+            _floatingBarShadowLayoutHash = ComputeFloatingBarShadowLayoutHash();
+            _floatingBarShadowLayoutSynced = true;
+            if (silhouettes.Count == 0)
+            {
+                _floatingBarShadowWindow.HideShadow();
+                return;
+            }
+
+            _floatingBarShadowWindow.Opacity = opacity;
+            _floatingBarShadowWindow.UpdateShadow(
+                silhouettes, widthDip, heightDip, _floatingBarShadowSize);
+            SyncFloatingBarShadowBounds();
+            _floatingBarShadowWindow.ShowShadow();
+            SyncFloatingBarShadowBounds();
+            SyncFloatingBarShadowZOrder();
+        }
+
+        private bool TryGetFloatingBarClientSizeDip(out double width, out double height)
+        {
+            width = 0;
+            height = 0;
+
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero
+                || !PInvoke.GetClientRect(new HWND(hwnd), out RECT rect))
+                return false;
+
+            DpiScale dpi = VisualTreeHelper.GetDpi(this);
+            width = rect.right / dpi.DpiScaleX;
+            height = rect.bottom / dpi.DpiScaleY;
+            return double.IsFinite(width) && double.IsFinite(height)
+                && width > 0 && height > 0;
+        }
+
+        private void UpdateFloatingBarShadowOpacity()
+        {
+            if (_floatingBarShadowWindow == null || !_floatingBarShadowWindow.IsShadowActive)
+                return;
+            _floatingBarShadowWindow.Opacity = ResolveFloatingBarShadowOpacity();
+        }
+
+        private double ResolveFloatingBarShadowOpacity()
+        {
+            double opacity = Opacity;
+            DependencyObject current = StackPanelFloatingBarRoot;
+            while (current != null && !ReferenceEquals(current, this))
+            {
+                if (current is UIElement element)
+                    opacity *= element.Opacity;
+                current = VisualTreeHelper.GetParent(current);
+            }
+            return Math.Max(0, Math.Min(1, opacity));
+        }
+
+        private ulong ComputeFloatingBarShadowLayoutHash()
+        {
+            if (StackPanelFloatingBarRoot == null) return 0;
+
+            const ulong offsetBasis = 14695981039346656037UL;
+            const ulong prime = 1099511628211UL;
+            ulong hash = offsetBasis;
+
+            void Mix(long value)
+            {
+                unchecked
+                {
+                    hash ^= (ulong)value;
+                    hash *= prime;
+                }
+            }
+
+            long Bits(double value)
+                => BitConverter.DoubleToInt64Bits(double.IsFinite(value) ? value : 0);
+
+            Mix((int)StackPanelFloatingBarRoot.Orientation);
+            Mix(StackPanelFloatingBarRoot.Children.Count);
+            foreach (UIElement element in StackPanelFloatingBarRoot.Children)
+            {
+                if (element is not FrameworkElement child)
+                {
+                    Mix(0);
+                    continue;
+                }
+
+                Mix(child.IsVisible ? 1 : 0);
+                Mix(child.Visibility == Visibility.Visible ? 1 : 0);
+                Mix(Bits(child.Opacity));
+                Mix(Bits(child.ActualWidth));
+                Mix(Bits(child.ActualHeight));
+                Mix(Bits(child.RenderSize.Width));
+                Mix(Bits(child.RenderSize.Height));
+
+                if (child is Border border)
+                {
+                    Mix(Bits(border.CornerRadius.TopLeft));
+                    Mix(Bits(border.CornerRadius.TopRight));
+                    Mix(Bits(border.CornerRadius.BottomRight));
+                    Mix(Bits(border.CornerRadius.BottomLeft));
+                }
+                else
+                {
+                    Mix(Bits(8));
+                }
+
+                try
+                {
+                    GeneralTransform transform = child.TransformToAncestor(this);
+                    Point origin = transform.Transform(new Point(0, 0));
+                    Point unitX = transform.Transform(new Point(1, 0));
+                    Point unitY = transform.Transform(new Point(0, 1));
+                    Mix(Bits(origin.X));
+                    Mix(Bits(origin.Y));
+                    Mix(Bits(unitX.X - origin.X));
+                    Mix(Bits(unitX.Y - origin.Y));
+                    Mix(Bits(unitY.X - origin.X));
+                    Mix(Bits(unitY.Y - origin.Y));
+                }
+                catch (InvalidOperationException)
+                {
+                    Mix(-1);
+                }
+            }
+
+            return hash;
+        }
+
+        private List<Geometry> BuildFloatingBarShadowSilhouettes()
+        {
+            var result = new List<Geometry>(StackPanelFloatingBarRoot?.Children.Count ?? 0);
+            if (StackPanelFloatingBarRoot == null) return result;
+
+            foreach (UIElement element in StackPanelFloatingBarRoot.Children)
+            {
+                if (element is not FrameworkElement child) continue;
+                if (child == null || !child.IsVisible || child.Visibility != Visibility.Visible
+                    || child.Opacity <= 0.001
+                    || child.ActualWidth <= 0.1 || child.ActualHeight <= 0.1)
+                    continue;
+
+                try
+                {
+                    GeneralTransform transform = child.TransformToAncestor(this);
+                    Point origin = transform.Transform(new Point(0, 0));
+                    Point unitX = transform.Transform(new Point(1, 0));
+                    Point unitY = transform.Transform(new Point(0, 1));
+                    double scaleX = (unitX - origin).Length;
+                    double scaleY = (unitY - origin).Length;
+                    if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY)
+                        || scaleX <= 0 || scaleY <= 0)
+                        continue;
+
+                    Rect bounds = transform.TransformBounds(new Rect(child.RenderSize));
+                    if (bounds.Width <= 0.1 || bounds.Height <= 0.1) continue;
+
+                    double radius = child is Border border
+                        ? Math.Max(Math.Max(border.CornerRadius.TopLeft, border.CornerRadius.TopRight),
+                            Math.Max(border.CornerRadius.BottomLeft, border.CornerRadius.BottomRight))
+                        : 8;
+                    if (radius <= 0.01) radius = 8;
+
+                    var geometry = new RectangleGeometry(
+                        bounds, radius * scaleX, radius * scaleY);
+                    if (geometry.CanFreeze) geometry.Freeze();
+                    result.Add(geometry);
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            }
+            return result;
+        }
+
+        private void SyncFloatingBarShadowBounds()
+        {
+            if (_floatingBarShadowWindow == null) return;
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero
+                || !PInvoke.GetWindowRect(new HWND(hwnd), out RECT rect))
+                return;
+
+            _floatingBarShadowWindow.SetBoundsPx(
+                rect.left,
+                rect.top,
+                Math.Max(1, rect.right - rect.left),
+                Math.Max(1, rect.bottom - rect.top));
+        }
+
+        private void SyncFloatingBarShadowZOrder()
+        {
+            if (_floatingBarShadowWindow == null || !_floatingBarShadowWindow.IsVisible) return;
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            _floatingBarShadowWindow.PlaceBelow(hwnd, Topmost);
         }
 
         /// <summary>检查工具栏窗口是否真的在主窗口及其透明覆盖层上方；不在就修好并记一条日志。</summary>

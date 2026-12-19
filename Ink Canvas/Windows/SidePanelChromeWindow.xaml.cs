@@ -28,6 +28,9 @@ namespace Ink_Canvas.Windows
 
         private readonly MainWindow _owner;
         private readonly bool _isRightSide;
+        private readonly ClickThroughShadowHost _shadowHost;
+
+        internal ClickThroughShadowHost ShadowHost => _shadowHost;
 
         internal SidePanelChromeWindow(MainWindow owner, bool isRightSide) : base(preferChromeRendering: false)
         {
@@ -35,6 +38,9 @@ namespace Ink_Canvas.Windows
             _isRightSide = isRightSide;
 
             InitializeComponent();
+            _shadowHost = new ClickThroughShadowHost(owner, this);
+            if (QuickPanelBorder.Effect is DropShadowEffect quickPanelShadow)
+                _shadowHost.RegisterBorderShadow(QuickPanelBorder, quickPanelShadow);
 
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = -10000;
@@ -114,6 +120,8 @@ namespace Ink_Canvas.Windows
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+            _shadowHost?.SyncShadowBounds();
+            _shadowHost?.SyncShadowZOrder();
         }
 
         /// <summary>把窗口排到主窗口正上方（Topmost 跟随主窗口）。</summary>
@@ -140,6 +148,7 @@ namespace Ink_Canvas.Windows
                 SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
                 SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+            _shadowHost?.SyncShadowZOrder();
         }
 
         #region 事件转发到主窗口（沿用原有业务逻辑）

@@ -1,5 +1,6 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Shaders;
+using Ink_Canvas.Windows;
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -33,6 +34,7 @@ namespace Ink_Canvas
         private const double GlassBlurRadius = 14.0;
 
         private readonly MainWindow _owner;
+        private ClickThroughShadowHost _shadowHost;
         private ImageBrush _backdropBrush;
         private LiquidGlassEffect _effect;
         private DispatcherTimer _refreshTimer;
@@ -61,7 +63,13 @@ namespace Ink_Canvas
         {
             _owner = owner;
             InitializeComponent();
+
+            _shadowHost = new ClickThroughShadowHost(null, this);
+            if (ShadowHostGrid.Effect is DropShadowEffect shadowEffect)
+                _shadowHost.RegisterBorderShadow(GlassRoot, shadowEffect, effectHost: ShadowHostGrid);
         }
+
+        internal ClickThroughShadowHost ShadowHost => _shadowHost;
 
         /// <summary>玻璃体本身的不透明度（不含内容），由设置驱动。</summary>
         internal double GlassOpacity
@@ -122,6 +130,8 @@ namespace Ink_Canvas
         {
             _isClosing = true;
             StopRefreshTimer();
+            _shadowHost?.Dispose();
+            _shadowHost = null;
             // 放大镜宿主与本窗同生共死：关栏时释放，避免残留离屏窗口
             LiquidGlassMagnifier.Shutdown();
             _backdropBrush = null;

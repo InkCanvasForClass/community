@@ -8,13 +8,11 @@
              xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
              mc:Ignorable="d">
 
-    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+    <Border x:Name="RootBorder"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1" CornerRadius="6" Padding="4"
             MinWidth="120">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.2" Color="Black"/>
-        </Border.Effect>
         <StackPanel>
             <!-- 全屏白板 -->
             <Border x:Name="FullWhiteboardMenuItem"
