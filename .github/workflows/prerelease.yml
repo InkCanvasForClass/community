@@ -9,7 +9,7 @@ on:
       version_type:
         description: "Version bump type"
         required: true
-        default: "patch"
+        default: "build"
         type: choice
         options:
           - patch
@@ -234,6 +234,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+          submodules: recursive
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
@@ -750,14 +751,14 @@ jobs:
         run: |
           CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
 
-          SHA=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=net6" --jq '.sha' 2>/dev/null || echo "")
+          SHA=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=main" --jq '.sha' 2>/dev/null || echo "")
 
           gh api \
             --method PUT \
             /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
             -f message="Update AutomaticUpdateVersionControl.txt" \
             -f content="$CONTENT" \
-            -f branch="net6" \
+            -f branch="main" \
             ${SHA:+-f sha="$SHA"}
 
       - name: Create GitHub Release on beta repo
@@ -793,3 +794,50 @@ jobs:
             -f content="$CONTENT" \
             -f branch="net6" \
             ${SHA:+-f sha="$SHA"}
+
+      - name: Get download token
+        uses: octo-sts/action@main
+        id: octo-sts-downloads
+        with:
+          scope: InkCanvasForClass/downloads
+          identity: repo-sync
+
+      # Optional downloads mirror sync runs after beta release; mirror failures must not block it.
+      - name: Sync downloads repos(Universal)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
+        run: |
+          set -e
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
+          REPO_DIR=$(mktemp -d)
+          git clone --depth 1 --filter=blob:none --branch main https://x-access-token:${{ steps.octo-sts-downloads.outputs.token }}@github.com/InkCanvasForClass/downloads.git "$REPO_DIR"
+
+          cd "$REPO_DIR"
+          IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
+          VERSION="${{ needs.prepare.outputs.version }}"
+          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64.zip InkCanvasForClass.CE.$VERSION.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained.zip"
+
+          if [ "$IS_PRERELEASE" == "true" ]; then
+            mkdir -p Beta
+            for f in $ZIP_FILES; do
+              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
+                cp "$GITHUB_WORKSPACE/$f" Beta/
+                git add "Beta/$f"
+              fi
+            done
+            git commit -m "Add $VERSION PreRelease"
+          else
+            mkdir -p Release Beta
+            for f in $ZIP_FILES; do
+              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
+                cp "$GITHUB_WORKSPACE/$f" Release/
+                cp "$GITHUB_WORKSPACE/$f" Beta/
+                git add "Release/$f" "Beta/$f"
+              fi
+            done
+            git commit -m "Add $VERSION Release"
+          fi
+          git push origin main
