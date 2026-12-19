@@ -233,15 +233,17 @@
                             Visibility="Collapsed" />
                 </Grid>
             </Grid>
-            <!-- Frozen desktop snapshot stays below the live InkCanvas. -->
-            <Image x:Name="ImageScreenFreezeBackground"
-                   Stretch="Fill"
-                   IsHitTestVisible="False"
-                   SnapsToDevicePixels="True"
-                   RenderOptions.BitmapScalingMode="HighQuality"
-                   Visibility="Collapsed"
-                   Panel.ZIndex="1" />
         </Grid>
+        <!-- Keep the frozen desktop snapshot outside GridBackgroundCoverHolder:
+             external annotation routing collapses that holder, but the frozen desktop
+             must remain visible behind the live annotation surface. -->
+        <Image x:Name="ImageScreenFreezeBackground"
+               Stretch="Fill"
+               IsHitTestVisible="False"
+               SnapsToDevicePixels="True"
+               RenderOptions.BitmapScalingMode="HighQuality"
+               Visibility="Collapsed"
+               Panel.ZIndex="1" />
         <Grid Name="GridTransparencyFakeBackground" Opacity="0" />
         <Label Name="Label" Visibility="Collapsed" Foreground="Gray" Content="0" />
         <Grid Name="InkCanvasGridForInkReplay" d:Visibility="Collapsed">
