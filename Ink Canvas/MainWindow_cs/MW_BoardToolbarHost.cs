@@ -401,6 +401,7 @@ namespace Ink_Canvas
         {
             SetPopupPlacementTarget(BoardTwoFingerGestureBorder, "board.gesture");
             SetPopupPlacementTarget(BoardRoamingPopup, "board.roaming");
+            SetPopupPlacementTarget(SelectionOptionsPopup, "board.select");
             SetPopupPlacementTarget(BackgroundPalette, "board.backgroundColor");
             UpdateBoardPenPalettePlacementTarget();
             SetPopupPlacementTarget(BoardEraserSizePanel, "board.eraser");

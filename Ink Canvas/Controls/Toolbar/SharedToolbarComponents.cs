@@ -631,6 +631,8 @@ namespace Ink_Canvas.Controls.Toolbar
             switch (action)
             {
                 case SharedToolbarAction.Select:
+                    if (sender is FrameworkElement selectTarget)
+                        window.SetSelectionOptionsPopupPlacementTarget(selectTarget);
                     if (floating) window.SymbolIconSelect_MouseUp(sender, e);
                     else window.SelectTool();
                     break;

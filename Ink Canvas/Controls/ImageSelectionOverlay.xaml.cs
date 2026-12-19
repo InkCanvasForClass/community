@@ -47,6 +47,22 @@ namespace Ink_Canvas.Controls
         public ImageRotateDeltaEventArgs(double angleDelta) { AngleDelta = angleDelta; }
     }
 
+    public class SelectionTwoFingerDeltaEventArgs : EventArgs
+    {
+        public Vector Translation { get; }
+        public double Scale { get; }
+        public double RotationDegrees { get; }
+        public Point PivotCanvas { get; }
+
+        public SelectionTwoFingerDeltaEventArgs(Vector translation, double scale, double rotationDegrees, Point pivotCanvas)
+        {
+            Translation = translation;
+            Scale = scale;
+            RotationDegrees = rotationDegrees;
+            PivotCanvas = pivotCanvas;
+        }
+    }
+
     public partial class ImageSelectionOverlay : UserControl
     {
         private const double HandleSize = 12;
@@ -60,10 +76,22 @@ namespace Ink_Canvas.Controls
         public event EventHandler<ImageResizeDeltaEventArgs> ResizeDelta;
         public event EventHandler<ImageMoveDeltaEventArgs> MoveDelta;
         public event EventHandler<ImageRotateDeltaEventArgs> RotateDelta;
+        public event EventHandler<SelectionTwoFingerDeltaEventArgs> TwoFingerTransformDelta;
         public event EventHandler InteractionStarted;
         public event EventHandler InteractionEnded;
 
         public IInputElement CoordinateSource { get; set; }
+
+        internal bool IsTouchMoving => _moveTouches.Count > 0;
+
+        internal bool TryJoinMoveTouch(TouchDevice device, Point canvasPoint)
+        {
+            if (device == null || _isMouseInteracting || !_isMoving || _moveTouches.Count == 0)
+                return false;
+            if (_moveTouches.ContainsKey(device.Id)) return false;
+            RegisterMoveTouch(device, canvasPoint);
+            return true;
+        }
 
         private Point _rotationCenterCanvas;
         private readonly RotateTransform _overlayRotation = new RotateTransform(0);
@@ -78,6 +106,8 @@ namespace Ink_Canvas.Controls
         // 触摸与鼠标互斥状态，防止触摸屏上系统同时派发 Touch 事件和合成的虚拟 Mouse 事件导致抖动/抽搐
         private int? _activeTouchDeviceId;
         private bool _isMouseInteracting;
+        private readonly System.Collections.Generic.Dictionary<int, Point> _moveTouches = new();
+        private readonly System.Collections.Generic.List<int> _moveTouchOrder = new();
 
         public ImageSelectionOverlay()
         {
@@ -129,6 +159,8 @@ namespace Ink_Canvas.Controls
             MoveSurface.TouchDown += BeginMoveTouch;
             MoveSurface.TouchMove += MoveMoveTouch;
             MoveSurface.TouchUp += EndMoveTouch;
+            MoveSurface.LostTouchCapture += MoveSurface_LostTouchCapture;
+            OverlayRoot.PreviewTouchDown += OverlayRoot_PreviewTouchDown;
         }
 
         /// <summary>
@@ -359,27 +391,123 @@ namespace Ink_Canvas.Controls
             e.Handled = true;
         }
 
+        private void OverlayRoot_PreviewTouchDown(object sender, TouchEventArgs e)
+        {
+            // 若单指已在 MoveSurface 上移动/缩放，第二指落在选框任意位置（如边缘/旋转杆附近）
+            // 也直接加入双指变换，避免被角手柄抢走。
+            if (!_isMoving || _isMouseInteracting || _moveTouches.Count == 0) return;
+            if (_moveTouches.ContainsKey(e.TouchDevice.Id)) return;
+            var source = GetSource();
+            if (source == null) return;
+            RegisterMoveTouch(e.TouchDevice, e.GetTouchPoint(source).Position);
+            e.Handled = true;
+        }
+
+        private void RegisterMoveTouch(TouchDevice device, Point position)
+        {
+            int id = device.Id;
+            if (!_moveTouches.ContainsKey(id))
+            {
+                _moveTouchOrder.Add(id);
+            }
+            _moveTouches[id] = position;
+            _activeTouchDeviceId = _moveTouchOrder[0];
+            _lastPoint = _moveTouches[_moveTouchOrder[0]];
+            MoveSurface.CaptureTouch(device);
+
+            if (!_isMoving)
+            {
+                _isMoving = true;
+                InteractionStarted?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        private void RemoveMoveTouch(TouchDevice device, bool releaseCapture)
+        {
+            int id = device.Id;
+            if (releaseCapture)
+            {
+                try { MoveSurface.ReleaseTouchCapture(device); } catch { }
+            }
+            if (!_moveTouches.Remove(id)) return;
+            _moveTouchOrder.Remove(id);
+
+            if (_moveTouchOrder.Count == 0)
+            {
+                _isMoving = false;
+                _activeTouchDeviceId = null;
+                InteractionEnded?.Invoke(this, EventArgs.Empty);
+            }
+            else
+            {
+                int remainingId = _moveTouchOrder[0];
+                _activeTouchDeviceId = remainingId;
+                _lastPoint = _moveTouches[remainingId];
+            }
+        }
+
+        private void MoveSurface_LostTouchCapture(object sender, TouchEventArgs e)
+        {
+            if (!_moveTouches.ContainsKey(e.TouchDevice.Id)) return;
+            RemoveMoveTouch(e.TouchDevice, releaseCapture: false);
+        }
+
         private void BeginMoveTouch(object sender, TouchEventArgs e)
         {
             if (_isMouseInteracting) return;
             var source = GetSource();
             if (source == null) return;
-            _activeTouchDeviceId = e.TouchDevice.Id;
-            _isMoving = true;
-            _lastPoint = e.GetTouchPoint(source).Position;
-            MoveSurface.CaptureTouch(e.TouchDevice);
-            InteractionStarted?.Invoke(this, EventArgs.Empty);
+            RegisterMoveTouch(e.TouchDevice, e.GetTouchPoint(source).Position);
             e.Handled = true;
         }
 
         private void MoveMoveTouch(object sender, TouchEventArgs e)
         {
-            if (!_isMoving || _activeTouchDeviceId != e.TouchDevice.Id) return;
-            if (!MoveSurface.AreAnyTouchesCaptured) return;
+            if (!_isMoving || !_moveTouches.ContainsKey(e.TouchDevice.Id)) return;
             var source = GetSource();
             if (source == null) return;
             var current = e.GetTouchPoint(source).Position;
-            var delta = current - _lastPoint;
+
+            if (_moveTouchOrder.Count >= 2)
+            {
+                int id1 = _moveTouchOrder[0];
+                int id2 = _moveTouchOrder[1];
+                int movedId = e.TouchDevice.Id;
+                if (movedId != id1 && movedId != id2)
+                {
+                    _moveTouches[movedId] = current;
+                    e.Handled = true;
+                    return;
+                }
+
+                Point prev1 = _moveTouches[id1];
+                Point prev2 = _moveTouches[id2];
+                _moveTouches[movedId] = current;
+                Point curr1 = _moveTouches[id1];
+                Point curr2 = _moveTouches[id2];
+
+                Point prevMid = new Point((prev1.X + prev2.X) * 0.5, (prev1.Y + prev2.Y) * 0.5);
+                Point currMid = new Point((curr1.X + curr2.X) * 0.5, (curr1.Y + curr2.Y) * 0.5);
+                Vector prevVec = prev2 - prev1;
+                Vector currVec = curr2 - curr1;
+                double prevDist = prevVec.Length;
+                double currDist = currVec.Length;
+                double scale = prevDist > 1.0 && currDist > 1.0 ? currDist / prevDist : 1.0;
+                double angleDelta = prevDist > 1.0 && currDist > 1.0
+                    ? Vector.AngleBetween(prevVec, currVec)
+                    : 0.0;
+                if (angleDelta > 180) angleDelta -= 360;
+                else if (angleDelta < -180) angleDelta += 360;
+
+                TwoFingerTransformDelta?.Invoke(this,
+                    new SelectionTwoFingerDeltaEventArgs(currMid - prevMid, scale, angleDelta, prevMid));
+                e.Handled = true;
+                return;
+            }
+
+            Point prev = _moveTouches[e.TouchDevice.Id];
+            var delta = current - prev;
+            _moveTouches[e.TouchDevice.Id] = current;
             _lastPoint = current;
             MoveDelta?.Invoke(this, new ImageMoveDeltaEventArgs(delta));
             e.Handled = true;
@@ -387,11 +515,8 @@ namespace Ink_Canvas.Controls
 
         private void EndMoveTouch(object sender, TouchEventArgs e)
         {
-            if (!_isMoving || _activeTouchDeviceId != e.TouchDevice.Id) return;
-            MoveSurface.ReleaseTouchCapture(e.TouchDevice);
-            _isMoving = false;
-            _activeTouchDeviceId = null;
-            InteractionEnded?.Invoke(this, EventArgs.Empty);
+            if (!_moveTouches.ContainsKey(e.TouchDevice.Id)) return;
+            RemoveMoveTouch(e.TouchDevice, releaseCapture: true);
             e.Handled = true;
         }
 

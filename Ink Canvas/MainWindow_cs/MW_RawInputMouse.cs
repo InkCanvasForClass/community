@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Ink.Gpu;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -47,7 +48,11 @@ namespace Ink_Canvas
         private bool _rawCursorPinned;
         private bool _rawCursorHidden;
 
-        // ---- 多鼠标软件光标（照 TouchSuite.Ink：系统指针钉死 + 应用层每只鼠标一个箭头） ----
+        // ---- 多鼠标软件光标（Win8+ D3D11+DComp，Win7 Win32 分层精灵，最终回退 WPF RawCursorLayer） ----
+        private IMultiMouseCursorOverlay _d3dMultiMouseCursorOverlay;
+        private bool _d3dMultiMouseCursorInitFailed;
+        private IntPtr _cachedFloatingToolbarHwnd;
+        private Window _cachedFloatingToolbarWindowRef;
         private readonly Dictionary<int, FrameworkElement> _rawMouseCursors =
             new Dictionary<int, FrameworkElement>();
         private BitmapSource _rawMouseCursorBitmap;
@@ -111,6 +116,7 @@ namespace Ink_Canvas
             }
 
             _rawLastInputTick = Environment.TickCount64;
+            MarkCanvasPointerSource(isMouse: true);
 
             bool canOwnInput = CanRawStackOwnMouseInput();
             long now = Environment.TickCount64;
@@ -241,6 +247,8 @@ namespace Ink_Canvas
             TouchDownPointsList.Remove(strokeId);
             CleanupRealtimeBrushTipState(strokeId);
             _rawModelers.Remove(strokeId);
+            _rawWidthEstimators.Remove(strokeId);
+            _rawEstimatorLastTimes.Remove(strokeId);
             CancelPauseStraightenTimer(strokeId);
             _activeTouchStrokeIds.Remove(strokeId);
             _activeRealtimeTouchStrokeIds.Remove(strokeId);
@@ -292,13 +300,15 @@ namespace Ink_Canvas
                 RawMouseInput.ReseedPositionsFromSystem();
                 _rawSystemCursorHandedBack = false;
                 _rawHandBackPointerId = null;
-                EnsureRawMouseCursorBitmap();
+                if (!EnsureD3D11MultiMouseCursorOverlay())
+                    EnsureRawMouseCursorBitmap();
                 PinRawMouseCursor();
                 if (!_rawSystemCursorHandedBack)
                 {
                     ShowRawMouseCursorLayer(true);
                     foreach (var (id, px, py) in RawMouseInput.SnapshotPositions())
                         UpdateRawMouseCursor(id, px, py);
+                    FlushRawMouseCursorOverlay();
                 }
             }
             else
@@ -351,7 +361,21 @@ namespace Ink_Canvas
                 var strokeVisual = GetStrokeVisual(strokeId);
                 RealtimeInkPerformanceMonitor.BeginStroke(
                     strokeVisual, RealtimeInkInputKind.Mouse);
-                AppendDirectTouchPoint(strokeVisual, strokeId, point, 0.5f);
+
+                var da = inkCanvas.DefaultDrawingAttributes;
+                bool isHighlighter = da.IsHighlighter || da.StylusTip == System.Windows.Ink.StylusTip.Rectangle || penType == 1;
+                var widthMode = InkeysStrokeWidthEstimator.ResolveMode(
+                    Settings, StrokeInputSourceKind.Mouse, 0.5f, isHighlighter);
+                double startTime = RawTicksToSeconds(ticks);
+                var widthEstimator = new InkeysStrokeWidthEstimator();
+                float startPressure = widthEstimator.Begin(
+                    point, (float)Math.Max(0.35, da.Width), startTime, widthMode, 0.5f);
+                _rawWidthEstimators[strokeId] = widthEstimator;
+                _rawEstimatorLastTimes[strokeId] = startTime;
+
+                AppendDirectTouchPoint(strokeVisual, strokeId, point, startPressure);
+                if (strokeVisual.Stroke?.DrawingAttributes != null)
+                    strokeVisual.Stroke.DrawingAttributes.IgnorePressure = widthMode == InkStrokeWidthMode.Fixed;
                 RealtimeInkFrameScheduler.RequestRedraw(strokeVisual);
 
                 if (Settings?.Input?.RawInputRealtimeSmoothing == true)
@@ -380,6 +404,8 @@ namespace Ink_Canvas
                 try { CancelPalmTouchPreview(strokeId); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 _rawModelers.Remove(strokeId);
+            _rawWidthEstimators.Remove(strokeId);
+            _rawEstimatorLastTimes.Remove(strokeId);
                 _activeTouchStrokeIds.Remove(strokeId);
             }
         }
@@ -451,7 +477,6 @@ namespace Ink_Canvas
             if (Settings?.Input?.UseRawInputMouse != true) return;
             // 系统指针已交还给 WPF：这一下是真点击（工具栏/菜单），必须放行。
             if (_rawSystemCursorHandedBack) return;
-            if (RawChromePopupOpen()) return;
             if (e.ChangedButton != MouseButton.Left) return;
             if (!CanRawStackOwnMouseInput()) return;
             // 菜单/Popup 内容会沿逻辑树冒泡到主窗口，必须按来源排除，否则菜单点不动。
@@ -493,6 +518,43 @@ namespace Ink_Canvas
         }
 
         // ================= 多鼠标软件光标 =================
+
+        private bool EnsureD3D11MultiMouseCursorOverlay()
+        {
+            if (_d3dMultiMouseCursorOverlay?.IsActive == true)
+                return true;
+
+            if (_d3dMultiMouseCursorOverlay != null)
+            {
+                try { _d3dMultiMouseCursorOverlay.Dispose(); } catch { }
+                _d3dMultiMouseCursorOverlay = null;
+            }
+
+            if (_d3dMultiMouseCursorInitFailed)
+                return false;
+
+            _d3dMultiMouseCursorOverlay = MultiMouseCursorOverlayFactory.TryCreate(CursorImage.Arrow);
+            if (_d3dMultiMouseCursorOverlay?.IsActive == true)
+            {
+                if (RawCursorLayer != null)
+                    RawCursorLayer.Visibility = Visibility.Collapsed;
+                LogHelper.WriteLogToFile(
+                    $"[Raw输入] 多鼠标光标已启用 {_d3dMultiMouseCursorOverlay.BackendName} 渲染",
+                    LogHelper.LogType.Info);
+                return true;
+            }
+
+            _d3dMultiMouseCursorOverlay?.Dispose();
+            _d3dMultiMouseCursorOverlay = null;
+            _d3dMultiMouseCursorInitFailed = true;
+            LogHelper.WriteLogToFile(
+                "[Raw输入] D3D11 多鼠标光标不可用，回退 WPF RawCursorLayer",
+                LogHelper.LogType.Warning);
+            return false;
+        }
+
+        private void FlushRawMouseCursorOverlay()
+            => _d3dMultiMouseCursorOverlay?.Flush();
 
         /// <summary>把系统箭头位图转成 WPF 位图（只转一次，之后复用）。</summary>
         private void EnsureRawMouseCursorBitmap()
@@ -547,9 +609,16 @@ namespace Ink_Canvas
         /// </summary>
         private void UpdateRawMouseCursor(int pointerId, int screenX, int screenY)
         {
-            if (RawCursorLayer == null) return;
             // 交还系统指针期间整层软件光标都不显示（对齐 TouchSuite：CursorLayer.Collapsed）。
             if (_rawSystemCursorHandedBack) return;
+
+            if (_d3dMultiMouseCursorOverlay?.IsActive == true)
+            {
+                _d3dMultiMouseCursorOverlay.SetCursorPosition(pointerId, screenX, screenY);
+                return;
+            }
+
+            if (RawCursorLayer == null) return;
 
             if (!_rawMouseCursors.TryGetValue(pointerId, out var cursor))
             {
@@ -573,6 +642,14 @@ namespace Ink_Canvas
 
         private void ShowRawMouseCursorLayer(bool visible)
         {
+            if (_d3dMultiMouseCursorOverlay?.IsActive == true)
+            {
+                _d3dMultiMouseCursorOverlay.SetVisible(visible);
+                if (RawCursorLayer != null)
+                    RawCursorLayer.Visibility = Visibility.Collapsed;
+                return;
+            }
+
             if (RawCursorLayer == null) return;
             RawCursorLayer.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -580,6 +657,7 @@ namespace Ink_Canvas
         /// <summary>收掉所有软件光标（切回系统指针时用）。</summary>
         private void ClearRawMouseCursors()
         {
+            _d3dMultiMouseCursorOverlay?.ClearCursors();
             if (RawCursorLayer != null)
             {
                 foreach (var cursor in _rawMouseCursors.Values)
@@ -610,11 +688,21 @@ namespace Ink_Canvas
             var window = _floatingToolbarWindow;
             if (window == null || !window.IsVisible) return false;
 
-            IntPtr toolbarHandle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            if (!ReferenceEquals(window, _cachedFloatingToolbarWindowRef)
+                || _cachedFloatingToolbarHwnd == IntPtr.Zero)
+            {
+                _cachedFloatingToolbarWindowRef = window;
+                _cachedFloatingToolbarHwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            }
+
+            IntPtr toolbarHandle = _cachedFloatingToolbarHwnd;
             if (toolbarHandle == IntPtr.Zero) return false;
 
-            IntPtr top = RawGetAncestor(
-                RawWindowFromPoint(new RawPOINT { X = screenX, Y = screenY }), GA_ROOT);
+            IntPtr hit = RawWindowFromPoint(new RawPOINT { X = screenX, Y = screenY });
+            if (hit == IntPtr.Zero || _d3dMultiMouseCursorOverlay?.ContainsOverlayHandle(hit) == true)
+                return false;
+
+            IntPtr top = RawGetAncestor(hit, GA_ROOT);
             return top == toolbarHandle;
         }
 
@@ -716,12 +804,14 @@ namespace Ink_Canvas
             else
                 UnpinRawMouseCursor();
 
-            EnsureRawMouseCursorBitmap();
+            if (!EnsureD3D11MultiMouseCursorOverlay())
+                EnsureRawMouseCursorBitmap();
             ShowRawMouseCursorLayer(true);
 
             // 软件光标之前停在交还前的位置；用设备当前真实位置立刻摆回去，下一次移动才不会闪一下。
             foreach (var (id, px, py) in RawMouseInput.SnapshotPositions())
                 UpdateRawMouseCursor(id, px, py);
+            FlushRawMouseCursorOverlay();
         }
 
         /// <summary>
@@ -826,6 +916,14 @@ namespace Ink_Canvas
             _rawSystemCursorHandedBack = false;
             _rawPopupCacheTick = 0;
             SetRawMultiMouseActive(false);
+            if (_d3dMultiMouseCursorOverlay != null)
+            {
+                try { _d3dMultiMouseCursorOverlay.Dispose(); } catch { }
+                _d3dMultiMouseCursorOverlay = null;
+            }
+            _d3dMultiMouseCursorInitFailed = false;
+            _cachedFloatingToolbarWindowRef = null;
+            _cachedFloatingToolbarHwnd = IntPtr.Zero;
             // 兜底：即使状态标志已经归零，也确保系统指针恢复可见、裁剪解除。
             UnpinRawMouseCursor();
         }

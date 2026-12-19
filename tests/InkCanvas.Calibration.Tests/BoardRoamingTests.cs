@@ -80,6 +80,8 @@ namespace InkCanvas.Calibration.Tests
                 PopupRepeatedPanKeepsInkVisible, PopupNearEdgeExpandsPreview,
                 LateManipulationDoesNotStartRoaming, PipelineRebindPreservesRoamingMode,
                 DesktopRoamingIsActiveWithoutDisablingBooth, BoothRoamingHighlightIsExclusive,
+                RoamingZoomResumesAfterSingleFingerDropAndCancel,
+                BoothDirectTouchZoomResumesAndIgnoresMultiTouchSetting,
                 ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
@@ -113,7 +115,7 @@ namespace InkCanvas.Calibration.Tests
             Set(window, "pageLastUserInkMutationUtc", new DateTime[101]);
             Set(window, "StrokeInitialHistory", new Dictionary<Stroke, StylusPointCollection>());
             Set(window, "timeMachine", new TimeMachine());
-            foreach (string name in new[] { "dec", "_boardRoamingContacts", "_boardRoamingContactIds", "circles" })
+            foreach (string name in new[] { "dec", "_boardRoamingContacts", "_boardRoamingContactIds", "_boothTouchContacts", "circles" })
             {
                 var field = typeof(MainWindow).GetField(name, Members);
                 field.SetValue(window, Activator.CreateInstance(field.FieldType));
@@ -1062,6 +1064,100 @@ namespace InkCanvas.Calibration.Tests
                     Check(canvas.EditingMode == InkCanvasEditingMode.None,
                         $"Rebinding the multi-touch pipeline changed roaming to {canvas.EditingMode}, multiTouch={multiTouch}");
                 }
+            }
+            finally { SettingsManager.Settings = previous; }
+        }
+
+        private static void RoamingZoomResumesAfterSingleFingerDropAndCancel()
+        {
+            var previous = SettingsManager.Settings;
+            SettingsManager.Settings = new Settings();
+            SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomRoaming = true;
+            var window = CreateWindow(false);
+            try
+            {
+                var stroke = new Stroke(new StylusPointCollection(new[]
+                {
+                    new StylusPoint(100, 100),
+                    new StylusPoint(200, 100)
+                }));
+                AddInk(window, stroke, true);
+
+                // Two fingers down -> zoom in
+                Call(window, "BeginBoardRoamingContact", 1, new Point(100, 100));
+                Call(window, "BeginBoardRoamingContact", 2, new Point(200, 100));
+                Check(Field<bool>(window, "_isBoardRoamingTwoFingerGesture"),
+                    "Two contacts must activate board roaming two-finger gesture");
+                Call(window, "MoveBoardRoamingContact", 2, new Point(300, 100));
+                double widthAfterFirstZoom = stroke.GetBounds().Width;
+                Check(widthAfterFirstZoom > 150,
+                    $"Expected first roaming zoom to expand stroke width, got {widthAfterFirstZoom}");
+
+                // Simulate hardware drop / LostTouchCapture on finger 2 while finger 1 stays down
+                Call(window, "CancelBoardRoamingContact", 2);
+                Check(Field<bool>(window, "_isBoardRoamingTwoFingerGesture"),
+                    "Dropping one finger during roaming zoom must preserve the remaining finger gesture state");
+                Check(Field<List<KeyValuePair<int, Point>>>(window, "_boardRoamingContacts").Count == 1,
+                    "Only the dropped contact should be removed");
+
+                // Re-place finger 2 and zoom again without jumping
+                Call(window, "BeginBoardRoamingContact", 3, new Point(250, 100));
+                Call(window, "MoveBoardRoamingContact", 3, new Point(400, 100));
+                double widthAfterSecondZoom = stroke.GetBounds().Width;
+                Check(widthAfterSecondZoom > widthAfterFirstZoom * 1.4,
+                    $"Expected resumed roaming zoom to continue scaling: first={widthAfterFirstZoom}, second={widthAfterSecondZoom}");
+
+                // End remaining contacts cleanly
+                Call(window, "EndBoardRoamingContact", 1);
+                Call(window, "EndBoardRoamingContact", 3);
+                Check(!Field<bool>(window, "_isBoardRoamingTwoFingerGesture"),
+                    "Lifting all contacts must end board roaming two-finger gesture");
+            }
+            finally { SettingsManager.Settings = previous; }
+        }
+
+        private static void BoothDirectTouchZoomResumesAndIgnoresMultiTouchSetting()
+        {
+            var previous = SettingsManager.Settings;
+            SettingsManager.Settings = new Settings();
+            SettingsManager.Settings.Gesture.IsEnableMultiTouchModeBooth = true;
+            SettingsManager.Settings.Gesture.IsEnableTwoFingerTranslateBooth = false;
+            SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomBooth = false;
+            var window = CreateWindow(false);
+            try
+            {
+                Set(window, "_isVideoPresenterSpecialMode", true);
+                Set(window, "_boothCurrentPhotoIndex", -1);
+                Set(window, "_currentToolMode", "roaming");
+                Set(window, "_boothPreviewScale", 1.0);
+                Set(window, "VideoPresenterFullCanvasScale", new ScaleTransform(1, 1));
+                Set(window, "VideoPresenterFullCanvasTranslate", new TranslateTransform(0, 0));
+
+                var began1 = (bool)Call(window, "BeginBoothDirectTouchContact", 1, new Point(100, 100));
+                var began2 = (bool)Call(window, "BeginBoothDirectTouchContact", 2, new Point(200, 100));
+                Check(began1 && began2,
+                    "Video booth roaming must accept direct touch pan/zoom even when booth multi-touch is on and gesture switches are off");
+
+                Call(window, "MoveBoothDirectTouchContact", 2, new Point(300, 100));
+                double scaleAfterFirstZoom = Field<double>(window, "_boothPreviewScale");
+                Check(scaleAfterFirstZoom > 1.8,
+                    $"Expected first booth zoom to scale near 2x, got {scaleAfterFirstZoom}");
+
+                // Lift finger 2 while keeping finger 1 down, then re-place finger 3
+                Call(window, "EndBoothDirectTouchContact", 2);
+                Check(Field<bool>(window, "_isBoothDirectTouchGestureActive"),
+                    "Lifting one finger in video booth must keep direct touch zoom session alive");
+
+                Call(window, "BeginBoothDirectTouchContact", 3, new Point(200, 100));
+                Call(window, "MoveBoothDirectTouchContact", 3, new Point(300, 100));
+                double scaleAfterSecondZoom = Field<double>(window, "_boothPreviewScale");
+                Check(scaleAfterSecondZoom > scaleAfterFirstZoom * 1.8,
+                    $"Expected resumed booth zoom to continue scaling: first={scaleAfterFirstZoom}, second={scaleAfterSecondZoom}");
+
+                Call(window, "EndBoothDirectTouchContact", 1);
+                Call(window, "EndBoothDirectTouchContact", 3);
+                Check(!Field<bool>(window, "_isBoothDirectTouchGestureActive"),
+                    "Lifting all contacts in video booth must end the direct touch gesture session");
             }
             finally { SettingsManager.Settings = previous; }
         }

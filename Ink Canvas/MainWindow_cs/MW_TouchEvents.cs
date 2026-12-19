@@ -37,6 +37,7 @@ namespace Ink_Canvas
         /// 本集合在 PreviewTouchDown 无条件加入、PreviewTouchUp 无条件移除，成对可靠。
         /// </summary>
         private readonly HashSet<int> _boothDownTouchIds = new HashSet<int>();
+        private readonly HashSet<VisualCanvas> _retiringVisualCanvases = new HashSet<VisualCanvas>();
         /// <summary>
         /// 是否处于单指拖动模式
         /// </summary>
@@ -139,6 +140,8 @@ namespace Ink_Canvas
             public OneEuroFilter FilterX { get; } = new OneEuroFilter(1.2f, 0.015f, 1f);
             public OneEuroFilter FilterY { get; } = new OneEuroFilter(1.2f, 0.015f, 1f);
             public OneEuroFilter FilterPressure { get; } = new OneEuroFilter(1f, 0.02f, 1f);
+            public InkeysStrokeWidthEstimator WidthEstimator { get; set; }
+            public double EstimatorTimeSeconds { get; set; }
         }
 
         private static long RealtimeNowMs() => Environment.TickCount64;
@@ -153,22 +156,20 @@ namespace Ink_Canvas
         private static float WidthToPressure(float width, float baseWidth)
         {
             if (baseWidth <= 1e-4f) return 0.5f;
-            var scale = width / baseWidth;
-            return RealtimeClamp((scale - 0.42f) / 1.16f, 0.08f, 1f);
+            return InkeysStrokeWidthEstimator.ScaleToPressureFactor(width / baseWidth);
         }
 
         private bool ShouldUseRealtimeVelocityBrushTip()
         {
-            return Settings.Canvas.InkStyle == 3
-                && Settings.Canvas.VelocityBrushTipMix > 0
+            if (Settings?.Canvas == null) return false;
+            return Settings.Canvas.PointerBrushTipMode == 0
+                && Settings.Canvas.InkStyle != 2
                 && !Settings.Canvas.DisablePressure;
         }
 
         private bool ShouldUseRealtimeVelocityBrushTipForTouch()
         {
-            return Settings.Canvas.InkStyle == 3
-                && Settings.Canvas.VelocityBrushTipMix > 0
-                && !Settings.Canvas.DisablePressure
+            return ShouldUseRealtimeVelocityBrushTip()
                 && drawingShapeMode == 0
                 && !isPalmEraserActive;
         }
@@ -236,6 +237,7 @@ namespace Ink_Canvas
             // 窗口失活/切换模式时 raw 可能收不到本次抬手的 Up。
             // 不清理会留下活动触点或手势完成标记，下一次书写要等 3 秒超时才恢复。
             try { AbortRawContacts(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            FlushRetiringVisualCanvases();
             if (_activeRealtimeTouchStrokeIds.Count > 0)
             {
                 foreach (var strokeId in _activeRealtimeTouchStrokeIds)
@@ -768,7 +770,6 @@ namespace Ink_Canvas
             if (!_realtimeBrushTipStates.TryGetValue(strokeId, out var state))
                 return false;
 
-            var mix = RealtimeClamp((float)Settings.Canvas.VelocityBrushTipMix, 0f, 1f);
             var nowMs = RealtimeNowMs();
             var measuredDt = Math.Max(1L, nowMs - state.LastTimestampMs) / 1000f;
             var dt = Math.Max(1e-4f, motionDt ?? measuredDt);
@@ -793,20 +794,36 @@ namespace Ink_Canvas
             rawPressure = RealtimeClamp(rawPressure, 0f, 1f);
             if (Math.Abs(rawPressure - 0.5f) > 0.02f)
                 state.SawPressureVariation = true;
-            var usePressure = state.SawPressureVariation && rawPressure > 0f;
 
-            var width = baseWidth;
-            if (usePressure)
-                width *= 0.25f + 0.75f * rawPressure;
-            var speedNormalization = 1800f + state.SmoothedSampleRateHz * 3.5f;
-            width *= RealtimeClamp(1.15f - (speed / speedNormalization), 0.45f, 1.25f);
-            var speedPressure = WidthToPressure(width, baseWidth);
+            var da = strokeVisual.Stroke?.DrawingAttributes ?? inkCanvas.DefaultDrawingAttributes;
+            bool isHighlighter = da.IsHighlighter || da.StylusTip == StylusTip.Rectangle || penType == 1;
+            var sourceKind = strokeId == MouseRealtimeStrokeId
+                ? StrokeInputSourceKind.Mouse
+                : (state.SawPressureVariation ? StrokeInputSourceKind.Pen : StrokeInputSourceKind.Touch);
 
-            var pressure = usePressure
-                ? ((1f - mix) * rawPressure + mix * speedPressure)
-                : speedPressure;
-            pressure = RealtimeClamp(pressure, 0.08f, 1f);
-            pressure = state.FilterPressure.Filter(pressure, dt, speed);
+            float pressure;
+            if (state.WidthEstimator == null)
+            {
+                var widthMode = InkeysStrokeWidthEstimator.ResolveMode(Settings, sourceKind, rawPressure, isHighlighter);
+                state.WidthEstimator = new InkeysStrokeWidthEstimator();
+                state.EstimatorTimeSeconds = 0.0;
+                pressure = state.WidthEstimator.Begin(
+                    new Point(filteredX, filteredY),
+                    baseWidth,
+                    0.0,
+                    widthMode,
+                    rawPressure,
+                    allowTouchHardwareUpgrade: sourceKind == StrokeInputSourceKind.Touch);
+                if (strokeVisual.Stroke?.DrawingAttributes != null)
+                    strokeVisual.Stroke.DrawingAttributes.IgnorePressure = widthMode == InkStrokeWidthMode.Fixed;
+            }
+            else
+            {
+                state.EstimatorTimeSeconds += dt;
+                state.WidthEstimator.ObserveRawInput(new Point(rawX, rawY), rawPressure, state.EstimatorTimeSeconds);
+                pressure = state.WidthEstimator.AppendModeledPoint(
+                    new Point(filteredX, filteredY), rawPressure, state.EstimatorTimeSeconds);
+            }
 
             var minDist = GetRealtimeBrushTipMinDistance(state.SmoothedSampleRateHz);
             if (dist < minDist && state.HasSeed && strokeId == MouseRealtimeStrokeId)
@@ -1457,6 +1474,7 @@ namespace Ink_Canvas
             if (_activeRealtimeStylusStrokeIds.Contains(stylusId))
             {
                 StrokeVisual sv = null;
+                bool committed = false;
                 try
                 {
                     sv = GetStrokeVisual(stylusId);
@@ -1464,6 +1482,14 @@ namespace Ink_Canvas
                     var stroke = sv?.Stroke;
                     if (stroke != null)
                     {
+                        bool isHighlighter = stroke.DrawingAttributes.IsHighlighter
+                            || stroke.DrawingAttributes.StylusTip == StylusTip.Rectangle;
+                        if (!isHighlighter
+                            && !stroke.ContainsPropertyData(Ink.WinRT.WinRTStrokeConverter.PauseStraightenedGuid)
+                            && _realtimeBrushTipStates.TryGetValue(stylusId, out var rtStylusState))
+                        {
+                            rtStylusState.WidthEstimator?.ApplyTerminalTipTaper(stroke);
+                        }
                         if (!stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                             stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
                         _gpuInkHost?.BeginBatchUpdate();
@@ -1476,6 +1502,7 @@ namespace Ink_Canvas
                         {
                             _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                         }
+                        committed = true;
                     }
                 }
                 catch (Exception ex)
@@ -1486,7 +1513,10 @@ namespace Ink_Canvas
                 finally
                 {
                     RealtimeInkFrameScheduler.Cancel(sv);
-                    RemoveVisualCanvas(stylusId);
+                    if (committed)
+                        RetireVisualCanvasAfterCommit(stylusId);
+                    else
+                        RemoveVisualCanvas(stylusId);
                     StrokeVisualList.Remove(stylusId);
                     VisualCanvasList.Remove(stylusId);
                     TouchDownPointsList.Remove(stylusId);
@@ -1570,7 +1600,7 @@ namespace Ink_Canvas
                     }
                     if (!IsGpuInkActive)
                         await Task.Delay(5);
-                    RemoveVisualCanvas(e.StylusDevice.Id);
+                    RetireVisualCanvasAfterCommit(e.StylusDevice.Id);
                 }
                 else
                 {
@@ -1740,7 +1770,8 @@ namespace Ink_Canvas
             // 触摸提升成 Stylus 时，WPF 有时会把 IgnorePressure 置为 true，
             // 导致自绘墨迹的笔宽完全不随压感变化（表现就是"粗细一成不变"）。
             // 只有用户显式屏蔽压感时才忽略。
-            drawingAttributes.IgnorePressure = Settings?.Canvas?.DisablePressure == true;
+            drawingAttributes.IgnorePressure = Settings?.Canvas?.DisablePressure == true
+                || (Settings?.Canvas?.PointerBrushTipMode == 1 && Settings?.Canvas?.PenPressureWidthMode == 2);
 
             var strokeVisual = new StrokeVisual(drawingAttributes);
             StrokeVisualList[id] = strokeVisual;
@@ -1788,6 +1819,108 @@ namespace Ink_Canvas
                 if (InkLiveRender.Enabled) InkLiveRender.ClearStrokeDeferred(strokeVisual, isTranslucent);
                 else InkLiveRender.ClearStroke(strokeVisual);
             }
+        }
+
+        private void FlushRetiringVisualCanvases()
+        {
+            if (_retiringVisualCanvases.Count == 0) return;
+            foreach (var canvas in _retiringVisualCanvases.ToArray())
+                RemoveVisualCanvas(canvas);
+            _retiringVisualCanvases.Clear();
+        }
+
+        private void RetireVisualCanvasAfterCommit(int id)
+        {
+            StrokeVisualList.TryGetValue(id, out var strokeVisual);
+            bool isTranslucent = strokeVisual?.Stroke?.DrawingAttributes.IsHighlighter == true
+                || (strokeVisual?.Stroke?.DrawingAttributes.Color.A ?? 255) < 255;
+
+            if (VisualCanvasList.TryGetValue(id, out var canvas))
+                RemoveVisualCanvasDeferredForCommit(canvas, isTranslucent);
+
+            if (strokeVisual != null)
+            {
+                strokeVisual.ClearPrediction();
+                if (InkLiveRender.Enabled) InkLiveRender.ClearStrokeDeferred(strokeVisual, isTranslucent);
+                else InkLiveRender.ClearStroke(strokeVisual);
+            }
+        }
+
+        /// <summary>
+        /// Keeps opaque wet ink visible for 2 WPF render frames after GPU dry ink is flushed so
+        /// D3DImage has finished scanning out to DWM before the wet VisualCanvas is detached.
+        /// Translucent/highlighter strokes still detach immediately to avoid double-alpha darkening.
+        /// </summary>
+        private void RemoveVisualCanvasDeferredForCommit(VisualCanvas canvas, bool isTranslucent)
+        {
+            if (canvas == null) return;
+            if (isTranslucent || !IsGpuInkActive)
+            {
+                RemoveVisualCanvas(canvas);
+                return;
+            }
+
+            var dispatcher = Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            {
+                RemoveVisualCanvas(canvas);
+                return;
+            }
+
+            if (!_retiringVisualCanvases.Add(canvas))
+                return;
+
+            const int targetRenderTicks = 3;
+            const double minElapsedMs = 40.0;
+            long startTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            TimeSpan lastRenderingTime = TimeSpan.MinValue;
+            int frames = 0;
+            EventHandler onRendering = null;
+            bool finished = false;
+            DispatcherTimer fallback = null;
+
+            Action finish = () =>
+            {
+                if (finished) return;
+                finished = true;
+                if (onRendering != null) CompositionTarget.Rendering -= onRendering;
+                if (fallback != null) fallback.Stop();
+
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                {
+                    if (_retiringVisualCanvases.Remove(canvas))
+                        RemoveVisualCanvas(canvas);
+                }
+                else
+                {
+                    dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (_retiringVisualCanvases.Remove(canvas))
+                            RemoveVisualCanvas(canvas);
+                    }), DispatcherPriority.Loaded);
+                }
+            };
+
+            onRendering = (s, e) =>
+            {
+                TimeSpan renderingTime = e is RenderingEventArgs rea ? rea.RenderingTime : TimeSpan.MinValue;
+                if (InkLiveRender.ShouldCompleteDeferredClear(
+                    renderingTime,
+                    ref lastRenderingTime,
+                    ref frames,
+                    targetRenderTicks,
+                    startTimestamp,
+                    System.Diagnostics.Stopwatch.GetTimestamp(),
+                    minElapsedMs))
+                {
+                    finish();
+                }
+            };
+            CompositionTarget.Rendering += onRendering;
+
+            fallback = new DispatcherTimer(TimeSpan.FromMilliseconds(160), DispatcherPriority.Background,
+                (s, e) => finish(), dispatcher);
+            fallback.Start();
         }
 
         /// <summary>
@@ -2002,6 +2135,8 @@ namespace Ink_Canvas
             // 直接交给画布；不再用工具栏矩形包围盒拦截，避免空白区不落墨。
             if (inkCanvas?.EditingMode == InkCanvasEditingMode.Select) return;
 
+            if (TryHandleSelectionCanvasTouchDown(e)) return;
+
             if (IsCurrentPageFrozen)
             {
                 TryBlockFrozenPageMutation("修改冻结页面");
@@ -2151,6 +2286,20 @@ namespace Ink_Canvas
                     return;
                 }
 
+                // 漫游/双指缩放直接走触点状态机，抬起一指再按回可无缝继续缩放，不依赖 WPF Manipulation 会话。
+                var boothContainer = VideoPresenterSpecialModeContainer ?? (IInputElement)inkCanvas;
+                bool boothDirectHandled = BeginBoothDirectTouchContact(
+                    e.TouchDevice.Id, e.GetTouchPoint(boothContainer).Position);
+                if (boothDirectHandled)
+                {
+                    dec.Add(e.TouchDevice.Id);
+                    inkCanvas?.CaptureTouch(e.TouchDevice);
+                    if (BlackboardUIGridForInkReplay != null)
+                        BlackboardUIGridForInkReplay.IsHitTestVisible = false;
+                    e.Handled = true;
+                    return;
+                }
+
                 // 多指书写开启且当前是可书写模式：与普通模式一致，落到下方的通用手写采集路径，
                 // 由通用逻辑为每个触点建立独立 StrokeVisual（双指同时写字），双指不再接管预览手势。
                 var boothTool = ResolveLogicalInkTool();
@@ -2236,6 +2385,8 @@ namespace Ink_Canvas
                     _boothTouchSavedInkEditingMode = inkCanvas.EditingMode;
                 TouchDownPointsList[e.TouchDevice.Id] = InkCanvasEditingMode.None;
             }
+
+            if (TryHandleSelectionCanvasTouchDown(e)) return;
 
             if (IsCurrentPageFrozen)
             {
@@ -2330,6 +2481,7 @@ namespace Ink_Canvas
             if (TryStartCanvasGesture(e)) return;
 
             if (ShouldUseRealtimeVelocityBrushTipForTouch()
+                && !MultiTouchWritingEnabled
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
                 && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
@@ -2443,6 +2595,17 @@ namespace Ink_Canvas
                 return;
             }
 
+            if (_isVideoPresenterSpecialMode && _isBoothDirectTouchGestureActive)
+            {
+                var boothContainer = VideoPresenterSpecialModeContainer ?? (IInputElement)inkCanvas;
+                if (MoveBoothDirectTouchContact(e.TouchDevice.Id, e.GetTouchPoint(boothContainer).Position))
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (TryHandleSelectionCanvasTouchMove(e)) return;
             if (TryHandleCanvasGestureTouchMove(e)) return;
             if (TryHandlePalmTouch(e, false)) return;
 
@@ -2520,6 +2683,7 @@ namespace Ink_Canvas
                 return;
             }
 
+            if (TryHandleSelectionCanvasTouchUp(e)) return;
             if (TryHandleCanvasGestureTouchUp(e)) return;
             if (FinishPalmTouch(e)) return;
 
@@ -2527,6 +2691,23 @@ namespace Ink_Canvas
             // 所有手指抬起后按当前工具恢复（漫游/套索/光标不会被恢复成 Ink）。
             if (_isVideoPresenterSpecialMode)
             {
+                if (_isBoothDirectTouchGestureActive
+                    && _boothTouchContacts.FindIndex(c => c.Key == e.TouchDevice.Id) >= 0)
+                {
+                    dec.Remove(e.TouchDevice.Id);
+                    inkCanvas?.ReleaseTouchCapture(e.TouchDevice);
+                    EndBoothDirectTouchContact(e.TouchDevice.Id);
+                    if (dec.Count == 0)
+                    {
+                        EndTouchInkInputIfIdle();
+                        if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
+                        if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+                    }
+                    e.Handled = true;
+                    return;
+                }
+
+                EndBoothDirectTouchContact(e.TouchDevice.Id);
                 // 补齐 TouchUp 与最后一次 TouchMove 之间的 WPF 历史采样，再提交笔迹。
                 AppendWpfTouchEventSamples(e.TouchDevice.Id, e);
                 // 多指书写：提交该触点累积的笔迹（与普通模式共用同一条提交路径）
@@ -2582,15 +2763,13 @@ namespace Ink_Canvas
                     // 恢复触摸前保存的 EditingMode（失败时保证不会把画布留在 None）
                     RestoreBoothInkEditingMode("touch-up");
                 }
-                else if (dec.Count <= 1 && _boothTouchSavedInkEditingMode.HasValue)
+                // 只释放当前抬起的手指捕获，绝不释放仍在屏幕上的另一指，确保再按回第二指时可继续缩放。
+                inkCanvas?.ReleaseTouchCapture(e.TouchDevice);
+                if (dec.Count == 0)
                 {
-                    // 兜底防御：若只剩 1 根手指（不再处于多指手势中），且有保存的模式，安全恢复，避免多指手势抬手丢包导致残留 None
-                    RestoreBoothInkEditingMode("touch-up-single-fallback");
+                    if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
+                    if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
                 }
-                // 仍然执行常规清理（释放触摸捕获、恢复浮动栏可见性等）
-                inkCanvas?.ReleaseAllTouchCaptures();
-                if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
-                if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
                 return;
             }
 
@@ -2719,6 +2898,7 @@ namespace Ink_Canvas
                 && !StrokeVisualList.ContainsKey(touchId)) return;
 
             StrokeVisual sv = null;
+            bool committed = false;
             try
             {
                 sv = GetStrokeVisual(touchId);
@@ -2734,8 +2914,34 @@ namespace Ink_Canvas
                         float tailPressure = stylusPoints != null && stylusPoints.Count > 0
                             ? stylusPoints[stylusPoints.Count - 1].PressureFactor
                             : 0.5f;
+                        _rawWidthEstimators.TryGetValue(touchId, out var tailEstimator);
+                        double tailTime = _rawEstimatorLastTimes.TryGetValue(touchId, out double lastEstT)
+                            ? lastEstT
+                            : RawTicksToSeconds(0);
                         for (int i = 0; i < _rawModelerOutput.Count; i++)
-                            AppendDirectTouchPoint(sv, touchId, _rawModelerOutput[i], tailPressure);
+                        {
+                            tailTime += 1.0 / 360.0;
+                            var pt = _rawModelerOutput[i];
+                            float pf = tailEstimator != null
+                                ? tailEstimator.AppendModeledPoint(pt, tailPressure, tailTime)
+                                : tailPressure;
+                            AppendDirectTouchPoint(sv, touchId, pt, pf);
+                        }
+                        _rawEstimatorLastTimes[touchId] = tailTime;
+                    }
+                }
+
+                var preCommitStroke = sv?.Stroke;
+                if (preCommitStroke != null)
+                {
+                    bool isHighlighter = preCommitStroke.DrawingAttributes.IsHighlighter
+                        || preCommitStroke.DrawingAttributes.StylusTip == StylusTip.Rectangle;
+                    if (!isHighlighter && !preCommitStroke.ContainsPropertyData(Ink.WinRT.WinRTStrokeConverter.PauseStraightenedGuid))
+                    {
+                        if (_rawWidthEstimators.TryGetValue(touchId, out var rawEst))
+                            rawEst.ApplyTerminalTipTaper(preCommitStroke);
+                        else if (_realtimeBrushTipStates.TryGetValue(touchId, out var rtTouchState))
+                            rtTouchState.WidthEstimator?.ApplyTerminalTipTaper(preCommitStroke);
                     }
                 }
 
@@ -2744,8 +2950,9 @@ namespace Ink_Canvas
                 var stroke = sv?.Stroke;
                 if (stroke != null)
                 {
-                    // 实时笔锋路径需打标记，供后续处理识别该笔已应用速度笔锋
-                    if (isRealtime && !stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
+                    // 标记该笔已完成实时笔宽估算（RawInput / Inkeys），避免收笔后重复改写压感
+                    if ((isRealtime || _rawWidthEstimators.ContainsKey(touchId))
+                        && !stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                         stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
                     // 诊断：确认提交时的笔宽与压感分布，定位"多指固定粗细"的来源。
                     {
@@ -2776,6 +2983,7 @@ namespace Ink_Canvas
                     {
                         _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                     }
+                    committed = true;
                 }
             }
             catch (Exception ex)
@@ -2785,12 +2993,17 @@ namespace Ink_Canvas
             finally
             {
                 RealtimeInkFrameScheduler.Cancel(sv);
-                RemoveVisualCanvas(touchId);
+                if (committed)
+                    RetireVisualCanvasAfterCommit(touchId);
+                else
+                    RemoveVisualCanvas(touchId);
                 StrokeVisualList.Remove(touchId);
                 VisualCanvasList.Remove(touchId);
                 TouchDownPointsList.Remove(touchId);
                 CleanupRealtimeBrushTipState(touchId);
                 _rawModelers.Remove(touchId);
+                _rawWidthEstimators.Remove(touchId);
+                _rawEstimatorLastTimes.Remove(touchId);
                 CancelPauseStraightenTimer(touchId);
                 _activeRealtimeTouchStrokeIds.Remove(touchId);
                 _activeTouchStrokeIds.Remove(touchId);
@@ -2986,13 +3199,18 @@ namespace Ink_Canvas
             // 根本到不了 Container 上的处理器，必须在此转发。
             if (_isVideoPresenterSpecialMode && inkCanvas != null)
             {
+                if (_isBoothDirectTouchGestureActive)
+                {
+                    e.Handled = true;
+                    return;
+                }
                 int manipulatorCount = ResolveBoothGestureFingerCount(e.Manipulators?.Count() ?? 0);
                 // 图形绘制优先：绘制几何图形时不把触摸转发为预览拖动/缩放
                 if (drawingShapeMode != 0) return;
-                // 多指书写开启：双指留给墨迹，不转发为预览拖动/缩放。
+                // 多指书写开启且非漫游：双指留给墨迹，不转发为预览拖动/缩放。
                 // 这里只看"当前设置 + 真实触点数"，不看 _active*StrokeIds 集合
                 // —— 集合是运行时状态，一旦有残留就会长期误拦/误放
-                if (manipulatorCount >= 2 && MultiTouchWritingEnabled) return;
+                if (!IsVideoBoothRoamingActive && manipulatorCount >= 2 && MultiTouchWritingEnabled) return;
                 // 单指 + 书写/擦除工具：不转发为预览拖动/缩放（与 VideoPresenterSpecialMode_ManipulationStarting 判定一致）
                 if (manipulatorCount < 2 && !AllowBoothSingleFingerPreview()) return;
                 VideoPresenterSpecialMode_ManipulationDelta(sender, e);

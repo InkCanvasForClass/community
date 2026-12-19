@@ -51,6 +51,7 @@ namespace Ink_Canvas.Helpers
 
             InputManager.Current.PreProcessInput += OnPreProcessInput;
             ComponentDispatcher.ThreadFilterMessage += OnThreadFilterMessage;
+            StylusScrollPanningHelper.Initialize();
 
             AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
         }
@@ -465,8 +466,7 @@ namespace Ink_Canvas.Helpers
                 originalSource = touch.OriginalSource as DependencyObject;
                 source = touch.TouchDevice?.ActiveSource;
             }
-            else if (input is StylusEventArgs stylus
-                && stylus.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
+            else if (input is StylusEventArgs stylus)
             {
                 originalSource = stylus.OriginalSource as DependencyObject;
                 source = stylus.StylusDevice?.ActiveSource;

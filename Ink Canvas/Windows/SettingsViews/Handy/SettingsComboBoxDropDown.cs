@@ -23,10 +23,30 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             new ConditionalWeakTable<ComboBox, object>();
 
         private static readonly object AttachMarker = new object();
+        private static bool _classHandlerRegistered;
+
+        private static void EnsureClassHandler()
+        {
+            if (_classHandlerRegistered) return;
+            _classHandlerRegistered = true;
+            EventManager.RegisterClassHandler(
+                typeof(ComboBox),
+                FrameworkElement.LoadedEvent,
+                new RoutedEventHandler(OnAnyComboBoxLoaded));
+        }
+
+        private static void OnAnyComboBoxLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ComboBox combo) return;
+            if (FindPage(combo) == null) return;
+            AttachCombo(combo);
+            ApplyBorder(combo);
+        }
 
         public static void Attach(SettingsPage page)
         {
             if (page == null) return;
+            EnsureClassHandler();
 
             page.Loaded += OnPageLoaded;
             page.Unloaded += OnPageUnloaded;
@@ -49,16 +69,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
         private static void OnPageUnloaded(object sender, RoutedEventArgs e)
         {
-            if (sender is SettingsPage page)
-            {
-                page.Loaded -= OnPageLoaded;
-                page.Unloaded -= OnPageUnloaded;
-                page.PreviewMouseDown -= OnPagePreviewInput;
-                page.PreviewTouchDown -= OnPagePreviewInput;
-                page.PreviewStylusDown -= OnPagePreviewInput;
-                page.PreviewKeyDown -= OnPagePreviewKeyDown;
-                DetachCombos(page);
-            }
+            // Keep class handler active for cached SettingsPages so revisiting a page
+            // never loses opaque ComboBox dropdown styling.
         }
 
         private static void OnPagePreviewInput(object sender, InputEventArgs e)
@@ -96,7 +108,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         {
             if (node is Visual || node is System.Windows.Media.Media3D.Visual3D)
             {
-                return VisualTreeHelper.GetParent(node);
+                var visualParent = VisualTreeHelper.GetParent(node);
+                if (visualParent != null) return visualParent;
             }
 
             if (node is FrameworkContentElement contentElement)
@@ -129,9 +142,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
             if (root is ComboBox combo)
             {
-                ResetBorder(combo);
                 combo.DropDownOpened -= Combo_DropDownOpened;
-                combo.DropDownClosed -= Combo_DropDownClosed;
             }
 
             var count = VisualTreeHelper.GetChildrenCount(root);
@@ -151,7 +162,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             Ink_Canvas.Controls.TapClickHelper.DisableStylusGestures(combo);
 
             combo.DropDownOpened += Combo_DropDownOpened;
-            combo.DropDownClosed += Combo_DropDownClosed;
+            ApplyBorder(combo);
         }
 
         private static void Combo_DropDownOpened(object sender, EventArgs e)
@@ -165,41 +176,43 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 Ink_Canvas.Controls.TapClickHelper.ConfigurePopupForTouch(popup);
             }
 
-            // 弹层在 DropDownOpened 之后才完成布局，延后一帧再改底色。
-            combo.Dispatcher.BeginInvoke(new Action(() => ApplyBorder(combo)), DispatcherPriority.Background);
+            // 同步应用底色，避免 PopupAnimation="Slide" 第一帧露出半透明 RegionBrush。
+            ApplyBorder(combo);
+            // 兜底：若模板子项在首次展开后才完成实例化，在 Loaded 优先级再确认一次。
+            combo.Dispatcher.BeginInvoke(new Action(() => ApplyBorder(combo)), DispatcherPriority.Loaded);
         }
 
-        private static void Combo_DropDownClosed(object sender, EventArgs e)
+        internal static void ApplyBorder(ComboBox combo)
         {
-            if (sender is ComboBox combo)
+            if (combo == null) return;
+            var page = FindPage(combo);
+            if (combo.Template == null && page != null
+                && page.TryFindResource(typeof(ComboBox)) is Style comboStyle)
             {
-                ResetBorder(combo);
+                combo.Style ??= comboStyle;
             }
-        }
+            combo.ApplyTemplate();
 
-        private static void ApplyBorder(ComboBox combo)
-        {
             var border = FindDropDownBorder(combo);
             if (border == null) return;
 
-            var page = FindPage(combo);
-            var brush = page?.TryFindResource(DropDownBrushKey) as Brush;
-            if (brush == null)
+            var resolved = page?.TryFindResource(DropDownBrushKey) as Brush;
+            if (resolved != null)
             {
-                var dark = SettingsSurfaceResources.CurrentIsDark;
-                brush = new SolidColorBrush(dark
-                    ? Color.FromArgb(0xC8, 0x1C, 0x1C, 0x1C)
-                    : Color.FromArgb(0xD4, 0xFA, 0xFA, 0xFA));
-                brush.Freeze();
+                border.SetResourceReference(Border.BackgroundProperty, DropDownBrushKey);
+                // 若当前 ComboBox 尚未挂入 Live 视觉树（如折叠卡片/未打开弹层），
+                // SetResourceReference 可能暂未解析；直接写入当前画刷确保首帧不透明。
+                if (border.Background == null || border.Background is not SolidColorBrush sb || sb.Color.A < 0x80)
+                    border.Background = resolved;
+                return;
             }
 
+            var dark = SettingsSurfaceResources.CurrentIsDark;
+            var brush = new SolidColorBrush(dark
+                ? Color.FromArgb(0xC8, 0x1C, 0x1C, 0x1C)
+                : Color.FromArgb(0xD4, 0xFA, 0xFA, 0xFA));
+            brush.Freeze();
             border.Background = brush;
-        }
-
-        private static void ResetBorder(ComboBox combo)
-        {
-            var border = FindDropDownBorder(combo);
-            border?.ClearValue(Border.BackgroundProperty);
         }
 
         private static Border FindDropDownBorder(ComboBox combo)
@@ -212,7 +225,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             }
 
             var popup = combo.Template.FindName("PART_Popup", combo) as System.Windows.Controls.Primitives.Popup;
-            return popup?.Child as Border;
+            if (popup?.Child is Border directBorder) return directBorder;
+            if (popup?.Child is Decorator decorator && decorator.Child is Border wrappedBorder) return wrappedBorder;
+            return null;
         }
 
         private static SettingsPage FindPage(DependencyObject node)
@@ -220,10 +235,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             while (node != null)
             {
                 if (node is SettingsPage page) return page;
-
-                node = node is Visual || node is System.Windows.Media.Media3D.Visual3D
-                    ? VisualTreeHelper.GetParent(node)
-                    : LogicalTreeHelper.GetParent(node);
+                node = GetParent(node);
             }
 
             return null;

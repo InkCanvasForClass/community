@@ -280,6 +280,10 @@
             <helpers:VisualCanvas x:Name="CommittedInkLayer" Panel.ZIndex="800"
                                   IsHitTestVisible="False" Visibility="Collapsed" />
 
+            <!-- 套索选中墨迹高光层：同时兼容 GPU 干墨与 WPF 干墨。 -->
+            <helpers:VisualCanvas x:Name="SelectedInkHighlightLayer" Panel.ZIndex="801"
+                                  IsHitTestVisible="False" Visibility="Collapsed" />
+
             <!-- 线擦预览层：划过的整条笔迹先以半透明显示，抬手后统一删除。 -->
             <helpers:VisualCanvas x:Name="StrokeErasePreviewLayer" Panel.ZIndex="802"
                                   IsHitTestVisible="False" Visibility="Collapsed"
@@ -1031,6 +1035,10 @@
                     <Popup x:Name="BoardRoamingPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:BoardRoamingPopupContent x:Name="BoardRoamingPopupContent" />
                     </Popup>
+                    <!--选择设置（全选墨迹 + 双指移动/缩放/旋转）-->
+                    <Popup x:Name="SelectionOptionsPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
+                        <localControls:SelectionOptionsPopupContent x:Name="SelectionOptionsPopupContent" />
+                    </Popup>
                     <!--视频展台菜单：摄像头设备 / 分辨率 / 4 个操作按钮（矫正、拍照、旋转、关闭）-->
                     <Popup x:Name="BoothPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:BoothPopupContent x:Name="BoothPopupContent" />
@@ -1627,8 +1635,8 @@
             <Ellipse x:Name="PenCursorDot"
                      Width="5" Height="5"
                      Fill="#40FF0000"
-                     Stroke="#40B8B8B8"
-                     StrokeThickness="0.5"
+                     Stroke="#88808080"
+                     StrokeThickness="1"
                      Visibility="Collapsed"
                      IsHitTestVisible="False">
                 <Ellipse.RenderTransform>

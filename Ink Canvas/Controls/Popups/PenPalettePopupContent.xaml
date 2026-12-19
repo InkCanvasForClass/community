@@ -20,14 +20,9 @@ mc:Ignorable="d">
                                Foreground="{DynamicResource FloatingBarForegroundBrush}"
                                FontSize="16" FontWeight="Bold"
                                VerticalAlignment="Center" />
-                        <ComboBox VerticalAlignment="Center"
-                                  x:Name="ComboBoxPenStyle"
-                                  SelectedIndex="1">
-                            <ComboBoxItem Content="{x:Static props:FloatingBarStrings.FloatingBar_PenStyle_RealTime}" />
-                            <ComboBoxItem Content="{x:Static props:FloatingBarStrings.FloatingBar_PenStyle_PointSet}" />
-                            <ComboBoxItem Content="{x:Static props:FloatingBarStrings.FloatingBar_PenStyle_Velocity}" />
-                            <ComboBoxItem Content="{x:Static props:FloatingBarStrings.FloatingBar_PenStyle_Off}" />
-                        </ComboBox>
+                        <ui:ToggleSwitch x:Name="ToggleSwitchPenStyle"
+                                         MinWidth="0" OnContent="" OffContent=""
+                                         VerticalAlignment="Center" Margin="8,0,0,0" />
                     </ikw:SimpleStackPanel>
                     <!--笔尖 纠正 加深-->
                     <ikw:SimpleStackPanel Orientation="Horizontal">

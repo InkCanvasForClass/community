@@ -333,6 +333,34 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        internal static bool ShouldCompleteDeferredClear(
+            TimeSpan renderingTime,
+            ref TimeSpan lastRenderingTime,
+            ref int uniqueFrames,
+            int targetUniqueFrames,
+            long startTimestamp,
+            long nowTimestamp,
+            double minElapsedMs)
+        {
+            if (renderingTime != TimeSpan.MinValue && renderingTime == lastRenderingTime)
+                return false;
+
+            lastRenderingTime = renderingTime;
+            uniqueFrames++;
+            if (uniqueFrames < targetUniqueFrames)
+                return false;
+
+            if (minElapsedMs > 0.0)
+            {
+                double elapsedMs = (nowTimestamp - startTimestamp) * 1000.0
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (elapsedMs < minElapsedMs)
+                    return false;
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// 等主线程真正完成提交帧渲染后再移除实时副本，消除抬笔交接时的单帧闪断/闪烁。
         /// 预测尾巴会立刻清除，只保留已确认笔身到 WPF 渲染完成之后再卸载。
@@ -363,7 +391,11 @@ namespace Ink_Canvas.Helpers
             var inkDispatcher = _dispatcher;
             inkDispatcher?.BeginInvoke(DispatcherPriority.Render, new Action(() => RetiringKeys.Add(strokeKey)));
 
-            int targetRenderTicks = isTranslucent ? 1 : 2;
+            int targetRenderTicks = isTranslucent ? 1 : 3;
+            double minElapsedMs = isTranslucent ? 0.0 : 40.0;
+            int fallbackMs = isTranslucent ? 90 : 160;
+            long startTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            TimeSpan lastRenderingTime = TimeSpan.MinValue;
             int frames = 0;
             EventHandler onRendering = null;
             bool finished = false;
@@ -385,13 +417,24 @@ namespace Ink_Canvas.Helpers
 
             onRendering = (s, e) =>
             {
-                if (++frames >= targetRenderTicks) finish();
+                TimeSpan renderingTime = e is RenderingEventArgs rea ? rea.RenderingTime : TimeSpan.MinValue;
+                if (ShouldCompleteDeferredClear(
+                    renderingTime,
+                    ref lastRenderingTime,
+                    ref frames,
+                    targetRenderTicks,
+                    startTimestamp,
+                    System.Diagnostics.Stopwatch.GetTimestamp(),
+                    minElapsedMs))
+                {
+                    finish();
+                }
             };
 
             CompositionTarget.Rendering += onRendering;
 
             // 窗口静止时 CompositionTarget.Rendering 不会再来，用定时器兜底，避免副本永远留着。
-            fallback = new DispatcherTimer(TimeSpan.FromMilliseconds(90), DispatcherPriority.Background,
+            fallback = new DispatcherTimer(TimeSpan.FromMilliseconds(fallbackMs), DispatcherPriority.Background,
                 (s, e) => finish(), dispatcher);
             fallback.Start();
         }
@@ -579,7 +622,10 @@ namespace Ink_Canvas.Helpers
             try
             {
                 var stylusPoints = new StylusPointCollection();
-                if (slot.LastPoint.HasValue)
+                if (slot.LastPoint.HasValue
+                    && (points.Length == 0
+                        || Math.Abs(slot.LastPoint.Value.X - points[0].X) > 0.001
+                        || Math.Abs(slot.LastPoint.Value.Y - points[0].Y) > 0.001))
                     stylusPoints.Add(slot.LastPoint.Value);
                 for (var i = 0; i < points.Length; i++)
                     stylusPoints.Add(new StylusPoint(points[i].X, points[i].Y, ClampPressure(points[i].Pressure)));

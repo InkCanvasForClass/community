@@ -203,6 +203,9 @@
                         <Trigger Property="ShowBottomSeparator" Value="True">
                             <Setter TargetName="CardRoot" Property="BorderThickness" Value="0,0,0,1" />
                         </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsClickEnabled" Value="True" />

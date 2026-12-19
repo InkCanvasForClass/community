@@ -36,6 +36,12 @@ namespace Ink_Canvas
         [JsonProperty("toolbarOriginalIconDefaultMigrated")]
         public bool ToolbarOriginalIconDefaultMigrated { get; set; }
 
+        /// <summary>
+        /// 是否已把旧版笔锋下拉与互斥压感开关迁移到 Inkeys 风格的分设备笔宽模式。
+        /// </summary>
+        [JsonProperty("brushTipModesMigrated")]
+        public bool BrushTipModesMigrated { get; set; }
+
         [JsonProperty("advanced")]
         public Advanced Advanced { get; set; } = new Advanced();
 
@@ -568,10 +574,10 @@ namespace Ink_Canvas
         public bool IsShowCursor { get; set; }
 
         /// <summary>
-        /// 鼠标在画笔模式下的光标：0 系统鼠标指针（默认），1 用户自定义光标。
+        /// 鼠标在画笔模式下的光标：0 系统鼠标指针，1 用户自定义光标，2 内置画笔图标（Pen.cur，默认）。
         /// </summary>
         [JsonProperty("mouseCursorType")]
-        public int MouseCursorType { get; set; }
+        public int MouseCursorType { get; set; } = 2;
 
         /// <summary>鼠标自定义光标文件路径（MouseCursorType == 1 时使用）。</summary>
         [JsonProperty("customMouseCursorPath")]
@@ -584,9 +590,17 @@ namespace Ink_Canvas
         /// <summary>旧版自定义画笔光标路径，仅保留用于首次启动迁移。</summary>
         [JsonProperty("customPenCursorPath")]
         public string CustomPenCursorPath { get; set; } = "";
-        /// <summary>笔锋存储值：0 基于点集，1 基于速率，2 关闭，3 实时笔锋（速度与压感混合）。界面下拉顺序为实时笔锋、点集、速率、关闭。</summary>
+        /// <summary>旧版笔锋存储值（兼容迁移/插件）：0 基于点集，1 基于速率，2 关闭，3 实时笔锋。</summary>
         [JsonProperty("inkStyle")]
-        public int InkStyle { get; set; }
+        public int InkStyle { get; set; } = 3;
+
+        /// <summary>鼠标与普通（无压感）触摸笔锋模式：0 模拟笔锋，1 固定粗细。</summary>
+        [JsonProperty("pointerBrushTipMode")]
+        public int PointerBrushTipMode { get; set; } = 0;
+
+        /// <summary>手写笔与压感触摸屏笔宽模式：0 硬件压感（推荐），1 模拟笔锋，2 固定粗细。</summary>
+        [JsonProperty("penPressureWidthMode")]
+        public int PenPressureWidthMode { get; set; } = 0;
         [JsonProperty("eraserSize")]
         public int EraserSize { get; set; } = 2;
         [JsonProperty("eraserType")]
@@ -961,6 +975,10 @@ namespace Ink_Canvas
         public bool IsEnableTwoFingerTranslate { get; set; } = true;
         [JsonProperty("isEnableTwoFingerRotation")]
         public bool IsEnableTwoFingerRotation { get; set; }
+        [JsonProperty("isEnableTwoFingerTranslateOnSelection")]
+        public bool IsEnableTwoFingerTranslateOnSelection { get; set; } = true;
+        [JsonProperty("isEnableTwoFingerZoomOnSelection")]
+        public bool IsEnableTwoFingerZoomOnSelection { get; set; } = true;
         [JsonProperty("isEnableTwoFingerRotationOnSelection")]
         public bool IsEnableTwoFingerRotationOnSelection { get; set; }
 

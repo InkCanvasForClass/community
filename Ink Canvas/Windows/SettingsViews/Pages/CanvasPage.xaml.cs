@@ -35,16 +35,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                 if (settings.Canvas != null)
                 {
-                    CardEnablePressureTouchMode.IsOn = settings.Canvas.EnablePressureTouchMode;
-                    CardDisablePressure.IsOn = settings.Canvas.DisablePressure;
+                    ComboBoxPointerBrushTipMode.SelectedIndex = Math.Clamp(settings.Canvas.PointerBrushTipMode, 0, 1);
+                    ComboBoxPenPressureWidthMode.SelectedIndex = Math.Clamp(settings.Canvas.PenPressureWidthMode, 0, 2);
                     CardUseWinRTInk.IsOn = settings.Canvas.UseWinRTInk;
                     UpdateInkBackendDependentControls(settings.Canvas.UseWinRTInk);
 
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
                     LoadBrushAutoRestoreColor(settings.Canvas.BrushAutoRestoreColor);
 
-                    // 鼠标光标默认系统指针；手写笔固定显示随笔尖圆点。
-                    ComboBoxMouseCursorType.SelectedIndex = settings.Canvas.MouseCursorType == 1 ? 1 : 0;
+                    // 鼠标光标默认系统指针，可选内置画笔预设或自定义文件；手写笔固定显示随笔尖圆点。
+                    ComboBoxMouseCursorType.SelectedIndex = MouseCursorTypeToComboIndex(settings.Canvas.MouseCursorType);
                     CustomMouseCursorPathText.Text = settings.Canvas.CustomMouseCursorPath ?? string.Empty;
                     UpdateCustomMouseCursorPathVisibility();
 
@@ -115,23 +115,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void ToggleSwitchEnablePressureTouchMode_Toggled(object sender, RoutedEventArgs e)
+        private void ComboBoxPointerBrushTipMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!_isLoaded) return;
-            SettingsManager.Settings.Canvas.EnablePressureTouchMode = CardEnablePressureTouchMode.IsOn;
-            SettingsActionHub.OnEnablePressureTouchModeChanged(CardEnablePressureTouchMode.IsOn);
-            if (!CardEnablePressureTouchMode.IsOn || !SettingsManager.Settings.Canvas.DisablePressure)
-                CardDisablePressure.IsOn = SettingsManager.Settings.Canvas.DisablePressure;
+            if (!_isLoaded || ComboBoxPointerBrushTipMode.SelectedIndex < 0) return;
+            SettingsManager.Settings.Canvas.PointerBrushTipMode = ComboBoxPointerBrushTipMode.SelectedIndex;
+            SettingsActionHub.OnBrushTipModesChanged();
             SettingsManager.SaveSettingsToFile();
         }
 
-        private void ToggleSwitchDisablePressure_Toggled(object sender, RoutedEventArgs e)
+        private void ComboBoxPenPressureWidthMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!_isLoaded) return;
-            SettingsManager.Settings.Canvas.DisablePressure = CardDisablePressure.IsOn;
-            SettingsActionHub.OnDisablePressureChanged(CardDisablePressure.IsOn);
-            if (!CardDisablePressure.IsOn || !SettingsManager.Settings.Canvas.EnablePressureTouchMode)
-                CardEnablePressureTouchMode.IsOn = SettingsManager.Settings.Canvas.EnablePressureTouchMode;
+            if (!_isLoaded || ComboBoxPenPressureWidthMode.SelectedIndex < 0) return;
+            SettingsManager.Settings.Canvas.PenPressureWidthMode = ComboBoxPenPressureWidthMode.SelectedIndex;
+            SettingsActionHub.OnBrushTipModesChanged();
             SettingsManager.SaveSettingsToFile();
         }
 
@@ -223,9 +219,27 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
+        private static int MouseCursorTypeToComboIndex(int cursorType) => cursorType switch
+        {
+            2 => 1,
+            1 => 2,
+            _ => 0
+        };
+
+        private static int ComboIndexToMouseCursorType(int selectedIndex) => selectedIndex switch
+        {
+            1 => 2,
+            2 => 1,
+            _ => 0
+        };
+
         private void ComboBoxMouseCursorType_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isLoaded) return;
+            int cursorType = ComboIndexToMouseCursorType(ComboBoxMouseCursorType.SelectedIndex);
+            SettingsManager.Settings.Canvas.MouseCursorType = cursorType;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnMouseCursorTypeChanged(cursorType);
             UpdateCustomMouseCursorPathVisibility();
         }
 
@@ -458,8 +472,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void UpdateCustomMouseCursorPathVisibility()
         {
             if (CardCustomMouseCursorPath == null) return;
-            CardCustomMouseCursorPath.Visibility =
-                ComboBoxMouseCursorType.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            // 不折叠隐藏卡片（保留分隔线语义一致），非自定义模式时置灰禁用。
+            CardCustomMouseCursorPath.IsEnabled =
+                ComboIndexToMouseCursorType(ComboBoxMouseCursorType.SelectedIndex) == 1;
         }
 
         private void SelectCustomMouseCursor_Click(object sender, RoutedEventArgs e)

@@ -919,7 +919,8 @@ namespace Ink_Canvas.Helpers
             }
 
             // 白板菜单
-            if (name == "BoardTwoFingerGestureBorder" || name == "BoardRoamingPopup" || name == "BackgroundPalette"
+            if (name == "BoardTwoFingerGestureBorder" || name == "BoardRoamingPopup" || name == "SelectionOptionsPopup"
+                || name == "BackgroundPalette"
                 || name == "BoardPenPalette" || name == "BoardEraserSizePanel"
                 || name == "BoardBorderDrawShape" || name == "BoardImageOptionsPanel"
                 || name == "BoardBorderToolsPopup")

@@ -139,7 +139,11 @@ namespace Ink_Canvas
                 EraserSizePanel.PlacementTarget = btn;
         }
         internal void AttachEraserByStrokesIcon(ToolbarImageButton btn) => EraserByStrokes_Icon = btn;
-        internal void AttachSymbolIconSelect(ToolbarImageButton btn) => SymbolIconSelect = btn;
+        internal void AttachSymbolIconSelect(ToolbarImageButton btn)
+        {
+            SymbolIconSelect = btn;
+            SetSelectionOptionsPopupPlacementTarget(btn);
+        }
         internal void AttachRoamingIconView(ToolbarImageButton btn)
         {
             Roaming_Icon = btn;
@@ -173,6 +177,12 @@ namespace Ink_Canvas
                 BoardRoamingPopup.PlacementTarget = target;
         }
 
+        internal void SetSelectionOptionsPopupPlacementTarget(FrameworkElement target)
+        {
+            if (SelectionOptionsPopup != null && target != null)
+                SelectionOptionsPopup.PlacementTarget = target;
+        }
+
         /// <summary>
         /// All toolbar menus use the same placement policy. The policy resolves the
         /// current PlacementTarget at open time, so shared popups (roaming / booth)
@@ -187,8 +197,8 @@ namespace Ink_Canvas
         }
 
         #region PenPalette property mappings
-        internal ComboBox ComboBoxPenStyle => PenPalettePopupContent?.PenStyleComboBox ?? BoardPenPalettePopupContent?.PenStyleComboBox;
-        internal ComboBox BoardComboBoxPenStyle => BoardPenPalettePopupContent?.PenStyleComboBox;
+        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchPenStyle => PenPalettePopupContent?.PenStyleToggle ?? BoardPenPalettePopupContent?.PenStyleToggle;
+        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchPenStyle => BoardPenPalettePopupContent?.PenStyleToggle;
         internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchEnableNibMode => PenPalettePopupContent?.NibModeToggle;
         internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchEnableNibMode => BoardPenPalettePopupContent?.NibModeToggle;
         internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch FloatingBarToggleSwitchEnableInkToShape => PenPalettePopupContent?.InkToShapeToggle;

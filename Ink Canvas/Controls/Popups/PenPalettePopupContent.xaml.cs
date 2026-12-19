@@ -25,7 +25,7 @@ namespace Ink_Canvas.Controls
         public FrameworkElement HighlighterPenColorsPanel { get; }
         public FrameworkElement LaserPenColorsPanel { get; }
 
-        public ComboBox PenStyleComboBox => ComboBoxPenStyle;
+        public ToggleSwitch PenStyleToggle => ToggleSwitchPenStyle;
         public ToggleSwitch NibModeToggle => ToggleSwitchEnableNibMode;
         public ToggleSwitch InkToShapeToggle => FloatingBarToggleSwitchEnableInkToShape;
         public Slider PenWidthSlider { get; }

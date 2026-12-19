@@ -177,109 +177,16 @@ namespace Ink_Canvas
 
             try
             {
-                foreach (var stylusPoint in e.Stroke.StylusPoints)
-                    if ((stylusPoint.PressureFactor > 0.501 || stylusPoint.PressureFactor < 0.5) &&
-                        stylusPoint.PressureFactor != 0)
-                        return e.Stroke;
-
-                try
+                // 旧版 InkStyle 0/1 的抬笔后重写已统一为 InkeysStrokeWidthEstimator。
+                if (e.Stroke.StylusPoints.Count > 3)
                 {
-                    if (e.Stroke.StylusPoints.Count > 3)
-                    {
-                        var random = new Random();
-                        var _speed = GetPointSpeed(
-                            e.Stroke.StylusPoints[random.Next(0, e.Stroke.StylusPoints.Count - 1)].ToPoint(),
-                            e.Stroke.StylusPoints[random.Next(0, e.Stroke.StylusPoints.Count - 1)].ToPoint(),
-                            e.Stroke.StylusPoints[random.Next(0, e.Stroke.StylusPoints.Count - 1)].ToPoint());
+                    var random = new Random();
+                    var _speed = GetPointSpeed(
+                        e.Stroke.StylusPoints[random.Next(0, e.Stroke.StylusPoints.Count - 1)].ToPoint(),
+                        e.Stroke.StylusPoints[random.Next(0, e.Stroke.StylusPoints.Count - 1)].ToPoint(),
+                        e.Stroke.StylusPoints[random.Next(0, e.Stroke.StylusPoints.Count - 1)].ToPoint());
 
-                        RandWindow.randSeed = (int)(_speed * 100000 * 1000);
-                    }
-                }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-
-                // 「屏蔽压感」已在收笔主路径将点集归一成 0.5；此处若再跑 InkStyle 0/1 会重写 PressureFactor，造成假压感。
-                if (!Settings.Canvas.DisablePressure && !wasStraightened)
-                {
-                    switch (Settings.Canvas.InkStyle)
-                    {
-                        case 1:
-                            if (penType == 0)
-                                try
-                                {
-                                    var stylusPoints = new StylusPointCollection();
-                                    var n = e.Stroke.StylusPoints.Count - 1;
-
-                                    for (var i = 0; i <= n; i++)
-                                    {
-                                        var speed = GetPointSpeed(e.Stroke.StylusPoints[Math.Max(i - 1, 0)].ToPoint(),
-                                            e.Stroke.StylusPoints[i].ToPoint(),
-                                            e.Stroke.StylusPoints[Math.Min(i + 1, n)].ToPoint());
-                                        var point = new StylusPoint
-                                        {
-                                            PressureFactor = RateBasedPressureFactorFromPointSpeed(speed),
-                                            X = e.Stroke.StylusPoints[i].X,
-                                            Y = e.Stroke.StylusPoints[i].Y
-                                        };
-                                        stylusPoints.Add(point);
-                                    }
-
-                                    e.Stroke.StylusPoints = stylusPoints;
-                                }
-                                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-
-                            break;
-                        case 0:
-                            if (penType == 0)
-                                try
-                                {
-                                    var stylusPoints = new StylusPointCollection();
-                                    var n = e.Stroke.StylusPoints.Count - 1;
-                                    var pressure = 0.1;
-                                    var x = 10;
-                                    if (n == 1) return e.Stroke;
-                                    if (n >= x)
-                                    {
-                                        for (var i = 0; i < n - x; i++)
-                                        {
-                                            var point = new StylusPoint();
-
-                                            point.PressureFactor = (float)0.5;
-                                            point.X = e.Stroke.StylusPoints[i].X;
-                                            point.Y = e.Stroke.StylusPoints[i].Y;
-                                            stylusPoints.Add(point);
-                                        }
-
-                                        for (var i = n - x; i <= n; i++)
-                                        {
-                                            var point = new StylusPoint();
-
-                                            point.PressureFactor = (float)((0.5 - pressure) * (n - i) / x + pressure);
-                                            point.X = e.Stroke.StylusPoints[i].X;
-                                            point.Y = e.Stroke.StylusPoints[i].Y;
-                                            stylusPoints.Add(point);
-                                        }
-                                    }
-                                    else
-                                    {
-                                        for (var i = 0; i <= n; i++)
-                                        {
-                                            var point = new StylusPoint();
-
-                                            point.PressureFactor = (float)(0.4 * (n - i) / n + pressure);
-                                            point.X = e.Stroke.StylusPoints[i].X;
-                                            point.Y = e.Stroke.StylusPoints[i].Y;
-                                            stylusPoints.Add(point);
-                                        }
-                                    }
-
-                                    e.Stroke.StylusPoints = stylusPoints;
-                                }
-                                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-
-                            break;
-                        case 3:
-                            break;
-                    }
+                    RandWindow.randSeed = (int)(_speed * 100000 * 1000);
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -440,129 +347,56 @@ namespace Ink_Canvas
             try
             {
                 inkCanvas.Opacity = 1;
-                var touchPressureSimulationApplied = false;
+
+                bool isHighlighterStroke = penType == 1
+                    || e.Stroke?.DrawingAttributes?.IsHighlighter == true
+                    || e.Stroke?.DrawingAttributes?.StylusTip == StylusTip.Rectangle;
 
                 if (Settings.Canvas.DisablePressure || isPauseStraightened)
                 {
                     var uniformPoints = new StylusPointCollection();
                     foreach (StylusPoint point in e.Stroke.StylusPoints)
                     {
-                        StylusPoint newPoint = new StylusPoint(point.X, point.Y, 0.5f); // 统一压感值为0.5
-                        uniformPoints.Add(newPoint);
+                        uniformPoints.Add(new StylusPoint(point.X, point.Y, 0.5f));
                     }
                     e.Stroke.StylusPoints = uniformPoints;
                 }
-                else if (Settings.Canvas.EnablePressureTouchMode)
+                else if (!isHighlighterStroke
+                    && e.Stroke?.StylusPoints != null
+                    && e.Stroke.StylusPoints.Count >= 2
+                    && !e.Stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                 {
-                    bool isTouchInput = true;
-                    foreach (StylusPoint point in e.Stroke.StylusPoints)
+                    bool constantPressure = IsStrokePressureApproximatelyConstant(e.Stroke.StylusPoints, out _);
+                    if (constantPressure)
                     {
-                        if ((point.PressureFactor > 0.501 || point.PressureFactor < 0.5) && point.PressureFactor != 0)
+                        if (Settings.Canvas.PointerBrushTipMode == 0 && Settings.Canvas.InkStyle != 2)
                         {
-                            isTouchInput = false;
-                            break;
+                            InkeysStrokeWidthEstimator.ApplyOfflineSimulatedPressure(e.Stroke);
+                        }
+                        else
+                        {
+                            e.Stroke.DrawingAttributes.IgnorePressure = true;
                         }
                     }
-
-                    if (isTouchInput)
+                    else
                     {
-                        switch (Settings.Canvas.InkStyle)
+                        switch (Settings.Canvas.PenPressureWidthMode)
                         {
-                            case 1:
-                                if (penType == 0)
-                                    try
-                                    {
-                                        var stylusPoints = new StylusPointCollection();
-                                        var n = e.Stroke.StylusPoints.Count - 1;
-
-                                        for (var i = 0; i <= n; i++)
-                                        {
-                                            var speed = GetPointSpeed(e.Stroke.StylusPoints[Math.Max(i - 1, 0)].ToPoint(),
-                                                e.Stroke.StylusPoints[i].ToPoint(),
-                                                e.Stroke.StylusPoints[Math.Min(i + 1, n)].ToPoint());
-                                            var point = new StylusPoint
-                                            {
-                                                PressureFactor = RateBasedPressureFactorFromPointSpeed(speed),
-                                                X = e.Stroke.StylusPoints[i].X,
-                                                Y = e.Stroke.StylusPoints[i].Y
-                                            };
-                                            stylusPoints.Add(point);
-                                        }
-
-                                        touchPressureSimulationApplied = true;
-                                        e.Stroke.StylusPoints = stylusPoints;
-                                    }
-                                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                            case 2: // 固定粗细
+                                var flat = new StylusPointCollection(e.Stroke.StylusPoints.Count);
+                                foreach (StylusPoint pt in e.Stroke.StylusPoints)
+                                    flat.Add(new StylusPoint(pt.X, pt.Y, 0.5f));
+                                e.Stroke.StylusPoints = flat;
+                                e.Stroke.DrawingAttributes.IgnorePressure = true;
                                 break;
-                            case 0:
-                                if (penType == 0)
-                                    try
-                                    {
-                                        var stylusPoints = new StylusPointCollection();
-                                        var n = e.Stroke.StylusPoints.Count - 1;
-                                        var pressure = 0.1;
-                                        var x = 10;
-                                        if (n == 1) return;
-                                        if (n >= x)
-                                        {
-                                            for (var i = 0; i < n - x; i++)
-                                            {
-                                                var point = new StylusPoint();
-
-                                                point.PressureFactor = (float)0.5;
-                                                point.X = e.Stroke.StylusPoints[i].X;
-                                                point.Y = e.Stroke.StylusPoints[i].Y;
-                                                stylusPoints.Add(point);
-                                            }
-
-                                            for (var i = n - x; i <= n; i++)
-                                            {
-                                                var point = new StylusPoint();
-
-                                                point.PressureFactor = (float)((0.5 - pressure) * (n - i) / x + pressure);
-                                                point.X = e.Stroke.StylusPoints[i].X;
-                                                point.Y = e.Stroke.StylusPoints[i].Y;
-                                                stylusPoints.Add(point);
-                                            }
-                                        }
-                                        else
-                                        {
-                                            for (var i = 0; i <= n; i++)
-                                            {
-                                                var point = new StylusPoint();
-
-                                                point.PressureFactor = (float)(0.4 * (n - i) / n + pressure);
-                                                point.X = e.Stroke.StylusPoints[i].X;
-                                                point.Y = e.Stroke.StylusPoints[i].Y;
-                                                stylusPoints.Add(point);
-                                            }
-                                        }
-
-                                        touchPressureSimulationApplied = true;
-                                        e.Stroke.StylusPoints = stylusPoints;
-                                    }
-                                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                            case 1: // 模拟笔锋
+                                InkeysStrokeWidthEstimator.ApplyOfflineSimulatedPressure(e.Stroke);
+                                break;
+                            default: // 硬件压感（保留原值并轻度限速平滑）
+                                InkeysStrokeWidthEstimator.ApplyOfflineHardwareSmoothing(e.Stroke);
                                 break;
                         }
                     }
-                }
-
-                // 实时笔锋：勿依赖 DrawingAttributes.IgnorePressure。无压感触摸/鼠标等设备上，运行时仍可能为 true，
-                // 会导致不进入逻辑或进入后渲染仍忽略 PressureFactor；具体在 ApplyVelocityBrushTipFromSpeed 内关闭。
-                // 「屏蔽压感」时必须跳过：否则会重写 PressureFactor 并强制 IgnorePressure=false，与归一压感冲突。
-                // VelocityBrushTipMix <= 0 时 ApplyVelocityBrushTipFromSpeed 为空操作，无需调用。
-                if (Settings.Canvas.InkStyle == 3
-                    && !isPauseStraightened
-                    && Settings.Canvas.VelocityBrushTipMix > 0
-                    && !Settings.Canvas.DisablePressure
-                    && !touchPressureSimulationApplied
-                    && penType != 1
-                    && e.Stroke?.DrawingAttributes != null
-                    && !e.Stroke.DrawingAttributes.IsHighlighter
-                    && !e.Stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid)
-                    && e.Stroke.StylusPoints.Count >= 3)
-                {
-                    ApplyVelocityBrushTipFromSpeed(e.Stroke);
                 }
 
                 // Apply line straightening and endpoint snapping if ink-to-shape is enabled
@@ -1907,7 +1741,7 @@ namespace Ink_Canvas
 
             // 根据是否启用压感触屏模式决定如何设置压感
             // 如果未启用压感触屏模式，则使用均匀粗细
-            if (!Settings.Canvas.EnablePressureTouchMode || Settings.Canvas.DisablePressure ||
+            if (Settings.Canvas.PointerBrushTipMode != 0 || Settings.Canvas.DisablePressure ||
                 Settings.InkToShape.IsInkToShapeNoFakePressureRectangle || penType == 1)
             {
                 var linePoints = GeneratePointsBetween(start, end, 0.5f, 0.5f, 8.0);

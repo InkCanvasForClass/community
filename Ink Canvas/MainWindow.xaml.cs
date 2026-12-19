@@ -93,6 +93,7 @@ namespace Ink_Canvas
         public int BoothResolutionHeight => _boothResolutionHeight;
 
         private static readonly object _cursorLock = new object();
+        private static Cursor _cachedBuiltInPenCursor = null;
         private static Cursor _cachedCustomCursor = null;
         private static string _cachedCustomCursorPath = null;
 
@@ -322,7 +323,7 @@ namespace Ink_Canvas
         {
             if (content == null) return;
 
-            content.PenStyleComboBox.SelectionChanged += ComboBoxPenStyle_SelectionChanged;
+            content.PenStyleToggle.Toggled += ToggleSwitchPenStyle_Toggled;
             content.NibModeToggle.Toggled += ToggleSwitchEnableNibMode_Toggled;
             content.InkToShapeToggle.Toggled += ToggleSwitchEnableInkToShape_Toggled;
             content.PenWidthSlider.ValueChanged += PenWidthSlider_ValueChanged;
@@ -598,8 +599,12 @@ namespace Ink_Canvas
             // 物理笔圆点光标：必须在 RawInput 路由之前挂载，接触时由路由继续拦截 WPF 湿墨。
             PreviewStylusDown += MainWindow_PreviewStylusDownForDrawingCursor;
             PreviewStylusMove += MainWindow_PreviewStylusMoveForDrawingCursor;
+            PreviewStylusInAirMove += MainWindow_PreviewStylusMoveForDrawingCursor;
             PreviewStylusUp += MainWindow_PreviewStylusUpForDrawingCursor;
+            PreviewStylusOutOfRange += MainWindow_StylusLeaveForDrawingCursor;
             StylusLeave += MainWindow_StylusLeaveForDrawingCursor;
+            PreviewMouseMove += MainWindow_PreviewMouseMoveForDrawingCursor;
+            PreviewMouseDown += MainWindow_PreviewMouseDownForDrawingCursor;
 
             // 菜单/弹层在外部按下的一刻就开始收起，不再等抬起；用 handledEventsToo 保证
             // 画布触摸已被 raw 接管（Handled）时也能触发。
@@ -643,6 +648,7 @@ namespace Ink_Canvas
             TwoFingerGestureBorder.IsOpen = false;
             BoardTwoFingerGestureBorder.IsOpen = false;
             BoardRoamingPopup.IsOpen = false;
+            SelectionOptionsPopup.IsOpen = false;
             BorderDrawShape.IsOpen = false;
             BoardBorderDrawShape.IsOpen = false;
             GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
@@ -2396,17 +2402,37 @@ namespace Ink_Canvas
                 return;
             }
 
-            // 普通画笔模式下，鼠标默认保留系统指针，只有用户选了自定义皮肤才替换。
-            if (IsPenDrawingCursorEligible()
-                && ShouldUseCustomMouseCursor(Settings, out string customPath))
+            // 普通画笔模式下，默认使用内置预设画笔图标（Pen.cur）。
+            if (IsPenDrawingCursorEligible())
             {
-                Cursor customCursor = LoadCustomCursor(customPath);
-                if (customCursor != null)
+                if (canvas == inkCanvas && _lastCanvasPointerSource != CanvasPointerCursorSource.Mouse)
                 {
                     canvas.UseCustomCursor = true;
                     canvas.ForceCursor = true;
-                    canvas.Cursor = customCursor;
+                    canvas.Cursor = Cursors.None;
                     return;
+                }
+                if (ShouldUseBuiltInPenMouseCursor(Settings))
+                {
+                    Cursor builtInCursor = LoadBuiltInPenCursor();
+                    if (builtInCursor != null)
+                    {
+                        canvas.UseCustomCursor = true;
+                        canvas.ForceCursor = true;
+                        canvas.Cursor = builtInCursor;
+                        return;
+                    }
+                }
+                else if (ShouldUseCustomMouseCursor(Settings, out string customPath))
+                {
+                    Cursor customCursor = LoadCustomCursor(customPath);
+                    if (customCursor != null)
+                    {
+                        canvas.UseCustomCursor = true;
+                        canvas.ForceCursor = true;
+                        canvas.Cursor = customCursor;
+                        return;
+                    }
                 }
             }
             if (IsPenDrawingCursorEligible()
@@ -2423,6 +2449,34 @@ namespace Ink_Canvas
             canvas.UseCustomCursor = false;
             canvas.ForceCursor = false;
             canvas.Cursor = null;
+        }
+
+        private static Cursor LoadBuiltInPenCursor()
+        {
+            lock (_cursorLock)
+            {
+                if (_cachedBuiltInPenCursor != null)
+                    return _cachedBuiltInPenCursor;
+
+                try
+                {
+                    var sri = Application.GetResourceStream(new Uri("Resources/Cursors/Pen.cur", UriKind.Relative))
+                        ?? Application.GetResourceStream(new Uri("pack://application:,,,/InkCanvasForClass;component/Resources/Cursors/Pen.cur", UriKind.Absolute));
+                    if (sri?.Stream != null)
+                    {
+                        using (sri.Stream)
+                        {
+                            _cachedBuiltInPenCursor = new Cursor(sri.Stream);
+                        }
+                        return _cachedBuiltInPenCursor;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"加载内置画笔光标失败: {ex.Message}", LogHelper.LogType.Error);
+                }
+                return null;
+            }
         }
 
         private static Cursor LoadCustomCursor(string path)

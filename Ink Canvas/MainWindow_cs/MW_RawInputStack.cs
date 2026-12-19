@@ -89,6 +89,15 @@ namespace Ink_Canvas
         /// <summary>每个活动 raw 笔画一个实时平滑模型（触摸/鼠标共用，抬手/取消时移除）。</summary>
         private readonly Dictionary<int, RealtimeStrokeModeler> _rawModelers =
             new Dictionary<int, RealtimeStrokeModeler>();
+        private readonly Dictionary<int, InkeysStrokeWidthEstimator> _rawWidthEstimators =
+            new Dictionary<int, InkeysStrokeWidthEstimator>();
+        private readonly Dictionary<int, double> _rawEstimatorLastTimes =
+            new Dictionary<int, double>();
+
+        private static double RawTicksToSeconds(long ticks)
+            => ticks > 0
+                ? ticks / (double)System.Diagnostics.Stopwatch.Frequency
+                : System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
         /// <summary>实时平滑输出缓冲（复用，避免每条报文分配）。</summary>
         private readonly List<Point> _rawModelerOutput = new List<Point>();
         private readonly List<Point> _rawPredictionOutput = new List<Point>();
@@ -1034,6 +1043,8 @@ namespace Ink_Canvas
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             _rawSuppressedWpfTouches.Clear();
             _rawSuppressedWpfStyli.Clear();
+            _rawSuppressedWpfPenIds.Clear();
+            _rawFinishingWpfPenUpTimestamps.Clear();
 
             try
             {
@@ -1206,6 +1217,7 @@ namespace Ink_Canvas
             finally
             {
                 _rawInputItems.Clear();
+                FlushRawMouseCursorOverlay();
                 RealtimeInkFrameScheduler.Flush();
                 UpdateCommittedInkRendering();
                 // The input debug overlay rebuilds WPF visuals. Updating it for every
@@ -1607,6 +1619,7 @@ namespace Ink_Canvas
             }
 
             state.SuppressedByUi = false;
+            MarkCanvasPointerSource(isMouse: false, isPen: isPen);
 
             if (isPen)
             {
@@ -1657,8 +1670,25 @@ namespace Ink_Canvas
             // 否则会把下一次落笔的第一笔吞掉。
             if (_rawGestureCompleted)
             {
-                if (CountActiveCanvasRawTouches() - 1 > 0) return;
-                _rawGestureCompleted = false;
+                int activeTouches = CountActiveCanvasRawTouches();
+                if (activeTouches <= 1)
+                {
+                    // 没有其他活动触点，属于过期标记，自愈放行。
+                    _rawGestureCompleted = false;
+                }
+                else
+                {
+                    // 上一轮双指手势抬起了一指，现在第二指重新按下：立即清除抑制并恢复双指手势，
+                    // 避免硬件断触/手抖断触后必须全抬手才能继续缩放。
+                    _rawGestureCompleted = false;
+                    if (!_rawPalmActive && !MultiTouchWritingEnabled
+                        && !IsPendingRawPalmGroupGestureContest()
+                        && CanStartRawCanvasGesture())
+                    {
+                        EnterRawGesture();
+                    }
+                    return;
+                }
             }
 
             // 手掌擦进行中：非多指书写沿用整轮抑制；多指书写只抑制手掌触点，
@@ -1764,7 +1794,16 @@ namespace Ink_Canvas
                 UpdateRawGesture();
                 return;
             }
-            if (_rawGestureCompleted) return;
+            if (_rawGestureCompleted)
+            {
+                if (CountActiveCanvasRawTouches() >= 2 && !_rawPalmActive && !MultiTouchWritingEnabled
+                    && !IsPendingRawPalmGroupGestureContest() && CanStartRawCanvasGesture())
+                {
+                    _rawGestureCompleted = false;
+                    EnterRawGesture();
+                }
+                return;
+            }
 
             if (!_rawGestureActive && !_rawPalmActive && !MultiTouchWritingEnabled
                 && CountActiveCanvasRawTouches() > 1
@@ -1798,10 +1837,22 @@ namespace Ink_Canvas
         private void AppendRawSmoothedPoints(StrokeVisual strokeVisual, int strokeId,
             Point point, float pressure, long ticks)
         {
+            double timeSeconds = RawTicksToSeconds(ticks);
+            bool hasPrevTime = _rawEstimatorLastTimes.TryGetValue(strokeId, out double prevTime);
+            if (!hasPrevTime) prevTime = timeSeconds;
+            if (timeSeconds < prevTime) timeSeconds = prevTime;
+
+            _rawWidthEstimators.TryGetValue(strokeId, out var estimator);
+            estimator?.ObserveRawInput(point, pressure, timeSeconds);
+
             if (Settings?.Input?.RawInputRealtimeSmoothing != true
                 || !_rawModelers.TryGetValue(strokeId, out var modeler))
             {
-                AppendDirectTouchPoint(strokeVisual, strokeId, point, pressure);
+                float pf = estimator != null
+                    ? estimator.AppendModeledPoint(point, pressure, timeSeconds)
+                    : pressure;
+                AppendDirectTouchPoint(strokeVisual, strokeId, point, pf);
+                _rawEstimatorLastTimes[strokeId] = timeSeconds;
                 return;
             }
 
@@ -1809,12 +1860,26 @@ namespace Ink_Canvas
             if (modeler.Update(point.X, point.Y, ticks, _rawModelerOutput) == 0)
             {
                 // 时间戳倒流/断流重置：补原始点保持笔画连续
-                AppendDirectTouchPoint(strokeVisual, strokeId, point, pressure);
+                float pf = estimator != null
+                    ? estimator.AppendModeledPoint(point, pressure, timeSeconds)
+                    : pressure;
+                AppendDirectTouchPoint(strokeVisual, strokeId, point, pf);
+                _rawEstimatorLastTimes[strokeId] = timeSeconds;
                 return;
             }
 
-            for (int i = 0; i < _rawModelerOutput.Count; i++)
-                AppendDirectTouchPoint(strokeVisual, strokeId, _rawModelerOutput[i], pressure);
+            int outCount = _rawModelerOutput.Count;
+            double span = Math.Max(0.0, timeSeconds - prevTime);
+            for (int i = 0; i < outCount; i++)
+            {
+                double stepTime = prevTime + span * ((i + 1) / (double)outCount);
+                Point outPt = _rawModelerOutput[i];
+                float pf = estimator != null
+                    ? estimator.AppendModeledPoint(outPt, pressure, stepTime)
+                    : pressure;
+                AppendDirectTouchPoint(strokeVisual, strokeId, outPt, pf);
+            }
+            _rawEstimatorLastTimes[strokeId] = timeSeconds;
 
             if (Settings?.Input?.RawInputRealtimePrediction != true)
             {
@@ -1870,8 +1935,37 @@ namespace Ink_Canvas
 
             if (!state.IsPen && _rawGestureActive)
             {
-                // 手势中任一手指抬起即结束；其余手指到全部抬起前不再落笔。
-                EndRawGesture();
+                // 第三指及以上抬起不影响当前双指手势。
+                if (ev.StableId != _rawGestureId1 && ev.StableId != _rawGestureId2)
+                {
+                    // no-op
+                }
+                else if (CountActiveCanvasRawTouches() >= 2)
+                {
+                    // 仍有至少两根活动触点：无缝切到剩余两指并重置基线。
+                    int newId1 = -1, newId2 = -1;
+                    foreach (var pair in _rawContacts)
+                    {
+                        if (pair.Value.SuppressedByUi || pair.Value.IsPen) continue;
+                        if (newId1 < 0) newId1 = pair.Key;
+                        else { newId2 = pair.Key; break; }
+                    }
+                    if (newId1 >= 0 && newId2 >= 0)
+                    {
+                        _rawGestureId1 = newId1;
+                        _rawGestureId2 = newId2;
+                        _rawGestureHasBaseline = false;
+                    }
+                    else
+                    {
+                        EndRawGesture();
+                    }
+                }
+                else
+                {
+                    // 仅剩 1 指或 0 指：结束当前轮并继续抑制残指误落笔；若第二指再次按下会立即恢复双指手势。
+                    EndRawGesture();
+                }
             }
 
             if (CountActiveCanvasRawContacts() == 0)
@@ -1946,6 +2040,8 @@ namespace Ink_Canvas
                 try { CancelPalmTouchPreview(RawStrokeIdBase + pair.Key); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 _rawModelers.Remove(RawStrokeIdBase + pair.Key);
+                _rawWidthEstimators.Remove(RawStrokeIdBase + pair.Key);
+                _rawEstimatorLastTimes.Remove(RawStrokeIdBase + pair.Key);
             }
         }
 
@@ -1984,7 +2080,29 @@ namespace Ink_Canvas
                 var strokeVisual = GetStrokeVisual(strokeId);
                 RealtimeInkPerformanceMonitor.BeginStroke(
                     strokeVisual, RealtimeInkInputKind.TouchInterpolated);
-                AppendDirectTouchPoint(strokeVisual, strokeId, point, pressure);
+
+                var da = inkCanvas.DefaultDrawingAttributes;
+                bool isHighlighter = da.IsHighlighter || da.StylusTip == StylusTip.Rectangle || penType == 1;
+                var widthMode = InkeysStrokeWidthEstimator.ResolveMode(
+                    Settings,
+                    state.IsPen ? StrokeInputSourceKind.Pen : StrokeInputSourceKind.Touch,
+                    pressure,
+                    isHighlighter);
+                double startTime = RawTicksToSeconds(ticks);
+                var widthEstimator = new InkeysStrokeWidthEstimator();
+                float startPressure = widthEstimator.Begin(
+                    point,
+                    (float)Math.Max(0.35, da.Width),
+                    startTime,
+                    widthMode,
+                    pressure,
+                    allowTouchHardwareUpgrade: !state.IsPen && widthMode != InkStrokeWidthMode.Fixed);
+                _rawWidthEstimators[strokeId] = widthEstimator;
+                _rawEstimatorLastTimes[strokeId] = startTime;
+
+                AppendDirectTouchPoint(strokeVisual, strokeId, point, startPressure);
+                if (strokeVisual.Stroke?.DrawingAttributes != null)
+                    strokeVisual.Stroke.DrawingAttributes.IgnorePressure = widthMode == InkStrokeWidthMode.Fixed;
                 RealtimeInkFrameScheduler.RequestRedraw(strokeVisual);
 
                 if (Settings?.Input?.RawInputRealtimeSmoothing == true)
@@ -2011,8 +2129,11 @@ namespace Ink_Canvas
         private void CancelRawStroke(int stableId, RawContactState state)
         {
             state.StrokeActive = false;
-            _rawModelers.Remove(RawStrokeIdBase + stableId);
-            try { CancelPalmTouchPreview(RawStrokeIdBase + stableId); }
+            int strokeId = RawStrokeIdBase + stableId;
+            _rawModelers.Remove(strokeId);
+            _rawWidthEstimators.Remove(strokeId);
+            _rawEstimatorLastTimes.Remove(strokeId);
+            try { CancelPalmTouchPreview(strokeId); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
@@ -2022,9 +2143,12 @@ namespace Ink_Canvas
             {
                 if (!pair.Value.StrokeActive) continue;
                 pair.Value.StrokeActive = false;
-                try { CancelPalmTouchPreview(RawStrokeIdBase + pair.Key); }
+                int strokeId = RawStrokeIdBase + pair.Key;
+                try { CancelPalmTouchPreview(strokeId); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-                _rawModelers.Remove(RawStrokeIdBase + pair.Key);
+                _rawModelers.Remove(strokeId);
+                _rawWidthEstimators.Remove(strokeId);
+                _rawEstimatorLastTimes.Remove(strokeId);
             }
         }
 
@@ -2231,6 +2355,8 @@ namespace Ink_Canvas
                 try { CancelPalmTouchPreview(RawStrokeIdBase + pair.Key); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 _rawModelers.Remove(RawStrokeIdBase + pair.Key);
+                _rawWidthEstimators.Remove(RawStrokeIdBase + pair.Key);
+                _rawEstimatorLastTimes.Remove(RawStrokeIdBase + pair.Key);
             }
             _rawContacts.Clear();
             _rawPalmActive = false;
@@ -2244,6 +2370,8 @@ namespace Ink_Canvas
             EndRawGesture(markCompleted: false);
             _rawSuppressedWpfTouches.Clear();
             _rawSuppressedWpfStyli.Clear();
+            _rawSuppressedWpfPenIds.Clear();
+            _rawFinishingWpfPenUpTimestamps.Clear();
 
             foreach (int id in _rawDecIds)
                 dec.Remove(id);

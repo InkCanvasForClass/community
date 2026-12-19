@@ -95,6 +95,10 @@ namespace Ink_Canvas
         private double _boothInkPreviewStartScale = 1.0;
         private double _boothInkPreviewStartTranslateX;
         private double _boothInkPreviewStartTranslateY;
+        // 展台直接触点手势（不依赖 WPF Manipulation 会话，抬起一指再按回可立即继续缩放/平移）
+        private readonly List<KeyValuePair<int, System.Windows.Point>> _boothTouchContacts = new List<KeyValuePair<int, System.Windows.Point>>();
+        private bool _isBoothDirectTouchGestureActive;
+        private bool _boothDirectTouchEventsAttached;
         // 直播页独立的缩放与平移状态记忆（切页或退出展台后保留）
         private double _boothLiveScale = 1.0;
         private double _boothLiveTranslateX = 0;
@@ -502,11 +506,16 @@ namespace Ink_Canvas
         private bool MultiTouchWritingEnabled => isInMultiTouchMode
             || GestureMultiTouchEnabledForCurrentContext;
 
-        /// <summary>展台模式：是否允许双指移动预览（展台有独立的一套手势设置）。</summary>
-        private bool BoothTwoFingerTranslateEnabled => GestureTwoFingerTranslateEnabledForCurrentContext;
+        /// <summary>展台漫游工具是否激活：展台漫游强制开启移动与双指缩放（不受手势菜单/多指书写限制），禁用旋转。</summary>
+        private bool IsVideoBoothRoamingActive => _isVideoPresenterSpecialMode && IsRoamingToolSelected;
 
-        /// <summary>展台模式：是否允许双指缩放预览（展台有独立的一套手势设置）。</summary>
-        private bool BoothTwoFingerZoomEnabled => GestureTwoFingerZoomEnabledForCurrentContext;
+        /// <summary>展台模式：是否允许双指移动预览（漫游强制开启，其余遵循展台手势设置）。</summary>
+        private bool BoothTwoFingerTranslateEnabled =>
+            IsVideoBoothRoamingActive || GestureTwoFingerTranslateEnabledForCurrentContext;
+
+        /// <summary>展台模式：是否允许双指缩放预览（漫游强制开启，其余遵循展台手势设置）。</summary>
+        private bool BoothTwoFingerZoomEnabled =>
+            IsVideoBoothRoamingActive || GestureTwoFingerZoomEnabledForCurrentContext;
 
         /// <summary>
         /// 展台手势判定用的"当前手指数量"。
@@ -544,8 +553,8 @@ namespace Ink_Canvas
                 || mode == InkCanvasEditingMode.EraseByStroke)
                 return false;
 
-            // 2. 多指书写正在采集笔迹：该触点归属书写
-            if (MultiTouchWritingEnabled
+            // 2. 多指书写正在采集笔迹（非漫游）：该触点归属书写
+            if (!IsVideoBoothRoamingActive && MultiTouchWritingEnabled
                 && (_activeTouchStrokeIds.Count > 0 || _activeRealtimeTouchStrokeIds.Count > 0))
                 return false;
 
@@ -799,6 +808,7 @@ namespace Ink_Canvas
         private void ExitVideoPresenterSpecialMode()
         {
             if (!_isVideoPresenterSpecialMode) return;
+            ResetBoothDirectTouchContacts();
             CommitBoothInkPreview();
             // 保存方法依赖展台模式标志，必须在退出模式前调用。
             SaveCurrentBoothState();
@@ -1157,6 +1167,7 @@ namespace Ink_Canvas
         private void SaveCurrentBoothState()
         {
             if (!_isVideoPresenterSpecialMode) return;
+            ResetBoothDirectTouchContacts();
             CommitBoothInkPreview();
             try
             {
@@ -2304,8 +2315,8 @@ namespace Ink_Canvas
             // 那么"单指起手、随后补第二指"的双指平移/缩放会整场失效。
             // 真正的单指抑制放在每帧都会重新评估触点数的地方
             // （Main_Grid_ManipulationDelta 与 VideoPresenterSpecialMode_ManipulationDelta）。
-            // 多指书写开启时，双指留给墨迹，不接管预览手势
-            if (manipulatorCount >= 2 && MultiTouchWritingEnabled)
+            // 多指书写开启且非漫游时，双指留给墨迹，不接管预览手势
+            if (!IsVideoBoothRoamingActive && manipulatorCount >= 2 && MultiTouchWritingEnabled)
             {
                 e.Mode = ManipulationModes.None;
                 e.Handled = true;
@@ -2333,10 +2344,15 @@ namespace Ink_Canvas
         private void VideoPresenterSpecialMode_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
         {
             if (!_isVideoPresenterSpecialMode) return;
+            if (_isBoothDirectTouchGestureActive)
+            {
+                e.Handled = true;
+                return;
+            }
 
             // 展台双指捏合/拖动接管预览变换：取消 WinRT 墨迹在途湿墨。
-            // 多指书写开启时不取消——双指仍用于写字。
-            if (!MultiTouchWritingEnabled && (e.Manipulators?.Count() ?? 0) >= 2)
+            // 多指书写开启（且非漫游）时不取消——双指仍用于写字。
+            if (!IsVideoBoothRoamingActive && !MultiTouchWritingEnabled && (e.Manipulators?.Count() ?? 0) >= 2)
                 CancelActiveWinRTInk();
 
             try
@@ -2347,8 +2363,8 @@ namespace Ink_Canvas
                 // 单指 + 书写/擦除工具：预览不平移/缩放（兜底 ManipulationStarting 的守门）
                 if (manipulatorCount < 2 && !AllowBoothSingleFingerPreview()) return;
 
-                // 多指书写开启：双指留给墨迹，不操作预览
-                if (manipulatorCount >= 2 && MultiTouchWritingEnabled) return;
+                // 多指书写开启（且非漫游）：双指留给墨迹，不操作预览
+                if (!IsVideoBoothRoamingActive && manipulatorCount >= 2 && MultiTouchWritingEnabled) return;
 
                 // 双指移动/缩放由手势开关控制（单指拖动预览始终可用）
                 bool translateEnabled = manipulatorCount < 2 || BoothTwoFingerTranslateEnabled;
@@ -2436,6 +2452,7 @@ namespace Ink_Canvas
         private void VideoPresenterSpecialMode_MouseWheel(object sender, MouseWheelEventArgs e)
         {
             if (!_isVideoPresenterSpecialMode) return;
+            ResetBoothDirectTouchContacts();
             CommitBoothInkPreview();
 
             try
@@ -2768,6 +2785,196 @@ namespace Ink_Canvas
             {
                 LogHelper.WriteLogToFile($"UpdateRawBoothGesture 异常: {ex.Message}", LogHelper.LogType.Error);
             }
+        }
+
+        private void AttachBoothDirectTouchEvents()
+        {
+            if (_boothDirectTouchEventsAttached || inkCanvas == null) return;
+            inkCanvas.LostTouchCapture += (s, e) =>
+            {
+                if (_isVideoPresenterSpecialMode
+                    && _boothTouchContacts.FindIndex(c => c.Key == e.TouchDevice.Id) >= 0)
+                    EndBoothDirectTouchContact(e.TouchDevice.Id);
+            };
+            _boothDirectTouchEventsAttached = true;
+        }
+
+        internal bool BeginBoothDirectTouchContact(int contactId, System.Windows.Point containerPoint)
+        {
+            if (!_isVideoPresenterSpecialMode || drawingShapeMode != 0) return false;
+            if (!double.IsFinite(containerPoint.X) || !double.IsFinite(containerPoint.Y)) return false;
+
+            bool roaming = IsVideoBoothRoamingActive;
+            bool allowTwoFinger = roaming || (!MultiTouchWritingEnabled && (BoothTwoFingerTranslateEnabled || BoothTwoFingerZoomEnabled));
+            if (!roaming && !allowTwoFinger) return false;
+
+            AttachBoothDirectTouchEvents();
+            if (_boothTouchContacts.FindIndex(c => c.Key == contactId) < 0)
+                _boothTouchContacts.Add(new KeyValuePair<int, System.Windows.Point>(contactId, containerPoint));
+
+            if (roaming)
+            {
+                _isBoothDirectTouchGestureActive = true;
+                return true;
+            }
+
+            // 非漫游展台：第一指不拦截（保留书写/套索）；第二指落下立即接管预览平移/缩放，
+            // 且单指抬起再按回时 _isBoothDirectTouchGestureActive 保持为 true，直接续缩。
+            if (_boothTouchContacts.Count >= 2 && !_isBoothDirectTouchGestureActive)
+            {
+                _isBoothDirectTouchGestureActive = true;
+                CancelActiveWinRTInk();
+                AbortAllActiveTouchInputs();
+                if (inkCanvas != null
+                    && inkCanvas.EditingMode != InkCanvasEditingMode.None
+                    && !_boothTouchSavedInkEditingMode.HasValue)
+                {
+                    _boothTouchSavedInkEditingMode = inkCanvas.EditingMode;
+                }
+                if (inkCanvas != null && inkCanvas.EditingMode != InkCanvasEditingMode.None)
+                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                return true;
+            }
+
+            return _isBoothDirectTouchGestureActive;
+        }
+
+        internal bool MoveBoothDirectTouchContact(int contactId, System.Windows.Point containerPoint)
+        {
+            int index = _boothTouchContacts.FindIndex(c => c.Key == contactId);
+            if (index < 0 || !double.IsFinite(containerPoint.X) || !double.IsFinite(containerPoint.Y))
+                return false;
+
+            if (!_isVideoPresenterSpecialMode)
+            {
+                ResetBoothDirectTouchContacts();
+                return false;
+            }
+
+            if (!_isBoothDirectTouchGestureActive)
+            {
+                _boothTouchContacts[index] = new KeyValuePair<int, System.Windows.Point>(contactId, containerPoint);
+                return false;
+            }
+
+            bool roaming = IsVideoBoothRoamingActive;
+            bool translateEnabled = roaming || BoothTwoFingerTranslateEnabled;
+            bool zoomEnabled = roaming || BoothTwoFingerZoomEnabled;
+
+            if (_boothTouchContacts.Count >= 2 && (index == 0 || index == 1))
+            {
+                var prev1 = _boothTouchContacts[0].Value;
+                var prev2 = _boothTouchContacts[1].Value;
+                _boothTouchContacts[index] = new KeyValuePair<int, System.Windows.Point>(contactId, containerPoint);
+                var curr1 = _boothTouchContacts[0].Value;
+                var curr2 = _boothTouchContacts[1].Value;
+
+                var prevMid = new System.Windows.Point((prev1.X + prev2.X) * 0.5, (prev1.Y + prev2.Y) * 0.5);
+                var currMid = new System.Windows.Point((curr1.X + curr2.X) * 0.5, (curr1.Y + curr2.Y) * 0.5);
+                double prevDx = prev2.X - prev1.X, prevDy = prev2.Y - prev1.Y;
+                double currDx = curr2.X - curr1.X, currDy = curr2.Y - curr1.Y;
+                double prevDist = Math.Sqrt(prevDx * prevDx + prevDy * prevDy);
+                double currDist = Math.Sqrt(currDx * currDx + currDy * currDy);
+                double scale = prevDist > 1.0 && currDist > 1.0 ? currDist / prevDist : 1.0;
+
+                ApplyBoothDirectTouchDelta(prevMid, currMid.X - prevMid.X, currMid.Y - prevMid.Y,
+                    scale, translateEnabled, zoomEnabled);
+            }
+            else if (_boothTouchContacts.Count == 1)
+            {
+                var prev = _boothTouchContacts[index].Value;
+                _boothTouchContacts[index] = new KeyValuePair<int, System.Windows.Point>(contactId, containerPoint);
+                if (translateEnabled)
+                {
+                    ApplyBoothDirectTouchDelta(containerPoint, containerPoint.X - prev.X, containerPoint.Y - prev.Y,
+                        1.0, translateEnabled: true, zoomEnabled: false);
+                }
+            }
+            else
+            {
+                _boothTouchContacts[index] = new KeyValuePair<int, System.Windows.Point>(contactId, containerPoint);
+            }
+
+            return true;
+        }
+
+        internal void EndBoothDirectTouchContact(int contactId)
+        {
+            int index = _boothTouchContacts.FindIndex(c => c.Key == contactId);
+            if (index >= 0) _boothTouchContacts.RemoveAt(index);
+
+            if (_boothTouchContacts.Count == 0 && _isBoothDirectTouchGestureActive)
+            {
+                _isBoothDirectTouchGestureActive = false;
+                CommitBoothInkPreview();
+                RestoreBoothInkEditingMode("booth-direct-touch-up");
+                if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
+                if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+            }
+        }
+
+        internal void ResetBoothDirectTouchContacts()
+        {
+            bool wasActive = _isBoothDirectTouchGestureActive;
+            _boothTouchContacts.Clear();
+            _isBoothDirectTouchGestureActive = false;
+            if (wasActive)
+            {
+                CommitBoothInkPreview();
+                RestoreBoothInkEditingMode("booth-direct-touch-reset");
+            }
+        }
+
+        private void ApplyBoothDirectTouchDelta(
+            System.Windows.Point origin,
+            double dx,
+            double dy,
+            double scaleFactor,
+            bool translateEnabled,
+            bool zoomEnabled)
+        {
+            bool deferInk = EnsureBoothInkPreview();
+            if (translateEnabled && (Math.Abs(dx) > 0.001 || Math.Abs(dy) > 0.001))
+            {
+                _boothPreviewTranslateX += dx;
+                _boothPreviewTranslateY += dy;
+                ApplyBoothPreviewTransform();
+
+                if (!deferInk && inkCanvas != null)
+                {
+                    var translateMatrix = new Matrix();
+                    translateMatrix.Translate(dx, dy);
+                    try
+                    {
+                        foreach (var stroke in inkCanvas.Strokes)
+                            stroke.Transform(translateMatrix, false);
+                        timeMachine?.TransformStrokesInHistory(translateMatrix, inkCanvas.Strokes);
+                        ResetRotationBaseline();
+                    }
+                    catch (Exception ex)
+                    {
+                        LogBoothCallbackException("展台直接触控平移同步墨迹", ex);
+                    }
+                }
+            }
+
+            if (zoomEnabled && double.IsFinite(scaleFactor) && Math.Abs(scaleFactor - 1.0) >= 0.0005)
+            {
+                double newScale = Math.Max(0.1, Math.Min(10.0, _boothPreviewScale * scaleFactor));
+                double ratio = _boothPreviewScale > 0 ? newScale / _boothPreviewScale : 1.0;
+                if (Math.Abs(ratio - 1.0) >= 0.0001)
+                {
+                    _boothPreviewTranslateX = origin.X - (origin.X - _boothPreviewTranslateX) * ratio;
+                    _boothPreviewTranslateY = origin.Y - (origin.Y - _boothPreviewTranslateY) * ratio;
+                    _boothPreviewScale = newScale;
+                    ApplyBoothPreviewTransform();
+
+                    if (!deferInk)
+                        ScaleInkCanvasStrokes(origin, ratio);
+                }
+            }
+
+            if (deferInk) UpdateBoothInkPreviewFromState();
         }
 
         /// <summary>
@@ -5992,6 +6199,7 @@ namespace Ink_Canvas
         public void VideoBoothZoom(double scaleFactor)
         {
             if (!_isVideoPresenterSpecialMode) return;
+            ResetBoothDirectTouchContacts();
             CommitBoothInkPreview();
             try
             {
@@ -6021,6 +6229,7 @@ namespace Ink_Canvas
         public void VideoBoothResetZoom()
         {
             if (!_isVideoPresenterSpecialMode) return;
+            ResetBoothDirectTouchContacts();
             CommitBoothInkPreview();
             try
             {

@@ -88,6 +88,12 @@ namespace InkCanvas.Calibration.Tests
                     RawInputPenAndTouchTrackersStayIsolated,
                     RawInputRepeatedStrokesReleaseTransientState,
                     MouseCursorDefaultsAndCustomOverride,
+                    SelectedInkHighlightAndTwoFingerGesturePolicies,
+                    RawInputGestureResumesAfterSingleFingerLift,
+                    RawInputPenStylusUpSkipsBothHandlersAndClearsState,
+                    PenWetToDryHandoffStabilityRules,
+                    InkeysBrushTipAndDeviceWidthModes,
+                    StylusScrollPanningRules,
                     LegacyCursorAndOriginalIconMigrations,
                     MultiTouchPalmEraseAndWriteRaw,
                     DesktopGestureDefersStrokeMutationUntilRelease,
@@ -550,7 +556,9 @@ namespace InkCanvas.Calibration.Tests
 
         private static void WpfTouchFallbackRestoresCoalescedSamples()
         {
-            using var fixture = new Fixture(TranslationSettings());
+            var settings = TranslationSettings();
+            settings.Canvas.PointerBrushTipMode = 1;
+            using var fixture = new Fixture(settings);
             const int touchId = 704;
             var start = new Point(10, 12);
             var moveSamples = new[]
@@ -1755,7 +1763,9 @@ namespace InkCanvas.Calibration.Tests
                     $"Tool switch fixture did not seed undo history ({intermediate.Item2})");
 
                 Call(fixture.Window, "PenIcon_Click", null, null);
-                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink,
+                Check(Field<string>(fixture.Window, "_currentToolMode") == "pen"
+                      && (fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink
+                          || fixture.Canvas.EditingMode == InkCanvasEditingMode.None),
                     $"PenIcon_Click did not return to pen from {intermediate.Item2}");
                 Check(machine.CanUndo,
                     $"Switching from {intermediate.Item2} back to pen cleared undo history");
@@ -2422,16 +2432,23 @@ namespace InkCanvas.Calibration.Tests
         private static void MouseCursorDefaultsAndCustomOverride()
         {
             var settings = new Settings();
-            Check(settings.Canvas.MouseCursorType == 0,
-                "Mouse cursor must default to the system pointer");
-            Check(!MainWindow.ShouldUseCustomMouseCursor(settings, out _),
-                "Default mouse cursor was unexpectedly treated as custom");
+            Check(settings.Canvas.MouseCursorType == 2,
+                "Mouse cursor must default to the built-in preset pen icon (2)");
+            Check(MainWindow.ShouldUseBuiltInPenMouseCursor(settings)
+                  && !MainWindow.ShouldUseCustomMouseCursor(settings, out _),
+                "Default mouse cursor must select the built-in pen cursor, not custom");
 
             settings.Canvas.MouseCursorType = 1;
             settings.Canvas.CustomMouseCursorPath = @"C:\cursors\custom.cur";
             Check(MainWindow.ShouldUseCustomMouseCursor(settings, out string path)
-                  && path == settings.Canvas.CustomMouseCursorPath,
+                  && path == settings.Canvas.CustomMouseCursorPath
+                  && !MainWindow.ShouldUseBuiltInPenMouseCursor(settings),
                 "Custom mouse cursor setting was not selected");
+
+            settings.Canvas.MouseCursorType = 2;
+            Check(MainWindow.ShouldUseBuiltInPenMouseCursor(settings)
+                  && !MainWindow.ShouldUseCustomMouseCursor(settings, out _),
+                "Built-in preset pen cursor setting (MouseCursorType == 2) was not recognized");
 
             var dotAttributes = new DrawingAttributes { Width = 2.5, Height = 2.5 };
             Check(Math.Abs(MainWindow.ResolvePenCursorDotDiameter(dotAttributes) - 5.0) < 0.001,
@@ -2461,12 +2478,458 @@ namespace InkCanvas.Calibration.Tests
             Check(cursorFixture.Canvas.UseCustomCursor
                   && cursorFixture.Canvas.ForceCursor
                   && cursorFixture.Canvas.Cursor == Cursors.Arrow,
-                "Default pen mode cursor must explicitly use Arrow to prevent WPF's 1px dot cursor");
+                "System pen mode cursor must explicitly use Arrow to prevent WPF's 1px dot cursor");
+
+            // Touch hides mouse cursor immediately
+            cursorFixture.Window.MarkCanvasPointerSource(isMouse: false, isPen: false);
+            Check(cursorFixture.Canvas.Cursor == Cursors.None,
+                "Touch input must hide the mouse drawing cursor");
+
+            // Pen keeps mouse cursor hidden even after leaving hover/contact
+            cursorFixture.Window.MarkCanvasPointerSource(isMouse: false, isPen: true);
+            Call(cursorFixture.Window, "ClearActivePenDrawingCursor", true);
+            Check(cursorFixture.Canvas.Cursor == Cursors.None,
+                "Physical pen leaving hover must NOT show the mouse drawing cursor");
+
+            // Real mouse restores the configured mouse cursor
+            cursorFixture.Window.MarkCanvasPointerSource(isMouse: true);
+            Check(cursorFixture.Canvas.Cursor == Cursors.Arrow,
+                "Real mouse input must restore the configured mouse drawing cursor");
 
             int packedCounts = RawInputDeviceUsage.PackHelperDeviceCounts(3, 2);
             Check(RawInputDeviceUsage.UnpackHelperTouchDeviceCount(packedCounts) == 3
                   && RawInputDeviceUsage.UnpackHelperPenDeviceCount(packedCounts) == 2,
                 "RawInput helper touch/pen counts did not round-trip");
+        }
+
+        private static void SelectedInkHighlightAndTwoFingerGesturePolicies()
+        {
+            var settings = TranslationSettings();
+            settings.Gesture.IsEnableMultiTouchMode = true;
+            settings.Gesture.IsEnableTwoFingerTranslate = false;
+            settings.Gesture.IsEnableTwoFingerZoom = false;
+            settings.Gesture.IsEnableTwoFingerRotation = false;
+            settings.Gesture.IsEnableTwoFingerRotationOnSelection = false;
+            Check(settings.Gesture.IsEnableTwoFingerTranslateOnSelection
+                  && settings.Gesture.IsEnableTwoFingerZoomOnSelection
+                  && !settings.Gesture.IsEnableTwoFingerRotationOnSelection,
+                "Selection two-finger defaults must enable translate+zoom and keep rotation off");
+
+            using var fixture = new Fixture(settings);
+            var highlightLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            var selectionOverlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "SelectedInkHighlightLayer", highlightLayer);
+            Set(fixture.Window, "ImageSelectionOverlay", selectionOverlay);
+            var stroke = new Stroke(new StylusPointCollection(new[]
+            {
+                new StylusPoint(100, 100),
+                new StylusPoint(200, 100)
+            }))
+            {
+                DrawingAttributes = new DrawingAttributes { Width = 4, Height = 4, Color = Colors.Red }
+            };
+            fixture.Canvas.Strokes.Add(stroke);
+            fixture.Canvas.Select(new StrokeCollection(new[] { stroke }));
+            fixture.Window.UpdateCompositeSelectionOverlay();
+            Check(highlightLayer.Visibility == Visibility.Visible && highlightLayer.Visuals.Count == 1,
+                "Selecting ink strokes must display SelectedInkHighlightLayer");
+
+            // Rotation disabled: translate + zoom still apply even with pen-mode gestures off & multi-touch on
+            var beforeBounds = stroke.GetBounds();
+            Call(fixture.Window, "ApplySelectionTwoFingerTransform",
+                new Vector(50, 20), 1.5, 90.0, new Point(150, 100));
+            var afterBounds = stroke.GetBounds();
+            Check(Math.Abs(afterBounds.Width - beforeBounds.Width * 1.5) < 5.0
+                  && afterBounds.Left > beforeBounds.Left + 10.0,
+                $"Expected selection translate+zoom without rotation, before={beforeBounds}, after={afterBounds}");
+            Check(afterBounds.Height < 25.0,
+                $"Rotation must remain disabled when IsEnableTwoFingerRotationOnSelection is false, got bounds={afterBounds}");
+
+            // Rotation enabled: 90 deg rotation rotates horizontal stroke into vertical
+            settings.Gesture.IsEnableTwoFingerRotationOnSelection = true;
+            Call(fixture.Window, "ApplySelectionTwoFingerTransform",
+                new Vector(0, 0), 1.0, 90.0, new Point(afterBounds.Left + afterBounds.Width / 2, afterBounds.Top + afterBounds.Height / 2));
+            var rotatedBounds = stroke.GetBounds();
+            Check(rotatedBounds.Height > rotatedBounds.Width,
+                $"Expected 90-degree rotation on selection when enabled, got bounds={rotatedBounds}");
+
+            fixture.Window.ClearAllSelection();
+            Check(highlightLayer.Visibility == Visibility.Collapsed,
+                "Clearing selection must hide SelectedInkHighlightLayer");
+        }
+
+        private static void RawInputGestureResumesAfterSingleFingerLift()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.ContinuousCanvasInput = true;
+            settings.Gesture.IsEnableTwoFingerTranslate = true;
+            settings.Gesture.IsEnableTwoFingerZoom = true;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            Set(fixture.Window, "_currentToolMode", "pen");
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.Ink;
+
+            Call(fixture.Window, "HandleRawContactDown",
+                new ContactTracker.ContactEvent(1, ContactTracker.Kind.Down, 100, 100, 4f, 4f, 0.5f, 4, 4), 1000L);
+            Call(fixture.Window, "HandleRawContactDown",
+                new ContactTracker.ContactEvent(2, ContactTracker.Kind.Down, 200, 100, 4f, 4f, 0.5f, 4, 4), 1001L);
+            Check(Field<bool>(fixture.Window, "_rawGestureActive"),
+                "Two raw contacts must activate raw two-finger gesture");
+
+            // Lift finger 2 while keeping finger 1 down
+            Call(fixture.Window, "HandleRawContactUp",
+                new ContactTracker.ContactEvent(2, ContactTracker.Kind.Up, 200, 100, 4f, 4f, 0.5f, 4, 4));
+            Check(!Field<bool>(fixture.Window, "_rawGestureActive")
+                  && Field<bool>(fixture.Window, "_rawGestureCompleted"),
+                "Lifting one of two raw contacts must pause gesture and suppress stray ink on remaining finger");
+
+            // Re-place a second finger while finger 1 is still held: must immediately resume gesture
+            Call(fixture.Window, "HandleRawContactDown",
+                new ContactTracker.ContactEvent(3, ContactTracker.Kind.Down, 220, 100, 4f, 4f, 0.5f, 4, 4), 2000L);
+            Check(Field<bool>(fixture.Window, "_rawGestureActive")
+                  && !Field<bool>(fixture.Window, "_rawGestureCompleted"),
+                "Re-placing a second raw contact while one finger remains held must immediately resume the gesture");
+
+            Call(fixture.Window, "HandleRawContactUp",
+                new ContactTracker.ContactEvent(1, ContactTracker.Kind.Up, 100, 100, 4f, 4f, 0.5f, 4, 4));
+            Call(fixture.Window, "HandleRawContactUp",
+                new ContactTracker.ContactEvent(3, ContactTracker.Kind.Up, 220, 100, 4f, 4f, 0.5f, 4, 4));
+        }
+
+        private static void RawInputPenStylusUpSkipsBothHandlersAndClearsState()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.MouseCursorType = 0;
+            using var fixture = new Fixture(settings);
+            var suppressed = Field<HashSet<int>>(fixture.Window, "_rawSuppressedWpfPenIds");
+            var finishing = Field<Dictionary<int, int>>(fixture.Window, "_rawFinishingWpfPenUpTimestamps");
+
+            suppressed.Add(42);
+            Check(fixture.Window.ShouldSkipRawOwnedPenStylusId(42, 1000, isUp: false),
+                "Active raw-owned pen stylus ID must be skipped on Move/Down");
+
+            fixture.Window.MarkRawOwnedPenStylusUp(42, 1234);
+            Check(!suppressed.Contains(42),
+                "MarkRawOwnedPenStylusUp must remove stylus ID from active suppressed set");
+            Check(fixture.Window.ShouldSkipRawOwnedPenStylusId(42, 1234, isUp: true),
+                "First StylusUp handler (inkCanvas_StylusUp) must skip the finishing raw-owned pen up");
+            Check(fixture.Window.ShouldSkipRawOwnedPenStylusId(42, 1234, isUp: true),
+                "Second StylusUp handler (MainWindow_StylusUp) must also skip the same finishing pen up");
+            Check(!fixture.Window.ShouldSkipRawOwnedPenStylusId(42, 9999, isUp: true),
+                "A subsequent StylusUp with a different timestamp must not be skipped");
+
+            suppressed.Add(42);
+            Check(fixture.Window.ShouldSkipRawOwnedPenStylusId(42, 5678, isUp: true),
+                "Direct StylusUp skip without PreviewStylusUp must still skip the first handler");
+            Check(fixture.Window.ShouldSkipRawOwnedPenStylusId(42, 5678, isUp: true),
+                "Direct StylusUp skip without PreviewStylusUp must also skip the second handler");
+            Check(!fixture.Window.ShouldSkipRawOwnedPenStylusId(42, 5678, isUp: false),
+                "Finishing pen up must not keep active suppression for subsequent non-up events");
+
+            suppressed.Add(7);
+            fixture.Window.MarkRawOwnedPenStylusUp(42, 7777);
+            Call(fixture.Window, "AbortRawContacts");
+            Check(suppressed.Count == 0 && finishing.Count == 0,
+                "AbortRawContacts must clear both active and finishing raw-owned pen tracking sets");
+
+            Set(fixture.Window, "_penSystemCursorHidden", true);
+            Set(fixture.Window, "_penCursorInContact", true);
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.Ink;
+            fixture.Canvas.Cursor = Cursors.None;
+            Call(fixture.Window, "ClearActivePenDrawingCursor", true);
+            Check(!Field<bool>(fixture.Window, "_penSystemCursorHidden")
+                  && !Field<bool>(fixture.Window, "_penCursorInContact")
+                  && fixture.Canvas.UseCustomCursor
+                  && fixture.Canvas.ForceCursor
+                  && fixture.Canvas.Cursor == Cursors.Arrow,
+                "ClearActivePenDrawingCursor must restore Cursors.Arrow when leaving hover/contact");
+        }
+
+        private static void PenWetToDryHandoffStabilityRules()
+        {
+            Check(Math.Abs(StrokeVisual.PressureToVisualScale(0f, false) - 0.25) < 0.0001
+                  && Math.Abs(StrokeVisual.PressureToVisualScale(0.5f, false) - 1.0) < 0.0001
+                  && Math.Abs(StrokeVisual.PressureToVisualScale(1f, false) - 1.75) < 0.0001
+                  && Math.Abs(StrokeVisual.PressureToVisualScale(-0.2f, false) - 0.25) < 0.0001
+                  && Math.Abs(StrokeVisual.PressureToVisualScale(1.4f, false) - 1.75) < 0.0001
+                  && Math.Abs(StrokeVisual.PressureToVisualScale(0.2f, true) - 1.0) < 0.0001,
+                "StrokeVisual.PressureToVisualScale must match WPF/GPU dry-ink formula 0.25 + 1.5 * clamp(p, 0, 1)");
+
+            long freq = Stopwatch.Frequency;
+            long start = 1000;
+            TimeSpan lastRt = TimeSpan.MinValue;
+            int frames = 0;
+            TimeSpan frame0 = TimeSpan.FromMilliseconds(16);
+            for (int i = 0; i < 5; i++)
+            {
+                Check(!InkLiveRender.ShouldCompleteDeferredClear(
+                    frame0, ref lastRt, ref frames, 3, start, start + freq / 10, 40.0),
+                    "Duplicate RenderingTime callbacks in the same frame must not complete deferred wet-ink clear");
+            }
+            Check(frames == 1, $"Expected 1 unique frame after duplicate ticks, got {frames}");
+
+            TimeSpan frame1 = TimeSpan.FromMilliseconds(32);
+            TimeSpan frame2 = TimeSpan.FromMilliseconds(48);
+            TimeSpan frame3 = TimeSpan.FromMilliseconds(64);
+            Check(!InkLiveRender.ShouldCompleteDeferredClear(
+                frame1, ref lastRt, ref frames, 3, start, start + freq / 100, 40.0),
+                "Second unique frame must not complete opaque deferred clear");
+            Check(!InkLiveRender.ShouldCompleteDeferredClear(
+                frame2, ref lastRt, ref frames, 3, start, start + (long)(freq * 0.030), 40.0),
+                "Third unique frame before minElapsedMs must wait for scanout floor");
+            Check(InkLiveRender.ShouldCompleteDeferredClear(
+                frame3, ref lastRt, ref frames, 3, start, start + (long)(freq * 0.048), 40.0),
+                "Deferred clear must complete once both unique frame count and elapsed floor are met");
+
+            TimeSpan transLast = TimeSpan.MinValue;
+            int transFrames = 0;
+            Check(InkLiveRender.ShouldCompleteDeferredClear(
+                frame0, ref transLast, ref transFrames, 1, start, start, 0.0),
+                "Translucent deferred clear must complete on 1 unique frame with 0ms floor");
+
+            var previous = SettingsManager.Settings;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Canvas.EnableInkFade = false;
+                settings.Canvas.DisablePressure = false;
+                settings.Canvas.EnablePressureTouchMode = false;
+                settings.Canvas.InkStyle = 3;
+                settings.Canvas.VelocityBrushTipMix = 0.45;
+                settings.InkToShape.IsInkToShapeEnabled = false;
+                settings.InkToShape.EnableWinRtHandwritingStrokeBeautify = false;
+                using var fixture = new Fixture(settings);
+                Set(fixture.Window, "penType", 0);
+
+                var penPoints = new StylusPointCollection
+                {
+                    new StylusPoint(10, 10, 0.15f),
+                    new StylusPoint(20, 10, 0.35f),
+                    new StylusPoint(40, 10, 0.60f),
+                    new StylusPoint(90, 10, 0.85f)
+                };
+                var penStroke = new Stroke(penPoints)
+                {
+                    DrawingAttributes = new DrawingAttributes { Width = 6, Height = 6, IgnorePressure = false }
+                };
+                Call(fixture.Window, "ProcessCommittedStroke", penStroke);
+                // HardwarePressure preserves real varying pressure cleanly (smoothly within original range, not overwritten by speed simulation).
+                Check(penStroke.StylusPoints[0].PressureFactor < penStroke.StylusPoints[3].PressureFactor
+                      && Math.Abs(penStroke.StylusPoints[0].PressureFactor - 0.15f) < 0.01f
+                      && Math.Abs(penStroke.StylusPoints[3].PressureFactor - 0.85f) < 0.05f,
+                    "ProcessCommittedStroke must preserve real hardware pen pressure instead of rewriting it with simulated speed pressure");
+
+                var touchPoints = new StylusPointCollection
+                {
+                    new StylusPoint(10, 50, 0.5f),
+                    new StylusPoint(12, 50, 0.5f),
+                    new StylusPoint(60, 50, 0.5f),
+                    new StylusPoint(140, 50, 0.5f)
+                };
+                var touchStroke = new Stroke(touchPoints)
+                {
+                    DrawingAttributes = new DrawingAttributes { Width = 6, Height = 6, IgnorePressure = false }
+                };
+                Call(fixture.Window, "ProcessCommittedStroke", touchStroke);
+                bool modified = touchStroke.StylusPoints.Any(p => Math.Abs(p.PressureFactor - 0.5f) > 0.01f);
+                Check(modified,
+                    "Constant-pressure touch/mouse strokes must still receive Inkeys simulated brush tip");
+            }
+            finally
+            {
+                SettingsManager.Settings = previous;
+            }
+        }
+
+        private static void InkeysBrushTipAndDeviceWidthModes()
+        {
+            var settings = new Settings();
+            settings.Canvas.DisablePressure = false;
+            settings.Canvas.PointerBrushTipMode = 0;
+            settings.Canvas.PenPressureWidthMode = 0;
+            settings.Canvas.InkStyle = 3;
+
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Mouse, 0.5f, false)
+                  == InkStrokeWidthMode.SimulatedPressure,
+                "Mouse must use SimulatedPressure when PointerBrushTipMode=0");
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Touch, 0.5f, false)
+                  == InkStrokeWidthMode.SimulatedPressure,
+                "Normal touch must use SimulatedPressure when PointerBrushTipMode=0");
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Touch, 0.72f, false)
+                  == InkStrokeWidthMode.HardwarePressure,
+                "Pressure-sensitive touch must upgrade to HardwarePressure when PenPressureWidthMode=0");
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Pen, 0.35f, false)
+                  == InkStrokeWidthMode.HardwarePressure,
+                "Pen must use HardwarePressure when PenPressureWidthMode=0");
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Pen, 0.35f, true)
+                  == InkStrokeWidthMode.Fixed,
+                "Highlighter must always use Fixed width");
+
+            settings.Canvas.PointerBrushTipMode = 1;
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Mouse, 0.5f, false)
+                  == InkStrokeWidthMode.Fixed,
+                "Mouse must use Fixed when PointerBrushTipMode=1");
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Pen, 0.4f, false)
+                  == InkStrokeWidthMode.HardwarePressure,
+                "Pen must still use HardwarePressure when only PointerBrushTipMode=1");
+
+            settings.Canvas.PenPressureWidthMode = 1;
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Pen, 0.4f, false)
+                  == InkStrokeWidthMode.SimulatedPressure,
+                "Pen must use SimulatedPressure when PenPressureWidthMode=1");
+            settings.Canvas.PenPressureWidthMode = 2;
+            Check(InkeysStrokeWidthEstimator.ResolveMode(settings, StrokeInputSourceKind.Pen, 0.4f, false)
+                  == InkStrokeWidthMode.Fixed,
+                "Pen must use Fixed when PenPressureWidthMode=2");
+
+            // Simulated pressure + taper + tangency
+            var simStroke = new Stroke(new StylusPointCollection(
+                Enumerable.Range(0, 20).Select(i => new StylusPoint(10 + i * 6.0, 20, 0.5f))))
+            {
+                DrawingAttributes = new DrawingAttributes { Width = 8, Height = 8, IgnorePressure = false }
+            };
+            InkeysStrokeWidthEstimator.ApplyOfflineSimulatedPressure(simStroke);
+            Check(simStroke.StylusPoints[simStroke.StylusPoints.Count - 1].PressureFactor
+                  < simStroke.StylusPoints[simStroke.StylusPoints.Count / 2].PressureFactor,
+                "Inkeys simulated brush tip must taper the stroke tail cleanly");
+            for (int i = 1; i < simStroke.StylusPoints.Count; i++)
+            {
+                double dist = (simStroke.StylusPoints[i].ToPoint() - simStroke.StylusPoints[i - 1].ToPoint()).Length;
+                double r0 = 4.0 * InkeysStrokeWidthEstimator.PressureFactorToScale(simStroke.StylusPoints[i - 1].PressureFactor);
+                double r1 = 4.0 * InkeysStrokeWidthEstimator.PressureFactorToScale(simStroke.StylusPoints[i].PressureFactor);
+                Check(Math.Abs(r1 - r0) <= dist * 0.96 + 0.05,
+                    $"Inkeys capsule tangency violated at segment {i}: |dr|={Math.Abs(r1 - r0):F3}, dist={dist:F3}");
+            }
+
+            // One-shot migration from legacy settings
+            var previous = SettingsManager.Settings;
+            try
+            {
+                var legacyOff = new Settings { BrushTipModesMigrated = false };
+                legacyOff.Canvas.InkStyle = 2;
+                SettingsManager.Settings = legacyOff;
+                Check(SettingsManager.MigrateBrushTipSettings()
+                      && legacyOff.Canvas.PointerBrushTipMode == 1
+                      && legacyOff.Canvas.PenPressureWidthMode == 0
+                      && !SettingsManager.MigrateBrushTipSettings(),
+                    "Legacy InkStyle=2 must migrate once to PointerBrushTipMode=1 while keeping pen hardware pressure");
+
+                var legacyNoPressure = new Settings { BrushTipModesMigrated = false };
+                legacyNoPressure.Canvas.DisablePressure = true;
+                SettingsManager.Settings = legacyNoPressure;
+                Check(SettingsManager.MigrateBrushTipSettings()
+                      && legacyNoPressure.Canvas.PointerBrushTipMode == 1
+                      && legacyNoPressure.Canvas.PenPressureWidthMode == 2,
+                    "Legacy DisablePressure=true must migrate to Fixed for both pointer and pen");
+
+                var legacyPointSet = new Settings { BrushTipModesMigrated = false };
+                legacyPointSet.Canvas.InkStyle = 0;
+                SettingsManager.Settings = legacyPointSet;
+                Check(SettingsManager.MigrateBrushTipSettings()
+                      && legacyPointSet.Canvas.PointerBrushTipMode == 0
+                      && legacyPointSet.Canvas.PenPressureWidthMode == 0
+                      && legacyPointSet.Canvas.InkStyle == 3,
+                    "Legacy InkStyle=0 must migrate to unified Inkeys SimulatedPressure");
+
+                // ProcessCommittedStroke respects PenPressureWidthMode=1 and =2
+                var runSettings = TranslationSettings();
+                runSettings.Canvas.EnableInkFade = false;
+                runSettings.Canvas.DisablePressure = false;
+                runSettings.InkToShape.IsInkToShapeEnabled = false;
+                runSettings.InkToShape.EnableWinRtHandwritingStrokeBeautify = false;
+                runSettings.Canvas.PenPressureWidthMode = 2;
+                using (var fixture = new Fixture(runSettings))
+                {
+                    Set(fixture.Window, "penType", 0);
+                    var fixedStroke = new Stroke(new StylusPointCollection
+                    {
+                        new StylusPoint(10, 10, 0.2f),
+                        new StylusPoint(40, 10, 0.8f),
+                        new StylusPoint(80, 10, 0.4f)
+                    })
+                    {
+                        DrawingAttributes = new DrawingAttributes { Width = 6, Height = 6, IgnorePressure = false }
+                    };
+                    Call(fixture.Window, "ProcessCommittedStroke", fixedStroke);
+                    Check(fixedStroke.DrawingAttributes.IgnorePressure
+                          && fixedStroke.StylusPoints.All(p => Math.Abs(p.PressureFactor - 0.5f) < 0.001f),
+                        "PenPressureWidthMode=2 must flatten hardware pressure strokes to Fixed width");
+                }
+            }
+            finally
+            {
+                SettingsManager.Settings = previous;
+            }
+        }
+
+        private static void StylusScrollPanningRules()
+        {
+            Check(StylusScrollPanningHelper.ResolveAllowedPanAxes(
+                PanningMode.VerticalOnly, ScrollBarVisibility.Auto, ScrollBarVisibility.Auto, 400, 300,
+                out bool allowV, out bool allowH) && allowV && !allowH,
+                "VerticalOnly must allow vertical panning only");
+            Check(StylusScrollPanningHelper.ResolveAllowedPanAxes(
+                PanningMode.HorizontalOnly, ScrollBarVisibility.Auto, ScrollBarVisibility.Auto, 400, 300,
+                out allowV, out allowH) && !allowV && allowH,
+                "HorizontalOnly must allow horizontal panning only");
+            Check(StylusScrollPanningHelper.ResolveAllowedPanAxes(
+                PanningMode.Both, ScrollBarVisibility.Auto, ScrollBarVisibility.Auto, 400, 300,
+                out allowV, out allowH) && allowV && allowH,
+                "Both must allow vertical and horizontal panning when scrollable");
+            Check(StylusScrollPanningHelper.ResolveAllowedPanAxes(
+                PanningMode.None, ScrollBarVisibility.Auto, ScrollBarVisibility.Disabled, 400, 300,
+                out allowV, out allowH) && allowV && !allowH,
+                "None panning mode should fall back to enabled scrollable axes for pen drag-to-scroll");
+            Check(!StylusScrollPanningHelper.ResolveAllowedPanAxes(
+                PanningMode.Both, ScrollBarVisibility.Disabled, ScrollBarVisibility.Auto, 400, 0,
+                out allowV, out allowH) && !allowV && !allowH,
+                "Disabled or non-scrollable axes must not start pen panning");
+
+            Check(!StylusScrollPanningHelper.ShouldStartPenPan(4, 5, true, true),
+                "Small jitter below threshold must stay a tap");
+            Check(!StylusScrollPanningHelper.ShouldStartPenPan(20, 3, true, false),
+                "Horizontal movement must not start vertical-only pen panning");
+            Check(StylusScrollPanningHelper.ShouldStartPenPan(0, -10, true, false),
+                "Vertical movement past threshold must start vertical pen panning");
+            Check(StylusScrollPanningHelper.ShouldStartPenPan(10, 0, false, true),
+                "Horizontal movement past threshold must start horizontal pen panning");
+
+            Check(Math.Abs(StylusScrollPanningHelper.ComputeNextScrollOffset(100, -40, 500, false, 300, 300) - 140) < 0.001,
+                "Dragging up in pixel-scroll mode must scroll content down by drag delta");
+            Check(Math.Abs(StylusScrollPanningHelper.ComputeNextScrollOffset(10, 50, 500, false, 300, 300) - 0) < 0.001,
+                "Scroll offset must clamp at 0");
+            Check(Math.Abs(StylusScrollPanningHelper.ComputeNextScrollOffset(480, -80, 500, false, 300, 300) - 500) < 0.001,
+                "Scroll offset must clamp at scrollable extent");
+            double itemOffset = StylusScrollPanningHelper.ComputeNextScrollOffset(2, -100, 50, true, 10, 400);
+            Check(Math.Abs(itemOffset - 4.5) < 0.001,
+                $"Item-scroll offset mismatch: expected 4.5, got {itemOffset}");
+
+            var grip = new Border();
+            TouchAwareDragDropHelper.SetIsGripHandle(grip, true);
+            Check(StylusScrollPanningHelper.IsExcludedInteractiveControl(new Slider())
+                  && StylusScrollPanningHelper.IsExcludedInteractiveControl(new System.Windows.Controls.Primitives.ScrollBar())
+                  && StylusScrollPanningHelper.IsExcludedInteractiveControl(new TextBox())
+                  && StylusScrollPanningHelper.IsExcludedInteractiveControl(new PasswordBox())
+                  && StylusScrollPanningHelper.IsExcludedInteractiveControl(new WpfInkCanvas())
+                  && StylusScrollPanningHelper.IsExcludedInteractiveControl(grip),
+                "Sliders, scrollbars, text inputs, InkCanvas and grip handles must be excluded from pen panning");
+            Check(!StylusScrollPanningHelper.IsExcludedInteractiveControl(new Button())
+                  && !StylusScrollPanningHelper.IsExcludedInteractiveControl(new Border())
+                  && !StylusScrollPanningHelper.IsExcludedInteractiveControl(new StackPanel()),
+                "Buttons, borders and panels must allow pen drag-to-scroll");
+
+            double v = 1000.0;
+            double prev = v;
+            for (int i = 0; i < 60; i++)
+            {
+                v = StylusScrollPanningHelper.DecayInertiaVelocity(v, 1.0 / 60.0);
+                Check(v <= prev && v >= 0.0, "Inertia velocity must decay monotonically toward zero");
+                prev = v;
+            }
+            Check(v == 0.0, $"Inertia velocity must snap to 0 after stopping threshold, got {v}");
         }
 
         private static void LegacyCursorAndOriginalIconMigrations()

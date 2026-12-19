@@ -2230,8 +2230,17 @@ namespace Ink_Canvas
                 return;
             }
 
+            // 触摸/笔提升的合成鼠标事件不能落入自由书写路径（否则会残留两点直线）。
+            if (e.StylusDevice != null && drawingShapeMode == 0
+                && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
+                && !IsBoardRoamingMode)
+            {
+                return;
+            }
+
             // 鼠标自由书写：启用实时笔锋（InkStyle==3）时走实时墨迹收集路径
-            if (e.ChangedButton == MouseButton.Left && ShouldUseRealtimeVelocityBrushTipForMouse() && drawingShapeMode == 0)
+            if (e.ChangedButton == MouseButton.Left && e.StylusDevice == null
+                && ShouldUseRealtimeVelocityBrushTipForMouse() && drawingShapeMode == 0)
             {
                 _isMouseRealtimeInking = true;
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
@@ -2360,6 +2369,7 @@ namespace Ink_Canvas
             if (_isMouseRealtimeInking)
             {
                 StrokeVisual sv = null;
+                bool committed = false;
                 try
                 {
                     sv = GetStrokeVisual(MouseRealtimeStrokeId);
@@ -2367,6 +2377,14 @@ namespace Ink_Canvas
                     var stroke = sv?.Stroke;
                     if (stroke != null)
                     {
+                        bool isHighlighter = stroke.DrawingAttributes.IsHighlighter
+                            || stroke.DrawingAttributes.StylusTip == StylusTip.Rectangle;
+                        if (!isHighlighter
+                            && !stroke.ContainsPropertyData(Ink.WinRT.WinRTStrokeConverter.PauseStraightenedGuid)
+                            && _realtimeBrushTipStates.TryGetValue(MouseRealtimeStrokeId, out var rtMouseState))
+                        {
+                            rtMouseState.WidthEstimator?.ApplyTerminalTipTaper(stroke);
+                        }
                         if (!stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                             stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
                         _gpuInkHost?.BeginBatchUpdate();
@@ -2379,6 +2397,7 @@ namespace Ink_Canvas
                         {
                             _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                         }
+                        committed = true;
                     }
                 }
                 catch (Exception ex)
@@ -2388,7 +2407,10 @@ namespace Ink_Canvas
                 finally
                 {
                     RealtimeInkFrameScheduler.Cancel(sv);
-                    RemoveVisualCanvas(MouseRealtimeStrokeId);
+                    if (committed)
+                        RetireVisualCanvasAfterCommit(MouseRealtimeStrokeId);
+                    else
+                        RemoveVisualCanvas(MouseRealtimeStrokeId);
                     StrokeVisualList.Remove(MouseRealtimeStrokeId);
                     VisualCanvasList.Remove(MouseRealtimeStrokeId);
                     TouchDownPointsList.Remove(MouseRealtimeStrokeId);

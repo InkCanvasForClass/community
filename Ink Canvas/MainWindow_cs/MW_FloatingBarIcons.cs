@@ -387,6 +387,7 @@ namespace Ink_Canvas
                 _popupManager.RegisterPopup(TwoFingerGestureBorder);
                 _popupManager.RegisterPopup(BoardTwoFingerGestureBorder);
                 _popupManager.RegisterPopup(BoardRoamingPopup);
+                _popupManager.RegisterPopup(SelectionOptionsPopup);
                 _popupManager.RegisterPopup(BackgroundPalette);
                 Controls.TapClickHelper.ConfigurePopupForTouch(BoothPopup);
                 if (BoothPopup?.Child != null)
@@ -643,6 +644,7 @@ namespace Ink_Canvas
             foreach (var popup in GetAnimatedSubPanelPopups())
                 yield return popup;
             yield return BoardRoamingPopup;
+            yield return SelectionOptionsPopup;
         }
 
         /// <summary>
@@ -707,6 +709,7 @@ namespace Ink_Canvas
             TwoFingerGestureBorder.IsOpen = false;
             BoardTwoFingerGestureBorder.IsOpen = false;
             BoardRoamingPopup.IsOpen = false;
+            SelectionOptionsPopup.IsOpen = false;
             // 添加隐藏图形工具的二级菜单面板
             BorderDrawShape.IsOpen = false;
             BoardBorderDrawShape.IsOpen = false;
@@ -841,6 +844,7 @@ namespace Ink_Canvas
                 // 「收起完成后又把重新打开的菜单关掉」这类竞态已由进度时钟的方向判定兜住
                 // （见 AnimationsHelper.HidePopupWithSlideAndFade 的 HIDE-DONE-SKIPPED 分支）。
                 AnimationsHelper.HidePopupWithSlideAndFade(BoardRoamingPopup);
+                AnimationsHelper.HidePopupWithSlideAndFade(SelectionOptionsPopup);
 
                 AnimationsHelper.HidePopupWithSlideAndFade(BackgroundPalette);
 
@@ -1759,6 +1763,13 @@ namespace Ink_Canvas
             if (!IsAnnotating)
             {
                 PenIcon_Click(sender, e);
+            }
+
+            if (inkCanvas.EditingMode == InkCanvasEditingMode.Select)
+            {
+                if (_isVideoPresenterSpecialMode) return;
+                ToggleSelectionOptionsPopup();
+                return;
             }
 
             BtnSelect_Click(null, null);

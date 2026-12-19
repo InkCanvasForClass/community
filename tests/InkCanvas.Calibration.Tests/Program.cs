@@ -525,7 +525,18 @@ namespace InkCanvas.Calibration.Tests
         private static void PageConstruction()
         {
             _ = new TouchCalibrationPage();
-            _ = new CanvasPage();
+            var canvasPage = new CanvasPage();
+            var cursorCombo = (System.Windows.Controls.ComboBox)canvasPage.FindName("ComboBoxMouseCursorType");
+            Check(cursorCombo != null, "CanvasPage ComboBoxMouseCursorType missing");
+            var hcTheme = new HandyControl.Themes.Theme();
+            if (hcTheme[typeof(System.Windows.Controls.ComboBox)] is Style hcComboStyle)
+                cursorCombo.Style = hcComboStyle;
+            cursorCombo.ApplyTemplate();
+            Ink_Canvas.Windows.SettingsViews.Handy.SettingsComboBoxDropDown.ApplyBorder(cursorCombo);
+            var dropDownBorder = cursorCombo.Template?.FindName("dropDownBorder", cursorCombo) as System.Windows.Controls.Border;
+            var dropBrush = dropDownBorder?.Background as System.Windows.Media.SolidColorBrush;
+            Check(dropBrush != null && dropBrush.Color.A >= 0xC0,
+                $"Settings ComboBox dropDownBorder must have an opaque/high-alpha background before first open (hasTemplate={cursorCombo.Template != null}, hasBorder={dropDownBorder != null}, bg={dropDownBorder?.Background}, alpha={dropBrush?.Color.A}, pageDropBrush={canvasPage.TryFindResource("SettingsComboBoxDropDownBrush")})");
             _ = new PalmEraserPage();
             _ = new PalmEraserAdvancedPage();
             var toolbarPage = new ToolbarPage();

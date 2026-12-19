@@ -29,17 +29,15 @@
                         <handy:SettingsExpander.Items>
                             <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_PenCursorType}">
                                 <ComboBox x:Name="ComboBoxMouseCursorType" SelectedIndex="0"
-                                          helpers:SettingsBinder.PropertyPath="Canvas.MouseCursorType"
-                                          helpers:SettingsBinder.SettingsChanged="OnMouseCursorTypeChanged"
                                           SelectionChanged="ComboBoxMouseCursorType_SelectionChanged">
-                                    <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_System}" />
-                                    <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_Custom}" />
+                                    <ComboBoxItem Tag="0" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_System}" />
+                                    <ComboBoxItem Tag="2" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_BuiltIn}" />
+                                    <ComboBoxItem Tag="1" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_Custom}" />
                                 </ComboBox>
                             </handy:SettingsCard>
                             <handy:SettingsCard x:Name="CardCustomMouseCursorPath"
                                     Header="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPath}"
-                                    Description="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPathHint}"
-                                    Visibility="Collapsed">
+                                    Description="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPathHint}">
                                 <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock x:Name="CustomMouseCursorPathText"
                                                VerticalAlignment="Center" MaxWidth="300"
@@ -51,20 +49,37 @@
                         </handy:SettingsExpander.Items>
                     </handy:SettingsExpander>
 
-                    <!-- 互斥开关：需要 code-behind 处理联动逻辑 -->
-                    <controls:LabeledSettingsCard x:Name="CardEnablePressureTouchMode"
-                            Header="{x:Static props:CanvasStrings.Canvas_EnablePressureTouch}"
-                            Description="{x:Static props:CanvasStrings.Canvas_EnablePressureTouchHint}"
-                            Icon="{x:Static handy:SettingsIcons.Touch}"
-                            SwitchName="ToggleSwitchEnablePressureTouchMode"
-                            Toggled="ToggleSwitchEnablePressureTouchMode_Toggled" />
+                    <!-- 分设备笔宽模式（Inkeys 风格） -->
+                    <handy:SettingsCard x:Name="CardPointerBrushTipMode"
+                            Header="鼠标与普通触摸笔锋"
+                            Description="无压感输入（鼠标、普通电容/红外触摸屏）使用统一的模拟笔锋算法或固定粗细。">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Touch}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ComboBoxPointerBrushTipMode"
+                                  MinWidth="160"
+                                  SelectedIndex="0"
+                                  SelectionChanged="ComboBoxPointerBrushTipMode_SelectionChanged">
+                            <ComboBoxItem Content="模拟笔锋" />
+                            <ComboBoxItem Content="固定粗细" />
+                        </ComboBox>
+                    </handy:SettingsCard>
 
-                    <controls:LabeledSettingsCard x:Name="CardDisablePressure"
-                            Header="{x:Static props:CanvasStrings.Canvas_IgnorePressure}"
-                            Description="{x:Static props:CanvasStrings.Canvas_DisablePressureHint}"
-                            Icon="{x:Static handy:SettingsIcons.TouchPointer}"
-                            SwitchName="ToggleSwitchDisablePressure"
-                            Toggled="ToggleSwitchDisablePressure_Toggled" />
+                    <handy:SettingsCard x:Name="CardPenPressureWidthMode"
+                            Header="手写笔与压感屏笔宽"
+                            Description="数位板笔及压感触摸屏默认跟随硬件压感并平滑限速；也可改为模拟笔锋或固定粗细。">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ComboBoxPenPressureWidthMode"
+                                  MinWidth="160"
+                                  SelectedIndex="0"
+                                  SelectionChanged="ComboBoxPenPressureWidthMode_SelectionChanged">
+                            <ComboBoxItem Content="硬件压感（推荐）" />
+                            <ComboBoxItem Content="模拟笔锋" />
+                            <ComboBoxItem Content="固定粗细" />
+                        </ComboBox>
+                    </handy:SettingsCard>
 
                     <!-- 实验性 WinRT 墨迹引擎：默认关闭，开启后由 MainWindow 挂载系统湿墨管线 -->
                     <controls:LabeledSettingsCard x:Name="CardUseWinRTInk"

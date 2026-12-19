@@ -409,6 +409,13 @@ namespace Ink_Canvas
         private void CancelBoardRoamingContact(int contactId)
         {
             if (!_boardRoamingContactIds.Contains(contactId)) return;
+            // 双指手势中单指硬件断触：只移除断触那一指，保留另一指状态，
+            // 第二指重新落下时可无缝继续缩放/平移。
+            if (_isBoardRoamingTwoFingerGesture && _boardRoamingContacts.Count > 1)
+            {
+                EndBoardRoamingContact(contactId);
+                return;
+            }
             _isBoardRoamingMultiTouchSuppressed = true;
             _boardRoamingPrimaryContactId = -1;
             EndBoardRoaming();

@@ -2948,6 +2948,7 @@ namespace Ink_Canvas
         private bool _imageOverlayHooked;
         private FrameworkElement _overlayTrackedElement;
         private readonly System.Collections.Generic.Dictionary<Stroke, StylusPointCollection> _strokeTransformInitialPoints = new();
+        private readonly System.Collections.Generic.Dictionary<Stroke, DrawingAttributes> _strokeTransformInitialAttributes = new();
 
         private void EnsureImageOverlayHooks()
         {
@@ -2956,9 +2957,15 @@ namespace Ink_Canvas
             ImageSelectionOverlay.ResizeDelta += ImageSelectionOverlay_ResizeDelta;
             ImageSelectionOverlay.MoveDelta += ImageSelectionOverlay_MoveDelta;
             ImageSelectionOverlay.RotateDelta += ImageSelectionOverlay_RotateDelta;
+            ImageSelectionOverlay.TwoFingerTransformDelta += ImageSelectionOverlay_TwoFingerTransformDelta;
             ImageSelectionOverlay.InteractionStarted += ImageSelectionOverlay_InteractionStarted;
             ImageSelectionOverlay.InteractionEnded += ImageSelectionOverlay_InteractionEnded;
             _imageOverlayHooked = true;
+        }
+
+        private void ImageSelectionOverlay_TwoFingerTransformDelta(object sender, SelectionTwoFingerDeltaEventArgs e)
+        {
+            ApplySelectionTwoFingerTransform(e.Translation, e.Scale, e.RotationDegrees, e.PivotCanvas);
         }
 
         private void ImageSelectionOverlay_InteractionStarted(object sender, EventArgs e)
@@ -2968,21 +2975,35 @@ namespace Ink_Canvas
 
         private void ImageSelectionOverlay_InteractionEnded(object sender, EventArgs e)
         {
+            CommitCompositeTransformHistory();
+        }
+
+        private void CommitCompositeTransformHistory()
+        {
             try
             {
                 if (inkCanvas != null && _strokeTransformInitialPoints.Count > 0)
                 {
                     var history = new System.Collections.Generic.Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
+                    var attributesHistory = new System.Collections.Generic.Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
                     foreach (var stroke in inkCanvas.GetSelectedStrokes())
                     {
                         if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
                         {
                             history[stroke] = Tuple.Create(initialPoints, stroke.StylusPoints.Clone());
                         }
+                        if (_strokeTransformInitialAttributes.TryGetValue(stroke, out var initialAttrs)
+                            && !initialAttrs.Equals(stroke.DrawingAttributes))
+                        {
+                            attributesHistory[stroke] = Tuple.Create(initialAttrs, stroke.DrawingAttributes.Clone());
+                        }
                     }
-                    if (history.Count > 0)
+                    if (history.Count > 0 || attributesHistory.Count > 0)
                     {
-                        timeMachine.CommitStrokeManipulationHistory(history);
+                        if (attributesHistory.Count > 0)
+                            timeMachine.CommitStrokeManipulationHistory(history, attributesHistory, null);
+                        else
+                            timeMachine.CommitStrokeManipulationHistory(history);
                         foreach (var item in history)
                         {
                             StrokeInitialHistory[item.Key] = item.Value.Item2;

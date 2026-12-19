@@ -30,6 +30,8 @@ namespace InkCanvas.Calibration.Tests
             TestBatchedAddAndMutateUsesIncrementalSyncFlush();
             TestOffCanvasStrokeAppearsDuringPreviewPanAndZoom();
             TestHighlighterRotationRotatesNibAngle();
+            TestD3D11MultiMouseCursorOverlay();
+            TestWin32LayeredMultiMouseCursorOverlay();
             TestRealUInkBenchmark();
         }
 
@@ -582,6 +584,75 @@ namespace InkCanvas.Calibration.Tests
             Check(avgPreviewMs < 15.0, $"Preview pan/zoom too slow: {avgPreviewMs:F2}ms/frame (limit 15ms)");
 
             Console.WriteLine("  [PASS] TestRealUInkBenchmark");
+        }
+
+        private static void TestD3D11MultiMouseCursorOverlay()
+        {
+            byte[] straight = { 255, 128, 64, 128, 200, 100, 50, 0, 12, 34, 56, 255 };
+            byte[] premul = D3D11MultiMouseCursorOverlay.PremultiplyBgra(straight);
+            Check(premul[0] == 128 && premul[1] == 64 && premul[2] == 32 && premul[3] == 128,
+                $"Unexpected half-alpha premultiply: ({premul[0]},{premul[1]},{premul[2]},{premul[3]})");
+            Check(premul[4] == 0 && premul[5] == 0 && premul[6] == 0 && premul[7] == 0,
+                $"Expected zero RGB for alpha=0: ({premul[4]},{premul[5]},{premul[6]},{premul[7]})");
+            Check(premul[8] == 12 && premul[9] == 34 && premul[10] == 56 && premul[11] == 255,
+                $"Expected unchanged RGB for alpha=255: ({premul[8]},{premul[9]},{premul[10]},{premul[11]})");
+
+            using var overlay = D3D11MultiMouseCursorOverlay.TryCreate(CursorImage.Arrow);
+            Check(overlay != null && overlay.IsActive, "D3D11MultiMouseCursorOverlay failed to initialize");
+            Check(overlay.OverlayHandle != IntPtr.Zero, "Overlay HWND must be valid");
+            Check(!overlay.IsVisible, "Overlay must start cloaked/hidden to prevent entry flash");
+
+            overlay.SetCursorPosition(1, 300, 200);
+            overlay.SetCursorPosition(2, 600, 400);
+            Check(overlay.ActiveCursorCount == 2, $"Expected 2 active cursor visuals, got {overlay.ActiveCursorCount}");
+
+            overlay.Flush();
+            overlay.SetVisible(true);
+            Check(overlay.IsVisible, "Overlay must become visible after SetVisible(true)");
+
+            // Redundant same-position update must stay stable.
+            overlay.SetCursorPosition(1, 300, 200);
+            overlay.SetCursorPosition(1, 350, 220);
+            overlay.Flush();
+            Check(overlay.IsActive, "Overlay must remain healthy after position updates and Commit");
+
+            overlay.SetVisible(false);
+            Check(!overlay.IsVisible, "Overlay must hide after SetVisible(false)");
+
+            overlay.ClearCursors();
+            Check(overlay.ActiveCursorCount == 0 && !overlay.IsVisible,
+                "ClearCursors must remove all visuals and hide overlay");
+
+            Console.WriteLine($"  [PASS] TestD3D11MultiMouseCursorOverlay (hw={overlay.IsHardware})");
+        }
+
+        private static void TestWin32LayeredMultiMouseCursorOverlay()
+        {
+            using var overlay = Win32LayeredMultiMouseCursorOverlay.TryCreate(CursorImage.Arrow);
+            Check(overlay != null && overlay.IsActive, "Win32LayeredMultiMouseCursorOverlay failed to initialize");
+            Check(!overlay.IsVisible, "Layered cursor overlay must start hidden");
+
+            overlay.SetCursorPosition(1, 200, 150);
+            overlay.SetCursorPosition(2, 400, 250);
+            Check(overlay.ActiveCursorCount == 2, $"Expected 2 layered cursor sprites, got {overlay.ActiveCursorCount}");
+
+            overlay.Flush();
+            overlay.SetVisible(true);
+            Check(overlay.IsVisible, "Layered cursor overlay must become visible after SetVisible(true)");
+
+            overlay.SetCursorPosition(1, 260, 180);
+            overlay.SetCursorPosition(2, 460, 280);
+            overlay.Flush();
+            Check(overlay.IsActive, "Layered cursor overlay must remain active after deferred move batch");
+
+            overlay.SetVisible(false);
+            Check(!overlay.IsVisible, "Layered cursor overlay must hide after SetVisible(false)");
+
+            overlay.ClearCursors();
+            Check(overlay.ActiveCursorCount == 0 && !overlay.IsVisible,
+                "ClearCursors must destroy all layered cursor sprites");
+
+            Console.WriteLine("  [PASS] TestWin32LayeredMultiMouseCursorOverlay");
         }
     }
 }

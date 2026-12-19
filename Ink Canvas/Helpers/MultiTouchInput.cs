@@ -177,8 +177,9 @@ namespace Ink_Canvas.Helpers
         {
             if (ignorePressure)
                 return 1.0;
-            // 与 WPF 墨迹观感接近：0.5 为标称，压低变细、抬高变粗（预览此前固定 Pen 宽，等同忽略压感）
-            return Math.Max(0.22, Math.Min(2.1, 0.42 + 1.16 * pressureFactor));
+            // 与 WPF Stroke.GetGeometry() 及 GPU 干墨迹着色器完全一致：0.25 + 1.5 * clamp(p, 0, 1)。
+            float clamped = Math.Clamp(pressureFactor, 0f, 1f);
+            return 0.25 + 1.5 * clamped;
         }
 
         private SolidColorBrush GetBrush(Color color)

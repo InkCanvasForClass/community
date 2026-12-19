@@ -357,8 +357,14 @@ namespace Ink_Canvas
             if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到选择工具")) return;
 
-            BtnSelect_Click(null, null);
+            if (inkCanvas.EditingMode == InkCanvasEditingMode.Select)
+            {
+                if (_isVideoPresenterSpecialMode) return;
+                ToggleSelectionOptionsPopup();
+                return;
+            }
 
+            BtnSelect_Click(null, null);
             UpdateCurrentToolMode("select");
             SetCursorBasedOnEditingMode(inkCanvas);
             HideSubPanels("select");

@@ -1083,13 +1083,23 @@ namespace Ink_Canvas.Windows
         private void ReleaseForeignMouseCapture()
         {
             var captured = Mouse.Captured;
-            if (captured == null) return;
-            if (captured is DependencyObject element && IsInsideThisWindow(element)) return;
+            if (captured != null && !(captured is DependencyObject element && IsInsideThisWindow(element)))
+            {
+                Helpers.LogHelper.WriteLogToFile(
+                    $"[工具栏] 新接触释放遗留捕获 captured={captured.GetType().Name}",
+                    Helpers.LogHelper.LogType.Trace);
+                Mouse.Capture(null);
+            }
 
-            Helpers.LogHelper.WriteLogToFile(
-                $"[工具栏] 新接触释放遗留捕获 captured={captured.GetType().Name}",
-                Helpers.LogHelper.LogType.Trace);
-            Mouse.Capture(null);
+            var stylusCaptured = Stylus.Captured;
+            if (stylusCaptured != null
+                && !(stylusCaptured is DependencyObject stylusElement && IsInsideThisWindow(stylusElement)))
+            {
+                Helpers.LogHelper.WriteLogToFile(
+                    $"[工具栏] 新接触释放遗留触控笔捕获 captured={stylusCaptured.GetType().Name}",
+                    Helpers.LogHelper.LogType.Trace);
+                Stylus.Capture(null);
+            }
         }
 
         private bool IsInsideThisWindow(DependencyObject element)

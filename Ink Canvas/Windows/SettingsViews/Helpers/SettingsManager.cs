@@ -335,6 +335,46 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             return true;
         }
 
+        /// <summary>
+        /// 一次性将旧版 4 项笔锋下拉与互斥压感开关迁移到分设备笔宽模式。
+        /// </summary>
+        public static bool MigrateBrushTipSettings()
+        {
+            if (Settings == null) return false;
+            if (Settings.BrushTipModesMigrated) return false;
+
+            Settings.Canvas ??= new Canvas();
+            var canvas = Settings.Canvas;
+
+            if (canvas.EnableVelocityBrushTip)
+            {
+                canvas.InkStyle = 3;
+                canvas.EnableVelocityBrushTip = false;
+            }
+
+            if (canvas.DisablePressure)
+            {
+                canvas.PointerBrushTipMode = 1;
+                canvas.PenPressureWidthMode = 2;
+                canvas.InkStyle = 2;
+            }
+            else if (canvas.InkStyle == 2)
+            {
+                canvas.PointerBrushTipMode = 1;
+                canvas.PenPressureWidthMode = 0;
+            }
+            else
+            {
+                canvas.PointerBrushTipMode = 0;
+                canvas.PenPressureWidthMode = 0;
+                canvas.InkStyle = 3;
+            }
+
+            canvas.EnablePressureTouchMode = false;
+            Settings.BrushTipModesMigrated = true;
+            return true;
+        }
+
         public static bool MigrateUInkDefaultSaveFormat()        {
             if (Settings == null || Settings.UInkDefaultMigrated) return false;
 

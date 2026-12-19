@@ -647,8 +647,21 @@ namespace Ink_Canvas
             {
                 if (_changingCanvasGestureCapture || e.TouchDevice.Captured == inkCanvas
                     || !_canvasGestureContacts.ContainsKey(e.TouchDevice.Id)) return;
-                if (_canvasGestureOwnsTouchInput) ResetCanvasGestureInput();
-                else _canvasGestureContacts.Remove(e.TouchDevice.Id);
+                if (_canvasGestureOwnsTouchInput)
+                {
+                    if (_canvasGestureContacts.Count > 1)
+                    {
+                        _canvasGestureContacts.Remove(e.TouchDevice.Id);
+                        dec.Remove(e.TouchDevice.Id);
+                        RebaseCanvasGesture();
+                        return;
+                    }
+                    ResetCanvasGestureInput();
+                }
+                else
+                {
+                    _canvasGestureContacts.Remove(e.TouchDevice.Id);
+                }
             };
             inkCanvas.Unloaded += (sender, e) => ResetCanvasGestureInput(false);
             _canvasGestureInputEventsAttached = true;

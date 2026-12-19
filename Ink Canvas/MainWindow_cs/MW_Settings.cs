@@ -661,44 +661,45 @@ namespace Ink_Canvas
 
         #region Canvas
 
-        /// <summary>笔锋下拉 UI 顺序：0 实时笔锋，1 基于点集，2 基于速率，3 关闭。与存储值 InkStyle：3,0,1,2 对应。</summary>
-        private static int PenStyleUiIndexFromInkStyle(int inkStyle)
+        private bool _syncingPenStyleToggle;
+
+        internal void SyncPenStyleToggleUi()
         {
-            switch (inkStyle)
+            if (_syncingPenStyleToggle || Settings?.Canvas == null) return;
+            bool isOn = Settings.Canvas.PointerBrushTipMode == 0
+                && Settings.Canvas.InkStyle != 2
+                && !Settings.Canvas.DisablePressure;
+
+            _syncingPenStyleToggle = true;
+            try
             {
-                case 3: return 0;
-                case 0: return 1;
-                case 1: return 2;
-                case 2: return 3;
-                default: return 1;
+                if (ToggleSwitchPenStyle != null) ToggleSwitchPenStyle.IsOn = isOn;
+                if (BoardToggleSwitchPenStyle != null) BoardToggleSwitchPenStyle.IsOn = isOn;
+            }
+            finally
+            {
+                _syncingPenStyleToggle = false;
             }
         }
 
-        private static int InkStyleFromPenStyleUiIndex(int uiIndex)
+        private void ToggleSwitchPenStyle_Toggled(object sender, RoutedEventArgs e)
         {
-            switch (uiIndex)
+            if (!isLoaded || _syncingPenStyleToggle || Settings?.Canvas == null) return;
+            bool isOn = sender == ToggleSwitchPenStyle
+                ? ToggleSwitchPenStyle.IsOn
+                : BoardToggleSwitchPenStyle?.IsOn == true;
+
+            Settings.Canvas.PointerBrushTipMode = isOn ? 0 : 1;
+            if (isOn) Settings.Canvas.DisablePressure = false;
+            Settings.Canvas.InkStyle = isOn ? 3 : 2;
+            SyncPenStyleToggleUi();
+
+            if (inkCanvas != null)
             {
-                case 0: return 3;
-                case 1: return 0;
-                case 2: return 1;
-                case 3: return 2;
-                default: return 0;
+                inkCanvas.DefaultDrawingAttributes.IgnorePressure =
+                    Settings.Canvas.DisablePressure
+                    || (Settings.Canvas.PointerBrushTipMode == 1 && Settings.Canvas.PenPressureWidthMode == 2);
             }
-        }
-
-        private void ComboBoxPenStyle_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!isLoaded) return;
-            int uiIndex = sender == ComboBoxPenStyle
-                ? ComboBoxPenStyle.SelectedIndex
-                : BoardComboBoxPenStyle.SelectedIndex;
-            if (uiIndex < 0) return;
-
-            Settings.Canvas.InkStyle = InkStyleFromPenStyleUiIndex(uiIndex);
-            if (sender == ComboBoxPenStyle)
-                BoardComboBoxPenStyle.SelectedIndex = uiIndex;
-            else
-                ComboBoxPenStyle.SelectedIndex = uiIndex;
 
             EnsureRealtimeStylusPipelineBinding();
             SaveSettingsToFile();
@@ -1297,7 +1298,10 @@ namespace Ink_Canvas
             Settings.Canvas.PenCursorType = 0;
             Settings.Canvas.CustomPenCursorPath = "";
             Settings.CursorSettingsMigrated = true;
-            Settings.Canvas.InkStyle = 0;
+            Settings.Canvas.InkStyle = 3;
+            Settings.Canvas.PointerBrushTipMode = 0;
+            Settings.Canvas.PenPressureWidthMode = 0;
+            Settings.BrushTipModesMigrated = true;
             Settings.Canvas.HighlighterWidth = 20;
             Settings.Canvas.EraserSize = 1;
             Settings.Canvas.EraserType = 0;

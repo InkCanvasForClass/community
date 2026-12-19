@@ -188,6 +188,11 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile("[Toolbar] 迁移默认原版图标设置后保存失败", LogHelper.LogType.Warning);
             }
 
+            if (SettingsManager.MigrateBrushTipSettings() && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Ink] 迁移分设备笔锋/压感设置后保存失败", LogHelper.LogType.Warning);
+            }
+
             if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))
             {
                 LogHelper.WriteLogToFile("[AutoStart] 启动时校验或修复开机自启快捷方式失败", LogHelper.LogType.Warning);
@@ -491,22 +496,18 @@ namespace Ink_Canvas
                 SetCursorBasedOnEditingMode(inkCanvas);
 
 
-                // 初始化屏蔽压感开关状态
-                inkCanvas.DefaultDrawingAttributes.IgnorePressure = Settings.Canvas.DisablePressure;
-
+                bool allFixed = Settings.Canvas.DisablePressure
+                    || (Settings.Canvas.PointerBrushTipMode == 1 && Settings.Canvas.PenPressureWidthMode == 2);
+                inkCanvas.DefaultDrawingAttributes.IgnorePressure = allFixed;
 
                 if (Settings.Canvas.EnableVelocityBrushTip)
                 {
                     Settings.Canvas.InkStyle = 3;
+                    Settings.Canvas.PointerBrushTipMode = 0;
                     Settings.Canvas.EnableVelocityBrushTip = false;
                 }
 
-                if (Settings.Canvas.InkStyle < 0 || Settings.Canvas.InkStyle > 3)
-                    Settings.Canvas.InkStyle = 0;
-
-                int penStyleUi = PenStyleUiIndexFromInkStyle(Settings.Canvas.InkStyle);
-                ComboBoxPenStyle.SelectedIndex = penStyleUi;
-                BoardComboBoxPenStyle.SelectedIndex = penStyleUi;
+                SyncPenStyleToggleUi();
 
                 ComboBoxEraserSizeFloatingBar.SelectedIndex = Settings.Canvas.EraserSize;
                 BoardComboBoxEraserSize.SelectedIndex = Settings.Canvas.EraserSize;

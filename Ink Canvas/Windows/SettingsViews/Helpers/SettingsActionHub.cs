@@ -27,24 +27,54 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             }
         }
 
+        public static void OnBrushTipModesChanged()
+        {
+            var canvas = SettingsManager.Settings?.Canvas;
+            if (canvas == null) return;
+
+            bool allFixed = canvas.PointerBrushTipMode == 1 && canvas.PenPressureWidthMode == 2;
+            canvas.DisablePressure = allFixed;
+            canvas.InkStyle = canvas.PointerBrushTipMode == 1 ? 2 : 3;
+            canvas.EnablePressureTouchMode = false;
+
+            var mw = GetMainWindow();
+            if (mw != null)
+            {
+                if (mw.inkCanvas != null)
+                    mw.inkCanvas.DefaultDrawingAttributes.IgnorePressure = allFixed;
+                mw.SyncPenStyleToggleUi();
+                mw.EnsureRealtimeStylusPipelineBinding();
+            }
+        }
+
         public static void OnEnablePressureTouchModeChanged(bool value)
         {
-            if (value && SettingsManager.Settings.Canvas.DisablePressure)
+            var canvas = SettingsManager.Settings?.Canvas;
+            if (canvas == null) return;
+            if (value)
             {
-                SettingsManager.Settings.Canvas.DisablePressure = false;
-                OnDisablePressureChanged(false);
+                canvas.DisablePressure = false;
+                canvas.PointerBrushTipMode = 0;
+                OnBrushTipModesChanged();
             }
         }
 
         public static void OnDisablePressureChanged(bool value)
         {
-            if (value && SettingsManager.Settings.Canvas.EnablePressureTouchMode)
+            var canvas = SettingsManager.Settings?.Canvas;
+            if (canvas == null) return;
+            if (value)
             {
-                SettingsManager.Settings.Canvas.EnablePressureTouchMode = false;
+                canvas.EnablePressureTouchMode = false;
+                canvas.PointerBrushTipMode = 1;
+                canvas.PenPressureWidthMode = 2;
             }
-            var mw = GetMainWindow();
-            if (mw != null && mw.inkCanvas != null)
-                mw.inkCanvas.DefaultDrawingAttributes.IgnorePressure = value;
+            else if (canvas.PointerBrushTipMode == 1 && canvas.PenPressureWidthMode == 2)
+            {
+                canvas.PointerBrushTipMode = 0;
+                canvas.PenPressureWidthMode = 0;
+            }
+            OnBrushTipModesChanged();
         }
 
         public static void OnEraserSizeChanged(int selectedIndex)

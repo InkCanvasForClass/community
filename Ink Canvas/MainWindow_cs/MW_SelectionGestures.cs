@@ -1381,6 +1381,7 @@ namespace Ink_Canvas
                 // 仅选中单张元素且无墨迹时：跟随该元素局部旋转与专属图片工具栏
                 if (_selectedElements.Count == 1 && !hasStrokes)
                 {
+                    ClearSelectedInkHighlight();
                     var singleElem = _selectedElements.First();
                     currentSelectedElement = singleElem;
                     AttachOverlayTracking(singleElem);
@@ -1403,6 +1404,7 @@ namespace Ink_Canvas
                 }
 
                 // 复合选区（墨迹+图片、或多图片、或纯墨迹）
+                UpdateSelectedInkHighlight();
                 DetachOverlayTracking();
                 var center = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
                 ImageSelectionOverlay.SetMode(SelectionOverlayMode.Element);
@@ -1448,6 +1450,7 @@ namespace Ink_Canvas
                 {
                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                 }
+                ClearSelectedInkHighlight();
             }
             catch (Exception ex)
             {
@@ -1506,8 +1509,10 @@ namespace Ink_Canvas
                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 
                 // 4. 重置缓存
+                ClearSelectedInkHighlight();
                 StrokesSelectionClone?.Clear();
                 _strokeTransformInitialPoints?.Clear();
+                _strokeTransformInitialAttributes?.Clear();
                 ResetCompositeTransformBaseline();
 
                 // 5. 再次抑制原生选择修饰器
@@ -1528,12 +1533,14 @@ namespace Ink_Canvas
 
             // 1. 墨迹快照
             _strokeTransformInitialPoints.Clear();
+            _strokeTransformInitialAttributes.Clear();
             var selectedStrokes = inkCanvas.GetSelectedStrokes();
             if (selectedStrokes != null)
             {
                 foreach (var stroke in selectedStrokes)
                 {
                     _strokeTransformInitialPoints[stroke] = stroke.StylusPoints.Clone();
+                    _strokeTransformInitialAttributes[stroke] = stroke.DrawingAttributes.Clone();
                 }
             }
 
@@ -1592,12 +1599,458 @@ namespace Ink_Canvas
 
         public void ResetCompositeTransformBaseline()
         {
+            _strokeTransformInitialPoints.Clear();
+            _strokeTransformInitialAttributes.Clear();
             _elementInitialStates.Clear();
             _compositeTransformInitialBounds = Rect.Empty;
             _accumulatedCompositeResizeDelta = new Vector(0, 0);
             _accumulatedCompositeMoveDelta = new Vector(0, 0);
             _accumulatedCompositeRotateAngle = 0;
             _activeCompositeResizeCorner = null;
+        }
+
+        private DrawingVisual _selectedInkHighlightVisual;
+        private bool _selectionOptionsPopupEventsAttached;
+        private bool _isSyncingSelectionOptionsToggles;
+        private readonly List<KeyValuePair<int, Point>> _selectionCanvasTouchContacts = new();
+        private bool _isSelectionTwoFingerGestureActive;
+        private bool _selectionCanvasEventsAttached;
+
+        private void UpdateSelectedInkHighlight()
+        {
+            if (SelectedInkHighlightLayer == null || inkCanvas == null) return;
+            var selectedStrokes = inkCanvas.GetSelectedStrokes();
+            if (selectedStrokes == null || selectedStrokes.Count == 0)
+            {
+                ClearSelectedInkHighlight();
+                return;
+            }
+
+            if (_selectedInkHighlightVisual == null)
+            {
+                _selectedInkHighlightVisual = new DrawingVisual();
+                SelectedInkHighlightLayer.AddVisual(_selectedInkHighlightVisual);
+            }
+
+            var outerColor = Color.FromArgb(72, 37, 99, 235);
+            var innerColor = Color.FromArgb(118, 96, 165, 250);
+            bool drawInnerHalo = selectedStrokes.Count <= 200;
+
+            using (var dc = _selectedInkHighlightVisual.RenderOpen())
+            {
+                foreach (var stroke in selectedStrokes)
+                {
+                    var da = stroke.DrawingAttributes;
+                    if (da == null) continue;
+
+                    var outerDa = da.Clone();
+                    outerDa.IsHighlighter = false;
+                    outerDa.Color = outerColor;
+                    outerDa.Width = Math.Clamp(da.Width + 10.0, DrawingAttributes.MinWidth, DrawingAttributes.MaxWidth);
+                    outerDa.Height = Math.Clamp(da.Height + 10.0, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
+                    stroke.Draw(dc, outerDa);
+
+                    if (drawInnerHalo)
+                    {
+                        var innerDa = da.Clone();
+                        innerDa.IsHighlighter = false;
+                        innerDa.Color = innerColor;
+                        innerDa.Width = Math.Clamp(da.Width + 4.0, DrawingAttributes.MinWidth, DrawingAttributes.MaxWidth);
+                        innerDa.Height = Math.Clamp(da.Height + 4.0, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
+                        stroke.Draw(dc, innerDa);
+                    }
+                }
+            }
+
+            SelectedInkHighlightLayer.Visibility = Visibility.Visible;
+        }
+
+        private void ClearSelectedInkHighlight()
+        {
+            if (_selectedInkHighlightVisual != null)
+            {
+                using (_selectedInkHighlightVisual.RenderOpen()) { }
+            }
+            if (SelectedInkHighlightLayer != null)
+            {
+                SelectedInkHighlightLayer.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void UpdateSelectionOptionsPopupPlacementTarget()
+        {
+            if (SelectionOptionsPopup == null) return;
+            bool boardToolbarActive = currentMode == 1 || _isVideoPresenterSpecialMode;
+            FrameworkElement primary = boardToolbarActive
+                ? FindView("board.select") as FrameworkElement
+                : SymbolIconSelect;
+            FrameworkElement fallback = boardToolbarActive
+                ? SymbolIconSelect
+                : FindView("board.select") as FrameworkElement;
+
+            FrameworkElement target = primary?.IsVisible == true ? primary : fallback;
+            if (target == null) target = primary ?? fallback;
+            if (target != null)
+                SelectionOptionsPopup.PlacementTarget = target;
+        }
+
+        private void ToggleSelectionOptionsPopup()
+        {
+            if (SelectionOptionsPopup == null || SelectionOptionsPopupContent == null) return;
+            UpdateSelectionOptionsPopupPlacementTarget();
+            if (AnimationsHelper.IsPopupTargetingOpen(SelectionOptionsPopup))
+            {
+                AnimationsHelper.HidePopupWithSlideAndFade(SelectionOptionsPopup);
+            }
+            else
+            {
+                ShowSelectionOptionsPopup();
+            }
+        }
+
+        private void ShowSelectionOptionsPopup()
+        {
+            if (SelectionOptionsPopup == null || SelectionOptionsPopupContent == null) return;
+            UpdateSelectionOptionsPopupPlacementTarget();
+            AttachSelectionOptionsPopupEvents();
+            SyncSelectionOptionsToggleStates();
+            SelectionOptionsPopup.IsOpen = false;
+            AnimationsHelper.ShowPopupWithSlideAndFade(SelectionOptionsPopup);
+            _popupManager?.BringToFront(SelectionOptionsPopup);
+        }
+
+        private void SyncSelectionOptionsToggleStates()
+        {
+            if (SelectionOptionsPopupContent == null) return;
+            _isSyncingSelectionOptionsToggles = true;
+            try
+            {
+                if (SelectionOptionsPopupContent.TwoFingerTranslateToggle != null)
+                    SelectionOptionsPopupContent.TwoFingerTranslateToggle.IsOn =
+                        Settings?.Gesture?.IsEnableTwoFingerTranslateOnSelection ?? true;
+                if (SelectionOptionsPopupContent.TwoFingerZoomToggle != null)
+                    SelectionOptionsPopupContent.TwoFingerZoomToggle.IsOn =
+                        Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true;
+                if (SelectionOptionsPopupContent.TwoFingerRotationToggle != null)
+                    SelectionOptionsPopupContent.TwoFingerRotationToggle.IsOn =
+                        Settings?.Gesture?.IsEnableTwoFingerRotationOnSelection ?? false;
+            }
+            finally
+            {
+                _isSyncingSelectionOptionsToggles = false;
+            }
+        }
+
+        private void AttachSelectionOptionsPopupEvents()
+        {
+            if (_selectionOptionsPopupEventsAttached || SelectionOptionsPopupContent == null) return;
+
+            if (SelectionOptionsPopupContent.CloseButtonControl != null)
+            {
+                SelectionOptionsPopupContent.CloseButtonControl.Click += (s, e) =>
+                    AnimationsHelper.HidePopupWithSlideAndFade(SelectionOptionsPopup);
+            }
+            if (SelectionOptionsPopupContent.SelectAllButton != null)
+            {
+                SelectionOptionsPopupContent.SelectAllButton.Click += (s, e) =>
+                {
+                    SelectAllValidStrokes();
+                    AnimationsHelper.HidePopupWithSlideAndFade(SelectionOptionsPopup);
+                };
+            }
+            if (SelectionOptionsPopupContent.TwoFingerTranslateToggle != null)
+                SelectionOptionsPopupContent.TwoFingerTranslateToggle.Toggled += SelectionTwoFingerTranslate_Toggled;
+            if (SelectionOptionsPopupContent.TwoFingerZoomToggle != null)
+                SelectionOptionsPopupContent.TwoFingerZoomToggle.Toggled += SelectionTwoFingerZoom_Toggled;
+            if (SelectionOptionsPopupContent.TwoFingerRotationToggle != null)
+                SelectionOptionsPopupContent.TwoFingerRotationToggle.Toggled += SelectionTwoFingerRotation_Toggled;
+
+            _selectionOptionsPopupEventsAttached = true;
+        }
+
+        private void SelectionTwoFingerTranslate_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
+            if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
+            Settings.Gesture.IsEnableTwoFingerTranslateOnSelection = toggle.IsOn;
+            SaveSettingsToFile();
+        }
+
+        private void SelectionTwoFingerZoom_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
+            if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
+            Settings.Gesture.IsEnableTwoFingerZoomOnSelection = toggle.IsOn;
+            SaveSettingsToFile();
+        }
+
+        private void SelectionTwoFingerRotation_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
+            if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
+            Settings.Gesture.IsEnableTwoFingerRotationOnSelection = toggle.IsOn;
+            SaveSettingsToFile();
+        }
+
+        internal void SelectAllValidStrokes()
+        {
+            if (inkCanvas == null || TryBlockFrozenPageMutation("全选墨迹")) return;
+            var validStrokes = new StrokeCollection();
+            foreach (var stroke in inkCanvas.Strokes)
+            {
+                var bounds = stroke.GetBounds();
+                if (!bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0)
+                    validStrokes.Add(stroke);
+            }
+
+            if (validStrokes.Count > 0 && inkCanvas.GetSelectedStrokes().Count == validStrokes.Count)
+            {
+                ClearAllSelection();
+                return;
+            }
+
+            inkCanvas.Select(validStrokes);
+            UpdateCompositeSelectionOverlay();
+        }
+
+        internal void ApplySelectionTwoFingerTransform(Vector translation, double scale, double rotationDegrees, Point pivotCanvas)
+        {
+            if (inkCanvas == null || TryBlockFrozenPageMutation("移动或缩放墨迹")) return;
+
+            var selectedStrokes = inkCanvas.GetSelectedStrokes();
+            bool hasStrokes = selectedStrokes != null && selectedStrokes.Count > 0;
+            bool hasElements = _selectedElements.Count > 0;
+            if (!hasStrokes && !hasElements) return;
+
+            bool enableTranslate = Settings?.Gesture?.IsEnableTwoFingerTranslateOnSelection ?? true;
+            bool enableZoom = Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true;
+            bool enableRotate = Settings?.Gesture?.IsEnableTwoFingerRotationOnSelection ?? false;
+            if (!enableTranslate && !enableZoom && !enableRotate) return;
+
+            var matrix = Matrix.Identity;
+            bool applyScale = enableZoom && double.IsFinite(scale) && scale > 0.01 && Math.Abs(scale - 1.0) > 1e-5;
+            bool applyRotate = enableRotate && double.IsFinite(rotationDegrees) && Math.Abs(rotationDegrees) > 1e-4;
+            bool applyTranslate = enableTranslate && (Math.Abs(translation.X) > 1e-5 || Math.Abs(translation.Y) > 1e-5);
+
+            if (applyScale)
+                matrix.ScaleAt(scale, scale, pivotCanvas.X, pivotCanvas.Y);
+            if (applyRotate)
+                matrix.RotateAt(rotationDegrees, pivotCanvas.X, pivotCanvas.Y);
+            if (applyTranslate)
+                matrix.Translate(translation.X, translation.Y);
+            if (matrix.IsIdentity) return;
+
+            var previousCommitType = _currentCommitType;
+            var previousApplying = _isApplyingCanvasGesture;
+            _currentCommitType = CommitReason.CodeInput;
+            _isApplyingCanvasGesture = true;
+            _gpuInkHost?.BeginBatchUpdate();
+            try
+            {
+                if (hasStrokes)
+                {
+                    foreach (var stroke in selectedStrokes)
+                    {
+                        stroke.Transform(matrix, false);
+                        if (applyScale)
+                            ScaleStrokeDrawingAttributes(stroke, scale, scale);
+                        if (applyRotate)
+                            RotateStrokeTipIfNeeded(stroke, rotationDegrees);
+                    }
+                    UpdateGestureCircleGeometry(selectedStrokes);
+                }
+
+                if (hasElements)
+                {
+                    foreach (var elem in _selectedElements)
+                    {
+                        if (elem?.RenderTransform is not TransformGroup tg) continue;
+                        var st = tg.Children.OfType<ScaleTransform>().FirstOrDefault();
+                        var rt = tg.Children.OfType<RotateTransform>().FirstOrDefault();
+                        var tt = tg.Children.OfType<TranslateTransform>().FirstOrDefault();
+                        if (st == null || tt == null) continue;
+
+                        var (ox, oy, visW, visH) = GetElementVisualBox(elem);
+                        double left = InkCanvas.GetLeft(elem); if (double.IsNaN(left)) left = 0;
+                        double top = InkCanvas.GetTop(elem); if (double.IsNaN(top)) top = 0;
+                        Point centerCanvas = new Point(
+                            left + tt.X + (ox + visW / 2) * st.ScaleX,
+                            top + tt.Y + (oy + visH / 2) * st.ScaleY);
+                        Point newCenter = matrix.Transform(centerCanvas);
+
+                        if (applyScale)
+                        {
+                            st.ScaleX = Math.Clamp(st.ScaleX * scale, 0.05, 20.0);
+                            st.ScaleY = Math.Clamp(st.ScaleY * scale, 0.05, 20.0);
+                        }
+                        if (applyRotate && rt != null)
+                        {
+                            rt.Angle = (rt.Angle + rotationDegrees) % 360.0;
+                        }
+                        tt.X = newCenter.X - (left + (ox + visW / 2) * st.ScaleX);
+                        tt.Y = newCenter.Y - (top + (oy + visH / 2) * st.ScaleY);
+                        if (rt != null)
+                        {
+                            rt.CenterX = (ox + visW / 2) * st.ScaleX;
+                            rt.CenterY = (oy + visH / 2) * st.ScaleY;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _gpuInkHost?.EndBatchUpdate();
+                _isApplyingCanvasGesture = previousApplying;
+                _currentCommitType = previousCommitType;
+            }
+
+            UpdateCompositeSelectionOverlay();
+        }
+
+        private bool IsAnySelectionTwoFingerGestureEnabled()
+            => (Settings?.Gesture?.IsEnableTwoFingerTranslateOnSelection ?? true)
+               || (Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true)
+               || (Settings?.Gesture?.IsEnableTwoFingerRotationOnSelection ?? false);
+
+        private void AttachSelectionCanvasTouchEvents()
+        {
+            if (_selectionCanvasEventsAttached || inkCanvas == null) return;
+            inkCanvas.LostTouchCapture += (s, e) =>
+            {
+                if (_selectionCanvasTouchContacts.FindIndex(c => c.Key == e.TouchDevice.Id) >= 0)
+                    EndSelectionCanvasTouchContact(e.TouchDevice, releaseCapture: false);
+            };
+            _selectionCanvasEventsAttached = true;
+        }
+
+        private bool TryHandleSelectionCanvasTouchDown(TouchEventArgs e)
+        {
+            if (inkCanvas == null || _isVideoPresenterSpecialMode || IsBoardRoamingMode) return false;
+            if (inkCanvas.EditingMode != InkCanvasEditingMode.Select && !_isSelectionTwoFingerGestureActive)
+                return false;
+
+            var selectedStrokes = inkCanvas.GetSelectedStrokes();
+            bool hasSelection = (selectedStrokes != null && selectedStrokes.Count > 0) || _selectedElements.Count > 0;
+            if (!hasSelection || !IsAnySelectionTwoFingerGestureEnabled())
+            {
+                if (_isSelectionTwoFingerGestureActive) ResetSelectionCanvasTouchState();
+                return false;
+            }
+
+            Point point = e.GetTouchPoint(inkCanvas).Position;
+            // 若另一指已经在选区框内拖动，直接让位并加入选框的双指变换。
+            if (ImageSelectionOverlay != null && ImageSelectionOverlay.TryJoinMoveTouch(e.TouchDevice, point))
+            {
+                e.Handled = true;
+                return true;
+            }
+
+            AttachSelectionCanvasTouchEvents();
+            int id = e.TouchDevice.Id;
+            if (_selectionCanvasTouchContacts.FindIndex(c => c.Key == id) < 0)
+                _selectionCanvasTouchContacts.Add(new KeyValuePair<int, Point>(id, point));
+
+            if (_selectionCanvasTouchContacts.Count >= 2)
+            {
+                if (!_isSelectionTwoFingerGestureActive)
+                {
+                    _isSelectionTwoFingerGestureActive = true;
+                    PrepareCompositeTransformBaseline();
+                }
+                inkCanvas.CaptureTouch(e.TouchDevice);
+                e.Handled = true;
+                return true;
+            }
+
+            // 单指落在选框外：不吞事件，保留点空白取消选中 / 重新套索。
+            return false;
+        }
+
+        private bool TryHandleSelectionCanvasTouchMove(TouchEventArgs e)
+        {
+            int index = _selectionCanvasTouchContacts.FindIndex(c => c.Key == e.TouchDevice.Id);
+            if (index < 0) return false;
+
+            Point point = e.GetTouchPoint(inkCanvas).Position;
+            if (!_isSelectionTwoFingerGestureActive)
+            {
+                _selectionCanvasTouchContacts[index] = new KeyValuePair<int, Point>(e.TouchDevice.Id, point);
+                return false;
+            }
+
+            if (_selectionCanvasTouchContacts.Count >= 2 && (index == 0 || index == 1))
+            {
+                Point prev1 = _selectionCanvasTouchContacts[0].Value;
+                Point prev2 = _selectionCanvasTouchContacts[1].Value;
+                _selectionCanvasTouchContacts[index] = new KeyValuePair<int, Point>(e.TouchDevice.Id, point);
+                Point curr1 = _selectionCanvasTouchContacts[0].Value;
+                Point curr2 = _selectionCanvasTouchContacts[1].Value;
+
+                Point prevMid = new Point((prev1.X + prev2.X) * 0.5, (prev1.Y + prev2.Y) * 0.5);
+                Point currMid = new Point((curr1.X + curr2.X) * 0.5, (curr1.Y + curr2.Y) * 0.5);
+                Vector prevVec = prev2 - prev1;
+                Vector currVec = curr2 - curr1;
+                double prevDist = prevVec.Length;
+                double currDist = currVec.Length;
+                double scale = prevDist > 1.0 && currDist > 1.0 ? currDist / prevDist : 1.0;
+                double angleDelta = prevDist > 1.0 && currDist > 1.0
+                    ? Vector.AngleBetween(prevVec, currVec)
+                    : 0.0;
+                if (angleDelta > 180) angleDelta -= 360;
+                else if (angleDelta < -180) angleDelta += 360;
+
+                ApplySelectionTwoFingerTransform(currMid - prevMid, scale, angleDelta, prevMid);
+            }
+            else
+            {
+                _selectionCanvasTouchContacts[index] = new KeyValuePair<int, Point>(e.TouchDevice.Id, point);
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
+        private bool TryHandleSelectionCanvasTouchUp(TouchEventArgs e)
+        {
+            if (_selectionCanvasTouchContacts.FindIndex(c => c.Key == e.TouchDevice.Id) < 0)
+                return false;
+
+            bool wasActive = _isSelectionTwoFingerGestureActive;
+            EndSelectionCanvasTouchContact(e.TouchDevice, releaseCapture: true);
+            if (wasActive)
+            {
+                e.Handled = true;
+                return true;
+            }
+            return false;
+        }
+
+        private void EndSelectionCanvasTouchContact(TouchDevice device, bool releaseCapture)
+        {
+            if (device != null && releaseCapture)
+            {
+                try { inkCanvas?.ReleaseTouchCapture(device); } catch { }
+            }
+            if (device != null)
+            {
+                int index = _selectionCanvasTouchContacts.FindIndex(c => c.Key == device.Id);
+                if (index >= 0) _selectionCanvasTouchContacts.RemoveAt(index);
+            }
+
+            if (_selectionCanvasTouchContacts.Count == 0 && _isSelectionTwoFingerGestureActive)
+            {
+                _isSelectionTwoFingerGestureActive = false;
+                CommitCompositeTransformHistory();
+            }
+        }
+
+        private void ResetSelectionCanvasTouchState()
+        {
+            bool wasActive = _isSelectionTwoFingerGestureActive;
+            _selectionCanvasTouchContacts.Clear();
+            _isSelectionTwoFingerGestureActive = false;
+            if (wasActive)
+                CommitCompositeTransformHistory();
         }
 
         /// <summary>
