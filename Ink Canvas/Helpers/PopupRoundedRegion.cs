@@ -11,9 +11,10 @@ using System.Windows.Threading;
 namespace Ink_Canvas.Helpers
 {
     /// <summary>
-    /// 给不透明的 WPF Popup 去掉 WS_EX_LAYERED 后用 Win32 窗口区域裁圆角。
-    /// Windows 10 与 Windows 11 都可用；区域跟随真实内容（排除 PopupOverflowRoom
-    /// 的透明留白）以及缩放/位移动画，PopupRoot 尺寸或 DPI 变化时自动重算。
+    /// 给非分层 WPF Popup 启用 WindowChrome 同款 DWM 玻璃透明
+    /// （CompositionTarget.BackgroundColor=Transparent + DwmExtendFrameIntoClientArea），
+    /// 并用 Win32 区域把命中限制在真实内容及动画包围盒内（排除 PopupOverflowRoom
+    /// 的透明留白）。Windows 10 与 Windows 11 都可用。
     /// </summary>
     public static class PopupRoundedRegion
     {
@@ -23,12 +24,6 @@ namespace Ink_Canvas.Helpers
             typeof(PopupRoundedRegion),
             new PropertyMetadata(0d, OnCornerRadiusChanged));
 
-        public static readonly DependencyProperty BackdropBrushProperty = DependencyProperty.RegisterAttached(
-            "BackdropBrush",
-            typeof(Brush),
-            typeof(PopupRoundedRegion),
-            new PropertyMetadata(null, OnBackdropBrushChanged));
-
         public static double GetCornerRadius(DependencyObject element)
         {
             return (double)element.GetValue(CornerRadiusProperty);
@@ -37,16 +32,6 @@ namespace Ink_Canvas.Helpers
         public static void SetCornerRadius(DependencyObject element, double value)
         {
             element.SetValue(CornerRadiusProperty, value);
-        }
-
-        public static Brush GetBackdropBrush(DependencyObject element)
-        {
-            return (Brush)element.GetValue(BackdropBrushProperty);
-        }
-
-        public static void SetBackdropBrush(DependencyObject element, Brush value)
-        {
-            element.SetValue(BackdropBrushProperty, value);
         }
 
         private sealed class State
@@ -68,8 +53,7 @@ namespace Ink_Canvas.Helpers
             public int RegionBottom;
             public int RadiusX;
             public int RadiusY;
-            public bool HasBackdropColor;
-            public Color BackdropColor;
+            public IntPtr GlassHwnd;
 
             public void Invalidate()
             {
@@ -82,11 +66,6 @@ namespace Ink_Canvas.Helpers
                 RegionBottom = 0;
                 RadiusX = 0;
                 RadiusY = 0;
-            }
-
-            public void InvalidateBackdropColor()
-            {
-                HasBackdropColor = false;
             }
         }
 
@@ -103,6 +82,18 @@ namespace Ink_Canvas.Helpers
             public int Right;
             public int Bottom;
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DwmMargins
+        {
+            public int Left;
+            public int Right;
+            public int Top;
+            public int Bottom;
+        }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref DwmMargins margins);
 
         [DllImport("gdi32.dll", SetLastError = true)]
         private static extern IntPtr CreateRoundRectRgn(
@@ -133,6 +124,11 @@ namespace Ink_Canvas.Helpers
 
             if (e.NewValue is double radius && radius > 0)
             {
+                if (!DwmCompositionHelper.IsCompositionEnabled() && !popup.IsOpen)
+                {
+                    // 极少数关闭 DWM 的会话退回 WPF 分层 Popup。
+                    popup.AllowsTransparency = true;
+                }
                 popup.Opened += Popup_Opened;
                 popup.Closed += Popup_Closed;
                 if (popup.IsOpen)
@@ -146,15 +142,6 @@ namespace Ink_Canvas.Helpers
             {
                 Detach(popup, state);
                 States.Remove(popup);
-            }
-        }
-
-        private static void OnBackdropBrushChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-        {
-            if (d is Popup popup && popup.IsOpen && States.TryGetValue(popup, out State state))
-            {
-                state.InvalidateBackdropColor();
-                UpdateRegion(popup);
             }
         }
 
@@ -256,11 +243,11 @@ namespace Ink_Canvas.Helpers
                     return IntPtr.Zero;
                 };
                 source.AddHook(state.SourceHook);
-                state.InvalidateBackdropColor();
+                state.GlassHwnd = IntPtr.Zero;
                 state.Invalidate();
             }
 
-            ApplyBackdropColor(popup, source, state);
+            ApplyGlassFrame(source, state);
 
             if (!GetClientRect(source.Handle, out NativeRect rect)) return;
             int clientWidth = rect.Right - rect.Left;
@@ -340,28 +327,18 @@ namespace Ink_Canvas.Helpers
             state.RadiusY = radiusY;
         }
 
-        private static void ApplyBackdropColor(Popup popup, HwndSource source, State state)
+        private static void ApplyGlassFrame(HwndSource source, State state)
         {
+            if (state.GlassHwnd == source.Handle) return;
+            if (!DwmCompositionHelper.IsCompositionEnabled()) return;
             if (source.CompositionTarget == null) return;
 
-            Brush brush = GetBackdropBrush(popup)
-                          ?? popup.TryFindResource("FloatingBarAccentBrush") as Brush
-                          ?? popup.TryFindResource("FloatingBarBorderBrush") as Brush;
-            Color color = Color.FromRgb(0, 0, 0);
-            if (brush is SolidColorBrush solid)
-            {
-                color = solid.Color;
-            }
-            else if (brush is GradientBrush gradient && gradient.GradientStops.Count > 0)
-            {
-                color = gradient.GradientStops[0].Color;
-            }
-            color = Color.FromArgb(255, color.R, color.G, color.B);
-
-            if (state.HasBackdropColor && state.BackdropColor == color) return;
-            source.CompositionTarget.BackgroundColor = color;
-            state.BackdropColor = color;
-            state.HasBackdropColor = true;
+            // 与 WindowChromeWorker._ExtendGlassFrame 同一套流程：
+            // 透明 ClearColor + 客户区全玻璃框，让非分层 PopupRoot 也走 DWM 逐像素透明。
+            source.CompositionTarget.BackgroundColor = Colors.Transparent;
+            var margins = new DwmMargins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+            DwmExtendFrameIntoClientArea(source.Handle, ref margins);
+            state.GlassHwnd = source.Handle;
         }
 
         private static void Detach(Popup popup, State state)
@@ -374,6 +351,7 @@ namespace Ink_Canvas.Helpers
             }
             if (state.Hwnd != IntPtr.Zero && IsWindow(state.Hwnd))
                 SetWindowRgn(state.Hwnd, IntPtr.Zero, true);
+            state.GlassHwnd = IntPtr.Zero;
             state.Source = null;
             state.Invalidate();
         }

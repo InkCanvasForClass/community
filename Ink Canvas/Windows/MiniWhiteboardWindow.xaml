@@ -209,12 +209,11 @@
 
         <!-- 调色盘 Popup：StaysOpen=True，由 code-behind 自己管理关闭（点 Swatch / 外部 / 其他工具栏按钮时显式关） -->
         <Popup x:Name="ColorPalettePopup" PlacementTarget="{Binding ElementName=ColorBtn}"
-               Placement="Top" StaysOpen="True" AllowsTransparency="False"
+               Placement="Top" StaysOpen="True"
                helpers:PopupRoundedRegion.CornerRadius="6"
-               helpers:PopupRoundedRegion.BackdropBrush="{DynamicResource FloatingBarBorderBrush}"
                HorizontalOffset="-30" VerticalOffset="-4"
                Closed="ColorPalettePopup_Closed">
-            <Border Background="{DynamicResource FloatingBarPopupBackgroundBrush}"
+            <Border Background="{DynamicResource FloatingBarBackgroundBrush}"
                     BorderBrush="{DynamicResource FloatingBarBorderBrush}"
                     BorderThickness="1" CornerRadius="6" Padding="6,4">
                 <Grid>
