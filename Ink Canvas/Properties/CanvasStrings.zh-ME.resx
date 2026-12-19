@@ -459,4 +459,22 @@
   <data name="Canvas_UInkPptArchiveCopy" xml:space="preserve">
     <value>已保留原放映归档，本场批注已另存至 {0}。</value>
   </data>
+  <data name="InkRecog_SolidGeometry" xml:space="preserve">
+    <value>立体幾何辨識</value>
+  </data>
+  <data name="InkRecog_SolidGeometryContext" xml:space="preserve">
+    <value>辨識上下文筆畫數</value>
+  </data>
+  <data name="InkRecog_SolidCuboid" xml:space="preserve">
+    <value>長方體 / 正方體</value>
+  </data>
+  <data name="InkRecog_SolidSquarePyramid" xml:space="preserve">
+    <value>四角錐</value>
+  </data>
+  <data name="InkRecog_SolidTriangularPrism" xml:space="preserve">
+    <value>三角柱</value>
+  </data>
+  <data name="InkRecog_SolidTetrahedron" xml:space="preserve">
+    <value>四面體</value>
+  </data>
 </root>
