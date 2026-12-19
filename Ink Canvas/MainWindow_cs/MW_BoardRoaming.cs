@@ -314,6 +314,7 @@ namespace Ink_Canvas
             }
             finally
             {
+                _gpuInkHost?.ClearPreviewTransform(flushIfNeeded: true);
                 if (_boardRoamingRenderTranslation != null)
                     inkCanvas.SetCurrentValue(UIElement.RenderTransformProperty,
                         _boardRoamingOriginalRenderTransform ?? Transform.Identity);
@@ -750,6 +751,7 @@ namespace Ink_Canvas
                     matrix.Translate(delta.X, delta.Y);
                     foreach (var stroke in strokes)
                         stroke.Transform(matrix, false);
+                    _gpuInkHost?.ClearPreviewTransform();
                     foreach (UIElement child in inkCanvas.Children)
                     {
                         var transform = child.RenderTransform?.Value ?? Matrix.Identity;
@@ -1212,6 +1214,7 @@ namespace Ink_Canvas
             _boardRoamingPendingTranslation = translation;
             _boardRoamingRenderTranslation.X = translation.X;
             _boardRoamingRenderTranslation.Y = translation.Y;
+            _gpuInkHost?.SetPreviewTransform(new Matrix(1, 0, 0, 1, translation.X, translation.Y));
             _boardRoamingViewportWorldPosition = new Point(-translation.X, -translation.Y);
             if (_isVideoPresenterSpecialMode)
             {

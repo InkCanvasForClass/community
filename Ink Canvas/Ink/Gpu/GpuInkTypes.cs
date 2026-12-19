@@ -33,7 +33,7 @@ namespace Ink_Canvas.Ink.Gpu
     }
 
     /// <summary>
-    /// 64-byte constant buffer matching GpuInkCommon.hlsli InkDrawConstants.
+    /// 80-byte constant buffer matching GpuInkCommon.hlsli InkDrawConstants.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct GpuInkDrawConstants
@@ -43,8 +43,9 @@ namespace Ink_Canvas.Ink.Gpu
         public uint Mode;
         public uint BufferOffset;
         public Vector4 Color;
-        public Vector4 ViewTransform; // (scaleX, scaleY, offsetX, offsetY)
-        public Vector4 RectBounds;    // (minX, minY, maxX, maxY)
+        public Vector4 ViewTransform;  // (m11, m22, offsetX, offsetY)
+        public Vector4 RectBounds;     // (minX, minY, maxX, maxY)
+        public Vector4 ViewTransform2; // (m21, m12, 0, 0)
     }
 
     internal enum GpuStrokeKind : byte

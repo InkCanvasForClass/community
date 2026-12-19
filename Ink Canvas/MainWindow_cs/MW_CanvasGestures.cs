@@ -301,7 +301,7 @@ namespace Ink_Canvas
             if (CommittedInkLayer != null)
                 CommittedInkLayer.RenderTransform = Transform.Identity;
             target.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(Matrix.Identity));
-            if (!(IsGpuInkActive && inkCanvas?.Children.Count == 0))
+            if (!IsGpuInkActive)
             {
                 target.SetCurrentValue(UIElement.CacheModeProperty, new BitmapCache
                 {
@@ -322,6 +322,7 @@ namespace Ink_Canvas
             var transform = new MatrixTransform(_canvasGestureDeferredMatrix);
             if (transform.CanFreeze) transform.Freeze();
             _canvasGestureDeferredTarget?.SetCurrentValue(UIElement.RenderTransformProperty, transform);
+            _gpuInkHost?.SetPreviewTransform(_canvasGestureDeferredMatrix);
 
             if (enableZoom && (Math.Abs(scale.X - 1) > 1e-9 || Math.Abs(scale.Y - 1) > 1e-9))
                 PreviewGestureTipScale(scale.X, scale.Y, applyToStrokes: false);
@@ -380,6 +381,7 @@ namespace Ink_Canvas
                         // Commit final widths inside the same GPU batch so position and width
                         // update atomically before RenderTransform resets to Identity.
                         CommitGestureTipPreview();
+                        _gpuInkHost?.ClearPreviewTransform();
                     }
                     finally
                     {
@@ -399,6 +401,7 @@ namespace Ink_Canvas
             {
                 _isApplyingCanvasGesture = previousApplying;
                 _committedInkSelfRender = wasSelfRendering;
+                _gpuInkHost?.ClearPreviewTransform(flushIfNeeded: true);
                 if (target != null)
                 {
                     target.SetCurrentValue(UIElement.RenderTransformProperty, originalTransform);

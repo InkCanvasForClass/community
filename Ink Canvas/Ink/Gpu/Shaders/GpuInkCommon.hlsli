@@ -12,9 +12,10 @@ cbuffer InkDrawConstants : register(b0)
     uint mode;          // 0=RoundCapsule, 1=RectNibSweep, 2=ClearCoverageRect, 3=ResolveCoverageToL2, 4=ClearL2Rect
     uint bufferOffset;
 
-    float4 color;       // straight RGBA
-    float4 viewTransform; // (scaleX, scaleY, offsetX, offsetY): DIP -> RT pixel
-    float4 rectBounds;  // (minX, minY, maxX, maxY) in RT pixel coords
+    float4 color;          // straight RGBA
+    float4 viewTransform;  // (m11, m22, offsetX, offsetY): DIP -> RT pixel
+    float4 rectBounds;     // (minX, minY, maxX, maxY) in RT pixel coords
+    float4 viewTransform2; // (m21, m12, 0, 0)
 };
 
 struct InkPoint

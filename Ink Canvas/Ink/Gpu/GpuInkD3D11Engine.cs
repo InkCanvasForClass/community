@@ -466,19 +466,26 @@ namespace Ink_Canvas.Ink.Gpu
 
         public void RenderFull(IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items, float dpiX, float dpiY)
         {
+            RenderFull(items, new Vector4(dpiX, dpiY, 0f, 0f), Vector4.Zero);
+        }
+
+        public void RenderFull(
+            IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
+            Vector4 viewTransform,
+            Vector4 viewTransform2)
+        {
             if (!IsHealthy || _l2WorkRtv == null || _coverageRtv == null) return;
             try
             {
                 _context.ClearRenderTargetView(_l2WorkRtv, new Color4(0f, 0f, 0f, 0f));
                 BindBasePipelineState(_pixelWidth, _pixelHeight);
 
-                var viewTransform = new Vector4(dpiX, dpiY, 0f, 0f);
                 var fullClip = new RawRect(0, 0, _pixelWidth, _pixelHeight);
                 bool d2dDirty = false;
                 for (int i = 0; i < items.Count; i++)
                 {
                     var item = items[i];
-                    DrawSingleStroke(item.Entry, item.Stroke, viewTransform, fullClip,
+                    DrawSingleStroke(item.Entry, item.Stroke, viewTransform, viewTransform2, fullClip,
                         _l2WorkRtv, _l2WorkTexture, _pixelWidth, _pixelHeight, ref d2dDirty);
                 }
 
@@ -506,7 +513,7 @@ namespace Ink_Canvas.Ink.Gpu
                 for (int i = 0; i < newItems.Count; i++)
                 {
                     var item = newItems[i];
-                    var bounds = DrawSingleStroke(item.Entry, item.Stroke, viewTransform, fullClip,
+                    var bounds = DrawSingleStroke(item.Entry, item.Stroke, viewTransform, Vector4.Zero, fullClip,
                         _l2WorkRtv, _l2WorkTexture, _pixelWidth, _pixelHeight, ref d2dDirty);
                     if (bounds.Right > bounds.Left && bounds.Bottom > bounds.Top)
                     {
@@ -553,7 +560,7 @@ namespace Ink_Canvas.Ink.Gpu
                 for (int i = 0; i < allItems.Count; i++)
                 {
                     var item = allItems[i];
-                    DrawSingleStroke(item.Entry, item.Stroke, viewTransform, dirtyPx,
+                    DrawSingleStroke(item.Entry, item.Stroke, viewTransform, Vector4.Zero, dirtyPx,
                         _l2WorkRtv, _l2WorkTexture, _pixelWidth, _pixelHeight, ref d2dDirty);
                 }
 
@@ -634,7 +641,7 @@ namespace Ink_Canvas.Ink.Gpu
                 for (int i = 0; i < allItems.Count; i++)
                 {
                     var item = allItems[i];
-                    DrawSingleStroke(item.Entry, item.Stroke, viewTransform, fullClip,
+                    DrawSingleStroke(item.Entry, item.Stroke, viewTransform, Vector4.Zero, fullClip,
                         offscreenRtv, offscreenTex, pixelWidth, pixelHeight, ref d2dDirty);
                 }
                 offscreenD2d = _d2dL2Target;
@@ -723,6 +730,7 @@ namespace Ink_Canvas.Ink.Gpu
             GpuStrokeCacheEntry entry,
             Stroke stroke,
             Vector4 viewTransform,
+            Vector4 viewTransform2,
             RawRect clipPx,
             ID3D11RenderTargetView targetRtv,
             ID3D11Texture2D targetTex,
@@ -733,12 +741,32 @@ namespace Ink_Canvas.Ink.Gpu
             if (entry == null || entry.IsEmpty) return default;
 
             WpfRect b = entry.DipBounds;
-            double x0 = b.Left * viewTransform.X + viewTransform.Z;
-            double y0 = b.Top * viewTransform.Y + viewTransform.W;
-            double x1 = b.Right * viewTransform.X + viewTransform.Z;
-            double y1 = b.Bottom * viewTransform.Y + viewTransform.W;
-            if (x1 < x0) (x0, x1) = (x1, x0);
-            if (y1 < y0) (y0, y1) = (y1, y0);
+            double x0, y0, x1, y1;
+            if (viewTransform2.X == 0f && viewTransform2.Y == 0f)
+            {
+                x0 = b.Left * viewTransform.X + viewTransform.Z;
+                y0 = b.Top * viewTransform.Y + viewTransform.W;
+                x1 = b.Right * viewTransform.X + viewTransform.Z;
+                y1 = b.Bottom * viewTransform.Y + viewTransform.W;
+                if (x1 < x0) (x0, x1) = (x1, x0);
+                if (y1 < y0) (y0, y1) = (y1, y0);
+            }
+            else
+            {
+                double bl = b.Left, bt = b.Top, br = b.Right, bb = b.Bottom;
+                double cx0 = bl * viewTransform.X + bt * viewTransform2.X + viewTransform.Z;
+                double cy0 = bl * viewTransform2.Y + bt * viewTransform.Y + viewTransform.W;
+                double cx1 = br * viewTransform.X + bt * viewTransform2.X + viewTransform.Z;
+                double cy1 = br * viewTransform2.Y + bt * viewTransform.Y + viewTransform.W;
+                double cx2 = bl * viewTransform.X + bb * viewTransform2.X + viewTransform.Z;
+                double cy2 = bl * viewTransform2.Y + bb * viewTransform.Y + viewTransform.W;
+                double cx3 = br * viewTransform.X + bb * viewTransform2.X + viewTransform.Z;
+                double cy3 = br * viewTransform2.Y + bb * viewTransform.Y + viewTransform.W;
+                x0 = Math.Min(Math.Min(cx0, cx1), Math.Min(cx2, cx3));
+                y0 = Math.Min(Math.Min(cy0, cy1), Math.Min(cy2, cy3));
+                x1 = Math.Max(Math.Max(cx0, cx1), Math.Max(cx2, cx3));
+                y1 = Math.Max(Math.Max(cy0, cy1), Math.Max(cy2, cy3));
+            }
 
             int left = (int)Math.Floor(x0) - 2;
             int top = (int)Math.Floor(y0) - 2;
@@ -750,7 +778,7 @@ namespace Ink_Canvas.Ink.Gpu
 
             if (entry.Kind == GpuStrokeKind.D2DFallback)
             {
-                DrawD2DFallbackStroke(entry, stroke, viewTransform, strokeClip, targetTex);
+                DrawD2DFallbackStroke(entry, stroke, viewTransform, viewTransform2, strokeClip, targetTex);
                 d2dDirty = true;
                 return strokeClip;
             }
@@ -810,6 +838,7 @@ namespace Ink_Canvas.Ink.Gpu
                     Mode = drawMode,
                     BufferOffset = bufferOffset,
                     ViewTransform = viewTransform,
+                    ViewTransform2 = viewTransform2,
                     RectBounds = rectVec
                 });
                 _context.Draw((uint)(batchCount - 1) * 6u, 0);
@@ -872,6 +901,7 @@ namespace Ink_Canvas.Ink.Gpu
             GpuStrokeCacheEntry entry,
             Stroke stroke,
             Vector4 viewTransform,
+            Vector4 viewTransform2,
             RawRect clipPx,
             ID3D11Texture2D targetTex)
         {
@@ -943,8 +973,8 @@ namespace Ink_Canvas.Ink.Gpu
                 new RawRectF(clipPx.Left, clipPx.Top, clipPx.Right, clipPx.Bottom),
                 AntialiasMode.Aliased);
             _d2dL2Target.Transform = new Matrix3x2(
-                viewTransform.X, 0f,
-                0f, viewTransform.Y,
+                viewTransform.X, viewTransform2.Y,
+                viewTransform2.X, viewTransform.Y,
                 viewTransform.Z, viewTransform.W);
             _d2dL2Target.FillGeometry(d2dPath, brush);
             _d2dL2Target.PopAxisAlignedClip();

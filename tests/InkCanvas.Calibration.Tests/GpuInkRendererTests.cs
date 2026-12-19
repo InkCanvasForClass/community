@@ -28,6 +28,7 @@ namespace InkCanvas.Calibration.Tests
             TestDoubleBufferedAtomicBatchFlush();
             TestSingleStrokeTailAppendFlushesSynchronously();
             TestBatchedAddAndMutateUsesIncrementalSyncFlush();
+            TestOffCanvasStrokeAppearsDuringPreviewPanAndZoom();
             TestRealUInkBenchmark();
         }
 
@@ -364,6 +365,65 @@ namespace InkCanvas.Calibration.Tests
                 $"Mutated target position (150,180) must be painted green immediately, got BGRA=({newPos.B},{newPos.G},{newPos.R},{newPos.A})");
 
             Console.WriteLine("  [PASS] TestBatchedAddAndMutateUsesIncrementalSyncFlush");
+        }
+
+        private static void TestOffCanvasStrokeAppearsDuringPreviewPanAndZoom()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 400, Height = 300 };
+            inkCanvas.Measure(new Size(400, 300));
+            inkCanvas.Arrange(new Rect(0, 0, 400, 300));
+
+            using var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "Host attach failed for off-canvas preview test");
+            host.FlushNow();
+
+            // Stroke completely off-canvas to the left.
+            var stroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(-200, 150, 0.5f), new StylusPoint(-100, 150, 0.5f) },
+                new DrawingAttributes { Color = Colors.Red, Width = 14, Height = 14, IgnorePressure = true });
+            inkCanvas.Strokes.Add(stroke);
+
+            var before = SamplePixel(host.ReadBackPixels(), 400, 150, 150);
+            Check(before.A == 0, $"Off-canvas stroke must not appear at (150,150) before pan, got A={before.A}");
+
+            // Pan +300px in X via preview transform without mutating stroke points.
+            var pan = new Matrix(1, 0, 0, 1, 300, 0);
+            host.SetPreviewTransform(pan);
+            host.FlushNow();
+
+            Check(stroke.StylusPoints[0].X == -200, "Preview pan must not mutate stroke points");
+            Check(host.HasPreviewTransform, "HasPreviewTransform must be true during preview");
+            Check(host.VisualTransform != null && Math.Abs(host.VisualTransform.Value.OffsetX - (-300)) < 1e-4,
+                $"Expected inverse visual transform OffsetX=-300, got {host.VisualTransform?.Value}");
+
+            var afterPan = SamplePixel(host.ReadBackPixels(), 400, 150, 150);
+            Check(afterPan.A >= 250 && afterPan.R >= 250,
+                $"Off-canvas stroke must appear at (150,150) during preview pan, got BGRA=({afterPan.B},{afterPan.G},{afterPan.R},{afterPan.A})");
+
+            // Affine rotation (90 deg clockwise) + translate (300, 200): (-150, 150) -> (150, 50).
+            var rotPan = Matrix.Identity;
+            rotPan.Rotate(90);
+            rotPan.Translate(300, 200);
+            host.SetPreviewTransform(rotPan);
+            host.FlushNow();
+
+            var afterRot = SamplePixel(host.ReadBackPixels(), 400, 150, 50);
+            Check(afterRot.A >= 250 && afterRot.R >= 250,
+                $"Off-canvas stroke must appear at (150,50) during affine rotation+pan preview, got BGRA=({afterRot.B},{afterRot.G},{afterRot.R},{afterRot.A})");
+
+            // Commit final pan atomically.
+            host.BeginBatchUpdate();
+            stroke.Transform(pan, false);
+            host.ClearPreviewTransform();
+            host.EndBatchUpdate(flushImmediately: true);
+
+            Check(!host.HasPreviewTransform, "HasPreviewTransform must be false after commit");
+            Check(host.VisualTransform == null, "VisualTransform must reset to null after commit");
+            var afterCommit = SamplePixel(host.ReadBackPixels(), 400, 150, 150);
+            Check(afterCommit.A >= 250 && afterCommit.R >= 250,
+                $"Committed stroke must remain red at (150,150), got BGRA=({afterCommit.B},{afterCommit.G},{afterCommit.R},{afterCommit.A})");
+
+            Console.WriteLine("  [PASS] TestOffCanvasStrokeAppearsDuringPreviewPanAndZoom");
         }
 
         private static void TestRealUInkBenchmark()

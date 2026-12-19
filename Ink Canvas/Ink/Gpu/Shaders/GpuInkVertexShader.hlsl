@@ -68,13 +68,19 @@ PS_INPUT main(uint id : SV_VertexID)
     uint realIndex = bufferOffset + itemIndex;
     InkPoint data1 = InkData[realIndex];
     InkPoint data2 = InkData[realIndex + 1];
-    float2 p1 = data1.pos * viewTransform.xy + viewTransform.zw;
-    float2 p2 = data2.pos * viewTransform.xy + viewTransform.zw;
+    float2 p1 = float2(
+        data1.pos.x * viewTransform.x + data1.pos.y * viewTransform2.x + viewTransform.z,
+        data1.pos.x * viewTransform2.y + data1.pos.y * viewTransform.y + viewTransform.w);
+    float2 p2 = float2(
+        data2.pos.x * viewTransform.x + data2.pos.y * viewTransform2.x + viewTransform.z,
+        data2.pos.x * viewTransform2.y + data2.pos.y * viewTransform.y + viewTransform.w);
 
     // Mode 1: Axis-aligned swept rectangular nib (constant highlighter or variable rect nib).
     if (mode == 1)
     {
-        float2 absScale = abs(viewTransform.xy);
+        float2 absScale = float2(
+            length(float2(viewTransform.x, viewTransform2.y)),
+            length(float2(viewTransform2.x, viewTransform.y)));
         float2 half0 = float2(data1.r1, data1.r2) * absScale;
         float2 half1 = float2(data2.r1, data2.r2) * absScale;
 
@@ -133,7 +139,8 @@ PS_INPUT main(uint id : SV_VertexID)
 
     // Mode 0: Variable-width uneven capsule (RoundCapsule).
     // Ported from Inkeys inkVertexShader.hlsl lines 364-446.
-    float radiusScale = sqrt(abs(viewTransform.x * viewTransform.y));
+    float det = viewTransform.x * viewTransform.y - viewTransform2.x * viewTransform2.y;
+    float radiusScale = sqrt(abs(det));
     float r1 = data1.r1 * radiusScale;
     float r2 = data2.r1 * radiusScale;
 

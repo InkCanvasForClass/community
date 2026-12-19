@@ -55,12 +55,17 @@ namespace Ink_Canvas.Ink.Gpu
         private double _dpiX = 1.0;
         private double _dpiY = 1.0;
 
+        private bool _hasPreviewTransform;
+        private Matrix _previewMatrix = Matrix.Identity;
+
         public bool IsActive => !_disposed && _engine != null && _engine.IsHealthy;
         public bool IsHardware => _engine?.IsHardware == true;
         public bool UsingD3DImage => _engine?.UsingD3DImage == true;
         public int CachedStrokeCount => _strokeCache.Count;
         public int BatchDepth => _batchDepth;
         public bool HasPendingWork => _fullRedrawNeeded || _hasDirtyRect || _dirtyStrokes.Count > 0 || _pendingAppend.Count > 0 || _surfaceResizeNeeded;
+        public bool HasPreviewTransform => _hasPreviewTransform;
+        internal Transform VisualTransform => _gpuVisual.Transform;
         internal GpuInkD3D11Engine Engine => _engine;
 
         private GpuInkCanvasHost(
@@ -79,6 +84,7 @@ namespace Ink_Canvas.Ink.Gpu
             _engine = engine;
 
             _gpuVisual = new DrawingVisual();
+            _inkPresenter.ClipToBounds = false;
             _rootVisual.Children.Insert(0, _gpuVisual);
 
             UpdateDpi();
@@ -175,6 +181,44 @@ namespace Ink_Canvas.Ink.Gpu
                 FlushNow();
         }
 
+        public void SetPreviewTransform(Matrix dipTransform)
+        {
+            if (_disposed) return;
+            if (!double.IsFinite(dipTransform.M11) || !double.IsFinite(dipTransform.M12)
+                || !double.IsFinite(dipTransform.M21) || !double.IsFinite(dipTransform.M22)
+                || !double.IsFinite(dipTransform.OffsetX) || !double.IsFinite(dipTransform.OffsetY)
+                || !dipTransform.HasInverse)
+                return;
+
+            if (dipTransform.IsIdentity)
+            {
+                ClearPreviewTransform();
+                return;
+            }
+
+            _hasPreviewTransform = true;
+            _previewMatrix = dipTransform;
+            _fullRedrawNeeded = true;
+            if (_batchDepth == 0)
+                ScheduleFlush();
+        }
+
+        public void ClearPreviewTransform(bool flushIfNeeded = false)
+        {
+            if (_disposed) return;
+            if (!_hasPreviewTransform && _gpuVisual.Transform == null) return;
+            _hasPreviewTransform = false;
+            _previewMatrix = Matrix.Identity;
+            _fullRedrawNeeded = true;
+            if (_batchDepth == 0)
+            {
+                if (flushIfNeeded)
+                    FlushNow();
+                else
+                    ScheduleFlush();
+            }
+        }
+
         public void NotifyDpiChanged()
         {
             if (_disposed) return;
@@ -266,6 +310,9 @@ namespace Ink_Canvas.Ink.Gpu
                 _dirtyStrokes.Clear();
             }
 
+            if (_hasPreviewTransform && (_hasDirtyRect || _pendingAppend.Count > 0))
+                _fullRedrawNeeded = true;
+
             var strokes = _inkCanvas.Strokes;
             if (_fullRedrawNeeded)
             {
@@ -274,7 +321,25 @@ namespace Ink_Canvas.Ink.Gpu
                 _hasDirtyRect = false;
                 _dirtyDipRect = Rect.Empty;
                 ClearPendingAppend();
-                _engine.RenderFull(items, (float)_dpiX, (float)_dpiY);
+                if (_hasPreviewTransform)
+                {
+                    var m = _previewMatrix;
+                    var vt1 = new System.Numerics.Vector4(
+                        (float)(m.M11 * _dpiX),
+                        (float)(m.M22 * _dpiY),
+                        (float)(m.OffsetX * _dpiX),
+                        (float)(m.OffsetY * _dpiY));
+                    var vt2 = new System.Numerics.Vector4(
+                        (float)(m.M21 * _dpiX),
+                        (float)(m.M12 * _dpiY),
+                        0f,
+                        0f);
+                    _engine.RenderFull(items, vt1, vt2);
+                }
+                else
+                {
+                    _engine.RenderFull(items, (float)_dpiX, (float)_dpiY);
+                }
             }
             else if (_hasDirtyRect)
             {
@@ -308,6 +373,19 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 DetachRendererFallback();
                 return;
+            }
+
+            if (_hasPreviewTransform && _previewMatrix.HasInverse)
+            {
+                var inv = _previewMatrix;
+                inv.Invert();
+                var mt = new MatrixTransform(inv);
+                if (mt.CanFreeze) mt.Freeze();
+                _gpuVisual.Transform = mt;
+            }
+            else if (_gpuVisual.Transform != null)
+            {
+                _gpuVisual.Transform = null;
             }
 
             UpdateVisualDrawing(pxW / _dpiX, pxH / _dpiY);
@@ -676,6 +754,7 @@ namespace Ink_Canvas.Ink.Gpu
             _dirtyStrokes.Clear();
             ClearPendingAppend();
 
+            try { _gpuVisual.Transform = null; } catch { }
             try { _rootVisual.Children.Remove(_gpuVisual); } catch { }
             try { _rendererStrokesProp.SetValue(_renderer, _inkCanvas.Strokes); } catch { }
 
