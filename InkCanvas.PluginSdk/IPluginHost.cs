@@ -156,6 +156,18 @@ namespace Ink_Canvas.Plugins
         /// <summary>创建组件视图（FrameworkElement）的工厂。返回 null 时该组件不显示。</summary>
         public Func<FrameworkElement> ViewFactory { get; set; }
 
+        /// <summary>
+        /// 插件提供的显隐条件。宿主在创建组件视图及收到刷新请求时调用；
+        /// 返回 false 时将组件折叠，不占用工具栏布局空间。未提供时默认显示。
+        /// </summary>
+        public Func<bool> VisibilityCondition { get; set; }
+
+        /// <summary>
+        /// 宿主创建组件视图时，将刷新委托交给插件。插件状态变化后调用该委托，
+        /// 宿主会在视图所属 UI 线程重新评估 <see cref="VisibilityCondition"/>。
+        /// </summary>
+        public Action<Action> BindVisibilityRefresh { get; set; }
+
         /// <summary>工具栏横竖排切换时回调，用于让视图自适应方向。</summary>
         public Action<FrameworkElement, Orientation> ApplyOrientation { get; set; }
 
