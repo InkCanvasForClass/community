@@ -1268,12 +1268,36 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             _info = info;
         }
 
+        private void BindVisibilityRefresh(FrameworkElement view)
+        {
+            if (view == null || _info.VisibilityCondition == null) return;
+
+            Action refresh = () =>
+            {
+                Action apply = () =>
+                {
+                    bool visible;
+                    try { visible = _info.VisibilityCondition(); }
+                    catch { visible = false; }
+                    view.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                };
+
+                if (view.Dispatcher.CheckAccess()) apply();
+                else if (!view.Dispatcher.HasShutdownStarted && !view.Dispatcher.HasShutdownFinished)
+                    view.Dispatcher.BeginInvoke(apply);
+            };
+
+            _info.BindVisibilityRefresh?.Invoke(refresh);
+            refresh();
+        }
+
         public FrameworkElement BuildView(IBoardToolbarHost host)
         {
             var view = _info.ViewFactory?.Invoke();
             if (view != null)
             {
                 _info.ApplyOrientation?.Invoke(view, Orientation.Horizontal);
+                BindVisibilityRefresh(view);
             }
 
             // 与浮动工具栏 PluginToolbarItemWrapper 对齐：插件提供了弹窗内容工厂时，
