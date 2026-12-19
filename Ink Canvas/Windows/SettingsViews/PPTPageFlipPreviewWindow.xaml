@@ -10,7 +10,6 @@
         Background="Black"
         ShowInTaskbar="False"
         Topmost="True"
-        AllowsTransparency="True"
         WindowStartupLocation="Manual">
 
     <Grid x:Name="RootGrid" Background="Black">

@@ -27,6 +27,7 @@ namespace Ink_Canvas
         public QuickDrawWindow()
         {
             InitializeComponent();
+            RoundedWindowChrome.Apply(this);
             this.Focusable = false;
             this.ShowInTaskbar = false;
 
