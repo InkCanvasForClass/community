@@ -2,6 +2,7 @@ using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Threading.Tasks;
 using System.Windows;
@@ -168,6 +169,22 @@ namespace Ink_Canvas
             return true;
         }
 
+        internal void ToggleFreezeMode_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (IsScreenBackgroundFrozen)
+            {
+                ToggleScreenBackgroundFreeze_MouseUp(sender, e);
+                return;
+            }
+            if (IsCurrentPageFrozen || currentMode != 0 ||
+                !SettingsManager.Settings.Canvas.FreezeBackgroundByDefault)
+            {
+                ToggleInkFreeze_MouseUp(sender, e);
+                return;
+            }
+            ToggleScreenBackgroundFreeze_MouseUp(sender, e);
+        }
+
         internal async void ToggleInkFreeze_MouseUp(object sender, MouseButtonEventArgs e)
         {
             try
@@ -209,7 +226,7 @@ namespace Ink_Canvas
             {
                 if (Freeze_Icon != null)
                 {
-                    bool isFrozen = IsCurrentPageFrozen;
+                    bool isFrozen = IsCurrentPageFrozen || IsScreenBackgroundFrozen;
                     Freeze_Icon.Label = isFrozen ? FloatingBarStrings.FloatingBar_Unfreeze : FloatingBarStrings.FloatingBar_Freeze;
                     InkResourceCache.SetGeometry(Freeze_Icon.Icon, isFrozen
                         ? ToolbarSvgIcons.UnfreezeIconGeometry

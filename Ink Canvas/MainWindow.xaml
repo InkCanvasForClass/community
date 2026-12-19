@@ -233,6 +233,14 @@
                             Visibility="Collapsed" />
                 </Grid>
             </Grid>
+            <!-- Frozen desktop snapshot stays below the live InkCanvas. -->
+            <Image x:Name="ImageScreenFreezeBackground"
+                   Stretch="Fill"
+                   IsHitTestVisible="False"
+                   SnapsToDevicePixels="True"
+                   RenderOptions.BitmapScalingMode="HighQuality"
+                   Visibility="Collapsed"
+                   Panel.ZIndex="1" />
         </Grid>
         <Grid Name="GridTransparencyFakeBackground" Opacity="0" />
         <Label Name="Label" Visibility="Collapsed" Foreground="Gray" Content="0" />

@@ -95,6 +95,13 @@
                         </ComboBox>
                     </handy:SettingsCard>
 
+                    <!-- 默认冻结行为：开启定格屏幕背景，关闭冻结当前墨迹。 -->
+                    <controls:LabeledSettingsCard
+                            Header="{x:Static props:CanvasStrings.Canvas_FreezeBackgroundByDefault}"
+                            Description="{x:Static props:CanvasStrings.Canvas_FreezeBackgroundByDefaultHint}"
+                            SwitchName="ToggleSwitchFreezeBackgroundByDefault"
+                            helpers:SettingsBinder.PropertyPath="Canvas.FreezeBackgroundByDefault" />
+
                     <!-- 简单开关：声明式绑定 -->
                     <controls:LabeledSettingsCard
                             Header="{x:Static props:CanvasStrings.Canvas_HideInkOnExit}"

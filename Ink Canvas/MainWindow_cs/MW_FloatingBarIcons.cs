@@ -5618,6 +5618,10 @@ namespace Ink_Canvas
 
         private void SwitchBackground(object sender, RoutedEventArgs e)
         {
+            // A captured desktop frame must not leak into the whiteboard background.
+            if (currentMode == 0)
+                ClearScreenBackgroundFreeze();
+
             TraceToolbarMode("SwitchBackground begin");
             CaptureAnnotationStateBeforeBoard();
             BeginModeTransitionInputGuard();
