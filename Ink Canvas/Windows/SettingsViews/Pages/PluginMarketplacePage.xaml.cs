@@ -26,6 +26,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private MergedPluginInfo _selectedPlugin;
 
         private bool _marketSubscribed;
+        private bool _isRefreshingPluginList;
+
+        // Prevent stale README responses from replacing the currently selected plugin's document.
+        private long _readmeRequestVersion;
+        private System.Threading.CancellationTokenSource _readmeLoadCancellation;
+        private string _activeReadmeUrl;
+        private string _loadedReadmeUrl;
+        private bool _readmeLoading;
 
         public PluginMarketplacePage()
         {
@@ -207,6 +215,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void Page_Unloaded(object sender, RoutedEventArgs e)
         {
+            CancelReadmeLoad();
             _market.PropertyChanged -= Market_PropertyChanged;
             _marketSubscribed = false;
         }
@@ -219,17 +228,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     var selectedPluginId = _selectedPlugin?.Id;
                     _allPlugins = _market.MergedPlugins ?? new List<MergedPluginInfo>();
+                    var updated = string.IsNullOrEmpty(selectedPluginId)
+                        ? null
+                        : _allPlugins.FirstOrDefault(p => p.Id == selectedPluginId);
+
+                    // Update the selected model before rebuilding the list so the old instance
+                    // is not mistaken for a removed plugin and its README state stays intact.
+                    if (updated != null)
+                        _selectedPlugin = updated;
+
                     RefreshList();
 
-                    if (!string.IsNullOrEmpty(selectedPluginId))
-                    {
-                        var updated = _allPlugins.FirstOrDefault(p => p.Id == selectedPluginId);
-                        if (updated != null)
-                        {
-                            _selectedPlugin = updated;
-                            ShowDetail(updated);
-                        }
-                    }
+                    if (updated != null)
+                        ShowDetail(updated);
                 }
             });
         }
@@ -252,17 +263,26 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 return true;
             }).ToList();
 
-            PluginListBox.Items.Clear();
-            foreach (var p in filtered)
+            _isRefreshingPluginList = true;
+            try
             {
-                PluginListBox.Items.Add(CreatePluginListItem(p));
+                PluginListBox.Items.Clear();
+                foreach (var p in filtered)
+                {
+                    var item = CreatePluginListItem(p);
+                    PluginListBox.Items.Add(item);
+                    if (_selectedPlugin != null && string.Equals(p.Id, _selectedPlugin.Id, StringComparison.Ordinal))
+                        PluginListBox.SelectedItem = item;
+                }
+            }
+            finally
+            {
+                _isRefreshingPluginList = false;
             }
 
-            // 如果当前选中的插件不在列表中，清空详情
-            if (_selectedPlugin != null && !filtered.Contains(_selectedPlugin))
-            {
+            // 如果当前选中的插件不在筛选结果中，清空详情。
+            if (_selectedPlugin != null && !filtered.Any(p => string.Equals(p.Id, _selectedPlugin.Id, StringComparison.Ordinal)))
                 ShowEmptyState();
-            }
         }
 
         private System.Windows.Controls.ListViewItem CreatePluginListItem(MergedPluginInfo p)
@@ -399,6 +419,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void ShowEmptyState()
         {
+            CancelReadmeLoad();
+            DetailReadmeViewer.Document = null;
+            DetailReadmeFallback.Visibility = Visibility.Collapsed;
             _selectedPlugin = null;
             EmptyStatePanel.Visibility = Visibility.Visible;
             DetailPanel.Visibility = Visibility.Collapsed;
@@ -446,49 +469,121 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
 
             // 说明文档
-            DetailReadmeFallback.Visibility = Visibility.Collapsed;
-            DetailReadmeViewer.Document = null;
-            if (!string.IsNullOrEmpty(p.ReadmeUrl))
+            ShowReadme(p.ReadmeUrl);
+        }
+
+        private void ShowReadme(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
             {
-                DetailReadmeViewer.Document = new System.Windows.Documents.FlowDocument
-                {
-                    Background = System.Windows.Media.Brushes.Transparent
-                };
-                DetailReadmeViewer.Document.Blocks.Add(new System.Windows.Documents.Paragraph(
-                    new System.Windows.Documents.Run(PluginStrings.Market_ReadmeLoading)));
-                _ = LoadReadmeAsync(p.ReadmeUrl);
-            }
-            else
-            {
+                CancelReadmeLoad();
+                DetailReadmeViewer.Document = null;
+                DetailReadmeFallback.Text = PluginStrings.Market_NoReadme;
                 DetailReadmeFallback.Visibility = Visibility.Visible;
+                return;
+            }
+
+            // 市场刷新可能替换 MergedPluginInfo 实例，但 README URL 未变时无需重新请求。
+            if (string.Equals(_activeReadmeUrl, url, StringComparison.Ordinal)
+                && (_readmeLoading || string.Equals(_loadedReadmeUrl, url, StringComparison.Ordinal)))
+                return;
+
+            CancelReadmeLoad();
+            var requestVersion = ++_readmeRequestVersion;
+            var cancellation = new System.Threading.CancellationTokenSource();
+            _readmeLoadCancellation = cancellation;
+            _activeReadmeUrl = url;
+            _readmeLoading = true;
+            _loadedReadmeUrl = null;
+
+            DetailReadmeFallback.Visibility = Visibility.Collapsed;
+            DetailReadmeViewer.Document = new System.Windows.Documents.FlowDocument
+            {
+                Background = System.Windows.Media.Brushes.Transparent
+            };
+            DetailReadmeViewer.Document.Blocks.Add(new System.Windows.Documents.Paragraph(
+                new System.Windows.Documents.Run(PluginStrings.Market_ReadmeLoading)));
+
+            _ = LoadReadmeAsync(url, requestVersion, cancellation);
+        }
+
+        private void CancelReadmeLoad()
+        {
+            ++_readmeRequestVersion;
+            var cancellation = _readmeLoadCancellation;
+            _readmeLoadCancellation = null;
+            _activeReadmeUrl = null;
+            _loadedReadmeUrl = null;
+            _readmeLoading = false;
+            if (cancellation != null)
+            {
+                try { cancellation.Cancel(); }
+                catch (ObjectDisposedException) { }
             }
         }
 
-        private async System.Threading.Tasks.Task LoadReadmeAsync(string url)
+        private bool IsCurrentReadmeRequest(long requestVersion, string url)
+        {
+            return requestVersion == _readmeRequestVersion
+                && IsLoaded
+                && string.Equals(_activeReadmeUrl, url, StringComparison.Ordinal)
+                && string.Equals(_selectedPlugin?.ReadmeUrl, url, StringComparison.Ordinal);
+        }
+
+        private async System.Threading.Tasks.Task LoadReadmeAsync(
+            string url,
+            long requestVersion,
+            System.Threading.CancellationTokenSource cancellation)
         {
             try
             {
-                string text;
+                string content;
                 using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) })
                 {
-                    text = await http.GetStringAsync(url);
+                    content = await http.GetStringAsync(url, cancellation.Token).ConfigureAwait(false);
                 }
 
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                 Dispatcher.Invoke(() =>
                 {
+                    if (!IsCurrentReadmeRequest(requestVersion, url)) return;
                     var renderer = new Ink_Canvas.Plugins.PluginReadmeRenderer();
-                    var doc = renderer.Render(text);
-                    DetailReadmeViewer.Document = doc;
+                    DetailReadmeViewer.Document = renderer.Render(content);
+                    _loadedReadmeUrl = url;
+                    DetailReadmeFallback.Visibility = Visibility.Collapsed;
                 });
             }
-            catch
+            catch (System.OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
+                // The selected plugin changed or the page was unloaded.
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"PluginMarketplacePage | README load failed ({url}): {ex}");
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                 Dispatcher.Invoke(() =>
                 {
+                    if (!IsCurrentReadmeRequest(requestVersion, url)) return;
                     DetailReadmeFallback.Text = PluginStrings.Market_ReadmeLoadFailed;
                     DetailReadmeFallback.Visibility = Visibility.Visible;
                     DetailReadmeViewer.Document = null;
                 });
+            }
+            finally
+            {
+                if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (requestVersion == _readmeRequestVersion
+                            && ReferenceEquals(_readmeLoadCancellation, cancellation))
+                        {
+                            _readmeLoading = false;
+                            _readmeLoadCancellation = null;
+                        }
+                    });
+                }
+                cancellation.Dispose();
             }
         }
 
@@ -509,6 +604,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void PluginListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (_isRefreshingPluginList) return;
+
             var selectedItem = PluginListBox.SelectedItem as System.Windows.Controls.ListViewItem;
             var plugin = selectedItem?.Tag as MergedPluginInfo;
             if (plugin != null)
