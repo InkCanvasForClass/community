@@ -138,6 +138,12 @@
   <data name="Canvas_GroupTitle" xml:space="preserve">
     <value>赛博画布</value>
   </data>
+  <data name="Canvas_FreezeBackgroundByDefault" xml:space="preserve">
+    <value>默认定格屏幕背景</value>
+  </data>
+  <data name="Canvas_FreezeBackgroundByDefaultHint" xml:space="preserve">
+    <value>开启后，“冻结”按钮定格当前屏幕画面；关闭后则冻结当前页面墨迹。</value>
+  </data>
   <data name="Canvas_HideInkOnExit" xml:space="preserve">
     <value>眼不见为净</value>
   </data>

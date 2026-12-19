@@ -979,6 +979,35 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             _defaultConfigEnsured = true;
         }
 
+        private static int RemoveLegacyFreezeEntries(List<ToolbarComponentEntry> entries)
+        {
+            if (entries == null) return 0;
+            int removed = 0;
+            for (int i = entries.Count - 1; i >= 0; i--)
+            {
+                var entry = entries[i];
+                if (string.Equals(entry?.Id, "builtin.screenBackgroundFreeze", StringComparison.OrdinalIgnoreCase))
+                { entries.RemoveAt(i); removed++; continue; }
+                if (entry?.Children != null) removed += RemoveLegacyFreezeEntries(entry.Children);
+            }
+            return removed;
+        }
+
+        private static void MigrateFreezeToolbarItem(ToolbarLayoutSettings layout, string configName)
+        {
+            if (layout?.Components == null) return;
+            int removed = RemoveLegacyFreezeEntries(layout.Components);
+            bool added = false;
+            if (removed > 0 && !ContainsComponent(layout.Components, "builtin.inkFreeze"))
+            {
+                layout.Components.Add(new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() });
+                added = true;
+            }
+            if (!added && removed == 0) return;
+            SaveConfigFile(configName, layout);
+            LogHelper.WriteLogToFile($"ToolbarRegistry: 已迁移冻结工具栏配置 [{configName}]", LogHelper.LogType.Info);
+        }
+
         public static ToolbarLayoutSettings LoadActiveConfig()
         {
             var configName = SettingsManager.Settings?.ToolbarConfigName;
@@ -987,17 +1016,19 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
             var layout = LoadConfigFile(configName);
             if (layout != null && layout.Components != null && layout.Components.Count > 0)
-                return layout;
+            { MigrateFreezeToolbarItem(layout, configName); return layout; }
 
             var files = ListConfigFiles();
             if (files.Count > 0 && files[0] != configName)
             {
                 layout = LoadConfigFile(files[0]);
                 if (layout != null && layout.Components != null && layout.Components.Count > 0)
-                    return layout;
+                { MigrateFreezeToolbarItem(layout, files[0]); return layout; }
             }
 
-            return CreateDefaultLayout();
+            var defaultLayout = CreateDefaultLayout();
+            MigrateFreezeToolbarItem(defaultLayout, "default");
+            return defaultLayout;
         }
 
         /// <summary>

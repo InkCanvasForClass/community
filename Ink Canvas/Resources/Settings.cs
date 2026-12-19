@@ -595,6 +595,10 @@ namespace Ink_Canvas
         public int EraserShapeType { get; set; } = 1; // 0 - 圆形擦  1 - 黑板擦（默认）
         [JsonProperty("hideStrokeWhenSelecting")]
         public bool HideStrokeWhenSelecting { get; set; } = true;
+
+        /// <summary>默认冻结模式：true 定格屏幕背景，false 冻结当前墨迹。</summary>
+        [JsonProperty("freezeBackgroundByDefault")]
+        public bool FreezeBackgroundByDefault { get; set; } = true;
         [JsonProperty("useAsyncInkSmoothing")]
         public bool UseAsyncInkSmoothing { get; set; } = true; // 默认启用异步墨迹平滑
         [JsonProperty("useHardwareAcceleration")]
