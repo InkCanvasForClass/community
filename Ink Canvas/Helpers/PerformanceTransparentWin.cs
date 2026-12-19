@@ -64,11 +64,11 @@ namespace Ink_Canvas.Helpers
             // 透明窗口的"逐像素命中"在普通窗口上不存在，跨进程穿透改由
             // SetTransparentHitThrough() 动态加 WS_EX_TRANSPARENT 实现，见 ApplyHitThroughExStyle。
             _dwmEnabled = DwmCompositionHelper.IsCompositionEnabled();
-            // 设置项「以 WindowChrome 模式渲染」必须真正生效。原先写成
-            // (_dwmEnabled || 设置项)，只要 DWM 可用就永远走 chrome，设置项形同虚设，
-            // 关掉它也没法回落到 AllowsTransparency 分层窗——而「批注时下面的窗口被冻住」
-            // 正是 chrome 全屏置顶窗引起的：分层窗由系统按像素判定遮挡，不会把被它盖住的
-            // 窗口判成"已遮挡"从而停掉它们的重绘。
+            // 设置项「以 WindowChrome 模式渲染」必须真正生效；关闭时回落到
+            // AllowsTransparency 分层窗。全屏 WindowChrome 置顶窗会被 Chromium 等
+            // 下层应用的遮挡跟踪当作不透明块，因此 ApplyHitThroughExStyle 与
+            // WindowChromeStyleHook 会始终保留 WS_EX_TOOLWINDOW（批注态同样保留），
+            // 让下层应用不把本窗口算作遮挡物。
             _useWindowChromeRendering = preferChromeRendering
                 && _dwmEnabled
                 && SettingsManager.ReadEnableWindowChromeRendering();
@@ -159,8 +159,11 @@ namespace Ink_Canvas.Helpers
                 // WS_EX_LAYERED。而 WS_EX_TRANSPARENT 必须和 WS_EX_LAYERED 同时存在
                 // 才能让点击/触摸穿透到其它进程（否则样式在、命中测试仍归本窗口）。
                 // 我们的 Hook 注册在 WPF 内部处理之后，这里再写回一次即可覆盖它的结果。
+                // WS_EX_TOOLWINDOW 让 Chromium 的原生遮挡跟踪把全屏批注窗口当作
+                // 浮层忽略：批注态会去掉 WS_EX_TRANSPARENT，只剩分层位时下层
+                // Chromium 窗口会被判定为已遮挡并停止重绘。
                 var style = Marshal.PtrToStructure<StyleStruct>(lParam);
-                style.StyleNew |= (int)WsExLayered;
+                style.StyleNew |= (int)(WsExLayered | WsExToolWindow);
                 Marshal.StructureToPtr(style, lParam, false);
                 handled = true;
                 return IntPtr.Zero;
@@ -222,7 +225,9 @@ namespace Ink_Canvas.Helpers
                     : exStyle & ~WsExTransparent;
                 // WS_EX_TRANSPARENT 只有和 WS_EX_LAYERED 同时存在才真正跨进程穿透；
                 // WPF 会剥掉 LAYERED，这里补上，WindowChromeStyleHook 也会持续兜底。
-                target |= WsExLayered;
+                // WS_EX_TOOLWINDOW 始终保留，使批注态（无 WS_EX_TRANSPARENT）也不会被
+                // Chromium 的遮挡跟踪判成不透明遮挡窗口。
+                target |= WsExLayered | WsExToolWindow;
                 if (target == exStyle) return;
 
                 SetWindowLongPtr(_hwnd, GwlExStyle, new IntPtr(target));
@@ -353,6 +358,7 @@ namespace Ink_Canvas.Helpers
         private const int GwlExStyle = -20;
         private const long WsExLayered = 0x00080000L;
         private const long WsExTransparent = 0x00000020L;
+        private const long WsExToolWindow = 0x00000080L;
         private const int HtTransparent = -1;
         private const int WmStyleChanging = 0x007C;
         private const int WhMouseLl = 14;

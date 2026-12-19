@@ -163,6 +163,38 @@ namespace InkCanvas.FloatingBar.Tests
                 Check(_window.GridTransparencyFakeBackground.Background == System.Windows.Media.Brushes.Transparent,
                     "cursor recovery left the annotation background visible");
             });
+            await Case("annotation mode keeps main window non-occluding for lower windows", async () =>
+            {
+                await Prepare();
+                IntPtr hwnd = new WindowInteropHelper(_window).Handle;
+                Check(hwnd != IntPtr.Zero, "main window handle missing");
+
+                const int WsExTransparent = 0x00000020;
+                const int WsExToolWindow = 0x00000080;
+                const int WsExLayered = 0x00080000;
+
+                _window.SetTransparentNotHitThrough();
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                int annotationStyle = GetWindowLong(hwnd, -20);
+                Check((annotationStyle & WsExTransparent) == 0,
+                    "annotation mode should not be click-through");
+                Check((annotationStyle & WsExToolWindow) != 0,
+                    "annotation mode is missing WS_EX_TOOLWINDOW and can freeze lower windows");
+                if (_window.IsUsingWindowChromeRendering)
+                {
+                    Check((annotationStyle & WsExLayered) != 0,
+                        "annotation WindowChrome window lost WS_EX_LAYERED");
+                }
+
+                _window.SetTransparentHitThrough();
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                int passThroughStyle = GetWindowLong(hwnd, -20);
+                Check((passThroughStyle & (WsExTransparent | WsExToolWindow | WsExLayered))
+                      == (WsExTransparent | WsExToolWindow | WsExLayered),
+                    "click-through state lost layered/tool-window style");
+            });
         }
 
         [StructLayout(LayoutKind.Sequential)]
