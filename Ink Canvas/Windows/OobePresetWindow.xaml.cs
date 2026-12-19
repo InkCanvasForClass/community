@@ -1,4 +1,5 @@
 using Ink_Canvas.Windows.SettingsViews.Handy;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.ComponentModel;
 using System.Windows;
@@ -9,31 +10,35 @@ using Screen = System.Windows.Forms.Screen;
 
 namespace Ink_Canvas.Windows
 {
-    public partial class OobePresetWindow : HandyControl.Controls.Window
+    public partial class OobePresetWindow : HandyChromeWindow
     {
         public enum PresetKind { None, Standard, Lite }
 
         public PresetKind SelectedPreset { get; private set; } = PresetKind.None;
+
+        private readonly double _designMinWidth;
+        private readonly double _designMinHeight;
 
         public OobePresetWindow()
         {
             var isDark = OobeWindowChrome.ResolveIsDark();
             OobeWindowChrome.ApplyApplicationTheme();
             InitializeComponent();
+            _designMinWidth = MinWidth;
+            _designMinHeight = MinHeight;
+            Resources.MergedDictionaries.Add(SettingsSurfaceResources.Create(isDark, false));
             OobeWindowChrome.Apply(this);
-            Resources.MergedDictionaries.Add(SettingsSurfaceResources.Create(isDark));
+            OobeWindowChrome.ApplyBackdrop(
+                this, SettingsManager.Settings?.Appearance?.WindowBackdrop ?? "None");
         }
 
         #region 高DPI/多屏自适应窗口控制
-
-        private HwndSource _hwndSource;
 
         private void GetWorkAreaSize(out double workAreaWidthDip, out double workAreaHeightDip, out double screenLeftDip, out double screenTopDip)
         {
             var windowHandle = new WindowInteropHelper(this).Handle;
             var currentScreen = Screen.FromHandle(windowHandle);
             var workingArea = currentScreen.WorkingArea;
-            var screenBounds = currentScreen.Bounds;
 
             var source = PresentationSource.FromVisual(this);
             double dpiScaleX = 1.0;
@@ -47,8 +52,22 @@ namespace Ink_Canvas.Windows
 
             workAreaWidthDip = workingArea.Width / dpiScaleX;
             workAreaHeightDip = workingArea.Height / dpiScaleY;
-            screenLeftDip = screenBounds.Left / dpiScaleX;
-            screenTopDip = screenBounds.Top / dpiScaleY;
+            screenLeftDip = workingArea.Left / dpiScaleX;
+            screenTopDip = workingArea.Top / dpiScaleY;
+        }
+
+        private void ApplyWorkAreaConstraints(double workAreaWidthDip, double workAreaHeightDip)
+        {
+            this.MinWidth = Math.Min(_designMinWidth, workAreaWidthDip);
+            this.MinHeight = Math.Min(_designMinHeight, workAreaHeightDip);
+            this.MaxWidth = double.PositiveInfinity;
+            this.MaxHeight = double.PositiveInfinity;
+
+            if (this.WindowState == WindowState.Normal)
+            {
+                if (this.Width > workAreaWidthDip) this.Width = workAreaWidthDip;
+                if (this.Height > workAreaHeightDip) this.Height = workAreaHeightDip;
+            }
         }
 
         private void SetMaxSizeAndCenter()
@@ -57,34 +76,22 @@ namespace Ink_Canvas.Windows
 
             GetWorkAreaSize(out double workAreaWidthDip, out double workAreaHeightDip, out double screenLeftDip, out double screenTopDip);
 
-            this.MaxWidth = workAreaWidthDip;
-            this.MaxHeight = workAreaHeightDip;
+            ApplyWorkAreaConstraints(workAreaWidthDip, workAreaHeightDip);
 
-            this.Left = screenLeftDip + (workAreaWidthDip - this.ActualWidth) / 2;
-            this.Top = screenTopDip + (workAreaHeightDip - this.ActualHeight) / 2;
-        }
-
-        private void RegisterDpiChangedListener()
-        {
-            _hwndSource = PresentationSource.FromVisual(this) as HwndSource;
-            _hwndSource?.AddHook(DpiChangedWndProc);
-        }
-
-        private void UnregisterDpiChangedListener()
-        {
-            _hwndSource?.RemoveHook(DpiChangedWndProc);
-            _hwndSource = null;
-        }
-
-        private IntPtr DpiChangedWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-        {
-            const int WM_DPICHANGED = 0x02E0;
-            if (msg == WM_DPICHANGED)
+            if (this.WindowState == WindowState.Normal)
             {
-                SetMaxSizeAndCenter();
-                handled = true;
+                this.Left = screenLeftDip + (workAreaWidthDip - this.ActualWidth) / 2;
+                this.Top = screenTopDip + (workAreaHeightDip - this.ActualHeight) / 2;
             }
-            return IntPtr.Zero;
+        }
+
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            if (!this.IsLoaded) return;
+
+            GetWorkAreaSize(out double workAreaWidthDip, out double workAreaHeightDip, out _, out _);
+            ApplyWorkAreaConstraints(workAreaWidthDip, workAreaHeightDip);
         }
 
         #endregion
@@ -92,12 +99,10 @@ namespace Ink_Canvas.Windows
         private void OobePresetWindow_OnLoaded(object sender, RoutedEventArgs e)
         {
             SetMaxSizeAndCenter();
-            RegisterDpiChangedListener();
         }
 
         private void OobePresetWindow_OnClosing(object sender, CancelEventArgs e)
         {
-            UnregisterDpiChangedListener();
         }
 
         private void SelectPreset(PresetKind kind)

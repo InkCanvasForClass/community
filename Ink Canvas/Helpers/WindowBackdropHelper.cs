@@ -227,6 +227,17 @@ namespace Ink_Canvas.Helpers
             {
                 RemoveLegacyAcrylic(window);
                 RemoveNativeBackdrop(window);
+                if (window is Ink_Canvas.Windows.HandyChromeWindow chromeWindow)
+                {
+                    chromeWindow.SetChromeGlassMode(Ink_Canvas.Windows.ChromeGlassMode.ShadowOnly);
+                }
+
+                var hwnd = new WindowInteropHelper(window).Handle;
+                if (hwnd != IntPtr.Zero)
+                {
+                    SetDwmGlassFrameMargins(hwnd, 0, 0, 0, 1);
+                }
+
                 return new WindowBackdropResult(false, false);
             }
 
@@ -269,7 +280,7 @@ namespace Ink_Canvas.Helpers
 
                 try
                 {
-                    if (HandyControl.Tools.MicaHelper.Apply(window, nativeType, true))
+                    if (TryApplyNativeBackdropDirect(window, nativeType, isDark))
                     {
                         return new WindowBackdropResult(true, false);
                     }
@@ -299,6 +310,11 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         private static void ApplyFrameChrome(Window window, bool backdropApplied)
         {
+            if (window is Ink_Canvas.Windows.HandyChromeWindow)
+            {
+                return;
+            }
+
             try
             {
                 var state = FrameBorderStates.GetValue(window, _ => new FrameBorderState());
@@ -829,6 +845,7 @@ namespace Ink_Canvas.Helpers
             var version = Environment.OSVersion.Version;
 
             // 原生系统背景：直接写 DWM 属性。Mica 在 22523 之前走独立的 MICA_EFFECT 开关。
+            int hr = -1;
             if (version >= Windows11SystemBackdropMinVersion)
             {
                 int type = mode == WindowBackdropMode.Mica
@@ -836,40 +853,82 @@ namespace Ink_Canvas.Helpers
                     : mode == WindowBackdropMode.Tabbed
                         ? 4
                         : 3;
-                DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref type, sizeof(int));
+                hr = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref type, sizeof(int));
             }
             else if (mode == WindowBackdropMode.Mica && version >= Windows11MicaMinVersion)
             {
                 int enabled = 1;
-                DwmSetWindowAttribute(hwnd, DwmwaMicaEffect, ref enabled, sizeof(int));
+                hr = DwmSetWindowAttribute(hwnd, DwmwaMicaEffect, ref enabled, sizeof(int));
             }
+
+            if (hr == 0)
+            {
+                SetDwmGlassFrameMargins(hwnd, -1, -1, -1, -1);
+            }
+        }
+
+        private static bool TryApplyNativeBackdropDirect(
+            Window window, HandyControl.Tools.BackdropType nativeType, bool isDark)
+        {
+            var hwnd = new WindowInteropHelper(window).EnsureHandle();
+            if (hwnd == IntPtr.Zero) return false;
+
+            ApplyImmersiveDarkMode(window, isDark);
+            EnsureTransparentCompositionBackground(window);
+
+            if (window is Ink_Canvas.Windows.HandyChromeWindow chromeWindow)
+            {
+                chromeWindow.SetChromeGlassMode(Ink_Canvas.Windows.ChromeGlassMode.Complete);
+            }
+
+            var version = Environment.OSVersion.Version;
+            int hr = -1;
+            if (version >= Windows11SystemBackdropMinVersion)
+            {
+                int backdropValue = nativeType switch
+                {
+                    HandyControl.Tools.BackdropType.Mica => 2,
+                    HandyControl.Tools.BackdropType.Tabbed => 4,
+                    _ => 3
+                };
+                hr = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref backdropValue, sizeof(int));
+            }
+            else if (nativeType == HandyControl.Tools.BackdropType.Mica && version >= Windows11MicaMinVersion)
+            {
+                int enabled = 1;
+                hr = DwmSetWindowAttribute(hwnd, DwmwaMicaEffect, ref enabled, sizeof(int));
+            }
+
+            if (hr != 0)
+            {
+                return false;
+            }
+
+            SetDwmGlassFrameMargins(hwnd, -1, -1, -1, -1);
+            return true;
         }
 
         /// <summary>
         /// 最大化/还原会改变 HWND 区域与 WindowChrome；传统 AccentPolicy 在这种
         /// 状态迁移后可能被 DWM 丢弃，需要显式重写。返回值表示本次是否仍为传统效果。
         /// </summary>
-        public static bool ReapplyLegacyEffect(Window window, string backdropName, bool isDark)
+        public static bool ReapplyLegacyEffect(
+            Window window, string backdropName, bool isDark, bool forceReset = false)
         {
             if (window == null) return false;
 
             var mode = ParseBackdropMode(backdropName);
-            bool applied;
-            if (mode == WindowBackdropMode.Blur)
-            {
-                applied = TryApplyLegacyBlur(window);
-            }
-            else
-            {
-                applied = TryApplyLegacyAcrylic(window, GetLegacyAcrylicTint(isDark));
-            }
+            bool applied = mode == WindowBackdropMode.Blur
+                ? TryApplyLegacyAccent(window, AccentStateBlurBehind, Colors.Transparent, forceReset)
+                : TryApplyLegacyAccent(window, AccentStateAcrylicBlurBehind, GetLegacyAcrylicTint(isDark), forceReset);
 
             ApplyFrameChrome(window, applied);
             ApplyWindowCornerPreference(window);
             return applied;
         }
 
-        private static bool TryApplyLegacyAccent(Window window, int accentState, Color tint)
+        private static bool TryApplyLegacyAccent(
+            Window window, int accentState, Color tint, bool resetFirst = true)
         {
             if (window == null) throw new ArgumentNullException(nameof(window));
 
@@ -896,13 +955,20 @@ namespace Ink_Canvas.Helpers
                 GradientColor = ToGradientColor(tint)
             };
 
+            bool stateChanged = !AccentDragSessions.TryGetValue(window, out var existingSession)
+                || existingSession.AccentState != accentState;
             // Win10 上直接在三态之间切换（如 模糊 3 -> 亚克力 4）DWM 会忽略新策略，
             // 先重置为 Disabled 再设置目标状态，切换才会真正生效。
-            SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+            if (resetFirst || stateChanged)
+            {
+                SetAccentPolicy(hwnd, new AccentPolicy { AccentState = AccentStateDisabled });
+            }
+
             var applied = SetAccentPolicy(hwnd, accent);
             if (applied)
             {
                 TrackAccentForDrag(window, accent);
+                Ink_Canvas.Windows.HandyWindowChromeHelper.ClearWindowRegionOnWin11(hwnd);
             }
 
             return applied;
@@ -1117,17 +1183,24 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         private static void PrepareLegacyAcrylicWindow(Window window)
         {
-            try
+            if (window is Ink_Canvas.Windows.HandyChromeWindow chromeWindow)
             {
-                var chrome = WindowChrome.GetWindowChrome(window);
-                if (chrome != null && chrome.GlassFrameThickness != default(Thickness))
-                {
-                    chrome.GlassFrameThickness = default(Thickness);
-                }
+                chromeWindow.SetChromeGlassMode(Ink_Canvas.Windows.ChromeGlassMode.None);
             }
-            catch
+            else
             {
-                // 未挂 WindowChrome 的窗口不需要处理。
+                try
+                {
+                    var chrome = WindowChrome.GetWindowChrome(window);
+                    if (chrome != null && chrome.GlassFrameThickness != default(Thickness))
+                    {
+                        chrome.GlassFrameThickness = default(Thickness);
+                    }
+                }
+                catch
+                {
+                    // 未挂 WindowChrome 的窗口不需要处理。
+                }
             }
 
             EnsureTransparentCompositionBackground(window);
@@ -1136,11 +1209,22 @@ namespace Ink_Canvas.Helpers
         /// <summary>把 DWM 扩展玻璃框的四个边距清零，收回之前为 Mica/系统背景设置的 -1 玻璃框。</summary>
         private static void ResetDwmGlassFrame(IntPtr hwnd)
         {
+            SetDwmGlassFrameMargins(hwnd, 0, 0, 0, 0);
+        }
+
+        private static void SetDwmGlassFrameMargins(IntPtr hwnd, int left, int right, int top, int bottom)
+        {
             if (hwnd == IntPtr.Zero) return;
 
             try
             {
-                var margins = default(Margins);
+                var margins = new Margins
+                {
+                    Left = left,
+                    Right = right,
+                    Top = top,
+                    Bottom = bottom
+                };
                 DwmExtendFrameIntoClientArea(hwnd, ref margins);
             }
             catch

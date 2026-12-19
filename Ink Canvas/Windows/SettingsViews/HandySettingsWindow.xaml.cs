@@ -31,7 +31,7 @@ namespace Ink_Canvas.Windows.SettingsViews
     /// 只用 WPF 原生 + HandyControls 控件：hc:Window（自绘标题栏）、文字分节导航、
     /// hc:TextBox（搜索）。页面仍由 <see cref="SettingsPageCache"/> 提供，因此与旧 iNKORE 壳共享状态。
     /// </summary>
-    public partial class HandySettingsWindow : HandyControl.Controls.Window, ISettingsPageHost
+    public partial class HandySettingsWindow : HandyChromeWindow, ISettingsPageHost
     {
         private readonly Dictionary<string, SettingsNavItem> _navItems =
             new Dictionary<string, SettingsNavItem>(StringComparer.OrdinalIgnoreCase);
@@ -54,6 +54,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         private bool _backdropActive;
         private bool _backdropUsesLegacyAccent;
         private string _backdropName;
+        private WindowState _lastWindowState = WindowState.Normal;
 
         // 记录上一次应用的背景，用于区分“用户主动切换”和构造/状态变化时的重应用。
         private bool _backdropAppliedOnce;
@@ -123,9 +124,13 @@ namespace Ink_Canvas.Windows.SettingsViews
         /// </summary>
         private void OnWindowStateChanged(object sender, EventArgs e)
         {
+            bool fromMinimized = _lastWindowState == WindowState.Minimized;
+            _lastWindowState = WindowState;
+
             if (WindowState == WindowState.Minimized) return;
 
             SyncWindowBackdropSurface();
+            ApplyWindowFrameAppearance(_isDarkTheme, _backdropActive);
             if (!_backdropActive) return;
 
             Dispatcher.BeginInvoke(new Action(() =>
@@ -135,13 +140,14 @@ namespace Ink_Canvas.Windows.SettingsViews
                     if (_backdropUsesLegacyAccent)
                     {
                         Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyLegacyEffect(
-                            this, _backdropName, _isDarkTheme);
+                            this, _backdropName, _isDarkTheme, forceReset: fromMinimized);
                         EnsureWindowChromeCaption();
                         SyncWindowBackdropSurface();
                     }
                     else
                     {
                         Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyNativeEffect(this, _backdropName);
+                        ApplyDwmDarkMode(_isDarkTheme);
                     }
                 }
             }), DispatcherPriority.ContextIdle);
@@ -546,7 +552,6 @@ namespace Ink_Canvas.Windows.SettingsViews
                 _backdropName = backdropName;
                 _backdropActive = result.Applied;
                 _backdropUsesLegacyAccent = result.UsesLegacyAccent;
-                NormalizeWindowChrome();
                 EnsureWindowChromeCaption();
                 if (!_backdropActive)
                 {
@@ -608,31 +613,15 @@ namespace Ink_Canvas.Windows.SettingsViews
         }
 
         /// <summary>
-        /// hc 的 MicaHelper/ApplyWindowChrome 会重建 WindowChrome，可能丢掉 CaptionHeight 绑定；
-        /// 这里按 48px 标题栏重新固定标题栏命中高度，并保持玻璃框 -1 让 Mica 生效。
+        /// 同步 HandyChromeWindow 的玻璃框模式、边框外观与非客户区背景画刷。
         /// </summary>
         private void EnsureWindowChromeCaption()
         {
             if (Style == null) return;
-            var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
-            if (chrome == null) return;
-            HandyWindowChromeHelper.ApplyWindowChromeFlags(chrome);
-            System.Windows.Data.BindingOperations.ClearBinding(chrome, System.Windows.Shell.WindowChrome.CaptionHeightProperty);
-            chrome.CaptionHeight = NonClientAreaHeight;
-            // Mica 需要 DWM 扩展玻璃框（-1），而 Win10 的 AccentPolicy 亚克力必须把玻璃框归零，
-            // 否则 DWM 会为可调整大小的窗口画一层不透明系统边框底色，把亚克力整个盖住。
-            chrome.GlassFrameThickness = _backdropActive && _backdropUsesLegacyAccent
-                ? default(Thickness)
-                : _backdropActive ? new Thickness(-1) : default(Thickness);
-            chrome.ResizeBorderThickness = WindowState == WindowState.Maximized
-                ? default(Thickness)
-                : new Thickness(6);
-            // 系统标题栏已经交给自绘模板，但 DWM 默认仍会在扩展框顶部画一层
-            // 标题栏颜色（激活态就是系统强调色 #2475D1，半透明画刷叠上去得到 #225FA4）。
-            // 把 DWMWA_CAPTION_COLOR 设成 DWMWA_COLOR_NONE 后 DWM 不再画这层颜色，
-            // 标题栏区域就能和正文一样透出 Mica；此时背景画刷必须透明，否则会把 Mica 盖住。
-            ApplyCaptionColor();
-            HandyWindowChromeHelper.EnableTaskbarAnimation(this);
+            var glassMode = HandyWindowChromeHelper.GetChromeGlassMode(
+                _backdropActive, _backdropUsesLegacyAccent);
+            SetChromeGlassMode(glassMode);
+            ApplyWindowFrameAppearance(_isDarkTheme, _backdropActive);
             if (_backdropActive)
             {
                 NonClientAreaBackground = Brushes.Transparent;
@@ -644,51 +633,13 @@ namespace Ink_Canvas.Windows.SettingsViews
         }
 
         /// <summary>
-        /// 告诉 DWM 不要给标题栏区域画颜色（DWMWA_COLOR_NONE），
-        /// 否则窗口激活时扩展框顶部会出现一条系统强调色蓝带，且会把 Mica 挡住。
-        /// </summary>
-        private void ApplyCaptionColor()
-        {
-            try
-            {
-                var hwnd = new WindowInteropHelper(this).Handle;
-                if (hwnd == IntPtr.Zero) return;
-
-                int colorNone = DWMWA_COLOR_NONE;
-                int hr = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref colorNone, sizeof(int));
-                if (hr != 0)
-                {
-                    LogHelper.WriteLogToFile($"[Settings/Handy] 关闭标题栏颜色失败: hr=0x{hr:X8}", LogHelper.LogType.Info);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 关闭标题栏颜色异常: {ex.Message}", LogHelper.LogType.Info);
-            }
-        }
-
-        /// <summary>
-        /// 让 DWM 的深色标志跟着当前主题走。HandyControls 的 MicaHelper 只在
-        /// ApplicationTheme 为深色时写 DWMWA_USE_IMMERSIVE_DARK_MODE=1，切回浅色时不会清掉，
-        /// Mica 就一直是深色，浅色主题的深色文字压在深色背景上几乎看不见。
+        /// 让 DWM 的深色标志跟着当前主题走。
         /// </summary>
         private void ApplyDwmDarkMode(bool isDark)
         {
             try
             {
-                var hwnd = new WindowInteropHelper(this).Handle;
-                if (hwnd == IntPtr.Zero) return;
-
-                int value = isDark ? 1 : 0;
-                // 18985 之前的 Win10 只认属性 19，之后才支持 20。
-                int attribute = Environment.OSVersion.Version >= new Version(10, 0, 18985)
-                    ? DWMWA_USE_IMMERSIVE_DARK_MODE
-                    : DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY;
-                int hr = DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
-                if (hr != 0)
-                {
-                    LogHelper.WriteLogToFile($"[Settings/Handy] 设置 DWM 深色标志失败: hr=0x{hr:X8}", LogHelper.LogType.Info);
-                }
+                Ink_Canvas.Helpers.WindowBackdropHelper.ApplyImmersiveDarkMode(this, isDark);
             }
             catch (Exception ex)
             {
@@ -740,14 +691,6 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         #region DWM 窗口属性
 
-        private const int DWMWA_CAPTION_COLOR = 35;
-        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-        private const int DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19;
-        private const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
-
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-
         private bool _windowHooksApplied;
 
         /// <summary>
@@ -769,22 +712,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         #endregion
 
         /// <summary>
-        /// 兜底：只有没拿到 hc 窗口样式时才把玻璃框恢复成普通边框，
-        /// 否则 GlassFrameThickness=-1 叠在系统标题栏上会让客户区不绘制、点击穿透。
-        /// 正常应用 WindowWin10 后保留 -1，Mica 才能生效。
-        /// </summary>
-        private void NormalizeWindowChrome()
-        {
-            if (Style != null) return;
-            var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
-            if (chrome != null)
-            {
-                chrome.GlassFrameThickness = new Thickness(0, 0, 0, 1);
-            }
-        }
-
-        /// <summary>
-        /// 窗口完成首次渲染后再应用一次 DWM 背景。HandyControls 在构造阶段（窗口尚未显示）
+        /// 窗口完成首次渲染后再应用一次 DWM 背景。构造阶段（窗口尚未显示）
         /// 调用 DwmSetWindowAttribute，部分系统会在首帧丢弃该设置，导致 Mica 失效、窗口全透明。
         /// </summary>
         private void ReapplyWindowBackdrop()
@@ -802,7 +730,6 @@ namespace Ink_Canvas.Windows.SettingsViews
                     _backdropActive = result.Applied;
                     _backdropUsesLegacyAccent = result.UsesLegacyAccent;
                     ApplyDwmDarkMode(_isDarkTheme);
-                    NormalizeWindowChrome();
                     EnsureWindowChromeCaption();
                 }
                 catch (Exception ex)

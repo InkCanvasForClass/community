@@ -40,6 +40,8 @@ namespace InkCanvas.FloatingBar.Tests
             await MenuCases();
             await Case("Handy settings maximize keeps content in the work area and restores backdrop",
                 HandySettingsMaximizeAndRestore);
+            await Case("OOBE window maximize clamps to work area and strips native caption buttons",
+                OobeWindowMaximizeAndChrome);
             if (passed + failed == 0)
             {
                 Console.Error.WriteLine($"No test matches '{_filter}'.");

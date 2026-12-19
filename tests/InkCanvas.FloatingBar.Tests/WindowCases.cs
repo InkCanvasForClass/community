@@ -238,6 +238,13 @@ namespace InkCanvas.FloatingBar.Tests
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct ChromeRect
         {
             public int Left;
@@ -300,6 +307,18 @@ namespace InkCanvas.FloatingBar.Tests
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(
             IntPtr hwnd, int attribute, out int value, int size);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(
+            IntPtr hwnd, int attribute, out ChromeRect value, int size);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ClientToScreen(IntPtr hwnd, ref NativePoint point);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(
+            IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("kernel32.dll")]
         private static extern uint SetErrorMode(uint mode);
@@ -1458,8 +1477,135 @@ namespace InkCanvas.FloatingBar.Tests
             });
         }
 
+        private static bool GetHandyMicaHelperIsMica()
+        {
+            var field = typeof(HandyControl.Tools.MicaHelper).GetField(
+                "IsMica",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            Check(field != null, "HandyControl.Tools.MicaHelper.IsMica field missing");
+            return (bool)field.GetValue(null);
+        }
+
+        private static IntPtr PackScreenPoint(int x, int y) =>
+            new IntPtr(((y & 0xFFFF) << 16) | (x & 0xFFFF));
+
+        private static void AssertExtendedFrameMatchesWork(
+            IntPtr hwnd, ChromeRect work, string label)
+        {
+            if (!DwmCompositionHelper.IsCompositionEnabled()) return;
+
+            Check(DwmGetWindowAttribute(
+                      hwnd, 9, out ChromeRect extendedFrame, Marshal.SizeOf<ChromeRect>()) == 0,
+                $"{label}: DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS) failed");
+            Near(work.Left, extendedFrame.Left, $"{label}: extended frame left", 2);
+            Near(work.Top, extendedFrame.Top, $"{label}: extended frame top", 2);
+            Near(work.Right, extendedFrame.Right, $"{label}: extended frame right", 2);
+            Near(work.Bottom, extendedFrame.Bottom, $"{label}: extended frame bottom", 2);
+        }
+
+        private static void AssertHandyChromeMaximized(
+            HandyChromeWindow window, IntPtr hwnd, string label, bool isWin11)
+        {
+            var monitor = MonitorFromWindow(hwnd, 2);
+            Check(monitor != IntPtr.Zero, $"{label}: MonitorFromWindow failed");
+            var info = new ChromeMonitorInfo { Size = Marshal.SizeOf<ChromeMonitorInfo>() };
+            Check(GetMonitorInfo(monitor, ref info), $"{label}: GetMonitorInfo failed");
+
+            Near(0, window.Padding.Left, $"{label}: maximized padding left");
+            Near(0, window.Padding.Top, $"{label}: maximized padding top");
+            Near(0, window.Padding.Right, $"{label}: maximized padding right");
+            Near(0, window.Padding.Bottom, $"{label}: maximized padding bottom");
+
+            AssertExtendedFrameMatchesWork(hwnd, info.Work, label);
+
+            Check(GetClientRect(hwnd, out ChromeRect clientRect), $"{label}: GetClientRect failed");
+            var clientOrigin = new NativePoint();
+            Check(ClientToScreen(hwnd, ref clientOrigin), $"{label}: ClientToScreen failed");
+            Near(info.Work.Left, clientOrigin.X, $"{label}: maximized client left", 2);
+            Near(info.Work.Top, clientOrigin.Y, $"{label}: maximized client top", 2);
+            Near(info.Work.Right, clientOrigin.X + (clientRect.Right - clientRect.Left),
+                $"{label}: maximized client right", 2);
+            Near(info.Work.Bottom, clientOrigin.Y + (clientRect.Bottom - clientRect.Top),
+                $"{label}: maximized client bottom", 2);
+
+            var rootVisual = VisualTreeHelper.GetChild(window, 0) as FrameworkElement;
+            Check(rootVisual != null, $"{label}: missing template root visual");
+            var rootOrigin = rootVisual.PointToScreen(new Point(0, 0));
+            var rootEnd = rootVisual.PointToScreen(new Point(rootVisual.ActualWidth, rootVisual.ActualHeight));
+            Near(info.Work.Left, rootOrigin.X, $"{label}: maximized root visual left", 2);
+            Near(info.Work.Top, rootOrigin.Y, $"{label}: maximized root visual top", 2);
+            Near(info.Work.Right, rootEnd.X, $"{label}: maximized root visual right", 2);
+            Near(info.Work.Bottom, rootEnd.Y, $"{label}: maximized root visual bottom", 2);
+
+            int rightTopHit = SendMessage(
+                hwnd, 0x0084, IntPtr.Zero, PackScreenPoint(info.Work.Right - 1, info.Work.Top)).ToInt32();
+            Check(rightTopHit == 1,
+                $"{label}: maximized top-right WM_NCHITTEST expected HTCLIENT(1), got {rightTopHit}");
+            int captionHit = SendMessage(
+                hwnd, 0x0084, IntPtr.Zero, PackScreenPoint(info.Work.Left + 360, info.Work.Top + 12)).ToInt32();
+            Check(captionHit == 2,
+                $"{label}: maximized caption WM_NCHITTEST expected HTCAPTION(2), got {captionHit}");
+
+            Near(48, window.NonClientAreaHeight, $"{label}: maximized caption height");
+
+            var chrome = WindowChrome.GetWindowChrome(window);
+            Check(chrome != null, $"{label}: lost WindowChrome");
+            Check(!chrome.UseAeroCaptionButtons,
+                $"{label}: WindowChrome still enables Aero caption buttons");
+            Check(chrome.NonClientFrameEdges == NonClientFrameEdges.None,
+                $"{label}: WindowChrome still reserves native frame edges");
+            Near(0, chrome.CornerRadius.TopLeft + chrome.CornerRadius.TopRight +
+                chrome.CornerRadius.BottomLeft + chrome.CornerRadius.BottomRight,
+                $"{label}: WindowChrome native corner radius");
+            Near(48, chrome.CaptionHeight, $"{label}: WindowChrome caption height");
+            Near(0, chrome.ResizeBorderThickness.Left + chrome.ResizeBorderThickness.Top +
+                chrome.ResizeBorderThickness.Right + chrome.ResizeBorderThickness.Bottom,
+                $"{label}: maximized resize border");
+
+            Check(window.WindowStyle == WindowStyle.SingleBorderWindow,
+                $"{label}: lost SingleBorderWindow style needed by DWM");
+            Check(window.ShowNonClientArea,
+                $"{label}: HandyControls custom title bar was disabled");
+
+            int style = GetWindowLong(hwnd, -16);
+            Check((style & 0x00080000) == 0,
+                $"{label}: WS_SYSMENU still set (duplicate native caption buttons!): 0x{style:X8}");
+            Check((style & 0x00C70000) == 0x00C70000,
+                $"{label}: missing WS_CAPTION|WS_THICKFRAME|WS_MINIMIZEBOX|WS_MAXIMIZEBOX: 0x{style:X8}");
+
+            Check(!GetHandyMicaHelperIsMica(),
+                $"{label}: global MicaHelper.IsMica was set (triggers FixCut focus-stealing)");
+
+            if (isWin11)
+            {
+                Near(0, window.BorderThickness.Left + window.BorderThickness.Top +
+                    window.BorderThickness.Right + window.BorderThickness.Bottom,
+                    $"{label}: Win11 BorderThickness should be 0");
+                if (DwmCompositionHelper.IsCompositionEnabled())
+                {
+                    Check(DwmGetWindowAttribute(hwnd, 33, out int cornerPref, sizeof(int)) == 0
+                          && cornerPref == 2,
+                        $"{label}: Win11 DWMWA_WINDOW_CORNER_PREFERENCE should be DWMWCP_ROUND");
+                    IntPtr probeRegion = CreateRectRgn(0, 0, 0, 0);
+                    try
+                    {
+                        Check(GetWindowRgn(hwnd, probeRegion) == 0,
+                            $"{label}: Win11 HWND should not have a clipping HRGN");
+                    }
+                    finally
+                    {
+                        if (probeRegion != IntPtr.Zero) DeleteObject(probeRegion);
+                    }
+                }
+            }
+        }
+
         private async Task HandySettingsMaximizeAndRestore()
         {
+            var isWin11 = Environment.OSVersion.Version >= new Version(10, 0, 22000);
+            var originalBackdrop = SettingsManager.Settings.Appearance.WindowBackdrop;
+            SettingsManager.Settings.Appearance.WindowBackdrop = "Acrylic10";
+
             var settingsWindow = new HandySettingsWindow
             {
                 WindowStartupLocation = WindowStartupLocation.Manual,
@@ -1474,72 +1620,173 @@ namespace InkCanvas.FloatingBar.Tests
                 await System.Windows.Threading.Dispatcher.Yield(
                     System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
+                var hwnd = new WindowInteropHelper(settingsWindow).Handle;
+                Check(hwnd != IntPtr.Zero, "settings window has no HWND");
+
+                var normalChrome = WindowChrome.GetWindowChrome(settingsWindow);
+                Check(normalChrome != null, "settings window missing normal WindowChrome");
+                Near(6, normalChrome.ResizeBorderThickness.Left, "normal resize border left");
+
+                // Exercise None mode first
+                settingsWindow.ApplyWindowBackdrop("None");
+                await Task.Delay(350);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var noneChrome = WindowChrome.GetWindowChrome(settingsWindow);
+                Check(noneChrome != null && noneChrome.GlassFrameThickness == new Thickness(0, 0, 0, 1),
+                    $"settings None GlassFrameThickness mismatch: {noneChrome?.GlassFrameThickness}");
+                if (isWin11 && DwmCompositionHelper.IsCompositionEnabled())
+                {
+                    IntPtr probeRegion = CreateRectRgn(0, 0, 0, 0);
+                    try
+                    {
+                        Check(GetWindowRgn(hwnd, probeRegion) == 0,
+                            "settings None mode set a window region on Win11");
+                    }
+                    finally
+                    {
+                        if (probeRegion != IntPtr.Zero) DeleteObject(probeRegion);
+                    }
+                }
+
+                // Exercise Mica mode (native on Win11 / legacy fallback on Win10)
+                settingsWindow.ApplyWindowBackdrop("Mica");
+                await Task.Delay(350);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var micaChrome = WindowChrome.GetWindowChrome(settingsWindow);
+                Check(micaChrome != null, "settings Mica missing WindowChrome");
+                if (isWin11)
+                {
+                    Check(micaChrome.GlassFrameThickness == new Thickness(-1),
+                        $"settings Win11 Mica GlassFrameThickness mismatch: {micaChrome.GlassFrameThickness}");
+                }
+                Check(!GetHandyMicaHelperIsMica(),
+                    "settings Mica must not call HandyControl.Tools.MicaHelper.Apply");
+
+                // Exercise Acrylic10 (legacy AccentPolicy on both Win10 and Win11)
+                settingsWindow.ApplyWindowBackdrop("Acrylic10");
+                await Task.Delay(350);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var acrylicChrome = WindowChrome.GetWindowChrome(settingsWindow);
+                Check(acrylicChrome != null && acrylicChrome.GlassFrameThickness == default(Thickness),
+                    $"settings Acrylic10 GlassFrameThickness mismatch: {acrylicChrome?.GlassFrameThickness}");
+                Check(WindowBackdropHelper.IsLegacyAccentApplied(settingsWindow),
+                    "legacy backdrop was not active before maximize");
+
                 settingsWindow.WindowState = WindowState.Maximized;
                 await Until("settings window maximized",
                     () => settingsWindow.WindowState == WindowState.Maximized && settingsWindow.IsLoaded);
                 await System.Windows.Threading.Dispatcher.Yield(
                     System.Windows.Threading.DispatcherPriority.Loaded);
 
-                var hwnd = new WindowInteropHelper(settingsWindow).Handle;
-                Check(hwnd != IntPtr.Zero, "settings window has no HWND");
-
                 await Hold("maximized Handy window geometry", () =>
-                {
-                    var monitor = MonitorFromWindow(hwnd, 2);
-                    Check(monitor != IntPtr.Zero, "MonitorFromWindow failed");
-                    var info = new ChromeMonitorInfo { Size = Marshal.SizeOf<ChromeMonitorInfo>() };
-                    Check(GetMonitorInfo(monitor, ref info), "GetMonitorInfo failed");
-                    var expectedPadding = HandyControl.Tools.WindowHelper.WindowMaximizedPadding;
-                    Near(expectedPadding.Left, settingsWindow.Padding.Left, "maximized padding left");
-                    Near(expectedPadding.Top, settingsWindow.Padding.Top, "maximized padding top");
-                    Near(expectedPadding.Right, settingsWindow.Padding.Right, "maximized padding right");
-                    Near(expectedPadding.Bottom, settingsWindow.Padding.Bottom, "maximized padding bottom");
+                    AssertHandyChromeMaximized(settingsWindow, hwnd, "HandySettings", isWin11));
 
-                    var contentOrigin = settingsWindow.PointToScreen(
-                        new Point(settingsWindow.Padding.Left, settingsWindow.Padding.Top));
-                    var contentEnd = settingsWindow.PointToScreen(new Point(
-                        settingsWindow.ActualWidth - settingsWindow.Padding.Right,
-                        settingsWindow.ActualHeight - settingsWindow.Padding.Bottom));
-                    Near(info.Work.Left, contentOrigin.X, "maximized content left", 1);
-                    Near(info.Work.Top, contentOrigin.Y, "maximized content top", 1);
-                    Near(info.Work.Right, contentEnd.X, "maximized content right", 1);
-                    Near(info.Work.Bottom, contentEnd.Y, "maximized content bottom", 1);
-                    Near(56, settingsWindow.NonClientAreaHeight, "maximized caption height");
+                Check(WindowBackdropHelper.IsLegacyAccentApplied(settingsWindow),
+                    "legacy backdrop was not active while maximized");
 
-                    var chrome = WindowChrome.GetWindowChrome(settingsWindow);
-                    Check(chrome != null, "settings window lost WindowChrome");
-                    Check(!chrome.UseAeroCaptionButtons,
-                        "WindowChrome still draws native Aero caption buttons");
-                    Check(chrome.NonClientFrameEdges == NonClientFrameEdges.None,
-                        "WindowChrome still reserves native frame edges");
-                    Near(0, chrome.CornerRadius.TopLeft + chrome.CornerRadius.TopRight +
-                        chrome.CornerRadius.BottomLeft + chrome.CornerRadius.BottomRight,
-                        "WindowChrome native corner radius");
-                    Near(56, chrome.CaptionHeight, "WindowChrome caption height");
-                    Near(0, chrome.ResizeBorderThickness.Left + chrome.ResizeBorderThickness.Top +
-                        chrome.ResizeBorderThickness.Right + chrome.ResizeBorderThickness.Bottom,
-                        "maximized resize border");
-                    Check(settingsWindow.WindowStyle == WindowStyle.SingleBorderWindow,
-                        "Handy window lost the native style needed by DWM");
-                    Check(settingsWindow.ShowNonClientArea,
-                        "HandyControls custom title bar was disabled");
-                    int style = GetWindowLong(hwnd, -16);
-                    Check((style & 0x00C00000) == 0x00C00000,
-                        $"native WS_CAPTION missing for DWM animation: 0x{style:X8}");
-                    Check((style & 0x00040000) == 0x00040000,
-                        $"native WS_THICKFRAME missing for DWM animation: 0x{style:X8}");
-                });
+                // Also verify maximized bounds under Mica (GlassFrameThickness = -1 on Win11).
+                settingsWindow.ApplyWindowBackdrop("Mica");
+                await Task.Delay(350);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var maxMonitor = MonitorFromWindow(hwnd, 2);
+                var maxInfo = new ChromeMonitorInfo { Size = Marshal.SizeOf<ChromeMonitorInfo>() };
+                Check(GetMonitorInfo(maxMonitor, ref maxInfo), "HandySettings Mica: GetMonitorInfo failed");
+                AssertExtendedFrameMatchesWork(hwnd, maxInfo.Work, "HandySettings Mica");
 
-                Check(Ink_Canvas.Helpers.WindowBackdropHelper.IsLegacyAccentApplied(settingsWindow),
-                    "legacy backdrop was not active before restore");
+                settingsWindow.ApplyWindowBackdrop("Acrylic10");
+                await Task.Delay(350);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
                 settingsWindow.WindowState = WindowState.Normal;
-                await Task.Delay(700);
-                Check(Ink_Canvas.Helpers.WindowBackdropHelper.IsLegacyAccentApplied(settingsWindow),
+                await Until("settings window restored",
+                    () => settingsWindow.WindowState == WindowState.Normal);
+                await Task.Delay(400);
+                Check(WindowBackdropHelper.IsLegacyAccentApplied(settingsWindow),
                     "legacy backdrop was not restored after leaving maximized state");
+                Near(6, WindowChrome.GetWindowChrome(settingsWindow).ResizeBorderThickness.Left,
+                    "restored resize border left");
             }
             finally
             {
+                SettingsManager.Settings.Appearance.WindowBackdrop = originalBackdrop;
                 settingsWindow.Close();
+            }
+        }
+
+        private async Task OobeWindowMaximizeAndChrome()
+        {
+            var isWin11 = Environment.OSVersion.Version >= new Version(10, 0, 22000);
+            var oobeSettings = new Settings();
+            oobeSettings.Appearance.WindowBackdrop = "None";
+
+            var oobeWindow = new OobeWindow(oobeSettings)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                Opacity = 0
+            };
+
+            try
+            {
+                oobeWindow.Show();
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                var hwnd = new WindowInteropHelper(oobeWindow).Handle;
+                Check(hwnd != IntPtr.Zero, "OOBE window has no HWND");
+
+                var normalWidth = oobeWindow.Width;
+                var normalHeight = oobeWindow.Height;
+
+                // Test backdrop switching on OOBE
+                var noneResult = OobeWindowChrome.ApplyBackdrop(oobeWindow, "None");
+                Check(!noneResult.Applied, "OOBE None backdrop should not report applied");
+                Check(WindowChrome.GetWindowChrome(oobeWindow).GlassFrameThickness == new Thickness(0, 0, 0, 1),
+                    "OOBE None GlassFrameThickness should be (0,0,0,1)");
+
+                var micaResult = OobeWindowChrome.ApplyBackdrop(oobeWindow, "Mica");
+                if (isWin11)
+                {
+                    Check(micaResult.Applied && !micaResult.UsesLegacyAccent,
+                        "OOBE Win11 Mica should apply native backdrop");
+                    Check(WindowChrome.GetWindowChrome(oobeWindow).GlassFrameThickness == new Thickness(-1),
+                        "OOBE Win11 Mica GlassFrameThickness should be -1");
+                }
+
+                var acrylicResult = OobeWindowChrome.ApplyBackdrop(oobeWindow, "Acrylic10");
+                Check(acrylicResult.Applied && acrylicResult.UsesLegacyAccent,
+                    "OOBE Acrylic10 should apply legacy AccentPolicy");
+                Check(WindowChrome.GetWindowChrome(oobeWindow).GlassFrameThickness == default(Thickness),
+                    "OOBE Acrylic10 GlassFrameThickness should be 0");
+
+                oobeWindow.WindowState = WindowState.Maximized;
+                await Until("OOBE window maximized",
+                    () => oobeWindow.WindowState == WindowState.Maximized && oobeWindow.IsLoaded);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.Loaded);
+
+                await Hold("maximized OOBE window geometry", () =>
+                    AssertHandyChromeMaximized(oobeWindow, hwnd, "OobeWindow", isWin11));
+
+                oobeWindow.WindowState = WindowState.Normal;
+                await Until("OOBE window restored",
+                    () => oobeWindow.WindowState == WindowState.Normal);
+                await Task.Delay(300);
+                Near(normalWidth, oobeWindow.Width, "OOBE restored width", 2);
+                Near(normalHeight, oobeWindow.Height, "OOBE restored height", 2);
+                int restoredStyle = GetWindowLong(hwnd, -16);
+                Check((restoredStyle & 0x00080000) == 0,
+                    $"OOBE restored window regained WS_SYSMENU: 0x{restoredStyle:X8}");
+            }
+            finally
+            {
+                oobeWindow.Close();
             }
         }
 
