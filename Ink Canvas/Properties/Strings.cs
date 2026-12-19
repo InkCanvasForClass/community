@@ -688,6 +688,12 @@ namespace Ink_Canvas.Properties
             dict["InkRecog_BlockRectFakePressure"] = ("CanvasStrings", "InkRecog_BlockRectFakePressure");
             dict["InkRecog_BlockTriFakePressure"] = ("CanvasStrings", "InkRecog_BlockTriFakePressure");
             dict["InkRecog_EnableInkRecognition"] = ("CanvasStrings", "InkRecog_EnableInkRecognition");
+            dict["InkRecog_SolidGeometry"] = ("CanvasStrings", "InkRecog_SolidGeometry");
+            dict["InkRecog_SolidGeometryContext"] = ("CanvasStrings", "InkRecog_SolidGeometryContext");
+            dict["InkRecog_SolidCuboid"] = ("CanvasStrings", "InkRecog_SolidCuboid");
+            dict["InkRecog_SolidSquarePyramid"] = ("CanvasStrings", "InkRecog_SolidSquarePyramid");
+            dict["InkRecog_SolidTriangularPrism"] = ("CanvasStrings", "InkRecog_SolidTriangularPrism");
+            dict["InkRecog_SolidTetrahedron"] = ("CanvasStrings", "InkRecog_SolidTetrahedron");
             dict["InkRecog_FixEllipse"] = ("CanvasStrings", "InkRecog_FixEllipse");
             dict["InkRecog_FixRectangle"] = ("CanvasStrings", "InkRecog_FixRectangle");
             dict["InkRecog_FixTriangle"] = ("CanvasStrings", "InkRecog_FixTriangle");
