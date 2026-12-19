@@ -637,7 +637,9 @@ namespace Ink_Canvas
                 bool runRegularShapeRecognition = ShapeRecognitionRouter.ShouldRunShapeRecognition(
                     Settings.InkToShape.IsInkToShapeEnabled,
                     ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine));
-                if (runRegularShapeRecognition || Settings.InkToShape.EnableSolidGeometryRecognition)
+                bool runSolidGeometryRecognition = Settings.InkToShape.IsInkToShapeEnabled &&
+                    Settings.InkToShape.EnableSolidGeometryRecognition;
+                if (runRegularShapeRecognition || runSolidGeometryRecognition)
                 {
                     async Task InkToShapeProcessCoreAsync()
                     {
@@ -670,7 +672,7 @@ namespace Ink_Canvas
                                 ? straightStrokeForHandwritingKey
                                 : e.Stroke;
                             var geometryResult = InkGeometryRecognitionResult.Empty;
-                            if (Settings.InkToShape.EnableSolidGeometryRecognition)
+                            if (runSolidGeometryRecognition)
                             {
                                 geometryResult = InkGeometrySemanticRecognizer.Recognize(
                                     inkCanvas.Strokes,
