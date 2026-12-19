@@ -1452,6 +1452,35 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             _defaultConfigEnsured = true;
         }
 
+        private static void MigrateFreezeToolbarItem(ToolbarLayoutSettings layout, string configName)
+        {
+            if (layout?.Components == null) return;
+
+            // Remove the temporary standalone background-freeze item introduced by
+            // earlier builds, then guarantee the unified freeze action exists in
+            // layouts created before this feature was added.
+            int removedLegacyItem = StripPluginEntry(
+                layout.Components, "builtin.screenBackgroundFreeze");
+            bool addedUnifiedItem = false;
+
+            if (!ContainsComponent(layout.Components, "builtin.inkFreeze"))
+            {
+                layout.Components.Add(new ToolbarComponentEntry
+                {
+                    Id = "builtin.inkFreeze",
+                    HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed()
+                });
+                addedUnifiedItem = true;
+            }
+
+            if (!addedUnifiedItem && removedLegacyItem == 0) return;
+
+            SaveConfigFile(configName, layout);
+            LogHelper.WriteLogToFile(
+                $"ToolbarRegistry: 已迁移工具栏冻结组件 [{configName}]（移除旧独立项并确保统一冻结按钮存在）",
+                LogHelper.LogType.Info);
+        }
+
         public static ToolbarLayoutSettings LoadActiveConfig()
         {
             var configName = SettingsManager.Settings?.ToolbarConfigName;
@@ -1460,19 +1489,24 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
             var layout = LoadConfigFile(configName);
             if (layout != null && layout.Components != null && layout.Components.Count > 0)
+            {
+                MigrateFreezeToolbarItem(layout, configName);
                 return layout;
+            }
 
             var files = ListConfigFiles();
             if (files.Count > 0 && files[0] != configName)
             {
                 layout = LoadConfigFile(files[0]);
                 if (layout != null && layout.Components != null && layout.Components.Count > 0)
+                {
+                    MigrateFreezeToolbarItem(layout, files[0]);
                     return layout;
+                }
             }
 
             return CreateDefaultLayout();
         }
-
         /// <summary>
         /// 修正旧版配置文件中 ConditionId 大小写不一致的问题。
         /// 例如旧版使用 "isPptMode"，新版代码使用 "isPPTMode"，

@@ -410,6 +410,8 @@ namespace Ink_Canvas.Properties
             dict["FloatingBar_ClearAndMouse"] = ("FloatingBarStrings", "FloatingBar_ClearAndMouse");
             dict["FloatingBar_ExitButton"] = ("FloatingBarStrings", "FloatingBar_ExitButton");
             dict["FloatingBar_Freeze"] = ("FloatingBarStrings", "FloatingBar_Freeze");
+            dict["FloatingBar_FreezeBackground"] = ("FloatingBarStrings", "FloatingBar_FreezeBackground");
+            dict["FloatingBar_UnfreezeBackground"] = ("FloatingBarStrings", "FloatingBar_UnfreezeBackground");
             dict["FloatingBar_Geometry"] = ("FloatingBarStrings", "FloatingBar_Geometry");
             dict["FloatingBar_Gesture_MultiTouchWriting"] = ("FloatingBarStrings", "FloatingBar_Gesture_MultiTouchWriting");
             dict["FloatingBar_Gesture_TwoFingerRotate"] = ("FloatingBarStrings", "FloatingBar_Gesture_TwoFingerRotate");
