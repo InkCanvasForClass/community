@@ -27,6 +27,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private bool _marketSubscribed;
 
+        // Prevent stale README responses from replacing the currently selected plugin's document.
+        private long _readmeRequestVersion;
+        private System.Threading.CancellationTokenSource _readmeLoadCancellation;
+        private string _activeReadmeUrl;
+        private string _loadedReadmeUrl;
+        private bool _readmeLoading;
+
         public PluginMarketplacePage()
         {
             InitializeComponent();
@@ -207,6 +214,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void Page_Unloaded(object sender, RoutedEventArgs e)
         {
+            CancelReadmeLoad();
             _market.PropertyChanged -= Market_PropertyChanged;
             _marketSubscribed = false;
         }
@@ -399,6 +407,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void ShowEmptyState()
         {
+            CancelReadmeLoad();
+            DetailReadmeViewer.Document = null;
+            DetailReadmeFallback.Visibility = Visibility.Collapsed;
             _selectedPlugin = null;
             EmptyStatePanel.Visibility = Visibility.Visible;
             DetailPanel.Visibility = Visibility.Collapsed;
@@ -446,49 +457,120 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
 
             // 说明文档
-            DetailReadmeFallback.Visibility = Visibility.Collapsed;
-            DetailReadmeViewer.Document = null;
-            if (!string.IsNullOrEmpty(p.ReadmeUrl))
+            ShowReadme(p.ReadmeUrl);
+        }
+
+        private void ShowReadme(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
             {
-                DetailReadmeViewer.Document = new System.Windows.Documents.FlowDocument
-                {
-                    Background = System.Windows.Media.Brushes.Transparent
-                };
-                DetailReadmeViewer.Document.Blocks.Add(new System.Windows.Documents.Paragraph(
-                    new System.Windows.Documents.Run(PluginStrings.Market_ReadmeLoading)));
-                _ = LoadReadmeAsync(p.ReadmeUrl);
-            }
-            else
-            {
+                CancelReadmeLoad();
+                DetailReadmeViewer.Document = null;
                 DetailReadmeFallback.Visibility = Visibility.Visible;
+                return;
+            }
+
+            // 市场刷新可能替换 MergedPluginInfo 实例，但 README URL 未变时无需重新请求。
+            if (string.Equals(_activeReadmeUrl, url, StringComparison.OrdinalIgnoreCase)
+                && (_readmeLoading || string.Equals(_loadedReadmeUrl, url, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            CancelReadmeLoad();
+            var requestVersion = ++_readmeRequestVersion;
+            var cancellation = new System.Threading.CancellationTokenSource();
+            _readmeLoadCancellation = cancellation;
+            _activeReadmeUrl = url;
+            _readmeLoading = true;
+            _loadedReadmeUrl = null;
+
+            DetailReadmeFallback.Visibility = Visibility.Collapsed;
+            DetailReadmeViewer.Document = new System.Windows.Documents.FlowDocument
+            {
+                Background = System.Windows.Media.Brushes.Transparent
+            };
+            DetailReadmeViewer.Document.Blocks.Add(new System.Windows.Documents.Paragraph(
+                new System.Windows.Documents.Run(PluginStrings.Market_ReadmeLoading)));
+
+            _ = LoadReadmeAsync(url, requestVersion, cancellation);
+        }
+
+        private void CancelReadmeLoad()
+        {
+            ++_readmeRequestVersion;
+            var cancellation = _readmeLoadCancellation;
+            _readmeLoadCancellation = null;
+            _activeReadmeUrl = null;
+            _loadedReadmeUrl = null;
+            _readmeLoading = false;
+            if (cancellation != null)
+            {
+                try { cancellation.Cancel(); }
+                catch (ObjectDisposedException) { }
             }
         }
 
-        private async System.Threading.Tasks.Task LoadReadmeAsync(string url)
+        private bool IsCurrentReadmeRequest(long requestVersion, string url)
+        {
+            return requestVersion == _readmeRequestVersion
+                && IsLoaded
+                && string.Equals(_activeReadmeUrl, url, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(_selectedPlugin?.ReadmeUrl, url, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async System.Threading.Tasks.Task LoadReadmeAsync(
+            string url,
+            long requestVersion,
+            System.Threading.CancellationTokenSource cancellation)
         {
             try
             {
-                string text;
+                string content;
                 using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) })
                 {
-                    text = await http.GetStringAsync(url);
+                    content = await http.GetStringAsync(url, cancellation.Token).ConfigureAwait(false);
                 }
 
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                 Dispatcher.Invoke(() =>
                 {
+                    if (!IsCurrentReadmeRequest(requestVersion, url)) return;
                     var renderer = new Ink_Canvas.Plugins.PluginReadmeRenderer();
-                    var doc = renderer.Render(text);
-                    DetailReadmeViewer.Document = doc;
+                    DetailReadmeViewer.Document = renderer.Render(content);
+                    _loadedReadmeUrl = url;
+                    DetailReadmeFallback.Visibility = Visibility.Collapsed;
                 });
             }
-            catch
+            catch (System.Threading.OperationCanceledException)
             {
+                // Selection changed or the page was unloaded; this is not a README failure.
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"PluginMarketplacePage | README load failed ({url}): {ex}");
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                 Dispatcher.Invoke(() =>
                 {
+                    if (!IsCurrentReadmeRequest(requestVersion, url)) return;
                     DetailReadmeFallback.Text = PluginStrings.Market_ReadmeLoadFailed;
                     DetailReadmeFallback.Visibility = Visibility.Visible;
                     DetailReadmeViewer.Document = null;
                 });
+            }
+            finally
+            {
+                if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (requestVersion == _readmeRequestVersion
+                            && ReferenceEquals(_readmeLoadCancellation, cancellation))
+                        {
+                            _readmeLoading = false;
+                            _readmeLoadCancellation = null;
+                        }
+                    });
+                }
+                cancellation.Dispose();
             }
         }
 
