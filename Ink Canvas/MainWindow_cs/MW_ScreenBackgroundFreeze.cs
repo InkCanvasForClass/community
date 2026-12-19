@@ -3,6 +3,7 @@ using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -21,6 +22,9 @@ namespace Ink_Canvas
     /// </summary>
     public partial class MainWindow : PerformanceTransparentWin
     {
+        private const uint Srccopy = 0x00CC0020;
+        private const uint CaptureBlt = 0x40000000;
+
         private bool _screenFreezeCaptureInProgress;
         private int _screenFreezeCaptureGeneration;
 
@@ -128,7 +132,7 @@ namespace Ink_Canvas
         {
             var handle = new WindowInteropHelper(this).Handle;
             if (!GetScreenFreezeWindowRect(handle, out var nativeBounds))
-                throw new InvalidOperationException("无法获取冻结背景窗口的屏幕范围。");
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "无法获取冻结背景窗口的屏幕范围。");
 
             // Capture exactly the visible overlay bounds. In the Windows 11
             // avoid-full-screen path the overlay may occupy only the working area;
@@ -142,17 +146,30 @@ namespace Ink_Canvas
                 throw new InvalidOperationException("冻结背景窗口范围无效。");
 
             var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            IntPtr screenDc = IntPtr.Zero;
+            IntPtr bitmapDc = IntPtr.Zero;
             try
             {
-                using (var graphics = Graphics.FromImage(bitmap))
+                // CopyFromScreen validates CopyPixelOperation with Enum.IsDefined and
+                // rejects the SourceCopy | CaptureBlt combination. BitBlt accepts the
+                // native raster-operation flags directly, including CAPTUREBLT.
+                screenDc = GetDC(IntPtr.Zero);
+                if (screenDc == IntPtr.Zero)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "无法获取桌面设备上下文。");
+
+                bitmapDc = bitmap.GetHdc();
+                if (!BitBlt(
+                    bitmapDc,
+                    0,
+                    0,
+                    bounds.Width,
+                    bounds.Height,
+                    screenDc,
+                    bounds.Left,
+                    bounds.Top,
+                    Srccopy | CaptureBlt))
                 {
-                    graphics.CopyFromScreen(
-                        bounds.Left,
-                        bounds.Top,
-                        0,
-                        0,
-                        bounds.Size,
-                        CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "复制屏幕背景失败。");
                 }
 
                 return bitmap;
@@ -161,6 +178,13 @@ namespace Ink_Canvas
             {
                 bitmap.Dispose();
                 throw;
+            }
+            finally
+            {
+                if (bitmapDc != IntPtr.Zero)
+                    bitmap.ReleaseHdc(bitmapDc);
+                if (screenDc != IntPtr.Zero)
+                    ReleaseDC(IntPtr.Zero, screenDc);
             }
         }
 
@@ -195,6 +219,25 @@ namespace Ink_Canvas
         [DllImport("user32.dll", EntryPoint = "GetWindowRect", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetScreenFreezeWindowRect(IntPtr hWnd, out NativeRect rect);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDc);
+
+        [DllImport("gdi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool BitBlt(
+            IntPtr hdcDest,
+            int xDest,
+            int yDest,
+            int width,
+            int height,
+            IntPtr hdcSource,
+            int xSource,
+            int ySource,
+            uint rasterOperation);
 
         [DllImport("gdi32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
