@@ -422,6 +422,8 @@ namespace Ink_Canvas
 
         public App()
         {
+            Windows7CompatibilityBootstrap.SuppressWindowsLoaderDialogs();
+
             // 最早期的启动日志：子进程若在构造函数阶段崩溃（如 0xC0000374 堆损坏），
             // 这条日志能确认崩溃发生在构造函数入口之前还是之后，配合 PageHeap 定位。
             try

@@ -41,6 +41,7 @@ namespace InkCanvas.LiquidGlassMagHost
         [STAThread]
         private static int Main(string[] args)
         {
+            Ink_Canvas.Helpers.Windows7CompatibilityBootstrap.SuppressWindowsLoaderDialogs();
             Console.Error.WriteLine($"[MagHost] starting, pid={Environment.ProcessId}, threadApt={Thread.CurrentThread.GetApartmentState()}");
 
             // STA + 消息泵：Magnification API 依赖创建线程的消息队列。

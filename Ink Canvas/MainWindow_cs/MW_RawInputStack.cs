@@ -402,8 +402,11 @@ namespace Ink_Canvas
             {
                 if (InputThread.RequestReRegister())
                 {
-                    LogHelper.WriteLogToFile($"[Raw输入] 重新注册 0x0D 数字化器（{reason}）",
-                        LogHelper.LogType.Trace);
+                    if (ShouldLogRawInputDiagnostics())
+                    {
+                        LogHelper.WriteLogToFile($"[Raw输入] 重新注册 0x0D 数字化器（{reason}）",
+                            LogHelper.LogType.Trace);
+                    }
                 }
                 else
                 {
@@ -416,6 +419,12 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile($"[Raw输入] 重新注册异常（{reason}）：{ex.Message}",
                     LogHelper.LogType.Warning);
             }
+        }
+
+        private static bool ShouldLogRawInputDiagnostics()
+        {
+            return Settings?.Input?.ShowInputDebug == true
+                || Settings?.Advanced?.IsRealtimeInkDebugLogEnabled == true;
         }
 
         /// <summary>
@@ -2183,7 +2192,13 @@ namespace Ink_Canvas
 
         private void AbortRawContacts()
         {
-            LogAbortDump("AbortRawContacts");
+            bool hadRawState = _rawContacts.Count > 0
+                || _rawPalmActive || _rawPalmGroupActive || _rawPalmGroupTracking
+                || _rawGestureActive || _rawDecIds.Count > 0
+                || _rawSuppressedWpfTouches.Count > 0 || _rawSuppressedWpfStyli.Count > 0
+                || isPalmEraserActive;
+            if (hadRawState)
+                LogAbortDump("AbortRawContacts");
             foreach (var pair in _rawContacts)
             {
                 if (!pair.Value.StrokeActive) continue;
@@ -2754,6 +2769,8 @@ namespace Ink_Canvas
             if (!IsRawInputStackEnabled || !_rawInputInitialized) return false;
             if (inkCanvas == null || !inkCanvas.IsLoaded) return false;
             if (!IsLoaded || IsVisible == false) return false;
+            // 光标模式/画布穿透态鼠标本来就交给下层窗口，raw 栈不应再接管悬停或落笔。
+            if (IsTransparentHitThrough) return false;
             if (WindowState == WindowState.Minimized) return false;
             if (IsBoardRoamingMode || IsCurrentPageFrozen || _isVideoPresenterSpecialMode) return false;
             // isInMultiTouchMode 是多指书写模式：raw 天然按 StableId 分笔，正是要接管的状态。

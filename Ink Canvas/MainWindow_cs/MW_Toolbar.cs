@@ -440,7 +440,6 @@ namespace Ink_Canvas
                 ApplyHideFloatingBarBorder(Settings.Appearance.HideFloatingBarBorder);
                 ApplyFloatingBarBorderColor();
                 ApplyFloatingBarShadow();
-                // 动画期间让阴影让路：跨度的逐帧回调是最早知道"这一轮在动"的地方
                 HookFloatingBarShadowMotion();
                 ApplyPPTNavBarShadow();
             }
@@ -746,50 +745,23 @@ namespace Ink_Canvas
                 Settings.Appearance.FloatingBarShadowSize);
         }
 
-        /// <summary>逐帧回调是否已挂（事件是静态的，重复挂会重复触发）。</summary>
         private bool _floatingBarShadowMotionHooked;
 
-        /// <summary>恢复阴影的渲染帧回调是否已挂。</summary>
-        private bool _floatingBarShadowRestoreHooked;
-
+        /// <summary>
+        /// 居中跟随先订阅落定事件；阴影在它之后同步最终几何，
+        /// 既跟随跨度动画，也覆盖落定帧清除 RenderTransform 后不再触发布局的情况。
+        /// 动画中间帧由 LayoutUpdated 在同一帧同步，避免逐帧重复计算。
+        /// </summary>
         private void HookFloatingBarShadowMotion()
         {
             if (_floatingBarShadowMotionHooked) return;
             _floatingBarShadowMotionHooked = true;
-            ToolbarRegistry.ExtentFrame += SuspendFloatingBarShadowForMotion;
+            ToolbarRegistry.ExtentSettled += RefreshFloatingBarShadowAfterMotion;
         }
 
-        /// <summary>
-        /// 动画期间先摘掉整条工具栏的阴影，落定后再按设置恢复。
-        /// </summary>
-        /// <remarks>
-        /// 阴影位于独立穿透窗口，但动画每帧仍在改跨度，继续刷新几何会让阴影窗口跟随重绘。
-        /// 阴影在运动过程中本来就很难被注意到，所以让它在动画期间让路，落定后一次重建。
-        /// 恢复不用定时器：动画本身就跑在 <see cref="CompositionTarget.Rendering"/> 上，
-        /// 在同一处帧回调里等 <see cref="ToolbarRegistry.IsMotionActive"/> 变 false 即可，
-        /// 帧一停就摘钩，既没有轮询间隔也没有兜底时长。
-        /// </remarks>
-        private void SuspendFloatingBarShadowForMotion()
+        private void RefreshFloatingBarShadowAfterMotion()
         {
-            if (!Settings.Appearance.EnableFloatingBarShadow) return;
-            var window = FloatingToolbarWindowInstance;
-            if (window == null) return;
-            window.SetFloatingBarShadowSuspended(true);
-
-            if (_floatingBarShadowRestoreHooked) return;
-            _floatingBarShadowRestoreHooked = true;
-            CompositionTarget.Rendering += RestoreFloatingBarShadowWhenIdle;
-        }
-
-        private void RestoreFloatingBarShadowWhenIdle(object sender, EventArgs e)
-        {
-            if (ToolbarRegistry.IsMotionActive) return;
-
-            CompositionTarget.Rendering -= RestoreFloatingBarShadowWhenIdle;
-            _floatingBarShadowRestoreHooked = false;
-            // 动画期间可能改过阴影开关/大小：先在暂停态同步设置，再一次性恢复，避免重复重建。
-            ApplyFloatingBarShadow();
-            FloatingToolbarWindowInstance?.SetFloatingBarShadowSuspended(false);
+            FloatingToolbarWindowInstance?.RefreshFloatingBarShadowAfterMotion();
         }
 
         /// <summary>

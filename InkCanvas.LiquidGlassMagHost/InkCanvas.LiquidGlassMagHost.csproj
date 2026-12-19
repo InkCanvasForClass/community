@@ -42,6 +42,8 @@
   <!-- .NET SDK 自动包含所有 *.cs 与 Properties\*.cs，这里不再重复声明 -->
   <ItemGroup>
     <None Include="app.manifest" />
+    <Compile Include="..\Ink Canvas\Helpers\Windows7CompatibilityBootstrap.cs"
+             Link="Windows7CompatibilityBootstrap.cs" />
   </ItemGroup>
 
   <!-- Costura.Fody 把所有引用的运行时 dll（System.*、Microsoft.* 等）嵌入到 exe 里，

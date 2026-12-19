@@ -63,6 +63,8 @@
     <Compile Include="IpcProtocol.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="..\Ink Canvas\Helpers\Windows7CompatibilityBootstrap.cs"
+             Link="Windows7CompatibilityBootstrap.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />

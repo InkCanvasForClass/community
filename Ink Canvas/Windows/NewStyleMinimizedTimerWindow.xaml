@@ -5,6 +5,7 @@
         Topmost="True"
         ShowInTaskbar="False"
         WindowStyle="None"
+        AllowsTransparency="True"
         Background="Transparent"
         Width="320" Height="120"
         WindowStartupLocation="CenterScreen">

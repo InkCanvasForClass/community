@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 
@@ -30,6 +32,11 @@ namespace Ink_Canvas
         /// 是否因进入媒体区域而切换到了鼠标模式。
         /// </summary>
         private bool _isMediaRegionMouseMode;
+
+        private readonly List<Rect> _chromeHitTestRectsScreenPx = new();
+        private bool _chromeHitTestCacheDirty = true;
+        private bool _chromeHitTestCacheHooked;
+        private bool _chromeHitTestAvailabilityCheckQueued;
 
         /// <summary>
         /// 媒体穿透检测定时器（切换到鼠标模式后 OnMouseMove 不再触发，需要定时轮询鼠标位置）。
@@ -308,6 +315,99 @@ namespace Ink_Canvas
                    || ContainsPoint(BorderPdfPageSidebar, windowPoint)
                    || ContainsPoint(ImageSelectionOverlay, windowPoint)
                    || ContainsPoint(BorderInkReplayToolBox, windowPoint);
+        }
+
+        /// <summary>
+        /// WH_MOUSE_LL 回调专用：只读缓存的屏幕像素矩形，不再每次鼠标报文都遍历
+        /// WPF 可视树和 TransformToAncestor。缓存只在布局、移动、缩放或 DPI 变化后重建。
+        /// </summary>
+        protected override bool ShouldHandleWindowChromeHitTestAtScreen(Point screenPoint)
+        {
+            EnsureChromeHitTestCacheHooks();
+
+            if (iNKORE.UI.WPF.Modern.Controls.ContentDialog.GetOpenDialog(this) != null)
+                return true;
+
+            RefreshChromeHitTestCacheIfNeeded();
+            for (int i = 0; i < _chromeHitTestRectsScreenPx.Count; i++)
+            {
+                if (_chromeHitTestRectsScreenPx[i].Contains(screenPoint))
+                    return true;
+            }
+            return false;
+        }
+
+        private void EnsureChromeHitTestCacheHooks()
+        {
+            if (_chromeHitTestCacheHooked) return;
+            _chromeHitTestCacheHooked = true;
+            LayoutUpdated += (s, e) => InvalidateChromeHitTestCache();
+            LocationChanged += (s, e) => InvalidateChromeHitTestCache();
+            SizeChanged += (s, e) => InvalidateChromeHitTestCache();
+            DpiChanged += (s, e) => InvalidateChromeHitTestCache();
+            ScheduleChromeHitTestAvailabilityCheck();
+        }
+
+        private void InvalidateChromeHitTestCache()
+        {
+            _chromeHitTestCacheDirty = true;
+            ScheduleChromeHitTestAvailabilityCheck();
+        }
+
+        private void ScheduleChromeHitTestAvailabilityCheck()
+        {
+            if (_chromeHitTestAvailabilityCheckQueued || Dispatcher.HasShutdownStarted) return;
+            _chromeHitTestAvailabilityCheckQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                _chromeHitTestAvailabilityCheckQueued = false;
+                if (Dispatcher.HasShutdownStarted) return;
+                RefreshChromeHitTestCacheIfNeeded();
+                bool available = iNKORE.UI.WPF.Modern.Controls.ContentDialog.GetOpenDialog(this) != null
+                    || _chromeHitTestRectsScreenPx.Count > 0;
+                SetCursorAwareHitRegionsAvailable(available);
+            }));
+        }
+
+        private void RefreshChromeHitTestCacheIfNeeded()
+        {
+            if (!_chromeHitTestCacheDirty) return;
+            _chromeHitTestCacheDirty = false;
+            _chromeHitTestRectsScreenPx.Clear();
+
+            Matrix dipToPixel = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice
+                ?? Matrix.Identity;
+
+            AddChromeHitTestRect(ViewboxBlackboardLeftSide, dipToPixel);
+            AddChromeHitTestRect(BlackboardCenterSide, dipToPixel);
+            AddChromeHitTestRect(ViewboxBlackboardRightSide, dipToPixel);
+            AddChromeHitTestRect(BorderStrokeSelectionControl, dipToPixel);
+            AddChromeHitTestRect(BorderStrokeSelectionPropertiesFlyout, dipToPixel);
+            AddChromeHitTestRect(BorderImageSelectionControl, dipToPixel);
+            AddChromeHitTestRect(BorderPdfPageSidebar, dipToPixel);
+            AddChromeHitTestRect(ImageSelectionOverlay, dipToPixel);
+            AddChromeHitTestRect(BorderInkReplayToolBox, dipToPixel);
+        }
+
+        private void AddChromeHitTestRect(FrameworkElement element, Matrix dipToPixel)
+        {
+            if (element == null || !element.IsVisible || !element.IsHitTestVisible
+                || element.ActualWidth <= 0 || element.ActualHeight <= 0)
+                return;
+
+            try
+            {
+                Rect bounds = element.TransformToAncestor(this)
+                    .TransformBounds(new Rect(element.RenderSize));
+                Point topLeft = dipToPixel.Transform(
+                    PointToScreen(new Point(bounds.Left, bounds.Top)));
+                Point bottomRight = dipToPixel.Transform(
+                    PointToScreen(new Point(bounds.Right, bounds.Bottom)));
+                _chromeHitTestRectsScreenPx.Add(new Rect(topLeft, bottomRight));
+            }
+            catch (InvalidOperationException)
+            {
+            }
         }
 
         private bool ContainsPoint(FrameworkElement element, Point windowPoint)

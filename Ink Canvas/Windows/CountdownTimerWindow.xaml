@@ -11,8 +11,8 @@
         mc:Ignorable="d" WindowStyle="None"
         ResizeMode="CanMinimize"
         Loaded="Window_Loaded" Closing="Window_Closing" WindowStartupLocation="CenterScreen"
-        Title="Ink Canvas 画板 - 计时器" Height="700" Width="1100">
-    <Border Background="{DynamicResource TimerWindowBackground}" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource TimerWindowBorderBrush}" Margin="60">
+        Title="Ink Canvas 画板 - 计时器" Height="580" Width="980">
+    <Border Background="{DynamicResource TimerWindowBackground}" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource TimerWindowBorderBrush}" Margin="0">
         <Grid>
             <TextBlock x:Name="TbCurrentTime" MouseDown="BtnMinimal_OnMouseUp" Visibility="Collapsed" FontSize="56" FontWeight="Black" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TimerWindowTextForeground}" />
             <Border MouseMove="WindowDragMove" Visibility="{Binding ElementName=TbCurrentTime, Path=Visibility}" Width="64" Height="15" CornerRadius="8" Background="Gray" Margin="0,0,0,5" HorizontalAlignment="Center" VerticalAlignment="Bottom" />

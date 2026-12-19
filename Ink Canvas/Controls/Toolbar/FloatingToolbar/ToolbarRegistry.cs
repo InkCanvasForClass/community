@@ -193,7 +193,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         /// <summary>整批工具栏动画落定后触发，供高亮等跟随者读取最终按钮坐标。</summary>
         internal static event Action MotionSettled;
 
-        /// <summary>工具栏动画每帧推进后触发，供居中派生根节点和阴影让路订阅。</summary>
+        /// <summary>工具栏动画每帧推进后触发，供居中派生根节点等逐帧跟随者订阅。</summary>
         public static event Action ExtentFrame;
 
         private static void RaiseExtentSettled()

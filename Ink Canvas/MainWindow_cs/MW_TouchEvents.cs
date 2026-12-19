@@ -224,7 +224,9 @@ namespace Ink_Canvas
         /// </summary>
         internal void AbortAllActiveTouchInputs()
         {
-            LogAbortDump("AbortAllActiveTouchInputs");
+            bool hadActiveInput = HasAbortableTouchState();
+            if (hadActiveInput)
+                LogAbortDump("AbortAllActiveTouchInputs");
             ResetPalmEraser();
             // 失活/手势接管时结束多指擦除，线擦预览按已完成的擦除提交。
             try { CancelActiveEraserPointersForGesture(); }
@@ -259,6 +261,29 @@ namespace Ink_Canvas
                 dec.Clear();
                 RestoreBoothInkEditingMode("abort-touch");
             }
+        }
+
+        private bool HasAbortableTouchState()
+        {
+            if (_activeTouchStrokeIds.Count > 0
+                || _activeRealtimeTouchStrokeIds.Count > 0
+                || _activeRealtimeStylusStrokeIds.Count > 0
+                || _realtimeBrushTipStates.Count > 0
+                || _pauseStraightenTimers.Count > 0
+                || (_shapeDrawSessions?.Count ?? 0) > 0
+                || (_activeErasers?.Count ?? 0) > 0
+                || (_pendingLineEraseStrokes?.Count ?? 0) > 0
+                || _rawContacts.Count > 0
+                || _canvasGestureContacts.Count > 0
+                || _rawPalmActive || _rawPalmGroupActive
+                || isPalmEraserActive || _palmGroupErasing
+                || (_palmContacts?.Count ?? 0) > 0)
+            {
+                return true;
+            }
+
+            return _isVideoPresenterSpecialMode
+                && (_boothDownTouchIds.Count > 0 || (dec?.Count ?? 0) > 0);
         }
 
         internal void EnsureRealtimeStylusPipelineBinding()

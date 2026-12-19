@@ -60,10 +60,26 @@ namespace InkCanvas.FloatingBar.Tests
             var drift = new List<(bool show, double distance)>();
             foreach (bool show in new[] { false, true })
             {
-                var samples = await Record("head toggle", () => Do(ToggleHead), () => (bounds: Bar, opacity: VisualOpacity(item), shadow: _window.FloatingToolbarWindowInstance.IsFloatingBarShadowActive), () => Idle);
+                var samples = await Record(
+                    "head toggle",
+                    () => Do(ToggleHead),
+                    () => (
+                        bounds: Bar,
+                        bar: ExpectedShadowBounds(_window.StackPanelFloatingBarRoot, _window.FloatingToolbarWindowInstance),
+                        opacity: VisualOpacity(item),
+                        shadow: _window.FloatingToolbarWindowInstance.IsFloatingBarShadowActive,
+                        shadowBounds: _window.FloatingToolbarWindowInstance.FloatingBarShadowBoundsDip),
+                    () => Idle);
                 Travel(samples.Select(f => Span(f.bounds)), Span(samples[0].bounds), Span(Bar), true, "capsule extent", 1);
                 Travel(samples.Select(f => f.opacity), show ? 0 : 1, show ? 1 : 0, true, "content opacity", 0.005);
-                Check(samples.Any(s => !s.shadow), "shadow was not suspended during extent motion");
+                for (int frame = 0; frame < samples.Count; frame++)
+                {
+                    Check(samples[frame].shadow, $"{position} head toggle frame {frame}: shadow was not active");
+                    CheckShadowFollows(
+                        samples[frame].bar,
+                        samples[frame].shadowBounds,
+                        $"{position} head toggle frame {frame}");
+                }
                 drift.Add((show, samples.Max(s => Math.Abs(Center(s.bounds) - ScreenCenter))));
                 await Hold("head toggle final state", () =>
                 {
@@ -77,7 +93,7 @@ namespace InkCanvas.FloatingBar.Tests
                     Near(ScreenCenter, Center(Bar), "settled center", 2);
                     Check(!segment.ClipToBounds && segment.RenderTransform.Value.IsIdentity, "capsule clip/transform left behind");
                     Check(_window.GridFloatingBarContainer.RenderTransform.Value.IsIdentity, "center compensation left behind");
-                    Check(_window.FloatingToolbarWindowInstance.IsFloatingBarShadowActive, "shadow did not return");
+                    Check(_window.FloatingToolbarWindowInstance.IsFloatingBarShadowActive, "shadow did not remain active");
                 });
             }
             foreach (var sample in drift)

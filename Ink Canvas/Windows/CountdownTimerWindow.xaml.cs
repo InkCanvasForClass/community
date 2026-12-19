@@ -18,8 +18,8 @@ namespace Ink_Canvas
         public CountdownTimerWindow()
         {
             InitializeComponent();
-            RoundedWindowChrome.Apply(this);
-            AnimationsHelper.ShowWithSlideFromBottomAndFade(this, 0.25);
+            // 非分层卡片窗口不做会露出矩形底色的整窗渐隐开场。
+            RoundedWindowChrome.Apply(this, 8);
 
             timer.Elapsed += Timer_Elapsed;
             timer.Interval = 50;
@@ -571,8 +571,8 @@ namespace Ink_Canvas
         {
             if (_isInCompact)
             {
-                Width = 1100;
-                Height = 700;
+                Width = 980;
+                Height = 580;
                 BigViewController.Visibility = Visibility.Visible;
                 TbCurrentTime.Visibility = Visibility.Collapsed;
 
@@ -595,8 +595,8 @@ namespace Ink_Canvas
             else
             {
                 if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
-                Width = 400;
-                Height = 250;
+                Width = 280;
+                Height = 130;
                 BigViewController.Visibility = Visibility.Collapsed;
                 TbCurrentTime.Visibility = Visibility.Visible;
             }

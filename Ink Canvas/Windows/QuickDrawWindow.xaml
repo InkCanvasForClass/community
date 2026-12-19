@@ -7,14 +7,14 @@
         Topmost="True" Background="Transparent"
         mc:Ignorable="d" WindowStyle="None"
         WindowStartupLocation="CenterScreen"
-        Title="{x:Static props:RandomStrings.Random_QuickDraw_WindowTitle}" Height="200" Width="400" Focusable="False" ShowInTaskbar="False">
+        Title="{x:Static props:RandomStrings.Random_QuickDraw_WindowTitle}" Height="180" Width="380" Focusable="False" ShowInTaskbar="False">
 
 
     <Border Background="{DynamicResource QuickDrawWindowBackground}" 
-            CornerRadius="15" 
+            CornerRadius="8"
             BorderThickness="1" 
             BorderBrush="{DynamicResource QuickDrawWindowBorderBrush}" 
-            Margin="10" 
+            Margin="0"
             x:Name="MainBorder" 
             MouseLeftButtonDown="WindowDragMove">
         <Grid>

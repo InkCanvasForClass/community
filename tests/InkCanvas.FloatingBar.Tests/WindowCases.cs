@@ -12,6 +12,7 @@ using System.Windows.Shell;
 using Ink_Canvas;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Ink_Canvas.Windows.SettingsViews;
 using static InkCanvas.FloatingBar.Tests.Frames;
 
@@ -58,9 +59,14 @@ namespace InkCanvas.FloatingBar.Tests
                 await Hold("restored", Expanded);
             });
             await Case("floating bar shadow is a separate click-through window", FloatingBarShadowWindow);
-            await Case("floating bar shadow yields during motion and returns", FloatingBarShadowMotion);
+            await Case("floating bar shadow follows motion without yielding", FloatingBarShadowMotion);
             await Case("floating bar shadow follows layout changes", FloatingBarShadowLayoutFollow);
             await Case("shadow mask keeps silhouette interior transparent", ShadowMaskKeepsInteriorTransparent);
+            await Case("minimized timer keeps layered per-pixel transparency", MinimizedTimerWindowTransparency);
+            await Case("opaque rounded window uses native rounded clipping", OpaqueRoundedWindowShape);
+            await Case("legacy rounded window falls back to a full-window region", LegacyRoundedWindowRegion);
+            await Case("rounded dialogs use native corners without layered windows", RoundedDialogsUseNativeCorners);
+            await Case("windows loader critical-error dialogs stay suppressed", WindowsLoaderDialogsSuppressed);
             await Case("screen chrome shadows use separate click-through window", ScreenChromeShadows);
             await Case("side panel shadow follows visibility and transforms", SidePanelShadow);
             await Case("whiteboard popup shadow uses click-through window", WhiteboardPopupShadow);
@@ -163,6 +169,32 @@ namespace InkCanvas.FloatingBar.Tests
                 Check(_window.GridTransparencyFakeBackground.Background == System.Windows.Media.Brushes.Transparent,
                     "cursor recovery left the annotation background visible");
             });
+            await Case("cursor mode drops unused global mouse hook", async () =>
+            {
+                await Prepare();
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                string state = _window.TransparentHitTestState;
+                Check(state.Contains("passThrough=True"),
+                    $"cursor mode did not restore click-through: {state}");
+                Check(state.Contains("regions=False") && state.Contains("hook=False"),
+                    $"cursor mode kept an unused global mouse hook installed: {state}");
+
+                try
+                {
+                    _window.SetCursorAwareHitRegionsAvailable(true);
+                    state = _window.TransparentHitTestState;
+                    Check(state.Contains("regions=True") && state.Contains("hook=True"),
+                        $"cursor-aware overlay did not arm the mouse hook: {state}");
+                }
+                finally
+                {
+                    _window.SetCursorAwareHitRegionsAvailable(false);
+                }
+                state = _window.TransparentHitTestState;
+                Check(state.Contains("regions=False") && state.Contains("hook=False"),
+                    $"hiding the last cursor-aware overlay left the hook installed: {state}");
+            });
             await Case("annotation mode keeps main window non-occluding for lower windows", async () =>
             {
                 await Prepare();
@@ -251,6 +283,26 @@ namespace InkCanvas.FloatingBar.Tests
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+        [DllImport("gdi32.dll", SetLastError = true)]
+        private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+        [DllImport("gdi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DeleteObject(IntPtr hObject);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int GetWindowRgn(IntPtr hwnd, IntPtr region);
+
+        [DllImport("gdi32.dll", SetLastError = true)]
+        private static extern int GetRgnBox(IntPtr region, out ChromeRect box);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(
+            IntPtr hwnd, int attribute, out int value, int size);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint SetErrorMode(uint mode);
 
         private static bool IsWindowAbove(IntPtr upper, IntPtr lower)
         {
@@ -418,13 +470,6 @@ namespace InkCanvas.FloatingBar.Tests
                 await Until("shadow restores after re-enable",
                     () => window.IsFloatingBarShadowActive);
 
-                window.SetFloatingBarShadowSuspended(true);
-                Check(!window.IsFloatingBarShadowActive,
-                    "shadow window stayed visible while suspended for animation");
-                window.SetFloatingBarShadowSuspended(false);
-                await Until("shadow restores after animation suspension",
-                    () => window.IsFloatingBarShadowActive);
-
                 window.Hide();
                 await Until("shadow hides with the toolbar",
                     () => !window.IsFloatingBarShadowActive);
@@ -487,7 +532,6 @@ namespace InkCanvas.FloatingBar.Tests
                 if (!window.IsVisible) window.Show();
                 window.SetBarWindowSize(initialWidth, initialHeight);
                 window.SetBarWindowPosition(initialRect.Left, initialRect.Top);
-                window.SetFloatingBarShadowSuspended(false);
                 MainWindow.Settings.Appearance.EnableFloatingBarShadow = true;
                 _window.ApplyFloatingBarShadow();
                 window.EnsureAboveOwner();
@@ -607,8 +651,60 @@ namespace InkCanvas.FloatingBar.Tests
                     "multi-shadow mask leaked into either silhouette interior");
                 Check(MultiAlpha(232, 75) == 0,
                     "multi-shadow masks overlapped in empty space");
+                byte multiLeft = MultiAlpha(32, 75);
+                byte multiRight = MultiAlpha(424, 75);
                 Check(MultiAlpha(32, 75) > 0 && MultiAlpha(424, 75) > 0,
-                    "multi-shadow layers lost part of their outer halo");
+                    $"multi-shadow layers lost part of their outer halo (left={multiLeft}, right={multiRight})");
+
+                probe.UpdateRoundedRectShadow(
+                    new[]
+                    {
+                        new ClickThroughShadowRoundedRect(new Rect(40, 40, 160, 70), 8, 8)
+                    },
+                    320,
+                    180,
+                    16);
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.Render);
+                probe.ShadowVisual.UpdateLayout();
+
+                Visual cachedEffectOwner = probe.RoundedShadowEffectOwner;
+                object cachedEffect = probe.RoundedShadowEffect;
+                var roundedBitmap = new RenderTargetBitmap(320, 180, 96, 96, PixelFormats.Pbgra32);
+                roundedBitmap.Render(probe.ShadowVisual);
+                byte[] firstRoundedPixel = new byte[4];
+                roundedBitmap.CopyPixels(new Int32Rect(205, 75, 1, 1), firstRoundedPixel, 4, 0);
+                Check(firstRoundedPixel[3] > 0, "rounded shadow lost its resize halo");
+
+                probe.ShadowVisual.UpdateLayout();
+                probe.UpdateRoundedRectShadow(
+                    new[]
+                    {
+                        new ClickThroughShadowRoundedRect(new Rect(40, 40, 80, 70), 8, 8)
+                    },
+                    320,
+                    180,
+                    16);
+                Check(!probe.HasPendingLayout,
+                    "rounded shadow incremental update pushed the shadow window back into layout");
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.Render);
+                probe.ShadowVisual.UpdateLayout();
+                Check(ReferenceEquals(cachedEffectOwner, probe.RoundedShadowEffectOwner)
+                      && ReferenceEquals(cachedEffect, probe.RoundedShadowEffect),
+                    "rounded shadow incremental update rebuilt a cached visual or effect");
+
+                var resizedBitmap = new RenderTargetBitmap(320, 180, 96, 96, PixelFormats.Pbgra32);
+                resizedBitmap.Render(probe.ShadowVisual);
+                byte[] oldHaloPixel = new byte[4];
+                byte[] newHaloPixel = new byte[4];
+                byte[] interiorPixel = new byte[4];
+                resizedBitmap.CopyPixels(new Int32Rect(205, 75, 1, 1), oldHaloPixel, 4, 0);
+                resizedBitmap.CopyPixels(new Int32Rect(125, 75, 1, 1), newHaloPixel, 4, 0);
+                resizedBitmap.CopyPixels(new Int32Rect(80, 75, 1, 1), interiorPixel, 4, 0);
+                Check(oldHaloPixel[3] == 0, "rounded shadow left stale halo pixels after shrinking");
+                Check(newHaloPixel[3] > 0, "rounded shadow did not move its halo after shrinking");
+                Check(interiorPixel[3] == 0, "rounded shadow mask leaked into the resized interior");
             }
             finally
             {
@@ -917,6 +1013,14 @@ namespace InkCanvas.FloatingBar.Tests
                 var source = PresentationSource.FromVisual(content) as HwndSource;
                 Check(source != null && source.RootVisual != null,
                     "popup content has no HwndSource");
+                if (DwmCompositionHelper.IsCompositionEnabled())
+                {
+                    const int WsExLayered = 0x00080000;
+                    Check(popup.AllowsTransparency,
+                        "animated rounded popup lost layered per-pixel transparency");
+                    Check((GetWindowLong(source.Handle, -20) & WsExLayered) != 0,
+                        "layered popup HWND lost WS_EX_LAYERED");
+                }
                 var ownerHandle = new WindowInteropHelper(_window).Handle;
                 AnimationsHelper.BringPopupToFrontLight(popup);
                 await Until("whiteboard popup raised above owner",
@@ -995,20 +1099,41 @@ namespace InkCanvas.FloatingBar.Tests
 
         private async Task FloatingBarShadowMotion()
         {
-            await Prepare();
-            var window = _window.FloatingToolbarWindowInstance;
-            await Until("initial active shadow", () => window.IsFloatingBarShadowActive);
+            foreach (ToolbarPosition position in new[] { ToolbarPosition.Right, ToolbarPosition.Top })
+            {
+                await Prepare(position);
+                var window = _window.FloatingToolbarWindowInstance;
+                await Until($"{position}: initial active shadow", () => window.IsFloatingBarShadowActive);
+                int profileGeneration = window.FloatingBarShadowProfileGeneration;
+                Check(profileGeneration > 0, $"{position}: initial shadow rendered no profile");
+                bool vertical = window.StackPanelFloatingBarRoot.Orientation == System.Windows.Controls.Orientation.Vertical;
 
-            var samples = await Record(
-                "animated mode visibility",
-                () => Do(() => _window.SetAnnotationModeFromAutomation(true)),
-                () => window.IsFloatingBarShadowActive,
-                () => Idle);
+                var samples = await Record(
+                    $"{position} animated shadow following",
+                    () => Do(() => _window.SetAnnotationModeFromAutomation(true)),
+                    () => (
+                        active: window.IsFloatingBarShadowActive,
+                        bar: ExpectedShadowBounds(window.StackPanelFloatingBarRoot, window),
+                        shadow: window.FloatingBarShadowBoundsDip),
+                    () => Idle);
 
-            Check(samples[0] && samples[^1],
-                "shadow was not active before and after the animation");
-            Check(samples.Any(active => !active),
-                "shadow stayed visible while the toolbar extent was animating");
+                for (int i = 0; i < samples.Count; i++)
+                {
+                    Check(samples[i].active, $"{position}: shadow disappeared on animation frame {i}");
+                    CheckShadowFollows(samples[i].bar, samples[i].shadow, $"{position} shadow animation frame {i}");
+                }
+
+                Travel(
+                    samples.Select(s => vertical ? s.shadow.Height : s.shadow.Width),
+                    vertical ? samples[0].shadow.Height : samples[0].shadow.Width,
+                    vertical ? samples[^1].shadow.Height : samples[^1].shadow.Width,
+                    true,
+                    $"{position} shadow extent during toolbar motion",
+                    0.25);
+
+                Check(window.FloatingBarShadowProfileGeneration == profileGeneration,
+                    $"{position}: shadow animation rebuilt its WPF effect profile");
+            }
         }
 
         private async Task FloatingBarShadowLayoutFollow()
@@ -1064,6 +1189,273 @@ namespace InkCanvas.FloatingBar.Tests
                     return true;
                 });
             }
+        }
+
+        private async Task MinimizedTimerWindowTransparency()
+        {
+            bool originalTransparency = SettingsManager.Settings.Timer.IsOpenTransparency;
+            SettingsManager.Settings.Timer.IsOpenTransparency = true;
+            var window = new NewStyleMinimizedTimerWindow(
+                () => TimeSpan.FromMinutes(1),
+                () => false,
+                null,
+                null);
+            try
+            {
+                var chrome = WindowChrome.GetWindowChrome(window);
+                Check(window.AllowsTransparency,
+                    "minimized timer disabled layered per-pixel transparency");
+                Check(chrome == null || chrome.GlassFrameThickness == default(Thickness),
+                    "minimized timer still requests a DWM glass backdrop");
+                Check(window.Background is SolidColorBrush windowBackground
+                      && windowBackground.Color.A == 0,
+                    "minimized timer window background is not transparent");
+
+                window.Show();
+                await Until("minimized timer shown", () =>
+                {
+                    IntPtr hwnd = new WindowInteropHelper(window).Handle;
+                    return window.IsLoaded && hwnd != IntPtr.Zero;
+                });
+
+                IntPtr hwnd = new WindowInteropHelper(window).Handle;
+                const int WsExLayered = 0x00080000;
+                Check((GetWindowLong(hwnd, -20) & WsExLayered) != 0,
+                    "minimized timer HWND lost WS_EX_LAYERED");
+            }
+            finally
+            {
+                if (window.IsVisible) window.Close();
+                SettingsManager.Settings.Timer.IsOpenTransparency = originalTransparency;
+            }
+        }
+
+        private async Task OpaqueRoundedWindowShape()
+        {
+            var content = new System.Windows.Controls.Border
+            {
+                Margin = new Thickness(0),
+                Background = Brushes.Black,
+                CornerRadius = new CornerRadius(8)
+            };
+            var window = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                Width = 260,
+                Height = 140,
+                Left = -10000,
+                Top = -10000,
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                Background = Brushes.Transparent,
+                Content = content
+            };
+            RoundedWindowChrome.Apply(window, 8);
+
+            try
+            {
+                Check(!window.AllowsTransparency,
+                    "opaque rounded window fell back to layered rendering");
+                var chrome = WindowChrome.GetWindowChrome(window);
+                Check(chrome != null
+                      && chrome.GlassFrameThickness == default(Thickness)
+                      && chrome.CaptionHeight == 0
+                      && chrome.ResizeBorderThickness == default(Thickness),
+                    "opaque rounded window did not disable DWM glass and native chrome");
+
+                window.Show();
+                await Until("opaque rounded window shown", () =>
+                {
+                    IntPtr handle = new WindowInteropHelper(window).Handle;
+                    return window.IsLoaded && handle != IntPtr.Zero && content.IsLoaded;
+                });
+
+                Check(window.Background is SolidColorBrush rootBackground
+                      && rootBackground.Color == Colors.Black,
+                    "rounded window root background did not follow its card background");
+
+                IntPtr hwnd = new WindowInteropHelper(window).Handle;
+                const int WsExLayered = 0x00080000;
+                Check((GetWindowLong(hwnd, -20) & WsExLayered) == 0,
+                    "opaque rounded window kept WS_EX_LAYERED");
+                await AssertRoundedWindowShape(window, "initial bounds");
+                window.Width = 320;
+                window.Height = 180;
+                await AssertRoundedWindowShape(window, "resized bounds");
+            }
+            finally
+            {
+                if (window.IsVisible) window.Close();
+            }
+        }
+
+        private async Task LegacyRoundedWindowRegion()
+        {
+            var content = new System.Windows.Controls.Border
+            {
+                Margin = new Thickness(0),
+                Background = Brushes.Black,
+                CornerRadius = new CornerRadius(8)
+            };
+            var window = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                Width = 260,
+                Height = 140,
+                Left = -10000,
+                Top = -10000,
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                Background = Brushes.Transparent,
+                Content = content
+            };
+            RoundedWindowChrome.ApplyLegacyRegion(window, 8);
+
+            try
+            {
+                Check(!window.AllowsTransparency,
+                    "legacy rounded window fell back to layered rendering");
+                window.Show();
+                await Until("legacy rounded window shown", () =>
+                {
+                    IntPtr handle = new WindowInteropHelper(window).Handle;
+                    return window.IsLoaded && handle != IntPtr.Zero && content.IsLoaded;
+                });
+
+                IntPtr hwnd = new WindowInteropHelper(window).Handle;
+                const int WsExLayered = 0x00080000;
+                Check((GetWindowLong(hwnd, -20) & WsExLayered) == 0,
+                    "legacy rounded window kept WS_EX_LAYERED");
+                await AssertLegacyFullWindowRegion(hwnd, "initial bounds");
+
+                window.Width = 320;
+                window.Height = 180;
+                await AssertLegacyFullWindowRegion(hwnd, "resized bounds");
+            }
+            finally
+            {
+                if (window.IsVisible) window.Close();
+            }
+        }
+
+        private async Task AssertLegacyFullWindowRegion(IntPtr hwnd, string label)
+        {
+            await Until($"{label}: legacy full-window region applied", () =>
+            {
+                IntPtr region = CreateRectRgn(0, 0, 0, 0);
+                try
+                {
+                    if (GetWindowRgn(hwnd, region) == 0) return false;
+                    if (GetRgnBox(region, out ChromeRect box) == 0) return false;
+                    if (!GetClientRect(hwnd, out ChromeRect client)) return false;
+                    return box.Left == 0 && box.Top == 0
+                           && box.Right == client.Right && box.Bottom == client.Bottom;
+                }
+                finally
+                {
+                    if (region != IntPtr.Zero) DeleteObject(region);
+                }
+            });
+        }
+
+        private Task WindowsLoaderDialogsSuppressed()
+        {
+            Windows7CompatibilityBootstrap.SuppressWindowsLoaderDialogs();
+            uint mode = SetErrorMode(0);
+            SetErrorMode(mode);
+            Check((mode & 0x0001) != 0,
+                $"windows loader critical-error dialogs are not suppressed: mode=0x{mode:X}");
+            return Task.CompletedTask;
+        }
+
+        private async Task RoundedDialogsUseNativeCorners()
+        {
+            var definitions = new (Func<Window> Create, string Label)[]
+            {
+                (() => new CountdownTimerWindow(), "countdown timer"),
+                (() => new RandWindow(MainWindow.Settings), "roll-call window")
+            };
+
+            foreach (var definition in definitions)
+            {
+                Window window = null;
+                try
+                {
+                    window = definition.Create();
+                    window.WindowStartupLocation = WindowStartupLocation.Manual;
+                    window.Left = -10000;
+                    window.Top = -10000;
+                    window.ShowActivated = false;
+                    window.ShowInTaskbar = false;
+
+                    Check(!window.AllowsTransparency,
+                        $"{definition.Label}: dialog fell back to layered rendering");
+                    var chrome = WindowChrome.GetWindowChrome(window);
+                    Check(chrome != null
+                          && chrome.GlassFrameThickness == default(Thickness)
+                          && chrome.CaptionHeight == 0,
+                        $"{definition.Label}: dialog did not disable DWM glass");
+
+                    window.Show();
+                    await Until($"{definition.Label}: dialog shown", () =>
+                    {
+                        IntPtr handle = new WindowInteropHelper(window).Handle;
+                        return window.IsLoaded && handle != IntPtr.Zero
+                               && PresentationSource.FromVisual(window) != null;
+                    });
+
+                    IntPtr hwnd = new WindowInteropHelper(window).Handle;
+                    const int WsExLayered = 0x00080000;
+                    Check((GetWindowLong(hwnd, -20) & WsExLayered) == 0,
+                        $"{definition.Label}: dialog kept WS_EX_LAYERED");
+
+                    await AssertRoundedWindowShape(window, definition.Label);
+                }
+                finally
+                {
+                    if (window?.IsVisible == true) window.Close();
+                }
+            }
+        }
+
+        private async Task AssertRoundedWindowShape(Window window, string label)
+        {
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            await Until($"{label}: native DWM corners or full-window region applied", () =>
+            {
+                bool nativeExpected = DwmCompositionHelper.IsCompositionEnabled()
+                                      && Environment.OSVersion.Version >= new Version(10, 0, 22000);
+                if (nativeExpected)
+                {
+                    if (DwmGetWindowAttribute(hwnd, 33, out int preference, sizeof(int)) != 0
+                        || preference != 2)
+                        return false;
+
+                    IntPtr probeRegion = CreateRectRgn(0, 0, 0, 0);
+                    try
+                    {
+                        return GetWindowRgn(hwnd, probeRegion) == 0;
+                    }
+                    finally
+                    {
+                        if (probeRegion != IntPtr.Zero) DeleteObject(probeRegion);
+                    }
+                }
+
+                IntPtr region = CreateRectRgn(0, 0, 0, 0);
+                try
+                {
+                    if (GetWindowRgn(hwnd, region) == 0) return false;
+                    if (GetRgnBox(region, out ChromeRect box) == 0) return false;
+                    if (!GetClientRect(hwnd, out ChromeRect client)) return false;
+                    return box.Left == 0 && box.Top == 0
+                           && box.Right == client.Right && box.Bottom == client.Bottom;
+                }
+                finally
+                {
+                    if (region != IntPtr.Zero) DeleteObject(region);
+                }
+            });
         }
 
         private async Task HandySettingsMaximizeAndRestore()

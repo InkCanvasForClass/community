@@ -10,7 +10,7 @@
         mc:Ignorable="d" WindowStyle="None" Loaded="Window_Loaded"
         WindowStartupLocation="CenterScreen"
         Title="Ink Canvas 抽奖" Height="500" Width="900">
-    <Border x:Name="MainBorder" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource RandWindowBorderBrush}" Margin="0" ClipToBounds="True">
+    <Border x:Name="MainBorder" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource RandWindowBorderBrush}" Margin="0" ClipToBounds="True">
         <Border.Background>
             <ImageBrush x:Name="BackgroundImage" Stretch="UniformToFill" Opacity="1.0"/>
         </Border.Background>

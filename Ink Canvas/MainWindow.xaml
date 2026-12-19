@@ -1024,39 +1024,39 @@
                 <!--菜单-->
                 <Grid d:Visibility="Collapsed">
                     <!--手势菜单-->
-                    <Popup x:Name="BoardTwoFingerGestureBorder" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BoardTwoFingerGestureBorder" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:GesturePopupContent x:Name="BoardGesturePopupContent" />
                     </Popup>
                     <!--漫游导航-->
-                    <Popup x:Name="BoardRoamingPopup" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BoardRoamingPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:BoardRoamingPopupContent x:Name="BoardRoamingPopupContent" />
                     </Popup>
                     <!--视频展台菜单：摄像头设备 / 分辨率 / 4 个操作按钮（矫正、拍照、旋转、关闭）-->
-                    <Popup x:Name="BoothPopup" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BoothPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:BoothPopupContent x:Name="BoothPopupContent" />
                     </Popup>
                     <!--背景菜单-->
-                    <Popup x:Name="BackgroundPalette" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BackgroundPalette" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:BackgroundPalettePopupContent x:Name="BackgroundPalettePopupContent" />
                     </Popup>
                     <!--批注菜单-->
-                    <Popup x:Name="BoardPenPalette" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BoardPenPalette" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:PenPalettePopupContent x:Name="BoardPenPalettePopupContent" />
                     </Popup>
                     <!--橡皮菜单-->
-                    <Popup x:Name="BoardEraserSizePanel" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BoardEraserSizePanel" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:EraserPopupContent x:Name="BoardEraserPopupContent" IsBoardMode="True" />
                     </Popup>
                     <!--图形菜单-->
-                    <Popup x:Name="BoardBorderDrawShape" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BoardBorderDrawShape" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:ShapeDrawPopupContent x:Name="BoardShapeDrawPopupContent" />
                     </Popup>
                     <!--插入图片菜单-->
-                    <Popup x:Name="BoardImageOptionsPanel" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BoardImageOptionsPanel" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:ImageOptionsPopupContent x:Name="BoardImageOptionsPopupContent" />
                     </Popup>
                     <!--工具菜单-->
-                    <Popup x:Name="BoardBorderToolsPopup" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+                    <Popup x:Name="BoardBorderToolsPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                         <localControls:BoardToolsPopupContent x:Name="BoardToolsPopupContent" />
                     </Popup>
                 </Grid>
@@ -1283,27 +1283,27 @@
         </Grid>
         <!--浮动工具栏菜单-->
         <Grid d:Visibility="Collapsed">
-            <Popup x:Name="PenPalette" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="PenPalette" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                 <localControls:PenPalettePopupContent x:Name="PenPalettePopupContent" />
             </Popup>
-            <Popup x:Name="EraserSizePanel" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="EraserSizePanel" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                 <localControls:EraserPopupContent x:Name="EraserPopupContent" />
             </Popup>
-            <Popup x:Name="BorderTools" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="BorderTools" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                 <localControls:FloatingBarToolsPopupContent x:Name="MainToolsPopupContent" />
             </Popup>
-            <Popup x:Name="BorderDrawShape" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="BorderDrawShape" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                 <localControls:ShapeDrawPopupContent x:Name="ShapeDrawPopupContent" />
             </Popup>
-            <Popup x:Name="TwoFingerGestureBorder" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="8" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="TwoFingerGestureBorder" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                 <localControls:GesturePopupContent x:Name="FloatingBarGesturePopupContent" />
             </Popup>
             <!--白板按钮右键二级菜单-->
-            <Popup x:Name="WhiteboardModeSelectionPopup" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="6" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="WhiteboardModeSelectionPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                 <localControls:WhiteboardModeSelectionPopupContent x:Name="WhiteboardModeSelectionContent" />
             </Popup>
             <!--墨迹选择栏：插入白板目标选择菜单-->
-            <Popup x:Name="InsertToWhiteboardPopup" Placement="Custom" helpers:PopupRoundedRegion.CornerRadius="6" StaysOpen="True" IsOpen="False">
+            <Popup x:Name="InsertToWhiteboardPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
                 <localControls:WhiteboardModeSelectionPopupContent x:Name="InsertToWhiteboardContent" />
             </Popup>
         </Grid>

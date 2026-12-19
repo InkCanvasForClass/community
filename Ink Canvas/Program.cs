@@ -9,6 +9,8 @@ namespace Ink_Canvas
         [STAThread]
         public static int Main(string[] args)
         {
+            Helpers.Windows7CompatibilityBootstrap.SuppressWindowsLoaderDialogs();
+
             // RawInput helper runs headless. Dispatch it before constructing WPF Application
             // so the helper process neither loads presentation assemblies nor creates a dispatcher.
             if (RawInputHelperHost.IsHelperCommand(args))

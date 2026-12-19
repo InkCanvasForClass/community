@@ -17,6 +17,8 @@ namespace InkCanvas.IACoreHelper
         [STAThread]
         static void Main(string[] args)
         {
+            Ink_Canvas.Helpers.Windows7CompatibilityBootstrap.SuppressWindowsLoaderDialogs();
+
             if (args.Length < 1 || !int.TryParse(args[0], out int parentPid))
             {
                 Console.Error.WriteLine("Usage: IACoreHelper.exe <parentPid>");

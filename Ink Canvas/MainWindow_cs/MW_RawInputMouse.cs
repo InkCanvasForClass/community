@@ -110,12 +110,6 @@ namespace Ink_Canvas
 
             _rawLastInputTick = Environment.TickCount64;
 
-            _rawMouseTraceCount++;
-            if (ev.Down || ev.Up || _rawMouseTraceCount % 20 == 0)
-                LogHelper.WriteLogToFile(
-                    $"[Raw鼠标] id={ev.PointerId} {(ev.Down ? "down" : ev.Up ? "up" : "move")} ({ev.X},{ev.Y}) flags=0x{ev.Flags:X} raw=({ev.RawX},{ev.RawY})",
-                    LogHelper.LogType.Trace);
-
             bool canOwnInput = CanRawStackOwnMouseInput();
             long now = Environment.TickCount64;
             if ((_rawMultiMouseActive && !canOwnInput) || now - _rawLastMouseModeTick >= 100)
@@ -125,6 +119,21 @@ namespace Ink_Canvas
             }
 
             _rawMice.TryGetValue(ev.PointerId, out var state);
+
+            // 单鼠标且当前工具完全不接管鼠标时，悬停报文没有业务价值。
+            // 仍在进行的笔画必须放行收尾，避免切到穿透态后漏掉抬笔。
+            if (!_rawMultiMouseActive && !canOwnInput && state?.StrokeActive != true)
+                return;
+
+            if ((Settings?.Input?.ShowInputDebug == true
+                    || Settings?.Advanced?.IsRealtimeInkDebugLogEnabled == true)
+                && (ev.Down || ev.Up || ++_rawMouseTraceCount % 20 == 0))
+            {
+                LogHelper.WriteLogToFile(
+                    $"[Raw鼠标] id={ev.PointerId} {(ev.Down ? "down" : ev.Up ? "up" : "move")} ({ev.X},{ev.Y}) flags=0x{ev.Flags:X} raw=({ev.RawX},{ev.RawY})",
+                    LogHelper.LogType.Trace);
+            }
+
             if (state != null)
             {
                 state.LastSeenTick = now;

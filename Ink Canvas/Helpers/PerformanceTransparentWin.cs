@@ -33,6 +33,10 @@ namespace Ink_Canvas.Helpers
         private LowLevelMouseProc _mouseHookProc;
         private bool _cursorOverContent;
         private bool _mouseButtonDown;
+        private bool _cursorAwareHitRegionsAvailable = true;
+        private long _lastCursorAwareMoveTick;
+        private static readonly long CursorAwareMoveIntervalTicks =
+            Math.Max(1, System.Diagnostics.Stopwatch.Frequency / 120);
 
         /// <summary>
         /// 是否启用"光标在可交互内容上时不穿透"的细分命中。
@@ -43,7 +47,11 @@ namespace Ink_Canvas.Helpers
         public bool IsUsingWindowChromeRendering => _useWindowChromeRendering && _dwmEnabled;
 
         public string TransparentHitTestState
-            => $"chrome={IsUsingWindowChromeRendering} hwnd={_hwnd != IntPtr.Zero} passThrough={_transparentHitThrough}";
+            => $"chrome={IsUsingWindowChromeRendering} hwnd={_hwnd != IntPtr.Zero} "
+               + $"passThrough={_transparentHitThrough} hook={_mouseHook != IntPtr.Zero} "
+               + $"regions={_cursorAwareHitRegionsAvailable}";
+
+        protected bool IsTransparentHitThrough => _transparentHitThrough;
 
         public PerformanceTransparentWin() : this(preferChromeRendering: true)
         {
@@ -146,7 +154,7 @@ namespace Ink_Canvas.Helpers
 
             if (_transparentHitThrough)
             {
-                EnsureMouseHook(true);
+                EnsureMouseHook(!UseCursorAwareHitThrough || _cursorAwareHitRegionsAvailable);
                 UpdateCursorAwareHitThrough(true);
             }
         }
@@ -188,10 +196,44 @@ namespace Ink_Canvas.Helpers
             _transparentHitThrough = true;
             if (UseCursorAwareHitThrough)
             {
+                if (_cursorAwareHitRegionsAvailable)
+                {
+                    EnsureMouseHook(true);
+                    UpdateCursorAwareHitThrough(true);
+                }
+                else
+                {
+                    _cursorOverContent = false;
+                    EnsureMouseHook(false);
+                }
+            }
+            ApplyHitThroughExStyle();
+        }
+
+        /// <summary>
+        /// 主窗口只有在存在可交互子区域时才需要安装全局 WH_MOUSE_LL。
+        /// 这些区域全部隐藏时卸掉钩子，避免光标经过其它进程（尤其是管理员窗口）
+        /// 时仍让系统经过一条全局低级钩子链。
+        /// </summary>
+        protected internal void SetCursorAwareHitRegionsAvailable(bool available)
+        {
+            if (_cursorAwareHitRegionsAvailable == available) return;
+            _cursorAwareHitRegionsAvailable = available;
+            if (!UseCursorAwareHitThrough || !_transparentHitThrough) return;
+
+            if (!available)
+            {
+                _cursorOverContent = false;
+                EnsureMouseHook(false);
+                ApplyHitThroughExStyle();
+                return;
+            }
+
+            if (_hwnd != IntPtr.Zero && IsLoaded)
+            {
                 EnsureMouseHook(true);
                 UpdateCursorAwareHitThrough(true);
             }
-            ApplyHitThroughExStyle();
         }
 
         public void SetTransparentNotHitThrough()
@@ -235,10 +277,13 @@ namespace Ink_Canvas.Helpers
                 SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
                     SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
 
-                LogHelper.WriteLogToFile(
-                    $"[诊断] 穿透样式 passThrough={_transparentHitThrough} "
-                    + $"ex=0x{exStyle:X}->0x{target:X}",
-                    LogHelper.LogType.Trace);
+                if (ShouldLogInputDiagnostics())
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[诊断] 穿透样式 passThrough={_transparentHitThrough} "
+                        + $"ex=0x{exStyle:X}->0x{target:X}",
+                        LogHelper.LogType.Trace);
+                }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
@@ -246,6 +291,25 @@ namespace Ink_Canvas.Helpers
         protected virtual bool ShouldHandleWindowChromeHitTest(Point windowPoint)
         {
             return InputHitTest(windowPoint) != null;
+        }
+
+        /// <summary>
+        /// 低层鼠标钩子的热路径入口。默认实现回到 WPF 坐标；派生类可以在这里用预先缓存的
+        /// 屏幕像素矩形，避免每次物理鼠标报文都做 WPF 可视树变换。
+        /// </summary>
+        protected virtual bool ShouldHandleWindowChromeHitTestAtScreen(Point screenPoint)
+        {
+            try
+            {
+                Point windowPoint = PointFromScreen(screenPoint);
+                return windowPoint.X >= 0 && windowPoint.Y >= 0
+                    && windowPoint.X <= ActualWidth && windowPoint.Y <= ActualHeight
+                    && ShouldHandleWindowChromeHitTest(windowPoint);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
 
@@ -268,7 +332,8 @@ namespace Ink_Canvas.Helpers
                     }
                     else
                     {
-                        LogHelper.WriteLogToFile("[诊断] 光标命中钩子已安装", LogHelper.LogType.Trace);
+                        if (ShouldLogInputDiagnostics())
+                            LogHelper.WriteLogToFile("[诊断] 光标命中钩子已安装", LogHelper.LogType.Trace);
                     }
                 }
                 else
@@ -314,6 +379,7 @@ namespace Ink_Canvas.Helpers
             {
                 // 按下事件必须先把样式切好再返回，否则这次点击已经被判定为穿透。
                 UpdateCursorAwareHitThrough(true, screenPoint);
+                _lastCursorAwareMoveTick = System.Diagnostics.Stopwatch.GetTimestamp();
                 _mouseButtonDown = true;
             }
             else if (isUp)
@@ -322,6 +388,11 @@ namespace Ink_Canvas.Helpers
             }
             else if (!_mouseButtonDown)
             {
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (_lastCursorAwareMoveTick != 0
+                    && now - _lastCursorAwareMoveTick < CursorAwareMoveIntervalTicks)
+                    return;
+                _lastCursorAwareMoveTick = now;
                 UpdateCursorAwareHitThrough(false, screenPoint);
             }
         }
@@ -331,13 +402,7 @@ namespace Ink_Canvas.Helpers
             if (!UseCursorAwareHitThrough || !IsLoaded || _hwnd == IntPtr.Zero) return;
 
             Point screen = screenPoint ?? GetCursorPosition();
-            Point windowPoint;
-            try { windowPoint = PointFromScreen(screen); }
-            catch { return; }
-
-            bool overContent = windowPoint.X >= 0 && windowPoint.Y >= 0
-                && windowPoint.X <= ActualWidth && windowPoint.Y <= ActualHeight
-                && ShouldHandleWindowChromeHitTest(windowPoint);
+            bool overContent = ShouldHandleWindowChromeHitTestAtScreen(screen);
 
             if (overContent != _cursorOverContent)
             {
@@ -348,6 +413,12 @@ namespace Ink_Canvas.Helpers
             {
                 ApplyHitThroughExStyle();
             }
+        }
+
+        private static bool ShouldLogInputDiagnostics()
+        {
+            return SettingsManager.Settings?.Input?.ShowInputDebug == true
+                || SettingsManager.Settings?.Advanced?.IsRealtimeInkDebugLogEnabled == true;
         }
 
         private static Point GetCursorPosition()

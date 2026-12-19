@@ -1,6 +1,9 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Ink_Canvas;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
@@ -101,5 +104,33 @@ namespace InkCanvas.FloatingBar.Tests
         }
 
         private static Task Do(Action action) { action(); return Task.CompletedTask; }
+
+        private static void CheckShadowFollows(Rect expected, Rect actual, string label, double tolerance = 1)
+        {
+            Check(!actual.IsEmpty, $"{label}: shadow has no geometry");
+            Near(expected.Left, actual.Left, $"{label} left", tolerance);
+            Near(expected.Top, actual.Top, $"{label} top", tolerance);
+            Near(expected.Right, actual.Right, $"{label} right", tolerance);
+            Near(expected.Bottom, actual.Bottom, $"{label} bottom", tolerance);
+        }
+
+        private static Rect ExpectedShadowBounds(Panel panel, Visual ancestor)
+        {
+            Rect result = Rect.Empty;
+            foreach (UIElement element in panel.Children.OfType<UIElement>())
+            {
+                if (element is not FrameworkElement child
+                    || !child.IsVisible || child.Visibility != Visibility.Visible
+                    || child.Opacity <= 0.001
+                    || child.ActualWidth <= 0.1 || child.ActualHeight <= 0.1)
+                    continue;
+
+                Rect bounds = child.TransformToAncestor(ancestor)
+                    .TransformBounds(new Rect(child.RenderSize));
+                if (bounds.Width > 0.1 && bounds.Height > 0.1)
+                    result.Union(bounds);
+            }
+            return result;
+        }
     }
 }

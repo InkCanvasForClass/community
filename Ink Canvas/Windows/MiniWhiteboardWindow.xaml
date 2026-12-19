@@ -7,7 +7,6 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
         xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
-        xmlns:helpers="clr-namespace:Ink_Canvas.Helpers"
         mc:Ignorable="d"
         Title="{x:Static fb:FloatingBarStrings.FloatingBar_MiniWhiteboard}"
         Topmost="True"
@@ -209,8 +208,7 @@
 
         <!-- 调色盘 Popup：StaysOpen=True，由 code-behind 自己管理关闭（点 Swatch / 外部 / 其他工具栏按钮时显式关） -->
         <Popup x:Name="ColorPalettePopup" PlacementTarget="{Binding ElementName=ColorBtn}"
-               Placement="Top" StaysOpen="True"
-               helpers:PopupRoundedRegion.CornerRadius="6"
+               Placement="Top" StaysOpen="True" AllowsTransparency="True"
                HorizontalOffset="-30" VerticalOffset="-4"
                Closed="ColorPalettePopup_Closed">
             <Border Background="{DynamicResource FloatingBarBackgroundBrush}"

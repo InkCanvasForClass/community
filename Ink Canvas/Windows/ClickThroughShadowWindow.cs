@@ -46,6 +46,20 @@ namespace Ink_Canvas.Windows
         internal double ElementOpacity { get; }
     }
 
+    internal readonly struct ClickThroughShadowRoundedRect
+    {
+        internal ClickThroughShadowRoundedRect(Rect bounds, double radiusX, double radiusY)
+        {
+            Bounds = bounds;
+            RadiusX = radiusX;
+            RadiusY = radiusY;
+        }
+
+        internal Rect Bounds { get; }
+        internal double RadiusX { get; }
+        internal double RadiusY { get; }
+    }
+
     /// <summary>
     /// 独立承载投影的点击穿透窗口。
     /// </summary>
@@ -73,10 +87,65 @@ namespace Ink_Canvas.Windows
 
         private readonly bool _useWindowChromeRendering;
         private readonly WpfCanvas _shadowCanvas;
+        private readonly ShadowVisualHost _shadowRoot;
+        private readonly ContainerVisual _roundedContainer = new();
+        private readonly DrawingVisual _roundedShadowVisual = new();
+        private readonly GeometryGroup _roundedSourceGeometry = new() { FillRule = FillRule.Nonzero };
+        private readonly GeometryGroup _roundedRenderGeometry = new() { FillRule = FillRule.Nonzero };
+        private readonly List<RectangleGeometry> _roundedBoundsGeometries = new();
+        private readonly List<RectangleGeometry> _roundedRenderGeometries = new();
         private IntPtr _hwnd;
         private bool _hasGeometry;
         private Geometry _sourceGeometry;
         private int _layerCount;
+        private bool _roundedShadowCacheActive;
+        private double _roundedShadowCacheBlurRadius = double.NaN;
+        private int _roundedShadowProfileGeneration;
+        private DropShadowEffect _roundedShadowEffect;
+        private RectangleGeometry _roundedOutsideRect;
+        private DrawingBrush _roundedMaskBrush;
+        private Size _shadowCanvasSizeDip;
+        private bool _hasBounds;
+        private int _boundsX;
+        private int _boundsY;
+        private int _boundsWidth;
+        private int _boundsHeight;
+
+        private sealed class ShadowVisualHost : FrameworkElement
+        {
+            private readonly VisualCollection _visuals;
+            private readonly WpfCanvas _layerCanvas;
+
+            internal ShadowVisualHost(WpfCanvas layerCanvas, ContainerVisual roundedContainer)
+            {
+                _layerCanvas = layerCanvas;
+                _visuals = new VisualCollection(this)
+                {
+                    layerCanvas,
+                    roundedContainer
+                };
+                AddLogicalChild(layerCanvas);
+                IsHitTestVisible = false;
+            }
+
+            protected override int VisualChildrenCount => _visuals.Count;
+
+            protected override Visual GetVisualChild(int index) => _visuals[index];
+
+            protected override Size MeasureOverride(Size availableSize)
+            {
+                _layerCanvas.Measure(availableSize);
+                return new Size(
+                    double.IsInfinity(availableSize.Width) ? 0 : availableSize.Width,
+                    double.IsInfinity(availableSize.Height) ? 0 : availableSize.Height);
+            }
+
+            protected override Size ArrangeOverride(Size finalSize)
+            {
+                _layerCanvas.Arrange(new Rect(finalSize));
+                return finalSize;
+            }
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct WinPoint
@@ -134,7 +203,9 @@ namespace Ink_Canvas.Windows
                 VerticalAlignment = VerticalAlignment.Top,
                 IsHitTestVisible = false
             };
-            Content = _shadowCanvas;
+            _roundedContainer.Children.Add(_roundedShadowVisual);
+            _shadowRoot = new ShadowVisualHost(_shadowCanvas, _roundedContainer);
+            Content = _shadowRoot;
 
             SourceInitialized += OnSourceInitialized;
         }
@@ -143,14 +214,22 @@ namespace Ink_Canvas.Windows
 
         internal IntPtr ShadowHandle => _hwnd;
 
-        internal UIElement ShadowVisual => _shadowCanvas;
+        internal UIElement ShadowVisual => _shadowRoot;
 
         internal Geometry ShadowGeometry => _sourceGeometry;
 
-        internal Size ShadowCanvasSizeDip =>
-            new Size(_shadowCanvas.Width, _shadowCanvas.Height);
+        internal Size ShadowCanvasSizeDip => _shadowCanvasSizeDip;
 
         internal int LayerCount => _layerCount;
+
+        internal int RoundedShadowProfileGeneration => _roundedShadowProfileGeneration;
+
+        internal Visual RoundedShadowEffectOwner => _roundedShadowVisual;
+
+        internal object RoundedShadowEffect => _roundedShadowEffect;
+
+        internal bool HasPendingLayout =>
+            !_shadowRoot.IsMeasureValid || !_shadowRoot.IsArrangeValid;
 
         internal bool IsShadowActive =>
             IsVisible && _hasGeometry && _layerCount > 0;
@@ -273,6 +352,184 @@ namespace Ink_Canvas.Windows
             UpdateShadows(specs, widthDip, heightDip);
         }
 
+        /// <summary>
+        /// 圆角矩形轮廓的增量更新路径。整条轮廓合并到单个 DrawingVisual，
+        /// 复用 DropShadowEffect 与反选遮罩；重绘不经过 WPF 布局系统，
+        /// 适合工具栏跨度动画的逐帧跟随。
+        /// </summary>
+        internal void UpdateRoundedRectShadow(
+            IReadOnlyList<ClickThroughShadowRoundedRect> silhouettes,
+            double widthDip,
+            double heightDip,
+            double blurRadius)
+        {
+            widthDip = Math.Max(1, widthDip);
+            heightDip = Math.Max(1, heightDip);
+            blurRadius = double.IsFinite(blurRadius) ? Math.Max(0, blurRadius) : 0;
+
+            if (!_roundedShadowCacheActive
+                || Math.Abs(_roundedShadowCacheBlurRadius - blurRadius) > 0.001)
+            {
+                ClearLayers();
+                InitializeRoundedShadowProfile(blurRadius);
+            }
+            _shadowCanvasSizeDip = new Size(widthDip, heightDip);
+
+            int count = silhouettes?.Count ?? 0;
+            var windowRect = new Rect(0, 0, widthDip, heightDip);
+            double padding = blurRadius * 2 + 8;
+            Rect combinedBounds = Rect.Empty;
+            int renderCount = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                ClickThroughShadowRoundedRect silhouette = silhouettes[i];
+                Rect sourceBounds = silhouette.Bounds;
+                if (!IsUsableSilhouette(sourceBounds))
+                    continue;
+
+                Rect paddedBounds = Rect.Inflate(sourceBounds, padding, padding);
+                if (!paddedBounds.IntersectsWith(windowRect))
+                    continue;
+
+                double radiusX = double.IsFinite(silhouette.RadiusX)
+                    ? Math.Max(0, silhouette.RadiusX)
+                    : 0;
+                double radiusY = double.IsFinite(silhouette.RadiusY)
+                    ? Math.Max(0, silhouette.RadiusY)
+                    : 0;
+
+                EnsureRoundedGeometrySlot(renderCount);
+                RectangleGeometry boundsGeometry = _roundedBoundsGeometries[renderCount];
+                boundsGeometry.Rect = sourceBounds;
+                boundsGeometry.RadiusX = radiusX;
+                boundsGeometry.RadiusY = radiusY;
+
+                RectangleGeometry renderGeometry = _roundedRenderGeometries[renderCount];
+                renderGeometry.Rect = sourceBounds;
+                renderGeometry.RadiusX = radiusX;
+                renderGeometry.RadiusY = radiusY;
+
+                combinedBounds.Union(sourceBounds);
+                renderCount++;
+            }
+
+            for (int i = renderCount; i < _roundedRenderGeometries.Count; i++)
+            {
+                _roundedRenderGeometries[i].Rect = Rect.Empty;
+                _roundedBoundsGeometries[i].Rect = Rect.Empty;
+            }
+
+            if (renderCount == 0)
+            {
+                ClearRoundedRender();
+                return;
+            }
+
+            Rect layerRect = Rect.Inflate(combinedBounds, padding, padding);
+            layerRect.Intersect(windowRect);
+            if (layerRect.IsEmpty
+                || layerRect.Width <= 0.01 || layerRect.Height <= 0.01)
+            {
+                ClearRoundedRender();
+                return;
+            }
+
+            for (int i = 0; i < renderCount; i++)
+            {
+                RectangleGeometry renderGeometry = _roundedRenderGeometries[i];
+                Rect bounds = renderGeometry.Rect;
+                renderGeometry.Rect = new Rect(
+                    bounds.X - layerRect.X,
+                    bounds.Y - layerRect.Y,
+                    bounds.Width,
+                    bounds.Height);
+            }
+
+            _roundedContainer.Offset = new Vector(layerRect.X, layerRect.Y);
+            _roundedOutsideRect.Rect = new Rect(-1, -1, layerRect.Width + 2, layerRect.Height + 2);
+            _roundedMaskBrush.Viewbox = new Rect(0, 0, layerRect.Width, layerRect.Height);
+            _roundedMaskBrush.Viewport = new Rect(0, 0, layerRect.Width, layerRect.Height);
+            _roundedContainer.OpacityMask = _roundedMaskBrush;
+
+            using (DrawingContext drawing = _roundedShadowVisual.RenderOpen())
+            {
+                drawing.DrawGeometry(Brushes.Black, null, _roundedRenderGeometry);
+            }
+
+            _layerCount = 1;
+            _hasGeometry = true;
+            _sourceGeometry = _roundedSourceGeometry;
+        }
+
+        private void InitializeRoundedShadowProfile(double blurRadius)
+        {
+            _roundedShadowCacheActive = true;
+            _roundedShadowCacheBlurRadius = blurRadius;
+            _roundedShadowProfileGeneration++;
+
+            _roundedShadowEffect = new DropShadowEffect
+            {
+                Color = Colors.Black,
+                BlurRadius = blurRadius,
+                ShadowDepth = 0,
+                Direction = 315,
+                Opacity = 0.6
+            };
+            if (_roundedShadowEffect.CanFreeze) _roundedShadowEffect.Freeze();
+
+            _roundedOutsideRect = new RectangleGeometry();
+            var outsideGeometry = new CombinedGeometry(
+                GeometryCombineMode.Exclude, _roundedOutsideRect, _roundedRenderGeometry);
+            var maskDrawing = new GeometryDrawing(Brushes.White, null, outsideGeometry);
+            _roundedMaskBrush = new DrawingBrush(maskDrawing)
+            {
+                Stretch = Stretch.Fill,
+                TileMode = TileMode.None,
+                AlignmentX = AlignmentX.Left,
+                AlignmentY = AlignmentY.Top,
+                ViewboxUnits = BrushMappingMode.Absolute,
+                ViewportUnits = BrushMappingMode.Absolute
+            };
+            _roundedShadowVisual.Effect = _roundedShadowEffect;
+        }
+
+        private void EnsureRoundedGeometrySlot(int index)
+        {
+            while (_roundedBoundsGeometries.Count <= index)
+            {
+                var boundsGeometry = new RectangleGeometry();
+                var renderGeometry = new RectangleGeometry();
+                _roundedBoundsGeometries.Add(boundsGeometry);
+                _roundedRenderGeometries.Add(renderGeometry);
+                _roundedSourceGeometry.Children.Add(boundsGeometry);
+                _roundedRenderGeometry.Children.Add(renderGeometry);
+            }
+        }
+
+        private static bool IsUsableSilhouette(Rect bounds)
+            => !bounds.IsEmpty
+               && double.IsFinite(bounds.X) && double.IsFinite(bounds.Y)
+               && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height)
+               && bounds.Width > 0 && bounds.Height > 0;
+
+        private void ClearRoundedRender()
+        {
+            _roundedContainer.OpacityMask = null;
+            _roundedContainer.Offset = default;
+            using (DrawingContext drawing = _roundedShadowVisual.RenderOpen())
+            {
+            }
+            for (int i = 0; i < _roundedRenderGeometries.Count; i++)
+            {
+                _roundedRenderGeometries[i].Rect = Rect.Empty;
+                _roundedBoundsGeometries[i].Rect = Rect.Empty;
+            }
+            _layerCount = 0;
+            _hasGeometry = false;
+            _sourceGeometry = null;
+        }
+
         internal void UpdateShadows(
             IReadOnlyList<ClickThroughShadowSpec> specs,
             double widthDip,
@@ -280,9 +537,10 @@ namespace Ink_Canvas.Windows
         {
             widthDip = Math.Max(1, widthDip);
             heightDip = Math.Max(1, heightDip);
+            ClearLayers();
             _shadowCanvas.Width = widthDip;
             _shadowCanvas.Height = heightDip;
-            ClearLayers();
+            _shadowCanvasSizeDip = new Size(widthDip, heightDip);
 
             if (specs == null || specs.Count == 0)
                 return;
@@ -407,7 +665,23 @@ namespace Ink_Canvas.Windows
             _hasGeometry = false;
             _sourceGeometry = null;
             _layerCount = 0;
+            _roundedShadowCacheActive = false;
+            _roundedShadowCacheBlurRadius = double.NaN;
+            _roundedBoundsGeometries.Clear();
+            _roundedRenderGeometries.Clear();
+            _roundedSourceGeometry.Children.Clear();
+            _roundedRenderGeometry.Children.Clear();
+            _roundedContainer.OpacityMask = null;
+            _roundedContainer.Offset = default;
+            _roundedShadowVisual.Effect = null;
+            using (DrawingContext drawing = _roundedShadowVisual.RenderOpen())
+            {
+            }
+            _roundedShadowEffect = null;
+            _roundedOutsideRect = null;
+            _roundedMaskBrush = null;
             _shadowCanvas.Children.Clear();
+            _shadowCanvasSizeDip = default;
         }
 
         internal void SetBoundsPx(int x, int y, int width, int height)
@@ -415,6 +689,11 @@ namespace Ink_Canvas.Windows
             if (_hwnd == IntPtr.Zero) return;
             width = Math.Max(1, width);
             height = Math.Max(1, height);
+            if (_hasBounds
+                && _boundsX == x && _boundsY == y
+                && _boundsWidth == width && _boundsHeight == height)
+                return;
+
             PInvoke.SetWindowPos(
                 new HWND(_hwnd),
                 new HWND(IntPtr.Zero),
@@ -425,12 +704,22 @@ namespace Ink_Canvas.Windows
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER
                 | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
                 | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+            _hasBounds = true;
+            _boundsX = x;
+            _boundsY = y;
+            _boundsWidth = width;
+            _boundsHeight = height;
         }
 
         internal void PlaceBelow(IntPtr aboveHandle, bool topmost)
         {
             if (_hwnd == IntPtr.Zero || aboveHandle == IntPtr.Zero) return;
-            if (Topmost != topmost) Topmost = topmost;
+            bool changedTopmost = Topmost != topmost;
+            if (changedTopmost) Topmost = topmost;
+            if (!changedTopmost
+                && PInvoke.GetWindow(new HWND(_hwnd), GET_WINDOW_CMD.GW_HWNDPREV) == aboveHandle)
+                return;
+
             PInvoke.SetWindowPos(
                 new HWND(_hwnd),
                 new HWND(aboveHandle),
@@ -446,7 +735,13 @@ namespace Ink_Canvas.Windows
 
         internal void ShowShadow()
         {
-            if (!IsVisible) Show();
+            if (!IsVisible)
+            {
+                // Show() may restore WPF's stored Left/Top/Width/Height; force the next
+                // bounds sync to issue SetWindowPos again instead of trusting old pixels.
+                _hasBounds = false;
+                Show();
+            }
         }
 
         internal void HideShadow()
