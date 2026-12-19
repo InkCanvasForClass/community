@@ -18,7 +18,8 @@ name: Sync net6 to net10
 #      等待人工解决；不推送 net10、不更新同步水位（水位写进该分支，合并后自动生效）
 #   5. 无冲突 → 删除旧 packages.lock.json，先尝试 restore + build
 #   6. build 失败 → 升级所有 NuGet 包到最新稳定版（只升不降）→ 重新 restore + build
-#   7. 编译通过才推送，否则中止报警
+#   7. 没有实际变更 → 跳过 restore/build、NuGet 升级和推送
+#   8. 有变更且编译通过才推送，否则中止报警
 #
 # 为什么不再用 merge + revert：
 #   net6-only 的提交常被后续 net6 提交改写，merge 到 net10 后再 `git revert` 必然冲突；
@@ -360,6 +361,7 @@ jobs:
           }
 
           git fetch origin net6
+          $baseHead = ((git rev-parse HEAD) -join '').Trim()
 
           # ===== 1. 决定本次要同步哪些提交 =====
           $headMessage = (git log -1 --format=%B origin/net6 | Out-String)
@@ -412,6 +414,7 @@ jobs:
             $incoming = @(git rev-list --reverse ($watermark + '..origin/net6'))
             if ($incoming.Count -eq 0) {
               Write-Host "::notice::net6 没有需要同步到 net10 的新提交"
+              "changed=false" >> $env:GITHUB_OUTPUT
               exit 0
             }
             foreach ($sha in $incoming) {
@@ -424,6 +427,7 @@ jobs:
             }
             if ($toApply.Count -eq 0) {
               Write-Host "::notice::本次 net6 提交全部带 net6-only 标记，不同步到 net10"
+              "changed=false" >> $env:GITHUB_OUTPUT
               exit 0
             }
           }
@@ -521,6 +525,7 @@ jobs:
 
               "manual=true" >> $env:GITHUB_OUTPUT
               "branch=$branch" >> $env:GITHUB_OUTPUT
+              "changed=false" >> $env:GITHUB_OUTPUT
               Write-Host "::notice::冲突已保留在分支 $branch，等待人工解决；net10 未被修改"
               exit 0
             }
@@ -550,8 +555,16 @@ jobs:
             git commit -m "chore(sync): apply net10 adjustments after syncing from net6 [skip ci]"
           }
 
+          $headChanged = (((git rev-parse HEAD) -join '').Trim() -ne $baseHead)
+          "changed=$($headChanged.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          if ($headChanged) {
+            Write-Host "::notice::本次同步产生了变更，继续 restore + build"
+          } else {
+            Write-Host "::notice::本次同步没有产生实际变更，跳过 restore + build"
+          }
+
       - name: Delete stale packages.lock.json
-        if: steps.sync.outputs.manual != 'true'
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.manual != 'true'
         shell: pwsh
         run: |
           $lockFiles = Get-ChildItem -Recurse -Filter "packages.lock.json" -ErrorAction SilentlyContinue
@@ -562,7 +575,7 @@ jobs:
 
       - name: Try restore and build (without upgrading packages)
         id: try_build
-        if: steps.sync.outputs.manual != 'true'
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.manual != 'true'
         shell: pwsh
         continue-on-error: true
         run: |
@@ -581,7 +594,7 @@ jobs:
           Write-Host "::notice::初次编译通过，无需升级 NuGet 包"
 
       - name: Upgrade NuGet packages to latest stable (only if first build failed)
-        if: steps.try_build.outcome == 'failure' && steps.sync.outputs.manual != 'true'
+        if: steps.try_build.outcome == 'failure' && steps.sync.outputs.changed == 'true' && steps.sync.outputs.manual != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Continue"
@@ -635,7 +648,7 @@ jobs:
           Write-Host "包升级完成"
 
       - name: Restore and build (after upgrade)
-        if: steps.try_build.outcome == 'failure' && steps.sync.outputs.manual != 'true'
+        if: steps.try_build.outcome == 'failure' && steps.sync.outputs.changed == 'true' && steps.sync.outputs.manual != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Continue"
@@ -654,7 +667,7 @@ jobs:
 
       - name: Commit and push
         id: push
-        if: steps.sync.outputs.manual != 'true'
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.manual != 'true'
         shell: pwsh
         run: |
           # 记录本次同步到的 net6 提交，下次只同步它之后的新提交
@@ -729,6 +742,13 @@ jobs:
               echo ""
               echo "冲突文件已按三方合并保留 \`<<<<<<<\` / \`=======\` / \`>>>>>>>\` 标记，"
               echo "net10 未被修改。解决标记、编译通过并合并该 PR 后，后续 net6 提交会继续同步。"
+            elif [ "${{ job.status }}" = "success" ] && [ "${{ steps.sync.outputs.changed }}" != "true" ]; then
+              echo "## ✅ No Changes to Sync"
+              echo ""
+              echo "**Trigger commit:** \`${{ github.sha }}\`"
+              echo "**Run:** #${{ github.run_number }}"
+              echo ""
+              echo "本次没有需要同步到 net10 的实际变更（例如仅包含 net6-only 提交，或 cherry-pick 后为空），已跳过 restore、build 和 NuGet 升级。"
             elif [ "${{ job.status }}" = "success" ]; then
               echo "## ✅ Sync Successful"
               echo ""
