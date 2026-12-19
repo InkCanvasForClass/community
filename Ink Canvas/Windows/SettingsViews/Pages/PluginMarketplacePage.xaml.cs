@@ -95,7 +95,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
             // 官方源始终可见在最前
             SourceCombo.Items.Insert(0, PluginMarketSourcesService.DisplayNameOf(PluginMarketSourcesService.OfficialSource));
-            if (string.Equals(active.Id, PluginMarketSourcesService.OfficialSource.Id, StringComparison.Ordinal))
+            if (string.Equals(active.Id, PluginMarketSourcesService.OfficialSource.Id, StringComparison.OrdinalIgnoreCase))
                 selected = 0;
             SourceCombo.SelectedIndex = selected;
         }
@@ -481,8 +481,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
 
             // 市场刷新可能替换 MergedPluginInfo 实例，但 README URL 未变时无需重新请求。
-            if (string.Equals(_activeReadmeUrl, url, StringComparison.OrdinalIgnoreCase)
-                && (_readmeLoading || string.Equals(_loadedReadmeUrl, url, StringComparison.OrdinalIgnoreCase)))
+            if (string.Equals(_activeReadmeUrl, url, StringComparison.Ordinal)
+                && (_readmeLoading || string.Equals(_loadedReadmeUrl, url, StringComparison.Ordinal)))
                 return;
 
             CancelReadmeLoad();
@@ -523,8 +523,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             return requestVersion == _readmeRequestVersion
                 && IsLoaded
-                && string.Equals(_activeReadmeUrl, url, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(_selectedPlugin?.ReadmeUrl, url, StringComparison.OrdinalIgnoreCase);
+                && string.Equals(_activeReadmeUrl, url, StringComparison.Ordinal)
+                && string.Equals(_selectedPlugin?.ReadmeUrl, url, StringComparison.Ordinal);
         }
 
         private async System.Threading.Tasks.Task LoadReadmeAsync(
