@@ -148,6 +148,7 @@ namespace Ink_Canvas
             var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
             IntPtr screenDc = IntPtr.Zero;
             IntPtr bitmapDc = IntPtr.Zero;
+            bool captureSucceeded = false;
             try
             {
                 // CopyFromScreen validates CopyPixelOperation with Enum.IsDefined and
@@ -172,12 +173,8 @@ namespace Ink_Canvas
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "复制屏幕背景失败。");
                 }
 
+                captureSucceeded = true;
                 return bitmap;
-            }
-            catch
-            {
-                bitmap.Dispose();
-                throw;
             }
             finally
             {
@@ -185,6 +182,8 @@ namespace Ink_Canvas
                     bitmap.ReleaseHdc(bitmapDc);
                 if (screenDc != IntPtr.Zero)
                     ReleaseDC(IntPtr.Zero, screenDc);
+                if (!captureSucceeded)
+                    bitmap.Dispose();
             }
         }
 
