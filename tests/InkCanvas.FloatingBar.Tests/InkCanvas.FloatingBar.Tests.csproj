@@ -10,5 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Ink Canvas\InkCanvasForClass.csproj" />
+    <Compile Include="..\..\InkCanvas.PowerPointAddIn\IPC\PipeFrame.cs" Link="AddIn\PipeFrame.cs" />
+    <Compile Include="..\..\InkCanvas.PowerPointAddIn\IPC\PipeHost.cs" Link="AddIn\PipeHost.cs" />
+    <Compile Include="..\..\InkCanvas.PowerPointAddIn\Core\PPTStatePublisher.cs" Link="AddIn\PPTStatePublisher.cs" />
   </ItemGroup>
 </Project>
