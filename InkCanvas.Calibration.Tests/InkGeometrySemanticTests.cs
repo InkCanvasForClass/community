@@ -7,6 +7,7 @@ using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.UInk;
 
 namespace InkCanvas.Calibration.Tests
 {
@@ -24,6 +25,8 @@ namespace InkCanvas.Calibration.Tests
             {
                 RecognizesCuboid,
                 RecognizesImperfectlyDrawnCuboid,
+                RecognizesCuboidWithSplitKinkedEdge,
+                RejectsLogicalHighlighterGeometry,
                 RecognizesSquarePyramid,
                 RecognizesTriangularPrism,
                 RecognizesTetrahedron,
@@ -105,6 +108,37 @@ namespace InkCanvas.Calibration.Tests
                 "A hand-drawn cuboid with small endpoint gaps should still be recognized");
             Require(result.StrokesToRemove.Count == 12,
                 "Imperfect endpoint snapping must not omit source strokes");
+        }
+
+        private static void RecognizesCuboidWithSplitKinkedEdge()
+        {
+            var strokes = CreateCuboid();
+            Stroke originalEdge = strokes[0];
+            strokes.RemoveAt(0);
+            Point start = originalEdge.StylusPoints[0].ToPoint();
+            Point end = originalEdge.StylusPoints[originalEdge.StylusPoints.Count - 1].ToPoint();
+            Point kink = new Point((start.X + end.X) / 2.0 + 9.0, (start.Y + end.Y) / 2.0 + 7.0);
+            strokes.Insert(0, Line(start, kink));
+            strokes.Insert(1, Line(kink, end));
+
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, strokes[strokes.Count - 1]);
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "A cuboid edge split across two strokes at a small kink should be recognized");
+            Require(result.Segments.Count == 12,
+                "The contracted kink must produce one semantic edge, not two");
+            Require(result.StrokesToRemove.Count == 13,
+                "Both source fragments of the contracted edge must be retained for safe replacement");
+        }
+
+        private static void RejectsLogicalHighlighterGeometry()
+        {
+            var strokes = CreateCuboid();
+            foreach (Stroke stroke in strokes)
+                stroke.AddPropertyData(UInkConversion.LogicalPenKindGuid, (int)UInkInkType.Highlighter);
+
+            var result = InkGeometrySemanticRecognizer.Recognize(strokes, strokes[strokes.Count - 1]);
+            Require(!result.IsSuccess,
+                "Logical highlighter strokes must not be consumed by solid geometry correction");
         }
 
         private static void RecognizesSquarePyramid()
