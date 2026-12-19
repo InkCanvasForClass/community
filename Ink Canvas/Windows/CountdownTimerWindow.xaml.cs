@@ -18,6 +18,7 @@ namespace Ink_Canvas
         public CountdownTimerWindow()
         {
             InitializeComponent();
+            RoundedWindowChrome.Apply(this);
             AnimationsHelper.ShowWithSlideFromBottomAndFade(this, 0.25);
 
             timer.Elapsed += Timer_Elapsed;
