@@ -998,7 +998,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             if (layout?.Components == null) return;
             int removed = RemoveLegacyFreezeEntries(layout.Components);
             bool added = false;
-            if (!ContainsComponent(layout.Components, "builtin.inkFreeze"))
+            if (removed > 0 && !ContainsComponent(layout.Components, "builtin.inkFreeze"))
             {
                 layout.Components.Add(new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() });
                 added = true;
