@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
+using System.Windows.Shell;
+using Ink_Canvas.Helpers;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -55,11 +58,14 @@ namespace Ink_Canvas.Windows
     /// </remarks>
     internal sealed class ClickThroughShadowWindow : Window
     {
+        private const int GwlExStyle = -20;
+        private const int WmStyleChanging = 0x007C;
         private const int WsExTransparent = 0x00000020;
         private const int WsExToolWindow = 0x00000080;
         private const int WsExLayered = 0x00080000;
         private const int WsExNoActivate = 0x08000000;
 
+        private readonly bool _useWindowChromeRendering;
         private readonly WpfCanvas _shadowCanvas;
         private IntPtr _hwnd;
         private bool _hasGeometry;
@@ -83,13 +89,18 @@ namespace Ink_Canvas.Windows
             public WinPoint MaxTrackSize;
         }
 
-        internal ClickThroughShadowWindow(Window owner = null)
+        [StructLayout(LayoutKind.Sequential)]
+        private struct StyleStruct
+        {
+            public int StyleOld;
+            public int StyleNew;
+        }
+
+        internal ClickThroughShadowWindow(Window owner = null, bool forceLayeredFallback = false)
         {
             if (owner != null)
                 Owner = owner;
             WindowStyle = WindowStyle.None;
-            AllowsTransparency = true;
-            Background = Brushes.Transparent;
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.Manual;
             ShowInTaskbar = false;
@@ -98,6 +109,18 @@ namespace Ink_Canvas.Windows
             IsHitTestVisible = false;
             Left = -10000;
             Top = -10000;
+
+            _useWindowChromeRendering = !forceLayeredFallback
+                && DwmCompositionHelper.IsCompositionEnabled();
+            if (_useWindowChromeRendering)
+            {
+                ConfigureWindowChromeRendering();
+            }
+            else
+            {
+                AllowsTransparency = true;
+                Background = Brushes.Transparent;
+            }
 
             _shadowCanvas = new WpfCanvas
             {
@@ -109,6 +132,8 @@ namespace Ink_Canvas.Windows
 
             SourceInitialized += OnSourceInitialized;
         }
+
+        internal bool IsUsingWindowChromeRendering => _useWindowChromeRendering;
 
         internal IntPtr ShadowHandle => _hwnd;
 
@@ -155,6 +180,17 @@ namespace Ink_Canvas.Windows
 
         private IntPtr ShadowWindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            if (msg == WmStyleChanging && (int)wParam == GwlExStyle)
+            {
+                // HwndTarget 在 AllowsTransparency=false 时会主动清掉 WS_EX_LAYERED；
+                // 在 WPF 处理之后补回，让 WindowChrome 渲染路径仍能跨进程点击穿透。
+                var style = Marshal.PtrToStructure<StyleStruct>(lParam);
+                style.StyleNew |= WsExLayered | WsExTransparent | WsExNoActivate | WsExToolWindow;
+                Marshal.StructureToPtr(style, lParam, false);
+                handled = true;
+                return IntPtr.Zero;
+            }
+
             const int WmGetMinMaxInfo = 0x0024;
             if (msg != WmGetMinMaxInfo) return IntPtr.Zero;
 
@@ -166,6 +202,33 @@ namespace Ink_Canvas.Windows
             Marshal.StructureToPtr(info, lParam, false);
             handled = true;
             return IntPtr.Zero;
+        }
+
+        private void ConfigureWindowChromeRendering()
+        {
+            WindowChrome.SetWindowChrome(this, new WindowChrome
+            {
+                GlassFrameThickness = WindowChrome.GlassFrameCompleteThickness,
+                CaptionHeight = 0,
+                CornerRadius = new CornerRadius(0),
+                ResizeBorderThickness = new Thickness(0)
+            });
+
+            var root = new FrameworkElementFactory(typeof(Border));
+            root.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+
+            var decorator = new FrameworkElementFactory(typeof(AdornerDecorator));
+            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+            presenter.SetValue(UIElement.ClipToBoundsProperty, false);
+            decorator.AppendChild(presenter);
+            root.AppendChild(decorator);
+
+            Template = new ControlTemplate
+            {
+                TargetType = typeof(Window),
+                VisualTree = root
+            };
+            Background = Brushes.Transparent;
         }
 
         internal void UpdateShadow(

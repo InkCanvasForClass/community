@@ -194,6 +194,9 @@ namespace InkCanvas.FloatingBar.Tests
         private static extern int GetWindowLong(IntPtr hwnd, int index);
 
         [DllImport("user32.dll")]
+        private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+
+        [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetWindowRect(IntPtr hwnd, out ChromeRect rect);
 
@@ -235,11 +238,12 @@ namespace InkCanvas.FloatingBar.Tests
             Check(host != IntPtr.Zero && shadow != IntPtr.Zero && owner != IntPtr.Zero,
                 $"{label}: missing window handle");
             const int WsExTransparent = 0x00000020;
+            const int WsExToolWindow = 0x00000080;
             const int WsExLayered = 0x00080000;
             const int WsExNoActivate = 0x08000000;
             int exStyle = GetWindowLong(shadow, -20);
-            Check((exStyle & (WsExTransparent | WsExLayered | WsExNoActivate))
-                  == (WsExTransparent | WsExLayered | WsExNoActivate),
+            Check((exStyle & (WsExTransparent | WsExToolWindow | WsExLayered | WsExNoActivate))
+                  == (WsExTransparent | WsExToolWindow | WsExLayered | WsExNoActivate),
                 $"{label}: shadow window is not layered click-through: 0x{exStyle:X8}");
 
             ChromeRect hostRect = default;
@@ -455,6 +459,22 @@ namespace InkCanvas.FloatingBar.Tests
                 Height = 180,
                 Opacity = 1
             };
+            if (DwmCompositionHelper.IsCompositionEnabled())
+            {
+                Check(probe.IsUsingWindowChromeRendering,
+                    "shadow window did not take the WindowChrome rendering path");
+                Check(!probe.AllowsTransparency,
+                    "WindowChrome shadow path still enabled AllowsTransparency");
+                var chrome = WindowChrome.GetWindowChrome(probe);
+                Check(chrome != null
+                      && chrome.GlassFrameThickness == WindowChrome.GlassFrameCompleteThickness,
+                    "shadow window did not configure complete DWM glass frame");
+            }
+            else
+            {
+                Check(probe.AllowsTransparency && !probe.IsUsingWindowChromeRendering,
+                    "DWM-less fallback did not use AllowsTransparency");
+            }
             try
             {
                 probe.UpdateShadow(
@@ -465,6 +485,13 @@ namespace InkCanvas.FloatingBar.Tests
                 probe.ShowShadow();
                 await System.Windows.Threading.Dispatcher.Yield(
                     System.Windows.Threading.DispatcherPriority.Render);
+                var shadowHandle = probe.ShadowHandle;
+                int styleBefore = GetWindowLong(shadowHandle, -20);
+                SetWindowLong(shadowHandle, -20, styleBefore & ~0x00080000);
+                int styleAfter = GetWindowLong(shadowHandle, -20);
+                Check((styleAfter & (0x00000020 | 0x00080000))
+                      == (0x00000020 | 0x00080000),
+                    "WM_STYLECHANGING hook failed to preserve layered click-through style");
                 probe.ShadowVisual.UpdateLayout();
 
                 var bitmap = new RenderTargetBitmap(2600, 180, 96, 96, PixelFormats.Pbgra32);
@@ -532,6 +559,19 @@ namespace InkCanvas.FloatingBar.Tests
             finally
             {
                 probe.Close();
+            }
+
+            var fallback = new ClickThroughShadowWindow(_window, forceLayeredFallback: true);
+            try
+            {
+                Check(fallback.AllowsTransparency && !fallback.IsUsingWindowChromeRendering,
+                    "forced fallback did not use the layered AllowsTransparency path");
+                Check(WindowChrome.GetWindowChrome(fallback) == null,
+                    "forced fallback leaked WindowChrome settings");
+            }
+            finally
+            {
+                fallback.Close();
             }
         }
 
