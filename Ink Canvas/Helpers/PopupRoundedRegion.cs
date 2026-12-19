@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -11,7 +12,8 @@ namespace Ink_Canvas.Helpers
 {
     /// <summary>
     /// 给不透明的 WPF Popup 去掉 WS_EX_LAYERED 后用 Win32 窗口区域裁圆角。
-    /// Windows 10 与 Windows 11 都可用；PopupRoot 尺寸/DPI 变化时重算区域。
+    /// Windows 10 与 Windows 11 都可用；区域跟随真实内容（排除 PopupOverflowRoom
+    /// 的透明留白）以及缩放/位移动画，PopupRoot 尺寸或 DPI 变化时自动重算。
     /// </summary>
     public static class PopupRoundedRegion
     {
@@ -33,28 +35,40 @@ namespace Ink_Canvas.Helpers
 
         private sealed class State
         {
-            public FrameworkElement Child;
-            public SizeChangedEventHandler ChildSizeChanged;
-            public RoutedEventHandler ChildLoaded;
+            public FrameworkElement Host;
+            public FrameworkElement Content;
+            public SizeChangedEventHandler HostSizeChanged;
+            public RoutedEventHandler HostLoaded;
+            public SizeChangedEventHandler ContentSizeChanged;
+            public RoutedEventHandler ContentLoaded;
             public HwndSource Source;
             public HwndSourceHook SourceHook;
             public IntPtr Hwnd;
-            public int Width;
-            public int Height;
+            public int ClientWidth;
+            public int ClientHeight;
+            public int RegionLeft;
+            public int RegionTop;
+            public int RegionRight;
+            public int RegionBottom;
             public int RadiusX;
             public int RadiusY;
 
             public void Invalidate()
             {
                 Hwnd = IntPtr.Zero;
-                Width = 0;
-                Height = 0;
+                ClientWidth = 0;
+                ClientHeight = 0;
+                RegionLeft = 0;
+                RegionTop = 0;
+                RegionRight = 0;
+                RegionBottom = 0;
                 RadiusX = 0;
                 RadiusY = 0;
             }
         }
 
         private static readonly ConditionalWeakTable<Popup, State> States = new();
+        private const string OverflowRoomHostTag = "PopupOverflowRoomHost";
         private const int WmSize = 0x0005;
         private const int WmDpiChanged = 0x02E0;
 
@@ -99,7 +113,11 @@ namespace Ink_Canvas.Helpers
                 popup.Opened += Popup_Opened;
                 popup.Closed += Popup_Closed;
                 if (popup.IsOpen)
+                {
+                    if (States.TryGetValue(popup, out State state))
+                        state.Invalidate();
                     Attach(popup);
+                }
             }
             else if (States.TryGetValue(popup, out State state))
             {
@@ -119,17 +137,37 @@ namespace Ink_Canvas.Helpers
                 Detach(popup, state);
         }
 
+        internal static void Refresh(Popup popup)
+        {
+            if (popup != null && popup.IsOpen && GetCornerRadius(popup) > 0)
+                UpdateRegion(popup);
+        }
+
         private static void Attach(Popup popup)
         {
             State state = States.GetOrCreateValue(popup);
-            if (popup.Child is FrameworkElement child && !ReferenceEquals(state.Child, child))
+            FrameworkElement host = popup.Child as FrameworkElement;
+            FrameworkElement content = host != null ? ResolveContent(host) : null;
+
+            if (!ReferenceEquals(state.Host, host) || !ReferenceEquals(state.Content, content))
             {
-                DetachChild(state);
-                state.Child = child;
-                state.ChildSizeChanged = (_, _) => UpdateRegion(popup);
-                state.ChildLoaded = (_, _) => UpdateRegion(popup);
-                child.SizeChanged += state.ChildSizeChanged;
-                child.Loaded += state.ChildLoaded;
+                DetachVisualEvents(state);
+                state.Host = host;
+                state.Content = content;
+                if (host != null)
+                {
+                    state.HostSizeChanged = (_, _) => UpdateRegion(popup);
+                    state.HostLoaded = (_, _) => UpdateRegion(popup);
+                    host.SizeChanged += state.HostSizeChanged;
+                    host.Loaded += state.HostLoaded;
+                }
+                if (content != null && !ReferenceEquals(content, host))
+                {
+                    state.ContentSizeChanged = (_, _) => UpdateRegion(popup);
+                    state.ContentLoaded = (_, _) => UpdateRegion(popup);
+                    content.SizeChanged += state.ContentSizeChanged;
+                    content.Loaded += state.ContentLoaded;
+                }
                 state.Invalidate();
             }
 
@@ -143,13 +181,31 @@ namespace Ink_Canvas.Helpers
             popup.Dispatcher.BeginInvoke(priority, new Action(() => UpdateRegion(popup)));
         }
 
+        private static FrameworkElement ResolveContent(FrameworkElement host)
+        {
+            // PopupOverflowRoom 用一层带 Padding 的 Border 包装内容供缩放动画溢出；
+            // 那圈 Padding 在非分层窗口里会渲染成黑色，不能算进可见区域。
+            if (host is Border border
+                && string.Equals(border.Tag as string, OverflowRoomHostTag, StringComparison.Ordinal)
+                && border.Child is FrameworkElement inner)
+            {
+                return inner;
+            }
+            return host;
+        }
+
         private static void UpdateRegion(Popup popup)
         {
-            if (!popup.IsOpen || popup.Child is not FrameworkElement child) return;
+            if (!popup.IsOpen || popup.Child is not FrameworkElement host) return;
             double radiusDip = GetCornerRadius(popup);
             if (!double.IsFinite(radiusDip) || radiusDip <= 0) return;
-            if (PresentationSource.FromVisual(child) is not HwndSource source) return;
-            if (source.Handle == IntPtr.Zero) return;
+            if (PresentationSource.FromVisual(host) is not HwndSource source) return;
+            if (source.Handle == IntPtr.Zero || source.RootVisual is not Visual rootVisual) return;
+
+            FrameworkElement content = ResolveContent(host);
+            if (content == null || !content.IsVisible
+                || content.ActualWidth <= 0 || content.ActualHeight <= 0)
+                return;
 
             State state = States.GetOrCreateValue(popup);
             if (!ReferenceEquals(state.Source, source))
@@ -172,19 +228,65 @@ namespace Ink_Canvas.Helpers
             }
 
             if (!GetClientRect(source.Handle, out NativeRect rect)) return;
-            int width = rect.Right - rect.Left;
-            int height = rect.Bottom - rect.Top;
-            if (width <= 0 || height <= 0) return;
+            int clientWidth = rect.Right - rect.Left;
+            int clientHeight = rect.Bottom - rect.Top;
+            if (clientWidth <= 0 || clientHeight <= 0) return;
 
-            Matrix transform = source.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
-            int radiusX = Math.Max(1, (int)Math.Round(radiusDip * transform.M11));
-            int radiusY = Math.Max(1, (int)Math.Round(radiusDip * transform.M22));
-            if (state.Hwnd == source.Handle && state.Width == width && state.Height == height
+            Point p0, p1, p2, p3;
+            try
+            {
+                GeneralTransform toRoot = content.TransformToAncestor(rootVisual);
+                p0 = toRoot.Transform(new Point(0, 0));
+                p1 = toRoot.Transform(new Point(content.ActualWidth, content.ActualHeight));
+                p2 = toRoot.Transform(new Point(0, content.ActualHeight));
+                p3 = toRoot.Transform(new Point(content.ActualWidth, 0));
+            }
+            catch (InvalidOperationException)
+            {
+                return;
+            }
+
+            double leftDip = Math.Min(Math.Min(p0.X, p1.X), Math.Min(p2.X, p3.X));
+            double topDip = Math.Min(Math.Min(p0.Y, p1.Y), Math.Min(p2.Y, p3.Y));
+            double rightDip = Math.Max(Math.Max(p0.X, p1.X), Math.Max(p2.X, p3.X));
+            double bottomDip = Math.Max(Math.Max(p0.Y, p1.Y), Math.Max(p2.Y, p3.Y));
+            if (!double.IsFinite(leftDip) || !double.IsFinite(topDip)
+                || !double.IsFinite(rightDip) || !double.IsFinite(bottomDip)
+                || rightDip <= leftDip || bottomDip <= topDip)
+                return;
+
+            Matrix device = source.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+            int regionLeft = Math.Clamp((int)Math.Floor(leftDip * device.M11), 0, clientWidth);
+            int regionTop = Math.Clamp((int)Math.Floor(topDip * device.M22), 0, clientHeight);
+            int regionRight = Math.Clamp((int)Math.Ceiling(rightDip * device.M11), 0, clientWidth);
+            int regionBottom = Math.Clamp((int)Math.Ceiling(bottomDip * device.M22), 0, clientHeight);
+            if (regionRight <= regionLeft || regionBottom <= regionTop) return;
+
+            // 缩放动画期间圆角半径也按内容当前缩放比例同步，避免过冲时被区域削平。
+            double renderedWidth = rightDip - leftDip;
+            double renderedHeight = bottomDip - topDip;
+            double scaleX = renderedWidth / content.ActualWidth;
+            double scaleY = renderedHeight / content.ActualHeight;
+            double scale = Math.Max(0.25, Math.Min(4.0, (scaleX + scaleY) / 2.0));
+            int regionWidth = regionRight - regionLeft;
+            int regionHeight = regionBottom - regionTop;
+            int radiusX = Math.Min(
+                Math.Max(1, (int)Math.Round(radiusDip * scale * device.M11)),
+                Math.Max(1, regionWidth / 2));
+            int radiusY = Math.Min(
+                Math.Max(1, (int)Math.Round(radiusDip * scale * device.M22)),
+                Math.Max(1, regionHeight / 2));
+
+            if (state.Hwnd == source.Handle
+                && state.ClientWidth == clientWidth && state.ClientHeight == clientHeight
+                && state.RegionLeft == regionLeft && state.RegionTop == regionTop
+                && state.RegionRight == regionRight && state.RegionBottom == regionBottom
                 && state.RadiusX == radiusX && state.RadiusY == radiusY)
                 return;
 
             IntPtr region = CreateRoundRectRgn(
-                0, 0, width + 1, height + 1, radiusX * 2, radiusY * 2);
+                regionLeft, regionTop, regionRight + 1, regionBottom + 1,
+                radiusX * 2, radiusY * 2);
             if (region == IntPtr.Zero) return;
             if (SetWindowRgn(source.Handle, region, true) == 0)
             {
@@ -193,15 +295,19 @@ namespace Ink_Canvas.Helpers
             }
 
             state.Hwnd = source.Handle;
-            state.Width = width;
-            state.Height = height;
+            state.ClientWidth = clientWidth;
+            state.ClientHeight = clientHeight;
+            state.RegionLeft = regionLeft;
+            state.RegionTop = regionTop;
+            state.RegionRight = regionRight;
+            state.RegionBottom = regionBottom;
             state.RadiusX = radiusX;
             state.RadiusY = radiusY;
         }
 
         private static void Detach(Popup popup, State state)
         {
-            DetachChild(state);
+            DetachVisualEvents(state);
             if (state.Source != null && state.SourceHook != null)
             {
                 state.Source.RemoveHook(state.SourceHook);
@@ -213,18 +319,28 @@ namespace Ink_Canvas.Helpers
             state.Invalidate();
         }
 
-        private static void DetachChild(State state)
+        private static void DetachVisualEvents(State state)
         {
-            if (state.Child != null)
+            if (state.Host != null)
             {
-                if (state.ChildSizeChanged != null)
-                    state.Child.SizeChanged -= state.ChildSizeChanged;
-                if (state.ChildLoaded != null)
-                    state.Child.Loaded -= state.ChildLoaded;
+                if (state.HostSizeChanged != null)
+                    state.Host.SizeChanged -= state.HostSizeChanged;
+                if (state.HostLoaded != null)
+                    state.Host.Loaded -= state.HostLoaded;
             }
-            state.Child = null;
-            state.ChildSizeChanged = null;
-            state.ChildLoaded = null;
+            if (state.Content != null && !ReferenceEquals(state.Content, state.Host))
+            {
+                if (state.ContentSizeChanged != null)
+                    state.Content.SizeChanged -= state.ContentSizeChanged;
+                if (state.ContentLoaded != null)
+                    state.Content.Loaded -= state.ContentLoaded;
+            }
+            state.Host = null;
+            state.Content = null;
+            state.HostSizeChanged = null;
+            state.HostLoaded = null;
+            state.ContentSizeChanged = null;
+            state.ContentLoaded = null;
         }
     }
 }
