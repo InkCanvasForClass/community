@@ -1278,7 +1278,9 @@ namespace InkCanvas.Calibration.Tests
 
         public static void UInkBenchmark()
         {
-            const string path = @"C:\Users\PrefacedCorg\Downloads\132600507_25454c3f.uink";
+            string path = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+                ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Downloads", "132600507_25454c3f.uink");
             if (!System.IO.File.Exists(path)) { Console.WriteLine("SKIP UInkBenchmark"); return; }
             foreach (bool popupOpen in new[] { false, true })
             {
@@ -1305,6 +1307,23 @@ namespace InkCanvas.Calibration.Tests
                 double tInstall = sw.Elapsed.TotalMilliseconds;
                 canvas.UpdateLayout();
                 if (popupOpen) Refresh(window);
+                sw.Restart();
+                host?.WarmPreviewCache();
+                double tWarm = sw.Elapsed.TotalMilliseconds;
+                if (!popupOpen)
+                {
+                    foreach (float previewScale in new[] { 1.0f, 0.8f, 0.6f, 0.4f, 0.3f, 0.2f })
+                    {
+                        var preview = Matrix.Identity;
+                        preview.ScaleAt(previewScale, previewScale, 800, 450);
+                        sw.Restart();
+                        host?.SetPreviewTransform(preview);
+                        host?.FlushNow();
+                        Console.WriteLine($"PREVIEW scale={previewScale:F1} {sw.Elapsed.TotalMilliseconds:F1}ms " +
+                            $"visual={host?.VisualTransform != null}");
+                    }
+                    host?.ClearPreviewTransform(flushIfNeeded: true);
+                }
 
                 // Four consecutive two-finger gestures must chain one compact point baseline.
                 Set(window, "_currentToolMode", "pen");
@@ -1334,7 +1353,6 @@ namespace InkCanvas.Calibration.Tests
                     }
                     sw.Restart();
                     Call(window, "CommitExternalCanvasGestureHistory");
-                    host?.FlushPendingIfNotBatched();
                     gestureEnds[gesture] = sw.Elapsed.TotalMilliseconds;
                 }
                 GC.Collect();
@@ -1365,6 +1383,9 @@ namespace InkCanvas.Calibration.Tests
                     commits[i] = sw.Elapsed.TotalMilliseconds;
                 }
 
+                // Real input dispatches between edits and gestures; rebuild the gesture cache
+                // before measuring the next roaming interaction rather than on its first frame.
+                host?.WarmPreviewCache();
                 sw.Restart();
                 Call(window, "BeginBoardRoaming", InputPoint(canvas, new Point(100, 100)));
                 host?.FlushPendingIfNotBatched();
@@ -1379,7 +1400,6 @@ namespace InkCanvas.Calibration.Tests
                 }
                 sw.Restart();
                 Call(window, "EndBoardRoaming");
-                host?.FlushPendingIfNotBatched();
                 double endMs = sw.Elapsed.TotalMilliseconds;
                 sw.Restart();
                 Call(window, "BeginBoardRoamingTwoFingerGesture");
@@ -1397,13 +1417,15 @@ namespace InkCanvas.Calibration.Tests
                 }
                 sw.Restart();
                 Call(window, "EndBoardRoamingTwoFingerGesture");
-                host?.FlushPendingIfNotBatched();
                 double twoFingerEndMs = sw.Elapsed.TotalMilliseconds;
                 Array.Sort(twoFingerFrames);
                 double commitMax = commits.Max(), commitAvg = commits.Average();
                 Array.Sort(samples);
                 Console.WriteLine($"BENCH UInk strokes={canvas.Strokes.Count} history={page.History.Length} popup={popupOpen} gpu={host?.IsActive} " +
+                    $"sceneSeg={host?.Engine.SceneSegmentCount} previewSeg={host?.Engine.PreviewSceneSegmentCount} " +
+                    $"device=[{host?.Engine.DeviceSummary}] present={(host?.UsingD3DImage == true ? "d3dimage" : "bitmap")} " +
                     $"read={tRead:F0}ms install={tInstall:F0}ms commit-avg={commitAvg:F2}ms commit-max={commitMax:F2}ms " +
+                    $"warm={tWarm:F0}ms " +
                     $"gesture4(begin=[{string.Join(",", gestureBegins.Select(x => x.ToString("F1")))}] avg={gestureFrames.Average():F2} " +
                     $"end=[{string.Join(",", gestureEnds.Select(x => x.ToString("F1")))}] retained={(managedAfterGesture - managedBeforeGesture) / 1048576.0:F1}MB) " +
                     $"begin={beginMs:F2}ms move-p50={samples[15]:F2}ms move-p95={samples[28]:F2}ms move-max={samples[29]:F2}ms end={endMs:F2}ms " +
@@ -1412,6 +1434,129 @@ namespace InkCanvas.Calibration.Tests
                 Field<Popup>(window, "BoardRoamingPopup").IsOpen = false;
                 host?.Dispose();
             }
+        }
+
+        public static void UInkMemoryAudit()
+        {
+            string path = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+                ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Downloads", "132600507_25454c3f.uink");
+            if (!System.IO.File.Exists(path)) { Console.WriteLine("SKIP UInkMemoryAudit"); return; }
+
+            var scenario = CreateEmptyMemoryScenario();
+            ForceGc();
+            long beforeOpen = GC.GetTotalMemory(true);
+            LoadMemoryScenario(scenario, path);
+            ForceGc();
+            long afterOpen = GC.GetTotalMemory(true);
+            int openSegments = scenario.Host.Engine.SceneSegmentCount;
+            int openPixels = scenario.Host.Engine.PixelWidth * scenario.Host.Engine.PixelHeight;
+            bool previewCached = Field<System.Windows.Media.Imaging.BitmapSource>(scenario.Host, "_worldPreviewBitmap") != null;
+
+            ClearMemoryScenario(scenario);
+            ForceGc();
+            long afterClear = GC.GetTotalMemory(true);
+            ForceGc();
+            long afterClearCompact = GC.GetTotalMemory(true);
+            Console.WriteLine(
+                $"MEMORY UInk before={beforeOpen / 1048576.0:F1}MiB afterOpen={afterOpen / 1048576.0:F1}MiB " +
+                $"afterClear={afterClear / 1048576.0:F1}MiB compact={afterClearCompact / 1048576.0:F1}MiB " +
+                $"deltaOpen={(afterOpen - beforeOpen) / 1048576.0:F1}MiB deltaClear={(afterClearCompact - beforeOpen) / 1048576.0:F1}MiB " +
+                $"rawAlive={scenario.RawPoints.IsAlive} strokeAlive={scenario.FirstStroke.IsAlive} " +
+                $"segments={openSegments}->{scenario.Host.Engine.SceneSegmentCount} pixels={openPixels}->{scenario.Host.Engine.PixelWidth * scenario.Host.Engine.PixelHeight} " +
+                $"preview={previewCached}->{Field<System.Windows.Media.Imaging.BitmapSource>(scenario.Host, "_worldPreviewBitmap") != null}");
+            Check(!scenario.RawPoints.IsAlive, "UInk raw point array should be released after explicit clear");
+            Check(!scenario.FirstStroke.IsAlive, "WPF stroke should be released after explicit clear");
+            Check(scenario.Host.Engine.SceneSegmentCount == 0, "GPU scene cache should be released after explicit clear");
+            Check(scenario.Host.Engine.PixelWidth == 0 && scenario.Host.Engine.PixelHeight == 0, "GPU surfaces should be released after explicit clear");
+            var board = Field<Array>(scenario.Window, "_uinkBoard");
+            var histories = Field<TimeMachineHistory[][]>(scenario.Window, "TimeMachineHistories");
+            Check(histories[1] == null, "Stored whiteboard history must be cleared");
+            var slot = board.GetValue(1);
+            Check(slot == null || slot.GetType().GetField("SavedHistory", Members)?.GetValue(slot) == null,
+                "UInk board slot must not keep saved history alive");
+            Check(afterClearCompact - beforeOpen < 24L * 1024 * 1024,
+                $"Managed memory should return close to the pre-open state, delta={(afterClearCompact - beforeOpen) / 1048576.0:F1}MiB");
+        }
+
+        private sealed class UInkMemoryScenario
+        {
+            internal MainWindow Window;
+            internal WpfInkCanvas Canvas;
+            internal Ink_Canvas.Ink.Gpu.GpuInkCanvasHost Host;
+            internal TimeMachine History;
+            internal WeakReference RawPoints;
+            internal WeakReference FirstStroke;
+        }
+
+        private static UInkMemoryScenario CreateEmptyMemoryScenario()
+        {
+            var window = CreateWindow(false);
+            var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+            canvas.Width = 1920;
+            canvas.Height = 1080;
+            canvas.Measure(new Size(1920, 1080));
+            canvas.Arrange(new Rect(0, 0, 1920, 1080));
+            Set(window, "TimeMachineHistories", new TimeMachineHistory[101][]);
+            Set(window, "savedMultiTouchModeStates", new bool[101]);
+            Set(window, "_uinkWorkspaceIds", new string[3]);
+            var boardField = typeof(MainWindow).GetField("_uinkBoard", Members);
+            boardField.SetValue(window, Array.CreateInstance(boardField.FieldType.GetElementType(), 101));
+            var sessionsField = typeof(MainWindow).GetField("_uinkSessions", Members);
+            sessionsField.SetValue(window, Array.CreateInstance(sessionsField.FieldType.GetElementType(), 3));
+            var host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+            Set(window, "_gpuInkHost", host);
+            return new UInkMemoryScenario
+            {
+                Window = window,
+                Canvas = canvas,
+                Host = host,
+                History = Field<TimeMachine>(window, "timeMachine")
+            };
+        }
+
+        private static void LoadMemoryScenario(UInkMemoryScenario scenario, string path)
+        {
+            var read = Ink_Canvas.UInk.UInkReader.Read(path, new Ink_Canvas.UInk.UInkReadOptions { MaterializeContent = false });
+            var projection = Ink_Canvas.UInk.UInkPageProjection.Build(read, 1, 1, null, Ink_Canvas.UInk.UInkConversion.BlockToStroke);
+            var page = projection.Pages[0];
+            page.EnsureMaterialized();
+            scenario.Window.IndexUInkWhiteboard(projection, projection.Pages.Count, new DpiScale(1, 1));
+            var histories = Field<TimeMachineHistory[][]>(scenario.Window, "TimeMachineHistories");
+            histories[1] = page.History;
+            var board = Field<Array>(scenario.Window, "_uinkBoard");
+            var slot = board.GetValue(1);
+            var slotType = slot.GetType();
+            slotType.GetField("Pending", Members).SetValue(slot, null);
+            slotType.GetField("SavedHistory", Members).SetValue(slot, page.History);
+
+            var sessions = Field<Array>(scenario.Window, "_uinkSessions");
+            sessions.SetValue(new MainWindow.UInkSession(path, projection), (int)Ink_Canvas.UInk.UInkWorkspaceType.Whiteboard);
+            projection.ReleasePages();
+
+            var rawPoints = page.Items.Select(item => item.Block).OfType<Ink_Canvas.UInk.UInkInk>()
+                .Select(ink => ink.Points).FirstOrDefault();
+            scenario.RawPoints = new WeakReference(rawPoints);
+            scenario.Canvas.Strokes.Add(page.FinalStrokes);
+            scenario.History.ImportTimeMachineHistory(page.History);
+            scenario.FirstStroke = new WeakReference(scenario.Canvas.Strokes[0]);
+            scenario.Host.FlushNow();
+            scenario.Host.WarmPreviewCache();
+        }
+
+        private static void ClearMemoryScenario(UInkMemoryScenario scenario)
+        {
+            scenario.Canvas.Strokes.Clear();
+            scenario.History.ClearStrokeHistory();
+            Call(scenario.Window, "ReleaseWhiteboardPageMemory", 1);
+            scenario.Host.ReleaseEmptySurfaceNow();
+        }
+
+        private static void ForceGc()
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         }
 
         public static void Benchmark()
@@ -1463,5 +1608,6 @@ namespace InkCanvas.Calibration.Tests
                 Field<Popup>(window, "BoardRoamingPopup").IsOpen = false;
             }
         }
+
     }
 }

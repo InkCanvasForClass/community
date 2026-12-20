@@ -438,7 +438,8 @@ namespace Ink_Canvas
             if (TryBlockFrozenPageMutation("清除冻结页面内容")) return;
             PenIcon_Click(null, null);
             SymbolIconDelete_MouseUp(null, null);
-            if (!Settings.Canvas.ClearCanvasAndClearTimeMachine) timeMachine.ClearStrokeHistory();
+            timeMachine.ClearStrokeHistory();
+            if (currentMode != 0) ReleaseWhiteboardPageMemory(CurrentWhiteboardIndex);
 
             // Editable SecAgent rows/lines are children rather than InkCanvas strokes.
             ClearSecAgentSceneElements();
@@ -459,6 +460,11 @@ namespace Ink_Canvas
                 // 恢复非笔画元素
                 RestoreNonStrokeElements(preservedElements);
                 ClearSecAgentSceneElements();
+            }
+            if (inkCanvas.Strokes.Count == 0)
+            {
+                _gpuInkHost?.ReleaseEmptySurfaceNow();
+                ScheduleExplicitClearMemoryTrim();
             }
         }
 

@@ -19,10 +19,11 @@ namespace Ink_Canvas.UInk
         public bool IsUnbound { get; internal set; }
         internal UInkReadResult ReadResult;
         internal int LastPosition;
-        internal bool HasIndexedContent, HasLayerOrderFallback;
+        internal bool HasIndexedContent, HasLayerOrderFallback, HasIndexedMedia;
         internal string[] MediaFiles;
         internal Action<UInkPageData> Materialize;
         internal Action<UInkPageData> ReplayPptPage;
+        internal Action DiscardSource;
         internal List<(IUInkContentBlock Block, Stroke Stroke, int Group)> Items = new();
         public bool IsMaterialized => Materialize == null;
 
@@ -33,6 +34,16 @@ namespace Ink_Canvas.UInk
                 Materialize?.Invoke(this);
                 Materialize = null;
             }
+        }
+
+        internal void ReleaseUnmaterializedSource()
+        {
+            if (IsMaterialized) return;
+            Materialize = null;
+            ReplayPptPage = null;
+            var discard = DiscardSource;
+            DiscardSource = null;
+            discard?.Invoke();
         }
 
         public StrokeCollection FinalStrokes;

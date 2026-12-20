@@ -117,6 +117,9 @@ namespace Ink_Canvas.UInk
                 var c = layers[0].Canvas;
                 var page = new UInkPageData { Canvas = c, ReadResult = read, LastPosition = layers.Max(r => r.StreamOrdinal) };
                 page.HasIndexedContent = layers.Any(r => r.Blocks.Count > 0 || r.ContentEnd > r.ContentStart);
+                page.HasIndexedMedia = layers.Any(r =>
+                    r.Blocks.OfType<UInkMedia>().Any() ||
+                    r.Frames?.Any(frame => frame.Type == (int)UInkBlockType.Media) == true);
                 var map = new UInkCoordinateMap(dpiX, dpiY, c.LayerIndex == 0 ? c.Viewport : null);
                 bool ppt = projection.Workspace.WorkspaceType == (int)UInkWorkspaceType.Presentation;
                 if (ppt && page.PageKind == 0)
@@ -167,6 +170,26 @@ namespace Ink_Canvas.UInk
                         target.Shapes = data.Shapes;
                         target.Media = data.Media;
                     }
+                    // PPT pages can be replayed again when preserved/off-screen capture runs;
+                    // whiteboard pages are captured from live strokes/history after installation.
+                    if (ReferenceEquals(target, page) && !ppt)
+                    {
+                        lock (read)
+                        {
+                            // 页面已转换为 WPF 笔画；原始块只在首次物化时需要。继续挂在
+                            // UInkSession 的文档模型上会让清除页面后仍保留数百 MB 点数组。
+                            foreach (var record in layers)
+                            {
+                                record.Blocks.Clear();
+                                record.Frames = null;
+                            }
+                        }
+                        page.DiscardSource = null;
+                    }
+                };
+                page.DiscardSource = () =>
+                {
+                    foreach (var record in layers) UInkReader.DiscardRecord(record);
                 };
                 if (ppt) page.ReplayPptPage = page.Materialize;
                 (c.PageState == 1 ? projection.RetainedPages : projection.Pages).Add(page);

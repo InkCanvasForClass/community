@@ -5381,9 +5381,13 @@ namespace Ink_Canvas
             ClearSecAgentSceneElements();
 
             if (Settings.Canvas.ClearCanvasAndClearTimeMachine && !preserveClearHistory)
+            {
                 timeMachine.ClearStrokeHistory();
+                if (currentMode != 0) ReleaseWhiteboardPageMemory(CurrentWhiteboardIndex);
+            }
 
             CancelSingleFingerDragMode();
+            if (inkCanvas.Strokes.Count == 0) _gpuInkHost?.ReleaseEmptySurfaceNow();
         }
 
         private bool lastIsInMultiTouchMode;

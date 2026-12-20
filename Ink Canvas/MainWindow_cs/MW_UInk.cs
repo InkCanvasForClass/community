@@ -13,6 +13,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Ink;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace Ink_Canvas
 {
@@ -663,9 +664,68 @@ namespace Ink_Canvas
             _uinkWorkspaceIds[(int)type] = null;
             if (type == UInkWorkspaceType.Presentation) ResetPptUInkPages();
             if (type != UInkWorkspaceType.Whiteboard) return;
-            Array.Clear(_uinkBoard, 0, _uinkBoard.Length);
+            ReleaseUInkBoardSlots();
             _boardResources?.Dispose();
             _boardResources = null;
+        }
+
+        private void ReleaseUInkBoardSlot(UInkBoardSlot slot)
+        {
+            if (slot == null) return;
+            slot.Pending?.ReleaseUnmaterializedSource();
+            slot.Pending = null;
+            slot.SavedHistory = null;
+        }
+
+        private void ReleaseUInkBoardSlots()
+        {
+            // 槽 0 是屏幕批注备份，不属于白板 UInk 文档。
+            for (int i = 1; i < _uinkBoard.Length; i++)
+            {
+                ReleaseUInkBoardSlot(_uinkBoard[i]);
+                _uinkBoard[i] = null;
+            }
+            ReleaseUnusedUInkBoardResources();
+        }
+
+        private void ReleaseUnusedUInkBoardResources()
+        {
+            if (_boardResources == null) return;
+            for (int i = 1; i < _uinkBoard.Length; i++)
+            {
+                var pending = _uinkBoard[i]?.Pending;
+                if (pending != null && !pending.IsMaterialized && pending.HasIndexedMedia) return;
+            }
+            _boardResources.Dispose();
+            _boardResources = null;
+        }
+
+        private void ReleaseWhiteboardPageMemory(int index)
+        {
+            if (index <= 0 || index >= _uinkBoard.Length) return;
+            var slot = _uinkBoard[index];
+            if (slot != null) slot.SavedHistory = null;
+            TimeMachineHistories[index] = null;
+            ReleaseUnusedUInkBoardResources();
+        }
+
+        private void ScheduleExplicitClearMemoryTrim()
+        {
+            // 清空/删页会释放大块 LOH（原始 UInk 点数组、GPU 镜射段和 WPF 笔迹集合）。
+            // 低频操作完成后压缩一次 LOH，避免任务管理器里的私有内存长期不回落。
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (inkCanvas?.Strokes?.Count > 0) return;
+                System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
+                    System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            }));
+        }
+
+        private void ReleaseWhiteboardPageSlotAfterDelete(UInkBoardSlot removedSlot)
+        {
+            ReleaseUInkBoardSlot(removedSlot);
+            ReleaseUnusedUInkBoardResources();
         }
 
         private const int UInkWhiteboardLimit = 99;
@@ -894,11 +954,13 @@ namespace Ink_Canvas
             _uinkOpenGeneration++;
             ClearStrokes(true);
             _boardResources?.Dispose();
-            _boardResources = resources?.Retain();
+            _boardResources = null;
             IndexUInkWhiteboard(projection, count, dpi);
+            _boardResources = resources?.Retain();
             WhiteboardTotalCount = count;
             CurrentWhiteboardIndex = projection.CurrentPageDisplayIndex + 1;
             RestoreStrokes(throwOnError: true);
+            ReleaseUnusedUInkBoardResources();
             UpdateIndexInfoDisplay();
         }
 
@@ -906,7 +968,7 @@ namespace Ink_Canvas
         {
             // 槽 0 是进入白板前的批注，不能随白板文档清掉。
             Array.Clear(TimeMachineHistories, 1, TimeMachineHistories.Length - 1);
-            Array.Clear(_uinkBoard, 0, _uinkBoard.Length);
+            ReleaseUInkBoardSlots();
             for (int i = 1; i <= count; i++)
             {
                 var page = projection.Pages[i - 1];
@@ -930,6 +992,7 @@ namespace Ink_Canvas
             BeginCanvasOpen();
             _uinkOpenGeneration++;
             ResetPptUInkPages();
+            ReleaseUInkBoardSlots();
             _boardResources?.Dispose();
             _boardResources = null;
         }
@@ -944,6 +1007,7 @@ namespace Ink_Canvas
             _ = InstallUInkPage(page, _boardResources, slot.MediaCoordinates);
             TimeMachineHistories[index] = slot.SavedHistory = page.History;
             slot.Pending = null;
+            ReleaseUnusedUInkBoardResources();
             RestoreMultiTouchModeState(index);
             SyncPdfPageSidebarWithCanvas();
             if (firstVisit && page.HasLayerOrderFallback)
