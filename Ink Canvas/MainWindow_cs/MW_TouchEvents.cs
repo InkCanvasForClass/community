@@ -3047,6 +3047,12 @@ namespace Ink_Canvas
                 return;
             }
 
+            if (_isSelectionTwoFingerGestureActive || ImageSelectionOverlay?.IsTouchMoving == true)
+            {
+                e.Handled = true;
+                return;
+            }
+
             // 插件画布手势（如 PDF 阅读器双指缩放/平移）：优先让插件声明手势模式。
             if (_pluginCanvasGestureHandler != null && (e.Manipulators?.Count() ?? 0) >= 2)
             {
@@ -3114,6 +3120,12 @@ namespace Ink_Canvas
             }
 
             if (IsCanvasGestureManipulationSuppressed)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            if (_isSelectionTwoFingerGestureActive || ImageSelectionOverlay?.IsTouchMoving == true)
             {
                 e.Handled = true;
                 return;
@@ -3236,6 +3248,12 @@ namespace Ink_Canvas
             }
 
             if (IsCanvasGestureManipulationSuppressed)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            if (_isSelectionTwoFingerGestureActive || ImageSelectionOverlay?.IsTouchMoving == true)
             {
                 e.Handled = true;
                 return;

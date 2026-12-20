@@ -3035,6 +3035,10 @@ namespace Ink_Canvas
             finally
             {
                 ResetCompositeTransformBaseline();
+                if (inkCanvas != null && inkCanvas.GetSelectedStrokes().Count > 0)
+                {
+                    UpdateSelectedInkHighlight();
+                }
             }
         }
         private void AttachOverlayTracking(FrameworkElement element)

@@ -831,6 +831,7 @@ namespace Ink_Canvas
         private void inkCanvas_SelectionChanged(object sender, EventArgs e)
         {
             if (isProgramChangeStrokeSelection) return;
+            if (_isSelectionTwoFingerGestureActive || ImageSelectionOverlay?.IsTouchMoving == true) return;
 
             var selectedStrokes = inkCanvas.GetSelectedStrokes();
             var rawSelectedElements = inkCanvas.GetSelectedElements();
@@ -1282,7 +1283,6 @@ namespace Ink_Canvas
 
         private readonly Dictionary<FrameworkElement, ElementTransformSnapshot> _elementInitialStates = new();
         private Rect _compositeTransformInitialBounds;
-        private Point _compositeTransformPivot;
         private Vector _accumulatedCompositeResizeDelta;
         private Vector _accumulatedCompositeMoveDelta;
         private double _accumulatedCompositeRotateAngle;
@@ -1411,7 +1411,7 @@ namespace Ink_Canvas
             UpdateCompositeSelectionOverlay();
         }
 
-        public void UpdateCompositeSelectionOverlay()
+        public void UpdateCompositeSelectionOverlay(bool rebuildHighlight = true)
         {
             try
             {
@@ -1457,7 +1457,10 @@ namespace Ink_Canvas
                 }
 
                 // 复合选区（墨迹+图片、或多图片、或纯墨迹）
-                UpdateSelectedInkHighlight();
+                if (rebuildHighlight || _selectedInkHighlightVisual == null || SelectedInkHighlightLayer?.Visibility != Visibility.Visible)
+                {
+                    UpdateSelectedInkHighlight();
+                }
                 DetachOverlayTracking();
                 EnsureOrientedSelectionBox(bounds);
                 ImageSelectionOverlay.SetMode(SelectionOverlayMode.Element);
@@ -1656,6 +1659,7 @@ namespace Ink_Canvas
             _accumulatedCompositeMoveDelta = new Vector(0, 0);
             _accumulatedCompositeRotateAngle = 0;
             _activeCompositeResizeCorner = null;
+            _selectedInkHighlightBaselineMatrix = _selectedInkHighlightMatrix;
         }
 
         public void ResetCompositeTransformBaseline()
@@ -1672,14 +1676,32 @@ namespace Ink_Canvas
             _initialSelectionBoxWidth = 0;
             _initialSelectionBoxHeight = 0;
             _initialSelectionBoxAngle = 0;
+            _selectedInkHighlightBaselineMatrix = _selectedInkHighlightMatrix;
         }
 
         private DrawingVisual _selectedInkHighlightVisual;
+        private Matrix _selectedInkHighlightMatrix = Matrix.Identity;
+        private Matrix _selectedInkHighlightBaselineMatrix = Matrix.Identity;
         private bool _selectionOptionsPopupEventsAttached;
         private bool _isSyncingSelectionOptionsToggles;
         private readonly List<KeyValuePair<int, Point>> _selectionCanvasTouchContacts = new();
+        private readonly Dictionary<int, TouchDevice> _selectionCanvasTouchDevices = new();
         private bool _isSelectionTwoFingerGestureActive;
         private bool _selectionCanvasEventsAttached;
+
+        private void ApplySelectedInkHighlightStepMatrix(Matrix step)
+        {
+            if (_selectedInkHighlightVisual == null || step.IsIdentity) return;
+            _selectedInkHighlightMatrix = Matrix.Multiply(_selectedInkHighlightMatrix, step);
+            _selectedInkHighlightVisual.Transform = new MatrixTransform(_selectedInkHighlightMatrix);
+        }
+
+        private void ApplySelectedInkHighlightFromBaseline(Matrix baselineDelta)
+        {
+            if (_selectedInkHighlightVisual == null) return;
+            _selectedInkHighlightMatrix = Matrix.Multiply(_selectedInkHighlightBaselineMatrix, baselineDelta);
+            _selectedInkHighlightVisual.Transform = new MatrixTransform(_selectedInkHighlightMatrix);
+        }
 
         private void UpdateSelectedInkHighlight()
         {
@@ -1697,9 +1719,10 @@ namespace Ink_Canvas
                 SelectedInkHighlightLayer.AddVisual(_selectedInkHighlightVisual);
             }
 
-            var outerColor = Color.FromArgb(72, 37, 99, 235);
-            var innerColor = Color.FromArgb(118, 96, 165, 250);
-            bool drawInnerHalo = selectedStrokes.Count <= 200;
+            _selectedInkHighlightMatrix = Matrix.Identity;
+            _selectedInkHighlightVisual.Transform = Transform.Identity;
+
+            var highlightColor = Color.FromArgb(64, 59, 130, 246);
 
             using (var dc = _selectedInkHighlightVisual.RenderOpen())
             {
@@ -1708,22 +1731,12 @@ namespace Ink_Canvas
                     var da = stroke.DrawingAttributes;
                     if (da == null) continue;
 
-                    var outerDa = da.Clone();
-                    outerDa.IsHighlighter = false;
-                    outerDa.Color = outerColor;
-                    outerDa.Width = Math.Clamp(da.Width + 10.0, DrawingAttributes.MinWidth, DrawingAttributes.MaxWidth);
-                    outerDa.Height = Math.Clamp(da.Height + 10.0, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
-                    stroke.Draw(dc, outerDa);
-
-                    if (drawInnerHalo)
-                    {
-                        var innerDa = da.Clone();
-                        innerDa.IsHighlighter = false;
-                        innerDa.Color = innerColor;
-                        innerDa.Width = Math.Clamp(da.Width + 4.0, DrawingAttributes.MinWidth, DrawingAttributes.MaxWidth);
-                        innerDa.Height = Math.Clamp(da.Height + 4.0, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
-                        stroke.Draw(dc, innerDa);
-                    }
+                    var haloDa = da.Clone();
+                    haloDa.IsHighlighter = false;
+                    haloDa.Color = highlightColor;
+                    haloDa.Width = Math.Clamp(da.Width + 2.0, DrawingAttributes.MinWidth, DrawingAttributes.MaxWidth);
+                    haloDa.Height = Math.Clamp(da.Height + 2.0, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
+                    stroke.Draw(dc, haloDa);
                 }
             }
 
@@ -1732,8 +1745,11 @@ namespace Ink_Canvas
 
         private void ClearSelectedInkHighlight()
         {
+            _selectedInkHighlightMatrix = Matrix.Identity;
+            _selectedInkHighlightBaselineMatrix = Matrix.Identity;
             if (_selectedInkHighlightVisual != null)
             {
+                _selectedInkHighlightVisual.Transform = Transform.Identity;
                 using (_selectedInkHighlightVisual.RenderOpen()) { }
             }
             if (SelectedInkHighlightLayer != null)
@@ -1965,7 +1981,7 @@ namespace Ink_Canvas
             }
             finally
             {
-                _gpuInkHost?.EndBatchUpdate();
+                _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                 _isApplyingCanvasGesture = previousApplying;
                 _currentCommitType = previousCommitType;
             }
@@ -1984,7 +2000,8 @@ namespace Ink_Canvas
                 }
             }
 
-            UpdateCompositeSelectionOverlay();
+            ApplySelectedInkHighlightStepMatrix(matrix);
+            UpdateCompositeSelectionOverlay(rebuildHighlight: false);
         }
 
         private bool IsAnySelectionTwoFingerGestureEnabled() => true;
@@ -2024,6 +2041,7 @@ namespace Ink_Canvas
 
             AttachSelectionCanvasTouchEvents();
             int id = e.TouchDevice.Id;
+            _selectionCanvasTouchDevices[id] = e.TouchDevice;
             if (_selectionCanvasTouchContacts.FindIndex(c => c.Key == id) < 0)
                 _selectionCanvasTouchContacts.Add(new KeyValuePair<int, Point>(id, point));
 
@@ -2032,9 +2050,20 @@ namespace Ink_Canvas
                 if (!_isSelectionTwoFingerGestureActive)
                 {
                     _isSelectionTwoFingerGestureActive = true;
+                    _canvasGestureContacts.Clear();
                     PrepareCompositeTransformBaseline();
+                    foreach (var contact in _selectionCanvasTouchContacts)
+                    {
+                        if (_selectionCanvasTouchDevices.TryGetValue(contact.Key, out var contactDevice) && contactDevice != null)
+                        {
+                            try { inkCanvas.CaptureTouch(contactDevice); } catch { }
+                        }
+                    }
                 }
-                inkCanvas.CaptureTouch(e.TouchDevice);
+                else
+                {
+                    inkCanvas.CaptureTouch(e.TouchDevice);
+                }
                 e.Handled = true;
                 return true;
             }
@@ -2110,6 +2139,7 @@ namespace Ink_Canvas
             }
             if (device != null)
             {
+                _selectionCanvasTouchDevices.Remove(device.Id);
                 int index = _selectionCanvasTouchContacts.FindIndex(c => c.Key == device.Id);
                 if (index >= 0) _selectionCanvasTouchContacts.RemoveAt(index);
             }
@@ -2125,6 +2155,7 @@ namespace Ink_Canvas
         {
             bool wasActive = _isSelectionTwoFingerGestureActive;
             _selectionCanvasTouchContacts.Clear();
+            _selectionCanvasTouchDevices.Clear();
             _isSelectionTwoFingerGestureActive = false;
             if (wasActive)
                 CommitCompositeTransformHistory();
@@ -2217,49 +2248,65 @@ namespace Ink_Canvas
                     PrepareCompositeTransformBaseline();
                 }
 
+                if (!double.IsFinite(delta.X) || !double.IsFinite(delta.Y)
+                    || (Math.Abs(delta.X) < 1e-6 && Math.Abs(delta.Y) < 1e-6))
+                {
+                    return;
+                }
+
                 _accumulatedCompositeMoveDelta += delta;
 
-                // 1. 平移墨迹
-                if (hasStrokes)
+                var translateMatrix = Matrix.Identity;
+                translateMatrix.Translate(delta.X, delta.Y);
+
+                var previousApplying = _isApplyingCanvasGesture;
+                _isApplyingCanvasGesture = true;
+                _gpuInkHost?.BeginBatchUpdate();
+                try
                 {
-                    foreach (var stroke in strokes)
+                    // 1. 增量平移墨迹（避免双指缩放抬起一指后用旧快照回弹）
+                    if (hasStrokes)
                     {
-                        if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
+                        foreach (var stroke in strokes)
                         {
-                            var newPoints = new StylusPointCollection();
-                            for (int i = 0; i < initialPoints.Count; i++)
+                            stroke.Transform(translateMatrix, false);
+                        }
+                    }
+
+                    // 2. 增量平移元素（同步旋转中心，确保旋转后的元素刚性平移）
+                    foreach (var elem in _selectedElements)
+                    {
+                        if (elem?.RenderTransform is TransformGroup tg)
+                        {
+                            var tt = tg.Children.OfType<TranslateTransform>().FirstOrDefault();
+                            var rt = tg.Children.OfType<RotateTransform>().FirstOrDefault();
+                            if (tt != null)
                             {
-                                newPoints.Add(new StylusPoint(
-                                    initialPoints[i].X + _accumulatedCompositeMoveDelta.X,
-                                    initialPoints[i].Y + _accumulatedCompositeMoveDelta.Y,
-                                    initialPoints[i].PressureFactor));
+                                tt.X += delta.X;
+                                tt.Y += delta.Y;
+                                if (rt != null)
+                                {
+                                    rt.CenterX += delta.X;
+                                    rt.CenterY += delta.Y;
+                                }
                             }
-                            stroke.StylusPoints = newPoints;
                         }
                     }
                 }
-
-                // 2. 平移元素
-                foreach (var (elem, snapshot) in _elementInitialStates)
+                finally
                 {
-                    if (elem.RenderTransform is TransformGroup tg)
-                    {
-                        var tt = tg.Children.OfType<TranslateTransform>().FirstOrDefault();
-                        if (tt != null)
-                        {
-                            tt.X = snapshot.TranslateX + _accumulatedCompositeMoveDelta.X;
-                            tt.Y = snapshot.TranslateY + _accumulatedCompositeMoveDelta.Y;
-                        }
-                    }
+                    _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    _isApplyingCanvasGesture = previousApplying;
                 }
 
-                _selectionBoxCenter = _initialSelectionBoxCenter + _accumulatedCompositeMoveDelta;
-                _selectionBoxWidth = _initialSelectionBoxWidth;
-                _selectionBoxHeight = _initialSelectionBoxHeight;
-                _selectionBoxAngle = _initialSelectionBoxAngle;
-                _hasOrientedSelectionBox = _initialSelectionBoxWidth > 0 && _initialSelectionBoxHeight > 0;
+                EnsureOrientedSelectionBox(GetCompositeSelectionBounds());
+                if (_hasOrientedSelectionBox)
+                {
+                    _selectionBoxCenter = new Point(_selectionBoxCenter.X + delta.X, _selectionBoxCenter.Y + delta.Y);
+                }
 
-                UpdateCompositeSelectionOverlay();
+                ApplySelectedInkHighlightStepMatrix(translateMatrix);
+                UpdateCompositeSelectionOverlay(rebuildHighlight: false);
             }
             catch (Exception ex)
             {
@@ -2289,49 +2336,60 @@ namespace Ink_Canvas
                 var matrix = new Matrix();
                 matrix.RotateAt(_accumulatedCompositeRotateAngle, center.X, center.Y);
 
-                // 1. 旋转墨迹
-                if (hasStrokes)
+                var previousApplying = _isApplyingCanvasGesture;
+                _isApplyingCanvasGesture = true;
+                _gpuInkHost?.BeginBatchUpdate();
+                try
                 {
-                    foreach (var stroke in strokes)
+                    // 1. 旋转墨迹
+                    if (hasStrokes)
                     {
-                        if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
+                        foreach (var stroke in strokes)
                         {
-                            var newPoints = new StylusPointCollection();
-                            for (int i = 0; i < initialPoints.Count; i++)
+                            if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
                             {
-                                var pt = matrix.Transform(new Point(initialPoints[i].X, initialPoints[i].Y));
-                                newPoints.Add(new StylusPoint(pt.X, pt.Y, initialPoints[i].PressureFactor));
+                                var newPoints = new StylusPointCollection();
+                                for (int i = 0; i < initialPoints.Count; i++)
+                                {
+                                    var pt = matrix.Transform(new Point(initialPoints[i].X, initialPoints[i].Y));
+                                    newPoints.Add(new StylusPoint(pt.X, pt.Y, initialPoints[i].PressureFactor));
+                                }
+                                stroke.StylusPoints = newPoints;
                             }
-                            stroke.StylusPoints = newPoints;
+                        }
+                    }
+
+                    // 2. 旋转元素：公转围绕 Center，自转增加角度
+                    foreach (var (elem, snapshot) in _elementInitialStates)
+                    {
+                        if (elem.RenderTransform is TransformGroup tg)
+                        {
+                            var st = tg.Children.OfType<ScaleTransform>().FirstOrDefault();
+                            var tt = tg.Children.OfType<TranslateTransform>().FirstOrDefault();
+                            var rt = tg.Children.OfType<RotateTransform>().FirstOrDefault();
+
+                            if (tt != null && rt != null)
+                            {
+                                Point newCenter = matrix.Transform(snapshot.VisualCenterCanvas);
+
+                                var (ox, oy, visW, visH) = GetElementVisualBox(elem);
+                                double curSx = st?.ScaleX ?? snapshot.ScaleX;
+                                double curSy = st?.ScaleY ?? snapshot.ScaleY;
+                                double preRotationCenterX = snapshot.BaseLeft + (ox + visW / 2) * curSx;
+                                double preRotationCenterY = snapshot.BaseTop + (oy + visH / 2) * curSy;
+
+                                tt.X = newCenter.X - preRotationCenterX;
+                                tt.Y = newCenter.Y - preRotationCenterY;
+
+                                rt.Angle = (snapshot.RotateAngle + _accumulatedCompositeRotateAngle) % 360.0;
+                            }
                         }
                     }
                 }
-
-                // 2. 旋转元素：公转围绕 Center，自转增加角度
-                foreach (var (elem, snapshot) in _elementInitialStates)
+                finally
                 {
-                    if (elem.RenderTransform is TransformGroup tg)
-                    {
-                        var st = tg.Children.OfType<ScaleTransform>().FirstOrDefault();
-                        var tt = tg.Children.OfType<TranslateTransform>().FirstOrDefault();
-                        var rt = tg.Children.OfType<RotateTransform>().FirstOrDefault();
-
-                        if (tt != null && rt != null)
-                        {
-                            Point newCenter = matrix.Transform(snapshot.VisualCenterCanvas);
-
-                            var (ox, oy, visW, visH) = GetElementVisualBox(elem);
-                            double curSx = st?.ScaleX ?? snapshot.ScaleX;
-                            double curSy = st?.ScaleY ?? snapshot.ScaleY;
-                            double preRotationCenterX = snapshot.BaseLeft + (ox + visW / 2) * curSx;
-                            double preRotationCenterY = snapshot.BaseTop + (oy + visH / 2) * curSy;
-
-                            tt.X = newCenter.X - preRotationCenterX;
-                            tt.Y = newCenter.Y - preRotationCenterY;
-
-                            rt.Angle = (snapshot.RotateAngle + _accumulatedCompositeRotateAngle) % 360.0;
-                        }
-                    }
+                    _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    _isApplyingCanvasGesture = previousApplying;
                 }
 
                 _selectionBoxCenter = _initialSelectionBoxCenter;
@@ -2340,7 +2398,8 @@ namespace Ink_Canvas
                 _selectionBoxAngle = (_initialSelectionBoxAngle + _accumulatedCompositeRotateAngle) % 360.0;
                 _hasOrientedSelectionBox = _initialSelectionBoxWidth > 0 && _initialSelectionBoxHeight > 0;
 
-                UpdateCompositeSelectionOverlay();
+                ApplySelectedInkHighlightFromBaseline(matrix);
+                UpdateCompositeSelectionOverlay(rebuildHighlight: false);
             }
             catch (Exception ex)
             {
@@ -2471,54 +2530,65 @@ namespace Ink_Canvas
                 matrix.Rotate(angle);
                 matrix.Translate(_initialSelectionBoxCenter.X, _initialSelectionBoxCenter.Y);
 
-                // 1. 缩放墨迹
-                if (hasStrokes)
+                var previousApplying = _isApplyingCanvasGesture;
+                _isApplyingCanvasGesture = true;
+                _gpuInkHost?.BeginBatchUpdate();
+                try
                 {
-                    foreach (var stroke in strokes)
+                    // 1. 缩放墨迹
+                    if (hasStrokes)
                     {
-                        if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
+                        foreach (var stroke in strokes)
                         {
-                            var newPoints = new StylusPointCollection();
-                            for (int i = 0; i < initialPoints.Count; i++)
+                            if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
                             {
-                                var pt = matrix.Transform(new Point(initialPoints[i].X, initialPoints[i].Y));
-                                newPoints.Add(new StylusPoint(pt.X, pt.Y, initialPoints[i].PressureFactor));
+                                var newPoints = new StylusPointCollection();
+                                for (int i = 0; i < initialPoints.Count; i++)
+                                {
+                                    var pt = matrix.Transform(new Point(initialPoints[i].X, initialPoints[i].Y));
+                                    newPoints.Add(new StylusPoint(pt.X, pt.Y, initialPoints[i].PressureFactor));
+                                }
+                                stroke.StylusPoints = newPoints;
                             }
-                            stroke.StylusPoints = newPoints;
+                        }
+                    }
+
+                    // 2. 缩放所有元素（尺寸变大 + 中心位移以锁定相对位置）
+                    foreach (var (elem, snapshot) in _elementInitialStates)
+                    {
+                        if (elem.RenderTransform is TransformGroup tg)
+                        {
+                            var st = tg.Children.OfType<ScaleTransform>().FirstOrDefault();
+                            var tt = tg.Children.OfType<TranslateTransform>().FirstOrDefault();
+                            var rt = tg.Children.OfType<RotateTransform>().FirstOrDefault();
+
+                            if (st != null && tt != null)
+                            {
+                                st.ScaleX = snapshot.ScaleX * scaleX;
+                                st.ScaleY = snapshot.ScaleY * scaleY;
+
+                                Point newCenter = matrix.Transform(snapshot.VisualCenterCanvas);
+
+                                var (ox, oy, visW, visH) = GetElementVisualBox(elem);
+                                double preRotationCenterX = snapshot.BaseLeft + (ox + visW / 2) * st.ScaleX;
+                                double preRotationCenterY = snapshot.BaseTop + (oy + visH / 2) * st.ScaleY;
+
+                                tt.X = newCenter.X - preRotationCenterX;
+                                tt.Y = newCenter.Y - preRotationCenterY;
+
+                                if (rt != null)
+                                {
+                                    rt.CenterX = (ox + visW / 2) * st.ScaleX;
+                                    rt.CenterY = (oy + visH / 2) * st.ScaleY;
+                                }
+                            }
                         }
                     }
                 }
-
-                // 2. 缩放所有元素（尺寸变大 + 中心位移以锁定相对位置）
-                foreach (var (elem, snapshot) in _elementInitialStates)
+                finally
                 {
-                    if (elem.RenderTransform is TransformGroup tg)
-                    {
-                        var st = tg.Children.OfType<ScaleTransform>().FirstOrDefault();
-                        var tt = tg.Children.OfType<TranslateTransform>().FirstOrDefault();
-                        var rt = tg.Children.OfType<RotateTransform>().FirstOrDefault();
-
-                        if (st != null && tt != null)
-                        {
-                            st.ScaleX = snapshot.ScaleX * scaleX;
-                            st.ScaleY = snapshot.ScaleY * scaleY;
-
-                            Point newCenter = matrix.Transform(snapshot.VisualCenterCanvas);
-
-                            var (ox, oy, visW, visH) = GetElementVisualBox(elem);
-                            double preRotationCenterX = snapshot.BaseLeft + (ox + visW / 2) * st.ScaleX;
-                            double preRotationCenterY = snapshot.BaseTop + (oy + visH / 2) * st.ScaleY;
-
-                            tt.X = newCenter.X - preRotationCenterX;
-                            tt.Y = newCenter.Y - preRotationCenterY;
-
-                            if (rt != null)
-                            {
-                                rt.CenterX = (ox + visW / 2) * st.ScaleX;
-                                rt.CenterY = (oy + visH / 2) * st.ScaleY;
-                            }
-                        }
-                    }
+                    _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    _isApplyingCanvasGesture = previousApplying;
                 }
 
                 _selectionBoxCenter = matrix.Transform(_initialSelectionBoxCenter);
@@ -2527,7 +2597,8 @@ namespace Ink_Canvas
                 _selectionBoxAngle = angle;
                 _hasOrientedSelectionBox = true;
 
-                UpdateCompositeSelectionOverlay();
+                ApplySelectedInkHighlightFromBaseline(matrix);
+                UpdateCompositeSelectionOverlay(rebuildHighlight: false);
             }
             catch (Exception ex)
             {

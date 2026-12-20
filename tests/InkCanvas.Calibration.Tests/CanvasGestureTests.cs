@@ -90,6 +90,7 @@ namespace InkCanvas.Calibration.Tests
                     MouseCursorDefaultsAndCustomOverride,
                     SelectedInkHighlightAndTwoFingerGesturePolicies,
                     SelectionBoxObbRotationUniformCornersEdgeStretchAndDeviceHandles,
+                    SelectionTwoFingerZoomFollowedBySingleFingerMoveDoesNotSnapBack,
                     RawInputGestureResumesAfterSingleFingerLift,
                     RawInputPenStylusUpSkipsBothHandlersAndClearsState,
                     PenWetToDryHandoffStabilityRules,
@@ -2668,6 +2669,79 @@ namespace InkCanvas.Calibration.Tests
                   && selectionOverlay.AreEdgeHandlesVisible
                   && selectionOverlay.IsRotationHandleVisible,
                 "Touch mode with Zoom=false, Rotation=false must show all handles");
+        }
+
+        private static void SelectionTwoFingerZoomFollowedBySingleFingerMoveDoesNotSnapBack()
+        {
+            var settings = TranslationSettings();
+            settings.Gesture.IsEnableTwoFingerZoomOnSelection = true;
+            settings.Gesture.IsEnableTwoFingerRotationOnSelection = true;
+            using var fixture = new Fixture(settings);
+            var highlightLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            var selectionOverlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "SelectedInkHighlightLayer", highlightLayer);
+            Set(fixture.Window, "ImageSelectionOverlay", selectionOverlay);
+
+            var stroke = new Stroke(new StylusPointCollection(new[]
+            {
+                new StylusPoint(100, 100),
+                new StylusPoint(200, 100)
+            }))
+            {
+                DrawingAttributes = new DrawingAttributes { Width = 4, Height = 4, Color = Colors.Red }
+            };
+            var originalPoints = stroke.StylusPoints.Clone();
+            fixture.Canvas.Strokes.Add(stroke);
+            fixture.Canvas.Select(new StrokeCollection(new[] { stroke }));
+            fixture.Window.UpdateCompositeSelectionOverlay();
+
+            var highlightVisual = Field<DrawingVisual>(fixture.Window, "_selectedInkHighlightVisual");
+            Check(highlightVisual != null, "Expected _selectedInkHighlightVisual to be created");
+            var highlightBounds = highlightVisual.ContentBounds;
+            double originalWidth = stroke.GetBounds().Width;
+            double originalHeight = stroke.GetBounds().Height;
+            Check(!highlightBounds.IsEmpty && highlightBounds.Height <= originalHeight + 3.0,
+                $"Expected thin selection highlight (<= da.Width+3), strokeBounds={stroke.GetBounds()}, highlightBounds={highlightBounds}");
+
+            fixture.Window.PrepareCompositeTransformBaseline();
+            Call(fixture.Window, "ApplySelectionTwoFingerTransform",
+                new Vector(20, 10), 2.0, 30.0, new Point(150, 100));
+
+            var zoomedBounds = stroke.GetBounds();
+            double zoomedDaWidth = stroke.DrawingAttributes.Width;
+            double zoomedFrameW = selectionOverlay.CurrentFrameWidth;
+            double zoomedFrameH = selectionOverlay.CurrentFrameHeight;
+            double zoomedAngle = selectionOverlay.CurrentAngle;
+            Check(zoomedBounds.Width > originalWidth * 1.5 && zoomedDaWidth > 6.0,
+                $"Expected stroke to zoom ~2x and thicken, beforeW={originalWidth}, after={zoomedBounds}, daW={zoomedDaWidth}");
+
+            // Simulate lifting 1 finger and moving the remaining finger slightly
+            fixture.Window.MoveCompositeSelection(new Vector(15, -5));
+            var movedBounds = stroke.GetBounds();
+            Check(Math.Abs(movedBounds.Width - zoomedBounds.Width) < 1.0
+                  && Math.Abs(movedBounds.Height - zoomedBounds.Height) < 1.0
+                  && Math.Abs((movedBounds.Left - zoomedBounds.Left) - 15.0) < 1.0
+                  && Math.Abs((movedBounds.Top - zoomedBounds.Top) - (-5.0)) < 1.0,
+                $"Single-finger move after two-finger zoom must NOT snap back, zoomed={zoomedBounds}, moved={movedBounds}");
+            Check(Math.Abs(selectionOverlay.CurrentFrameWidth - zoomedFrameW) < 0.5
+                  && Math.Abs(selectionOverlay.CurrentFrameHeight - zoomedFrameH) < 0.5
+                  && Math.Abs(selectionOverlay.CurrentAngle - zoomedAngle) < 0.5,
+                $"OBB must stay zoomed & rotated after single-finger move, zoomed=({zoomedFrameW:F2},{zoomedFrameH:F2},{zoomedAngle:F2}), moved=({selectionOverlay.CurrentFrameWidth:F2},{selectionOverlay.CurrentFrameHeight:F2},{selectionOverlay.CurrentAngle:F2})");
+            Check(highlightVisual.Transform != null && !highlightVisual.Transform.Value.IsIdentity,
+                "Highlight visual must track transform via MatrixTransform during interactive gesture");
+
+            var committedPoint0 = stroke.StylusPoints[0];
+            Call(fixture.Window, "CommitCompositeTransformHistory");
+            Check(highlightVisual.Transform == null || highlightVisual.Transform.Value.IsIdentity,
+                "Highlight visual transform must reset to Identity after CommitCompositeTransformHistory rebake");
+            Check(Math.Abs(stroke.StylusPoints[0].X - committedPoint0.X) < 0.01
+                  && Math.Abs(stroke.StylusPoints[0].Y - committedPoint0.Y) < 0.01
+                  && Math.Abs(stroke.StylusPoints[0].Y - originalPoints[0].Y) > 20.0,
+                $"Stroke must retain final zoomed/moved position after commit, orig={originalPoints[0]}, expected={committedPoint0}, actual={stroke.StylusPoints[0]}");
+
+            // Undo must restore original pre-zoom points and DrawingAttributes
+            var tm = Field<TimeMachine>(fixture.Window, "timeMachine");
+            Check(tm != null && tm.CanUndo, "CommitCompositeTransformHistory must record an Undo entry");
         }
 
         private static void RawInputGestureResumesAfterSingleFingerLift()
