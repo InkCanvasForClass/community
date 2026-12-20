@@ -93,12 +93,12 @@ namespace Ink_Canvas
                 }
 
                 // 临时退出展台：保存当前照片页/直播页的墨迹与缩放状态，照片列表保留。
-                ExitVideoPresenterSpecialMode();
+                ExitVideoPresenterSpecialMode(exitingToDesktop: currentMode == 1);
                 CloseVideoPresenterSidebarAndReleaseResources();
 
                 // 退出白板回到桌面；主窗口保持可见，不再隐藏主窗口或最小化主窗口。
                 if (currentMode == 1)
-                    ImageBlackboard_MouseUp(null, null);
+                    ExitWhiteboardFromBooth();
 
                 LogHelper.WriteLogToFile(
                     $"[BoothTaskbar] 最小化展台：已临时退出展台和白板，保留会话: photos={_capturedPhotos.Count}, currentMode={currentMode}",
@@ -121,25 +121,25 @@ namespace Ink_Canvas
         }
 
         /// <param name="exitWhiteboard">退出展台后是否一并退出白板回到桌面；白板自身正在退出时传 false，避免重入。</param>
-        private void ExitVideoBoothAndClear(bool exitWhiteboard)
+        private void ExitVideoBoothAndClear(bool exitWhiteboard, bool exitingToDesktop = false)
         {
             try
             {
                 LogHelper.WriteLogToFile(
-                    $"[Booth] 退出展台: exitWhiteboard={exitWhiteboard}, fromWhiteboardToolbar={_boothOpenedFromWhiteboardToolbar}, " +
+                    $"[Booth] 退出展台: exitWhiteboard={exitWhiteboard}, exitingToDesktop={exitingToDesktop}, fromWhiteboardToolbar={_boothOpenedFromWhiteboardToolbar}, " +
                     $"photos={_capturedPhotos.Count}, currentMode={currentMode}",
                     LogHelper.LogType.Info);
                 CloseBoothTaskbarPlaceholder();
                 _boothReturnedToWhiteboard = false;
 
-                ExitVideoPresenterSpecialMode();
+                ExitVideoPresenterSpecialMode(exitingToDesktop: exitingToDesktop || (exitWhiteboard && currentMode == 1));
                 CloseVideoPresenterSidebarAndReleaseResources();
                 ClearBoothSessionData();
 
                 // 白板自身正在退出时不重复调用，避免重入 SwitchBackground。
                 // 白板工具栏入口传 false，退出展台后仍停在白板。
                 if (exitWhiteboard && currentMode == 1)
-                    ImageBlackboard_MouseUp(null, null);
+                    ExitWhiteboardFromBooth();
             }
             catch (Exception ex)
             {

@@ -110,7 +110,9 @@ namespace InkCanvas.Calibration.Tests
                     EraserComponentTogglesSizePanel,
                     WhiteboardMenuRightClickToggles,
                     LineErasePreviewRemainsVisibleAcrossGestures,
-                    LineEraseRecoversPreviewWhenOverlayWasDisabled })
+                    LineEraseRecoversPreviewWhenOverlayWasDisabled,
+                    WhiteboardExitAfterLassoPreservesDesktopAnnotationRoutingAndVisibility,
+                    VideoBoothExitAfterLassoAndEraserRestoresCleanWhiteboardAndDesktopState })
                 {
                     try { test(); Console.WriteLine("PASS Gesture " + test.Method.Name); }
                     catch (Exception ex)
@@ -3154,6 +3156,278 @@ namespace InkCanvas.Calibration.Tests
             {
                 SettingsManager.Settings = previous;
             }
+        }
+
+        private static void WhiteboardExitAfterLassoPreservesDesktopAnnotationRoutingAndVisibility()
+        {
+            var settings = new Settings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.None, "pen");
+            InitializeToolbarState(fixture);
+            Set(fixture.Window, "_currentMode", 0);
+
+            // 1. ResolveDesktopToolModeAfterBoardExit keeps logical pen/color when EditingMode == None
+            Set(fixture.Window, "_currentToolMode", "pen");
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+            Check((string)Call(fixture.Window, "ResolveDesktopToolModeAfterBoardExit") == "pen",
+                "Realtime pen (EditingMode=None, logical=pen) must resolve to pen after whiteboard exit");
+
+            Set(fixture.Window, "_currentToolMode", "color");
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+            Check((string)Call(fixture.Window, "ResolveDesktopToolModeAfterBoardExit") == "color",
+                "Highlighter (EditingMode=None, logical=color) must resolve to color after whiteboard exit");
+
+            Set(fixture.Window, "_currentToolMode", "cursor");
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+            Check((string)Call(fixture.Window, "ResolveDesktopToolModeAfterBoardExit") == "cursor",
+                "Cursor (EditingMode=None, logical=cursor) must resolve to cursor after whiteboard exit");
+
+            var fakeBg = Field<Grid>(fixture.Window, "GridTransparencyFakeBackground");
+            var coverHolder = Field<Grid>(fixture.Window, "GridBackgroundCoverHolder");
+            var isHitThroughProp = typeof(MainWindow).GetProperty("IsTransparentHitThrough", Members);
+            var isAnnotationActiveProp = typeof(MainWindow).GetProperty("IsAnnotationCanvasActive", Members);
+
+            // 2. Switching from cursor back to pen/eraser/select restores full desktop annotation routing
+            //    for both HideStrokeWhenSelecting=true (Win7 default) and HideStrokeWhenSelecting=false (Win11).
+            foreach (bool hideOnSelect in new[] { true, false })
+            {
+                settings.Canvas.HideStrokeWhenSelecting = hideOnSelect;
+                foreach (string tool in new[] { "pen", "eraser", "select" })
+                {
+                    Call(fixture.Window, "UpdateCurrentToolMode", "cursor");
+                    Check(fakeBg.Background == Brushes.Transparent && fakeBg.Opacity == 0,
+                        $"Cursor mode must clear fake background (hideOnSelect={hideOnSelect})");
+                    Check(coverHolder.Visibility == Visibility.Collapsed,
+                        $"Cursor mode must collapse GridBackgroundCoverHolder (hideOnSelect={hideOnSelect})");
+                    Check((bool)isHitThroughProp.GetValue(fixture.Window),
+                        $"Cursor mode must enable hit-through (hideOnSelect={hideOnSelect})");
+                    if (hideOnSelect)
+                        Check(fixture.Canvas.Visibility == Visibility.Collapsed,
+                            "Win7 default HideStrokeWhenSelecting=true should collapse InkCanvas in cursor mode");
+                    else
+                        Check(fixture.Canvas.Visibility == Visibility.Visible && !fixture.Canvas.IsHitTestVisible,
+                            "Win11 HideStrokeWhenSelecting=false should keep InkCanvas visible but un-hittable in cursor mode");
+
+                    Call(fixture.Window, "UpdateCurrentToolMode", tool);
+                    Check(fixture.Canvas.Visibility == Visibility.Visible,
+                        $"Switching to {tool} must restore InkCanvas Visibility=Visible (hideOnSelect={hideOnSelect})");
+                    Check(fixture.Canvas.IsHitTestVisible,
+                        $"Switching to {tool} must restore InkCanvas IsHitTestVisible=true (hideOnSelect={hideOnSelect})");
+                    Check((bool)isAnnotationActiveProp.GetValue(fixture.Window),
+                        $"Switching to {tool} must restore IsAnnotationCanvasActive=true (hideOnSelect={hideOnSelect})");
+                    Check(coverHolder.Visibility == Visibility.Visible,
+                        $"Switching to {tool} must restore GridBackgroundCoverHolder=Visible (hideOnSelect={hideOnSelect})");
+                    Check(!(bool)isHitThroughProp.GetValue(fixture.Window),
+                        $"Switching to {tool} must clear hit-through even without WindowChrome (hideOnSelect={hideOnSelect})");
+                }
+            }
+
+            // 3. Presentation element selection must NOT be overridden back into annotation routing.
+            Call(fixture.Window, "UpdateCurrentToolMode", "cursor");
+            Set(fixture.Window, "_presentationElementSelection", true);
+            try
+            {
+                Call(fixture.Window, "UpdateCurrentToolMode", "select");
+                Check(!fixture.Canvas.IsHitTestVisible,
+                    "Presentation element selection must keep InkCanvas un-hittable");
+                Check((bool)isHitThroughProp.GetValue(fixture.Window),
+                    "Presentation element selection must keep hit-through enabled");
+            }
+            finally
+            {
+                Set(fixture.Window, "_presentationElementSelection", false);
+            }
+
+            // 4. ClearAllSelection must preserve InkCanvas.EditingMode instead of flipping it to Select.
+            foreach (var mode in new[] { InkCanvasEditingMode.None, InkCanvasEditingMode.Ink })
+            {
+                fixture.Canvas.Select(new StrokeCollection { fixture.Ink });
+                fixture.Canvas.EditingMode = mode;
+                fixture.Window.ClearAllSelection();
+                Check(fixture.Canvas.GetSelectedStrokes().Count == 0,
+                    $"ClearAllSelection must clear selected strokes for EditingMode={mode}");
+                Check(fixture.Canvas.EditingMode == mode,
+                    $"ClearAllSelection must preserve EditingMode={mode}, got {fixture.Canvas.EditingMode}");
+            }
+        }
+
+        private static void VideoBoothExitAfterLassoAndEraserRestoresCleanWhiteboardAndDesktopState()
+        {
+            var settings = new Settings();
+            settings.Canvas.UsingWhiteboard = true;
+            settings.Canvas.HideStrokeWhenSelecting = true;
+
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            InitializeToolbarState(fixture);
+
+            var specialContainer = new Grid { Visibility = Visibility.Collapsed };
+            var eraserOverlay = new System.Windows.Controls.Canvas { Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            Set(fixture.Window, "VideoPresenterSpecialModeContainer", specialContainer);
+            Set(fixture.Window, "eraserOverlayCanvas", eraserOverlay);
+            Set(fixture.Window, "TimeMachineHistories", new TimeMachineHistory[101][]);
+            Set(fixture.Window, "savedMultiTouchModeStates", new bool[101]);
+            Set(fixture.Window, "_liveStrokesSnapshot", new StrokeCollection());
+            var pageListField = typeof(MainWindow).GetField("blackBoardSidePageListViewObservableCollection", Members);
+            pageListField.SetValue(fixture.Window, Activator.CreateInstance(pageListField.FieldType));
+            Set(fixture.Window, "BlackboardLeftSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
+            Set(fixture.Window, "BlackboardCenterSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
+            Set(fixture.Window, "BlackboardRightSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
+
+            var boardCover = Field<Grid>(fixture.Window, "GridBackgroundCover");
+            var fakeBg = Field<Grid>(fixture.Window, "GridTransparencyFakeBackground");
+            var isHitThroughProp = typeof(MainWindow).GetProperty("IsTransparentHitThrough", Members);
+            var isAnnotationActiveProp = typeof(MainWindow).GetProperty("IsAnnotationCanvasActive", Members);
+            var boothDownIds = Field<HashSet<int>>(fixture.Window, "_boothDownTouchIds");
+            var states = (Array)typeof(MainWindow).GetField("_modeToolStates", Members).GetValue(fixture.Window);
+            var toolModeField = states.GetType().GetElementType().GetField("ToolMode", Members);
+            var validField = states.GetType().GetElementType().GetField("Valid", Members);
+            var editingField = states.GetType().GetElementType().GetField("EditingMode", Members);
+
+            // Seed whiteboard slot 1 as pen and verify capturePreviousSlot:false does not overwrite it.
+            var wbSlot = states.GetValue(1);
+            validField.SetValue(wbSlot, true);
+            toolModeField.SetValue(wbSlot, "pen");
+            editingField.SetValue(wbSlot, InkCanvasEditingMode.Ink);
+            Set(fixture.Window, "_currentMode", 1);
+            Set(fixture.Window, "_currentToolMode", "cursor");
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+            boardCover.Visibility = Visibility.Visible;
+
+            // 1. Entering Booth during active 300ms transition guard must still activate roaming
+            //    and leave whiteboard slot 1 untouched when capturePreviousSlot == false.
+            Set(fixture.Window, "_modeTransitionInputGuardActive", true);
+            try
+            {
+                Call(fixture.Window, "EnterVideoPresenterSpecialMode", false);
+                Check(Field<bool>(fixture.Window, "_isVideoPresenterSpecialMode"),
+                    "Booth special mode must become active even during transition guard");
+                Check(Field<string>(fixture.Window, "_currentToolMode") == "roaming",
+                    "Booth entry during transition guard must still enter roaming mode");
+                Check(fixture.Canvas.IsManipulationEnabled,
+                    "Booth entry must enable manipulation");
+                Check((string)toolModeField.GetValue(wbSlot) == "pen",
+                    "capturePreviousSlot=false must preserve whiteboard slot 1 tool");
+            }
+            finally
+            {
+                Set(fixture.Window, "_modeTransitionInputGuardActive", false);
+            }
+
+            // 2. Dirty Booth state: Lasso Select with selected stroke, IsManipulationEnabled=false,
+            //    active eraser overlay, stale touch/raw snapshots, forceEraser=true.
+            Call(fixture.Window, "SetCurrentToolMode", InkCanvasEditingMode.Select, null);
+            Call(fixture.Window, "UpdateCurrentToolMode", "select");
+            fixture.Canvas.Strokes.Add(fixture.Ink);
+            fixture.Canvas.Select(new StrokeCollection { fixture.Ink });
+            Check(!fixture.Canvas.IsManipulationEnabled, "Lasso select should disable manipulation while active");
+            eraserOverlay.Visibility = Visibility.Visible;
+            eraserOverlay.IsHitTestVisible = true;
+            boothDownIds.Add(99);
+            Set(fixture.Window, "_boothTouchSavedInkEditingMode", InkCanvasEditingMode.Select);
+            Set(fixture.Window, "_rawSavedEditingModeValid", true);
+            Set(fixture.Window, "forceEraser", true);
+            Set(fixture.Window, "forcePointEraser", true);
+
+            // Exit Booth returning to Whiteboard.
+            Call(fixture.Window, "ExitVideoPresenterSpecialMode", false);
+
+            Check(!Field<bool>(fixture.Window, "_isVideoPresenterSpecialMode"),
+                "Exiting Booth must clear _isVideoPresenterSpecialMode");
+            Check(specialContainer.Visibility == Visibility.Collapsed,
+                "Exiting Booth must hide VideoPresenterSpecialModeContainer");
+            Check(boardCover.Visibility == Visibility.Visible,
+                "Returning to Whiteboard (UsingWhiteboard=true) must keep GridBackgroundCover visible");
+            Check(fixture.Canvas.GetSelectedStrokes().Count == 0,
+                "Exiting Booth must clear selected strokes");
+            Check(eraserOverlay.Visibility == Visibility.Collapsed && !eraserOverlay.IsHitTestVisible,
+                "Exiting Booth must collapse and disable EraserOverlayCanvas");
+            Check(Field<string>(fixture.Window, "_currentToolMode") == "pen",
+                "Returning to Whiteboard must converge on pen tool, never select/roaming/cursor");
+            Check(fixture.Canvas.EditingMode != InkCanvasEditingMode.Select,
+                "Returning to Whiteboard must never stay in InkCanvasEditingMode.Select");
+            Check(fixture.Canvas.IsManipulationEnabled,
+                "Returning to Whiteboard must restore IsManipulationEnabled=true");
+            Check(boothDownIds.Count == 0, "Exiting Booth must clear _boothDownTouchIds");
+            Check(Field<InkCanvasEditingMode?>(fixture.Window, "_boothTouchSavedInkEditingMode") == null,
+                "Exiting Booth must clear _boothTouchSavedInkEditingMode");
+            Check(!Field<bool>(fixture.Window, "_rawSavedEditingModeValid"),
+                "Exiting Booth must clear _rawSavedEditingModeValid");
+            Check(!Field<bool>(fixture.Window, "forceEraser") && !Field<bool>(fixture.Window, "forcePointEraser"),
+                "Exiting Booth must clear eraser flags");
+
+            // 3. Booth Lasso Select -> Exit directly to Desktop (exitingToDesktop=true) + ApplyToolState(0)
+            var desktopSlot = states.GetValue(0);
+            validField.SetValue(desktopSlot, true);
+
+            void EnterDirtyBoothSelect()
+            {
+                Set(fixture.Window, "_currentMode", 1);
+                Call(fixture.Window, "EnterVideoPresenterSpecialMode", true);
+                Call(fixture.Window, "SetCurrentToolMode", InkCanvasEditingMode.Select, null);
+                Call(fixture.Window, "UpdateCurrentToolMode", "select");
+                fixture.Canvas.IsManipulationEnabled = false;
+                eraserOverlay.Visibility = Visibility.Visible;
+                eraserOverlay.IsHitTestVisible = true;
+            }
+
+            // 3a. Desktop slot = cursor
+            EnterDirtyBoothSelect();
+            toolModeField.SetValue(desktopSlot, "cursor");
+            editingField.SetValue(desktopSlot, InkCanvasEditingMode.Select); // stale Select must be ignored for cursor
+            Call(fixture.Window, "ExitVideoPresenterSpecialMode", true);
+            Set(fixture.Window, "_currentMode", 0);
+            Call(fixture.Window, "ApplyToolState", 0);
+            Check(Field<string>(fixture.Window, "_currentToolMode") == "cursor",
+                "Desktop cursor restore must stay cursor");
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                "Desktop cursor restore must force EditingMode=None even if saved slot was stale Select");
+            Check((bool)isHitThroughProp.GetValue(fixture.Window),
+                "Desktop cursor restore must enable hit-through");
+            Check(boardCover.Visibility == Visibility.Collapsed,
+                "Exiting Booth to desktop must collapse GridBackgroundCover");
+
+            // 3b. Desktop slot = pen (with HideStrokeWhenSelecting=true Win7 default)
+            EnterDirtyBoothSelect();
+            toolModeField.SetValue(desktopSlot, "pen");
+            editingField.SetValue(desktopSlot, InkCanvasEditingMode.Ink);
+            Call(fixture.Window, "ExitVideoPresenterSpecialMode", true);
+            Set(fixture.Window, "_currentMode", 0);
+            Call(fixture.Window, "ApplyToolState", 0);
+            Check(Field<string>(fixture.Window, "_currentToolMode") == "pen",
+                "Desktop pen restore must be pen");
+            Check(fixture.Canvas.Visibility == Visibility.Visible && fixture.Canvas.IsHitTestVisible,
+                "Desktop pen restore must keep InkCanvas visible and hit-testable");
+            Check(fixture.Canvas.IsManipulationEnabled,
+                "Desktop pen restore must keep IsManipulationEnabled=true");
+            Check((bool)isAnnotationActiveProp.GetValue(fixture.Window),
+                "Desktop pen restore must activate annotation canvas");
+            Check(!(bool)isHitThroughProp.GetValue(fixture.Window),
+                "Desktop pen restore must disable hit-through");
+            Check(fakeBg.Background != Brushes.Transparent,
+                "Desktop pen restore must restore non-transparent fake background");
+
+            // 3c. Desktop slot = eraser
+            EnterDirtyBoothSelect();
+            toolModeField.SetValue(desktopSlot, "eraser");
+            editingField.SetValue(desktopSlot, InkCanvasEditingMode.EraseByPoint);
+            Call(fixture.Window, "ExitVideoPresenterSpecialMode", true);
+            Set(fixture.Window, "_currentMode", 0);
+            Call(fixture.Window, "ApplyToolState", 0);
+            Check(Field<string>(fixture.Window, "_currentToolMode") == "eraser",
+                "Desktop eraser restore must be eraser");
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.EraseByPoint,
+                "Desktop eraser restore must set EditingMode=EraseByPoint");
+            Check(eraserOverlay.IsHitTestVisible && eraserOverlay.Visibility == Visibility.Visible,
+                "Desktop eraser restore must re-enable EraserOverlayCanvas");
+            Check(fixture.Canvas.Visibility == Visibility.Visible && fixture.Canvas.IsHitTestVisible,
+                "Desktop eraser restore must keep InkCanvas visible and hit-testable");
+            Check(!(bool)isHitThroughProp.GetValue(fixture.Window),
+                "Desktop eraser restore must disable hit-through");
+
+            // 4. Explicit SetCurrentToolMode clears stale _rawSavedEditingModeValid.
+            Set(fixture.Window, "_rawSavedEditingModeValid", true);
+            Call(fixture.Window, "SetCurrentToolMode", InkCanvasEditingMode.EraseByPoint, null);
+            Check(!Field<bool>(fixture.Window, "_rawSavedEditingModeValid"),
+                "SetCurrentToolMode must clear stale _rawSavedEditingModeValid");
         }
 
         // Initialize the WPF base only, without starting the app's hardware, plugins or background services.

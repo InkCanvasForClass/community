@@ -49,6 +49,33 @@ namespace Ink_Canvas
         /// 可能仍是旧值；这里复用鼠标工具按钮的标准收尾，避免只恢复工具文字却留下
         /// “窗口仍不可穿透，必须再点一次鼠标按钮”的状态。
         /// </summary>
+        internal void ApplyAnnotationInputRouting()
+        {
+            if (inkCanvas == null) return;
+
+            if (GridTransparencyFakeBackground != null &&
+                (GridTransparencyFakeBackground.Opacity < 0.99
+                 || GridTransparencyFakeBackground.Background == null
+                 || GridTransparencyFakeBackground.Background == Brushes.Transparent))
+            {
+                GridTransparencyFakeBackground.Opacity = 1;
+                GridTransparencyFakeBackground.Background = new SolidColorBrush(StringToColor("#01FFFFFF"));
+            }
+
+            if (GridBackgroundCoverHolder != null
+                && GridBackgroundCoverHolder.Visibility != Visibility.Visible)
+            {
+                GridBackgroundCoverHolder.Visibility = Visibility.Visible;
+            }
+
+            if (inkCanvas.Visibility != Visibility.Visible)
+                inkCanvas.Visibility = Visibility.Visible;
+            if (!inkCanvas.IsHitTestVisible)
+                inkCanvas.IsHitTestVisible = true;
+
+            SetTransparentNotHitThrough();
+        }
+
         private void ApplyInputRoutingForCurrentTool(string reason)
         {
             if (IsExternalAnnotationActive)
@@ -57,18 +84,28 @@ namespace Ink_Canvas
                 return;
             }
 
+            if (_presentationElementSelection)
+                return;
+
             if (_isVideoPresenterSpecialMode)
             {
                 SetTransparentNotHitThrough();
                 return;
             }
 
-            if (currentMode == 0 &&
-                inkCanvas != null &&
-                string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
+            if (currentMode == 0 && inkCanvas != null)
             {
-                ApplyCursorInputRouting();
-                return;
+                if (string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
+                {
+                    ApplyCursorInputRouting();
+                    return;
+                }
+
+                ApplyAnnotationInputRouting();
+            }
+            else if (IsTransparentHitThrough)
+            {
+                SetTransparentNotHitThrough();
             }
 
             ApplyTransparentHitTestForCurrentMode(reason);

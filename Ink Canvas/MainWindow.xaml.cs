@@ -3661,6 +3661,10 @@ namespace Ink_Canvas
                     ClearAllSelection();
                 }
 
+                // 显式工具切换后清空 RawInput 临时保存的 EditingMode 快照，
+                // 避免后续抬手恢复把新的工具模式覆盖回旧状态。
+                _rawSavedEditingModeValid = false;
+
                 // 执行模式切换
                 inkCanvas.EditingMode = IsExternalAnnotationActive ? InkCanvasEditingMode.None : newMode;
                 if (newMode == InkCanvasEditingMode.Ink && RawBoothWpfInkMustStayNone)

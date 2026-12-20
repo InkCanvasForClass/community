@@ -829,6 +829,7 @@ namespace Ink_Canvas
 
                 await Dispatcher.InvokeAsync(() =>
                 {
+                    if (PenPalette == null) return;
                     PenPalette.VerticalOffset = 0;
                     UpdatePenPalettePosition();
                 });
@@ -866,6 +867,7 @@ namespace Ink_Canvas
 
                 await Dispatcher.InvokeAsync(() =>
                 {
+                    if (PenPalette == null) return;
                     PenPalette.VerticalOffset = 0;
                     UpdatePenPalettePosition();
                 });
@@ -901,6 +903,7 @@ namespace Ink_Canvas
 
                 await Dispatcher.InvokeAsync(() =>
                 {
+                    if (PenPalette == null) return;
                     PenPalette.VerticalOffset = 0;
                     UpdatePenPalettePosition();
                 });

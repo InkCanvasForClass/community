@@ -1182,6 +1182,7 @@ namespace Ink_Canvas
         /// 是否正在显示或隐藏黑板
         /// </summary>
         private bool isDisplayingOrHidingBlackboard;
+        private bool _isInImageBlackboardTransition;
         private bool _modeTransitionInputGuardActive;
         private long _modeTransitionInputGuardStartedTick;
         private DispatcherTimer _modeTransitionInputGuardTimer;
@@ -1333,7 +1334,10 @@ namespace Ink_Canvas
             LeftUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             RightUnFoldButtonQuickPanel.Visibility = Visibility.Collapsed;
             if (isDisplayingOrHidingBlackboard || _modeTransitionInputGuardActive) return;
+            _isInImageBlackboardTransition = true;
             isDisplayingOrHidingBlackboard = true;
+            try
+            {
             BeginModeTransitionInputGuard();
             using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
             TraceToolbarMode("ImageBlackboard begin");
@@ -1510,9 +1514,10 @@ namespace Ink_Canvas
                 // 否则会出现"先显示工具栏、再收进侧边栏"的两段式。
 
                 string currentMode = GetCurrentSelectedMode();
-                if (currentMode != "pen" && currentMode != "color")
+                if (!_isVideoPresenterSpecialMode && currentMode != "pen" && currentMode != "color")
                 {
                     // 退出白板是程序内部的状态同步，不应触发笔设置弹窗。
+                    // 展台仍在时先让 VideoPresenter_OnExitWhiteboardMode 记录展台真实工具并统一清理。
                     TraceToolbarMode("whiteboard exit before forced pen");
                     suppressNextPenPaletteOpen = true;
                     PenIcon_Click(null, null);
@@ -1535,32 +1540,11 @@ namespace Ink_Canvas
 
             if (currentMode == 0)
             {
-                // 根据当前编辑模式正确设置工具模式和高光位置
-                if (inkCanvas.EditingMode == InkCanvasEditingMode.None)
-                {
-                    UpdateCurrentToolMode("cursor");
-                    SetFloatingBarHighlightPosition("cursor");
-                }
-                else if (inkCanvas.EditingMode == InkCanvasEditingMode.Ink)
-                {
-                    UpdateCurrentToolMode("pen");
-                    SetFloatingBarHighlightPosition("pen");
-                }
-                else if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint)
-                {
-                    UpdateCurrentToolMode("eraser");
-                    SetFloatingBarHighlightPosition("eraser");
-                }
-                else if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke)
-                {
-                    UpdateCurrentToolMode("eraserByStrokes");
-                    SetFloatingBarHighlightPosition("eraserByStrokes");
-                }
-                else if (inkCanvas.EditingMode == InkCanvasEditingMode.Select)
-                {
-                    UpdateCurrentToolMode("select");
-                    SetFloatingBarHighlightPosition("select");
-                }
+                // 根据当前编辑模式与逻辑工具同步工具模式和高光位置：
+                // 实时笔锋 / 多指书写下笔工具会保持 EditingMode == None，不能误判成 cursor。
+                var resolvedMode = ResolveDesktopToolModeAfterBoardExit();
+                UpdateCurrentToolMode(resolvedMode);
+                SetFloatingBarHighlightPosition(resolvedMode);
             }
 
             if (currentMode == 0 &&
@@ -1613,7 +1597,23 @@ namespace Ink_Canvas
             {
                 try
                 {
-                    ApplyToolState(0);
+                    if (_modeToolStates[0].Valid)
+                    {
+                        ApplyToolState(0);
+                    }
+                    else if (wasAnnotationCanvasActiveBeforeBoard)
+                    {
+                        SetCurrentToolMode(InkCanvasEditingMode.Ink);
+                        UpdateCurrentToolMode("pen");
+                        EnsureRealtimeStylusPipelineBinding();
+                        SetFloatingBarHighlightPosition("pen");
+                    }
+                    else
+                    {
+                        SetCurrentToolMode(InkCanvasEditingMode.None);
+                        UpdateCurrentToolMode("cursor");
+                        SetFloatingBarHighlightPosition("cursor");
+                    }
                     ApplyModeEntryToolDefault();
                 }
                 finally
@@ -1630,6 +1630,22 @@ namespace Ink_Canvas
 
             if (currentMode == 0)
                 ClearAnnotationStateBeforeBoard();
+            }
+            finally
+            {
+                _isInImageBlackboardTransition = false;
+            }
+        }
+
+        internal void ExitWhiteboardFromBooth()
+        {
+            if (currentMode != 1 || _isInImageBlackboardTransition) return;
+            isDisplayingOrHidingBlackboard = false;
+            _modeTransitionInputGuardActive = false;
+            _modeTransitionInputGuardTimer?.Stop();
+            _modeTransitionToolStateRestorePending = false;
+            _toolStateRestoreWaitingForIdle = false;
+            ImageBlackboard_MouseUp(null, null);
         }
 
         #endregion
@@ -4062,8 +4078,7 @@ namespace Ink_Canvas
             // 点击鼠标按钮退出批注模式时的全屏还原
             RestoreFullScreenOnExitAnnotationMode();
 
-            inkCanvas.Select(new StrokeCollection());
-            GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
+            ClearAllSelection();
 
             // 视频展台特殊模式下不执行 SaveStrokes/RestoreStrokes，
             // 否则会清空 timeMachine 历史并 Children.Clear() 移除直播帧，
@@ -4325,7 +4340,12 @@ namespace Ink_Canvas
                 return;
             }
 
-            if (Pen_Icon.Background == null || !IsAnnotating)
+            bool needsAnnotationCanvasActivation = currentMode == 0
+                && !IsExternalAnnotationActive
+                && (!IsAnnotationCanvasActive
+                    || inkCanvas.Visibility != Visibility.Visible
+                    || !inkCanvas.IsHitTestVisible);
+            if (Pen_Icon.Background == null || !IsAnnotating || needsAnnotationCanvasActivation)
             {
                 if (isLongPressSelected)
                 {
@@ -5504,10 +5524,43 @@ namespace Ink_Canvas
                     && IsRawInputStackEnabled
                     && Settings?.Input?.UseRawInputStack == true
                     && (state.ToolMode == "pen" || state.ToolMode == "color");
-                SetCurrentToolMode(boothRawPen ? InkCanvasEditingMode.None : state.EditingMode);
+                InkCanvasEditingMode targetEditingMode;
+                if (string.Equals(state.ToolMode, "cursor", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(state.ToolMode, "roaming", StringComparison.OrdinalIgnoreCase)
+                    || boothRawPen)
+                {
+                    targetEditingMode = InkCanvasEditingMode.None;
+                }
+                else
+                {
+                    targetEditingMode = state.EditingMode;
+                }
+                SetCurrentToolMode(targetEditingMode);
                 UpdateCurrentToolMode(state.ToolMode);
                 CheckColorTheme();
                 CheckPenTypeUIState();
+                if (string.Equals(state.ToolMode, "pen", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(state.ToolMode, "color", StringComparison.OrdinalIgnoreCase))
+                {
+                    DisableEraserOverlay();
+                    EnsureRealtimeStylusPipelineBinding();
+                    if (!IsBoardRoamingMode)
+                        inkCanvas.IsManipulationEnabled = true;
+                }
+                else if (string.Equals(state.ToolMode, "eraser", StringComparison.OrdinalIgnoreCase))
+                {
+                    EnableEraserOverlay();
+                    ApplyAdvancedEraserShape();
+                }
+                else if (string.Equals(state.ToolMode, "eraserByStrokes", StringComparison.OrdinalIgnoreCase))
+                {
+                    DisableEraserOverlay();
+                    inkCanvas.EraserShape = new EllipseStylusShape(5, 5);
+                }
+                else
+                {
+                    DisableEraserOverlay();
+                }
                 SetFloatingBarHighlightPosition(state.ToolMode);
                 SyncWinRTInkPipelineWithLogicalTool();
                 RefreshIdleMiniBarState();
@@ -5531,7 +5584,11 @@ namespace Ink_Canvas
                 {
                     drawingShapeMode = 0;
                     forceEraser = false;
+                    forcePointEraser = false;
+                    DisableEraserOverlay();
+                    ClearAllSelection();
                     ActivateBoardRoamingMode(togglePopupWhenActive: false, hideSubPanels: false);
+                    inkCanvas.IsManipulationEnabled = true;
                     // 延迟恢复会晚于进入展台时的同步高亮，最后再按实际逻辑工具落一次高光。
                     if (IsRoamingToolSelected)
                         SetFloatingBarHighlightPosition("roaming");
@@ -5542,9 +5599,20 @@ namespace Ink_Canvas
                 {
                     drawingShapeMode = 0;
                     forceEraser = false;
-                    if (_currentToolMode != "pen")
+                    forcePointEraser = false;
+                    DisableEraserOverlay();
+                    ClearAllSelection();
+                    if (_currentToolMode != "pen"
+                        || inkCanvas.EditingMode == InkCanvasEditingMode.Select
+                        || inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint
+                        || inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke)
+                    {
                         SetCurrentToolMode(InkCanvasEditingMode.Ink);
+                    }
                     UpdateCurrentToolMode("pen");
+                    EnsureRealtimeStylusPipelineBinding();
+                    if (!IsBoardRoamingMode)
+                        inkCanvas.IsManipulationEnabled = true;
                     SetFloatingBarHighlightPosition("pen");
                 }
             }
@@ -5625,6 +5693,34 @@ namespace Ink_Canvas
 
             _toolStateRestoreWaitingForIdle = false;
             QueueToolStateRestore();
+        }
+
+        internal string ResolveDesktopToolModeAfterBoardExit()
+        {
+            if (inkCanvas == null) return "cursor";
+            switch (inkCanvas.EditingMode)
+            {
+                case InkCanvasEditingMode.Ink:
+                    return "pen";
+                case InkCanvasEditingMode.EraseByPoint:
+                    return "eraser";
+                case InkCanvasEditingMode.EraseByStroke:
+                    return "eraserByStrokes";
+                case InkCanvasEditingMode.Select:
+                    return "select";
+                case InkCanvasEditingMode.None:
+                    {
+                        var logicalMode = GetCurrentSelectedMode();
+                        if (string.Equals(logicalMode, "pen", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(logicalMode, "color", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return logicalMode;
+                        }
+                        return "cursor";
+                    }
+                default:
+                    return "cursor";
+            }
         }
 
         private void SwitchBackground(object sender, RoutedEventArgs e)

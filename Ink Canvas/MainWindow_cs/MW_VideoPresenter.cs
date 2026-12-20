@@ -434,7 +434,7 @@ namespace Ink_Canvas
         private void ApplyBoothPagingButtonsState(bool prevEnabled, bool nextEnabled)
         {
             // 获取正常前景画刷和禁用画刷（50%透明），与 UpdateIndexInfoDisplay 逻辑一致
-            var iconBrush = Application.Current.FindResource("IconForeground") as SolidColorBrush;
+            var iconBrush = Application.Current?.TryFindResource("IconForeground") as SolidColorBrush;
             SolidColorBrush disabledBrush = null;
             if (iconBrush != null)
             {
@@ -610,11 +610,15 @@ namespace Ink_Canvas
         }
 
         /// <summary>进入视频展台特殊模式：白板背景变 #333333，隐藏所有选择框，准备全屏预览。</summary>
-        private void EnterVideoPresenterSpecialMode()
+        private void EnterVideoPresenterSpecialMode(bool capturePreviousSlot = true)
         {
             if (_isVideoPresenterSpecialMode) return;
+            using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
             // 进入展台前保存桌面/白板自己的工具状态；展台使用独立槽。
-            CaptureToolState(CurrentToolStateSlot());
+            // 若是从桌面经 ImageBlackboard_MouseUp 临时切进白板再立即进展台，
+            // 白板槽位尚在切换途中，不要用半成品状态覆盖它。
+            if (capturePreviousSlot)
+                CaptureToolState(CurrentToolStateSlot());
             _isVideoPresenterSpecialMode = true;
             // 首次进入展台没有历史状态，保持现有默认（红色笔）；再次进入恢复展台上次的工具。
             QueueToolStateRestore();
@@ -680,8 +684,10 @@ namespace Ink_Canvas
                     GridBackgroundCover.Visibility = Visibility.Visible;
                 }
 
-                // 隐藏所有选择框（清空进入前的残留状态）
+                // 隐藏所有选择框与残余橡皮/漫游交互状态（清空进入前的残留状态）
+                DisableEraserOverlay();
                 HideAllSelectionOverlays();
+                CancelBoardRoamingInteraction();
 
                 // 特殊模式下必须开启 IsManipulationEnabled，否则触摸不会被 WPF 提升为 Manipulation 事件，
                 // VideoPresenterSpecialMode_ManipulationDelta 收不到拖动/缩放（BtnSelect_Click 在普通模式下
@@ -805,9 +811,10 @@ namespace Ink_Canvas
         }
 
         /// <summary>退出视频展台特殊模式：恢复白板背景，保留展台拍照供下次进入继续查看。</summary>
-        private void ExitVideoPresenterSpecialMode()
+        private void ExitVideoPresenterSpecialMode(bool exitingToDesktop = false)
         {
             if (!_isVideoPresenterSpecialMode) return;
+            using var modeTransitionToolMutation = BeginModeTransitionToolMutationScope();
             ResetBoothDirectTouchContacts();
             CommitBoothInkPreview();
             // 保存方法依赖展台模式标志，必须在退出模式前调用。
@@ -815,19 +822,40 @@ namespace Ink_Canvas
             // 记录展台自己的工具状态，退出后恢复桌面/白板的独立槽。
             CaptureToolState(CurrentToolStateSlot());
             _isVideoPresenterSpecialMode = false;
-            QueueToolStateRestore();
             // 退出展台后恢复双指旋转开关
             SetBoothGestureRotationUiEnabled(true);
             _boothMediaOpened = false;
             _boothPreviewRestartRetryCount = 0;
-            LogHelper.WriteLogToFile("[Booth] 退出视频展台拍摄模式，保留拍摄态墨迹、缩放位置与旋转状态", LogHelper.LogType.Info);
-
+            LogHelper.WriteLogToFile(
+                $"[Booth] 退出视频展台拍摄模式 (exitingToDesktop={exitingToDesktop}, currentMode={currentMode})，保留拍摄态墨迹、缩放位置与旋转状态",
+                LogHelper.LogType.Info);
 
             // 停止 A4 纸实时识别定时器并隐藏覆盖层
             StopPaperDetectTimer();
 
             try
             {
+                // 彻底清理活动触摸/鼠标/捕获与临时工具状态，防止选择框、橡皮擦层或漫游残留锁死输入
+                try { AbortAllActiveTouchInputs(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                try { CancelAllRawMouseStrokes(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                try { TouchSuite.RawInput.RawMouseInput.ResetButtons(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                _boothDownTouchIds.Clear();
+                _boothTouchSavedInkEditingMode = null;
+                _rawSavedEditingModeValid = false;
+                _isBoothMouseDragging = false;
+                try { inkCanvas?.ReleaseAllTouchCaptures(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                try { inkCanvas?.ReleaseStylusCapture(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                try { inkCanvas?.ReleaseMouseCapture(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+
+                ClearAllSelection();
+                DisableEraserOverlay();
+                CancelBoardRoamingInteraction();
+                EndBoardRoaming();
+                drawingShapeMode = 0;
+                forceEraser = false;
+                forcePointEraser = false;
+                isSingleFingerDragMode = false;
+
                 // 隐藏特殊模式容器
                 if (VideoPresenterSpecialModeContainer != null)
                 {
@@ -837,11 +865,12 @@ namespace Ink_Canvas
                 // 清除冻结画面（恢复实时预览）
                 ClearFrozenFrame();
 
-                // 恢复 GridBackgroundCover 可见性（按原逻辑：黑/白板模式下会由其他逻辑控制，
-                // 默认是隐藏的；这里只在白板模式时隐藏，黑板模式让原有逻辑接管）
-                if (GridBackgroundCover != null && (Settings?.Canvas?.UsingWhiteboard ?? true))
+                // 留在白板时必须保持白板背景幕布可见；回到桌面时才收起幕布。
+                if (GridBackgroundCover != null)
                 {
-                    GridBackgroundCover.Visibility = Visibility.Collapsed;
+                    GridBackgroundCover.Visibility = (!exitingToDesktop && currentMode == 1)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
                 }
 
                 // 清空画布当前呈现的墨迹以恢复普通白板，展台墨迹安全封存在各槽位中
@@ -849,31 +878,21 @@ namespace Ink_Canvas
                 {
                     inkCanvas.Strokes.Clear();
                     timeMachine?.ClearStrokeHistory();
-                    inkCanvas.EditingMode = _inkEditingModeBeforeSpecialMode;
                 }
                 // 重置旋转基准
                 ResetRotationBaseline();
 
-                // 清理鼠标拖动状态（防止退出时鼠标仍被捕获）
-                if (_isBoothMouseDragging)
+                if (exitingToDesktop)
                 {
-                    _isBoothMouseDragging = false;
-                    try { inkCanvas?.ReleaseMouseCapture(); }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"[Booth] 退出特殊模式时释放画布鼠标捕获失败: {ex.Message}", LogHelper.LogType.Info);
-                    }
+                    if (inkCanvas != null)
+                        inkCanvas.IsManipulationEnabled = true;
                 }
-                _boothTouchSavedInkEditingMode = null;
-
-                // 退出展台：重建白板工具栏，移除展台专用组件
-                RebuildBoardToolbar();
-
-                // 展台内部可能把逻辑工具改成 pen；回到白板时恢复进入展台前的工具，
-                // 否则浮动工具栏会保持批注形态（按钮高亮与 IsAnnotating 都以 _currentToolMode 为准）。
-                UpdateCurrentToolMode(_toolModeBeforeSpecialMode);
-                SetFloatingBarHighlightPosition(_toolModeBeforeSpecialMode);
-                TraceToolbarMode("booth exit restore tool mode");
+                else
+                {
+                    // 退出展台回到白板：重建白板工具栏，移除展台专用组件
+                    RebuildBoardToolbar();
+                    TraceToolbarMode("booth exit restore tool mode");
+                }
 
                 // 停止 VideoCaptureElement 预览，释放 DirectShow 图
                 try { VideoPresenterFullCanvasImage?.Stop(); }
@@ -908,6 +927,11 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile($"ExitVideoPresenterSpecialMode 异常: {ex.Message}", LogHelper.LogType.Error);
             }
 
+            if (exitingToDesktop)
+            {
+                return;
+            }
+
             // 退出特殊模式后恢复白板正常页码显示。
             // 这三个恢复动作都在 try 之外（上面 catch 只包住清理逻辑），
             // 展台期间页码列表被换成虚拟分页项，CurrentWhiteboardIndex / 集合长度可能不一致，
@@ -940,10 +964,38 @@ namespace Ink_Canvas
                 {
                     LogHelper.WriteLogToFile($"[Booth] 退出展台后恢复白板墨迹失败: {ex.Message}", LogHelper.LogType.Warning);
                 }
+
+                if (_modeToolStates[1].Valid)
+                {
+                    ApplyToolState(1);
+                }
+                ApplyModeEntryToolDefault();
+                try
+                {
+                    CheckColorTheme();
+                    UpdateBoardPenIconColor();
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"[Booth] 退出展台后刷新白板笔色失败: {ex.Message}", LogHelper.LogType.Warning);
+                }
+            }
+            else
+            {
+                if (_modeToolStates[0].Valid)
+                {
+                    ApplyToolState(0);
+                }
+                else
+                {
+                    SetCurrentToolMode(InkCanvasEditingMode.None);
+                    UpdateCurrentToolMode("cursor");
+                }
             }
 
             // 退出展台后把多指书写运行时对齐到当前（白板/桌面）模式自己的设置。
             SyncMultiTouchModeWithCurrentMode();
+            QueueToolStateRestore();
         }
 
         /// <summary>隐藏所有选择框（墨迹选择框、图片选择框、图片缩放手柄）。</summary>
@@ -5751,7 +5803,7 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile(
                         $"[BoothTaskbar] 白板退出，保留展台会话: photos={_capturedPhotos.Count}, currentMode={currentMode}",
                         LogHelper.LogType.Info);
-                    ExitVideoPresenterSpecialMode();
+                    ExitVideoPresenterSpecialMode(exitingToDesktop: true);
                     CloseVideoPresenterSidebarAndReleaseResources();
                     Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
                         new Action(ShowRetainedBoothTaskbarPlaceholder));
@@ -5760,12 +5812,12 @@ namespace Ink_Canvas
                 {
                     // 展台仍在：离开白板即离开展台，清空本次照片与墨迹；
                     // 此处白板已经在退出流程中，不再回退去调用 ImageBlackboard_MouseUp
-                    ExitVideoBoothAndClear(exitWhiteboard: false);
+                    ExitVideoBoothAndClear(exitWhiteboard: false, exitingToDesktop: true);
                 }
                 else
                 {
                     // 没开过展台/展台已退出：保持原有白板退出清理，不触碰展台数据
-                    ExitVideoPresenterSpecialMode();
+                    ExitVideoPresenterSpecialMode(exitingToDesktop: true);
                     CloseVideoPresenterSidebarAndReleaseResources();
                 }
 
@@ -6034,7 +6086,8 @@ namespace Ink_Canvas
 
             // 记录入口来源：只有白板工具栏的视频展台组件会显示「返回白板」
             _boothOpenedFromWhiteboardToolbar = openedFromWhiteboardToolbar;
-            if (currentMode != 1)
+            bool enteredWhiteboardForBooth = currentMode != 1;
+            if (enteredWhiteboardForBooth)
             {
                 // ImageBlackboard_MouseUp 是切换语义：只在非白板时调用一次进入白板
                 ImageBlackboard_MouseUp(null, null);
@@ -6042,7 +6095,7 @@ namespace Ink_Canvas
 
             // 与白板工具栏「视频展台」按钮不同：插件入口直接进内置展台全屏预览，
             // 不弹 BoothPopup 菜单，也不检查 LaunchSeewoVideoShowcaseForWhiteboardBooth
-            EnterVideoBoothDirect();
+            EnterVideoBoothDirect(capturePreviousSlot: !enteredWhiteboardForBooth);
         }
 
         /// <summary>
@@ -6051,7 +6104,7 @@ namespace Ink_Canvas
         /// 进入前若存在残留状态（_isVideoPresenterSpecialMode 但预览已停，或 BoothPopup 还开着），
         /// 先硬清理再进入，保证「手动退出后再次按 P」也能重新启动预览。
         /// </summary>
-        private void EnterVideoBoothDirect()
+        private void EnterVideoBoothDirect(bool capturePreviousSlot = true)
         {
             if (BoothPopup == null) return;
 
@@ -6075,7 +6128,7 @@ namespace Ink_Canvas
             EnsureCameraService();
             if (BtnCapturePhoto != null) BtnCapturePhoto.IsEnabled = false;
 
-            EnterVideoPresenterSpecialMode();
+            EnterVideoPresenterSpecialMode(capturePreviousSlot);
 
             RefreshVideoPresenterDeviceList();
             // ComboBox 会在 StartVideoPresenterPreview 完成后被填充

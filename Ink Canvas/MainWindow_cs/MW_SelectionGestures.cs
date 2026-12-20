@@ -1538,6 +1538,7 @@ namespace Ink_Canvas
                 // 2. 清除墨迹选择
                 if (inkCanvas != null && inkCanvas.GetSelectedStrokes().Count > 0)
                 {
+                    var previousEditingMode = inkCanvas.EditingMode;
                     isProgramChangeStrokeSelection = true;
                     try
                     {
@@ -1546,6 +1547,8 @@ namespace Ink_Canvas
                     finally
                     {
                         isProgramChangeStrokeSelection = false;
+                        if (inkCanvas.EditingMode != previousEditingMode)
+                            inkCanvas.EditingMode = previousEditingMode;
                     }
                 }
 

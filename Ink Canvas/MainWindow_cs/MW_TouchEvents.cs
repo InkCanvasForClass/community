@@ -325,6 +325,10 @@ namespace Ink_Canvas
                 return;
             }
 
+            // 光标模式下绝不能把 EditingMode.None "恢复"成 Ink。
+            if (string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
+                return;
+
             // 手动 StrokeVisual 采集（实时笔锋 / 多指书写）要求 InkCanvas 自身不收集笔画；
             // 其余情况保持 Ink，由 InkCanvas 内建采集，两者不可同时生效。
             var isManualStylusCollection = ShouldUseRealtimeVelocityBrushTip() || isInMultiTouchMode;
@@ -334,11 +338,13 @@ namespace Ink_Canvas
                 && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
             {
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                inkCanvas.IsManipulationEnabled = true;
             }
             else if (!isManualStylusCollection
                      && inkCanvas.EditingMode == InkCanvasEditingMode.None)
             {
                 inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
+                inkCanvas.IsManipulationEnabled = true;
             }
         }
 
