@@ -213,6 +213,9 @@ namespace Ink_Canvas.WorkflowAutomation
                 }
             }
 
+            // 释放自动化服务事件订阅
+            Service?.Dispose();
+
             // 释放规则集服务
             (_rulesetService as IDisposable)?.Dispose();
             _rulesetService = null;

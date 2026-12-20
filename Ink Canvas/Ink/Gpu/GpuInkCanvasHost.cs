@@ -58,6 +58,8 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _hasPreviewTransform;
         private Matrix _previewMatrix = Matrix.Identity;
         private long _sceneVersion = 1;
+        private DispatcherTimer _idleReleaseTimer;
+        private static readonly TimeSpan IdleSurfaceReleaseDelay = TimeSpan.FromSeconds(15);
 
         public bool IsActive => !_disposed && _engine != null && _engine.IsHealthy;
         public bool IsHardware => _engine?.IsHardware == true;
@@ -245,6 +247,26 @@ namespace Ink_Canvas.Ink.Gpu
             }
 
             UpdateDpi();
+            var strokes = _inkCanvas.Strokes;
+            if ((strokes == null || strokes.Count == 0) && _engine.PixelWidth == 0)
+            {
+                _fullRedrawNeeded = false;
+                _hasDirtyRect = false;
+                _dirtyDipRect = Rect.Empty;
+                ClearPendingAppend();
+                _surfaceResizeNeeded = true;
+                return;
+            }
+
+            if (strokes == null || strokes.Count == 0)
+            {
+                ScheduleIdleSurfaceRelease();
+            }
+            else
+            {
+                CancelIdleSurfaceRelease();
+            }
+
             double dipW = _inkCanvas.ActualWidth > 0 ? _inkCanvas.ActualWidth :
                 !double.IsNaN(_inkCanvas.Width) && _inkCanvas.Width > 0 ? _inkCanvas.Width : 1920;
             double dipH = _inkCanvas.ActualHeight > 0 ? _inkCanvas.ActualHeight :
@@ -314,7 +336,6 @@ namespace Ink_Canvas.Ink.Gpu
             if (_hasPreviewTransform && (_hasDirtyRect || _pendingAppend.Count > 0))
                 _fullRedrawNeeded = true;
 
-            var strokes = _inkCanvas.Strokes;
             if (_fullRedrawNeeded)
             {
                 var items = BuildOrderedItemList(strokes);
@@ -523,11 +544,15 @@ namespace Ink_Canvas.Ink.Gpu
                     ClearPendingAppend();
 
                 if (_inkCanvas.Strokes.Count == 0)
+                {
                     _fullRedrawNeeded = true;
+                    ScheduleIdleSurfaceRelease();
+                }
             }
 
             if (addedCount > 0)
             {
+                CancelIdleSurfaceRelease();
                 bool canCheckTailAppend = removedCount == 0 && !_fullRedrawNeeded && !_hasDirtyRect && _dirtyStrokes.Count == 0;
                 int total = _inkCanvas.Strokes.Count;
                 bool isTailAppend = canCheckTailAppend && addedCount <= total;
@@ -578,7 +603,11 @@ namespace Ink_Canvas.Ink.Gpu
                     syncAppendEligible = true;
             }
 
-            if (_batchDepth == 0 && removedCount == 0 && syncAppendEligible
+            if (_batchDepth == 0 && addedCount > 0 && _engine.PixelWidth == 0)
+            {
+                FlushNow();
+            }
+            else if (_batchDepth == 0 && removedCount == 0 && syncAppendEligible
                 && !_surfaceResizeNeeded && !_fullRedrawNeeded && !_hasDirtyRect
                 && _dirtyStrokes.Count == 0 && _engine.PixelWidth > 0 && _engine.PixelHeight > 0)
             {
@@ -699,6 +728,48 @@ namespace Ink_Canvas.Ink.Gpu
             _lastDrawnHeight = dipHeight;
         }
 
+        private void ScheduleIdleSurfaceRelease()
+        {
+            if (_disposed || _engine.PixelWidth == 0) return;
+            if (_idleReleaseTimer == null)
+            {
+                _idleReleaseTimer = new DispatcherTimer(DispatcherPriority.Background, _inkCanvas.Dispatcher)
+                {
+                    Interval = IdleSurfaceReleaseDelay
+                };
+                _idleReleaseTimer.Tick += OnIdleReleaseTimerTick;
+            }
+            _idleReleaseTimer.Stop();
+            _idleReleaseTimer.Start();
+        }
+
+        private void CancelIdleSurfaceRelease()
+        {
+            _idleReleaseTimer?.Stop();
+        }
+
+        private void OnIdleReleaseTimerTick(object sender, EventArgs e)
+        {
+            _idleReleaseTimer?.Stop();
+            if (_disposed || _inkCanvas.Strokes?.Count > 0 || _engine.PixelWidth == 0) return;
+            ClearGpuVisual();
+            _engine.ReleaseIdleSurfaces();
+            _surfaceResizeNeeded = true;
+            _fullRedrawNeeded = true;
+        }
+
+        private void ClearGpuVisual()
+        {
+            try
+            {
+                using (DrawingContext dc = _gpuVisual.RenderOpen()) { }
+            }
+            catch { }
+            _lastDrawnSource = null;
+            _lastDrawnWidth = 0;
+            _lastDrawnHeight = 0;
+        }
+
         private void ScheduleFlush()
         {
             if (_disposed || _batchDepth > 0 || _flushScheduled) return;
@@ -721,6 +792,13 @@ namespace Ink_Canvas.Ink.Gpu
         {
             if (_disposed) return;
             _disposed = true;
+
+            if (_idleReleaseTimer != null)
+            {
+                _idleReleaseTimer.Stop();
+                _idleReleaseTimer.Tick -= OnIdleReleaseTimerTick;
+                _idleReleaseTimer = null;
+            }
 
             try
             {
@@ -749,6 +827,7 @@ namespace Ink_Canvas.Ink.Gpu
             ClearPendingAppend();
             _sceneVersion++;
 
+            ClearGpuVisual();
             try { _gpuVisual.Transform = null; } catch { }
             try { _rootVisual.Children.Remove(_gpuVisual); } catch { }
             try { _rendererStrokesProp.SetValue(_renderer, _inkCanvas.Strokes); } catch { }

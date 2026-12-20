@@ -132,8 +132,9 @@ namespace Ink_Canvas
             StopRefreshTimer();
             _shadowHost?.Dispose();
             _shadowHost = null;
-            // 放大镜宿主与本窗同生共死：关栏时释放，避免残留离屏窗口
+            // 放大镜宿主与本窗同生共死：关栏时释放，避免残留离屏窗口与全屏截图快照
             LiquidGlassMagnifier.Shutdown();
+            LiquidGlassCapture.Reset();
             _backdropBrush = null;
             _effect = null;
         }
@@ -338,26 +339,12 @@ namespace Ink_Canvas
             int width = Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X));
             int height = Math.Max(1, (int)Math.Round(bottomRight.Y - topLeft.Y));
 
-            // 诊断 DPI/坐标：先无条件打一条"已到达"，再打详情
+#if DEBUG
+            // 诊断 DPI/坐标（仅 Debug 构建输出，避免 Release 下每 2 秒刷新刷爆日志）
             LogHelper.WriteLogToFile(
                 $"液态玻璃放大镜已到达 CaptureRegion: 源=({left},{top},{width}x{height})",
-                LogHelper.LogType.Warning);
-            try
-            {
-                var src = PresentationSource.FromVisual(this);
-                double scaleX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-                double scaleY = src?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
-                int phCx = GetSystemMetrics(0), phCy = GetSystemMetrics(1);
-                LogHelper.WriteLogToFile(
-                    $"液态玻璃放大镜坐标详情: Actual=({GlassRoot.ActualWidth}x{GlassRoot.ActualHeight}) " +
-                    $"PointToScreen=({topLeft.X},{topLeft.Y})-({bottomRight.X},{bottomRight.Y}) " +
-                    $"DPI缩放=({scaleX},{scaleY}) 主屏物理={phCx}x{phCy}",
-                    LogHelper.LogType.Warning);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"液态玻璃放大镜坐标诊断异常: {ex.Message}", LogHelper.LogType.Warning);
-            }
+                LogHelper.LogType.Trace);
+#endif
 
             var bitmap = LiquidGlassMagnifier.CaptureRegion(hwnd, left, top, width, height);
             if (bitmap == null) return false;

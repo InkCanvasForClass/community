@@ -104,17 +104,37 @@ public sealed class TouchInput : IDisposable
     /// 多指适配：每个 pad 维护「活动触点表」（TouchDevice.Id → Bounds）。样本携带**分指**的
     /// Contacts 列表（静止手指不触发事件，靠活动表凑齐全表）——下游按指分桶，各画各的框。
     /// </summary>
+    private readonly record struct AttachedPadHandlers(
+        EventHandler<TouchEventArgs> TouchDown,
+        EventHandler<TouchEventArgs> TouchMove,
+        EventHandler<TouchEventArgs> TouchUp,
+        EventHandler<TouchEventArgs> TouchLeave,
+        StylusDownEventHandler StylusDown,
+        StylusEventHandler StylusMove);
+
+    private readonly Dictionary<FrameworkElement, AttachedPadHandlers> _padHandlers = new();
+
     public void AttachFallback(FrameworkElement pad)
     {
         var touches = new Dictionary<int, Rect>();
         _padTouches[pad] = touches;
 
-        pad.TouchDown += (_, e) => EmitWpf(e, pad, touches);
-        pad.TouchMove += (_, e) => EmitWpf(e, pad, touches);
-        pad.TouchUp += (_, e) => RemoveTouch(e, touches);
-        pad.TouchLeave += (_, e) => RemoveTouch(e, touches);
-        pad.StylusDown += (_, e) => EmitStylus(e, pad);
-        pad.StylusMove += (_, e) => EmitStylus(e, pad);
+        EventHandler<TouchEventArgs> onTouchDown = (_, e) => EmitWpf(e, pad, touches);
+        EventHandler<TouchEventArgs> onTouchMove = (_, e) => EmitWpf(e, pad, touches);
+        EventHandler<TouchEventArgs> onTouchUp = (_, e) => RemoveTouch(e, touches);
+        EventHandler<TouchEventArgs> onTouchLeave = (_, e) => RemoveTouch(e, touches);
+        StylusDownEventHandler onStylusDown = (_, e) => EmitStylus(e, pad);
+        StylusEventHandler onStylusMove = (_, e) => EmitStylus(e, pad);
+
+        _padHandlers[pad] = new AttachedPadHandlers(
+            onTouchDown, onTouchMove, onTouchUp, onTouchLeave, onStylusDown, onStylusMove);
+
+        pad.TouchDown += onTouchDown;
+        pad.TouchMove += onTouchMove;
+        pad.TouchUp += onTouchUp;
+        pad.TouchLeave += onTouchLeave;
+        pad.StylusDown += onStylusDown;
+        pad.StylusMove += onStylusMove;
     }
 
     private readonly Dictionary<FrameworkElement, Dictionary<int, Rect>> _padTouches = new();
@@ -224,5 +244,18 @@ public sealed class TouchInput : IDisposable
             return;
         _disposed = true;
         _poll?.Stop();
+        _poll = null;
+
+        foreach (var (pad, handlers) in _padHandlers)
+        {
+            pad.TouchDown -= handlers.TouchDown;
+            pad.TouchMove -= handlers.TouchMove;
+            pad.TouchUp -= handlers.TouchUp;
+            pad.TouchLeave -= handlers.TouchLeave;
+            pad.StylusDown -= handlers.StylusDown;
+            pad.StylusMove -= handlers.StylusMove;
+        }
+        _padHandlers.Clear();
+        _padTouches.Clear();
     }
 }

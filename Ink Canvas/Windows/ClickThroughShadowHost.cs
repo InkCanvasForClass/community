@@ -456,6 +456,25 @@ namespace Ink_Canvas.Windows
             if (_disposed || _coordinateRoot == null)
                 return;
 
+            var activeOpacity = new HashSet<UIElement>(ReferenceEqualityComparer.Instance);
+            var activeRenderTransform = new HashSet<UIElement>(ReferenceEqualityComparer.Instance);
+            var activeTransforms = new HashSet<Transform>(ReferenceEqualityComparer.Instance);
+
+            void CollectTransformTree(Transform transform)
+            {
+                if (transform == null || transform.IsFrozen || !activeTransforms.Add(transform))
+                    return;
+
+                if (_transforms.Add(transform))
+                    transform.Changed += _transformChangedHandler;
+
+                if (transform is TransformGroup group)
+                {
+                    foreach (Transform child in group.Children)
+                        CollectTransformTree(child);
+                }
+            }
+
             foreach (ShadowRegistration registration in _registrations)
             {
                 DependencyObject current = registration.Target;
@@ -463,13 +482,15 @@ namespace Ink_Canvas.Windows
                 {
                     if (current is UIElement element)
                     {
+                        activeOpacity.Add(element);
                         if (_opacityElements.Add(element) && OpacityDescriptor != null)
                             OpacityDescriptor.AddValueChanged(element, _opacityChangedHandler);
+                        activeRenderTransform.Add(element);
                         if (_renderTransformElements.Add(element) && RenderTransformDescriptor != null)
                             RenderTransformDescriptor.AddValueChanged(element, _renderTransformChangedHandler);
-                        SubscribeTransformTree(element.RenderTransform);
+                        CollectTransformTree(element.RenderTransform);
                         if (element is FrameworkElement frameworkElement)
-                            SubscribeTransformTree(frameworkElement.LayoutTransform);
+                            CollectTransformTree(frameworkElement.LayoutTransform);
                     }
 
                     if (ReferenceEquals(current, _coordinateRoot))
@@ -481,18 +502,36 @@ namespace Ink_Canvas.Windows
                     current = parent;
                 }
             }
-        }
 
-        private void SubscribeTransformTree(Transform transform)
-        {
-            if (transform == null || transform.IsFrozen || !_transforms.Add(transform))
-                return;
-
-            transform.Changed += _transformChangedHandler;
-            if (transform is TransformGroup group)
+            // 剪枝已移出视觉树或被替换掉的旧元素与旧 Transform 订阅，防止长期保留控件引用
+            if (_opacityElements.Count > activeOpacity.Count)
             {
-                foreach (Transform child in group.Children)
-                    SubscribeTransformTree(child);
+                _opacityElements.RemoveWhere(element =>
+                {
+                    if (activeOpacity.Contains(element)) return false;
+                    OpacityDescriptor?.RemoveValueChanged(element, _opacityChangedHandler);
+                    return true;
+                });
+            }
+
+            if (_renderTransformElements.Count > activeRenderTransform.Count)
+            {
+                _renderTransformElements.RemoveWhere(element =>
+                {
+                    if (activeRenderTransform.Contains(element)) return false;
+                    RenderTransformDescriptor?.RemoveValueChanged(element, _renderTransformChangedHandler);
+                    return true;
+                });
+            }
+
+            if (_transforms.Count > activeTransforms.Count)
+            {
+                _transforms.RemoveWhere(transform =>
+                {
+                    if (activeTransforms.Contains(transform)) return false;
+                    transform.Changed -= _transformChangedHandler;
+                    return true;
+                });
             }
         }
 

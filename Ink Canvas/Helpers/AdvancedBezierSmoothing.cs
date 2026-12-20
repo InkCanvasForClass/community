@@ -250,6 +250,7 @@ namespace Ink_Canvas.Helpers
             {
                 existingCts.Cancel();
                 _processingTasks.TryRemove(originalStroke, out _);
+                existingCts.Dispose();
             }
 
             var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -1509,6 +1510,80 @@ namespace Ink_Canvas.Helpers
         {
             lock (_lock)
                 _samples.Clear();
+        }
+
+        public InkSmoothingDetailedStats GetDetailedStats()
+        {
+            lock (_lock)
+            {
+                var stats = new InkSmoothingDetailedStats();
+                var samplesList = new List<InkSmoothingPipelineSample>(_samples.Count);
+                int count = 0;
+                double sumTotal = 0, maxTotal = 0;
+                double sumBezier = 0, sumResample = 0;
+                double sumSemWait = 0, maxSemWait = 0;
+                double sumTpQueue = 0, maxTpQueue = 0;
+                double sumCompute = 0, maxCompute = 0;
+                double sumPtCopy = 0, maxPtCopy = 0;
+                double sumStrokeCtor = 0, maxStrokeCtor = 0;
+                double sumDispWait = 0, maxDispWait = 0;
+                double sumUiCb = 0, maxUiCb = 0;
+                double sumInPts = 0, sumOutPts = 0;
+
+                foreach (var sample in _samples)
+                {
+                    samplesList.Add(sample);
+                    if (sample.WasCancelled) continue;
+                    count++;
+                    sumTotal += sample.TotalMs;
+                    if (sample.TotalMs > maxTotal) maxTotal = sample.TotalMs;
+                    sumBezier += sample.BezierMs;
+                    sumResample += sample.ResampleMs;
+                    sumSemWait += sample.SemaphoreWaitMs;
+                    if (sample.SemaphoreWaitMs > maxSemWait) maxSemWait = sample.SemaphoreWaitMs;
+                    sumTpQueue += sample.ThreadPoolQueueMs;
+                    if (sample.ThreadPoolQueueMs > maxTpQueue) maxTpQueue = sample.ThreadPoolQueueMs;
+                    sumCompute += sample.ComputeMs;
+                    if (sample.ComputeMs > maxCompute) maxCompute = sample.ComputeMs;
+                    sumPtCopy += sample.PointCopyMs;
+                    if (sample.PointCopyMs > maxPtCopy) maxPtCopy = sample.PointCopyMs;
+                    sumStrokeCtor += sample.StrokeConstructionMs;
+                    if (sample.StrokeConstructionMs > maxStrokeCtor) maxStrokeCtor = sample.StrokeConstructionMs;
+                    sumDispWait += sample.DispatcherWaitMs;
+                    if (sample.DispatcherWaitMs > maxDispWait) maxDispWait = sample.DispatcherWaitMs;
+                    sumUiCb += sample.UiCallbackMs;
+                    if (sample.UiCallbackMs > maxUiCb) maxUiCb = sample.UiCallbackMs;
+                    sumInPts += sample.InputPointCount;
+                    sumOutPts += sample.OutputPointCount;
+                }
+
+                stats.SampleCount = count;
+                if (count > 0)
+                {
+                    stats.AvgTotalMs = sumTotal / count;
+                    stats.MaxTotalMs = maxTotal;
+                    stats.AvgBezierMs = sumBezier / count;
+                    stats.AvgResampleMs = sumResample / count;
+                    stats.AvgSemaphoreWaitMs = sumSemWait / count;
+                    stats.MaxSemaphoreWaitMs = maxSemWait;
+                    stats.AvgThreadPoolQueueMs = sumTpQueue / count;
+                    stats.MaxThreadPoolQueueMs = maxTpQueue;
+                    stats.AvgComputeMs = sumCompute / count;
+                    stats.MaxComputeMs = maxCompute;
+                    stats.AvgPointCopyMs = sumPtCopy / count;
+                    stats.MaxPointCopyMs = maxPtCopy;
+                    stats.AvgStrokeConstructionMs = sumStrokeCtor / count;
+                    stats.MaxStrokeConstructionMs = maxStrokeCtor;
+                    stats.AvgDispatcherWaitMs = sumDispWait / count;
+                    stats.MaxDispatcherWaitMs = maxDispWait;
+                    stats.AvgUiCallbackMs = sumUiCb / count;
+                    stats.MaxUiCallbackMs = maxUiCb;
+                    stats.AvgInputPoints = sumInPts / count;
+                    stats.AvgOutputPoints = sumOutPts / count;
+                }
+                stats.Samples = samplesList;
+                return stats;
+            }
         }
 
         private double Average(Func<InkSmoothingPipelineSample, double> selector)

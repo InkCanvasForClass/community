@@ -845,6 +845,7 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile(
                     $"[UInk] 打开完成: {path}, 文档 {pages.Count} 页, workspaceType={projection.Workspace.WorkspaceType}",
                     LogHelper.LogType.Info);
+                projection.ReleasePages();
                 return notification;
             }
             catch (Exception ex)

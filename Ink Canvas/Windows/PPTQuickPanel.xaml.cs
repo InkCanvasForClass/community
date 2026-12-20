@@ -97,6 +97,35 @@ namespace Ink_Canvas.Windows
         private const int eConsole = 0;
 
         private IAudioEndpointVolume _audioEndpointVolume;
+        private object _subscribedPptManager;
+        private Action<object> _pptOpenHandler;
+        private Action<object> _pptBeginHandler;
+        private Action<object> _pptNextHandler;
+        private Action<object> _pptEndHandler;
+        private bool _isMagnifierClosedSubscribed;
+        private static readonly Geometry s_muteGeometry = CreateFrozenGroup(
+            "M 7,1.00772 C 6.70313,1.00381 6.42188,1.13272 6.23048,1.35928 L 3,4.99991 H 2 C 0.906251,4.99991 0,5.84366 0,6.99991 V 8.99991 C 0,10.0898 0.910157,10.9999 2,10.9999 H 3 L 6.23048,14.6405 C 6.44141,14.8944 6.72266,15.0038 7,14.9999 V 1.00772 Z",
+            "M 10,5.00012 C 9.73441,5.00012 9.4805,5.10559 9.293,5.29309 C 8.90237,5.68372 8.90237,6.31653 9.293,6.70715 L 10.586,8.00013 L 9.293,9.2931 C 8.90237,9.68372 8.90237,10.3165 9.293,10.7072 C 9.68362,11.0978 10.3164,11.0978 10.7071,10.7072 L 12,9.41419 L 13.293,10.7072 C 13.6836,11.0978 14.3164,11.0978 14.7071,10.7072 C 15.0977,10.3165 15.0977,9.68372 14.7071,9.2931 L 13.4141,8.00013 L 14.7071,6.70715 C 15.0977,6.31653 15.0977,5.68372 14.7071,5.29309 C 14.5196,5.10559 14.2657,5.00012 14,5.00012 C 13.7344,5.00012 13.4805,5.10559 13.293,5.29309 L 12,6.58606 L 10.7071,5.29309 C 10.5196,5.10559 10.2657,5.00012 10,5.00012 Z");
+        private static readonly Geometry s_highVolumeGeometry = CreateFrozenGroup(
+            "M 7,0 C 6.70313,0 6.42188,0.125086 6.23048,0.35165 L 3,3.99228 H 2 C 0.906251,3.99228 0,4.83603 0,5.99228 V 7.99228 C 0,9.08213 0.910157,9.99228 2,9.99228 H 3 L 6.23048,13.6329 C 6.44141,13.8868 6.72266,13.9962 7,13.9923 V 0 Z",
+            "M 13.461,0.961025 C 13.2695,0.957119 13.0742,1.01571 12.9024,1.12899 C 12.4453,1.44149 12.3242,2.06259 12.6328,2.51962 C 14.457,5.22666 14.457,8.75791 12.6328,11.4649 C 12.3242,11.922 12.4453,12.5431 12.9024,12.8556 C 13.3594,13.1642 13.9805,13.0431 14.293,12.586 C 15.4297,10.8946 16,8.94541 16,6.99228 C 16,5.03915 15.4297,3.08993 14.293,1.39853 C 14.0977,1.11337 13.7813,0.961025 13.461,0.961025 Z",
+            "M 10.0391,2.98056 C 9.81642,2.97275 9.58595,3.03915 9.39454,3.18368 C 9.13282,3.3829 9.00001,3.68368 9.00001,3.98837 V 4.04697 C 9.01173,4.23837 9.07423,4.42197 9.19923,4.58212 C 10.2734,6.01181 10.2734,7.97275 9.19923,9.39853 C 9.07423,9.5626 9.01173,9.74619 9.00001,9.93369 V 9.99619 C 9.00001,10.3009 9.13282,10.6017 9.39454,10.8009 C 9.83595,11.1329 10.4609,11.0431 10.793,10.6017 C 11.5977,9.53525 12,8.26572 12,6.99228 C 12,5.71884 11.5977,4.44931 10.793,3.379 C 10.6094,3.1329 10.3281,2.99618 10.0391,2.98056 Z");
+        private static readonly Geometry s_lowVolumeGeometry = CreateFrozenGroup(
+            "M 7,1.00759 C 6.70313,1.00369 6.42188,1.13259 6.23048,1.35916 L 3,4.99979 H 2 C 0.906251,4.99979 0,5.84354 0,6.99979 V 8.99979 C 0,10.0896 0.910157,10.9998 2,10.9998 H 3 L 6.23048,14.6404 C 6.44141,14.8943 6.72266,15.0037 7,14.9998 V 1.00759 Z",
+            "M 10.0391,3.98807 C 9.81642,3.98025 9.58595,4.04666 9.39454,4.19119 C 9.13282,4.39041 9.00001,4.69119 9.00001,4.99588 V 5.06229 C 9.01173,5.24979 9.07813,5.43338 9.19923,5.58963 C 10.2734,7.01932 10.2734,8.98026 9.19923,10.406 C 9.07813,10.5662 9.01173,10.7498 9.00001,10.9373 V 11.0037 C 9.00001,11.3084 9.13282,11.6092 9.39454,11.8084 C 9.83595,12.1404 10.4609,12.0506 10.793,11.6092 C 11.5977,10.5428 12,9.27323 12,7.99979 C 12,6.72635 11.5977,5.45682 10.793,4.3865 C 10.6094,4.14041 10.3281,4.00369 10.0391,3.98807 Z");
+
+        private static Geometry CreateFrozenGroup(params string[] paths)
+        {
+            var group = new GeometryGroup();
+            foreach (var p in paths)
+            {
+                var g = Geometry.Parse(p);
+                g.Freeze();
+                group.Children.Add(g);
+            }
+            group.Freeze();
+            return group;
+        }
         private bool _isExpanded = false;
         private bool _isDragging = false;
         private Point _dragStartPoint;
@@ -130,6 +159,7 @@ namespace Ink_Canvas.Windows
             IsVisibleChanged += PPTQuickPanel_IsVisibleChanged;
 
             MagnifierWindow.Closed2 += OnMagnifierClosed;
+            _isMagnifierClosedSubscribed = true;
         }
 
         internal void AttachExternalShadow(ClickThroughShadowHost host)
@@ -169,6 +199,16 @@ namespace Ink_Canvas.Windows
 
             // 获取MainWindow引用
             _mainWindow = Application.Current.MainWindow as MainWindow;
+
+            if (!_isMagnifierClosedSubscribed)
+            {
+                MagnifierWindow.Closed2 += OnMagnifierClosed;
+                _isMagnifierClosedSubscribed = true;
+            }
+            if (_audioEndpointVolume == null)
+            {
+                InitializeAudio();
+            }
 
             SubscribeToPPTEvents();
             SubscribeToInkCanvasChildrenChanges();
@@ -215,13 +255,24 @@ namespace Ink_Canvas.Windows
         {
             try
             {
-                if (e.Action == NotifyCollectionChangedAction.Remove)
+                if (e.Action == NotifyCollectionChangedAction.Remove && e.OldItems != null)
                 {
                     foreach (var item in e.OldItems)
                     {
                         if (item is FrameworkElement fe && _pptImages.ContainsKey(fe))
                         {
                             RemoveImageFromPPT(fe);
+                        }
+                    }
+                }
+                else if (e.Action == NotifyCollectionChangedAction.Reset && _pptImages.Count > 0)
+                {
+                    var children = sender as UIElementCollection;
+                    foreach (var fe in _pptImages.Keys.ToList())
+                    {
+                        if (children == null || !children.Contains(fe))
+                        {
+                            _pptImages.Remove(fe);
                         }
                     }
                 }
@@ -298,6 +349,7 @@ namespace Ink_Canvas.Windows
         {
             try
             {
+                UnsubscribeFromPPTEvents();
                 if (_mainWindow == null) return;
 
                 // 获取PPTManager
@@ -307,42 +359,81 @@ namespace Ink_Canvas.Windows
 
                 if (pptManager != null)
                 {
+                    _subscribedPptManager = pptManager;
+                    var type = pptManager.GetType();
+
                     // 订阅PPT演示文稿打开事件
-                    var presentationOpenEvent = pptManager.GetType().GetEvent("PresentationOpen");
+                    var presentationOpenEvent = type.GetEvent("PresentationOpen");
                     if (presentationOpenEvent != null)
                     {
-                        var openHandler = new Action<object>(OnPPTPresentationOpen);
-                        presentationOpenEvent.AddEventHandler(pptManager, openHandler);
+                        _pptOpenHandler = new Action<object>(OnPPTPresentationOpen);
+                        presentationOpenEvent.AddEventHandler(pptManager, _pptOpenHandler);
                     }
 
                     // 订阅PPT开始事件
-                    var slideShowBeginEvent = pptManager.GetType().GetEvent("SlideShowBegin");
+                    var slideShowBeginEvent = type.GetEvent("SlideShowBegin");
                     if (slideShowBeginEvent != null)
                     {
-                        var beginHandler = new Action<object>(OnPPTSlideShowBegin);
-                        slideShowBeginEvent.AddEventHandler(pptManager, beginHandler);
+                        _pptBeginHandler = new Action<object>(OnPPTSlideShowBegin);
+                        slideShowBeginEvent.AddEventHandler(pptManager, _pptBeginHandler);
                     }
 
                     // 订阅PPT翻页事件
-                    var slideShowNextSlideEvent = pptManager.GetType().GetEvent("SlideShowNextSlide");
+                    var slideShowNextSlideEvent = type.GetEvent("SlideShowNextSlide");
                     if (slideShowNextSlideEvent != null)
                     {
-                        var handler = new Action<object>(OnPPTSlideChanged);
-                        slideShowNextSlideEvent.AddEventHandler(pptManager, handler);
+                        _pptNextHandler = new Action<object>(OnPPTSlideChanged);
+                        slideShowNextSlideEvent.AddEventHandler(pptManager, _pptNextHandler);
                     }
 
                     // 订阅PPT结束事件
-                    var slideShowEndEvent = pptManager.GetType().GetEvent("SlideShowEnd");
+                    var slideShowEndEvent = type.GetEvent("SlideShowEnd");
                     if (slideShowEndEvent != null)
                     {
-                        var handler = new Action<object>(OnPPTSlideShowEnd);
-                        slideShowEndEvent.AddEventHandler(pptManager, handler);
+                        _pptEndHandler = new Action<object>(OnPPTSlideShowEnd);
+                        slideShowEndEvent.AddEventHandler(pptManager, _pptEndHandler);
                     }
                 }
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"订阅PPT事件失败: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void UnsubscribeFromPPTEvents()
+        {
+            var pptManager = _subscribedPptManager;
+            _subscribedPptManager = null;
+            if (pptManager == null) return;
+
+            try
+            {
+                var type = pptManager.GetType();
+                if (_pptOpenHandler != null)
+                {
+                    type.GetEvent("PresentationOpen")?.RemoveEventHandler(pptManager, _pptOpenHandler);
+                    _pptOpenHandler = null;
+                }
+                if (_pptBeginHandler != null)
+                {
+                    type.GetEvent("SlideShowBegin")?.RemoveEventHandler(pptManager, _pptBeginHandler);
+                    _pptBeginHandler = null;
+                }
+                if (_pptNextHandler != null)
+                {
+                    type.GetEvent("SlideShowNextSlide")?.RemoveEventHandler(pptManager, _pptNextHandler);
+                    _pptNextHandler = null;
+                }
+                if (_pptEndHandler != null)
+                {
+                    type.GetEvent("SlideShowEnd")?.RemoveEventHandler(pptManager, _pptEndHandler);
+                    _pptEndHandler = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"取消订阅PPT事件失败: {ex.Message}", LogHelper.LogType.Warning);
             }
         }
 
@@ -462,8 +553,10 @@ namespace Ink_Canvas.Windows
             {
                 try
                 {
-                    // PPT退出时隐藏所有图片
+                    // PPT退出时隐藏所有图片并清空缓存引用，避免跨次放映持续持有 Image 控件
                     HideAllPPTImages();
+                    _pptImages.Clear();
+                    _pptImagePaths.Clear();
                 }
                 catch (Exception ex)
                 {
@@ -517,6 +610,18 @@ namespace Ink_Canvas.Windows
                 LogHelper.WriteLogToFile($"PPTQuickPanel | 取消系统事件订阅失败: {ex.Message}", LogHelper.LogType.Warning);
             }
             UnsubscribeFromInkCanvasChildrenChanges();
+            UnsubscribeFromPPTEvents();
+            if (_isMagnifierClosedSubscribed)
+            {
+                MagnifierWindow.Closed2 -= OnMagnifierClosed;
+                _isMagnifierClosedSubscribed = false;
+            }
+            if (_audioEndpointVolume != null)
+            {
+                try { Marshal.ReleaseComObject(_audioEndpointVolume); }
+                catch { }
+                _audioEndpointVolume = null;
+            }
         }
 
         private void UnsubscribeFromInkCanvasChildrenChanges()
@@ -562,10 +667,11 @@ namespace Ink_Canvas.Windows
 
         private void InitializeAudio()
         {
+            IMMDeviceEnumerator deviceEnumerator = null;
+            IMMDevice device = null;
             try
             {
-                var deviceEnumerator = MMDeviceEnumeratorFactory.CreateInstance();
-                IMMDevice device;
+                deviceEnumerator = MMDeviceEnumeratorFactory.CreateInstance();
                 deviceEnumerator.GetDefaultAudioEndpoint(eRender, eConsole, out device);
 
                 Guid IID_IAudioEndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
@@ -576,6 +682,17 @@ namespace Ink_Canvas.Windows
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[PPT] 初始化默认音频端点音量接口失败（音量控制将不可用）: {ex.Message}", LogHelper.LogType.Info);
+            }
+            finally
+            {
+                if (device != null)
+                {
+                    try { Marshal.ReleaseComObject(device); } catch { }
+                }
+                if (deviceEnumerator != null)
+                {
+                    try { Marshal.ReleaseComObject(deviceEnumerator); } catch { }
+                }
             }
         }
 
@@ -676,50 +793,17 @@ namespace Ink_Canvas.Windows
             // 静音或音量为0%时显示静音图标
             if (isMuted || volume <= 0f)
             {
-                // 静音图标：扬声器 + X
-                // 扬声器部分
-                var speakerGeometry = Geometry.Parse("M 7,1.00772 C 6.70313,1.00381 6.42188,1.13272 6.23048,1.35928 L 3,4.99991 H 2 C 0.906251,4.99991 0,5.84366 0,6.99991 V 8.99991 C 0,10.0898 0.910157,10.9999 2,10.9999 H 3 L 6.23048,14.6405 C 6.44141,14.8944 6.72266,15.0038 7,14.9999 V 1.00772 Z");
-                // X部分
-                var xGeometry = Geometry.Parse("M 10,5.00012 C 9.73441,5.00012 9.4805,5.10559 9.293,5.29309 C 8.90237,5.68372 8.90237,6.31653 9.293,6.70715 L 10.586,8.00013 L 9.293,9.2931 C 8.90237,9.68372 8.90237,10.3165 9.293,10.7072 C 9.68362,11.0978 10.3164,11.0978 10.7071,10.7072 L 12,9.41419 L 13.293,10.7072 C 13.6836,11.0978 14.3164,11.0978 14.7071,10.7072 C 15.0977,10.3165 15.0977,9.68372 14.7071,9.2931 L 13.4141,8.00013 L 14.7071,6.70715 C 15.0977,6.31653 15.0977,5.68372 14.7071,5.29309 C 14.5196,5.10559 14.2657,5.00012 14,5.00012 C 13.7344,5.00012 13.4805,5.10559 13.293,5.29309 L 12,6.58606 L 10.7071,5.29309 C 10.5196,5.10559 10.2657,5.00012 10,5.00012 Z");
-
-                var group = new GeometryGroup();
-                group.Children.Add(speakerGeometry);
-                group.Children.Add(xGeometry);
-                VolumeIconPath.Data = group;
+                VolumeIconPath.Data = s_muteGeometry;
                 VolumeIconPath2.Visibility = Visibility.Collapsed;
             }
             else if (volume >= 0.5f)
             {
-                // 音量>=50%：扬声器 + 两条声波线
-                // 扬声器部分
-                var speakerGeometry = Geometry.Parse("M 7,0 C 6.70313,0 6.42188,0.125086 6.23048,0.35165 L 3,3.99228 H 2 C 0.906251,3.99228 0,4.83603 0,5.99228 V 7.99228 C 0,9.08213 0.910157,9.99228 2,9.99228 H 3 L 6.23048,13.6329 C 6.44141,13.8868 6.72266,13.9962 7,13.9923 V 0 Z");
-                // 第一条声波线
-                var wave1Geometry = Geometry.Parse("M 13.461,0.961025 C 13.2695,0.957119 13.0742,1.01571 12.9024,1.12899 C 12.4453,1.44149 12.3242,2.06259 12.6328,2.51962 C 14.457,5.22666 14.457,8.75791 12.6328,11.4649 C 12.3242,11.922 12.4453,12.5431 12.9024,12.8556 C 13.3594,13.1642 13.9805,13.0431 14.293,12.586 C 15.4297,10.8946 16,8.94541 16,6.99228 C 16,5.03915 15.4297,3.08993 14.293,1.39853 C 14.0977,1.11337 13.7813,0.961025 13.461,0.961025 Z");
-                // 第二条声波线
-                var wave2Geometry = Geometry.Parse("M 10.0391,2.98056 C 9.81642,2.97275 9.58595,3.03915 9.39454,3.18368 C 9.13282,3.3829 9.00001,3.68368 9.00001,3.98837 V 4.04697 C 9.01173,4.23837 9.07423,4.42197 9.19923,4.58212 C 10.2734,6.01181 10.2734,7.97275 9.19923,9.39853 C 9.07423,9.5626 9.01173,9.74619 9.00001,9.93369 V 9.99619 C 9.00001,10.3009 9.13282,10.6017 9.39454,10.8009 C 9.83595,11.1329 10.4609,11.0431 10.793,10.6017 C 11.5977,9.53525 12,8.26572 12,6.99228 C 12,5.71884 11.5977,4.44931 10.793,3.379 C 10.6094,3.1329 10.3281,2.99618 10.0391,2.98056 Z");
-
-                var group = new GeometryGroup();
-                group.Children.Add(speakerGeometry);
-                group.Children.Add(wave1Geometry);
-                group.Children.Add(wave2Geometry);
-                VolumeIconPath.Data = group;
+                VolumeIconPath.Data = s_highVolumeGeometry;
                 VolumeIconPath2.Visibility = Visibility.Collapsed;
             }
             else
             {
-                // 音量<50%：扬声器 + 一条实线声波线
-                // 扬声器部分
-                var speakerGeometry = Geometry.Parse("M 7,1.00759 C 6.70313,1.00369 6.42188,1.13259 6.23048,1.35916 L 3,4.99979 H 2 C 0.906251,4.99979 0,5.84354 0,6.99979 V 8.99979 C 0,10.0896 0.910157,10.9998 2,10.9998 H 3 L 6.23048,14.6404 C 6.44141,14.8943 6.72266,15.0037 7,14.9998 V 1.00759 Z");
-                // 声波线（实线，不透明度100%）
-                var wave1Geometry = Geometry.Parse("M 10.0391,3.98807 C 9.81642,3.98025 9.58595,4.04666 9.39454,4.19119 C 9.13282,4.39041 9.00001,4.69119 9.00001,4.99588 V 5.06229 C 9.01173,5.24979 9.07813,5.43338 9.19923,5.58963 C 10.2734,7.01932 10.2734,8.98026 9.19923,10.406 C 9.07813,10.5662 9.01173,10.7498 9.00001,10.9373 V 11.0037 C 9.00001,11.3084 9.13282,11.6092 9.39454,11.8084 C 9.83595,12.1404 10.4609,12.0506 10.793,11.6092 C 11.5977,10.5428 12,9.27323 12,7.99979 C 12,6.72635 11.5977,5.45682 10.793,4.3865 C 10.6094,4.14041 10.3281,4.00369 10.0391,3.98807 Z");
-
-                // 主Path：扬声器 + 声波线
-                var group = new GeometryGroup();
-                group.Children.Add(speakerGeometry);
-                group.Children.Add(wave1Geometry);
-                VolumeIconPath.Data = group;
-
-                // 隐藏第二个Path
+                VolumeIconPath.Data = s_lowVolumeGeometry;
                 VolumeIconPath2.Visibility = Visibility.Collapsed;
             }
         }

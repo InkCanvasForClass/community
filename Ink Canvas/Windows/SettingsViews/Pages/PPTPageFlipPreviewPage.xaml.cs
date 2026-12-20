@@ -21,6 +21,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private DelayAction _sliderDelayAction = new DelayAction();
         private int _originalMainWindowExStyle;
         private bool _originalSettingsWindowTopmost;
+        private Window _subscribedHostWindow;
 
         public PPTPageFlipPreviewPage()
         {
@@ -42,7 +43,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var host = Window.GetWindow(this) as ISettingsPageHost;
             if (host != null)
             {
-                host.HostWindow.Closed += SettingsWindow_Closed;
+                if (_subscribedHostWindow != null)
+                    _subscribedHostWindow.Closed -= SettingsWindow_Closed;
+                _subscribedHostWindow = host.HostWindow;
+                _subscribedHostWindow.Closed += SettingsWindow_Closed;
 
                 // Temporarily set settings window topmost to ensure it stays in front of MainWindow
                 _originalSettingsWindowTopmost = host.HostWindow.Topmost;
@@ -112,11 +116,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void Page_Unloaded(object sender, RoutedEventArgs e)
         {
-            var host = Window.GetWindow(this) as ISettingsPageHost;
-            if (host != null)
+            var hostWindow = _subscribedHostWindow ?? (Window.GetWindow(this) as ISettingsPageHost)?.HostWindow;
+            _subscribedHostWindow = null;
+            if (hostWindow != null)
             {
-                host.HostWindow.Closed -= SettingsWindow_Closed;
-                host.HostWindow.Topmost = _originalSettingsWindowTopmost;
+                hostWindow.Closed -= SettingsWindow_Closed;
+                hostWindow.Topmost = _originalSettingsWindowTopmost;
             }
 
             // Restore main window toolbar mode & position & AvoidFullScreenHelper

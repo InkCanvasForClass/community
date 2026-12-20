@@ -97,9 +97,11 @@ namespace Ink_Canvas
                     // 先添加到画布
                     inkCanvas.Children.Add(element);
 
-                    // 等待图片加载完成后再进行后续处理
-                    element.Loaded += (s, args) =>
+                    // 等待图片加载完成后再进行后续处理（一次性订阅，触发即解绑）
+                    RoutedEventHandler loadedHandler = null;
+                    loadedHandler = (s, args) =>
                     {
+                        element.Loaded -= loadedHandler;
                         Dispatcher.BeginInvoke(new Action(() =>
                         {
                             // 初始化TransformGroup
@@ -118,6 +120,7 @@ namespace Ink_Canvas
                             LogHelper.WriteLogToFile($"图片插入完成: {element.Name}");
                         }), DispatcherPriority.Loaded);
                     };
+                    element.Loaded += loadedHandler;
 
                     timeMachine.CommitElementInsertHistory(element);
 
@@ -158,9 +161,14 @@ namespace Ink_Canvas
         /// - 设置光标为手形
         /// - 禁用InkCanvas对图片的选择处理
         /// </remarks>
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> _boundElementsTable = new();
+
         private void BindElementEvents(FrameworkElement element)
         {
+            if (element == null) return;
             if (WasUInkElementBound(element)) return;
+            if (_boundElementsTable.TryGetValue(element, out _)) return;
+            _boundElementsTable.Add(element, new object());
             if (element is CanvasMediaControl mediaControl)
             {
                 mediaControl.RegisterSelectHandler(Element_MouseLeftButtonDown);
@@ -945,15 +953,27 @@ namespace Ink_Canvas
         /// - 创建MatrixTransform
         /// - 将MatrixTransform添加到TransformGroup
         /// </remarks>
+        private static void AppendMatrixToTransformGroup(TransformGroup transformGroup, Matrix matrix)
+        {
+            if (transformGroup == null) return;
+            // 保留现有的 ScaleTransform / RotateTransform / TranslateTransform 子节点（选择/缩放/序列化依赖其类型），
+            // 仅把连续的矩阵变换折叠进末尾单个 MatrixTransform，避免每帧嵌套 TransformGroup。
+            var children = transformGroup.Children;
+            if (children.Count > 0 && children[children.Count - 1] is MatrixTransform lastMatrix)
+            {
+                lastMatrix.Matrix = Matrix.Multiply(lastMatrix.Matrix, matrix);
+            }
+            else
+            {
+                children.Add(new MatrixTransform(matrix));
+            }
+        }
+
         private void ApplyElementMatrixTransform(FrameworkElement element, Matrix matrix)
         {
             if (element.RenderTransform is TransformGroup transformGroup)
             {
-                // 创建MatrixTransform
-                var matrixTransform = new MatrixTransform(matrix);
-
-                // 将MatrixTransform添加到TransformGroup
-                transformGroup.Children.Add(matrixTransform);
+                AppendMatrixToTransformGroup(transformGroup, matrix);
             }
         }
 
@@ -1032,23 +1052,16 @@ namespace Ink_Canvas
                     element.RenderTransform = transformGroup;
                 }
 
-                // 保存初始变换状态用于历史记录
-                var initialTransform = transformGroup.Clone();
+                // 仅在需要记录历史时克隆初始变换状态，避免拖动/缩放每帧无谓分配
+                TransformGroup initialTransform = saveHistory ? transformGroup.Clone() : null;
 
-                // 创建新的 TransformGroup 并添加 MatrixTransform
-                var newTransformGroup = new TransformGroup();
-                newTransformGroup.Children.Add(new MatrixTransform(matrix));
-
-                // 将新的变换组添加到现有的变换组中
-                transformGroup.Children.Add(newTransformGroup);
+                AppendMatrixToTransformGroup(transformGroup, matrix);
 
                 // 如果启用了历史记录，提交变换历史
                 if (saveHistory)
                 {
                     CommitTransformHistory(element, initialTransform, transformGroup);
                 }
-
-
             }
             catch (Exception ex)
             {
@@ -1412,37 +1425,42 @@ namespace Ink_Canvas
 
                 return await Dispatcher.InvokeAsync(() =>
                 {
+                    var uri = new Uri(newFilePath);
+                    int origWidth = 0;
+                    int origHeight = 0;
+                    bool shouldCompress = isLoaded && Settings.Canvas.IsCompressPicturesUploaded;
+                    if (shouldCompress)
+                    {
+                        var decoder = BitmapDecoder.Create(
+                            uri,
+                            BitmapCreateOptions.DelayCreation,
+                            BitmapCacheOption.None);
+                        if (decoder.Frames.Count > 0)
+                        {
+                            origWidth = decoder.Frames[0].PixelWidth;
+                            origHeight = decoder.Frames[0].PixelHeight;
+                        }
+                    }
+
                     BitmapImage bitmapImage = new BitmapImage();
                     bitmapImage.BeginInit();
-                    bitmapImage.UriSource = new Uri(newFilePath);
+                    bitmapImage.UriSource = uri;
+                    if (shouldCompress && (origWidth > 1920 || origHeight > 1080))
+                    {
+                        double scale = Math.Min(1920.0 / origWidth, 1080.0 / origHeight);
+                        bitmapImage.DecodePixelWidth = Math.Max(1, (int)Math.Round(origWidth * scale));
+                    }
                     bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
                     bitmapImage.EndInit();
+                    if (bitmapImage.CanFreeze) bitmapImage.Freeze();
 
-                    int width = bitmapImage.PixelWidth;
-                    int height = bitmapImage.PixelHeight;
-
-                    Image image = new Image();
-                    // 设置拉伸模式为Fill，支持任意比例缩放
-                    image.Stretch = Stretch.Fill;
-
-                    if (isLoaded && Settings.Canvas.IsCompressPicturesUploaded && (width > 1920 || height > 1080))
+                    Image image = new Image
                     {
-                        double scaleX = 1920.0 / width;
-                        double scaleY = 1080.0 / height;
-                        double scale = Math.Min(scaleX, scaleY);
-
-                        TransformedBitmap transformedBitmap = new TransformedBitmap(bitmapImage, new ScaleTransform(scale, scale));
-
-                        image.Source = transformedBitmap;
-                        image.Width = transformedBitmap.PixelWidth;
-                        image.Height = transformedBitmap.PixelHeight;
-                    }
-                    else
-                    {
-                        image.Source = bitmapImage;
-                        image.Width = width;
-                        image.Height = height;
-                    }
+                        Stretch = Stretch.Fill,
+                        Source = bitmapImage,
+                        Width = bitmapImage.PixelWidth,
+                        Height = bitmapImage.PixelHeight
+                    };
 
                     return image;
                 });
@@ -2808,7 +2826,7 @@ namespace Ink_Canvas
                     // 记录删除历史
                     if (currentSelectedElement is CanvasMediaControl mediaControl)
                     {
-                        mediaControl.PausePlayback();
+                        mediaControl.Shutdown();
                     }
                     timeMachine.CommitElementRemoveHistory(currentSelectedElement);
 

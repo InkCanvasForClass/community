@@ -409,11 +409,11 @@ namespace Ink_Canvas
         public void OnPPTSlideChangedExternal(int slideIndex)
         {
             if (!MainWindow.Settings.MiniWhiteboard.SyncWithPPTPages) return;
-            if (slideIndex < 0) return;
+            if (slideIndex < 0 || slideIndex >= MaxPages) return;
 
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                while (_totalCount <= slideIndex)
+                while (_totalCount <= slideIndex && _totalCount < MaxPages)
                 {
                     _pageStrokes.Add(new StrokeCollection());
                     _pageHistories.Add(new TimeMachineHistory[] { });
@@ -421,7 +421,7 @@ namespace Ink_Canvas
                     _totalCount++;
                 }
 
-                SwitchToPage(slideIndex);
+                SwitchToPage(Math.Min(slideIndex, _totalCount - 1));
             }));
         }
 

@@ -389,7 +389,15 @@ namespace Ink_Canvas
             // 摄像头截图（Bitmap）
             else if (screenshotResult.CameraImage != null)
             {
-                bitmapSourceForClipboard = ConvertBitmapToBitmapSource(screenshotResult.CameraImage);
+                try
+                {
+                    bitmapSourceForClipboard = ConvertBitmapToBitmapSource(screenshotResult.CameraImage);
+                }
+                finally
+                {
+                    try { screenshotResult.CameraImage.Dispose(); } catch { }
+                    screenshotResult.CameraImage = null;
+                }
             }
             else
             {

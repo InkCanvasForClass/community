@@ -410,15 +410,24 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
                     // use the first audio device
                     var audioDevices = DsDevice.GetDevicesOfCat(FilterCategory.AudioInputDevice);
-
-                    if (audioDevices.Length > 0)
+                    try
                     {
-                        var audioDevice = AddFilterByDevicePath(m_graph,
-                                                            FilterCategory.AudioInputDevice,
-                                                            audioDevices[0].DevicePath);
+                        if (audioDevices.Length > 0)
+                        {
+                            var audioDevice = AddFilterByDevicePath(m_graph,
+                                                                FilterCategory.AudioInputDevice,
+                                                                audioDevices[0].DevicePath);
 
-                        hr = graphBuilder.RenderStream(PinCategory.Capture, MediaType.Audio, audioDevice, null, mux);
-                        DsError.ThrowExceptionForHR(hr);
+                            hr = graphBuilder.RenderStream(PinCategory.Capture, MediaType.Audio, audioDevice, null, mux);
+                            DsError.ThrowExceptionForHR(hr);
+                        }
+                    }
+                    finally
+                    {
+                        if (audioDevices != null)
+                        {
+                            foreach (var d in audioDevices) d?.Dispose();
+                        }
                     }
                 }
 
@@ -514,67 +523,71 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         private bool SetVideoCaptureParameters(ICaptureGraphBuilder2 capGraph, IBaseFilter captureFilter, Guid mediaSubType)
         {
             /* The stream config interface */
-            object streamConfig;
-
-            /* Get the stream's configuration interface */
-            int hr = capGraph.FindInterface(PinCategory.Capture,
-                                            MediaType.Video,
-                                            captureFilter,
-                                            typeof(IAMStreamConfig).GUID,
-                                            out streamConfig);
-
-            DsError.ThrowExceptionForHR(hr);
-
-            var videoStreamConfig = streamConfig as IAMStreamConfig;
-
-            /* If QueryInterface fails... */
-            if (videoStreamConfig == null)
+            object streamConfig = null;
+            AMMediaType media = null;
+            try
             {
-                throw new WPFMediaKitException("Failed to get IAMStreamConfig");
+                /* Get the stream's configuration interface */
+                int hr = capGraph.FindInterface(PinCategory.Capture,
+                                                MediaType.Video,
+                                                captureFilter,
+                                                typeof(IAMStreamConfig).GUID,
+                                                out streamConfig);
+
+                DsError.ThrowExceptionForHR(hr);
+
+                var videoStreamConfig = streamConfig as IAMStreamConfig;
+
+                /* If QueryInterface fails... */
+                if (videoStreamConfig == null)
+                {
+                    throw new WPFMediaKitException("Failed to get IAMStreamConfig");
+                }
+
+                /* Get the AMMediaType for the video out pin */
+                hr = videoStreamConfig.GetFormat(out media);
+                DsError.ThrowExceptionForHR(hr);
+
+                /* Make the VIDEOINFOHEADER 'readable' */
+                var videoInfo = new VideoInfoHeader();
+                Marshal.PtrToStructure(media.formatPtr, videoInfo);
+
+                /* Setup the VIDEOINFOHEADER with the parameters we want */
+                videoInfo.AvgTimePerFrame = DSHOW_ONE_SECOND_UNIT / FPS;
+                videoInfo.BmiHeader.Width = DesiredWidth;
+                videoInfo.BmiHeader.Height = DesiredHeight;
+
+                if (mediaSubType != Guid.Empty)
+                {
+                    int fourCC = 0;
+                    byte[] b = mediaSubType.ToByteArray();
+                    fourCC = b[0];
+                    fourCC |= b[1] << 8;
+                    fourCC |= b[2] << 16;
+                    fourCC |= b[3] << 24;
+
+                    videoInfo.BmiHeader.Compression = fourCC;
+                    media.subType = mediaSubType;
+                }
+
+                /* Copy the data back to unmanaged memory */
+                Marshal.StructureToPtr(videoInfo, media.formatPtr, false);
+
+                /* Set the format */
+                hr = videoStreamConfig.SetFormat(media);
+
+                if (hr < 0)
+                    return false;
+
+                return true;
             }
-
-            /* The media type of the video */
-            AMMediaType media;
-
-            /* Get the AMMediaType for the video out pin */
-            hr = videoStreamConfig.GetFormat(out media);
-            DsError.ThrowExceptionForHR(hr);
-
-            /* Make the VIDEOINFOHEADER 'readable' */
-            var videoInfo = new VideoInfoHeader();
-            Marshal.PtrToStructure(media.formatPtr, videoInfo);
-
-            /* Setup the VIDEOINFOHEADER with the parameters we want */
-            videoInfo.AvgTimePerFrame = DSHOW_ONE_SECOND_UNIT / FPS;
-            videoInfo.BmiHeader.Width = DesiredWidth;
-            videoInfo.BmiHeader.Height = DesiredHeight;
-
-            if (mediaSubType != Guid.Empty)
+            finally
             {
-                int fourCC = 0;
-                byte[] b = mediaSubType.ToByteArray();
-                fourCC = b[0];
-                fourCC |= b[1] << 8;
-                fourCC |= b[2] << 16;
-                fourCC |= b[3] << 24;
-
-                videoInfo.BmiHeader.Compression = fourCC;
-                media.subType = mediaSubType;
+                if (media != null)
+                    DsUtils.FreeAMMediaType(media);
+                if (streamConfig != null)
+                    Marshal.ReleaseComObject(streamConfig);
             }
-
-            /* Copy the data back to unmanaged memory */
-            Marshal.StructureToPtr(videoInfo, media.formatPtr, false);
-
-            /* Set the format */
-            hr = videoStreamConfig.SetFormat(media);
-
-            /* We don't want any memory leaks, do we? */
-            DsUtils.FreeAMMediaType(media);
-
-            if (hr < 0)
-                return false;
-
-            return true;
         }
 
         private bool CheckVideoFormatSupported(IBaseFilter captureFilter, Guid mediaSubType)
@@ -659,11 +672,19 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                 {
                     var candidate = pins[0];
                     if (candidate == null) continue;
-                    candidate.QueryPinInfo(out var info);
-                    if (info.dir == direction)
+                    PinInfo info = default;
+                    bool hasInfo = candidate.QueryPinInfo(out info) >= 0;
+                    try
                     {
-                        pin = candidate;
-                        return true;
+                        if (hasInfo && info.dir == direction)
+                        {
+                            pin = candidate;
+                            return true;
+                        }
+                    }
+                    finally
+                    {
+                        if (hasInfo) DsUtils.FreePinInfo(info);
                     }
                     Marshal.ReleaseComObject(candidate);
                 }
@@ -713,52 +734,62 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         int ISampleGrabberCB.SampleCB(double sampleTime, IMediaSample pSample)
         {
             var mediaType = new AMMediaType();
+            try
+            {
+                /* We query for the media type the sample grabber is using */
+                int hr = m_sampleGrabber.GetConnectedMediaType(mediaType);
+                if (hr < 0 || mediaType.formatPtr == IntPtr.Zero)
+                    return 0;
 
-            /* We query for the media type the sample grabber is using */
-            int hr = m_sampleGrabber.GetConnectedMediaType(mediaType);
+                var videoInfo = new VideoInfoHeader();
 
-            var videoInfo = new VideoInfoHeader();
+                /* 'Cast' the pointer to our managed struct */
+                Marshal.PtrToStructure(mediaType.formatPtr, videoInfo);
 
-            /* 'Cast' the pointer to our managed struct */
-            Marshal.PtrToStructure(mediaType.formatPtr, videoInfo);
+                /* The stride is "How many bytes across for each pixel line (0 to width)" */
+                int stride = Math.Abs(videoInfo.BmiHeader.Width * (videoInfo.BmiHeader.BitCount / 8 /* eight bits per byte */));
+                int width = videoInfo.BmiHeader.Width;
+                int height = videoInfo.BmiHeader.Height;
 
-            /* The stride is "How many bytes across for each pixel line (0 to width)" */
-            int stride = Math.Abs(videoInfo.BmiHeader.Width * (videoInfo.BmiHeader.BitCount / 8 /* eight bits per byte */));
-            int width = videoInfo.BmiHeader.Width;
-            int height = videoInfo.BmiHeader.Height;
+                if (m_videoFrame == null)
+                    InitializeBitmapFrame(width, height);
 
-            if (m_videoFrame == null)
-                InitializeBitmapFrame(width, height);
+                if (m_videoFrame == null)
+                    return 0;
 
-            if (m_videoFrame == null)
+                BitmapData bmpData = m_videoFrame.LockBits(new Rectangle(0, 0, width, height),
+                                                           ImageLockMode.ReadWrite,
+                                                           PixelFormat.Format24bppRgb);
+                try
+                {
+                    /* Get the pointer to the pixels */
+                    IntPtr pBmp = bmpData.Scan0;
+
+                    IntPtr samplePtr;
+
+                    /* Get the native pointer to the sample */
+                    pSample.GetPointer(out samplePtr);
+
+                    int pSize = stride * height;
+
+                    /* Copy the memory from the sample pointer to our bitmap pixel pointer */
+                    CopyMemory(pBmp, samplePtr, pSize);
+                }
+                finally
+                {
+                    m_videoFrame.UnlockBits(bmpData);
+                }
+
+                InvokeNewVideoSample(new VideoSampleArgs { VideoFrame = m_videoFrame });
                 return 0;
-
-            BitmapData bmpData = m_videoFrame.LockBits(new Rectangle(0, 0, width, height),
-                                                       ImageLockMode.ReadWrite,
-                                                       PixelFormat.Format24bppRgb);
-
-            /* Get the pointer to the pixels */
-            IntPtr pBmp = bmpData.Scan0;
-
-            IntPtr samplePtr;
-
-            /* Get the native pointer to the sample */
-            pSample.GetPointer(out samplePtr);
-
-            int pSize = stride * height;
-
-            /* Copy the memory from the sample pointer to our bitmap pixel pointer */
-            CopyMemory(pBmp, samplePtr, pSize);
-
-            m_videoFrame.UnlockBits(bmpData);
-
-            InvokeNewVideoSample(new VideoSampleArgs { VideoFrame = m_videoFrame });
-
-            DsUtils.FreeAMMediaType(mediaType);
-
-            /* Dereference the sample COM object */
-            Marshal.ReleaseComObject(pSample);
-            return 0;
+            }
+            finally
+            {
+                DsUtils.FreeAMMediaType(mediaType);
+                /* Dereference the sample COM object */
+                if (pSample != null)
+                    Marshal.ReleaseComObject(pSample);
+            }
         }
 
         int ISampleGrabberCB.BufferCB(double sampleTime, IntPtr pBuffer, int bufferLen)

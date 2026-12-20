@@ -83,6 +83,8 @@ namespace Ink_Canvas
                 if (FindView(PageListBorderViewKey(areaId)) is Border panel && !ReferenceEquals(panel, except))
                     panel.Visibility = Visibility.Collapsed;
             }
+            if (except == null)
+                blackBoardSidePageListViewObservableCollection.Clear();
         }
 
         /// <summary>带动画地隐藏所有区域的页码预览面板。</summary>

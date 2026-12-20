@@ -11,9 +11,9 @@ namespace Ink_Canvas.UInk
     {
         // P6 的持久缓存回收入口使用同一个目录名；本阶段只清理会话的提取目录。
         internal const string CacheDirectoryName = "UInk Media";
-        private readonly ConcurrentDictionary<string, (BitmapSource Bitmap, UInkBitmapFileStamp Stamp)> bitmaps = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, (WeakReference<BitmapSource> BitmapRef, UInkBitmapFileStamp Stamp)> bitmaps = new(StringComparer.Ordinal);
         private bool missingNoticeTaken, layoutNoticeTaken;
-        private long remainingBitmapPixels = 128L * 1024 * 1024;
+        private long remainingBitmapPixels = 64L * 1024 * 1024;
 
         private readonly UInkExtraArchive archive;
         private readonly string extractDir, cacheDir;
@@ -82,26 +82,37 @@ namespace Ink_Canvas.UInk
         {
             lock (extracted)
             {
-                if (!bitmaps.TryGetValue(verifiedPath, out var prepared))
+                if (bitmaps.TryGetValue(verifiedPath, out var prepared))
                 {
-                    // EXTRA-7：同一会话的独立位图共同消耗解码预算，异常也记一次。
-                    bitmaps[verifiedPath] = default;
-                    using var input = File.OpenRead(verifiedPath);
-                    var stamp = UInkBitmapFileStamp.Read(input);
-                    var bitmap = UInkMediaMapper.DecodeBitmap(input, remainingBitmapPixels);
-                    bitmaps[verifiedPath] = prepared = (bitmap, stamp);
-                    remainingBitmapPixels -= (long)bitmap.PixelWidth * bitmap.PixelHeight;
+                    if (prepared.BitmapRef == null)
+                        return null;
+                    if (prepared.BitmapRef.TryGetTarget(out var live))
+                        return live;
                 }
-                return prepared.Bitmap;
+
+                // EXTRA-7：同一会话的独立位图共同消耗解码预算，异常也记一次；仅保留弱引用以免删除后钉住位图。
+                bitmaps[verifiedPath] = default;
+                using var input = File.OpenRead(verifiedPath);
+                var stamp = UInkBitmapFileStamp.Read(input);
+                var bitmap = UInkMediaMapper.DecodeBitmap(input, remainingBitmapPixels);
+                bitmaps[verifiedPath] = (new WeakReference<BitmapSource>(bitmap), stamp);
+                remainingBitmapPixels -= (long)bitmap.PixelWidth * bitmap.PixelHeight;
+                return bitmap;
             }
         }
 
         // 供 UI 取已冻结结果，避免等待另存或下一页持有的提取锁。
         internal BitmapSource GetPreparedBitmap(string verifiedPath, out UInkBitmapFileStamp stamp)
         {
-            bitmaps.TryGetValue(verifiedPath, out var prepared);
-            stamp = prepared.Stamp;
-            return prepared.Bitmap;
+            if (bitmaps.TryGetValue(verifiedPath, out var prepared)
+                && prepared.BitmapRef != null
+                && prepared.BitmapRef.TryGetTarget(out var live))
+            {
+                stamp = prepared.Stamp;
+                return live;
+            }
+            stamp = default;
+            return null;
         }
 
         internal bool TryTakeMissingNotice()

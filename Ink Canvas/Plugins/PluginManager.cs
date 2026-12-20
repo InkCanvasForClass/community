@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -165,6 +166,14 @@ namespace Ink_Canvas.Plugins
             // 插件热重载会永久失败。因此白名单外的请求一律交回给插件自己的 ALC 处理。
             if (!IsSharedUiDependency(name.Name)) return null;
 
+            foreach (var loaded in context.Assemblies)
+            {
+                if (string.Equals(loaded.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return loaded;
+                }
+            }
+
             foreach (var plugin in _plugins)
             {
                 if (plugin.LoadStatus != PluginLoadStatus.Loaded
@@ -178,7 +187,8 @@ namespace Ink_Canvas.Plugins
                 {
                     // 从字节数组加载：不持有文件句柄，插件目录可被覆盖/删除。
                     // 代价是该程序集无法卸载，所以上面的白名单必须保持最小。
-                    return context.LoadFromStream(new MemoryStream(File.ReadAllBytes(path)));
+                    using var stream = new MemoryStream(File.ReadAllBytes(path), writable: false);
+                    return context.LoadFromStream(stream);
                 }
                 catch (Exception ex)
                 {
@@ -1335,18 +1345,8 @@ namespace Ink_Canvas.Plugins
                 // 真正卸载后重装才重新执行首次自动添加。
                 if (deleteFolder) TryDeleteToolbarRegisteredMarker(plugin);
 
-                if (_assemblyContexts.TryGetValue(plugin.Id, out var alc))
+                if (BeginUnloadAssemblyContext(plugin))
                 {
-                    _assemblyContexts.Remove(plugin.Id);
-
-                    // 摘除插件用 += 订阅到宿主服务上的事件处理器与塞进宿主回调表的委托。
-                    // 这类订阅不带插件身份，无法靠 scope 精确撤销，只能按委托所属 ALC 反查。
-                    SweepPluginDelegates(alc, plugin);
-
-                    // 留一个弱引用，稍后用来判断 ALC 是否真的被回收了。
-                    _unloadingContexts[plugin.Id] = new WeakReference(alc);
-                    alc.Unload();
-
                     // 立即跑一次 GC 帮 loader 释放 native handle，并打印诊断。
                     // 之前只有 ReloadPlugin 才会校验，DeletePlugin / UnloadPlugin 路径下
                     // 即便 ALC 仍存活也无任何日志，导致看上去"卸载成功但 dll 还在"。
@@ -1417,6 +1417,27 @@ namespace Ink_Canvas.Plugins
         /// <summary>
         /// 删除一个未加载插件的全部磁盘残留：插件目录、配置目录、日志目录、
         /// 错误恢复记录与禁用标记。已加载的插件请走 <see cref="UnloadPlugin"/>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool BeginUnloadAssemblyContext(PluginInfo plugin)
+        {
+            if (!_assemblyContexts.TryGetValue(plugin.Id, out var alc))
+            {
+                return false;
+            }
+
+            _assemblyContexts.Remove(plugin.Id);
+
+            // 摘除插件用 += 订阅到宿主服务上的事件处理器与塞进宿主回调表的委托。
+            // 这类订阅不带插件身份，无法靠 scope 精确撤销，只能按委托所属 ALC 反查。
+            SweepPluginDelegates(alc, plugin);
+
+            // 留一个弱引用，稍后用来判断 ALC 是否真的被回收了。
+            _unloadingContexts[plugin.Id] = new WeakReference(alc);
+            alc.Unload();
+            return true;
+        }
+
+        /// <summary>
         /// 并传 <c>deleteFolder: true</c>。
         /// </summary>
         public void PurgeUnloadedPlugin(PluginInfo plugin)
@@ -1723,7 +1744,8 @@ namespace Ink_Canvas.Plugins
                 var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 try
                 {
-                    foreach (ProcessModule module in Process.GetCurrentProcess().Modules)
+                    using var currentProcess = Process.GetCurrentProcess();
+                    foreach (ProcessModule module in currentProcess.Modules)
                     {
                         try
                         {

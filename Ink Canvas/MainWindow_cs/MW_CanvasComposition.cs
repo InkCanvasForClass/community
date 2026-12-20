@@ -755,9 +755,35 @@ namespace Ink_Canvas
                     () => ComposePluginPage(plan, null, cancellationToken)).ConfigureAwait(false);
             }
 
-            return await Task.Run(
-                () => ComposePluginPage(plan, background, cancellationToken), cancellationToken)
-                .ConfigureAwait(false);
+            // 使用独立短生命周期 STA 线程合成，避免在 ThreadPool 线程上永久挂上 WPF Dispatcher / MediaContext。
+            var tcs = new TaskCompletionSource<PluginPageRender>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    var render = ComposePluginPage(plan, background, cancellationToken);
+                    tcs.TrySetResult(render);
+                }
+                catch (OperationCanceledException oce)
+                {
+                    tcs.TrySetCanceled(oce.CancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+                finally
+                {
+                    try { System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown(); } catch { }
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "CanvasCompositionWorker"
+            };
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            return await tcs.Task.ConfigureAwait(false);
         }
 
         /// <summary>单页合成所需的全部输入，在 UI 线程一次性取齐后交给后台线程。</summary>

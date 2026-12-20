@@ -129,6 +129,21 @@ namespace Ink_Canvas.Windows
             this.BeginAnimation(OpacityProperty, fadeOutAnimation);
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            base.OnClosed(e);
+            try
+            {
+                this.BeginAnimation(OpacityProperty, null);
+                if (StartupImage != null)
+                {
+                    StartupImage.Source = null;
+                }
+                CachedSettingsJson = null;
+            }
+            catch { }
+        }
+
         /// <summary>
         /// 设置加载进度（0-100）
         /// </summary>
@@ -316,6 +331,18 @@ namespace Ink_Canvas.Windows
             }
         }
 
+        private static System.Windows.Media.Imaging.BitmapImage LoadFrozenBitmap(string imagePath)
+        {
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri(imagePath);
+            bmp.DecodePixelWidth = 1138;
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bmp.EndInit();
+            if (bmp.CanFreeze) bmp.Freeze();
+            return bmp;
+        }
+
         /// <summary>
         /// 加载启动图片
         /// </summary>
@@ -326,7 +353,7 @@ namespace Ink_Canvas.Windows
                 string imagePath = GetSplashImagePath();
                 if (!string.IsNullOrEmpty(imagePath))
                 {
-                    StartupImage.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(imagePath));
+                    StartupImage.Source = LoadFrozenBitmap(imagePath);
                 }
             }
             catch (Exception ex)
@@ -350,7 +377,7 @@ namespace Ink_Canvas.Windows
                 {
                     if (File.Exists(imagePath) || imagePath.StartsWith("pack://"))
                     {
-                        StartupImage.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(imagePath));
+                        StartupImage.Source = LoadFrozenBitmap(imagePath);
                     }
                 }
                 return actualStyle;

@@ -186,41 +186,51 @@ namespace Ink_Canvas.Helpers
                 }
 
                 object searcher = null;
+                object resultCollection = null;
+                object enumerator = null;
+                object currentObject = null;
                 try
                 {
-                    searcher = Activator.CreateInstance(searcherType, query);
-                }
-                catch (PlatformNotSupportedException)
-                {
-                    // 在某些运行时（例如非 Windows 或受限环境）System.Management 不受支持，返回 null 作为回退
-                    return null;
-                }
-                var getMethod = searcherType.GetMethod("Get");
-                var resultCollection = getMethod?.Invoke(searcher, null);
-                if (resultCollection == null)
-                {
-                    return null;
-                }
+                    try
+                    {
+                        searcher = Activator.CreateInstance(searcherType, query);
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        // 在某些运行时（例如非 Windows 或受限环境）System.Management 不受支持，返回 null 作为回退
+                        return null;
+                    }
+                    var getMethod = searcherType.GetMethod("Get");
+                    resultCollection = getMethod?.Invoke(searcher, null);
+                    if (resultCollection == null)
+                    {
+                        return null;
+                    }
 
-                var enumerator = resultCollection.GetType().GetMethod("GetEnumerator")?.Invoke(resultCollection, null);
-                var moveNextMethod = enumerator?.GetType().GetMethod("MoveNext");
-                var currentProperty = enumerator?.GetType().GetProperty("Current");
-                if (enumerator == null || moveNextMethod == null || currentProperty == null)
-                {
-                    return null;
+                    enumerator = resultCollection.GetType().GetMethod("GetEnumerator")?.Invoke(resultCollection, null);
+                    var moveNextMethod = enumerator?.GetType().GetMethod("MoveNext");
+                    var currentProperty = enumerator?.GetType().GetProperty("Current");
+                    if (enumerator == null || moveNextMethod == null || currentProperty == null)
+                    {
+                        return null;
+                    }
+
+                    if (!(bool)moveNextMethod.Invoke(enumerator, null))
+                    {
+                        return null;
+                    }
+
+                    currentObject = currentProperty.GetValue(enumerator);
+                    var indexer = currentObject?.GetType().GetProperty("Item", new[] { typeof(string) });
+                    return indexer?.GetValue(currentObject, new object[] { propertyName })?.ToString();
                 }
-
-                if (!(bool)moveNextMethod.Invoke(enumerator, null))
+                finally
                 {
-                    return null;
+                    try { (currentObject as IDisposable)?.Dispose(); } catch { }
+                    try { (enumerator as IDisposable)?.Dispose(); } catch { }
+                    try { (resultCollection as IDisposable)?.Dispose(); } catch { }
+                    try { (searcher as IDisposable)?.Dispose(); } catch { }
                 }
-
-                var currentObject = currentProperty.GetValue(enumerator);
-                var indexer = currentObject?.GetType().GetProperty("Item", new[] { typeof(string) });
-                var result = indexer?.GetValue(currentObject, new object[] { propertyName })?.ToString();
-
-                searcher?.GetType().GetMethod("Dispose")?.Invoke(searcher, null);
-                return result;
             }
             catch (PlatformNotSupportedException)
             {

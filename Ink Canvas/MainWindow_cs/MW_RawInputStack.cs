@@ -534,6 +534,7 @@ namespace Ink_Canvas
 
         private void LogStrokeRemovalDump(int removedCount)
         {
+            if (!ShouldLogRawInputDiagnostics()) return;
             long now = Environment.TickCount64;
             if (now - _strokeRemovalLogTick > 1000)
             {
@@ -561,6 +562,7 @@ namespace Ink_Canvas
         {
             if (IsGpuInkActive)
             {
+                UnsubscribeCommittedStrokes();
                 StopCommittedInkVisualIdleTimer();
                 _committedInkSelfRender = false;
                 if (_rawInkPresenter != null)
@@ -840,6 +842,7 @@ namespace Ink_Canvas
         /// <summary>每秒记录一次输入速率与窗口状态，便于现场排查「输入够但出帧不够」。</summary>
         private void LogWindowLayeredState()
         {
+            if (!ShouldLogRawInputDiagnostics()) return;
             long now = Environment.TickCount64;
             if (now - _rawLastLayerLogTick < 1000 || _rawMainWindowHandle == IntPtr.Zero) return;
             _rawLastLayerLogTick = now;
@@ -1234,6 +1237,7 @@ namespace Ink_Canvas
         /// <summary>每秒记录一次原始输入速率（在真正的输入处理路径里，避免被别的异常吞掉）。</summary>
         private void MaybeLogInputRate()
         {
+            if (!ShouldLogRawInputDiagnostics()) return;
             long now = Environment.TickCount64;
             if (now - _inputDiagLastTick < 1000) return;
             _inputDiagLastTick = now;

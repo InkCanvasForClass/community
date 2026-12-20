@@ -142,7 +142,7 @@ namespace Ink_Canvas.Controls
             NotifyPageNavigationStateChanged();
             try
             {
-                BitmapSource raw = await PdfWinRtHelper.RenderPageToBitmapSourceAsync(_pdfPath, pageIndex);
+                BitmapSource raw = await PdfWinRtHelper.RenderPageToBitmapSourceAsync(_pdfPath, pageIndex, _compressLargePictures);
                 if (raw == null)
                     return;
 
@@ -176,7 +176,10 @@ namespace Ink_Canvas.Controls
                 double scaleX = 1920.0 / width;
                 double scaleY = 1080.0 / height;
                 double scale = Math.Min(scaleX, scaleY);
-                return new TransformedBitmap(rendered, new ScaleTransform(scale, scale));
+                var scaled = new TransformedBitmap(rendered, new ScaleTransform(scale, scale));
+                var wb = new WriteableBitmap(scaled);
+                wb.Freeze();
+                return wb;
             }
 
             return rendered;

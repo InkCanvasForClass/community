@@ -13,6 +13,10 @@ namespace Ink_Canvas.Helpers
     internal static class TelemetryUploader
     {
         private const string UploadUrl = "https://dev-api.dy.ci/api/telemetry/client/upload/";
+        private static readonly HttpClient SharedHttpClient = new HttpClient(new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+        });
         private static readonly object NetworkLogSyncRoot = new object();
         private static readonly Dictionary<string, DateTime> NetworkLogTimestamps = new Dictionary<string, DateTime>();
         private static readonly TimeSpan NetworkLogThrottleInterval = TimeSpan.FromMinutes(5);
@@ -87,7 +91,13 @@ namespace Ink_Canvas.Helpers
                 string appVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
                 string systemVersion = NormalizeWindowsVersion(DeviceIdentifier.GetSystemVersion());
                 var usageStats = DeviceIdentifier.GetTelemetryStats();
-                var process = System.Diagnostics.Process.GetCurrentProcess();
+                double processUptimeSeconds;
+                long workingSetMb;
+                using (var process = System.Diagnostics.Process.GetCurrentProcess())
+                {
+                    processUptimeSeconds = (DateTime.Now - process.StartTime).TotalSeconds;
+                    workingSetMb = process.WorkingSet64 / 1024 / 1024;
+                }
                 var traceContent = new
                 {
                     telemetry_level = level.ToString(),
@@ -99,8 +109,8 @@ namespace Ink_Canvas.Helpers
                     is_64_bit_process = Environment.Is64BitProcess,
                     processor_count = Environment.ProcessorCount,
                     clr_version = Environment.Version.ToString(),
-                    process_uptime_seconds = (DateTime.Now - process.StartTime).TotalSeconds,
-                    working_set_mb = process.WorkingSet64 / 1024 / 1024,
+                    process_uptime_seconds = processUptimeSeconds,
+                    working_set_mb = workingSetMb,
                     usage_stats = usageStats,
                     usage_frequency = DeviceIdentifier.GetUsageFrequency().ToString(),
                     update_priority = DeviceIdentifier.GetUpdatePriority().ToString()
@@ -143,9 +153,8 @@ namespace Ink_Canvas.Helpers
                 content
             };
 
-            using (var client = new HttpClient())
             using (var requestContent = new StringContent(JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json"))
-            using (var response = await client.PostAsync(UploadUrl, requestContent).ConfigureAwait(false))
+            using (var response = await SharedHttpClient.PostAsync(UploadUrl, requestContent).ConfigureAwait(false))
             {
                 if (response.IsSuccessStatusCode)
                 {

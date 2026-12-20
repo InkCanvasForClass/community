@@ -332,6 +332,7 @@ namespace Ink_Canvas
             LogHelper.WriteLogToFile($"App | 已启动退出保险丝（{timeoutMs}ms）", LogHelper.LogType.Trace);
         }
 
+#if DEBUG
         /// <summary>
         /// 从 DispatcherOperation 提取回调委托的可读方法名。
         /// WPF 内部把委托存在私有字段里，反射枚举拿；失败退回 Priority 类别。
@@ -357,6 +358,7 @@ namespace Ink_Canvas
                 catch { return "<error>"; }
             }
         }
+#endif
         // 新增：版本字符串（在 App_Startup 中计算赋值，形如 "1.7.18.0 (sha)"）
         public static string AppVersion = "";
 
@@ -382,11 +384,11 @@ namespace Ink_Canvas
         // UIA helper 启动失败后，普通用户子进程使用此标记执行一次性回退。
         public static bool IsUIAccessFallbackLaunch { get; private set; }
         // 新增：退出信号文件路径
-        private static string watchdogExitSignalFile = Path.Combine(Path.GetTempPath(), "icc_watchdog_exit_" + Process.GetCurrentProcess().Id + ".flag");
+        private static string watchdogExitSignalFile = Path.Combine(Path.GetTempPath(), "icc_watchdog_exit_" + Environment.ProcessId + ".flag");
         // 新增：崩溃日志文件路径
         private static string crashLogFile = Path.Combine(AppDomain.CurrentDomain.SetupInformation.ApplicationBase, "Crashes");
         // 新增：进程ID
-        private static int currentProcessId = Process.GetCurrentProcess().Id;
+        private static int currentProcessId = Environment.ProcessId;
         // 新增：应用启动时间
         internal static DateTime appStartTime { get; private set; }
         // 新增：最后一次错误信息
@@ -537,28 +539,46 @@ namespace Ink_Canvas
                 // 节能设置失败不影响启动
             }
 
-            // Dispatcher 长任务监控（诊断用）。
+#if DEBUG
+            // Dispatcher 长任务监控（仅 Debug 构建诊断用）。
             try
             {
                 Dispatcher.Hooks.OperationStarted += (s, e) =>
                 {
+                    var op = e.Operation;
                     var sw = Stopwatch.StartNew();
-                    e.Operation.Completed += (_, __) =>
+                    EventHandler completedHandler = null;
+                    EventHandler abortedHandler = null;
+                    void Cleanup()
+                    {
+                        op.Completed -= completedHandler;
+                        op.Aborted -= abortedHandler;
+                    }
+                    completedHandler = (_, __) =>
                     {
                         sw.Stop();
+                        Cleanup();
                         if (sw.ElapsedMilliseconds > 20)
                         {
-                            var name = ExtractDispatcherOpName(e.Operation);
+                            var name = ExtractDispatcherOpName(op);
                             var elapsed = sw.Elapsed.TotalMilliseconds;
                             Debug.WriteLine($"Dispatcher Exec:{elapsed:F1}ms {name}");
                         }
                     };
+                    abortedHandler = (_, __) =>
+                    {
+                        sw.Stop();
+                        Cleanup();
+                    };
+                    op.Completed += completedHandler;
+                    op.Aborted += abortedHandler;
                 };
             }
             catch
             {
                 // 监控失败不影响启动
             }
+#endif
 
             UpdateCpuUsageSnapshot();
             LogHelper.WriteLogToFile("[Crash] 已注册应用启动、退出和未处理异常事件", LogHelper.LogType.Info);
@@ -1084,7 +1104,11 @@ namespace Ink_Canvas
                 ulong currentIdleTime = ToUInt64(idleTime);
                 ulong currentKernelTime = ToUInt64(kernelTime);
                 ulong currentUserTime = ToUInt64(userTime);
-                TimeSpan currentProcessCpuTime = Process.GetCurrentProcess().TotalProcessorTime;
+                TimeSpan currentProcessCpuTime;
+                using (var currentProc = Process.GetCurrentProcess())
+                {
+                    currentProcessCpuTime = currentProc.TotalProcessorTime;
+                }
 
                 lock (cpuUsageLock)
                 {
@@ -1144,6 +1168,7 @@ namespace Ink_Canvas
             {
                 LogHelper.WriteLogToFile("开始创建启动画面...");
                 _splashScreen = new SplashScreen();
+                _splashScreen.Closed += OnSplashScreenClosed;
                 LogHelper.WriteLogToFile("启动画面对象创建成功，准备显示...");
                 _splashScreen.Show();
                 _isSplashScreenShown = true;
@@ -1157,15 +1182,32 @@ namespace Ink_Canvas
             }
         }
 
+        private static void OnSplashScreenClosed(object sender, EventArgs e)
+        {
+            if (sender is SplashScreen splash)
+            {
+                splash.Closed -= OnSplashScreenClosed;
+            }
+            if (ReferenceEquals(_splashScreen, sender))
+            {
+                _splashScreen = null;
+            }
+            _isSplashScreenShown = false;
+            SplashScreen.CachedSettingsJson = null;
+        }
+
         // 关闭启动画面
         public static void CloseSplashScreen()
         {
-            if (!_isSplashScreenShown || _splashScreen == null) return;
+            var splash = _splashScreen;
+            if (!_isSplashScreenShown || splash == null) return;
 
             try
             {
-                _splashScreen.CloseSplashScreen();
                 _isSplashScreenShown = false;
+                _splashScreen = null;
+                SplashScreen.CachedSettingsJson = null;
+                splash.CloseSplashScreen();
             }
             catch (Exception ex)
             {
@@ -1224,10 +1266,15 @@ namespace Ink_Canvas
                 string logFileName = Path.Combine(crashLogFile, $"Crash_{appStartTimeStr}.txt");
 
                 // 收集系统状态信息
-                var currentProcess = Process.GetCurrentProcess();
-                string memoryUsage = (currentProcess.WorkingSet64 / (1024 * 1024)) + " MB";
-                string cpuTime = currentProcess.TotalProcessorTime.ToString();
-                string processUptime = FormatTimeSpan(DateTime.Now - currentProcess.StartTime);
+                string memoryUsage;
+                string cpuTime;
+                string processUptime;
+                using (var currentProcess = Process.GetCurrentProcess())
+                {
+                    memoryUsage = (currentProcess.WorkingSet64 / (1024 * 1024)) + " MB";
+                    cpuTime = currentProcess.TotalProcessorTime.ToString();
+                    processUptime = FormatTimeSpan(DateTime.Now - currentProcess.StartTime);
+                }
                 string systemCpuUsage = FormatCpuUsagePercent(lastSystemCpuUsagePercent);
                 string processCpuUsage = FormatCpuUsagePercent(lastProcessCpuUsagePercent);
 
@@ -1613,7 +1660,7 @@ namespace Ink_Canvas
                         // 检查更新进程是否还在运行
                         try
                         {
-                            Process updateProcess = Process.GetProcessById(updateProcessId);
+                            using Process updateProcess = Process.GetProcessById(updateProcessId);
                             if (!updateProcess.HasExited)
                             {
                                 LogHelper.WriteLogToFile("App | 更新进程仍在运行，等待更新完成");
@@ -2352,6 +2399,13 @@ namespace Ink_Canvas
             _cachedParsedSettings = JsonConvert.DeserializeObject(json);
         }
 
+        internal static void ClearCachedSettingsJson()
+        {
+            CachedSettingsJson = null;
+            _cachedParsedSettings = null;
+            SplashScreen.CachedSettingsJson = null;
+        }
+
         /// <summary>
         /// 从已缓存的 Settings.json 中读取 UIAccess 启动所需的最小配置。
         /// 不创建 SettingsManager，避免在 UIA 交接前加载完整应用配置。
@@ -2616,7 +2670,11 @@ namespace Ink_Canvas
                 // 重启前删除托盘图标，新实例会创建自己的图标；不删会残留旧图标
                 DisposeTrayIconSafely();
 
-                string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                string exePath;
+                using (var currentProc = Process.GetCurrentProcess())
+                {
+                    exePath = currentProc.MainModule.FileName;
+                }
                 Process.Start(exePath);
             }
             catch (Exception ex)
@@ -2633,11 +2691,15 @@ namespace Ink_Canvas
             // 避免递归启动
             if (Environment.GetCommandLineArgs().Contains("--watchdog")) return;
             // 启动看门狗进程
-            string exePath = Process.GetCurrentProcess().MainModule.FileName;
+            string exePath;
+            using (var currentProc = Process.GetCurrentProcess())
+            {
+                exePath = currentProc.MainModule.FileName;
+            }
             var psi = new ProcessStartInfo
             {
                 FileName = exePath,
-                Arguments = "--watchdog " + Process.GetCurrentProcess().Id + " \"" + watchdogExitSignalFile + "\"",
+                Arguments = "--watchdog " + Environment.ProcessId + " \"" + watchdogExitSignalFile + "\"",
                 CreateNoWindow = true,
                 UseShellExecute = false,
                 WindowStyle = ProcessWindowStyle.Hidden
@@ -2664,7 +2726,7 @@ namespace Ink_Canvas
                 string exitSignalFile = args[3];
                 try
                 {
-                    var proc = Process.GetProcessById(pid);
+                    using var proc = Process.GetProcessById(pid);
                     // 事件驱动等待主进程退出：WaitForExit(500) 在进程终止瞬间返回，
                     // 崩溃感知延迟从固定 2 秒降到最多 0.5 秒（重启更快），
                     // 同时每 0.5 秒检查一次退出信号（主动退出时看门狗响应也快 4 倍）。
@@ -2772,6 +2834,34 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"卸载插件时出错: {ex.Message}", LogHelper.LogType.Error);
+            }
+
+            try
+            {
+                Ink_Canvas.WorkflowAutomation.AutomationBootstrap.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Exit] 关闭自动化系统失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+
+            try
+            {
+                ProcessProtectionManager.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Exit] 关闭进程保护失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+
+            try
+            {
+                _pluginEventService?.Dispose();
+                _pluginEventService = null;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Exit] 释放插件事件服务失败: {ex.Message}", LogHelper.LogType.Warning);
             }
 
             // 仅在软件内主动退出时关闭看门狗，并写入退出信号

@@ -111,6 +111,51 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
         /// 因此 App 资源里 TargetType=SettingsPage 的隐式样式不会自动落到各页面上。
         /// 这里在初始化时显式套用一次，页面 XAML 就不用逐页写 Style。
         /// </summary>
+        private static HandyControl.Themes.Theme _sharedSessionTheme;
+        private ResourceDictionary _surfaceDictionary;
+
+        private static HandyControl.Themes.Theme GetOrCreateSharedTheme() =>
+            _sharedSessionTheme ??= new HandyControl.Themes.Theme();
+
+        internal void AttachSharedTheme()
+        {
+            var shared = GetOrCreateSharedTheme();
+            bool hasShared = false;
+            for (int i = Resources.MergedDictionaries.Count - 1; i >= 0; i--)
+            {
+                if (Resources.MergedDictionaries[i] is HandyControl.Themes.Theme existing)
+                {
+                    if (ReferenceEquals(existing, shared))
+                        hasShared = true;
+                    else
+                        Resources.MergedDictionaries.RemoveAt(i);
+                }
+            }
+            if (!hasShared)
+            {
+                Resources.MergedDictionaries.Insert(0, shared);
+            }
+        }
+
+        internal void DetachSharedTheme()
+        {
+            for (int i = Resources.MergedDictionaries.Count - 1; i >= 0; i--)
+            {
+                if (Resources.MergedDictionaries[i] is HandyControl.Themes.Theme)
+                    Resources.MergedDictionaries.RemoveAt(i);
+            }
+            if (_surfaceDictionary != null)
+            {
+                Resources.MergedDictionaries.Remove(_surfaceDictionary);
+                _surfaceDictionary = null;
+            }
+        }
+
+        internal static void ReleaseSharedTheme()
+        {
+            _sharedSessionTheme = null;
+        }
+
         protected override void OnInitialized(EventArgs e)
         {
             base.OnInitialized(e);
@@ -120,25 +165,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             }
 
             // Frame 里的页面解析不到窗口级 hc:Theme，hc:ComboBox 等控件会退化成系统默认样式。
-            // 这里把 HandyControls 的控件样式字典并入页面资源，保证页面内所有 hc 控件都有正确模板。
-            var hasTheme = false;
-            foreach (var dictionary in Resources.MergedDictionaries)
-            {
-                if (dictionary is HandyControl.Themes.Theme)
-                {
-                    hasTheme = true;
-                    break;
-                }
-            }
-            if (!hasTheme)
-            {
-                Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
-            }
+            // 整个设置窗口会话共享同一个 HandyControl.Themes.Theme 实例，避免每页各自复制一份完整主题字典。
+            AttachSharedTheme();
 
             // 低透明度控件表面：放在 hc:Theme 之后（后加入的合并字典优先），
             // 输入框/按钮/下拉框的背景就会透出窗口后面的 Mica。
-            Resources.MergedDictionaries.Add(
-                SettingsSurfaceResources.Create(SettingsSurfaceResources.CurrentIsDark));
+            _surfaceDictionary = SettingsSurfaceResources.Create(SettingsSurfaceResources.CurrentIsDark);
+            Resources.MergedDictionaries.Add(_surfaceDictionary);
 
             // 下拉框磨砂玻璃：打开时模糊页面，下拉层用半透明画刷透出模糊内容。
             SettingsComboBoxDropDown.Attach(this);

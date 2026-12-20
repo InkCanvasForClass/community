@@ -37,6 +37,9 @@ namespace InkCanvas.LiquidGlassMagHost
         private static IntPtr _magHwnd;
         private static int _hostWidth, _hostHeight, _hostLeft, _hostTop;
         private static WndProcDelegate _wndProcRef;
+        private static byte[] _readbackBuffer;
+        private static readonly byte[] _reqHeader = new byte[24];
+        private static readonly byte[] _respHeader = new byte[20];
 
         [STAThread]
         private static int Main(string[] args)
@@ -56,21 +59,23 @@ namespace InkCanvas.LiquidGlassMagHost
                 while (true)
                 {
                     // 读 24 字节请求（阻塞）。EOF 退出。
-                    var header = new byte[24];
-                    int got = ReadExact(stdin, header, 24);
+                    int got = ReadExact(stdin, _reqHeader, 24);
                     if (got == 0) { Console.Error.WriteLine("[MagHost] stdin EOF, exiting"); break; } // EOF
                     if (got < 24) { Console.Error.WriteLine($"[MagHost] partial header: {got}"); return 3; }
 
-                    long excludeHwnd = BitConverter.ToInt64(header, 0);
-                    int left = BitConverter.ToInt32(header, 8);
-                    int top = BitConverter.ToInt32(header, 12);
-                    int width = BitConverter.ToInt32(header, 16);
-                    int height = BitConverter.ToInt32(header, 20);
+                    long excludeHwnd = BitConverter.ToInt64(_reqHeader, 0);
+                    int left = BitConverter.ToInt32(_reqHeader, 8);
+                    int top = BitConverter.ToInt32(_reqHeader, 12);
+                    int width = BitConverter.ToInt32(_reqHeader, 16);
+                    int height = BitConverter.ToInt32(_reqHeader, 20);
 
+#if DEBUG
                     Console.Error.WriteLine($"[MagHost] request: left={left} top={top} {width}x{height} exclude=0x{excludeHwnd:X}");
+#endif
 
                     int status = 0;
                     int outW = 0, outH = 0, outStride = 0;
+                    int bytesLen = 0;
                     byte[] pixels = null;
 
                     if (width <= 0 || height <= 0 || excludeHwnd == 0)
@@ -82,7 +87,7 @@ namespace InkCanvas.LiquidGlassMagHost
                         try
                         {
                             if (!CaptureOne((IntPtr)excludeHwnd, left, top, width, height,
-                                out outW, out outH, out outStride, out pixels))
+                                out outW, out outH, out outStride, out pixels, out bytesLen))
                             {
                                 status = 1;
                             }
@@ -99,17 +104,17 @@ namespace InkCanvas.LiquidGlassMagHost
                         }
                     }
 
-                    Console.Error.WriteLine($"[MagHost] response: status={status} {outW}x{outH} bytes={pixels?.Length ?? 0}");
+#if DEBUG
+                    Console.Error.WriteLine($"[MagHost] response: status={status} {outW}x{outH} bytes={bytesLen}");
+#endif
 
-                    int bytesLen = pixels?.Length ?? 0;
-                    var head = new byte[20];
-                    BitConverter.GetBytes(status).CopyTo(head, 0);
-                    BitConverter.GetBytes(outW).CopyTo(head, 4);
-                    BitConverter.GetBytes(outH).CopyTo(head, 8);
-                    BitConverter.GetBytes(outStride).CopyTo(head, 12);
-                    BitConverter.GetBytes(bytesLen).CopyTo(head, 16);
-                    stdout.Write(head, 0, 20);
-                    if (bytesLen > 0) stdout.Write(pixels, 0, bytesLen);
+                    BitConverter.GetBytes(status).CopyTo(_respHeader, 0);
+                    BitConverter.GetBytes(outW).CopyTo(_respHeader, 4);
+                    BitConverter.GetBytes(outH).CopyTo(_respHeader, 8);
+                    BitConverter.GetBytes(outStride).CopyTo(_respHeader, 12);
+                    BitConverter.GetBytes(bytesLen).CopyTo(_respHeader, 16);
+                    stdout.Write(_respHeader, 0, 20);
+                    if (bytesLen > 0 && pixels != null) stdout.Write(pixels, 0, bytesLen);
                     stdout.Flush();
 
                     if (status == 2) { Console.Error.WriteLine("[MagHost] permanent unavailable, exiting"); break; }
@@ -139,9 +144,9 @@ namespace InkCanvas.LiquidGlassMagHost
         }
 
         private static bool CaptureOne(IntPtr excludeHwnd, int left, int top, int width, int height,
-            out int outW, out int outH, out int outStride, out byte[] pixels)
+            out int outW, out int outH, out int outStride, out byte[] pixels, out int bytesLen)
         {
-            outW = outH = outStride = 0;
+            outW = outH = outStride = bytesLen = 0;
             pixels = null;
 
             if (!EnsureHostSize(width, height)) return false;
@@ -159,7 +164,7 @@ namespace InkCanvas.LiquidGlassMagHost
             UpdateWindow(_magHwnd);
             Pump();
 
-            return PrintHostToBgra(width, height, out outW, out outH, out outStride, out pixels);
+            return PrintHostToBgra(width, height, out outW, out outH, out outStride, out pixels, out bytesLen);
         }
 
         private static bool EnsureHostSize(int width, int height)
@@ -263,9 +268,9 @@ namespace InkCanvas.LiquidGlassMagHost
         /// PrintWindow + 把 host DC 内容转成 BGRA 字节。
         /// BGRA 是 GDI GetDIBits 默认格式，跨进程传输最稳。
         /// </summary>
-        private static bool PrintHostToBgra(int width, int height, out int outW, out int outH, out int outStride, out byte[] pixels)
+        private static bool PrintHostToBgra(int width, int height, out int outW, out int outH, out int outStride, out byte[] pixels, out int bytesLen)
         {
-            outW = width; outH = height; outStride = width * 4; pixels = null;
+            outW = width; outH = height; outStride = width * 4; bytesLen = 0; pixels = null;
             IntPtr windowDc = IntPtr.Zero, memDc = IntPtr.Zero, hBitmap = IntPtr.Zero, oldBmp = IntPtr.Zero;
             try
             {
@@ -292,21 +297,24 @@ namespace InkCanvas.LiquidGlassMagHost
                     BiCompression = BI_RGB
                 };
                 int stride = width * 4;
-                var buffer = new byte[stride * height];
-                int got = GetDIBits(memDc, hBitmap, 0, (uint)height, buffer, ref bi, DIB_RGB_COLORS);
+                int needed = stride * height;
+                if (_readbackBuffer == null || _readbackBuffer.Length < needed)
+                    _readbackBuffer = new byte[needed];
+                int got = GetDIBits(memDc, hBitmap, 0, (uint)height, _readbackBuffer, ref bi, DIB_RGB_COLORS);
                 if (got == 0) return false;
 
                 // 全黑快速拒绝（GetDIBits 之前必须换出位图——我们这里 BitBlt 已结束，再换也不影响）
                 SelectObject(memDc, oldBmp);
                 oldBmp = IntPtr.Zero;
 
-                if (IsMostlyBlack(buffer, stride, width, height))
+                if (IsMostlyBlack(_readbackBuffer, stride, width, height))
                 {
                     Console.Error.WriteLine("MagHost: readback all-black");
                     return false;
                 }
 
-                pixels = buffer;
+                pixels = _readbackBuffer;
+                bytesLen = needed;
                 return true;
             }
             catch (Exception ex)

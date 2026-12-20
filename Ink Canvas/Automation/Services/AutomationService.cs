@@ -16,7 +16,7 @@ namespace Ink_Canvas.WorkflowAutomation.Services
     /// <summary>
     /// 自动化服务，负责管理工作流的生命周期、触发和恢复。
     /// </summary>
-    public class AutomationService : ObservableObject
+    public class AutomationService : ObservableObject, IDisposable
     {
         private readonly string _configsFolderPath;
         private readonly IServiceProvider _serviceProvider;
@@ -236,10 +236,20 @@ namespace Ink_Canvas.WorkflowAutomation.Services
         }
 
         private RulesetService _rulesetService;
-        public RulesetService RulesetService => _rulesetService ??= new RulesetService();
+        public RulesetService RulesetService =>
+            _rulesetService ??= (_serviceProvider?.GetService(typeof(IRulesetService)) as RulesetService) ?? new RulesetService();
 
         private ActionService _actionService;
-        public ActionService ActionService => _actionService ??= new ActionService();
+        public ActionService ActionService =>
+            _actionService ??= (_serviceProvider?.GetService(typeof(IActionService)) as ActionService) ?? new ActionService();
+
+        public void Dispose()
+        {
+            if (_rulesetService != null)
+            {
+                _rulesetService.StatusUpdated -= RulesetServiceOnStatusUpdated;
+            }
+        }
 
         private void LoadTrigger(Workflow workflow, TriggerSettings trigger)
         {

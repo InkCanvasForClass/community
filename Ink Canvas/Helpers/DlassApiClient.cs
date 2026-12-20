@@ -80,9 +80,9 @@ namespace Ink_Canvas.Helpers
                 };
 
                 var json = JsonConvert.SerializeObject(requestData);
-                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync("/oauth/token", content, cancellationToken);
+                using var response = await _httpClient.PostAsync("/oauth/token", content, cancellationToken);
                 var responseContent = await response.Content.ReadAsStringAsync();
 
                 if (response.IsSuccessStatusCode)
@@ -129,7 +129,7 @@ namespace Ink_Canvas.Helpers
                     token = await GetAccessTokenAsync(cancellationToken);
                 }
 
-                var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+                using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
 
                 if (requireAuth && !string.IsNullOrEmpty(token))
                 {
@@ -143,7 +143,7 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
-                var response = await _httpClient.SendAsync(request, cancellationToken);
+                using var response = await _httpClient.SendAsync(request, cancellationToken);
                 var content = await response.Content.ReadAsStringAsync();
 
                 if (response.IsSuccessStatusCode)
@@ -192,7 +192,7 @@ namespace Ink_Canvas.Helpers
                     token = await GetAccessTokenAsync(cancellationToken);
                 }
 
-                var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
 
                 if (requireAuth && !string.IsNullOrEmpty(token))
                 {
@@ -212,7 +212,7 @@ namespace Ink_Canvas.Helpers
                     request.Content = new StringContent(json, Encoding.UTF8, "application/json");
                 }
 
-                var response = await _httpClient.SendAsync(request, cancellationToken);
+                using var response = await _httpClient.SendAsync(request, cancellationToken);
                 var content = await response.Content.ReadAsStringAsync();
 
                 if (response.IsSuccessStatusCode)
@@ -261,7 +261,7 @@ namespace Ink_Canvas.Helpers
                     token = await GetAccessTokenAsync(cancellationToken);
                 }
 
-                var request = new HttpRequestMessage(HttpMethod.Put, endpoint);
+                using var request = new HttpRequestMessage(HttpMethod.Put, endpoint);
 
                 if (requireAuth && !string.IsNullOrEmpty(token))
                 {
@@ -282,7 +282,7 @@ namespace Ink_Canvas.Helpers
                     request.Content = new StringContent(json, Encoding.UTF8, "application/json");
                 }
 
-                var response = await _httpClient.SendAsync(request, cancellationToken);
+                using var response = await _httpClient.SendAsync(request, cancellationToken);
                 var content = await response.Content.ReadAsStringAsync();
 
                 if (response.IsSuccessStatusCode)
@@ -330,7 +330,7 @@ namespace Ink_Canvas.Helpers
                     token = await GetAccessTokenAsync(cancellationToken);
                 }
 
-                var request = new HttpRequestMessage(HttpMethod.Delete, endpoint);
+                using var request = new HttpRequestMessage(HttpMethod.Delete, endpoint);
 
                 if (requireAuth && !string.IsNullOrEmpty(token))
                 {
@@ -345,7 +345,7 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
-                var response = await _httpClient.SendAsync(request, cancellationToken);
+                using var response = await _httpClient.SendAsync(request, cancellationToken);
 
                 if (response.IsSuccessStatusCode)
                 {
@@ -392,17 +392,18 @@ namespace Ink_Canvas.Helpers
                     throw new FileNotFoundException($"文件不存在: {filePath}");
                 }
 
-                var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
 
                 // 设置白板认证头
                 request.Headers.Add("X-Board-ID", boardId);
                 request.Headers.Add("X-Secret-Key", secretKey);
 
                 // 创建multipart/form-data内容
-                var content = new MultipartFormDataContent();
+                using var content = new MultipartFormDataContent();
 
-                // 添加文件
-                var fileContent = new ByteArrayContent(File.ReadAllBytes(filePath));
+                // 流式添加文件，避免大文件整块读入 LOH
+                using var fileStream = File.OpenRead(filePath);
+                var fileContent = new StreamContent(fileStream);
                 var fileName = Path.GetFileName(filePath);
                 fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                 content.Add(fileContent, "file", fileName);
@@ -423,7 +424,7 @@ namespace Ink_Canvas.Helpers
 
                 request.Content = content;
 
-                var response = await _httpClient.SendAsync(request, cancellationToken);
+                using var response = await _httpClient.SendAsync(request, cancellationToken);
                 var responseContent = await response.Content.ReadAsStringAsync();
 
                 if (response.IsSuccessStatusCode)

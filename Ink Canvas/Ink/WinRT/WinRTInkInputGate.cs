@@ -497,7 +497,10 @@ namespace Ink_Canvas.Ink.WinRT
 
             RemoveTouch(pointerId);
             if (_inkingPointers.Count == 0 && _activeTouchPointers.Count == 0)
+            {
                 _cancelAll = false;
+                _canceledStrokePointers.Clear();
+            }
             LogGatePress(device, e, reason);
         }
 

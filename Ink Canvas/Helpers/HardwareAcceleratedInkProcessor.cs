@@ -14,20 +14,10 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     public class HardwareAcceleratedInkProcessor : IDisposable
     {
-        private readonly RenderTargetBitmap _renderTarget;
-        private readonly DrawingVisual _drawingVisual;
         private bool _isInitialized;
 
         public HardwareAcceleratedInkProcessor(int width = 1920, int height = 1080)
         {
-            // 创建硬件加速的渲染目标
-            _renderTarget = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-            _drawingVisual = new DrawingVisual();
-
-            // 启用硬件加速
-            RenderOptions.SetBitmapScalingMode(_drawingVisual, BitmapScalingMode.HighQuality);
-            RenderOptions.SetEdgeMode(_drawingVisual, EdgeMode.Aliased);
-
             _isInitialized = true;
         }
 
@@ -198,18 +188,6 @@ namespace Ink_Canvas.Helpers
         public void Dispose()
         {
             _isInitialized = false;
-            try
-            {
-                if (_renderTarget != null)
-                {
-                    if (_renderTarget.CanFreeze) _renderTarget.Freeze();
-                    _renderTarget.Clear();
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Ink] 释放 GPU 墨迹渲染资源失败: {ex.Message}", LogHelper.LogType.Info);
-            }
         }
     }
 

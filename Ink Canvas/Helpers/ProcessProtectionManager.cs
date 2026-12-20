@@ -234,7 +234,7 @@ namespace Ink_Canvas.Helpers
                     {
                         if (Enabled)
                         {
-                            Enable(rescanRoot: false, rescanDirs: dirsChain);
+                            RelockPaths(dirsChain, fallbackFiles?.Keys);
                         }
                     }
                     catch (Exception ex)
@@ -297,7 +297,10 @@ namespace Ink_Canvas.Helpers
                 {
                     if (Enabled)
                     {
-                        Enable(rescanRoot: false, rescanDirs: dirsToToggle);
+                        var filesToRelock = releasedFiles != null
+                            ? releasedFiles.Keys.Append(normalized)
+                            : new[] { normalized };
+                        RelockPaths(dirsToToggle, filesToRelock);
                     }
                 }
                 catch (Exception ex)
@@ -345,6 +348,34 @@ namespace Ink_Canvas.Helpers
         private static void Enable()
         {
             Enable(rescanRoot: true, rescanDirs: null);
+        }
+
+        /// <summary>
+        /// 仅重新锁定本次释放的目录与文件，避免每次写入递归遍历整个 App.RootPath。
+        /// </summary>
+        private static void RelockPaths(IEnumerable<string> dirs, IEnumerable<string> files)
+        {
+            if (dirs != null)
+            {
+                foreach (var d in dirs)
+                {
+                    if (!string.IsNullOrWhiteSpace(d) && Directory.Exists(d))
+                    {
+                        LockDirectory(d);
+                    }
+                }
+            }
+
+            if (files != null)
+            {
+                foreach (var f in files)
+                {
+                    if (!string.IsNullOrWhiteSpace(f) && File.Exists(f))
+                    {
+                        LockFile(f);
+                    }
+                }
+            }
         }
 
         /// <summary>

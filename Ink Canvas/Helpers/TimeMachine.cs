@@ -13,9 +13,16 @@ namespace Ink_Canvas.Helpers
 {
     public partial class TimeMachine
     {
+        public const int MaxUndoSteps = 100;
+        public const int CompactionSlack = 20;
+
         private readonly List<TimeMachineHistory> _currentStrokeHistory = new List<TimeMachineHistory>();
 
         private int _currentIndex = -1;
+        private int _baselineCount;
+
+        public int HistoryCount => _currentStrokeHistory.Count;
+        public int BaselineCount => _baselineCount;
 
         public delegate void OnUndoStateChange(bool status);
 
@@ -25,26 +32,39 @@ namespace Ink_Canvas.Helpers
 
         public event OnRedoStateChange OnRedoStateChanged;
 
+        private void TrimRedoBranch()
+        {
+            if (_currentIndex + 1 >= _currentStrokeHistory.Count) return;
+            int removeStart = _currentIndex + 1;
+            int removeCount = _currentStrokeHistory.Count - removeStart;
+            var discarded = _currentStrokeHistory.GetRange(removeStart, removeCount);
+            _currentStrokeHistory.RemoveRange(removeStart, removeCount);
+            ShutdownDiscardedMediaControls(discarded, _currentStrokeHistory);
+        }
+
+        private void AppendHistoryAndCompact(TimeMachineHistory entry)
+        {
+            TrimRedoBranch();
+            _currentStrokeHistory.Add(entry);
+            _currentIndex = _currentStrokeHistory.Count - 1;
+            MaybeCompactHistory();
+            NotifyUndoRedoState();
+        }
+
         public void CommitStrokeUserInputHistory(StrokeCollection stroke)
         {
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
-            _currentStrokeHistory.Add(new TimeMachineHistory(stroke, TimeMachineHistoryType.UserInput, false));
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
+            AppendHistoryAndCompact(new TimeMachineHistory(stroke, TimeMachineHistoryType.UserInput, false));
         }
 
         public bool TryReplaceLastUserInputHistory(StrokeCollection stroke)
         {
-            if (stroke == null || _currentIndex < 0 || _currentIndex >= _currentStrokeHistory.Count)
+            if (stroke == null || _currentIndex < _baselineCount || _currentIndex >= _currentStrokeHistory.Count)
             {
                 return false;
             }
 
             var item = _currentStrokeHistory[_currentIndex];
-            if (item is UInkGroupHistory || item.CommitType != TimeMachineHistoryType.UserInput || item.StrokeHasBeenCleared)
+            if (item is UInkGroupHistory || item.IsCompactedBaseline || item.CommitType != TimeMachineHistoryType.UserInput || item.StrokeHasBeenCleared)
             {
                 return false;
             }
@@ -56,16 +76,10 @@ namespace Ink_Canvas.Helpers
 
         public void CommitStrokeShapeHistory(StrokeCollection strokeToBeReplaced, StrokeCollection generatedStroke)
         {
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
-            _currentStrokeHistory.Add(new TimeMachineHistory(generatedStroke,
+            AppendHistoryAndCompact(new TimeMachineHistory(generatedStroke,
                 TimeMachineHistoryType.ShapeRecognition,
                 false,
                 strokeToBeReplaced));
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
         }
 
         public void CommitStrokeManipulationHistory(Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> stylusPointDictionary)
@@ -78,42 +92,24 @@ namespace Ink_Canvas.Helpers
             Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> drawingAttributes,
             Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms)
         {
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
-            _currentStrokeHistory.Add(
+            AppendHistoryAndCompact(
                 new TimeMachineHistory(stylusPointDictionary,
                     TimeMachineHistoryType.Manipulation)
                 {
                     DrawingAttributes = drawingAttributes,
                     ElementTransforms = elementTransforms
                 });
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
         }
         public void CommitStrokeDrawingAttributesHistory(Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> drawingAttributes)
         {
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
-            _currentStrokeHistory.Add(
+            AppendHistoryAndCompact(
                 new TimeMachineHistory(drawingAttributes,
                     TimeMachineHistoryType.DrawingAttributes));
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
         }
 
         public void CommitStrokeEraseHistory(StrokeCollection stroke, StrokeCollection sourceStroke = null)
         {
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
-            _currentStrokeHistory.Add(new TimeMachineHistory(stroke, TimeMachineHistoryType.Clear, true, sourceStroke));
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
+            AppendHistoryAndCompact(new TimeMachineHistory(stroke, TimeMachineHistoryType.Clear, true, sourceStroke));
         }
 
         public void ClearStrokeHistory()
@@ -121,12 +117,13 @@ namespace Ink_Canvas.Helpers
             LogHelper.WriteLogToFile($"[Ink] 撤销历史已清空 (原有 {_currentStrokeHistory.Count} 条)", LogHelper.LogType.Info);
             _currentStrokeHistory.Clear();
             _currentIndex = -1;
+            _baselineCount = 0;
             NotifyUndoRedoState();
         }
 
         public TimeMachineHistory Undo()
         {
-            if (_currentIndex < 0 || _currentIndex >= _currentStrokeHistory.Count)
+            if (_currentIndex < _baselineCount || _currentIndex >= _currentStrokeHistory.Count)
             {
                 return null;
             }
@@ -138,7 +135,7 @@ namespace Ink_Canvas.Helpers
                 var entry = _currentStrokeHistory[_currentIndex--];
                 entry.StrokeHasBeenCleared = !entry.StrokeHasBeenCleared;
                 items.Add(entry);
-            } while (item.UndoGroupId != Guid.Empty && _currentIndex >= 0 &&
+            } while (item.UndoGroupId != Guid.Empty && _currentIndex >= _baselineCount &&
                      _currentStrokeHistory[_currentIndex].UndoGroupId == item.UndoGroupId);
             OnUndoStateChanged?.Invoke(CanUndo);
             OnRedoStateChanged?.Invoke(CanRedo);
@@ -174,12 +171,12 @@ namespace Ink_Canvas.Helpers
         internal void CommitHistoryGroup(List<TimeMachineHistory> items)
         {
             if (items.Count == 0) return;
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, _currentStrokeHistory.Count - _currentIndex - 1);
+            TrimRedoBranch();
             var groupId = items.Count > 1 ? Guid.NewGuid() : Guid.Empty;
             foreach (var item in items) item.UndoGroupId = groupId;
             _currentStrokeHistory.AddRange(items);
             _currentIndex = _currentStrokeHistory.Count - 1;
+            MaybeCompactHistory();
             NotifyUndoRedoState();
         }
 
@@ -193,10 +190,7 @@ namespace Ink_Canvas.Helpers
 
         public TimeMachineHistory[] ExportTimeMachineHistory()
         {
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
+            TrimRedoBranch();
             return _currentStrokeHistory.ToArray();
         }
 
@@ -204,10 +198,22 @@ namespace Ink_Canvas.Helpers
         {
             LogHelper.WriteLogToFile($"[Ink] 撤销历史已导入: {sourceHistory?.Length ?? 0} 条", LogHelper.LogType.Info);
             _currentStrokeHistory.Clear();
-            _currentStrokeHistory.AddRange(sourceHistory);
+            if (sourceHistory != null && sourceHistory.Length > 0)
+                _currentStrokeHistory.AddRange(sourceHistory);
             _currentIndex = _currentStrokeHistory.Count - 1;
+            _baselineCount = ComputeBaselineCount();
             NotifyUndoRedoState();
             return true;
+        }
+
+        private int ComputeBaselineCount()
+        {
+            for (int i = _currentStrokeHistory.Count - 1; i >= 0; i--)
+            {
+                if (_currentStrokeHistory[i].IsCompactedBaseline)
+                    return i + 1;
+            }
+            return 0;
         }
         private void NotifyUndoRedoState()
         {
@@ -216,7 +222,7 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>当前历史是否允许撤销。</summary>
-        public bool CanUndo => _currentIndex > -1;
+        public bool CanUndo => _currentIndex >= _baselineCount;
 
         /// <summary>当前历史是否允许重做。</summary>
         public bool CanRedo => _currentStrokeHistory.Count > 0 && _currentStrokeHistory.Count - _currentIndex - 1 > 0;
@@ -256,6 +262,7 @@ namespace Ink_Canvas.Helpers
     public class TimeMachineHistory
     {
         internal Guid UndoGroupId;
+        internal bool IsCompactedBaseline;
         internal TimeMachineHistory[] GroupedHistories;
         public TimeMachineHistoryType CommitType;
         public bool StrokeHasBeenCleared;
@@ -365,26 +372,14 @@ namespace Ink_Canvas.Helpers
     {
         public void CommitElementInsertHistory(UIElement element)
         {
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
-            _currentStrokeHistory.Add(new TimeMachineHistory(element, TimeMachineHistoryType.ElementInsert));
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
+            AppendHistoryAndCompact(new TimeMachineHistory(element, TimeMachineHistoryType.ElementInsert));
         }
 
         public void CommitElementRemoveHistory(UIElement element)
         {
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
             var history = new TimeMachineHistory(element, TimeMachineHistoryType.ElementInsert);
             history.StrokeHasBeenCleared = true; // 标记为已清除
-            _currentStrokeHistory.Add(history);
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
+            AppendHistoryAndCompact(history);
         }
 
         public void CommitPluginStateHistory(string pluginId, string beforeState, string afterState)
@@ -394,14 +389,7 @@ namespace Ink_Canvas.Helpers
             if (beforeState == null) throw new ArgumentNullException(nameof(beforeState));
             if (afterState == null) throw new ArgumentNullException(nameof(afterState));
 
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
-
-            _currentStrokeHistory.Add(new TimeMachineHistory(pluginId, beforeState, afterState));
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
+            AppendHistoryAndCompact(new TimeMachineHistory(pluginId, beforeState, afterState));
         }
 
         /// <summary>
@@ -413,11 +401,7 @@ namespace Ink_Canvas.Helpers
             if (element == null || string.IsNullOrWhiteSpace(previousState) || string.IsNullOrWhiteSpace(currentState)
                 || string.Equals(previousState, currentState, StringComparison.Ordinal))
                 return;
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-                _currentStrokeHistory.RemoveRange(_currentIndex + 1, (_currentStrokeHistory.Count - 1) - _currentIndex);
-            _currentStrokeHistory.Add(new TimeMachineHistory(element, previousState, currentState));
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
+            AppendHistoryAndCompact(new TimeMachineHistory(element, previousState, currentState));
         }
 
         public void CommitPluginInkConversionHistory(
@@ -434,20 +418,271 @@ namespace Ink_Canvas.Helpers
             if (consumedStrokes.Count == 0)
                 throw new ArgumentException("At least one consumed stroke is required.", nameof(consumedStrokes));
 
-            if (_currentIndex + 1 < _currentStrokeHistory.Count)
-            {
-                _currentStrokeHistory.RemoveRange(
-                    _currentIndex + 1,
-                    (_currentStrokeHistory.Count - 1) - _currentIndex);
-            }
-
-            _currentStrokeHistory.Add(new TimeMachineHistory(
+            AppendHistoryAndCompact(new TimeMachineHistory(
                 pluginId,
                 beforeState,
                 afterState,
                 consumedStrokes));
-            _currentIndex = _currentStrokeHistory.Count - 1;
-            NotifyUndoRedoState();
+        }
+
+        private static bool IsBarrierEntry(TimeMachineHistory entry) =>
+            entry.CommitType == TimeMachineHistoryType.ElementEdit
+            || entry.CommitType == TimeMachineHistoryType.PluginStateChange
+            || entry.CommitType == TimeMachineHistoryType.PluginInkConversion;
+
+        private void MaybeCompactHistory()
+        {
+            int appliedCount = _currentIndex + 1;
+            int undoableCount = appliedCount - _baselineCount;
+            if (undoableCount <= MaxUndoSteps + CompactionSlack)
+                return;
+
+            // 严禁跨过或移位任何 UInkGroupHistory（UInk 媒体恢复按索引引用该条目）
+            int lastUInkGroupIndex = -1;
+            for (int i = 0; i < appliedCount; i++)
+            {
+                if (_currentStrokeHistory[i] is UInkGroupHistory)
+                    lastUInkGroupIndex = i;
+            }
+
+            // 严禁跨过或移位任何 UInkGroupHistory（UInk 媒体恢复按索引引用该条目）；
+            // 从 lastUInkGroupIndex + 1 起折叠，使既有基线条目也能与新淘汰区间合并，避免基线随多次压缩线性增长。
+            int startIndex = lastUInkGroupIndex + 1;
+            int targetEvictEnd = appliedCount - MaxUndoSteps;
+            if (targetEvictEnd <= Math.Max(_baselineCount, startIndex))
+                return;
+
+            // 保持 UndoGroupId 事务组完整，不从组中间截断
+            int evictEnd = targetEvictEnd;
+            while (evictEnd > startIndex &&
+                   evictEnd < _currentStrokeHistory.Count &&
+                   _currentStrokeHistory[evictEnd - 1].UndoGroupId != Guid.Empty &&
+                   _currentStrokeHistory[evictEnd].UndoGroupId == _currentStrokeHistory[evictEnd - 1].UndoGroupId)
+            {
+                evictEnd--;
+            }
+
+            if (evictEnd <= startIndex)
+                return;
+
+            var discarded = _currentStrokeHistory.GetRange(startIndex, evictEnd - startIndex);
+
+            // 若 startIndex 之后没有既有基线，则先用 [0..startIndex-1] 初始化可见成员集合（仅用于跨 barrier 生成精确差量）
+            var aliveStrokes = new HashSet<Stroke>(ReferenceEqualityComparer.Instance);
+            var aliveElements = new HashSet<UIElement>(ReferenceEqualityComparer.Instance);
+            if (startIndex > 0)
+            {
+                var prior = new TimeMachineHistory[startIndex];
+                _currentStrokeHistory.CopyTo(0, prior, 0, startIndex);
+                var priorSnap = new UInkHistorySnapshot(prior);
+                foreach (var s in priorSnap.Visible<Stroke>()) aliveStrokes.Add(s);
+                foreach (var el in priorSnap.Visible<UIElement>()) aliveElements.Add(el);
+            }
+
+            var newBaselineEntries = new List<TimeMachineHistory>();
+            int segStart = startIndex;
+
+            void FlushSegment(int segEndExclusive)
+            {
+                if (segEndExclusive <= segStart) return;
+                int segLen = segEndExclusive - segStart;
+                var replayInput = new List<TimeMachineHistory>(segLen + aliveStrokes.Count + aliveElements.Count);
+                if (aliveStrokes.Count > 0)
+                {
+                    var seedStrokes = new StrokeCollection();
+                    foreach (var s in aliveStrokes) seedStrokes.Add(s);
+                    replayInput.Add(new TimeMachineHistory(seedStrokes, TimeMachineHistoryType.UserInput, false));
+                }
+                foreach (var el in aliveElements)
+                    replayInput.Add(new TimeMachineHistory(el, TimeMachineHistoryType.ElementInsert));
+                for (int k = segStart; k < segEndExclusive; k++)
+                    replayInput.Add(_currentStrokeHistory[k]);
+
+                var snap = new UInkHistorySnapshot(replayInput.ToArray());
+                var afterStrokes = new HashSet<Stroke>(ReferenceEqualityComparer.Instance);
+                var addedStrokes = new StrokeCollection();
+                foreach (var s in snap.Visible<Stroke>())
+                {
+                    afterStrokes.Add(s);
+                    if (!aliveStrokes.Contains(s))
+                        addedStrokes.Add(s);
+                }
+
+                var removedStrokes = new StrokeCollection();
+                foreach (var s in aliveStrokes)
+                {
+                    if (!afterStrokes.Contains(s))
+                        removedStrokes.Add(s);
+                }
+
+                if (addedStrokes.Count > 0)
+                {
+                    newBaselineEntries.Add(new TimeMachineHistory(addedStrokes, TimeMachineHistoryType.UserInput, false)
+                    {
+                        IsCompactedBaseline = true
+                    });
+                }
+                if (removedStrokes.Count > 0)
+                {
+                    newBaselineEntries.Add(new TimeMachineHistory(removedStrokes, TimeMachineHistoryType.Clear, true)
+                    {
+                        IsCompactedBaseline = true
+                    });
+                }
+
+                // 保留仍存活笔画在被压缩区间内的最终点集与绘制属性
+                Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> pointUpdates = null;
+                Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> attrUpdates = null;
+                foreach (var s in afterStrokes)
+                {
+                    if (snap.TryGetPoints(s, out var pts))
+                    {
+                        pointUpdates ??= new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
+                        pointUpdates[s] = Tuple.Create(pts, pts);
+                    }
+                    if (snap.TryGetAttributes(s, out var da))
+                    {
+                        attrUpdates ??= new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
+                        var finalDa = da.NeedsClone ? da.Value.Clone() : da.Value;
+                        attrUpdates[s] = Tuple.Create(finalDa, finalDa);
+                    }
+                }
+
+                var afterElements = new HashSet<UIElement>(ReferenceEqualityComparer.Instance);
+                var addedElements = new List<UIElement>();
+                foreach (var el in snap.Visible<UIElement>())
+                {
+                    afterElements.Add(el);
+                    if (!aliveElements.Contains(el))
+                        addedElements.Add(el);
+                }
+                var removedElements = new List<UIElement>();
+                foreach (var el in aliveElements)
+                {
+                    if (!afterElements.Contains(el))
+                        removedElements.Add(el);
+                }
+
+                foreach (var el in addedElements)
+                {
+                    newBaselineEntries.Add(new TimeMachineHistory(el, TimeMachineHistoryType.ElementInsert)
+                    {
+                        IsCompactedBaseline = true
+                    });
+                }
+                foreach (var el in removedElements)
+                {
+                    newBaselineEntries.Add(new TimeMachineHistory(el, TimeMachineHistoryType.ElementInsert)
+                    {
+                        StrokeHasBeenCleared = true,
+                        IsCompactedBaseline = true
+                    });
+                }
+
+                Dictionary<UIElement, Tuple<Transform, Transform>> transformUpdates = null;
+                if (snap.ElementTransforms.Count > 0)
+                {
+                    foreach (var pair in snap.ElementTransforms)
+                    {
+                        if (!afterElements.Contains(pair.Key)) continue;
+                        transformUpdates ??= new Dictionary<UIElement, Tuple<Transform, Transform>>();
+                        transformUpdates[pair.Key] = Tuple.Create(pair.Value, pair.Value);
+                    }
+                }
+
+                if (pointUpdates != null || attrUpdates != null || transformUpdates != null)
+                {
+                    newBaselineEntries.Add(new TimeMachineHistory(pointUpdates, TimeMachineHistoryType.Manipulation)
+                    {
+                        DrawingAttributes = attrUpdates,
+                        ElementTransforms = transformUpdates,
+                        IsCompactedBaseline = true
+                    });
+                }
+
+                aliveStrokes = afterStrokes;
+                aliveElements = afterElements;
+            }
+
+            for (int i = startIndex; i < evictEnd; i++)
+            {
+                var entry = _currentStrokeHistory[i];
+                if (!IsBarrierEntry(entry)) continue;
+
+                FlushSegment(i);
+                entry.IsCompactedBaseline = true;
+                entry.UndoGroupId = Guid.Empty;
+                newBaselineEntries.Add(entry);
+
+                if (entry.CommitType == TimeMachineHistoryType.PluginInkConversion && entry.CurrentStroke != null)
+                {
+                    foreach (Stroke s in entry.CurrentStroke)
+                    {
+                        if (entry.StrokeHasBeenCleared) aliveStrokes.Remove(s);
+                        else aliveStrokes.Add(s);
+                    }
+                }
+                segStart = i + 1;
+            }
+            FlushSegment(evictEnd);
+
+            int removedCount = evictEnd - startIndex;
+            _currentStrokeHistory.RemoveRange(startIndex, removedCount);
+            _currentStrokeHistory.InsertRange(startIndex, newBaselineEntries);
+
+            int delta = newBaselineEntries.Count - removedCount;
+            _currentIndex += delta;
+            _baselineCount = ComputeBaselineCount();
+
+            ShutdownDiscardedMediaControls(discarded, _currentStrokeHistory);
+        }
+
+        private static void ShutdownDiscardedMediaControls(
+            IEnumerable<TimeMachineHistory> discarded,
+            IEnumerable<TimeMachineHistory> remaining)
+        {
+            HashSet<UIElement> retainedElements = null;
+            foreach (var entry in remaining)
+                CollectReferencedElements(entry, ref retainedElements);
+
+            HashSet<UIElement> candidateElements = null;
+            foreach (var entry in discarded)
+                CollectReferencedElements(entry, ref candidateElements);
+
+            if (candidateElements == null) return;
+            foreach (var element in candidateElements)
+            {
+                if (retainedElements != null && retainedElements.Contains(element)) continue;
+                if (element is Ink_Canvas.Controls.CanvasMediaControl mediaControl)
+                {
+                    try { mediaControl.Shutdown(); }
+                    catch (Exception ex) { LogHelper.WriteLogToFile($"[TimeMachine] 释放废弃媒体控件失败: {ex.Message}", LogHelper.LogType.Warning); }
+                }
+            }
+        }
+
+        private static void CollectReferencedElements(TimeMachineHistory entry, ref HashSet<UIElement> set)
+        {
+            if (entry == null) return;
+            if (entry.InsertedElement != null)
+                (set ??= new HashSet<UIElement>(ReferenceEqualityComparer.Instance)).Add(entry.InsertedElement);
+            if (entry.EditedElement != null)
+                (set ??= new HashSet<UIElement>(ReferenceEqualityComparer.Instance)).Add(entry.EditedElement);
+            if (entry.ElementTransforms != null)
+            {
+                foreach (var key in entry.ElementTransforms.Keys)
+                    if (key != null) (set ??= new HashSet<UIElement>(ReferenceEqualityComparer.Instance)).Add(key);
+            }
+            if (entry is UInkGroupHistory group && group.Elements != null)
+            {
+                foreach (var el in group.Elements)
+                    if (el != null) (set ??= new HashSet<UIElement>(ReferenceEqualityComparer.Instance)).Add(el);
+            }
+            if (entry.GroupedHistories != null)
+            {
+                foreach (var child in entry.GroupedHistories)
+                    CollectReferencedElements(child, ref set);
+            }
         }
     }
 }

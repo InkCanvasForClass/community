@@ -388,12 +388,16 @@ namespace Ink_Canvas.Helpers
                 sb.Children.Add(fadeOutAnimation);
                 sb.Children.Add(slideAnimation);
 
-                sb.Completed += (s, e) =>
+                EventHandler completed = null;
+                completed = (s, e) =>
                 {
+                    sb.Completed -= completed;
                     element.Visibility = Visibility.Collapsed;
                 };
+                sb.Completed += completed;
 
-                target.RenderTransform = new TranslateTransform();
+                if (target.RenderTransform is not TranslateTransform || target.RenderTransform.IsFrozen)
+                    target.RenderTransform = new TranslateTransform();
                 sb.Begin((FrameworkElement)target);
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -418,10 +422,13 @@ namespace Ink_Canvas.Helpers
 
             sb.Children.Add(fadeOutAnimation);
 
-            sb.Completed += (s, e) =>
+            EventHandler completed = null;
+            completed = (s, e) =>
             {
+                sb.Completed -= completed;
                 element.Visibility = Visibility.Collapsed;
             };
+            sb.Completed += completed;
 
             sb.Begin((FrameworkElement)element);
         }

@@ -814,6 +814,21 @@ namespace Ink_Canvas.Windows.SettingsViews
             SettingsActionHub.ThemeChangeRequested -= OnThemeChangeRequested;
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnSystemUserPreferenceChanged;
 
+            if (_pendingBackdropApply != null)
+            {
+                CompositionTarget.Rendering -= _pendingBackdropApply;
+                _pendingBackdropApply = null;
+            }
+
+            if (RootFrame != null)
+            {
+                if (RootFrame.Content is Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage currentPage)
+                    currentPage.DetachSharedTheme();
+                RootFrame.Content = null;
+                while (RootFrame.CanGoBack)
+                    RootFrame.RemoveBackEntry();
+            }
+
             _navItems.Clear();
             _navSections.Clear();
             _navSectionPanels.Clear();
@@ -822,6 +837,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             _pluginPageInfos.Clear();
             _entryOrder.Clear();
             SettingsPageCache.Clear();
+            Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage.ReleaseSharedTheme();
         }
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -1153,9 +1169,16 @@ namespace Ink_Canvas.Windows.SettingsViews
 
                     if (iconPath != null)
                     {
+                        var bmp = new BitmapImage();
+                        bmp.BeginInit();
+                        bmp.UriSource = new Uri(iconPath, UriKind.Absolute);
+                        bmp.DecodePixelWidth = 32;
+                        bmp.CacheOption = BitmapCacheOption.OnLoad;
+                        bmp.EndInit();
+                        bmp.Freeze();
                         return new System.Windows.Controls.Image
                         {
-                            Source = new BitmapImage(new Uri(iconPath, UriKind.Absolute)),
+                            Source = bmp,
                             Width = 18,
                             Height = 18,
                             VerticalAlignment = VerticalAlignment.Center,

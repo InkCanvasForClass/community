@@ -1857,10 +1857,7 @@ namespace Ink_Canvas.Helpers
                 // 移除事件监听器
                 if (_mainWindow != null)
                 {
-                    if (_isMultiScreenMode)
-                    {
-                        _mainWindow.LocationChanged -= OnWindowLocationChanged;
-                    }
+                    _mainWindow.LocationChanged -= OnWindowLocationChanged;
 
                     _mainWindow.GotFocus -= OnWindowGotFocus;
                     _mainWindow.LostFocus -= OnWindowLostFocus;

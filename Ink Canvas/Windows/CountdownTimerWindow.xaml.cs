@@ -114,6 +114,7 @@ namespace Ink_Canvas
 
         SoundPlayer player = new SoundPlayer();
         MediaPlayer mediaPlayer = new MediaPlayer();
+        private string _tempSoundPath;
 
         int hour = 0;
         int minute = 1;
@@ -534,8 +535,9 @@ namespace Ink_Canvas
                 }
                 else
                 {
-                    // 播放默认铃声
-                    string tempPath = System.IO.Path.GetTempFileName() + ".wav";
+                    // 播放默认铃声（复用或清理旧临时文件）
+                    DeleteTempSoundFile();
+                    string tempPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"icc_timer_{Guid.NewGuid():N}.wav");
                     using (var stream = Properties.Resources.TimerDownNotice)
                     {
                         using (var fileStream = new System.IO.FileStream(tempPath, System.IO.FileMode.Create))
@@ -543,6 +545,7 @@ namespace Ink_Canvas
                             stream.CopyTo(fileStream);
                         }
                     }
+                    _tempSoundPath = tempPath;
                     mediaPlayer.Open(new Uri(tempPath));
                 }
 
@@ -555,9 +558,31 @@ namespace Ink_Canvas
             }
         }
 
+        private void DeleteTempSoundFile()
+        {
+            if (string.IsNullOrEmpty(_tempSoundPath)) return;
+            try
+            {
+                if (System.IO.File.Exists(_tempSoundPath))
+                    System.IO.File.Delete(_tempSoundPath);
+            }
+            catch { }
+            _tempSoundPath = null;
+        }
+
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             isTimerRunning = false;
+            try
+            {
+                timer.Stop();
+                timer.Elapsed -= Timer_Elapsed;
+                timer.Dispose();
+            }
+            catch { }
+            try { mediaPlayer.Close(); } catch { }
+            try { player.Dispose(); } catch { }
+            DeleteTempSoundFile();
         }
 
         private void BtnClose_MouseUp(object sender, MouseButtonEventArgs e)

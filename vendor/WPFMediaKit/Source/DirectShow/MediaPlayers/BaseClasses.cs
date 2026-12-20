@@ -483,13 +483,15 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         /// </summary>
         public event NewAllocatorSurfaceDelegate NewAllocatorSurface;
 
+        private bool m_disposed;
+
         /// <summary>
         /// Frees any remaining memory
         /// </summary>
         public void Dispose()
         {
             Dispose(true);
-            //GC.SuppressFinalize(this);
+            GC.SuppressFinalize(this);
         }
 
         /// <summary>
@@ -497,8 +499,10 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         /// </summary>
         protected virtual void Dispose(bool disposing)
         {
-            //if (m_disposed)
-            //    return;
+            if (m_disposed)
+                return;
+
+            m_disposed = true;
 
             if (!disposing)
                 return;
@@ -1247,37 +1251,45 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         protected static IBaseFilter AddFilterByName(IGraphBuilder graphBuilder, Guid deviceCategory, string friendlyName)
         {
             var devices = DsDevice.GetDevicesOfCat(deviceCategory);
-
-            var deviceList = (from d in devices
-                              where d.Name == friendlyName
-                              select d).ToList();
-            DsDevice device = deviceList.FirstOrDefault();
-
-            foreach (var item in deviceList)
+            try
             {
-                if (item != device)
-                    item.Dispose();
-            }
+                var deviceList = (from d in devices
+                                  where d.Name == friendlyName
+                                  select d).ToList();
+                DsDevice device = deviceList.FirstOrDefault();
 
-            return AddFilterByDevice(graphBuilder, device);
+                return AddFilterByDevice(graphBuilder, device);
+            }
+            finally
+            {
+                if (devices != null)
+                {
+                    foreach (var item in devices)
+                        item?.Dispose();
+                }
+            }
         }
 
         protected static IBaseFilter AddFilterByDevicePath(IGraphBuilder graphBuilder, Guid deviceCategory, string devicePath)
         {
             var devices = DsDevice.GetDevicesOfCat(deviceCategory);
-
-            var deviceList = (from d in devices
-                              where d.DevicePath == devicePath
-                              select d).ToList();
-            DsDevice device = deviceList.FirstOrDefault();
-
-            foreach (var item in deviceList)
+            try
             {
-                if (item != device)
-                    item.Dispose();
-            }
+                var deviceList = (from d in devices
+                                  where d.DevicePath == devicePath
+                                  select d).ToList();
+                DsDevice device = deviceList.FirstOrDefault();
 
-            return AddFilterByDevice(graphBuilder, device);
+                return AddFilterByDevice(graphBuilder, device);
+            }
+            finally
+            {
+                if (devices != null)
+                {
+                    foreach (var item in devices)
+                        item?.Dispose();
+                }
+            }
         }
 
         private static IBaseFilter AddFilterByDevice(IGraphBuilder graphBuilder, DsDevice device)

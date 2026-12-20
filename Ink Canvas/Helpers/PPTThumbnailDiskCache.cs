@@ -180,8 +180,16 @@ namespace Ink_Canvas.Helpers
 
                 // Force the decoder to materialize the full pixel payload. Creating a decoder
                 // alone may defer errors until the frame is actually consumed.
-                var pixels = new byte[(int)bufferLength];
-                frame.CopyPixels(new Int32Rect(0, 0, width, height), pixels, (int)stride, 0);
+                var pool = System.Buffers.ArrayPool<byte>.Shared;
+                var pixels = pool.Rent((int)bufferLength);
+                try
+                {
+                    frame.CopyPixels(new Int32Rect(0, 0, width, height), pixels, (int)stride, 0);
+                }
+                finally
+                {
+                    pool.Return(pixels);
+                }
             }
 
             cancellationToken.ThrowIfCancellationRequested();

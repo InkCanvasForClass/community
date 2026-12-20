@@ -1505,6 +1505,7 @@ namespace Ink_Canvas
             }
             // 加载设置
             LoadSettings(true);
+            App.ClearCachedSettingsJson();
             LogHelper.WriteLogToFile("[Startup] 设置加载完成", LogHelper.LogType.Info);
             // 设置是在子元素 Loaded 之后才载入的，InkHostElement 首次 Loaded 时读不到真实开关；
             // 这里补一次启动，避免“设置本来是开的，但墨水线程从未启动”。
@@ -2019,6 +2020,8 @@ namespace Ink_Canvas
             // 先停输入栈：后续清理会让 inkCanvas/页面陆续失效，输入线程不应再投递新触点。
             ShutdownRawInputStack();
             ShutdownGpuInkHost();
+            DisposeWinRTInkOverlay();
+            Helpers.InkLiveRender.Shutdown();
 
             // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。
             // 先等待保存，再启动退出保险丝，避免保险丝提前中断写入。
@@ -2044,6 +2047,20 @@ namespace Ink_Canvas
             {
                 LogHelper.WriteLogToFile($"MainWindow | 取消系统事件订阅失败: {ex.Message}", LogHelper.LogType.Warning);
             }
+            try
+            {
+                Helpers.GlobalTouchInput.ContactsEnded -= NotifyCanvasInputIdle;
+                NotificationCenterService.NotificationRequested -= NotificationCenterService_NotificationRequested;
+                AnnouncementService.UnreadCountChanged -= OnAnnouncementUnreadCountChanged;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"MainWindow | 取消静态事件订阅失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+            try { _notificationProviderCancellation.Cancel(); _notificationProviderCancellation.Dispose(); } catch { }
+            try { _announcementService = null; } catch { }
+            try { _chickenSoupAutoRotationTimer?.Stop(); _chickenSoupAutoRotationTimer = null; } catch { }
+            try { _inkSmoothingManager?.Dispose(); _inkSmoothingManager = null; } catch { }
             _systemThemeRetryTimer?.Stop();
             // 玻璃浮动栏刻意不设 Owner，必须显式关闭，否则残留窗口会挡住进程退出
             HideLiquidGlassBar();
@@ -2495,13 +2512,16 @@ namespace Ink_Canvas
 
                 try
                 {
+                    var oldCursor = _cachedCustomCursor;
                     _cachedCustomCursor = new Cursor(path);
                     _cachedCustomCursorPath = path;
+                    oldCursor?.Dispose();
                     return _cachedCustomCursor;
                 }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"加载自定义光标失败 ({path}): {ex.Message}", LogHelper.LogType.Error);
+                    _cachedCustomCursor?.Dispose();
                     _cachedCustomCursor = null;
                     _cachedCustomCursorPath = null;
                     return null;

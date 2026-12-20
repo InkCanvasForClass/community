@@ -41,7 +41,18 @@ namespace Ink_Canvas.Helpers
         #region Private Fields
         private readonly MainWindow _mainWindow;
         private readonly Dispatcher _dispatcher;
+        private sealed class SegmentedAnimationState
+        {
+            public FrameworkElement Container;
+            public readonly List<(DispatcherTimer Timer, EventHandler Handler)> Timers = new List<(DispatcherTimer, EventHandler)>();
+            public DispatcherTimer SafetyTimer;
+            public EventHandler SafetyHandler;
+            public bool CleanedUp;
+        }
+
         private readonly Dictionary<Stroke, DispatcherTimer> _fadeTimers;
+        private readonly Dictionary<Stroke, EventHandler> _fadeTimerHandlers;
+        private readonly Dictionary<Stroke, SegmentedAnimationState> _segmentedAnimations;
         private readonly Dictionary<Stroke, UIElement> _strokeVisuals;
         private readonly Dictionary<Stroke, Point> _strokeStartPoints;
         private readonly Dictionary<Stroke, Point> _strokeEndPoints;
@@ -54,6 +65,8 @@ namespace Ink_Canvas.Helpers
             _mainWindow = mainWindow ?? throw new ArgumentNullException(nameof(mainWindow));
             _dispatcher = _mainWindow.Dispatcher;
             _fadeTimers = new Dictionary<Stroke, DispatcherTimer>();
+            _fadeTimerHandlers = new Dictionary<Stroke, EventHandler>();
+            _segmentedAnimations = new Dictionary<Stroke, SegmentedAnimationState>();
             _strokeVisuals = new Dictionary<Stroke, UIElement>();
             _strokeStartPoints = new Dictionary<Stroke, Point>();
             _strokeEndPoints = new Dictionary<Stroke, Point>();
@@ -82,6 +95,9 @@ namespace Ink_Canvas.Helpers
                     _mainWindow.inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
                 }
 
+                var strokeVisual = CreateStrokeVisual(stroke);
+                if (strokeVisual == null) return;
+
                 _strokeStartPoints[stroke] = startPoint;
                 _strokeEndPoints[stroke] = endPoint;
 
@@ -98,8 +114,8 @@ namespace Ink_Canvas.Helpers
 
                 _strokeAnimationDurations[stroke] = animationDuration;
 
-                var strokeVisual = CreateStrokeVisual(stroke);
-                if (strokeVisual == null) return;
+                StopAndRemoveFadeTimer(stroke);
+                CancelSegmentedAnimation(stroke);
 
                 _strokeVisuals[stroke] = strokeVisual;
 
@@ -112,13 +128,15 @@ namespace Ink_Canvas.Helpers
                 tickHandler = (sender, e) =>
                 {
                     timer.Tick -= tickHandler;  // 解除订阅，打破 timer → lambda → timer 循环引用
-                    StartFadeAnimation(stroke);
-                    timer.Stop();
+                    _fadeTimerHandlers.Remove(stroke);
                     _fadeTimers.Remove(stroke);
+                    timer.Stop();
+                    StartFadeAnimation(stroke);
                 };
                 timer.Tick += tickHandler;
 
                 _fadeTimers[stroke] = timer;
+                _fadeTimerHandlers[stroke] = tickHandler;
                 timer.Start();
 
                 // 将视觉元素添加到画布上
@@ -154,6 +172,73 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        private void StopAndRemoveFadeTimer(Stroke stroke)
+        {
+            if (_fadeTimers.TryGetValue(stroke, out var timer))
+            {
+                timer.Stop();
+                if (_fadeTimerHandlers.TryGetValue(stroke, out var handler))
+                {
+                    timer.Tick -= handler;
+                    _fadeTimerHandlers.Remove(stroke);
+                }
+                _fadeTimers.Remove(stroke);
+            }
+        }
+
+        private void CancelSegmentedAnimation(Stroke stroke)
+        {
+            if (!_segmentedAnimations.TryGetValue(stroke, out var state)) return;
+            _segmentedAnimations.Remove(stroke);
+            CleanupSegmentedState(state);
+        }
+
+        private void CleanupSegmentedState(SegmentedAnimationState state)
+        {
+            if (state == null || state.CleanedUp) return;
+            state.CleanedUp = true;
+
+            foreach (var (t, h) in state.Timers)
+            {
+                t.Stop();
+                if (h != null) t.Tick -= h;
+            }
+            state.Timers.Clear();
+
+            if (state.SafetyTimer != null)
+            {
+                state.SafetyTimer.Stop();
+                if (state.SafetyHandler != null) state.SafetyTimer.Tick -= state.SafetyHandler;
+                state.SafetyTimer = null;
+                state.SafetyHandler = null;
+            }
+
+            if (state.Container != null)
+            {
+                var container = state.Container;
+                state.Container = null;
+                void RemoveContainer()
+                {
+                    try
+                    {
+                        var parent = _mainWindow.inkCanvas?.Parent as Panel;
+                        if (parent != null && parent.Children.Contains(container))
+                        {
+                            parent.Children.Remove(container);
+                        }
+                        else if (_mainWindow.inkCanvas != null && _mainWindow.inkCanvas.Children.Contains(container))
+                        {
+                            _mainWindow.inkCanvas.Children.Remove(container);
+                        }
+                    }
+                    catch { }
+                }
+
+                if (_dispatcher.CheckAccess()) RemoveContainer();
+                else _dispatcher.InvokeAsync(RemoveContainer);
+            }
+        }
+
         /// <summary>
         /// 移除墨迹
         /// </summary>
@@ -164,11 +249,8 @@ namespace Ink_Canvas.Helpers
 
             try
             {
-                if (_fadeTimers.TryGetValue(stroke, out var timer))
-                {
-                    timer.Stop();
-                    _fadeTimers.Remove(stroke);
-                }
+                StopAndRemoveFadeTimer(stroke);
+                CancelSegmentedAnimation(stroke);
 
                 if (_strokeVisuals.TryGetValue(stroke, out var visual))
                 {
@@ -213,12 +295,30 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                foreach (var timer in _fadeTimers.Values)
+                foreach (var kvp in _fadeTimers)
                 {
-                    timer.Stop();
+                    kvp.Value.Stop();
+                    if (_fadeTimerHandlers.TryGetValue(kvp.Key, out var handler))
+                    {
+                        kvp.Value.Tick -= handler;
+                    }
                 }
 
                 _fadeTimers.Clear();
+                _fadeTimerHandlers.Clear();
+
+                var segmentedSnapshot = new List<SegmentedAnimationState>(_segmentedAnimations.Values);
+                _segmentedAnimations.Clear();
+                foreach (var state in segmentedSnapshot)
+                {
+                    CleanupSegmentedState(state);
+                }
+
+                var visualsSnapshot = new List<UIElement>(_strokeVisuals.Values);
+                _strokeVisuals.Clear();
+                _strokeStartPoints.Clear();
+                _strokeEndPoints.Clear();
+                _strokeAnimationDurations.Clear();
 
                 _dispatcher.InvokeAsync(() =>
                 {
@@ -227,7 +327,7 @@ namespace Ink_Canvas.Helpers
                         if (_mainWindow.inkCanvas != null)
                         {
                             var parent = _mainWindow.inkCanvas.Parent as Panel;
-                            foreach (var visual in _strokeVisuals.Values)
+                            foreach (var visual in visualsSnapshot)
                             {
                                 if (parent != null && parent.Children.Contains(visual))
                                 {
@@ -245,11 +345,6 @@ namespace Ink_Canvas.Helpers
                         LogHelper.WriteLogToFile($"清除所有墨迹视觉元素失败: {ex}", LogHelper.LogType.Error);
                     }
                 });
-
-                _strokeVisuals.Clear();
-                _strokeStartPoints.Clear();
-                _strokeEndPoints.Clear();
-                _strokeAnimationDurations.Clear();
             }
             catch (Exception ex)
             {
@@ -730,6 +825,10 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         private void StartSegmentedFadeAnimation(List<UIElement> segments, Stroke originalStroke, UIElement originalVisual, int totalDuration, FrameworkElement container)
         {
+            CancelSegmentedAnimation(originalStroke);
+            var state = new SegmentedAnimationState { Container = container };
+            _segmentedAnimations[originalStroke] = state;
+
             try
             {
                 var segmentDuration = CalculateOptimalSegmentDuration(totalDuration, segments.Count);
@@ -749,13 +848,16 @@ namespace Ink_Canvas.Helpers
                         Interval = TimeSpan.FromMilliseconds(delay)
                     };
 
-                    int segmentIndex = i;
                     EventHandler tickHandler = null;
                     tickHandler = (sender, e) =>
                     {
                         timer.Tick -= tickHandler;  // 解除订阅，打破循环引用
+                        timer.Stop();
+                        if (state.CleanedUp) return;
+
                         StartSingleSegmentFadeAnimation(segment, segmentDuration, () =>
                         {
+                            if (state.CleanedUp) return;
                             lock (completedSegments)
                             {
                                 completedSegments.Add(segment);
@@ -766,9 +868,9 @@ namespace Ink_Canvas.Helpers
                                 }
                             }
                         });
-                        timer.Stop();
                     };
                     timer.Tick += tickHandler;
+                    state.Timers.Add((timer, tickHandler));
 
                     timer.Start();
                 }
@@ -783,10 +885,12 @@ namespace Ink_Canvas.Helpers
                 safetyTickHandler = (sender, e) =>
                 {
                     safetyTimer.Tick -= safetyTickHandler;  // 解除订阅，打破循环引用
-                    CleanupSegmentedAnimation(segments, originalStroke, originalVisual, container);
                     safetyTimer.Stop();
+                    CleanupSegmentedAnimation(segments, originalStroke, originalVisual, container);
                 };
                 safetyTimer.Tick += safetyTickHandler;
+                state.SafetyTimer = safetyTimer;
+                state.SafetyHandler = safetyTickHandler;
 
                 safetyTimer.Start();
             }
@@ -846,6 +950,8 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                CancelSegmentedAnimation(originalStroke);
+
                 var parent = _mainWindow.inkCanvas?.Parent as Panel;
                 if (parent != null && parent.Children.Contains(container))
                 {

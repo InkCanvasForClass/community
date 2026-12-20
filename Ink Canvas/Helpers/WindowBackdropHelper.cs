@@ -454,6 +454,7 @@ namespace Ink_Canvas.Helpers
 
         private static void EnsureDragProbe(Window window)
         {
+#if DEBUG
             var probe = DragProbes.GetValue(window, _ => new DragProbe());
             if (probe.AttachScheduled) return;
 
@@ -478,16 +479,23 @@ namespace Ink_Canvas.Helpers
                 if (probe.Attached) return;
                 probe.Attached = true;
 
-                source.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+                HwndSourceHook hook = (IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
                 {
                     HandleDragProbeMessage(window, probe, hwnd, msg);
                     return IntPtr.Zero;
-                });
+                };
+                source.AddHook(hook);
+                window.Closed += (_, _) =>
+                {
+                    try { source.RemoveHook(hook); } catch { }
+                    probe.SamplesLog.Clear();
+                };
             }
 
             window.Loaded += TryAttach;
             window.SourceInitialized += TryAttach;
             TryAttach(window, EventArgs.Empty);
+#endif
         }
 
         private static void HandleDragProbeMessage(Window window, DragProbe probe, IntPtr hwnd, int msg)

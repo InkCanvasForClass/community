@@ -1050,7 +1050,7 @@ namespace Ink_Canvas
                     return null;
 
                 // 创建一个新的位图，确保保留Alpha通道
-                using (var convertedBitmap = new Bitmap(bitmap.Width, bitmap.Height, PixelFormat.Format32bppArgb))
+                using (var convertedBitmap = new Bitmap(bitmap.Width, bitmap.Height, PixelFormat.Format32bppPArgb))
                 {
                     using (var graphics = Graphics.FromImage(convertedBitmap))
                     {
@@ -1058,19 +1058,26 @@ namespace Ink_Canvas
                         graphics.DrawImage(bitmap, 0, 0);
                     }
 
-                    using (var memory = new MemoryStream())
+                    var rect = new System.Drawing.Rectangle(0, 0, convertedBitmap.Width, convertedBitmap.Height);
+                    var data = convertedBitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                    try
                     {
-                        convertedBitmap.Save(memory, ImageFormat.Png);
-                        memory.Position = 0;
-
-                        var bitmapImage = new BitmapImage();
-                        bitmapImage.BeginInit();
-                        bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
-                        bitmapImage.StreamSource = memory;
-                        bitmapImage.EndInit();
-                        bitmapImage.Freeze();
-
-                        return bitmapImage;
+                        var source = BitmapSource.Create(
+                            convertedBitmap.Width,
+                            convertedBitmap.Height,
+                            convertedBitmap.HorizontalResolution > 0 ? convertedBitmap.HorizontalResolution : 96,
+                            convertedBitmap.VerticalResolution > 0 ? convertedBitmap.VerticalResolution : 96,
+                            PixelFormats.Pbgra32,
+                            null,
+                            data.Scan0,
+                            data.Stride * convertedBitmap.Height,
+                            data.Stride);
+                        source.Freeze();
+                        return source;
+                    }
+                    finally
+                    {
+                        convertedBitmap.UnlockBits(data);
                     }
                 }
             }
@@ -1103,8 +1110,8 @@ namespace Ink_Canvas
                 if (bitmap == null)
                     return null;
 
-                // 使用最基础的方法：直接保存为PNG然后加载
-                var tempFile = Path.GetTempFileName() + ".png";
+                // 使用 Guid 命名临时 PNG，避免 Path.GetTempFileName() 遗留 0 字节 .tmp 文件
+                var tempFile = Path.Combine(Path.GetTempPath(), $"ic_{Guid.NewGuid():N}.png");
 
                 try
                 {

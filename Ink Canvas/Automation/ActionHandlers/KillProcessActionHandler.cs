@@ -15,9 +15,11 @@ namespace Ink_Canvas.WorkflowAutomation.ActionHandlers
                 var s = settings as KillProcessActionSettings;
                 if (s == null || string.IsNullOrEmpty(s.ProcessName)) return;
 
+                Process[] processes = null;
                 try
                 {
-                    foreach (var process in Process.GetProcessesByName(s.ProcessName))
+                    processes = Process.GetProcessesByName(s.ProcessName);
+                    foreach (var process in processes)
                     {
                         try { process.Kill(); }
                         catch (Exception ex)
@@ -29,6 +31,12 @@ namespace Ink_Canvas.WorkflowAutomation.ActionHandlers
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"[Automation] 结束进程 处理器: 枚举进程 \"{s.ProcessName}\" 失败: {ex.Message}", LogHelper.LogType.Info);
+                }
+                finally
+                {
+                    if (processes != null)
+                        foreach (var p in processes)
+                            try { p.Dispose(); } catch { }
                 }
             });
         }

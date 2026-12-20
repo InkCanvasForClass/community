@@ -56,6 +56,9 @@ namespace Ink_Canvas.UInk
 
         internal int Owner(object item) => owners.GetValueOrDefault(item, -1);
 
+        internal bool TryGetPoints(Stroke stroke, out StylusPointCollection value) => points.TryGetValue(stroke, out value);
+        internal bool TryGetAttributes(Stroke stroke, out (DrawingAttributes Value, bool NeedsClone) value) => attributes.TryGetValue(stroke, out value);
+
         internal IEnumerable<T> Visible<T>() where T : class
         {
             // 删除后重新插入的对象只在最后一次加入的位置输出。

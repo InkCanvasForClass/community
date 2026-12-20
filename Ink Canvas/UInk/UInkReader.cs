@@ -244,6 +244,21 @@ namespace Ink_Canvas.UInk
             }
         }
 
+        // 对永不可达的 Canvas 记录（如未显示的 Workspace / 设备或超出页数上限的页面）释放帧索引与原始字节缓冲，同时保留 RequiresSaveAs=true。
+        internal static void DiscardRecord(UInkCanvasRecord record)
+        {
+            var result = record?.Source;
+            if (result == null) return;
+            lock (result)
+            {
+                if (record.Source == null) return;
+                record.Frames = null;
+                record.Source = null;
+                result.MarkLossy();
+                if (--result.Pending == 0) result.Bytes = default;
+            }
+        }
+
         private static uint? AdjacentUndoId(ReadOnlyMemory<byte> bytes, List<(int Offset, int Length, int Type, int Ordinal)> frames, int index)
         {
             if (index < 0 || index >= frames.Count) return null;

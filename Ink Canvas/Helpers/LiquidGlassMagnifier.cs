@@ -29,11 +29,15 @@ namespace Ink_Canvas.Helpers
         private const int ResponseHeaderBytes = 20;
 
         private static readonly object Sync = new object();
+        private static readonly object CaptureSync = new object();
         private static bool _available = true;
         private static Process _host;
         private static Stream _stdin;
         private static Stream _stdout;
         private static int _hostPid;
+        private static readonly byte[] _requestBuffer = new byte[RequestBytes];
+        private static readonly byte[] _headerBuffer = new byte[ResponseHeaderBytes];
+        private static byte[] _pixelBuffer;
 
         // 抓屏失败会反复走 MarkHostDead（在每次 CaptureRegion 失败时触发），
         // 子进程句柄异常若每次都记会瞬间写爆 5MB 日志上限，故做节流记录。
@@ -69,91 +73,93 @@ namespace Ink_Canvas.Helpers
             {
                 if (!EnsureHost()) return null;
 
-                var req = new byte[RequestBytes];
-                BitConverter.GetBytes(excludeHwnd.ToInt64()).CopyTo(req, 0);
-                BitConverter.GetBytes(left).CopyTo(req, 8);
-                BitConverter.GetBytes(top).CopyTo(req, 12);
-                BitConverter.GetBytes(width).CopyTo(req, 16);
-                BitConverter.GetBytes(height).CopyTo(req, 20);
-
-                Stream stdin, stdout;
-                lock (Sync)
+                lock (CaptureSync)
                 {
-                    if (!_available || _stdin == null || _stdout == null) return null;
-                    stdin = _stdin;
-                    stdout = _stdout;
-                }
+                    BitConverter.GetBytes(excludeHwnd.ToInt64()).CopyTo(_requestBuffer, 0);
+                    BitConverter.GetBytes(left).CopyTo(_requestBuffer, 8);
+                    BitConverter.GetBytes(top).CopyTo(_requestBuffer, 12);
+                    BitConverter.GetBytes(width).CopyTo(_requestBuffer, 16);
+                    BitConverter.GetBytes(height).CopyTo(_requestBuffer, 20);
 
-                try
-                {
-                    stdin.Write(req, 0, RequestBytes);
-                    stdin.Flush();
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLogToFile($"液态玻璃放大镜写入请求失败: {ex.Message}",
-                        LogHelper.LogType.Warning);
-                    MarkHostDead();
-                    return null;
-                }
-
-                var header = new byte[ResponseHeaderBytes];
-                int got = ReadExact(stdout, header, ResponseHeaderBytes);
-                if (got < ResponseHeaderBytes)
-                {
-                    // EOF（got=0）或读截断：通常意味着子进程已退出。
-                    Process procRef;
-                    lock (Sync) { procRef = _host; }
-                    bool exited = procRef?.HasExited ?? true;
-                    int exitCode = (exited && procRef != null) ? procRef.ExitCode : -1;
-                    LogHelper.WriteLogToFile(
-                        $"液态玻璃放大镜读取响应头失败: got={got} 子进程已退出={exited} ExitCode={exitCode}",
-                        LogHelper.LogType.Warning);
-                    MarkHostDead();
-                    return null;
-                }
-
-                int status = BitConverter.ToInt32(header, 0);
-                int outW = BitConverter.ToInt32(header, 4);
-                int outH = BitConverter.ToInt32(header, 8);
-                int outStride = BitConverter.ToInt32(header, 12);
-                int bytesLen = BitConverter.ToInt32(header, 16);
-
-                if (status != 0 || bytesLen <= 0 || outW <= 0 || outH <= 0)
-                {
-                    if (status == 2)
+                    Stream stdin, stdout;
+                    lock (Sync)
                     {
-                        // 子进程报告 Magnification 永久不可用
-                        lock (Sync) { _available = false; }
-                        LogHelper.WriteLogToFile("液态玻璃放大镜子进程报告永久不可用，回退到 Hide/Show 抓屏",
-                            LogHelper.LogType.Warning);
+                        if (!_available || _stdin == null || _stdout == null) return null;
+                        stdin = _stdin;
+                        stdout = _stdout;
                     }
-                    else
+
+                    try
                     {
+                        stdin.Write(_requestBuffer, 0, RequestBytes);
+                        stdin.Flush();
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"液态玻璃放大镜写入请求失败: {ex.Message}",
+                            LogHelper.LogType.Warning);
+                        MarkHostDead();
+                        return null;
+                    }
+
+                    int got = ReadExact(stdout, _headerBuffer, ResponseHeaderBytes);
+                    if (got < ResponseHeaderBytes)
+                    {
+                        // EOF（got=0）或读截断：通常意味着子进程已退出。
+                        Process procRef;
+                        lock (Sync) { procRef = _host; }
+                        bool exited = procRef?.HasExited ?? true;
+                        int exitCode = (exited && procRef != null) ? procRef.ExitCode : -1;
                         LogHelper.WriteLogToFile(
-                            $"液态玻璃放大镜抓取失败: status={status} bytes={bytesLen} 源=({left},{top},{width}x{height})",
+                            $"液态玻璃放大镜读取响应头失败: got={got} 子进程已退出={exited} ExitCode={exitCode}",
                             LogHelper.LogType.Warning);
+                        MarkHostDead();
+                        return null;
                     }
-                    return null;
-                }
 
-                var pixels = new byte[bytesLen];
-                got = ReadExact(stdout, pixels, bytesLen);
-                if (got < bytesLen)
-                {
-                    LogHelper.WriteLogToFile($"液态玻璃放大镜读取像素失败: got={got} expected={bytesLen}",
-                        LogHelper.LogType.Warning);
-                    MarkHostDead();
-                    return null;
-                }
+                    int status = BitConverter.ToInt32(_headerBuffer, 0);
+                    int outW = BitConverter.ToInt32(_headerBuffer, 4);
+                    int outH = BitConverter.ToInt32(_headerBuffer, 8);
+                    int outStride = BitConverter.ToInt32(_headerBuffer, 12);
+                    int bytesLen = BitConverter.ToInt32(_headerBuffer, 16);
 
-                // BGRA 字节 → BitmapSource（跨线程安全：Freeze 后跨进程/线程访问）
-                var bitmap = BitmapSource.Create(
-                    outW, outH, 96, 96,
-                    PixelFormats.Bgr32, null,
-                    pixels, outStride);
-                bitmap.Freeze();
-                return bitmap;
+                    if (status != 0 || bytesLen <= 0 || outW <= 0 || outH <= 0)
+                    {
+                        if (status == 2)
+                        {
+                            // 子进程报告 Magnification 永久不可用
+                            lock (Sync) { _available = false; }
+                            LogHelper.WriteLogToFile("液态玻璃放大镜子进程报告永久不可用，回退到 Hide/Show 抓屏",
+                                LogHelper.LogType.Warning);
+                        }
+                        else
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"液态玻璃放大镜抓取失败: status={status} bytes={bytesLen} 源=({left},{top},{width}x{height})",
+                                LogHelper.LogType.Warning);
+                        }
+                        return null;
+                    }
+
+                    if (_pixelBuffer == null || _pixelBuffer.Length < bytesLen)
+                        _pixelBuffer = new byte[bytesLen];
+                    got = ReadExact(stdout, _pixelBuffer, bytesLen);
+                    if (got < bytesLen)
+                    {
+                        LogHelper.WriteLogToFile($"液态玻璃放大镜读取像素失败: got={got} expected={bytesLen}",
+                            LogHelper.LogType.Warning);
+                        MarkHostDead();
+                        return null;
+                    }
+
+                    // BGRA 字节 → BitmapSource（Create 会同步拷贝像素，之后复用 _pixelBuffer 安全）
+                    var bitmap = BitmapSource.Create(
+                        outW, outH, 96, 96,
+                        PixelFormats.Bgr32, null,
+                        _pixelBuffer, outStride);
+                    bitmap.Freeze();
+                    return bitmap;
+                }
             }
             catch (Exception ex)
             {
@@ -165,13 +171,18 @@ namespace Ink_Canvas.Helpers
         internal static void Shutdown()
         {
             Process host;
+            Stream stdin, stdout;
             lock (Sync)
             {
                 host = _host;
+                stdin = _stdin;
+                stdout = _stdout;
                 _host = null;
                 _stdin = null;
                 _stdout = null;
+                _pixelBuffer = null;
             }
+            DisposeStreams(stdin, stdout);
             if (host == null) return;
             try
             {
@@ -193,12 +204,22 @@ namespace Ink_Canvas.Helpers
 
         private static bool EnsureHost()
         {
+            Process staleHost = null;
+            Stream staleIn = null, staleOut = null;
             lock (Sync)
             {
                 if (!_available) return false;
                 if (_host != null && !_host.HasExited && _stdin != null && _stdout != null)
                     return true;
+                staleHost = _host;
+                staleIn = _stdin;
+                staleOut = _stdout;
+                _host = null;
+                _stdin = null;
+                _stdout = null;
             }
+            DisposeStreams(staleIn, staleOut);
+            try { staleHost?.Dispose(); } catch { }
 
             // 找到子进程 exe：与主 exe 同目录
             string hostPath = LocateHostExe();
@@ -248,6 +269,7 @@ namespace Ink_Canvas.Helpers
                 if (!_available)
                 {
                     try { proc.Kill(); } catch (Exception ex) { LogHelper.WriteLogToFile($"[LiquidGlass] 启动后判定放大镜已不可用，结束刚拉起的子进程失败: {ex.Message}", LogHelper.LogType.Info); }
+                    try { proc.Dispose(); } catch { }
                     return false;
                 }
                 _host = proc;
@@ -261,7 +283,11 @@ namespace Ink_Canvas.Helpers
 
         private static string LocateHostExe()
         {
-            string mainExe = Process.GetCurrentProcess().MainModule.FileName;
+            string mainExe;
+            using (var current = Process.GetCurrentProcess())
+            {
+                mainExe = current.MainModule.FileName;
+            }
             string dir = Path.GetDirectoryName(mainExe);
             string direct = Path.Combine(dir, HostExeName);
             if (File.Exists(direct)) return direct;
@@ -290,23 +316,33 @@ namespace Ink_Canvas.Helpers
             return total;
         }
 
+        private static void DisposeStreams(Stream stdin, Stream stdout)
+        {
+            try { stdin?.Dispose(); } catch { }
+            try { stdout?.Dispose(); } catch { }
+        }
+
         private static void MarkHostDead()
         {
+            Process host;
+            Stream stdin, stdout;
             lock (Sync)
             {
-                if (_host != null)
-                    LogHelper.WriteLogToFile("[LiquidGlass] 放大镜辅助进程已失效，标记为不可用", LogHelper.LogType.Warning);
-                try
-                {
-                    _host?.Kill();
-                }
-                catch (Exception ex)
-                {
-                    LogCallbackException("标记失效时结束放大镜子进程", ex);
-                }
+                host = _host;
+                stdin = _stdin;
+                stdout = _stdout;
                 _host = null;
                 _stdin = null;
                 _stdout = null;
+            }
+            if (host != null)
+                LogHelper.WriteLogToFile("[LiquidGlass] 放大镜辅助进程已失效，标记为不可用", LogHelper.LogType.Warning);
+            DisposeStreams(stdin, stdout);
+            if (host != null)
+            {
+                try { host.Kill(); }
+                catch (Exception ex) { LogCallbackException("标记失效时结束放大镜子进程", ex); }
+                try { host.Dispose(); } catch { }
             }
         }
     }

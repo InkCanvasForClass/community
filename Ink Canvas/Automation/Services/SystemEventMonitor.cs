@@ -63,7 +63,7 @@ namespace Ink_Canvas.WorkflowAutomation.Services
         public event EventHandler InternalStateChanged;
 
         // WinEvent 钩子
-        private HWINEVENTHOOK _foregroundHook;
+        private UnhookWinEventSafeHandle _foregroundHook;
         private WINEVENTPROC _foregroundProc; // 防止 GC 回收委托
 
         // 前台窗口钩子失败时的降级轮询
@@ -82,14 +82,16 @@ namespace Ink_Canvas.WorkflowAutomation.Services
         {
             // 设置前台窗口变化钩子
             _foregroundProc = OnForegroundWindowEvent;
-            _foregroundHook = new HWINEVENTHOOK(PInvoke.SetWinEventHook(
+            _foregroundHook = PInvoke.SetWinEventHook(
                 EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
                 null, _foregroundProc,
-                0, 0, WINEVENT_OUTOFCONTEXT).DangerousGetHandle());
+                0, 0, WINEVENT_OUTOFCONTEXT);
 
             // 如果钩子设置失败，降级为轮询
-            if (_foregroundHook == HWINEVENTHOOK.Null)
+            if (_foregroundHook == null || _foregroundHook.IsInvalid)
             {
+                _foregroundHook?.Dispose();
+                _foregroundHook = null;
                 _foregroundFallbackTimer = new Timer(500);
                 _foregroundFallbackTimer.Elapsed += OnForegroundFallbackElapsed;
                 _foregroundFallbackTimer.AutoReset = true;
@@ -220,14 +222,26 @@ namespace Ink_Canvas.WorkflowAutomation.Services
 
         private static bool CheckProcessRunning(string processName)
         {
+            Process[] processes = null;
             try
             {
-                return Process.GetProcessesByName(processName).Length > 0;
+                processes = Process.GetProcessesByName(processName);
+                return processes.Length > 0;
             }
             catch (Exception ex)
             {
                 LogCallbackException($"进程轮询检测 \"{processName}\" 是否运行", ex);
                 return false;
+            }
+            finally
+            {
+                if (processes != null)
+                {
+                    foreach (var p in processes)
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
             }
         }
 
@@ -282,14 +296,14 @@ namespace Ink_Canvas.WorkflowAutomation.Services
             if (_disposed) return;
             _disposed = true;
 
-            if (_foregroundHook != HWINEVENTHOOK.Null)
+            if (_foregroundHook != null)
             {
-                try { PInvoke.UnhookWinEvent(_foregroundHook); }
+                try { _foregroundHook.Dispose(); }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"[Automation] SystemEventMonitor 释放时卸载前台窗口 WinEvent 钩子失败: {ex.Message}", LogHelper.LogType.Info);
                 }
-                _foregroundHook = HWINEVENTHOOK.Null;
+                _foregroundHook = null;
             }
             _foregroundProc = null;
 

@@ -45,7 +45,7 @@ namespace Ink_Canvas.Controls.Booth
             }
 
             public string Timestamp => Photo?.Timestamp ?? string.Empty;
-            public BitmapImage Thumbnail => Photo?.Thumbnail;
+            public BitmapSource Thumbnail => Photo?.Thumbnail;
 
             public event PropertyChangedEventHandler PropertyChanged;
         }

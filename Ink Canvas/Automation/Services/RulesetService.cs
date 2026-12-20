@@ -173,12 +173,13 @@ namespace Ink_Canvas.WorkflowAutomation.Services
                 {
                     try
                     {
-                        settings = jToken.ToObject(settingsType);
+                        settings = jToken.ToObject(settingsType) ?? Activator.CreateInstance(settingsType);
                     }
                     catch
                     {
                         settings = Activator.CreateInstance(settingsType);
                     }
+                    rule.Settings = settings;
                 }
             }
 

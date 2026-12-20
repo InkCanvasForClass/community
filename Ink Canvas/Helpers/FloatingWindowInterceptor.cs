@@ -1143,11 +1143,16 @@ namespace Ink_Canvas.Helpers
             if (!PInvoke.IsWindow(hWnd) || !PInvoke.IsWindowVisible(hWnd))
                 return;
 
+            string cachedClassName = null;
+            string cachedWindowTitle = null;
+            string cachedProcessName = null;
+            bool hasProcessName = false;
+
             foreach (var rule in _interceptRules.Values)
             {
                 if (!rule.IsEnabled) continue;
 
-                if (MatchesRulePrecise(hWnd, rule))
+                if (MatchesRulePrecise(hWnd, rule, ref cachedClassName, ref cachedWindowTitle, ref cachedProcessName, ref hasProcessName))
                 {
                     IntPtr windowHandle = hWnd;
                     if (rule.FoundWindows.Add(windowHandle))
@@ -1170,7 +1175,7 @@ namespace Ink_Canvas.Helpers
                 if (processId == 0) return null;
 
                 // 获取进程信息
-                var process = Process.GetProcessById((int)processId);
+                using var process = Process.GetProcessById((int)processId);
                 if (process == null) return null;
 
                 // 获取窗口标题
@@ -1186,7 +1191,7 @@ namespace Ink_Canvas.Helpers
                     ProcessName = process.ProcessName,
                     WindowTitle = windowTitle,
                     ClassName = className,
-                    Process = process
+                    Process = null
                 };
             }
             catch
@@ -1200,6 +1205,21 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         private bool MatchesRulePrecise(IntPtr hWnd, InterceptRule rule)
         {
+            string cachedClassName = null;
+            string cachedWindowTitle = null;
+            string cachedProcessName = null;
+            bool hasProcessName = false;
+            return MatchesRulePrecise(hWnd, rule, ref cachedClassName, ref cachedWindowTitle, ref cachedProcessName, ref hasProcessName);
+        }
+
+        private bool MatchesRulePrecise(
+            IntPtr hWnd,
+            InterceptRule rule,
+            ref string cachedClassName,
+            ref string cachedWindowTitle,
+            ref string cachedProcessName,
+            ref bool hasProcessName)
+        {
             try
             {
                 HWND hwnd = new HWND(hWnd);
@@ -1208,7 +1228,7 @@ namespace Ink_Canvas.Helpers
                 // 先检查类名和标题，尽可能在访问进程信息前排除无关窗口。
                 if (!string.IsNullOrEmpty(rule.ClassNamePattern))
                 {
-                    var classNameStr = ReadWindowClassName(hwnd);
+                    var classNameStr = cachedClassName ??= ReadWindowClassName(hwnd);
 
                     if (rule.ExactClassNameMatch)
                     {
@@ -1223,7 +1243,7 @@ namespace Ink_Canvas.Helpers
 
                 if (!string.IsNullOrEmpty(rule.WindowTitlePattern))
                 {
-                    var titleStr = ReadWindowText(hwnd);
+                    var titleStr = cachedWindowTitle ??= ReadWindowText(hwnd);
 
                     if (rule.ExactTitleMatch)
                     {
@@ -1239,7 +1259,12 @@ namespace Ink_Canvas.Helpers
                 // 仅对通过类名/标题筛选的窗口查询进程名；同一 PID 在本轮扫描中只查询一次。
                 if (!string.IsNullOrEmpty(rule.ProcessName))
                 {
-                    var processName = GetWindowProcessName(hwnd);
+                    if (!hasProcessName)
+                    {
+                        cachedProcessName = GetWindowProcessName(hwnd);
+                        hasProcessName = true;
+                    }
+                    var processName = cachedProcessName;
                     bool processMatched = string.Equals(processName, rule.ProcessName, StringComparison.OrdinalIgnoreCase)
                         || rule.ProcessNameAliases.Any(alias =>
                             string.Equals(processName, alias, StringComparison.OrdinalIgnoreCase));
@@ -1354,15 +1379,17 @@ namespace Ink_Canvas.Helpers
 
         private static bool TryGetWindowBounds(HWND hwnd, out RECT rect)
         {
-            var frameBounds = new byte[Marshal.SizeOf<RECT>()];
+            RECT frameRect = default;
             if (PInvoke.DwmGetWindowAttribute(
                     hwnd,
                     DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS,
-                    frameBounds.AsSpan()) == 0)
+                    MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref frameRect, 1))) == 0)
             {
-                rect = MemoryMarshal.Read<RECT>(frameBounds.AsSpan());
-                if (rect.right > rect.left && rect.bottom > rect.top)
+                if (frameRect.right > frameRect.left && frameRect.bottom > frameRect.top)
+                {
+                    rect = frameRect;
                     return true;
+                }
             }
 
             return PInvoke.GetWindowRect(hwnd, out rect);
@@ -1393,18 +1420,18 @@ namespace Ink_Canvas.Helpers
 
         private string ReadWindowText(HWND hwnd)
         {
-            var buffer = new char[256];
-            int length = PInvoke.GetWindowText(hwnd, new Span<char>(buffer));
+            Span<char> buffer = stackalloc char[256];
+            int length = PInvoke.GetWindowText(hwnd, buffer);
             if (length <= 0) return string.Empty;
-            return new string(buffer, 0, Math.Min(length, buffer.Length));
+            return new string(buffer.Slice(0, Math.Min(length, buffer.Length)));
         }
 
         private string ReadWindowClassName(HWND hwnd)
         {
-            var buffer = new char[256];
-            int length = PInvoke.GetClassName(hwnd, new Span<char>(buffer));
+            Span<char> buffer = stackalloc char[256];
+            int length = PInvoke.GetClassName(hwnd, buffer);
             if (length <= 0) return string.Empty;
-            return new string(buffer, 0, Math.Min(length, buffer.Length));
+            return new string(buffer.Slice(0, Math.Min(length, buffer.Length)));
         }
 
         private bool MatchesRule(WindowInfo windowInfo, InterceptRule rule)

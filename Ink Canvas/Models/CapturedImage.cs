@@ -6,9 +6,9 @@ namespace Ink_Canvas.Models
 {
     public class CapturedImage
     {
-        public BitmapImage Image { get; }
-        public BitmapImage PreviewImage { get; }
-        public BitmapImage Thumbnail { get; }
+        public BitmapSource Image { get; }
+        public BitmapSource PreviewImage { get; }
+        public BitmapSource Thumbnail { get; }
         public StrokeCollection Strokes { get; }
         public string Timestamp { get; }
         public string FilePath { get; }
@@ -30,7 +30,7 @@ namespace Ink_Canvas.Models
         /// </summary>
         /// <param name="image">用于初始化的位图；不能为空。传入的图像将在内部确保为冻结状态以便安全跨线程使用。</param>
         /// <exception cref="System.ArgumentNullException">当 <paramref name="image"/> 为 null 时抛出。</exception>
-        public CapturedImage(BitmapImage image)
+        public CapturedImage(BitmapSource image)
         {
             if (image == null)
                 throw new ArgumentNullException(nameof(image), "图像不能为空");
@@ -50,7 +50,7 @@ namespace Ink_Canvas.Models
         /// <param name="image">源图像，不能为空。</param>
         /// <param name="filePath">关联文件的路径，可能为 null。</param>
         /// <exception cref="ArgumentNullException">当 <paramref name="image"/> 为 null 时抛出。</exception>
-        public CapturedImage(BitmapImage image, string filePath)
+        public CapturedImage(BitmapSource image, string filePath)
         {
             if (image == null)
                 throw new ArgumentNullException(nameof(image), "图像不能为空");
@@ -111,7 +111,7 @@ namespace Ink_Canvas.Models
         /// <param name="image">要确保为冻结状态的源 BitmapImage。</param>
         /// <returns>与输入图像内容一致且已调用 Freeze 的 BitmapImage 实例。</returns>
         /// <exception cref="ArgumentNullException">在 <paramref name="image"/> 为 null 时抛出。</exception>
-        private static BitmapImage EnsureFrozen(BitmapImage image)
+        private static BitmapSource EnsureFrozen(BitmapSource image)
         {
             if (image == null)
                 throw new ArgumentNullException(nameof(image));
@@ -119,21 +119,9 @@ namespace Ink_Canvas.Models
             if (image.IsFrozen)
                 return image;
 
-            var encoder = new System.Windows.Media.Imaging.BmpBitmapEncoder();
-            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
-
-            var stream = new System.IO.MemoryStream();
-            encoder.Save(stream);
-            stream.Position = 0;
-
-            var frozenCopy = new BitmapImage();
-            frozenCopy.BeginInit();
-            frozenCopy.CacheOption = BitmapCacheOption.OnLoad;
-            frozenCopy.StreamSource = stream;
-            frozenCopy.EndInit();
-            frozenCopy.Freeze();
-
-            return frozenCopy;
+            var wb = new WriteableBitmap(image);
+            wb.Freeze();
+            return wb;
         }
 
         private const double PreviewMaxSide = 1920.0;
@@ -142,7 +130,7 @@ namespace Ink_Canvas.Models
         /// 生成并返回缩小查看时使用的降低分辨率预览图（最大边长限制在 1920 内）。
         /// 原图本身不超过 1920 时直接复用原图，避免重复内存开销。
         /// </summary>
-        private static BitmapImage CreatePreviewImage(BitmapImage original)
+        private static BitmapSource CreatePreviewImage(BitmapSource original)
         {
             if (original == null) return null;
             if (original.PixelWidth <= 0 || original.PixelHeight <= 0) return original;
@@ -157,22 +145,9 @@ namespace Ink_Canvas.Models
             {
                 double scale = PreviewMaxSide / maxSide;
                 var scaled = new TransformedBitmap(original, new System.Windows.Media.ScaleTransform(scale, scale));
-                var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
-                encoder.Frames.Add(BitmapFrame.Create(scaled));
-
-                using (var stream = new System.IO.MemoryStream())
-                {
-                    encoder.Save(stream);
-                    stream.Seek(0, System.IO.SeekOrigin.Begin);
-
-                    var result = new BitmapImage();
-                    result.BeginInit();
-                    result.CacheOption = BitmapCacheOption.OnLoad;
-                    result.StreamSource = stream;
-                    result.EndInit();
-                    result.Freeze();
-                    return result;
-                }
+                var wb = new WriteableBitmap(scaled);
+                wb.Freeze();
+                return wb;
             }
             catch
             {
@@ -180,7 +155,7 @@ namespace Ink_Canvas.Models
             }
         }
 
-        private static BitmapImage CreateThumbnail(BitmapImage original)
+        private static BitmapSource CreateThumbnail(BitmapSource original)
         {
             if (original == null)
                 throw new ArgumentNullException(nameof(original));
@@ -203,24 +178,9 @@ namespace Ink_Canvas.Models
             }
 
             var thumbnail = new TransformedBitmap(original, new System.Windows.Media.ScaleTransform(scale, scale));
-
-            var bmp = new JpegBitmapEncoder { QualityLevel = 85 };
-            bmp.Frames.Add(BitmapFrame.Create(thumbnail));
-
-            using (var stream = new System.IO.MemoryStream())
-            {
-                bmp.Save(stream);
-                stream.Seek(0, System.IO.SeekOrigin.Begin);
-
-                var result = new BitmapImage();
-                result.BeginInit();
-                result.CacheOption = BitmapCacheOption.OnLoad;
-                result.StreamSource = stream;
-                result.EndInit();
-                result.Freeze();
-
-                return result;
-            }
+            var wb = new WriteableBitmap(thumbnail);
+            wb.Freeze();
+            return wb;
         }
     }
 }

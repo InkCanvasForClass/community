@@ -76,13 +76,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 dictionary["BackgroundBrush"] = Brush(isDark ? (byte)0x0A : (byte)0x1A, 0xFF);
                 dictionary["BorderBrush"] = isDark
                     ? Brush(0x26, 0xFF)
-                    : new SolidColorBrush(Color.FromArgb(0x2E, 0x00, 0x00, 0x00));
+                    : Brush(0x2E, 0x00);
                 dictionary["SecondaryBorderBrush"] = isDark
                     ? Brush(0x1C, 0xFF)
-                    : new SolidColorBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
+                    : Brush(0x24, 0x00);
                 dictionary["DarkDefaultBrush"] = isDark
                     ? Brush(0x12, 0xFF)
-                    : new SolidColorBrush(Color.FromArgb(0x1F, 0x00, 0x00, 0x00));
+                    : Brush(0x1F, 0x00);
             }
             else
             {
@@ -97,14 +97,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             // 下拉弹层底色：Popup 里叠在页面内容上，需要比 RegionBrush 更实一些才读得清；
             // 保持半透明（不模糊），能隐约看到背后的内容。
             dictionary["SettingsComboBoxDropDownBrush"] = isDark
-                ? new SolidColorBrush(Color.FromArgb(0xC8, 0x1C, 0x1C, 0x1C))
-                : new SolidColorBrush(Color.FromArgb(0xD4, 0xFA, 0xFA, 0xFA));
+                ? Frozen(0xC8, 0x1C, 0x1C, 0x1C)
+                : Frozen(0xD4, 0xFA, 0xFA, 0xFA);
 
             // 卡片左侧图标：hc 的 TextIconBrush 固定为白色（原本给强调色按钮用），
             // 浅色主题下白图标会看不见；这里按主题给一个中性图标色，两类卡片共用。
             dictionary["SettingsIconBrush"] = isDark
-                ? new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF))
-                : new SolidColorBrush(Color.FromArgb(0xE6, 0x21, 0x21, 0x21));
+                ? Frozen(0xE6, 0xFF, 0xFF, 0xFF)
+                : Frozen(0xE6, 0x21, 0x21, 0x21);
 
             // 文字：主文字必须随底层表面一起切换；次要/三级文字再通过透明度拉开层级。
             dictionary["PrimaryTextBrush"] = Brush(0xFF, isDark ? (byte)0xFF : (byte)0x00);
@@ -114,9 +114,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             // 设置开关：选中轨道用亮蓝色（避免默认深蓝），未选中圆点按主题给中性灰，选中圆点为白色。
             dictionary["SettingsSwitchTrackOnBrush"] = Solid(0x5B, 0x9D, 0xF9);
             dictionary["SettingsSwitchThumbOffBrush"] = isDark
-                ? new SolidColorBrush(Color.FromRgb(0xDE, 0xDE, 0xDE))
-                : new SolidColorBrush(Color.FromRgb(0x6B, 0x6B, 0x6B));
+                ? Solid(0xDE, 0xDE, 0xDE)
+                : Solid(0x6B, 0x6B, 0x6B);
             dictionary["SettingsSwitchThumbOnBrush"] = Solid(0xFF, 0xFF, 0xFF);
+        }
+
+        private static SolidColorBrush Frozen(byte a, byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            brush.Freeze();
+            return brush;
         }
 
         private static SolidColorBrush Solid(byte r, byte g, byte b)

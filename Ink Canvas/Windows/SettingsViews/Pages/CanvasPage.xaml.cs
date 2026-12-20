@@ -356,16 +356,22 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 Interval = TimeSpan.FromSeconds(10)
             };
-            timer.Tick += (s, args) =>
+            EventHandler tick = null;
+            tick = (s, args) =>
             {
                 timer.Stop();
+                timer.Tick -= tick;
                 var fadeOut = new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(500));
-                fadeOut.Completed += (_, _) =>
+                EventHandler completed = null;
+                completed = (_, _) =>
                 {
+                    fadeOut.Completed -= completed;
                     AnnotationDotHintPreviewCanvas.Children.Remove(dot);
                 };
+                fadeOut.Completed += completed;
                 dot.BeginAnimation(System.Windows.UIElement.OpacityProperty, fadeOut);
             };
+            timer.Tick += tick;
             timer.Start();
         }
 
@@ -451,9 +457,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     Interval = TimeSpan.FromSeconds(displaySeconds)
                 };
-                timer.Tick += (s, args) =>
+                EventHandler tick = null;
+                tick = (s, args) =>
                 {
                     timer.Stop();
+                    timer.Tick -= tick;
                     _previewHintShown = false;
                     _previewDotQueue.Clear();
                     AnnotationDotHintPreviewLabel.Text = origText;
@@ -465,6 +473,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     AnnotationDotHintPreviewZone.Stroke = new System.Windows.Media.SolidColorBrush(
                         System.Windows.Media.Color.FromArgb(128, 37, 99, 235));
                 };
+                timer.Tick += tick;
                 timer.Start();
             }
         }

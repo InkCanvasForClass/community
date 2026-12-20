@@ -152,10 +152,14 @@ namespace Ink_Canvas.Controls
 
         public double VolumeLevel => VolumeSlider.Value;
 
+        private readonly HashSet<MouseButtonEventHandler> _selectHandlers = new HashSet<MouseButtonEventHandler>();
+        private readonly HashSet<EventHandler<TouchEventArgs>> _touchSelectHandlers = new HashSet<EventHandler<TouchEventArgs>>();
+
         public void PausePlayback()
         {
             try
             {
+                StopRenderHook();
                 Player.Pause();
                 _isPlaying = false;
                 UpdatePlayPauseGlyph();
@@ -191,7 +195,10 @@ namespace Ink_Canvas.Controls
             {
                 StopRenderHook();
                 Player.Stop();
+                Player.Close();
                 Player.Source = null;
+                _isMediaOpened = false;
+                _isPlaying = false;
             }
             catch (Exception ex)
             {
@@ -201,7 +208,7 @@ namespace Ink_Canvas.Controls
 
         public void RegisterSelectHandler(MouseButtonEventHandler handler)
         {
-            if (handler == null) return;
+            if (handler == null || !_selectHandlers.Add(handler)) return;
             Root.MouseLeftButtonDown += (_, e) => handler(this, e);
             PreviewHost.MouseLeftButtonDown += (_, e) => handler(this, e);
             AudioPlaceholder.MouseLeftButtonDown += (_, e) => handler(this, e);
@@ -209,7 +216,7 @@ namespace Ink_Canvas.Controls
 
         public void RegisterTouchSelectHandler(EventHandler<TouchEventArgs> handler)
         {
-            if (handler == null) return;
+            if (handler == null || !_touchSelectHandlers.Add(handler)) return;
             Root.TouchDown += (_, e) => handler(this, e);
             PreviewHost.TouchDown += (_, e) => handler(this, e);
             AudioPlaceholder.TouchDown += (_, e) => handler(this, e);
@@ -242,6 +249,11 @@ namespace Ink_Canvas.Controls
 
         private void CanvasMediaControl_Loaded(object sender, RoutedEventArgs e)
         {
+            if (Player.Source == null && !string.IsNullOrWhiteSpace(SourcePath) && File.Exists(SourcePath)
+                && Uri.TryCreate(Path.GetFullPath(SourcePath), UriKind.Absolute, out var sourceUri))
+            {
+                Player.Source = sourceUri;
+            }
             ApplySelectedSpeed();
             Player.Volume = VolumeSlider.Value;
             UpdateVolumePercentText();

@@ -23,44 +23,20 @@ namespace Ink_Canvas.WorkflowAutomation.Rules
                 SettingsType = typeof(IsPPTSlideshowRuleSettings)
             };
 
-            info.Handle = (settings) =>
-            {
-                try
-                {
-                    // 检测 PowerPoint 放映窗口
-                    foreach (var proc in System.Diagnostics.Process.GetProcessesByName("POWERPNT"))
-                    {
-                        if (proc.MainWindowTitle.Contains("PowerPoint Slide Show") ||
-                            proc.MainWindowTitle.Contains("幻灯片放映"))
-                        {
-                            return true;
-                        }
-                    }
-                    // 也检测 WPS 演示放映
-                    foreach (var proc in System.Diagnostics.Process.GetProcessesByName("wpp"))
-                    {
-                        if (proc.MainWindowTitle.Length > 0)
-                        {
-                            return true;
-                        }
-                    }
-                    return false;
-                }
-                catch
-                {
-                    return false;
-                }
-            };
+            info.Handle = Evaluate;
 
             return info;
         }
 
         public static bool Evaluate(object settings)
         {
+            System.Diagnostics.Process[] pptProcs = null;
+            System.Diagnostics.Process[] wppProcs = null;
             try
             {
                 // 检测 PowerPoint 放映窗口
-                foreach (var proc in System.Diagnostics.Process.GetProcessesByName("POWERPNT"))
+                pptProcs = System.Diagnostics.Process.GetProcessesByName("POWERPNT");
+                foreach (var proc in pptProcs)
                 {
                     if (proc.MainWindowTitle.Contains("PowerPoint Slide Show") ||
                         proc.MainWindowTitle.Contains("幻灯片放映"))
@@ -69,7 +45,8 @@ namespace Ink_Canvas.WorkflowAutomation.Rules
                     }
                 }
                 // 也检测 WPS 演示放映
-                foreach (var proc in System.Diagnostics.Process.GetProcessesByName("wpp"))
+                wppProcs = System.Diagnostics.Process.GetProcessesByName("wpp");
+                foreach (var proc in wppProcs)
                 {
                     if (proc.MainWindowTitle.Length > 0)
                     {
@@ -81,6 +58,15 @@ namespace Ink_Canvas.WorkflowAutomation.Rules
             catch
             {
                 return false;
+            }
+            finally
+            {
+                if (pptProcs != null)
+                    foreach (var p in pptProcs)
+                        try { p.Dispose(); } catch { }
+                if (wppProcs != null)
+                    foreach (var p in wppProcs)
+                        try { p.Dispose(); } catch { }
             }
         }
     }

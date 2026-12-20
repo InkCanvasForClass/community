@@ -33,13 +33,21 @@ namespace Ink_Canvas.WorkflowAutomation.Rules
                 var s = settings as ProcessRunningRuleSettings;
                 if (s == null || string.IsNullOrEmpty(s.ProcessName)) return false;
 
+                Process[] processes = null;
                 try
                 {
-                    return Process.GetProcessesByName(s.ProcessName).Length > 0;
+                    processes = Process.GetProcessesByName(s.ProcessName);
+                    return processes.Length > 0;
                 }
                 catch
                 {
                     return false;
+                }
+                finally
+                {
+                    if (processes != null)
+                        foreach (var p in processes)
+                            try { p.Dispose(); } catch { }
                 }
             };
 
@@ -50,13 +58,21 @@ namespace Ink_Canvas.WorkflowAutomation.Rules
         {
             var s = settings as ProcessRunningRuleSettings;
             if (s == null || string.IsNullOrEmpty(s.ProcessName)) return false;
+            Process[] processes = null;
             try
             {
-                return Process.GetProcessesByName(s.ProcessName).Length > 0;
+                processes = Process.GetProcessesByName(s.ProcessName);
+                return processes.Length > 0;
             }
             catch
             {
                 return false;
+            }
+            finally
+            {
+                if (processes != null)
+                    foreach (var p in processes)
+                        try { p.Dispose(); } catch { }
             }
         }
     }

@@ -41,7 +41,7 @@ namespace Ink_Canvas.Helpers
             return doc.PageCount;
         }
 
-        public static async Task<BitmapSource> RenderPageToBitmapSourceAsync(string pdfPath, uint pageIndex)
+        public static async Task<BitmapSource> RenderPageToBitmapSourceAsync(string pdfPath, uint pageIndex, bool compressLargePictures = false)
         {
             if (UInkRenderBudget.Value)
                 return await Task.Run(() => RenderUInkPageAsync(pdfPath, pageIndex));
@@ -61,30 +61,41 @@ namespace Ink_Canvas.Helpers
             {
                 using (var ras = new InMemoryRandomAccessStream())
                 {
-                    await page.RenderToStreamAsync(ras).AsTask();
+                    if (compressLargePictures && page.Size.Width > 0 && page.Size.Height > 0
+                        && (page.Size.Width > 1920 || page.Size.Height > 1080))
+                    {
+                        double scale = Math.Min(1920.0 / page.Size.Width, 1080.0 / page.Size.Height);
+                        var options = new PdfPageRenderOptions
+                        {
+                            DestinationWidth = Math.Max(1u, (uint)Math.Round(page.Size.Width * scale)),
+                            DestinationHeight = Math.Max(1u, (uint)Math.Round(page.Size.Height * scale))
+                        };
+                        await page.RenderToStreamAsync(ras, options).AsTask();
+                    }
+                    else
+                    {
+                        await page.RenderToStreamAsync(ras).AsTask();
+                    }
                     ras.Seek(0);
 
-                    var ms = new MemoryStream();
-                    using (var netStream = ras.AsStreamForRead())
-                        netStream.CopyTo(ms);
-                    ms.Position = 0;
-
-                    try
+                    using (var ms = new MemoryStream())
                     {
+                        using (var netStream = ras.AsStreamForRead())
+                            netStream.CopyTo(ms);
+                        ms.Position = 0;
+
                         return await Application.Current.Dispatcher.InvokeAsync(() =>
                         {
-                            var bi = new BitmapImage();
-                            bi.BeginInit();
-                            bi.StreamSource = ms;
-                            bi.CacheOption = BitmapCacheOption.OnLoad;
-                            bi.EndInit();
-                            bi.Freeze();
-                            return (BitmapSource)bi;
+                            var decoder = BitmapDecoder.Create(
+                                ms,
+                                BitmapCreateOptions.PreservePixelFormat,
+                                BitmapCacheOption.OnLoad);
+                            var frame = decoder.Frames[0];
+                            // 复制出独立像素缓冲区并冻结，避免保留 BitmapDecoder/MemoryStream 大缓冲区。
+                            var wb = new WriteableBitmap(frame);
+                            wb.Freeze();
+                            return (BitmapSource)wb;
                         });
-                    }
-                    finally
-                    {
-                        ms.Dispose();
                     }
                 }
             }

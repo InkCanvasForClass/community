@@ -31,6 +31,7 @@ namespace Ink_Canvas.Controls
         {
             InitializeComponent();
             RootContainer.SizeChanged += RootContainer_SizeChanged;
+            Unloaded += (_, _) => StopCountdownRendering();
         }
 
         internal void AttachExternalShadow(ClickThroughShadowHost host)

@@ -233,7 +233,19 @@ namespace Ink_Canvas
             timerNtpSync.Elapsed += TimerNtpSync_Elapsed;
             timerNtpSync.Interval = 1000 * 60 * 60 * 2; // 每2小时同步一次
             timerNtpSync.Start();
-            timerKillProcess.Start();
+            bool anyAutoKillEnabled = Settings?.Automation != null && (
+                Settings.Automation.IsAutoKillEasiNote ||
+                Settings.Automation.IsAutoKillPPTService ||
+                Settings.Automation.IsAutoKillHiteAnnotation ||
+                Settings.Automation.IsAutoKillInkCanvas ||
+                Settings.Automation.IsAutoKillICA ||
+                Settings.Automation.IsAutoKillIDT ||
+                Settings.Automation.IsAutoKillVComYouJiao ||
+                Settings.Automation.IsAutoKillSeewoLauncher2DesktopAnnotation);
+            if (anyAutoKillEnabled)
+            {
+                timerKillProcess.Start();
+            }
             nowTimeVM.nowDate = DateTime.Now.ToString("yyyy'年'MM'月'dd'日' dddd");
             nowTimeVM.nowTime = Settings.Appearance.Use24HourTimeFormat
                 ? DateTime.Now.ToString("HH:mm:ss")
@@ -534,7 +546,7 @@ namespace Ink_Canvas
         {
             _dispatcherTimerForTime = new DispatcherTimer(DispatcherPriority.Normal)
             {
-                Interval = TimeSpan.FromMilliseconds(200)
+                Interval = TimeSpan.FromMilliseconds(500)
             };
             _dispatcherTimerForTime.Tick += DispatcherTimerForTime_Tick;
             _dispatcherTimerForTime.Start();
@@ -542,6 +554,8 @@ namespace Ink_Canvas
 
         private void DispatcherTimerForTime_Tick(object sender, EventArgs e)
         {
+            if (WaterMarkTime?.Visibility != Visibility.Visible) return;
+
             DateTime displayTime = DateTime.Now;
 
             if (useNetworkTime && networkTimeOffset != TimeSpan.Zero)
@@ -576,6 +590,22 @@ namespace Ink_Canvas
         /// 对于每个终止的进程，会显示相应的通知
         /// 对于HiteAnnotation进程，还会根据设置决定是否自动进入批注状态
         /// </remarks>
+        private static bool HasRunningProcess(string name)
+        {
+            var processes = Process.GetProcessesByName(name);
+            try
+            {
+                return processes.Length > 0;
+            }
+            finally
+            {
+                foreach (var p in processes)
+                {
+                    try { p.Dispose(); } catch { }
+                }
+            }
+        }
+
         private void TimerKillProcess_Elapsed(object sender, ElapsedEventArgs e)
         {
             try
@@ -584,57 +614,46 @@ namespace Ink_Canvas
                 var arg = "/F";
                 if (Settings.Automation.IsAutoKillPPTService)
                 {
-                    var processes = Process.GetProcessesByName("PPTService");
-                    if (processes.Length > 0) arg += " /IM PPTService.exe";
-                    processes = Process.GetProcessesByName("SeewoIwbAssistant");
-                    if (processes.Length > 0) arg += " /IM SeewoIwbAssistant.exe" + " /IM Sia.Guard.exe";
+                    if (HasRunningProcess("PPTService")) arg += " /IM PPTService.exe";
+                    if (HasRunningProcess("SeewoIwbAssistant")) arg += " /IM SeewoIwbAssistant.exe" + " /IM Sia.Guard.exe";
                 }
 
                 if (Settings.Automation.IsAutoKillEasiNote)
                 {
-                    var processes = Process.GetProcessesByName("EasiNote");
-                    if (processes.Length > 0) arg += " /IM EasiNote.exe";
-                    var seewoStartProcesses = Process.GetProcessesByName("SeewoStart");
-                    if (seewoStartProcesses.Length > 0) arg += " /IM SeewoStart.exe";
+                    if (HasRunningProcess("EasiNote")) arg += " /IM EasiNote.exe";
+                    if (HasRunningProcess("SeewoStart")) arg += " /IM SeewoStart.exe";
                 }
 
                 if (Settings.Automation.IsAutoKillHiteAnnotation)
                 {
-                    var processes = Process.GetProcessesByName("HiteAnnotation");
-                    if (processes.Length > 0) arg += " /IM HiteAnnotation.exe";
+                    if (HasRunningProcess("HiteAnnotation")) arg += " /IM HiteAnnotation.exe";
                 }
 
                 if (Settings.Automation.IsAutoKillVComYouJiao)
                 {
-                    var processes = Process.GetProcessesByName("VcomTeach");
-                    if (processes.Length > 0) arg += " /IM VcomTeach.exe" + " /IM VcomDaemon.exe" + " /IM VcomRender.exe";
+                    if (HasRunningProcess("VcomTeach")) arg += " /IM VcomTeach.exe" + " /IM VcomDaemon.exe" + " /IM VcomRender.exe";
                 }
 
                 if (Settings.Automation.IsAutoKillICA)
                 {
-                    var processesAnnotation = Process.GetProcessesByName("Ink Canvas Annotation");
-                    var processesArtistry = Process.GetProcessesByName("Ink Canvas Artistry");
-                    if (processesAnnotation.Length > 0) arg += " /IM \"Ink Canvas Annotation.exe\"";
-                    if (processesArtistry.Length > 0) arg += " /IM \"Ink Canvas Artistry.exe\"";
+                    if (HasRunningProcess("Ink Canvas Annotation")) arg += " /IM \"Ink Canvas Annotation.exe\"";
+                    if (HasRunningProcess("Ink Canvas Artistry")) arg += " /IM \"Ink Canvas Artistry.exe\"";
                 }
 
                 if (Settings.Automation.IsAutoKillInkCanvas)
                 {
-                    var processes = Process.GetProcessesByName("Ink Canvas");
-                    if (processes.Length > 0) arg += " /IM \"Ink Canvas.exe\"";
+                    if (HasRunningProcess("Ink Canvas")) arg += " /IM \"Ink Canvas.exe\"";
                 }
 
                 if (Settings.Automation.IsAutoKillIDT)
                 {
-                    var processes = Process.GetProcessesByName("Inkeys");
-                    if (processes.Length > 0) arg += " /IM \"Inkeys.exe\"";
+                    if (HasRunningProcess("Inkeys")) arg += " /IM \"Inkeys.exe\"";
                 }
 
                 if (Settings.Automation.IsAutoKillSeewoLauncher2DesktopAnnotation)
                 {
                     //由于希沃桌面2.0提供的桌面批注是64位应用程序，32位程序无法访问，目前暂不做精准匹配，只匹配进程名称，后面会考虑封装一套基于P/Invoke和WMI的综合进程识别方案。
-                    var processes = Process.GetProcessesByName("DesktopAnnotation");
-                    if (processes.Length > 0) arg += " /IM DesktopAnnotation.exe";
+                    if (HasRunningProcess("DesktopAnnotation")) arg += " /IM DesktopAnnotation.exe";
                 }
 
                 if (arg != "/F")

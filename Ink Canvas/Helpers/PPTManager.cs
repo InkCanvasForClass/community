@@ -2397,6 +2397,7 @@ namespace Ink_Canvas.Helpers
                 var allProcesses = Process.GetProcesses();
                 foreach (var process in allProcesses)
                 {
+                    bool keep = false;
                     try
                     {
                         var pname = process.ProcessName.ToLower();
@@ -2423,6 +2424,7 @@ namespace Ink_Canvas.Helpers
                                 if (processPath.Contains("kingsoft") || processPath.Contains("wps office"))
                                 {
                                     wpsProcesses.Add(process);
+                                    keep = true;
                                     LogHelper.WriteLogToFile($"检测到WPS进程: {process.ProcessName} (PID: {process.Id})", LogHelper.LogType.Trace);
                                 }
                             }
@@ -2432,6 +2434,7 @@ namespace Ink_Canvas.Helpers
                                 if (exactWpsNames.Contains(pname))
                                 {
                                     wpsProcesses.Add(process);
+                                    keep = true;
                                     LogHelper.WriteLogToFile($"基于进程名检测到WPS进程: {process.ProcessName} (PID: {process.Id})", LogHelper.LogType.Trace);
                                 }
                             }
@@ -2440,6 +2443,10 @@ namespace Ink_Canvas.Helpers
                     catch (Exception ex)
                     {
                         LogHelper.WriteLogToFile($"检查进程{process.ProcessName}失败: {ex}", LogHelper.LogType.Error);
+                    }
+                    finally
+                    {
+                        if (!keep) process.Dispose();
                     }
                 }
             }

@@ -1,6 +1,6 @@
 using System;
-using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace Ink_Canvas.Helpers
@@ -51,12 +51,12 @@ namespace Ink_Canvas.Helpers
             _ => null // Info / Event 使用默认（无色）
         };
 
-        public static void NewLog(string str)
+        public static void NewLog(string str, [CallerMemberName] string callerMember = "", [CallerFilePath] string callerFile = "")
         {
-            WriteLogToFile(str);
+            WriteLogToFile(str, LogType.Info, callerMember, callerFile);
         }
 
-        public static void NewLog(Exception ex)
+        public static void NewLog(Exception ex, [CallerMemberName] string callerMember = "", [CallerFilePath] string callerFile = "")
         {
             if (ex == null) return;
             var stackTrace = ex.StackTrace ?? "<no stack trace>";
@@ -65,7 +65,7 @@ namespace Ink_Canvas.Helpers
             {
                 msg += $"\nInnerException: {ex.InnerException.GetType().FullName} - {ex.InnerException.Message}\n{ex.InnerException.StackTrace}";
             }
-            WriteLogToFile(msg, LogType.Error);
+            WriteLogToFile(msg, LogType.Error, callerMember, callerFile);
         }
 
         /// <summary>
@@ -73,7 +73,11 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         /// <param name="str">要记录的日志文本消息。</param>
         /// <param name="logType">日志的类型/等级，用于在日志条目中标识（例如 Info、Error、Warning 等）。</param>
-        public static void WriteLogToFile(string str, LogType logType = LogType.Info)
+        public static void WriteLogToFile(
+            string str,
+            LogType logType = LogType.Info,
+            [CallerMemberName] string callerMember = "",
+            [CallerFilePath] string callerFile = "")
         {
             if (Interlocked.CompareExchange(ref _isWritingLog, 1, 0) != 0)
             {
@@ -83,7 +87,7 @@ namespace Ink_Canvas.Helpers
 
             try
             {
-                WriteLogToFileCore(str, logType);
+                WriteLogToFileCore(str, logType, callerMember, callerFile);
             }
             finally
             {
@@ -91,7 +95,7 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private static void WriteLogToFileCore(string str, LogType logType)
+        private static void WriteLogToFileCore(string str, LogType logType, string callerMember, string callerFile)
         {
             if (MainWindow.Settings != null && MainWindow.Settings.Advanced != null && !MainWindow.Settings.Advanced.IsLogEnabled) return;
 
@@ -135,18 +139,12 @@ namespace Ink_Canvas.Helpers
 
                 var threadId = Thread.CurrentThread.ManagedThreadId;
                 string callerInfo = "<startup>";
-                if (!SuppressCallerInfo)
+                if (!SuppressCallerInfo && (!string.IsNullOrEmpty(callerMember) || !string.IsNullOrEmpty(callerFile)))
                 {
-                    var callingMethod = new StackTrace(2, false).GetFrame(0);
-                    if (callingMethod != null)
-                    {
-                        var method = callingMethod.GetMethod();
-                        if (method != null)
-                        {
-                            var className = method.DeclaringType != null ? method.DeclaringType.FullName : "<no class>";
-                            callerInfo = $"{className}.{method.Name}";
-                        }
-                    }
+                    var className = string.IsNullOrEmpty(callerFile)
+                        ? "<no class>"
+                        : Path.GetFileNameWithoutExtension(callerFile);
+                    callerInfo = $"{className}.{callerMember}";
                 }
                 string logLine = string.Format("{0} [T{1}] [{2}] [{3}] {4}", DateTime.Now.ToString("O"), threadId, strLogType, callerInfo, str);
                 DebugConsoleManager.WriteLine(logLine, GetConsoleColor(logType));

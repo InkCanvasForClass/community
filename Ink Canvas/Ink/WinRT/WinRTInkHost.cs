@@ -393,38 +393,88 @@ namespace Ink_Canvas.Ink.WinRT
 
             lock (_startSync)
             {
-                if (_independentInput != null)
+                var host = _host;
+                var independentInput = _independentInput;
+                var presenter = _presenter;
+                var presenterDesktop = _presenterDesktop;
+                var onPointerPressing = _onPointerPressing;
+                var onPointerMoving = _onPointerMoving;
+                var onPointerReleasing = _onPointerReleasing;
+                var onPointerLost = _onPointerLost;
+                var onPointerExiting = _onPointerExiting;
+                var onStrokeEnded = _onStrokeEnded;
+                var onStrokeCanceled = _onStrokeCanceled;
+                var onStrokesCollected = _onStrokesCollected;
+
+                void TeardownOnInkThread()
                 {
-                    try
+                    if (independentInput != null)
                     {
-                        _independentInput.PointerPressing -= _onPointerPressing;
-                        _independentInput.PointerMoving -= _onPointerMoving;
-                        _independentInput.PointerReleasing -= _onPointerReleasing;
-                        _independentInput.PointerLost -= _onPointerLost;
-                        _independentInput.PointerExiting -= _onPointerExiting;
+                        try
+                        {
+                            independentInput.PointerPressing -= onPointerPressing;
+                            independentInput.PointerMoving -= onPointerMoving;
+                            independentInput.PointerReleasing -= onPointerReleasing;
+                            independentInput.PointerLost -= onPointerLost;
+                            independentInput.PointerExiting -= onPointerExiting;
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile($"[WinRTInk] 取消输入源事件订阅失败: {ex.Message}", LogHelper.LogType.Info);
+                        }
                     }
-                    catch (Exception ex)
+
+                    if (presenter != null)
                     {
-                        LogHelper.WriteLogToFile($"[WinRTInk] 取消输入源事件订阅失败: {ex.Message}", LogHelper.LogType.Info);
+                        try
+                        {
+                            presenter.StrokeInput.StrokeEnded -= onStrokeEnded;
+                            presenter.StrokeInput.StrokeCanceled -= onStrokeCanceled;
+                            presenter.StrokesCollected -= onStrokesCollected;
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile($"[WinRTInk] 取消 Presenter 事件订阅失败: {ex.Message}", LogHelper.LogType.Info);
+                        }
                     }
-                    _independentInput = null;
+
+                    if (presenterDesktop != null)
+                    {
+                        try { presenterDesktop.SetCommitRequestHandler(null); } catch { }
+                        try { presenterDesktop.SetRootVisual(IntPtr.Zero, IntPtr.Zero); } catch { }
+                        try
+                        {
+                            if (Marshal.IsComObject(presenterDesktop))
+                                Marshal.FinalReleaseComObject(presenterDesktop);
+                        }
+                        catch { }
+                    }
                 }
 
-                if (_presenter != null)
+                if (host != null && !IsInkThread && _inkThreadId != 0)
                 {
+                    using var done = new ManualResetEventSlim(false);
                     try
                     {
-                        _presenter.StrokeInput.StrokeEnded -= _onStrokeEnded;
-                        _presenter.StrokeInput.StrokeCanceled -= _onStrokeCanceled;
-                        _presenter.StrokesCollected -= _onStrokesCollected;
+                        QueueWorkItemCore(() =>
+                        {
+                            try { TeardownOnInkThread(); }
+                            finally { done.Set(); }
+                        });
+                        done.Wait(TimeSpan.FromSeconds(2));
                     }
-                    catch (Exception ex)
+                    catch
                     {
-                        LogHelper.WriteLogToFile($"[WinRTInk] 取消 Presenter 事件订阅失败: {ex.Message}", LogHelper.LogType.Info);
+                        TeardownOnInkThread();
                     }
-                    _presenter = null;
+                }
+                else
+                {
+                    TeardownOnInkThread();
                 }
 
+                _independentInput = null;
+                _presenter = null;
                 _presenterDesktop = null;
                 _onPointerPressing = null;
                 _onPointerMoving = null;
@@ -437,9 +487,9 @@ namespace Ink_Canvas.Ink.WinRT
                 _inkSynchronizer = null;
                 _commitHandler = null;
 
-                if (_host != null)
+                if (host != null)
                 {
-                    try { Marshal.FinalReleaseComObject(_host); }
+                    try { Marshal.FinalReleaseComObject(host); }
                     catch (Exception ex)
                     {
                         LogHelper.WriteLogToFile($"[WinRTInk] 释放 InkDesktopHost COM 对象失败: {ex.Message}", LogHelper.LogType.Info);

@@ -130,6 +130,7 @@ namespace Ink_Canvas.Ink.Gpu
         public bool UsingD3DImage => _usingD3DImage && _d3dImage != null;
         public int PixelWidth => _pixelWidth;
         public int PixelHeight => _pixelHeight;
+        internal bool HasSceneCache => _sceneRuns != null;
         public ImageSource OutputImageSource => _usingD3DImage && _d3dImage != null
             ? (ImageSource)_d3dImage
             : _writeableBitmap;
@@ -288,7 +289,7 @@ namespace Ink_Canvas.Ink.Gpu
                 _d3d9Bridge = D3D9ExSharedSurfaceBridge.TryCreate();
                 if (_d3d9Bridge != null)
                 {
-                    _d3dImage = new D3DImage();
+                    _d3dImage ??= new D3DImage();
                     _usingD3DImage = true;
                 }
             }
@@ -448,6 +449,9 @@ namespace Ink_Canvas.Ink.Gpu
                     _d3dImage.Unlock();
                 }
                 _usingD3DImage = true;
+                _stagingTexture?.Dispose();
+                _stagingTexture = null;
+                _writeableBitmap = null;
                 return true;
             }
             catch
@@ -461,8 +465,34 @@ namespace Ink_Canvas.Ink.Gpu
         public void FallbackToWriteableBitmap()
         {
             _usingD3DImage = false;
+            DetachD3DImageBackBuffer();
             if (_pixelWidth > 0 && _pixelHeight > 0)
                 EnsureWriteableBitmapAndStaging(_pixelWidth, _pixelHeight);
+        }
+
+        private void DetachD3DImageBackBuffer()
+        {
+            if (_d3dImage == null) return;
+            try
+            {
+                _d3dImage.Lock();
+                try
+                {
+                    _d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, IntPtr.Zero);
+                }
+                finally
+                {
+                    _d3dImage.Unlock();
+                }
+            }
+            catch { }
+        }
+
+        internal void ReleaseIdleSurfaces()
+        {
+            if (_disposed) return;
+            ReleaseSceneCache();
+            ReleaseSizeDependentResources();
         }
 
         private void EnsureWriteableBitmapAndStaging(int pixelWidth, int pixelHeight)
@@ -512,7 +542,11 @@ namespace Ink_Canvas.Ink.Gpu
                 var fullClip = new RawRect(0, 0, _pixelWidth, _pixelHeight);
                 bool d2dDirty = false;
 
-                if (sceneVersion >= 0 && items.Count > 0 && EnsureSceneCache(items, sceneVersion))
+                if (items.Count == 0)
+                {
+                    ReleaseSceneCache();
+                }
+                else if (sceneVersion >= 0 && EnsureSceneCache(items, sceneVersion))
                 {
                     int lod = 0;
                     if (isPreview && _sceneTotalSegmentsLod0 > LodSegmentThreshold)
@@ -704,12 +738,12 @@ namespace Ink_Canvas.Ink.Gpu
                 });
             }
 
-            (_scenePointBuffer, _scenePointSrv) = CreateImmutableStructuredBuffer(allPoints.ToArray(), allPoints.Count);
-            (_sceneSegBufferLod0, _sceneSegSrvLod0) = CreateImmutableStructuredBuffer(segsLod0.ToArray(), segsLod0.Count);
+            (_scenePointBuffer, _scenePointSrv) = CreateImmutableStructuredBuffer(CollectionsMarshal.AsSpan(allPoints));
+            (_sceneSegBufferLod0, _sceneSegSrvLod0) = CreateImmutableStructuredBuffer(CollectionsMarshal.AsSpan(segsLod0));
             if (buildLod && segsLod1.Count > 0)
-                (_sceneSegBufferLod1, _sceneSegSrvLod1) = CreateImmutableStructuredBuffer(segsLod1.ToArray(), segsLod1.Count);
+                (_sceneSegBufferLod1, _sceneSegSrvLod1) = CreateImmutableStructuredBuffer(CollectionsMarshal.AsSpan(segsLod1));
             if (buildLod && segsLod2.Count > 0)
-                (_sceneSegBufferLod2, _sceneSegSrvLod2) = CreateImmutableStructuredBuffer(segsLod2.ToArray(), segsLod2.Count);
+                (_sceneSegBufferLod2, _sceneSegSrvLod2) = CreateImmutableStructuredBuffer(CollectionsMarshal.AsSpan(segsLod2));
 
             _sceneRuns = runs;
             _sceneTotalSegmentsLod0 = segsLod0.Count;
@@ -739,8 +773,9 @@ namespace Ink_Canvas.Ink.Gpu
                 dst.Add(new GpuSceneSegment(basePt + (uint)prev, basePt + (uint)last, packedColor));
         }
 
-        private unsafe (ID3D11Buffer Buffer, ID3D11ShaderResourceView Srv) CreateImmutableStructuredBuffer<T>(T[] data, int count) where T : unmanaged
+        private unsafe (ID3D11Buffer Buffer, ID3D11ShaderResourceView Srv) CreateImmutableStructuredBuffer<T>(Span<T> data) where T : unmanaged
         {
+            int count = data.Length;
             int stride = sizeof(T);
             var desc = new BufferDescription
             {
@@ -882,7 +917,6 @@ namespace Ink_Canvas.Ink.Gpu
             ID3D11RenderTargetView offscreenCovRtv = null;
             ID3D11ShaderResourceView offscreenCovSrv = null;
             ID3D11Texture2D offscreenStaging = null;
-            ID2D1RenderTarget offscreenD2d = null;
 
             // Temporarily swap coverage resources if offscreen target is larger than current coverage target.
             var savedCovTex = _coverageTexture;
@@ -938,7 +972,6 @@ namespace Ink_Canvas.Ink.Gpu
                     DrawSingleStroke(item.Entry, item.Stroke, viewTransform, Vector4.Zero, fullClip,
                         offscreenRtv, offscreenTex, pixelWidth, pixelHeight, ref d2dDirty);
                 }
-                offscreenD2d = _d2dL2Target;
 
                 offscreenStaging = _device.CreateTexture2D(new Texture2DDescription
                 {
@@ -966,7 +999,8 @@ namespace Ink_Canvas.Ink.Gpu
             }
             finally
             {
-                offscreenD2d?.Dispose();
+                if (!ReferenceEquals(_d2dL2Target, savedD2d))
+                    _d2dL2Target?.Dispose();
                 _d2dL2Target = savedD2d;
                 _coverageTexture = savedCovTex;
                 _coverageRtv = savedCovRtv;
@@ -983,9 +1017,20 @@ namespace Ink_Canvas.Ink.Gpu
         internal byte[] ReadBackL2Pixels()
         {
             if (!IsHealthy || _l2WorkTexture == null || _pixelWidth <= 0 || _pixelHeight <= 0) return null;
-            EnsureWriteableBitmapAndStaging(_pixelWidth, _pixelHeight);
-            _context.CopyResource(_stagingTexture, _l2WorkTexture);
-            var mapped = _context.Map(_stagingTexture, 0, MapMode.Read);
+            using var tempStaging = _device.CreateTexture2D(new Texture2DDescription
+            {
+                Width = (uint)_pixelWidth,
+                Height = (uint)_pixelHeight,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = Format.B8G8R8A8_UNorm,
+                SampleDescription = new SampleDescription(1, 0),
+                Usage = ResourceUsage.Staging,
+                BindFlags = BindFlags.None,
+                CPUAccessFlags = CpuAccessFlags.Read
+            });
+            _context.CopyResource(tempStaging, _l2WorkTexture);
+            var mapped = _context.Map(tempStaging, 0, MapMode.Read);
             try
             {
                 int rowBytes = _pixelWidth * 4;
@@ -1002,7 +1047,7 @@ namespace Ink_Canvas.Ink.Gpu
             }
             finally
             {
-                _context.Unmap(_stagingTexture, 0);
+                _context.Unmap(tempStaging, 0);
             }
         }
 
@@ -1334,7 +1379,8 @@ namespace Ink_Canvas.Ink.Gpu
             _context.End(_eventQuery);
             _context.Flush();
 
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            long startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            long maxWaitTicks = System.Diagnostics.Stopwatch.Frequency / 10; // 100ms
             unsafe
             {
                 int done = 0;
@@ -1343,7 +1389,7 @@ namespace Ink_Canvas.Ink.Gpu
                     Result hr = _context.GetData(_eventQuery, (IntPtr)(&done), sizeof(int), AsyncGetDataFlags.None);
                     if (hr == Result.Ok && done != 0)
                         break;
-                    if (sw.ElapsedMilliseconds >= 100)
+                    if (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks >= maxWaitTicks)
                         break;
                     Thread.SpinWait(64);
                 }
@@ -1434,11 +1480,14 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void ReleaseSizeDependentResources()
         {
+            DetachD3DImageBackBuffer();
+            _usingD3DImage = false;
             _d2dL2Target?.Dispose();
             _d2dL2Target = null;
             _d3d9Bridge?.ReleaseSharedSurface();
             _stagingTexture?.Dispose();
             _stagingTexture = null;
+            _writeableBitmap = null;
             _coverageSrv?.Dispose();
             _coverageSrv = null;
             _coverageRtv?.Dispose();

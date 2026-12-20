@@ -1973,7 +1973,13 @@ namespace Ink_Canvas
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            rollCallTimer?.Stop();
+            if (rollCallTimer != null)
+            {
+                rollCallTimer.Stop();
+                rollCallTimer.Elapsed -= RollCallTimer_Elapsed;
+                rollCallTimer.Dispose();
+                rollCallTimer = null;
+            }
         }
 
         private void Window_MouseMove(object sender, MouseEventArgs e)

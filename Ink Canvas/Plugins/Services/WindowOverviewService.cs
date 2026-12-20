@@ -11,22 +11,45 @@ namespace Ink_Canvas.Plugins
         private readonly object _lock = new object();
         private IReadOnlyList<PluginWindowInfo> _windows = Array.Empty<PluginWindowInfo>();
         private PluginWindowInfo _foregroundWindow;
+        private IReadOnlyList<WindowInfo> _pendingSource;
+        private bool _snapshotDirty = true;
 
         public WindowOverviewService(WindowOverviewModel model)
         {
             _model = model ?? throw new ArgumentNullException(nameof(model));
             _model.WindowsUpdated += OnWindowsUpdated;
-            Refresh(_model.Windows);
+            _pendingSource = _model.Windows;
+            _snapshotDirty = true;
         }
 
         public IReadOnlyList<PluginWindowInfo> Windows
         {
-            get { lock (_lock) return _windows; }
+            get
+            {
+                lock (_lock)
+                {
+                    if (_snapshotDirty)
+                    {
+                        RebuildSnapshotLocked(_pendingSource ?? _model.Windows);
+                    }
+                    return _windows;
+                }
+            }
         }
 
         public PluginWindowInfo ForegroundWindow
         {
-            get { lock (_lock) return _foregroundWindow; }
+            get
+            {
+                lock (_lock)
+                {
+                    if (_snapshotDirty)
+                    {
+                        RebuildSnapshotLocked(_pendingSource ?? _model.Windows);
+                    }
+                    return _foregroundWindow;
+                }
+            }
         }
 
         public event Action WindowsChanged;
@@ -36,6 +59,26 @@ namespace Ink_Canvas.Plugins
         private void OnWindowsUpdated(object sender, List<WindowInfo> windows) => Refresh(windows);
 
         private void Refresh(IReadOnlyList<WindowInfo> windows)
+        {
+            var subscribers = WindowsChanged;
+            if (subscribers == null)
+            {
+                lock (_lock)
+                {
+                    _pendingSource = windows;
+                    _snapshotDirty = true;
+                }
+                return;
+            }
+
+            lock (_lock)
+            {
+                RebuildSnapshotLocked(windows);
+            }
+            subscribers.Invoke();
+        }
+
+        private void RebuildSnapshotLocked(IReadOnlyList<WindowInfo> windows)
         {
             var snapshot = (windows ?? Array.Empty<WindowInfo>()).Select(window => new PluginWindowInfo
             {
@@ -49,13 +92,10 @@ namespace Ink_Canvas.Plugins
                 ProcessId = window.ProcessId
             }).ToList().AsReadOnly();
             var foregroundHandle = ForegroundWindowInfo.GetForegroundWindowHandle();
-            var foreground = snapshot.FirstOrDefault(window => window.Handle == foregroundHandle);
-            lock (_lock)
-            {
-                _windows = snapshot;
-                _foregroundWindow = foreground;
-            }
-            WindowsChanged?.Invoke();
+            _windows = snapshot;
+            _foregroundWindow = snapshot.FirstOrDefault(window => window.Handle == foregroundHandle);
+            _pendingSource = null;
+            _snapshotDirty = false;
         }
 
         public void Dispose()

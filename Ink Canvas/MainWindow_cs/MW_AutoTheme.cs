@@ -87,8 +87,19 @@ namespace Ink_Canvas
 
         void LoadImageResourceDictionary(string path)
         {
+            var merged = Application.Current.Resources.MergedDictionaries;
+            for (int i = merged.Count - 1; i >= 0; i--)
+            {
+                var source = merged[i].Source?.OriginalString;
+                if (!string.IsNullOrEmpty(source) &&
+                    string.Equals(source, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    merged.RemoveAt(i);
+                }
+            }
+
             var rd = new ResourceDictionary { Source = new Uri(path, UriKind.Relative) };
-            Application.Current.Resources.MergedDictionaries.Add(rd);
+            merged.Add(rd);
         }
 
         private void InitializeFloatBarForegroundColor()

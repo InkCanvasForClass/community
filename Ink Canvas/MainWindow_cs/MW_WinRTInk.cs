@@ -144,7 +144,7 @@ namespace Ink_Canvas
                 }
 
                 ResetWinRTInkFailure();
-                ShutdownWinRTInkPipeline();
+                ShutdownWinRTInkPipeline(disposeOverlay: true);
                 if (restoreRawInput)
                     ApplyRawInputModeChange();
                 return;
@@ -323,10 +323,27 @@ namespace Ink_Canvas
             }
         }
 
-        private void ShutdownWinRTInkPipeline()
+        private void DisposeWinRTInkOverlay()
+        {
+            var overlay = _winRTInkOverlay;
+            _winRTInkOverlay = null;
+            if (overlay != null)
+            {
+                try { overlay.Dispose(); }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"[WinRTInk] 释放覆盖层窗口失败: {ex.Message}", LogHelper.LogType.Info);
+                }
+            }
+        }
+
+        private void ShutdownWinRTInkPipeline(bool disposeOverlay = false)
         {
             if (!_winRTInkStarted && _winRTInkHost == null)
+            {
+                if (disposeOverlay) DisposeWinRTInkOverlay();
                 return;
+            }
 
             LogHelper.WriteLogToFile("[WinRTInk] 开始卸载新墨迹管线", LogHelper.LogType.Info);
             UnwireWinRTInkGeometryListeners();
@@ -369,14 +386,21 @@ namespace Ink_Canvas
             }
             _winRTInkHost = null;
 
-            // Keep the overlay HWND alive (cloaked) across tool switches: it is expensive to
-            // recreate (window + DComp device + cross-screen move = the entry flash) and a
-            // cloaked window is invisible to composition and hit-testing, so an idle overlay
-            // is completely inert. It is destroyed with its owner on app exit.
-            try { _winRTInkOverlay?.SetOnScreen(false); }
-            catch (Exception ex)
+            if (disposeOverlay)
             {
-                LogHelper.WriteLogToFile($"[WinRTInk] 卸载管线时隐藏覆盖层窗口失败: {ex.Message}", LogHelper.LogType.Info);
+                DisposeWinRTInkOverlay();
+            }
+            else
+            {
+                // Keep the overlay HWND alive (cloaked) across tool switches: it is expensive to
+                // recreate (window + DComp device + cross-screen move = the entry flash) and a
+                // cloaked window is invisible to composition and hit-testing, so an idle overlay
+                // is completely inert. It is destroyed when UseWinRTInk is disabled or on app exit.
+                try { _winRTInkOverlay?.SetOnScreen(false); }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"[WinRTInk] 卸载管线时隐藏覆盖层窗口失败: {ex.Message}", LogHelper.LogType.Info);
+                }
             }
 
             _winRTInkInputGate = null;

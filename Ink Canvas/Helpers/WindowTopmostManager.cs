@@ -82,6 +82,17 @@ namespace Ink_Canvas.Helpers
                         DetachWindowEvents(managedWindow.Window);
                     }
 
+                    foreach (var excluded in ExcludedWindows.ToList())
+                    {
+                        if (excluded != null)
+                        {
+                            excluded.Closed -= ExcludedWindow_Closed;
+                        }
+                    }
+                    ExcludedWindows.Clear();
+                    ExcludedHandles.Clear();
+                    ExcludedWindowHandles.Clear();
+
                     ManagedWindows.Clear();
                     _mainWindow = null;
                     LogHelper.WriteLogToFile("[Window] 置顶管理器已关闭，托管窗口已全部解绑", LogHelper.LogType.Info);

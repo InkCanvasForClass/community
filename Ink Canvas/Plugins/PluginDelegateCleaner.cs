@@ -177,17 +177,38 @@ namespace Ink_Canvas.Plugins
         {
             if (!(field.GetValue(target) is IDictionary dictionary) || dictionary.Count == 0) return 0;
 
+            var removed = 0;
             var doomedKeys = new List<object>();
             foreach (DictionaryEntry entry in dictionary)
             {
-                if (ValueHoldsPluginDelegate(entry.Value, context))
+                if (entry.Value is IList list)
+                {
+                    for (int i = list.Count - 1; i >= 0; i--)
+                    {
+                        if (ValueHoldsPluginDelegate(list[i], context))
+                        {
+                            list.RemoveAt(i);
+                            removed++;
+                        }
+                    }
+                    if (list.Count == 0)
+                    {
+                        doomedKeys.Add(entry.Key);
+                    }
+                }
+                else if (ValueHoldsPluginDelegate(entry.Value, context))
+                {
                     doomedKeys.Add(entry.Key);
+                    removed++;
+                }
             }
 
             foreach (var key in doomedKeys)
+            {
                 dictionary.Remove(key);
+            }
 
-            return doomedKeys.Count;
+            return removed;
         }
 
         /// <summary>

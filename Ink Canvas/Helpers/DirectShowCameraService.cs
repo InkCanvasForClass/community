@@ -76,6 +76,8 @@ namespace Ink_Canvas.Helpers
         private byte[] _reusableBuffer;
         // 当前协商出的 stride（RGB24 实际行字节数，未必对齐到 4；用于诊断）
         private int _sourceStride;
+        // UI 线程帧投递背压标志：上一帧仍在 UI 队列处理时丢弃新帧，避免 BeginInvoke 无限堆积
+        private int _uiFramePending;
 
         public event EventHandler<FrameEventArgs> FrameReceived;
         public event EventHandler<string> ErrorOccurred;
@@ -182,142 +184,158 @@ namespace Ink_Canvas.Helpers
 
                     // 通过 MonikerString/Name 重新枚举 DsDevice，拿到 IMoniker 用于 AddSourceFilterForMoniker
                     var devices = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice);
-                    DsDevice target = null;
-                    for (int i = 0; i < devices.Length; i++)
-                    {
-                        if (string.Equals(devices[i].DevicePath, CurrentCamera.MonikerString, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(devices[i].Name, CurrentCamera.MonikerString, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(devices[i].Name, CurrentCamera.Name, StringComparison.OrdinalIgnoreCase))
-                        {
-                            target = devices[i];
-                            break;
-                        }
-                    }
-                    if (target == null)
-                    {
-                        LogHelper.WriteLogToFile(
-                            $"[DirectShow] ProbeCameraProperties: 找不到摄像头 {CurrentCamera.Name}",
-                            LogHelper.LogType.Warning);
-                        return;
-                    }
-
-                    IGraphBuilder graphBuilder = null;
-                    ICaptureGraphBuilder2 captureGraphBuilder = null;
-                    IBaseFilter sourceFilter = null;
                     try
                     {
-                        graphBuilder = (IGraphBuilder)new FilterGraphNoThread();
-                        captureGraphBuilder = (ICaptureGraphBuilder2)new CaptureGraphBuilder2();
-                        DsError.ThrowExceptionForHR(captureGraphBuilder.SetFiltergraph(graphBuilder));
-                        DsError.ThrowExceptionForHR(((IFilterGraph2)graphBuilder).AddSourceFilterForMoniker(
-                            target.Mon, null, target.Name, out sourceFilter));
-
-                        // IAMVideoProcAmp / IAMCameraControl 通常在 filter 上，兜底从 capture pin 取
-                        IAMVideoProcAmp vpa = sourceFilter as IAMVideoProcAmp;
-                        IAMCameraControl cc = sourceFilter as IAMCameraControl;
-                        if (vpa == null || cc == null)
+                        DsDevice target = null;
+                        for (int i = 0; i < devices.Length; i++)
                         {
-                            try
+                            if (string.Equals(devices[i].DevicePath, CurrentCamera.MonikerString, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(devices[i].Name, CurrentCamera.MonikerString, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(devices[i].Name, CurrentCamera.Name, StringComparison.OrdinalIgnoreCase))
                             {
-                                var capPin = DsFindPin.ByCategory(sourceFilter, PinCategory.Capture, 0);
-                                if (vpa == null) vpa = capPin as IAMVideoProcAmp;
-                                if (cc == null) cc = capPin as IAMCameraControl;
-                            }
-                            catch (Exception ex)
-                            {
-                                LogHelper.WriteLogToFile($"[Booth] 探测摄像头属性时从采集 pin 获取 IAMVideoProcAmp/IAMCameraControl 失败: {ex.Message}", LogHelper.LogType.Info);
+                                target = devices[i];
+                                break;
                             }
                         }
-
-                        // 遍历属性规格表，对每个属性调用对应接口的 GetRange
-                        int supportedCount = 0;
-                        foreach (var spec in PropSpecs)
-                        {
-                            if (!_cameraPropStates.TryGetValue(spec.prop, out var state))
-                            {
-                                state = new CameraPropState();
-                                _cameraPropStates[spec.prop] = state;
-                            }
-                            state.Supported = false;
-                            state.NormalizedValue = 0;
-                            state.SupportsAuto = false;
-
-                            if (spec.isVideoProcAmp)
-                            {
-                                if (vpa == null) continue;
-                                int hr = vpa.GetRange((VideoProcAmpProperty)spec.nativeProp,
-                                    out int min, out int max, out int step, out int def, out VideoProcAmpFlags flags);
-                                if (hr != 0 || (flags & VideoProcAmpFlags.Manual) == 0)
-                                {
-                                    LogHelper.WriteLogToFile(
-                                        $"[DirectShow] ProbeProps: {spec.prop} 不支持 (hr=0x{hr:X}, flags={flags}, {CurrentCamera.Name})",
-                                        LogHelper.LogType.Info);
-                                    continue;
-                                }
-                                state.HwMin = min;
-                                state.HwMax = max;
-                                state.HwDefault = def;
-                                state.SupportsAuto = (flags & VideoProcAmpFlags.Auto) != 0;
-                                state.Supported = true;
-                                supportedCount++;
-                            }
-                            else
-                            {
-                                if (cc == null) continue;
-                                int hr = cc.GetRange((CameraControlProperty)spec.nativeProp,
-                                    out int min, out int max, out int step, out int def, out CameraControlFlags flags);
-                                if (hr != 0 || (flags & CameraControlFlags.Manual) == 0)
-                                {
-                                    LogHelper.WriteLogToFile(
-                                        $"[DirectShow] ProbeProps: {spec.prop} 不支持 (hr=0x{hr:X}, flags={flags}, {CurrentCamera.Name})",
-                                        LogHelper.LogType.Info);
-                                    continue;
-                                }
-                                state.HwMin = min;
-                                state.HwMax = max;
-                                state.HwDefault = def;
-                                state.SupportsAuto = (flags & CameraControlFlags.Auto) != 0;
-                                state.Supported = true;
-                                supportedCount++;
-                            }
-                        }
-
-                        if (supportedCount == 0)
+                        if (target == null)
                         {
                             LogHelper.WriteLogToFile(
-                                $"[DirectShow] ProbeCameraProperties: {CurrentCamera.Name} 不支持任何手动属性",
-                                LogHelper.LogType.Info);
-                            // 不保留图（无任何属性可调）
+                                $"[DirectShow] ProbeCameraProperties: 找不到摄像头 {CurrentCamera.Name}",
+                                LogHelper.LogType.Warning);
                             return;
                         }
 
-                        // 保持常驻图：转移所有权（不在 finally 中释放）
-                        _propGraph = (IFilterGraph2)graphBuilder;
-                        _propSourceFilter = sourceFilter;
-                        _propVideoProcAmp = vpa;
-                        _propCameraControl = cc;
-                        graphBuilder = null;
-                        sourceFilter = null;
-
-                        LogHelper.WriteLogToFile(
-                            $"[DirectShow] ProbeCameraProperties 成功: {CurrentCamera.Name}, 支持属性数={supportedCount}",
-                            LogHelper.LogType.Info);
-
-                        // 探测成功后立即把所有已支持属性当前值应用一次（切换摄像头时恢复用户上次设置）
-                        foreach (var spec in PropSpecs)
+                        IGraphBuilder graphBuilder = null;
+                        ICaptureGraphBuilder2 captureGraphBuilder = null;
+                        IBaseFilter sourceFilter = null;
+                        try
                         {
-                            if (_cameraPropStates.TryGetValue(spec.prop, out var s) && s.Supported)
+                            graphBuilder = (IGraphBuilder)new FilterGraphNoThread();
+                            captureGraphBuilder = (ICaptureGraphBuilder2)new CaptureGraphBuilder2();
+                            DsError.ThrowExceptionForHR(captureGraphBuilder.SetFiltergraph(graphBuilder));
+                            DsError.ThrowExceptionForHR(((IFilterGraph2)graphBuilder).AddSourceFilterForMoniker(
+                                target.Mon, null, target.Name, out sourceFilter));
+
+                            // IAMVideoProcAmp / IAMCameraControl 通常在 filter 上，兜底从 capture pin 取
+                            IAMVideoProcAmp vpa = sourceFilter as IAMVideoProcAmp;
+                            IAMCameraControl cc = sourceFilter as IAMCameraControl;
+                            if (vpa == null || cc == null)
                             {
-                                _ = ApplyCameraPropertyInternal(spec.prop);
+                                IPin capPin = null;
+                                try
+                                {
+                                    capPin = DsFindPin.ByCategory(sourceFilter, PinCategory.Capture, 0);
+                                    if (vpa == null) vpa = capPin as IAMVideoProcAmp;
+                                    if (cc == null) cc = capPin as IAMCameraControl;
+                                }
+                                catch (Exception ex)
+                                {
+                                    LogHelper.WriteLogToFile($"[Booth] 探测摄像头属性时从采集 pin 获取 IAMVideoProcAmp/IAMCameraControl 失败: {ex.Message}", LogHelper.LogType.Info);
+                                }
+                                finally
+                                {
+                                    if (capPin != null && !ReferenceEquals(capPin, vpa) && !ReferenceEquals(capPin, cc))
+                                        Marshal.ReleaseComObject(capPin);
+                                }
                             }
+
+                            // 遍历属性规格表，对每个属性调用对应接口的 GetRange
+                            int supportedCount = 0;
+                            foreach (var spec in PropSpecs)
+                            {
+                                if (!_cameraPropStates.TryGetValue(spec.prop, out var state))
+                                {
+                                    state = new CameraPropState();
+                                    _cameraPropStates[spec.prop] = state;
+                                }
+                                state.Supported = false;
+                                state.NormalizedValue = 0;
+                                state.SupportsAuto = false;
+
+                                if (spec.isVideoProcAmp)
+                                {
+                                    if (vpa == null) continue;
+                                    int hr = vpa.GetRange((VideoProcAmpProperty)spec.nativeProp,
+                                        out int min, out int max, out int step, out int def, out VideoProcAmpFlags flags);
+                                    if (hr != 0 || (flags & VideoProcAmpFlags.Manual) == 0)
+                                    {
+                                        LogHelper.WriteLogToFile(
+                                            $"[DirectShow] ProbeProps: {spec.prop} 不支持 (hr=0x{hr:X}, flags={flags}, {CurrentCamera.Name})",
+                                            LogHelper.LogType.Info);
+                                        continue;
+                                    }
+                                    state.HwMin = min;
+                                    state.HwMax = max;
+                                    state.HwDefault = def;
+                                    state.SupportsAuto = (flags & VideoProcAmpFlags.Auto) != 0;
+                                    state.Supported = true;
+                                    supportedCount++;
+                                }
+                                else
+                                {
+                                    if (cc == null) continue;
+                                    int hr = cc.GetRange((CameraControlProperty)spec.nativeProp,
+                                        out int min, out int max, out int step, out int def, out CameraControlFlags flags);
+                                    if (hr != 0 || (flags & CameraControlFlags.Manual) == 0)
+                                    {
+                                        LogHelper.WriteLogToFile(
+                                            $"[DirectShow] ProbeProps: {spec.prop} 不支持 (hr=0x{hr:X}, flags={flags}, {CurrentCamera.Name})",
+                                            LogHelper.LogType.Info);
+                                        continue;
+                                    }
+                                    state.HwMin = min;
+                                    state.HwMax = max;
+                                    state.HwDefault = def;
+                                    state.SupportsAuto = (flags & CameraControlFlags.Auto) != 0;
+                                    state.Supported = true;
+                                    supportedCount++;
+                                }
+                            }
+
+                            if (supportedCount == 0)
+                            {
+                                LogHelper.WriteLogToFile(
+                                    $"[DirectShow] ProbeCameraProperties: {CurrentCamera.Name} 不支持任何手动属性",
+                                    LogHelper.LogType.Info);
+                                // 不保留图（无任何属性可调）
+                                return;
+                            }
+
+                            // 保持常驻图：转移所有权（不在 finally 中释放）
+                            _propGraph = (IFilterGraph2)graphBuilder;
+                            _propSourceFilter = sourceFilter;
+                            _propVideoProcAmp = vpa;
+                            _propCameraControl = cc;
+                            graphBuilder = null;
+                            sourceFilter = null;
+
+                            LogHelper.WriteLogToFile(
+                                $"[DirectShow] ProbeCameraProperties 成功: {CurrentCamera.Name}, 支持属性数={supportedCount}",
+                                LogHelper.LogType.Info);
+
+                            // 探测成功后立即把所有已支持属性当前值应用一次（切换摄像头时恢复用户上次设置）
+                            foreach (var spec in PropSpecs)
+                            {
+                                if (_cameraPropStates.TryGetValue(spec.prop, out var s) && s.Supported)
+                                {
+                                    _ = ApplyCameraPropertyInternal(spec.prop);
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            // 仅释放未转移所有权的对象
+                            if (sourceFilter != null) Marshal.ReleaseComObject(sourceFilter);
+                            if (captureGraphBuilder != null) Marshal.ReleaseComObject(captureGraphBuilder);
+                            if (graphBuilder != null) Marshal.ReleaseComObject(graphBuilder);
                         }
                     }
                     finally
                     {
-                        // 仅释放未转移所有权的对象
-                        if (sourceFilter != null) Marshal.ReleaseComObject(sourceFilter);
-                        if (captureGraphBuilder != null) Marshal.ReleaseComObject(captureGraphBuilder);
-                        if (graphBuilder != null) Marshal.ReleaseComObject(graphBuilder);
+                        if (devices != null)
+                        {
+                            foreach (var d in devices) d?.Dispose();
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -404,41 +422,47 @@ namespace Ink_Canvas.Helpers
         /// <inheritdoc/>
         public void ReleaseCameraPropertyControl()
         {
-            if (_propVideoProcAmp != null)
+            var vpa = _propVideoProcAmp;
+            var cc = _propCameraControl;
+            var sourceFilter = _propSourceFilter;
+            var propGraph = _propGraph;
+            _propVideoProcAmp = null;
+            _propCameraControl = null;
+            _propSourceFilter = null;
+            _propGraph = null;
+
+            // vpa / cc / sourceFilter 可能指向同一 COM RCW，按引用去重避免重复释放
+            if (vpa != null && !ReferenceEquals(vpa, sourceFilter))
             {
-                try { Marshal.ReleaseComObject(_propVideoProcAmp); }
+                try { Marshal.ReleaseComObject(vpa); }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"[Booth] 释放 IAMVideoProcAmp COM 引用失败: {ex.Message}", LogHelper.LogType.Info);
                 }
-                _propVideoProcAmp = null;
             }
-            if (_propCameraControl != null)
+            if (cc != null && !ReferenceEquals(cc, vpa) && !ReferenceEquals(cc, sourceFilter))
             {
-                try { Marshal.ReleaseComObject(_propCameraControl); }
+                try { Marshal.ReleaseComObject(cc); }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"[Booth] 释放 IAMCameraControl COM 引用失败: {ex.Message}", LogHelper.LogType.Info);
                 }
-                _propCameraControl = null;
             }
-            if (_propSourceFilter != null)
+            if (sourceFilter != null)
             {
-                try { Marshal.ReleaseComObject(_propSourceFilter); }
+                try { Marshal.ReleaseComObject(sourceFilter); }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"[Booth] 释放属性探测用 source filter COM 引用失败: {ex.Message}", LogHelper.LogType.Info);
                 }
-                _propSourceFilter = null;
             }
-            if (_propGraph != null)
+            if (propGraph != null)
             {
-                try { Marshal.ReleaseComObject(_propGraph); }
+                try { Marshal.ReleaseComObject(propGraph); }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"[Booth] 释放属性探测用 FilterGraphNoThread COM 引用失败: {ex.Message}", LogHelper.LogType.Info);
                 }
-                _propGraph = null;
             }
             // 不清 _cameraPropStates 的 Supported 状态：调用方切换摄像头后会重新 Probe 覆盖；
             // 退出展台时整个 service 被 Dispose，状态随对象回收。
@@ -627,15 +651,25 @@ namespace Ink_Canvas.Helpers
                 // 摄像头列表重建后插件能力缓存失效，下次 Enumerate 重新填充
                 _providerResolutionsCameraKey = null;
                 var devices = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice);
-                foreach (var dev in devices)
+                try
                 {
-                    _cameras.Add(new CameraInfo
+                    foreach (var dev in devices)
                     {
-                        Name = string.IsNullOrWhiteSpace(dev.Name) ? "Camera" : dev.Name,
-                        // DevicePath 是设备路径（与 WPFMediaKit MultimediaUtil.VideoInputDevices 一致）；
-                        // 内部 CreateSourceFilter 会用 DsDevice.Mon 重新 BindToObject
-                        MonikerString = dev.DevicePath ?? dev.Name
-                    });
+                        _cameras.Add(new CameraInfo
+                        {
+                            Name = string.IsNullOrWhiteSpace(dev.Name) ? "Camera" : dev.Name,
+                            // DevicePath 是设备路径（与 WPFMediaKit MultimediaUtil.VideoInputDevices 一致）；
+                            // 内部 CreateSourceFilter 会用 DsDevice.Mon 重新 BindToObject
+                            MonikerString = dev.DevicePath ?? dev.Name
+                        });
+                    }
+                }
+                finally
+                {
+                    if (devices != null)
+                    {
+                        foreach (var dev in devices) dev?.Dispose();
+                    }
                 }
 
                 // 合并插件摄像头提供者（camera provider）注册的虚拟摄像头：
@@ -754,15 +788,29 @@ namespace Ink_Canvas.Helpers
 
                 // 5. 手动连接 source capture pin -> grabber input -> grabber output -> null renderer input
                 //    （比 RenderEx 更可控，且不依赖 RenderEx 的具体签名）
-                var capturePin = DsFindPin.ByCategory(_sourceFilter, PinCategory.Capture, 0);
-                var grabberIn = DsFindPin.ByDirection(_sampleGrabberFilter, PinDirection.Input, 0);
-                var grabberOut = DsFindPin.ByDirection(_sampleGrabberFilter, PinDirection.Output, 0);
-                var nullIn = DsFindPin.ByDirection(_nullRenderer, PinDirection.Input, 0);
+                IPin capturePin = null;
+                IPin grabberIn = null;
+                IPin grabberOut = null;
+                IPin nullIn = null;
+                try
+                {
+                    capturePin = DsFindPin.ByCategory(_sourceFilter, PinCategory.Capture, 0);
+                    grabberIn = DsFindPin.ByDirection(_sampleGrabberFilter, PinDirection.Input, 0);
+                    grabberOut = DsFindPin.ByDirection(_sampleGrabberFilter, PinDirection.Output, 0);
+                    nullIn = DsFindPin.ByDirection(_nullRenderer, PinDirection.Input, 0);
 
-                hr = _filterGraph.Connect(capturePin, grabberIn);
-                DsError.ThrowExceptionForHR(hr);
-                hr = _filterGraph.Connect(grabberOut, nullIn);
-                DsError.ThrowExceptionForHR(hr);
+                    hr = _filterGraph.Connect(capturePin, grabberIn);
+                    DsError.ThrowExceptionForHR(hr);
+                    hr = _filterGraph.Connect(grabberOut, nullIn);
+                    DsError.ThrowExceptionForHR(hr);
+                }
+                finally
+                {
+                    if (nullIn != null) Marshal.ReleaseComObject(nullIn);
+                    if (grabberOut != null) Marshal.ReleaseComObject(grabberOut);
+                    if (grabberIn != null) Marshal.ReleaseComObject(grabberIn);
+                    if (capturePin != null) Marshal.ReleaseComObject(capturePin);
+                }
 
                 // 6. 启动图
                 _mediaControl = (IMediaControl)_filterGraph;
@@ -1008,15 +1056,25 @@ namespace Ink_Canvas.Helpers
         private IBaseFilter CreateSourceFilterByDevicePath(string devicePath)
         {
             var devices = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice);
-            foreach (var dev in devices)
+            try
             {
-                if (string.Equals(dev.DevicePath, devicePath, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(dev.Name, devicePath, StringComparison.OrdinalIgnoreCase))
+                foreach (var dev in devices)
                 {
-                    object source;
-                    Guid iid = typeof(IBaseFilter).GUID;
-                    dev.Mon.BindToObject(null, null, ref iid, out source);
-                    return (IBaseFilter)source;
+                    if (string.Equals(dev.DevicePath, devicePath, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(dev.Name, devicePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        object source;
+                        Guid iid = typeof(IBaseFilter).GUID;
+                        dev.Mon.BindToObject(null, null, ref iid, out source);
+                        return (IBaseFilter)source;
+                    }
+                }
+            }
+            finally
+            {
+                if (devices != null)
+                {
+                    foreach (var dev in devices) dev?.Dispose();
                 }
             }
             throw new InvalidOperationException($"找不到设备: {devicePath}");
@@ -1025,11 +1083,12 @@ namespace Ink_Canvas.Helpers
         /// <summary>从已添加到 FilterGraph 的 _sourceFilter 上枚举 native 分辨率列表。</summary>
         private void RefreshNativeResolutions()
         {
+            IPin capturePin = null;
             try
             {
                 if (_sourceFilter == null) return;
 
-                var capturePin = DsFindPin.ByCategory(_sourceFilter, PinCategory.Capture, 0);
+                capturePin = DsFindPin.ByCategory(_sourceFilter, PinCategory.Capture, 0);
                 var config = capturePin as IAMStreamConfig;
                 if (config == null) return;
 
@@ -1042,6 +1101,10 @@ namespace Ink_Canvas.Helpers
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[DirectShow] 枚举 native 分辨率失败: {ex.Message}", LogHelper.LogType.Error);
+            }
+            finally
+            {
+                if (capturePin != null) Marshal.ReleaseComObject(capturePin);
             }
         }
 
@@ -1269,71 +1332,81 @@ namespace Ink_Canvas.Helpers
                     // 通过 _cameras 中保存的 MonikerString 重新枚举 DsDevice，
                     // 以便 AddSourceFilterForMoniker 拿到正确的 IMoniker
                     var devices = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice);
-                    DsDevice target = null;
-                    for (int i = 0; i < devices.Length; i++)
-                    {
-                        if (string.Equals(devices[i].DevicePath, CurrentCamera.MonikerString, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(devices[i].Name, CurrentCamera.MonikerString, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(devices[i].Name, CurrentCamera.Name, StringComparison.OrdinalIgnoreCase))
-                        {
-                            target = devices[i];
-                            break;
-                        }
-                    }
-                    if (target == null)
-                    {
-                        // 索引兜底
-                        if (cameraIndex >= 0 && cameraIndex < devices.Length)
-                            target = devices[cameraIndex];
-                    }
-                    if (target == null)
-                    {
-                        LogHelper.WriteLogToFile(
-                            $"[DirectShow] EnumerateResolutionsAsync: 找不到摄像头 {CurrentCamera.Name}",
-                            LogHelper.LogType.Warning);
-                        return;
-                    }
-
-                    // === 构建 FilterGraphNoThread（无消息泵，不抢占设备）===
-                    IGraphBuilder graphBuilder = null;
-                    ICaptureGraphBuilder2 captureGraphBuilder = null;
-                    IBaseFilter sourceFilter = null;
-                    object streamConfigObj = null;
                     try
                     {
-                        graphBuilder = (IGraphBuilder)new FilterGraphNoThread();
-                        captureGraphBuilder = (ICaptureGraphBuilder2)new CaptureGraphBuilder2();
-                        DsError.ThrowExceptionForHR(captureGraphBuilder.SetFiltergraph(graphBuilder));
-
-                        DsError.ThrowExceptionForHR(((IFilterGraph2)graphBuilder).AddSourceFilterForMoniker(
-                            target.Mon, null, target.Name, out sourceFilter));
-
-                        DsError.ThrowExceptionForHR(captureGraphBuilder.FindInterface(
-                            PinCategory.Capture, MediaType.Video, sourceFilter,
-                            typeof(IAMStreamConfig).GUID, out streamConfigObj));
-
-                        var streamConfig = streamConfigObj as IAMStreamConfig;
-                        if (streamConfig == null)
+                        DsDevice target = null;
+                        for (int i = 0; i < devices.Length; i++)
+                        {
+                            if (string.Equals(devices[i].DevicePath, CurrentCamera.MonikerString, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(devices[i].Name, CurrentCamera.MonikerString, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(devices[i].Name, CurrentCamera.Name, StringComparison.OrdinalIgnoreCase))
+                            {
+                                target = devices[i];
+                                break;
+                            }
+                        }
+                        if (target == null)
+                        {
+                            // 索引兜底
+                            if (cameraIndex >= 0 && cameraIndex < devices.Length)
+                                target = devices[cameraIndex];
+                        }
+                        if (target == null)
                         {
                             LogHelper.WriteLogToFile(
-                                "[DirectShow] EnumerateResolutionsAsync: 无法获取 IAMStreamConfig",
+                                $"[DirectShow] EnumerateResolutionsAsync: 找不到摄像头 {CurrentCamera.Name}",
                                 LogHelper.LogType.Warning);
                             return;
                         }
 
-                        EnumerateCapabilitiesFromConfig(streamConfig);
+                        // === 构建 FilterGraphNoThread（无消息泵，不抢占设备）===
+                        IGraphBuilder graphBuilder = null;
+                        ICaptureGraphBuilder2 captureGraphBuilder = null;
+                        IBaseFilter sourceFilter = null;
+                        object streamConfigObj = null;
+                        try
+                        {
+                            graphBuilder = (IGraphBuilder)new FilterGraphNoThread();
+                            captureGraphBuilder = (ICaptureGraphBuilder2)new CaptureGraphBuilder2();
+                            DsError.ThrowExceptionForHR(captureGraphBuilder.SetFiltergraph(graphBuilder));
 
-                        LogHelper.WriteLogToFile(
-                            $"[DirectShow] EnumerateResolutionsAsync 完成: {CurrentCamera.Name}, native={_nativeResolutions.Count}, unique={UniqueResolutions.Count}, selected={_selectedResolutionIndex}",
-                            LogHelper.LogType.Info);
+                            DsError.ThrowExceptionForHR(((IFilterGraph2)graphBuilder).AddSourceFilterForMoniker(
+                                target.Mon, null, target.Name, out sourceFilter));
+
+                            DsError.ThrowExceptionForHR(captureGraphBuilder.FindInterface(
+                                PinCategory.Capture, MediaType.Video, sourceFilter,
+                                typeof(IAMStreamConfig).GUID, out streamConfigObj));
+
+                            var streamConfig = streamConfigObj as IAMStreamConfig;
+                            if (streamConfig == null)
+                            {
+                                LogHelper.WriteLogToFile(
+                                    "[DirectShow] EnumerateResolutionsAsync: 无法获取 IAMStreamConfig",
+                                    LogHelper.LogType.Warning);
+                                return;
+                            }
+
+                            EnumerateCapabilitiesFromConfig(streamConfig);
+
+                            LogHelper.WriteLogToFile(
+                                $"[DirectShow] EnumerateResolutionsAsync 完成: {CurrentCamera.Name}, native={_nativeResolutions.Count}, unique={UniqueResolutions.Count}, selected={_selectedResolutionIndex}",
+                                LogHelper.LogType.Info);
+                        }
+                        finally
+                        {
+                            // 释放临时 graph 的 COM 对象（顺序：接口 -> filter -> graph builder）
+                            if (streamConfigObj != null) Marshal.ReleaseComObject(streamConfigObj);
+                            if (sourceFilter != null) Marshal.ReleaseComObject(sourceFilter);
+                            if (captureGraphBuilder != null) Marshal.ReleaseComObject(captureGraphBuilder);
+                            if (graphBuilder != null) Marshal.ReleaseComObject(graphBuilder);
+                        }
                     }
                     finally
                     {
-                        // 释放临时 graph 的 COM 对象（顺序：接口 -> filter -> graph builder）
-                        if (streamConfigObj != null) Marshal.ReleaseComObject(streamConfigObj);
-                        if (sourceFilter != null) Marshal.ReleaseComObject(sourceFilter);
-                        if (captureGraphBuilder != null) Marshal.ReleaseComObject(captureGraphBuilder);
-                        if (graphBuilder != null) Marshal.ReleaseComObject(graphBuilder);
+                        if (devices != null)
+                        {
+                            foreach (var d in devices) d?.Dispose();
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -1483,12 +1556,13 @@ namespace Ink_Canvas.Helpers
         /// <summary>把当前选中的 native 分辨率应用到 IAMStreamConfig.SetFormat。</summary>
         private void ApplyNativeResolution()
         {
+            IPin capturePin = null;
             try
             {
                 if (_sourceFilter == null) return;
                 if (_selectedResolutionIndex < 0 || _selectedResolutionIndex >= _nativeResolutions.Count) return;
 
-                var capturePin = DsFindPin.ByCategory(_sourceFilter, PinCategory.Capture, 0);
+                capturePin = DsFindPin.ByCategory(_sourceFilter, PinCategory.Capture, 0);
                 var config = capturePin as IAMStreamConfig;
                 if (config == null) return;
 
@@ -1558,6 +1632,10 @@ namespace Ink_Canvas.Helpers
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[DirectShow] 应用 native 分辨率失败: {ex.Message}", LogHelper.LogType.Error);
+            }
+            finally
+            {
+                if (capturePin != null) Marshal.ReleaseComObject(capturePin);
             }
         }
 
@@ -1772,86 +1850,101 @@ namespace Ink_Canvas.Helpers
                 bool rotate = needRotate;
                 int rotation = _rotationAngle;
 
-                _dispatcher.BeginInvoke(new Action(() =>
+                if (System.Threading.Interlocked.CompareExchange(ref _uiFramePending, 1, 0) != 0)
+                    return 0;
+
+                try
                 {
-                    try
+                    _dispatcher.BeginInvoke(new Action(() =>
                     {
-                        BitmapSource frameSource;
-                        if (!rotate)
+                        try
                         {
-                            // 快路径：直接用复用的 WriteableBitmap（Bgr24，3 字节/像素）
-                            if (_reusableBitmap == null
-                                || _reusableBitmap.PixelWidth != bw
-                                || _reusableBitmap.PixelHeight != bh)
+                            BitmapSource frameSource;
+                            if (!rotate)
                             {
-                                _reusableBitmap = new WriteableBitmap(
-                                    bw, bh,
-                                    96.0, 96.0,
-                                    System.Windows.Media.PixelFormats.Bgr24,
-                                    null);
-                            }
-                            _reusableBitmap.WritePixels(
-                                new System.Windows.Int32Rect(0, 0, bw, bh),
-                                bufferCopy,
-                                bstride,
-                                0);
-                            frameSource = _reusableBitmap;
-                        }
-                        else
-                        {
-                            // 慢路径：旋转后用 BitmapSource.Create（每帧重建，但仅在用户启用旋转时）
-                            int rotW, rotH;
-                            if (rotation == 1 || rotation == 3)
-                            {
-                                rotW = bh; rotH = bw;
+                                // 快路径：直接用复用的 WriteableBitmap（Bgr24，3 字节/像素）
+                                if (_reusableBitmap == null
+                                    || _reusableBitmap.PixelWidth != bw
+                                    || _reusableBitmap.PixelHeight != bh)
+                                {
+                                    _reusableBitmap = new WriteableBitmap(
+                                        bw, bh,
+                                        96.0, 96.0,
+                                        System.Windows.Media.PixelFormats.Bgr24,
+                                        null);
+                                }
+                                _reusableBitmap.WritePixels(
+                                    new System.Windows.Int32Rect(0, 0, bw, bh),
+                                    bufferCopy,
+                                    bstride,
+                                    0);
+                                frameSource = _reusableBitmap;
                             }
                             else
                             {
-                                rotW = bw; rotH = bh;
+                                // 慢路径：旋转后用 BitmapSource.Create（每帧重建，但仅在用户启用旋转时）
+                                int rotW, rotH;
+                                if (rotation == 1 || rotation == 3)
+                                {
+                                    rotW = bh; rotH = bw;
+                                }
+                                else
+                                {
+                                    rotW = bw; rotH = bh;
+                                }
+
+                                // 用 BuildBitmapFromBuffer 构建 24bppRgb Bitmap → RotateFlip → LockBits → BitmapSource.Create
+                                using (var srcBmp = BuildBitmapFromBuffer(bufferCopy, bw, bh, bstride))
+                                {
+                                    var rotType = rotation switch
+                                    {
+                                        1 => RotateFlipType.Rotate90FlipNone,
+                                        2 => RotateFlipType.Rotate180FlipNone,
+                                        3 => RotateFlipType.Rotate270FlipNone,
+                                        _ => RotateFlipType.RotateNoneFlipNone
+                                    };
+                                    srcBmp.RotateFlip(rotType);
+
+                                    var data = srcBmp.LockBits(
+                                        new Rectangle(0, 0, srcBmp.Width, srcBmp.Height),
+                                        ImageLockMode.ReadOnly,
+                                        PixelFormat.Format24bppRgb);
+                                    try
+                                    {
+                                        frameSource = BitmapSource.Create(
+                                            rotW, rotH,
+                                            96.0, 96.0,
+                                            System.Windows.Media.PixelFormats.Bgr24,
+                                            null,
+                                            data.Scan0,
+                                            data.Stride * rotH,
+                                            data.Stride);
+                                        frameSource.Freeze();
+                                    }
+                                    finally
+                                    {
+                                        srcBmp.UnlockBits(data);
+                                    }
+                                }
                             }
 
-                            // 用 BuildBitmapFromBuffer 构建 24bppRgb Bitmap → RotateFlip → LockBits → BitmapSource.Create
-                            using (var srcBmp = BuildBitmapFromBuffer(bufferCopy, bw, bh, bstride))
-                            {
-                                var rotType = rotation switch
-                                {
-                                    1 => RotateFlipType.Rotate90FlipNone,
-                                    2 => RotateFlipType.Rotate180FlipNone,
-                                    3 => RotateFlipType.Rotate270FlipNone,
-                                    _ => RotateFlipType.RotateNoneFlipNone
-                                };
-                                srcBmp.RotateFlip(rotType);
-
-                                var data = srcBmp.LockBits(
-                                    new Rectangle(0, 0, srcBmp.Width, srcBmp.Height),
-                                    ImageLockMode.ReadOnly,
-                                    PixelFormat.Format24bppRgb);
-                                try
-                                {
-                                    frameSource = BitmapSource.Create(
-                                        rotW, rotH,
-                                        96.0, 96.0,
-                                        System.Windows.Media.PixelFormats.Bgr24,
-                                        null,
-                                        data.Scan0,
-                                        data.Stride * rotH,
-                                        data.Stride);
-                                    frameSource.Freeze();
-                                }
-                                finally
-                                {
-                                    srcBmp.UnlockBits(data);
-                                }
-                            }
+                            FrameReceived?.Invoke(this, new FrameEventArgs { Frame = frameSource });
                         }
-
-                        FrameReceived?.Invoke(this, new FrameEventArgs { Frame = frameSource });
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"[DirectShow] FrameReceived 分发失败: {ex.Message}", LogHelper.LogType.Error);
-                    }
-                }));
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile($"[DirectShow] FrameReceived 分发失败: {ex.Message}", LogHelper.LogType.Error);
+                        }
+                        finally
+                        {
+                            System.Threading.Interlocked.Exchange(ref _uiFramePending, 0);
+                        }
+                    }));
+                }
+                catch
+                {
+                    System.Threading.Interlocked.Exchange(ref _uiFramePending, 0);
+                    throw;
+                }
             }
             catch (Exception ex)
             {

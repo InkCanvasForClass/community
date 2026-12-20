@@ -65,6 +65,7 @@ namespace Ink_Canvas.UInk
             control.Unloaded += (_, _) =>
             {
                 control.PausePlayback();
+                player.Close();
                 player.Source = null;
             };
         }

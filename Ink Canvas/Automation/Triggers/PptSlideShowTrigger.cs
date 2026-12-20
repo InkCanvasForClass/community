@@ -70,9 +70,10 @@ namespace Ink_Canvas.WorkflowAutomation.Triggers
 
         private static bool IsPowerPointInSlideShow()
         {
+            Process[] pptProcesses = null;
             try
             {
-                var pptProcesses = Process.GetProcessesByName("POWERPNT");
+                pptProcesses = Process.GetProcessesByName("POWERPNT");
                 if (pptProcesses.Length == 0) return false;
 
                 foreach (var proc in pptProcesses)
@@ -95,6 +96,12 @@ namespace Ink_Canvas.WorkflowAutomation.Triggers
             {
                 LogCallbackException("枚举 POWERPNT 进程判断是否处于放映", ex);
                 return false;
+            }
+            finally
+            {
+                if (pptProcesses != null)
+                    foreach (var p in pptProcesses)
+                        try { p.Dispose(); } catch { }
             }
         }
     }

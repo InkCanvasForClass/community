@@ -310,17 +310,28 @@ namespace Ink_Canvas.Windows
             System.Windows.Controls.Canvas.SetTop(dot, cy - dot.Height / 2);
         }
 
+        private RectangleGeometry _clipOuter;
+        private RectangleGeometry _clipInner;
+        private CombinedGeometry _clipCombined;
+
         private void UpdateOverlayClip()
         {
-            // 用 EvenOdd Geometry 在 overlay 上挖空选择框区域
+            // 用 EvenOdd Geometry 在 overlay 上挖空选择框区域（复用 Geometry 对象避免拖动时反复分配）
             double w = _canvas.ActualWidth;
             double h = _canvas.ActualHeight;
             if (w <= 0 || h <= 0) { _overlay.Clip = null; return; }
 
-            var outer = new RectangleGeometry(new Rect(0, 0, w, h));
-            var inner = new RectangleGeometry(new Rect(_boxLeft, _boxTop, _boxWidth, _boxHeight));
-            var combined = new CombinedGeometry(GeometryCombineMode.Exclude, outer, inner);
-            _overlay.Clip = combined;
+            if (_clipCombined == null)
+            {
+                _clipOuter = new RectangleGeometry();
+                _clipInner = new RectangleGeometry();
+                _clipCombined = new CombinedGeometry(GeometryCombineMode.Exclude, _clipOuter, _clipInner);
+                _overlay.Clip = _clipCombined;
+            }
+            _clipOuter.Rect = new Rect(0, 0, w, h);
+            _clipInner.Rect = new Rect(_boxLeft, _boxTop, _boxWidth, _boxHeight);
+            if (!ReferenceEquals(_overlay.Clip, _clipCombined))
+                _overlay.Clip = _clipCombined;
         }
 
         #endregion
@@ -522,6 +533,8 @@ namespace Ink_Canvas.Windows
         protected override void OnClosed(EventArgs e)
         {
             if (_timer != null) { _timer.Stop(); _timer.Tick -= OnTick; _timer = null; }
+            if (_magHost != null) { _magHost.Dispose(); _magHost = null; }
+            _magHwnd = IntPtr.Zero;
             if (_magInitialized) { PInvoke.MagUninitialize(); _magInitialized = false; }
             base.OnClosed(e);
         }

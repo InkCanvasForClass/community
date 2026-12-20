@@ -137,10 +137,10 @@ namespace Ink_Canvas
                 BoothText = "再次点击，返回直播",
             });
 
-            // 第 1..N 项：各照片缩略图
+            // 第 1..N 项：各照片缩略图（优先绑定缩略图，避免列表常驻全尺寸原图）
             for (int i = 0; i < _capturedPhotos.Count; i++)
             {
-                var img = _capturedPhotos[i]?.Image;
+                var img = _capturedPhotos[i]?.Thumbnail ?? _capturedPhotos[i]?.Image;
                 if (img == null) continue;
                 blackBoardSidePageListViewObservableCollection.Add(new PageListViewItem
                 {

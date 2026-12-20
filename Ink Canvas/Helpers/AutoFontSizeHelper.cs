@@ -66,6 +66,16 @@ namespace Ink_Canvas.Helpers
         private static void SetIsAdjusting(DependencyObject element, bool value) => element.SetValue(IsAdjustingProperty, value);
         private static bool GetIsAdjusting(DependencyObject element) => (bool)element.GetValue(IsAdjustingProperty);
 
+        private static readonly DependencyProperty IsContentHookedProperty =
+            DependencyProperty.RegisterAttached(
+                "IsContentHooked",
+                typeof(bool),
+                typeof(AutoFontSizeHelper),
+                new PropertyMetadata(false));
+
+        private static void SetIsContentHooked(DependencyObject element, bool value) => element.SetValue(IsContentHookedProperty, value);
+        private static bool GetIsContentHooked(DependencyObject element) => (bool)element.GetValue(IsContentHookedProperty);
+
         public static readonly DependencyProperty OriginalFontSizeProperty =
             DependencyProperty.RegisterAttached(
                 "OriginalFontSize",
@@ -117,13 +127,20 @@ namespace Ink_Canvas.Helpers
         {
             if (sender is FrameworkElement fe)
             {
+                if (GetIsEnabled(fe))
+                {
+                    TryHookContentChanged(fe, true);
+                }
                 fe.Dispatcher.BeginInvoke(new Action(() => TryAdjust(fe)), DispatcherPriority.Loaded);
             }
         }
 
         private static void Element_OnUnloaded(object sender, RoutedEventArgs e)
         {
-            // No extra cleanup required here.
+            if (sender is FrameworkElement fe)
+            {
+                TryHookContentChanged(fe, false);
+            }
         }
 
         private static void Element_OnSizeChanged(object sender, SizeChangedEventArgs e)
@@ -143,6 +160,10 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                bool isHooked = GetIsContentHooked(fe);
+                if (add && isHooked) return;
+                if (!add && !isHooked) return;
+
                 DependencyPropertyDescriptor dpd = null;
                 if (fe is TextBlock)
                 {
@@ -154,8 +175,16 @@ namespace Ink_Canvas.Helpers
                 }
 
                 if (dpd == null) return;
-                if (add) dpd.AddValueChanged(fe, Element_OnTextChanged);
-                else dpd.RemoveValueChanged(fe, Element_OnTextChanged);
+                if (add)
+                {
+                    dpd.AddValueChanged(fe, Element_OnTextChanged);
+                    SetIsContentHooked(fe, true);
+                }
+                else
+                {
+                    dpd.RemoveValueChanged(fe, Element_OnTextChanged);
+                    SetIsContentHooked(fe, false);
+                }
             }
             catch
             {

@@ -202,23 +202,47 @@ namespace Ink_Canvas
                 fallbackMap = PptSlideMap.FromAgent(state);
                 if (fallbackMap.Complete) return RememberShowMap(fallbackMap);
             }
+            SlideShowWindow ownedWindow = null;
+            Presentation ownedPresentation = null;
+            Slides slides = null;
             try
             {
-                if (presentation == null) presentation = (window ?? GetSingleShowWindow())?.Presentation;
-                var slides = presentation?.Slides;
+                if (presentation == null)
+                {
+                    if (window == null)
+                    {
+                        ownedWindow = GetSingleShowWindow();
+                        window = ownedWindow;
+                    }
+                    ownedPresentation = window?.Presentation;
+                    presentation = ownedPresentation;
+                }
+                slides = presentation?.Slides;
                 if (slides != null)
                 {
                     var ids = new int[slides.Count];
                     for (int i = 0; i < ids.Length; i++)
                     {
-                        try { ids[i] = slides[i + 1].SlideID; }
+                        Slide slide = null;
+                        try
+                        {
+                            slide = slides[i + 1];
+                            ids[i] = slide.SlideID;
+                        }
                         catch (COMException) { } // 单页取不到 ID 时仅该页按位置写出。
+                        finally { PPTROTConnectionHelper.SafeReleaseComObject(slide); }
                     }
                     var comMap = new PptSlideMap(ids);
                     if (comMap.Complete || fallbackMap == null) return RememberShowMap(comMap);
                 }
             }
             catch (COMException) { }
+            finally
+            {
+                PPTROTConnectionHelper.SafeReleaseComObject(slides);
+                PPTROTConnectionHelper.SafeReleaseComObject(ownedPresentation);
+                PPTROTConnectionHelper.SafeReleaseComObject(ownedWindow);
+            }
             return RememberShowMap(fallbackMap ?? new PptSlideMap(null));
         }
 
@@ -300,13 +324,29 @@ namespace Ink_Canvas
             }
             else
             {
+                SlideShowWindow ssw = null;
+                Presentation pres = null;
+                Slides slides = null;
+                Slide slide = null;
                 try
                 {
-                    var slides = GetSingleShowWindow()?.Presentation.Slides;
+                    ssw = GetSingleShowWindow();
+                    pres = ssw?.Presentation;
+                    slides = pres?.Slides;
                     if (slides != null && position > 0 && position <= slides.Count)
-                        return PptPageKey.At(position, slides[position].SlideID);
+                    {
+                        slide = slides[position];
+                        return PptPageKey.At(position, slide.SlideID);
+                    }
                 }
                 catch (COMException) { }
+                finally
+                {
+                    PPTROTConnectionHelper.SafeReleaseComObject(slide);
+                    PPTROTConnectionHelper.SafeReleaseComObject(slides);
+                    PPTROTConnectionHelper.SafeReleaseComObject(pres);
+                    PPTROTConnectionHelper.SafeReleaseComObject(ssw);
+                }
             }
             return _showSlides.Key(position);
         }
@@ -435,8 +475,16 @@ namespace Ink_Canvas
         private SlideShowWindow GetSingleShowWindow()
         {
             if (_pptManager?.PPTApplication is not Microsoft.Office.Interop.PowerPoint.Application app) return null;
-            var windows = app.SlideShowWindows;
-            return windows.Count == 1 ? windows[1] : null;
+            SlideShowWindows windows = null;
+            try
+            {
+                windows = app.SlideShowWindows;
+                return windows != null && windows.Count == 1 ? windows[1] : null;
+            }
+            finally
+            {
+                PPTROTConnectionHelper.SafeReleaseComObject(windows);
+            }
         }
 
         private static PptPageKey CurrentShowKey(int position, SlideShowWindow window, PPTState state)
@@ -1947,6 +1995,12 @@ namespace Ink_Canvas
         /// </remarks>
         private List<SmartRegion> GetVideoRegionsViaCom()
         {
+            Microsoft.Office.Interop.PowerPoint.Presentation pres = null;
+            Microsoft.Office.Interop.PowerPoint.SlideShowWindow ssw = null;
+            dynamic view = null;
+            Microsoft.Office.Interop.PowerPoint.Slide slide = null;
+            Microsoft.Office.Interop.PowerPoint.PageSetup pageSetup = null;
+            Microsoft.Office.Interop.PowerPoint.Shapes shapes = null;
             try
             {
                 // 优先使用管理器持有的 COM 实例（ROT 模式下静态字段 pptApplication 为 null）。
@@ -1959,24 +2013,21 @@ namespace Ink_Canvas
 
                 dynamic app = appObj;
 
-                Microsoft.Office.Interop.PowerPoint.Presentation pres = null;
                 try { pres = app.ActivePresentation as Microsoft.Office.Interop.PowerPoint.Presentation; } catch { return null; }
                 if (pres == null) return null;
 
-                Microsoft.Office.Interop.PowerPoint.SlideShowWindow ssw = null;
                 try { ssw = pres.SlideShowWindow; } catch { return null; }
                 if (ssw == null) return null;
 
-                dynamic view = null;
                 try { view = ssw.View; } catch { return null; }
                 if (view == null) return null;
 
-                Microsoft.Office.Interop.PowerPoint.Slide slide = null;
                 try { slide = view.Slide as Microsoft.Office.Interop.PowerPoint.Slide; } catch { return null; }
                 if (slide == null) return null;
 
-                float slideWidth = pres.PageSetup.SlideWidth;
-                float slideHeight = pres.PageSetup.SlideHeight;
+                pageSetup = pres.PageSetup;
+                float slideWidth = pageSetup.SlideWidth;
+                float slideHeight = pageSetup.SlideHeight;
 
                 _smartModeSlideWidth = slideWidth;
                 _smartModeSlideHeight = slideHeight;
@@ -1988,11 +2039,15 @@ namespace Ink_Canvas
                 }
 
                 var regions = new List<SmartRegion>();
-                foreach (Microsoft.Office.Interop.PowerPoint.Shape shape in slide.Shapes)
+                shapes = slide.Shapes;
+                int shapeCount = shapes.Count;
+                for (int i = 1; i <= shapeCount; i++)
                 {
-                    if (!IsVideoShape(shape)) continue;
+                    Microsoft.Office.Interop.PowerPoint.Shape shape = null;
                     try
                     {
+                        shape = shapes[i];
+                        if (!IsVideoShape(shape)) continue;
                         regions.Add(new SmartRegion
                         {
                             X = shape.Left,
@@ -2007,6 +2062,10 @@ namespace Ink_Canvas
                     {
                         LogHelper.WriteLogToFile($"[SmartMode] 读取形状视频区域信息失败，该形状会被跳过: {ex.Message}", LogHelper.LogType.Info);
                     }
+                    finally
+                    {
+                        PPTROTConnectionHelper.SafeReleaseComObject(shape);
+                    }
                 }
                 return regions;
             }
@@ -2014,6 +2073,15 @@ namespace Ink_Canvas
             {
                 LogHelper.WriteLogToFile($"[SmartMode] COM 获取失败: {ex.Message}", LogHelper.LogType.Warning);
                 return null;
+            }
+            finally
+            {
+                PPTROTConnectionHelper.SafeReleaseComObject(shapes);
+                PPTROTConnectionHelper.SafeReleaseComObject(pageSetup);
+                PPTROTConnectionHelper.SafeReleaseComObject(slide);
+                PPTROTConnectionHelper.SafeReleaseComObject(view);
+                PPTROTConnectionHelper.SafeReleaseComObject(ssw);
+                PPTROTConnectionHelper.SafeReleaseComObject(pres);
             }
         }
 
@@ -2472,15 +2540,37 @@ namespace Ink_Canvas
             try
             {
                 bool hasHiddenSlides = agentState?.HasHiddenSlides == true;
-                if (!hasHiddenSlides && pres?.Slides != null)
+                if (!hasHiddenSlides && pres != null)
                 {
-                    foreach (Slide slide in pres.Slides)
+                    Slides slides = null;
+                    try
                     {
-                        if (slide.SlideShowTransition.Hidden == MsoTriState.msoTrue)
+                        slides = pres.Slides;
+                        int count = slides?.Count ?? 0;
+                        for (int i = 1; i <= count; i++)
                         {
-                            hasHiddenSlides = true;
-                            break;
+                            Slide slide = null;
+                            SlideShowTransition transition = null;
+                            try
+                            {
+                                slide = slides[i];
+                                transition = slide.SlideShowTransition;
+                                if (transition.Hidden == MsoTriState.msoTrue)
+                                {
+                                    hasHiddenSlides = true;
+                                    break;
+                                }
+                            }
+                            finally
+                            {
+                                PPTROTConnectionHelper.SafeReleaseComObject(transition);
+                                PPTROTConnectionHelper.SafeReleaseComObject(slide);
+                            }
                         }
+                    }
+                    finally
+                    {
+                        PPTROTConnectionHelper.SafeReleaseComObject(slides);
                     }
                 }
 
@@ -2492,12 +2582,34 @@ namespace Ink_Canvas
                     {
                         try
                         {
-                            if (pres?.Slides != null)
+                            if (pres != null)
                             {
-                                foreach (Slide slide in pres.Slides)
+                                Slides slides = null;
+                                try
                                 {
-                                    if (slide.SlideShowTransition.Hidden == MsoTriState.msoTrue)
-                                        slide.SlideShowTransition.Hidden = MsoTriState.msoFalse;
+                                    slides = pres.Slides;
+                                    int count = slides?.Count ?? 0;
+                                    for (int i = 1; i <= count; i++)
+                                    {
+                                        Slide slide = null;
+                                        SlideShowTransition transition = null;
+                                        try
+                                        {
+                                            slide = slides[i];
+                                            transition = slide.SlideShowTransition;
+                                            if (transition.Hidden == MsoTriState.msoTrue)
+                                                transition.Hidden = MsoTriState.msoFalse;
+                                        }
+                                        finally
+                                        {
+                                            PPTROTConnectionHelper.SafeReleaseComObject(transition);
+                                            PPTROTConnectionHelper.SafeReleaseComObject(slide);
+                                        }
+                                    }
+                                }
+                                finally
+                                {
+                                    PPTROTConnectionHelper.SafeReleaseComObject(slides);
                                 }
                             }
                             else if (_pptManager is PPTAgentLinkManager agentManager)
@@ -2548,16 +2660,38 @@ namespace Ink_Canvas
                 if (IsInPPTPresentationMode) return;
 
                 bool hasSlideTimings = agentState?.HasAutoPlayTimings == true;
-                if (!hasSlideTimings && pres?.Slides != null)
+                if (!hasSlideTimings && pres != null)
                 {
-                    foreach (Slide slide in pres.Slides)
+                    Slides slides = null;
+                    try
                     {
-                        if (slide.SlideShowTransition.AdvanceOnTime == MsoTriState.msoTrue &&
-                            slide.SlideShowTransition.AdvanceTime > 0)
+                        slides = pres.Slides;
+                        int count = slides?.Count ?? 0;
+                        for (int i = 1; i <= count; i++)
                         {
-                            hasSlideTimings = true;
-                            break;
+                            Slide slide = null;
+                            SlideShowTransition transition = null;
+                            try
+                            {
+                                slide = slides[i];
+                                transition = slide.SlideShowTransition;
+                                if (transition.AdvanceOnTime == MsoTriState.msoTrue &&
+                                    transition.AdvanceTime > 0)
+                                {
+                                    hasSlideTimings = true;
+                                    break;
+                                }
+                            }
+                            finally
+                            {
+                                PPTROTConnectionHelper.SafeReleaseComObject(transition);
+                                PPTROTConnectionHelper.SafeReleaseComObject(slide);
+                            }
                         }
+                    }
+                    finally
+                    {
+                        PPTROTConnectionHelper.SafeReleaseComObject(slides);
                     }
                 }
 
@@ -2571,7 +2705,16 @@ namespace Ink_Canvas
                         {
                             if (pres != null)
                             {
-                                pres.SlideShowSettings.AdvanceMode = PpSlideShowAdvanceMode.ppSlideShowManualAdvance;
+                                SlideShowSettings settings = null;
+                                try
+                                {
+                                    settings = pres.SlideShowSettings;
+                                    settings.AdvanceMode = PpSlideShowAdvanceMode.ppSlideShowManualAdvance;
+                                }
+                                finally
+                                {
+                                    PPTROTConnectionHelper.SafeReleaseComObject(settings);
+                                }
                             }
                             else if (_pptManager is PPTAgentLinkManager agentManager)
                             {
@@ -3475,6 +3618,10 @@ namespace Ink_Canvas
             }
 
             DisposePPTEnhancedPreviewItems(cacheToDispose);
+            if (Dispatcher.CheckAccess())
+                CollapseAllPPTNavBarPreviews();
+            else if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                Dispatcher.BeginInvoke(new Action(CollapseAllPPTNavBarPreviews));
         }
 
         private void SchedulePPTEnhancedPreviewPreload()
@@ -3503,12 +3650,16 @@ namespace Ink_Canvas
                         PPTLoadingRing.Data = Geometry.Empty;
                         PPTLoadingArcRotate.Angle = 0;
                         PPTEnhancedPreviewLoadingOverlay.Visibility = Visibility.Visible;
-                        _pptLoadingTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-                        _pptLoadingTimer.Tick += (_, _) =>
+                        _pptLoadingTimer?.Stop();
+                        if (_pptLoadingTimer == null)
                         {
-                            PPTLoadingArcRotate.Angle = (PPTLoadingArcRotate.Angle + 8) % 360;
-                            UpdatePPTLoadingRing();
-                        };
+                            _pptLoadingTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                            _pptLoadingTimer.Tick += (_, _) =>
+                            {
+                                PPTLoadingArcRotate.Angle = (PPTLoadingArcRotate.Angle + 8) % 360;
+                                UpdatePPTLoadingRing();
+                            };
+                        }
                         _pptLoadingTimer.Start();
                     });
                 }
@@ -3744,20 +3895,17 @@ namespace Ink_Canvas
                     cancellationToken.ThrowIfCancellationRequested();
                     if (thumbnail?.PngBytes == null || thumbnail.PngBytes.Length == 0) { converted++; continue; }
 
-                    var thumbnailStream = new MemoryStream(thumbnail.PngBytes, false);
+                    using var thumbnailStream = new MemoryStream(thumbnail.PngBytes, false);
                     var image = LoadBitmapImage(thumbnailStream);
                     if (image == null)
                     {
-                        thumbnailStream.Dispose();
                         converted++;
                         continue;
                     }
 
-                    thumbnailStream.Position = 0;
                     result.Add(new PPTEnhancedPreviewItem
                     {
                         SlideNumber = thumbnail.SlideNumber,
-                        ThumbnailStream = thumbnailStream,
                         Thumbnail = image
                     });
                     converted++;

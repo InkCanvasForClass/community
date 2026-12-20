@@ -41,8 +41,11 @@ namespace Ink_Canvas.Helpers
 
         private static Timer _samplingTimer;
         private static readonly object _lock = new object();
-        private static List<double> _cpuSamples = new List<double>();
-        private static List<double> _memorySamples = new List<double>();
+        private static int _sampleCount;
+        private static double _cpuSum;
+        private static double _cpuPeak;
+        private static double _memorySum;
+        private static double _memoryPeak;
         private static DateTime _sessionStart;
         private static TimeSpan _lastTotalProcessorTime;
         private static DateTime _lastSampleTime;
@@ -116,8 +119,7 @@ namespace Ink_Canvas.Helpers
 
                 lock (_lock)
                 {
-                    _cpuSamples.Clear();
-                    _memorySamples.Clear();
+                    ResetAccumulatorsLocked();
                 }
                 // Realtime ink detailed debug log is independent; do not reset it here.
                 _cachedSmoothingStats = null;
@@ -147,6 +149,36 @@ namespace Ink_Canvas.Helpers
             _cachedSmoothingStats = stats;
         }
 
+        internal static void RecordSampleLocked(double cpuPercent, double memoryMb)
+        {
+            _sampleCount++;
+            _cpuSum += cpuPercent;
+            if (cpuPercent > _cpuPeak || _sampleCount == 1) _cpuPeak = cpuPercent;
+            _memorySum += memoryMb;
+            if (memoryMb > _memoryPeak || _sampleCount == 1) _memoryPeak = memoryMb;
+            SampleCount = _sampleCount;
+            CurrentAvgCpu = _cpuSum / _sampleCount;
+            CurrentMemoryMb = memoryMb;
+        }
+
+        private static void ResetAccumulatorsLocked()
+        {
+            _sampleCount = 0;
+            _cpuSum = 0;
+            _cpuPeak = 0;
+            _memorySum = 0;
+            _memoryPeak = 0;
+            SampleCount = 0;
+            CurrentAvgCpu = 0;
+            CurrentMemoryMb = 0;
+        }
+
+        private static void DisposeCurrentProcess()
+        {
+            var proc = Interlocked.Exchange(ref _currentProcess, null);
+            try { proc?.Dispose(); } catch { }
+        }
+
         /// <summary>
         /// Stops monitoring and saves the run record. Call at app shutdown.
         /// </summary>
@@ -163,20 +195,28 @@ namespace Ink_Canvas.Helpers
                 // Take one final sample
                 TakeSample();
 
-                if (SampleCount > 0)
+                PerformanceRunRecord record = null;
+                lock (_lock)
                 {
-                    var record = new PerformanceRunRecord
+                    if (_sampleCount > 0)
                     {
-                        StartTime = _sessionStart.ToString("yyyy-MM-dd HH:mm:ss"),
-                        EndTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                        DurationSeconds = (DateTime.Now - _sessionStart).TotalSeconds,
-                        AvgCpuPercent = Math.Round(CurrentAvgCpu, 2),
-                        PeakCpuPercent = Math.Round(_cpuSamples.Count > 0 ? _cpuSamples.Max() : 0, 2),
-                        AvgMemoryMb = Math.Round(_memorySamples.Count > 0 ? _memorySamples.Average() : 0, 1),
-                        PeakMemoryMb = Math.Round(_memorySamples.Count > 0 ? _memorySamples.Max() : 0, 1),
-                        SampleCount = SampleCount
-                    };
+                        record = new PerformanceRunRecord
+                        {
+                            StartTime = _sessionStart.ToString("yyyy-MM-dd HH:mm:ss"),
+                            EndTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                            DurationSeconds = (DateTime.Now - _sessionStart).TotalSeconds,
+                            AvgCpuPercent = Math.Round(_cpuSum / _sampleCount, 2),
+                            PeakCpuPercent = Math.Round(_cpuPeak, 2),
+                            AvgMemoryMb = Math.Round(_memorySum / _sampleCount, 1),
+                            PeakMemoryMb = Math.Round(_memoryPeak, 1),
+                            SampleCount = _sampleCount
+                        };
+                    }
+                    ResetAccumulatorsLocked();
+                }
 
+                if (record != null)
+                {
                     // 仅写性能页历史需要的平滑摘要；不落盘逐条 stage sample / 中间阶段细节。
                     // 实时笔迹超级详细日志由 Debug 页开关控制，RealtimeInkPerformanceMonitor 单独写盘。
                     if (_cachedSmoothingStats != null && _cachedSmoothingStats.SampleCount > 0)
@@ -197,6 +237,10 @@ namespace Ink_Canvas.Helpers
             {
                 Debug.WriteLine($"PerformanceMonitorHelper.StopAndSave: {ex.Message}");
             }
+            finally
+            {
+                DisposeCurrentProcess();
+            }
         }
 
         /// <summary>
@@ -207,9 +251,12 @@ namespace Ink_Canvas.Helpers
             _samplingTimer?.Dispose();
             _samplingTimer = null;
             _isMonitoring = false;
-            CurrentAvgCpu = 0;
-            CurrentMemoryMb = 0;
-            SampleCount = 0;
+            lock (_lock)
+            {
+                ResetAccumulatorsLocked();
+            }
+            _cachedSmoothingStats = null;
+            DisposeCurrentProcess();
         }
 
         private static void OnSample(object state)
@@ -284,11 +331,7 @@ namespace Ink_Canvas.Helpers
 
                 lock (_lock)
                 {
-                    _cpuSamples.Add(cpuPercent);
-                    _memorySamples.Add(memoryMb);
-                    SampleCount = _cpuSamples.Count;
-                    CurrentAvgCpu = _cpuSamples.Average();
-                    CurrentMemoryMb = memoryMb;
+                    RecordSampleLocked(cpuPercent, memoryMb);
                     CurrentSystemCpuPercent = systemCpuPercent;
                 }
 
@@ -421,27 +464,31 @@ namespace Ink_Canvas.Helpers
                 try
                 {
                     using var searcher = new ManagementObjectSearcher("SELECT Name, MaxClockSpeed FROM Win32_Processor");
-                    foreach (ManagementObject obj in searcher.Get())
+                    using var results = searcher.Get();
+                    foreach (ManagementObject obj in results)
                     {
-                        var name = obj["Name"]?.ToString() ?? "";
-                        double.TryParse(obj["MaxClockSpeed"]?.ToString(), out double maxClockSpeed);
+                        using (obj)
+                        {
+                            var name = obj["Name"]?.ToString() ?? "";
+                            double.TryParse(obj["MaxClockSpeed"]?.ToString(), out double maxClockSpeed);
 
-                        // Score based on clock speed and core count
-                        // Baseline: 4 cores @ 3.0 GHz = 60 points
-                        double clockScore = Math.Min(40, (maxClockSpeed / 3000.0) * 30);
-                        double coreScore = Math.Min(30, coreCount * 5);
+                            // Score based on clock speed and core count
+                            // Baseline: 4 cores @ 3.0 GHz = 60 points
+                            double clockScore = Math.Min(40, (maxClockSpeed / 3000.0) * 30);
+                            double coreScore = Math.Min(30, coreCount * 5);
 
-                        // Bonus for modern CPU features
-                        double bonus = 0;
-                        if (name.Contains("i7") || name.Contains("i9") || name.Contains("Ryzen 7") || name.Contains("Ryzen 9"))
-                            bonus = 15;
-                        else if (name.Contains("i5") || name.Contains("Ryzen 5"))
-                            bonus = 10;
-                        else if (name.Contains("i3") || name.Contains("Ryzen 3"))
-                            bonus = 5;
+                            // Bonus for modern CPU features
+                            double bonus = 0;
+                            if (name.Contains("i7") || name.Contains("i9") || name.Contains("Ryzen 7") || name.Contains("Ryzen 9"))
+                                bonus = 15;
+                            else if (name.Contains("i5") || name.Contains("Ryzen 5"))
+                                bonus = 10;
+                            else if (name.Contains("i3") || name.Contains("Ryzen 3"))
+                                bonus = 5;
 
-                        baseScore = clockScore + coreScore + bonus;
-                        break;
+                            baseScore = clockScore + coreScore + bonus;
+                            break;
+                        }
                     }
                 }
                 catch
@@ -466,13 +513,17 @@ namespace Ink_Canvas.Helpers
             try
             {
                 using var searcher = new ManagementObjectSearcher("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem");
-                foreach (ManagementObject obj in searcher.Get())
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
                 {
-                    if (ulong.TryParse(obj["TotalPhysicalMemory"]?.ToString(), out ulong bytes) && bytes > 0)
+                    using (obj)
                     {
-                        totalGb = bytes / (1024.0 * 1024.0 * 1024.0);
+                        if (ulong.TryParse(obj["TotalPhysicalMemory"]?.ToString(), out ulong bytes) && bytes > 0)
+                        {
+                            totalGb = bytes / (1024.0 * 1024.0 * 1024.0);
+                        }
+                        break;
                     }
-                    break;
                 }
             }
             catch (Exception ex)

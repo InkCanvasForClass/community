@@ -120,7 +120,8 @@ namespace Ink_Canvas.Helpers
                 stopwatch.Stop();
                 if (!_config.UseAsyncProcessing)
                     _performanceMonitor.RecordProcessingTime(stopwatch.Elapsed);
-                PerformanceMonitorHelper.UpdateSmoothingStats(GetDetailedStats());
+                if (PerformanceMonitorHelper.IsMonitoring)
+                    PerformanceMonitorHelper.UpdateSmoothingStats(GetDetailedStats());
             }
 
             return result;
@@ -189,7 +190,8 @@ namespace Ink_Canvas.Helpers
             {
                 stopwatch.Stop();
                 _performanceMonitor.RecordProcessingTime(stopwatch.Elapsed);
-                PerformanceMonitorHelper.UpdateSmoothingStats(GetDetailedStats());
+                if (PerformanceMonitorHelper.IsMonitoring)
+                    PerformanceMonitorHelper.UpdateSmoothingStats(GetDetailedStats());
             }
 
             return result;
@@ -234,40 +236,14 @@ namespace Ink_Canvas.Helpers
         public void ResetPerformanceStats()
         {
             _performanceMonitor.Reset();
-            PerformanceMonitorHelper.UpdateSmoothingStats(GetDetailedStats());
+            if (PerformanceMonitorHelper.IsMonitoring)
+                PerformanceMonitorHelper.UpdateSmoothingStats(GetDetailedStats());
         }
 
         /// <summary>
         /// 获取详细的墨迹纠正性能统计
         /// </summary>
-        public InkSmoothingDetailedStats GetDetailedStats()
-        {
-            return new InkSmoothingDetailedStats
-            {
-                SampleCount = _performanceMonitor.GetSampleCount(),
-                AvgTotalMs = _performanceMonitor.GetAverageProcessingTimeMs(),
-                MaxTotalMs = _performanceMonitor.GetMaxProcessingTimeMs(),
-                AvgBezierMs = _performanceMonitor.GetAverageBezierTimeMs(),
-                AvgResampleMs = _performanceMonitor.GetAverageResampleTimeMs(),
-                AvgSemaphoreWaitMs = _performanceMonitor.GetAverageSemaphoreWaitMs(),
-                MaxSemaphoreWaitMs = _performanceMonitor.GetMaxSemaphoreWaitMs(),
-                AvgThreadPoolQueueMs = _performanceMonitor.GetAverageThreadPoolQueueMs(),
-                MaxThreadPoolQueueMs = _performanceMonitor.GetMaxThreadPoolQueueMs(),
-                AvgComputeMs = _performanceMonitor.GetAverageComputeMs(),
-                MaxComputeMs = _performanceMonitor.GetMaxComputeMs(),
-                AvgPointCopyMs = _performanceMonitor.GetAveragePointCopyMs(),
-                MaxPointCopyMs = _performanceMonitor.GetMaxPointCopyMs(),
-                AvgStrokeConstructionMs = _performanceMonitor.GetAverageStrokeConstructionMs(),
-                MaxStrokeConstructionMs = _performanceMonitor.GetMaxStrokeConstructionMs(),
-                AvgDispatcherWaitMs = _performanceMonitor.GetAverageDispatcherWaitMs(),
-                MaxDispatcherWaitMs = _performanceMonitor.GetMaxDispatcherWaitMs(),
-                AvgUiCallbackMs = _performanceMonitor.GetAverageUiCallbackMs(),
-                MaxUiCallbackMs = _performanceMonitor.GetMaxUiCallbackMs(),
-                AvgInputPoints = _performanceMonitor.GetAverageInputPointCount(),
-                AvgOutputPoints = _performanceMonitor.GetAverageOutputPointCount(),
-                Samples = _performanceMonitor.GetSamples()
-            };
-        }
+        public InkSmoothingDetailedStats GetDetailedStats() => _performanceMonitor.GetDetailedStats();
 
         /// <summary>
         /// 取消所有正在进行的任务

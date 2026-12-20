@@ -64,7 +64,9 @@ namespace Ink_Canvas
                         var bitmap = new BitmapImage();
                         bitmap.BeginInit();
                         bitmap.UriSource = new Uri(customBackground.FilePath);
+                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
                         bitmap.EndInit();
+                        bitmap.Freeze();
                         BackgroundImage.ImageSource = bitmap;
                     }
                 }

@@ -171,7 +171,7 @@ namespace Ink_Canvas
 
         private async Task<string> FetchHitokotoTextCoreAsync(HttpClient client, string requestUrl)
         {
-            var response = await client.GetAsync(requestUrl).ConfigureAwait(false);
+            using var response = await client.GetAsync(requestUrl).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
             var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);

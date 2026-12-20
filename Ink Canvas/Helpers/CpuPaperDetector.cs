@@ -26,15 +26,17 @@ namespace Ink_Canvas.Helpers
 
                 int ow = src.Width, oh = src.Height;
                 double scale = 1.0;
+                Mat resized = null;
                 Mat detect = src;
                 if (ow > PaperDetectTargetWidth)
                 {
                     scale = (double)ow / PaperDetectTargetWidth;
                     int nh = (int)Math.Round(oh / scale);
-                    var resized = new Mat();
+                    resized = new Mat();
                     Cv2.Resize(src, resized, new Size(PaperDetectTargetWidth, nh), 0, 0, InterpolationFlags.Area);
                     detect = resized;
                 }
+                using var resizedGuard = resized;
 
                 using var gray = new Mat();
                 int ch = detect.Channels();
@@ -149,15 +151,17 @@ namespace Ink_Canvas.Helpers
 
                 int ow = src.Width, oh = src.Height;
                 double scale = 1.0;
+                Mat resized = null;
                 Mat detect = src;
                 if (ow > PaperDetectTargetWidth)
                 {
                     scale = (double)ow / PaperDetectTargetWidth;
                     int nh = (int)Math.Round(oh / scale);
-                    var resized = new Mat();
+                    resized = new Mat();
                     Cv2.Resize(src, resized, new Size(PaperDetectTargetWidth, nh), 0, 0, InterpolationFlags.Area);
                     detect = resized;
                 }
+                using var resizedGuard = resized;
 
                 // 上传到 GPU（UMat）：从这步开始的 GaussianBlur/Canny/Dilate 走 GPU
                 using var detectU = detect.GetUMat(OpenCvSharp.AccessFlag.RW, OpenCvSharp.UMatUsageFlags.None);

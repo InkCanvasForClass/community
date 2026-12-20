@@ -572,14 +572,20 @@ namespace Ink_Canvas.Helpers
 
         public static int GetSlideShowWindowsCount(Microsoft.Office.Interop.PowerPoint.Application pptApp)
         {
+            object slideShowWindows = null;
             try
             {
                 if (pptApp == null) return 0;
-                return pptApp.SlideShowWindows.Count;
+                slideShowWindows = pptApp.SlideShowWindows;
+                return slideShowWindows != null ? ((Microsoft.Office.Interop.PowerPoint.SlideShowWindows)slideShowWindows).Count : 0;
             }
             catch
             {
                 return 0;
+            }
+            finally
+            {
+                SafeReleaseComObject(slideShowWindows);
             }
         }
 

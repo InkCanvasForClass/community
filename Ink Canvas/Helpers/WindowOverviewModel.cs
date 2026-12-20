@@ -239,7 +239,7 @@ namespace Ink_Canvas.Helpers
 
                 try
                 {
-                    Process process = Process.GetProcessById((int)processId);
+                    using Process process = Process.GetProcessById((int)processId);
                     processName = process.ProcessName;
                     try
                     {
@@ -353,25 +353,15 @@ namespace Ink_Canvas.Helpers
                     WindowInfo windowInfo;
                     if (!windowChanged && _windowCache.TryGetValue(hWnd, out var cachedInfo))
                     {
-                        // 重用缓存的窗口信息，只更新Z顺序和可能变化的状态
-                        windowInfo = new WindowInfo
-                        {
-                            Handle = hWnd,
-                            Title = cachedInfo.Title,
-                            ClassName = cachedInfo.ClassName,
-                            ProcessName = cachedInfo.ProcessName,
-                            ProcessPath = cachedInfo.ProcessPath,
-                            Rect = rect, // 使用最新的rect（虽然理论上应该相同）
-                            IsVisible = true,
-                            IsMinimized = false,
-                            IsMaximized = isMaximized,
-                            ZOrder = zOrder++,
-                            ProcessId = processId,
-                            IsFullScreen = isFullScreen
-                        };
-
-                        // 更新缓存以保持ZOrder等属性最新
-                        _windowCache[hWnd] = windowInfo;
+                        // 原地复用缓存的窗口信息，只更新Z顺序和可能变化的状态，避免每秒重复分配
+                        cachedInfo.Rect = rect;
+                        cachedInfo.IsVisible = true;
+                        cachedInfo.IsMinimized = false;
+                        cachedInfo.IsMaximized = isMaximized;
+                        cachedInfo.ZOrder = zOrder++;
+                        cachedInfo.ProcessId = processId;
+                        cachedInfo.IsFullScreen = isFullScreen;
+                        windowInfo = cachedInfo;
                     }
                     else
                     {

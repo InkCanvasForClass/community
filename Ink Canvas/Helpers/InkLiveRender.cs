@@ -58,6 +58,8 @@ namespace Ink_Canvas.Helpers
     internal static class InkLiveRender
     {
         private const double ThicknessQuantization = 16.0;
+        private const int MaxPenCacheEntries = 512;
+        private const int MaxBrushCacheEntries = 256;
 
         private static readonly object SyncRoot = new object();
         private static readonly Dictionary<object, StrokeLayerSlot> StrokeSlots =
@@ -141,7 +143,7 @@ namespace Ink_Canvas.Helpers
                 if (_failed && !forceRetry) return;
                 _failed = false;
 
-                var ready = new ManualResetEventSlim(false);
+                using var ready = new ManualResetEventSlim(false);
                 var thread = new Thread(() => ThreadBody(hostVisual, ready))
                 {
                     IsBackground = true,
@@ -158,6 +160,50 @@ namespace Ink_Canvas.Helpers
                     _failed = true;
                     System.Diagnostics.Debug.WriteLine("[InkLiveRender] 墨水线程启动超时，回退主线程渲染");
                 }
+            }
+        }
+
+        internal static void Shutdown()
+        {
+            Thread thread;
+            Dispatcher dispatcher;
+            lock (SyncRoot)
+            {
+                thread = _thread;
+                dispatcher = _dispatcher;
+                _thread = null;
+                _dispatcher = null;
+                _root = null;
+                _failed = false;
+            }
+
+            try
+            {
+                if (dispatcher != null && !dispatcher.HasShutdownStarted)
+                {
+                    dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+                }
+            }
+            catch { }
+
+            if (thread != null && thread.IsAlive && thread != Thread.CurrentThread)
+            {
+                try { thread.Join(500); } catch { }
+            }
+
+            lock (PendingSync)
+            {
+                PendingBatches.Clear();
+                PendingPredictions.Clear();
+                PostedPredictions.Clear();
+            }
+
+            lock (SyncRoot)
+            {
+                StrokeSlots.Clear();
+                RetiringKeys.Clear();
+                PenCache.Clear();
+                BrushCache.Clear();
             }
         }
 
@@ -696,6 +742,8 @@ namespace Ink_Canvas.Helpers
         private static SolidColorBrush GetBrush(Color color)
         {
             if (BrushCache.TryGetValue(color, out var brush)) return brush;
+            if (BrushCache.Count >= MaxBrushCacheEntries)
+                BrushCache.Clear();
             brush = new SolidColorBrush(color);
             if (brush.CanFreeze) brush.Freeze();
             BrushCache[color] = brush;
@@ -708,6 +756,8 @@ namespace Ink_Canvas.Helpers
             var key = (color, thicknessSixteenths);
             if (PenCache.TryGetValue(key, out var pen)) return pen;
 
+            if (PenCache.Count >= MaxPenCacheEntries)
+                PenCache.Clear();
             pen = new Pen(GetBrush(color), thicknessSixteenths / ThicknessQuantization)
             {
                 StartLineCap = PenLineCap.Round,

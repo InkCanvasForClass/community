@@ -336,8 +336,10 @@ namespace Ink_Canvas
                 // 先添加到画布
                 inkCanvas.Children.Add(element);
 
-                element.Loaded += (s, args) =>
+                RoutedEventHandler loadedHandler = null;
+                loadedHandler = (s, args) =>
                 {
+                    element.Loaded -= loadedHandler;
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         // 初始化 TransformGroup（滚轮缩放/旋转/拖动依赖）
@@ -357,6 +359,7 @@ namespace Ink_Canvas
                         BindElementEvents(element);
                     }), DispatcherPriority.Loaded);
                 };
+                element.Loaded += loadedHandler;
 
                 timeMachine.CommitElementInsertHistory(element);
 

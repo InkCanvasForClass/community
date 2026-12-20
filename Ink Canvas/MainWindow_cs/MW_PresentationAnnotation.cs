@@ -11,7 +11,11 @@ namespace Ink_Canvas
     {
         private PresentationSourceDescriptor _annotationPresentation;
         private DispatcherTimer _annotationTimer;
-        private string _annotationSnapshot;
+        private bool _hasAnnotationSnapshot;
+        private string _lastTool, _lastColor, _lastBrushKind, _lastTip, _lastEraserShape;
+        private double _lastWidth, _lastHeight, _lastOpacity, _lastVelocityMix, _lastMinDistanceScale, _lastFadeDelay, _lastFadeSpeed, _lastEraserWidth;
+        private bool _lastPressure, _lastHighlighterOverlap, _lastFadeEnabled, _lastSmoothing, _lastFrozen;
+        private int _lastInkStyle, _lastSmoothingQuality;
         private bool _annotationFrozen;
         private bool _annotationCanvasHitTest;
         private Visibility _annotationCanvasVisibility;
@@ -30,7 +34,7 @@ namespace Ink_Canvas
             _annotationBackground = GridTransparencyFakeBackground.Background;
             _annotationOpacity = GridTransparencyFakeBackground.Opacity;
             _annotationCover = GridBackgroundCoverHolder.Visibility;
-            _annotationSnapshot = null;
+            _hasAnnotationSnapshot = false;
             _annotationUndo = IsUndoEnabled;
             _annotationRedo = IsRedoEnabled;
             AbortAllActiveTouchInputs();
@@ -73,38 +77,100 @@ namespace Ink_Canvas
                 RaisePluginEvent(PluginUndoRedoStateChanged, IsUndoEnabled, IsRedoEnabled, nameof(PluginUndoRedoStateChanged));
             var attributes = inkCanvas.DefaultDrawingAttributes;
             var color = attributes.Color;
+            var tool = _currentToolMode == "select" ? "select" :
+                _currentToolMode == "eraser" ? "eraser" :
+                _currentToolMode == "eraserByStrokes" ? "stroke-eraser" :
+                _currentToolMode == "pen" || _currentToolMode == "color" ? "pen" : "play";
+            var colorHex = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+            var width = attributes.Width;
+            var height = attributes.Height;
+            var opacity = color.A / 255.0;
+            var pressure = !Settings.Canvas.DisablePressure && !attributes.IgnorePressure;
+            var brushKind = penType == 2 ? "laser" : penType == 1 ? "highlighter" : "pen";
+            var tip = attributes.StylusTip == System.Windows.Ink.StylusTip.Rectangle ? "rectangle" : "ellipse";
+            var inkStyle = Settings.Canvas.DisablePressure ? 2 : Settings.Canvas.InkStyle;
+            var velocityMix = Settings.Canvas.VelocityBrushTipMix;
+            var minDistanceScale = Settings.Canvas.RealtimeBrushTipMinDistanceScale;
+            var highlighterOverlap = Settings.Canvas.HighlighterOverlapEnabled;
+            var fadeEnabled = penType == 2 && Settings.Canvas.EnableInkFade;
+            var fadeDelay = Settings.Canvas.InkFadeTime;
+            var fadeSpeed = Settings.Canvas.InkFadeSpeedMultiplier;
+            var smoothing = Settings.Canvas.UseAsyncInkSmoothing;
+            var smoothingQuality = Settings.Canvas.InkSmoothingQuality;
+            var eWidth = eraserWidth;
+            var eShape = isEraserCircleShape ? "circle" : "rectangle";
+            var frozen = _annotationFrozen;
+
+            if (_hasAnnotationSnapshot
+                && tool == _lastTool
+                && colorHex == _lastColor
+                && width == _lastWidth
+                && height == _lastHeight
+                && opacity == _lastOpacity
+                && pressure == _lastPressure
+                && brushKind == _lastBrushKind
+                && tip == _lastTip
+                && inkStyle == _lastInkStyle
+                && velocityMix == _lastVelocityMix
+                && minDistanceScale == _lastMinDistanceScale
+                && highlighterOverlap == _lastHighlighterOverlap
+                && fadeEnabled == _lastFadeEnabled
+                && fadeDelay == _lastFadeDelay
+                && fadeSpeed == _lastFadeSpeed
+                && smoothing == _lastSmoothing
+                && smoothingQuality == _lastSmoothingQuality
+                && eWidth == _lastEraserWidth
+                && eShape == _lastEraserShape
+                && frozen == _lastFrozen)
+                return;
+
             var state = new PresentationAnnotationState
             {
-                Tool = _currentToolMode == "select" ? "select" :
-                    _currentToolMode == "eraser" ? "eraser" :
-                    _currentToolMode == "eraserByStrokes" ? "stroke-eraser" :
-                    _currentToolMode == "pen" || _currentToolMode == "color" ? "pen" : "play",
-                Color = $"#{color.R:X2}{color.G:X2}{color.B:X2}",
-                Width = attributes.Width,
-                Height = attributes.Height,
-                Opacity = color.A / 255.0,
-                Pressure = !Settings.Canvas.DisablePressure && !attributes.IgnorePressure,
-                BrushKind = penType == 2 ? "laser" : penType == 1 ? "highlighter" : "pen",
-                Tip = attributes.StylusTip == System.Windows.Ink.StylusTip.Rectangle ? "rectangle" : "ellipse",
-                InkStyle = Settings.Canvas.DisablePressure ? 2 : Settings.Canvas.InkStyle,
-                VelocityMix = Settings.Canvas.VelocityBrushTipMix,
-                MinDistanceScale = Settings.Canvas.RealtimeBrushTipMinDistanceScale,
-                HighlighterOverlap = Settings.Canvas.HighlighterOverlapEnabled,
-                FadeEnabled = penType == 2 && Settings.Canvas.EnableInkFade,
-                FadeDelay = Settings.Canvas.InkFadeTime,
-                FadeSpeed = Settings.Canvas.InkFadeSpeedMultiplier,
-                Smoothing = Settings.Canvas.UseAsyncInkSmoothing,
-                SmoothingQuality = Settings.Canvas.InkSmoothingQuality,
-                EraserWidth = eraserWidth,
-                EraserShape = isEraserCircleShape ? "circle" : "rectangle",
-                Frozen = _annotationFrozen
+                Tool = tool,
+                Color = colorHex,
+                Width = width,
+                Height = height,
+                Opacity = opacity,
+                Pressure = pressure,
+                BrushKind = brushKind,
+                Tip = tip,
+                InkStyle = inkStyle,
+                VelocityMix = velocityMix,
+                MinDistanceScale = minDistanceScale,
+                HighlighterOverlap = highlighterOverlap,
+                FadeEnabled = fadeEnabled,
+                FadeDelay = fadeDelay,
+                FadeSpeed = fadeSpeed,
+                Smoothing = smoothing,
+                SmoothingQuality = smoothingQuality,
+                EraserWidth = eWidth,
+                EraserShape = eShape,
+                Frozen = frozen
             };
-            var snapshot = System.Text.Json.JsonSerializer.Serialize(state);
-            if (snapshot == _annotationSnapshot) return;
             try
             {
                 _annotationPresentation.AnnotationStateChanged?.Invoke(state);
-                _annotationSnapshot = snapshot;
+                _lastTool = tool;
+                _lastColor = colorHex;
+                _lastWidth = width;
+                _lastHeight = height;
+                _lastOpacity = opacity;
+                _lastPressure = pressure;
+                _lastBrushKind = brushKind;
+                _lastTip = tip;
+                _lastInkStyle = inkStyle;
+                _lastVelocityMix = velocityMix;
+                _lastMinDistanceScale = minDistanceScale;
+                _lastHighlighterOverlap = highlighterOverlap;
+                _lastFadeEnabled = fadeEnabled;
+                _lastFadeDelay = fadeDelay;
+                _lastFadeSpeed = fadeSpeed;
+                _lastSmoothing = smoothing;
+                _lastSmoothingQuality = smoothingQuality;
+                _lastEraserWidth = eWidth;
+                _lastEraserShape = eShape;
+                _lastFrozen = frozen;
+                _hasAnnotationSnapshot = true;
             }
             catch (Exception ex) { Helpers.LogHelper.WriteLogToFile($"外部批注同步失败: {ex}"); }
             SyncWinRTInkPipelineWithLogicalTool();
@@ -124,7 +190,7 @@ namespace Ink_Canvas
             _annotationTimer = null;
             var wasOnBoard = IsWhiteboardMode;
             _annotationPresentation = null;
-            _annotationSnapshot = null;
+            _hasAnnotationSnapshot = false;
             _annotationFrozen = false;
             if (wasOnBoard) return;
             SetTransparentNotHitThrough();

@@ -82,11 +82,46 @@ namespace Ink_Canvas.Windows
                 host?.RegisterBorderShadow(MainCapsule, effect);
         }
 
+        private bool _appliedThemeIsDark;
+        private bool _hasAppliedTheme;
+        private static readonly SolidColorBrush s_darkCountdownBrush = CreateFrozenBrush(Color.FromArgb(200, 255, 255, 255));
+        private static readonly SolidColorBrush s_lightCountdownBrush = CreateFrozenBrush(Color.FromArgb(128, 0, 0, 0));
+
+        private static SolidColorBrush CreateFrozenBrush(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
+
+        private void AttachParentWindow(NewStyleTimerWindow parent)
+        {
+            if (ReferenceEquals(parentControl, parent)) return;
+            if (parentControl != null)
+            {
+                parentControl.Closed -= TimerWindow_Closed;
+            }
+            parentControl = parent;
+            if (parentControl != null)
+            {
+                parentControl.Closed -= TimerWindow_Closed;
+                parentControl.Closed += TimerWindow_Closed;
+            }
+        }
+
         private void PPTTimeCapsule_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
+            if (isDisposed) return;
+
             if (Visibility == Visibility.Visible)
             {
                 ApplyTheme();
+                UpdateTimeDisplay();
+                StartTimeUpdate();
+            }
+            else
+            {
+                StopTimeUpdate();
             }
         }
 
@@ -104,8 +139,11 @@ namespace Ink_Canvas.Windows
             {
                 originalCapsuleWidth = MainCapsule.ActualWidth > 0 ? MainCapsule.ActualWidth : 120;
             }
-            UpdateTimeDisplay();
-            StartTimeUpdate();
+            if (Visibility == Visibility.Visible)
+            {
+                UpdateTimeDisplay();
+                StartTimeUpdate();
+            }
         }
 
         private void PPTTimeCapsule_Unloaded(object sender, RoutedEventArgs e)
@@ -168,6 +206,9 @@ namespace Ink_Canvas.Windows
             {
                 LogHelper.WriteLogToFile($"[PPT] 释放 countdownUpdateTimer 整体失败: {ex.Message}", LogHelper.LogType.Info);
             }
+
+            // 解除父窗口引用与事件订阅
+            AttachParentWindow(null);
 
             // 停止动画
             try { StopColonBlinkAnimation(); }
@@ -261,7 +302,7 @@ namespace Ink_Canvas.Windows
         /// </summary>
         public void SetParentControl(NewStyleTimerWindow parent)
         {
-            parentControl = parent;
+            AttachParentWindow(parent);
             if (parentControl != null)
             {
                 UpdateCountdownDisplay();
@@ -515,7 +556,8 @@ namespace Ink_Canvas.Windows
                 var mainWindow = Application.Current.MainWindow as MainWindow;
                 if (mainWindow != null && MainWindow.Settings.RandSettings?.EnableOvertimeRedText == true)
                 {
-                    CountdownText.Foreground = new SolidColorBrush(Colors.Red);
+                    if (!ReferenceEquals(CountdownText.Foreground, Brushes.Red))
+                        CountdownText.Foreground = Brushes.Red;
                 }
 
                 // 显示超时时间
@@ -768,7 +810,8 @@ namespace Ink_Canvas.Windows
             var mainWindow = Application.Current.MainWindow as MainWindow;
             if (mainWindow != null && MainWindow.Settings.RandSettings?.EnableOvertimeRedText == true)
             {
-                CountdownText.Foreground = new SolidColorBrush(Colors.Red);
+                if (!ReferenceEquals(CountdownText.Foreground, Brushes.Red))
+                    CountdownText.Foreground = Brushes.Red;
             }
         }
 
@@ -851,7 +894,7 @@ namespace Ink_Canvas.Windows
                     parentControl.UpdateActivityTime();
                     return;
                 }
-                parentControl = null;
+                AttachParentWindow(null);
             }
 
             // 从 Application 查找已有的计时器窗口
@@ -859,7 +902,7 @@ namespace Ink_Canvas.Windows
             {
                 if (window is NewStyleTimerWindow timerWin && timerWin.IsLoaded)
                 {
-                    parentControl = timerWin;
+                    AttachParentWindow(timerWin);
                     timerWin.Show();
                     timerWin.Activate();
                     timerWin.UpdateActivityTime();
@@ -877,12 +920,19 @@ namespace Ink_Canvas.Windows
                     OnTimerCompleted();
                 }
             };
-            parentControl = newTimer;
+            AttachParentWindow(newTimer);
             newTimer.Show();
         }
 
         private void TimerWindow_Closed(object sender, EventArgs e)
         {
+            if (sender is NewStyleTimerWindow closedWindow)
+                closedWindow.Closed -= TimerWindow_Closed;
+            if (ReferenceEquals(parentControl, sender))
+            {
+                parentControl = null;
+                StopCountdown();
+            }
         }
 
         private void SystemEvents_UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -930,26 +980,34 @@ namespace Ink_Canvas.Windows
 
                 if (isDarkTheme)
                 {
-                    // 深色主题：使用80%不透明度的深色背景
-                    CapsuleBackgroundBrush.Color = Color.FromArgb(204, 32, 32, 32); // #CC202020，约80%不透明度
-                    SetDigitFill("Hour1Display", Colors.White);
-                    SetDigitFill("Hour2Display", Colors.White);
-                    SetDigitFill("Minute1Display", Colors.White);
-                    SetDigitFill("Minute2Display", Colors.White);
-                    ColonDisplay.Foreground = new SolidColorBrush(Colors.White);
-                    CountdownText.Foreground = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255));
+                    if (!_hasAppliedTheme || !_appliedThemeIsDark)
+                    {
+                        // 深色主题：使用80%不透明度的深色背景
+                        CapsuleBackgroundBrush.Color = Color.FromArgb(204, 32, 32, 32); // #CC202020，约80%不透明度
+                        SetDigitFill("Hour1Display", Colors.White);
+                        SetDigitFill("Hour2Display", Colors.White);
+                        SetDigitFill("Minute1Display", Colors.White);
+                        SetDigitFill("Minute2Display", Colors.White);
+                        ColonDisplay.Foreground = Brushes.White;
+                    }
+                    CountdownText.Foreground = s_darkCountdownBrush;
                 }
                 else
                 {
-                    // 浅色主题：使用80%不透明度的白色背景
-                    CapsuleBackgroundBrush.Color = Color.FromArgb(204, 255, 255, 255); // #CCFFFFFF，约80%不透明度
-                    SetDigitFill("Hour1Display", Colors.Black);
-                    SetDigitFill("Hour2Display", Colors.Black);
-                    SetDigitFill("Minute1Display", Colors.Black);
-                    SetDigitFill("Minute2Display", Colors.Black);
-                    ColonDisplay.Foreground = new SolidColorBrush(Colors.Black);
-                    CountdownText.Foreground = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0));
+                    if (!_hasAppliedTheme || _appliedThemeIsDark)
+                    {
+                        // 浅色主题：使用80%不透明度的白色背景
+                        CapsuleBackgroundBrush.Color = Color.FromArgb(204, 255, 255, 255); // #CCFFFFFF，约80%不透明度
+                        SetDigitFill("Hour1Display", Colors.Black);
+                        SetDigitFill("Hour2Display", Colors.Black);
+                        SetDigitFill("Minute1Display", Colors.Black);
+                        SetDigitFill("Minute2Display", Colors.Black);
+                        ColonDisplay.Foreground = Brushes.Black;
+                    }
+                    CountdownText.Foreground = s_lightCountdownBrush;
                 }
+                _appliedThemeIsDark = isDarkTheme;
+                _hasAppliedTheme = true;
             }
             catch (Exception ex)
             {

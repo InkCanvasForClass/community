@@ -3856,13 +3856,13 @@ namespace Ink_Canvas
                         LogHelper.LogType.Trace);
                 }
 
+                Bitmap toSave = null;
+                bool ownsToSave = false;
                 Task.Run(() =>
                 {
                     try
                     {
-                        // 统一两条路径：都拿到一个 System.Drawing.Bitmap (toSave)，再做矫正，最后转 BitmapImage
-                        Bitmap toSave;
-                        bool ownsToSave; // toSave 是否需要 Dispose（frame 由调用方 Dispose，矫正产物需要 Dispose）
+                        // 统一两条路径：都拿到一个 System.Drawing.Bitmap (toSave)，再做矫正，最后转 BitmapSource
 
                         if (frame != null)
                         {
@@ -3944,17 +3944,15 @@ namespace Ink_Canvas
                         }
 
                         var bmpImage = ConvertBitmapToBitmapImage(toSave);
-                        if (ownsToSave) toSave.Dispose();
-                        if (frame != null) frame.Dispose();
 
                         if (bmpImage == null)
                         {
-                            LogHelper.WriteLogToFile("视频展台拍照: Bitmap→BitmapImage 转换失败", LogHelper.LogType.Warning);
+                            LogHelper.WriteLogToFile("视频展台拍照: Bitmap→BitmapSource 转换失败", LogHelper.LogType.Warning);
                             return;
                         }
 
                         LogHelper.WriteLogToFile(
-                            $"视频展台拍照: 完成 输出 BitmapImage={bmpImage.PixelWidth}x{bmpImage.PixelHeight} (矫正应用={corrected}, 扫描应用={scanned})",
+                            $"视频展台拍照: 完成 输出 BitmapSource={bmpImage.PixelWidth}x{bmpImage.PixelHeight} (矫正应用={corrected}, 扫描应用={scanned})",
                             LogHelper.LogType.Trace);
 
                         Dispatcher.BeginInvoke(new Action(() =>
@@ -3978,6 +3976,17 @@ namespace Ink_Canvas
                     catch (Exception ex)
                     {
                         LogHelper.WriteLogToFile($"视频展台拍照失败: {ex.Message}", LogHelper.LogType.Error);
+                    }
+                    finally
+                    {
+                        if (ownsToSave && toSave != null)
+                        {
+                            try { toSave.Dispose(); } catch { }
+                        }
+                        if (frame != null)
+                        {
+                            try { frame.Dispose(); } catch { }
+                        }
                     }
                 });
             }
@@ -4205,26 +4214,15 @@ namespace Ink_Canvas
         /// 用于 D3DImage 拍照路径：CopyBackBuffer 返回 BitmapSource，
         /// 但 CapturedImage 构造函数需要 BitmapImage。
         /// </summary>
-        private static BitmapImage ConvertBitmapSourceToBitmapImage(BitmapSource src)
+        private static BitmapSource ConvertBitmapSourceToBitmapImage(BitmapSource src)
         {
             if (src == null) return null;
             try
             {
-                using (var ms = new MemoryStream())
-                {
-                    // 使用 BmpBitmapEncoder 替代 PngBitmapEncoder：无压缩直接拷贝，显著降低 CPU 编解码延迟
-                    var encoder = new BmpBitmapEncoder();
-                    encoder.Frames.Add(BitmapFrame.Create(src));
-                    encoder.Save(ms);
-                    ms.Position = 0;
-                    var bi = new BitmapImage();
-                    bi.BeginInit();
-                    bi.CacheOption = BitmapCacheOption.OnLoad;
-                    bi.StreamSource = ms;
-                    bi.EndInit();
-                    bi.Freeze();
-                    return bi;
-                }
+                if (src.IsFrozen) return src;
+                var wb = new WriteableBitmap(src);
+                wb.Freeze();
+                return wb;
             }
             catch { return null; }
         }
@@ -4244,30 +4242,16 @@ namespace Ink_Canvas
                 int h = src.PixelHeight;
                 if (w <= 0 || h <= 0) return null;
 
-                // 统一到 BGRA 32bpp（OpenCvSharp BitmapConverter.ToMat 期望的格式，支持 4 通道）
                 var dstFormat = System.Drawing.Imaging.PixelFormat.Format32bppPArgb;
-                int bytesPerPixel = 4;
-                int stride = w * bytesPerPixel;
-                byte[] pixels = new byte[stride * h];
-
-                // CopyPixels 会按 src 的格式填充，需要用 BitmapSource.Create 转格式或直接用合适的 stride
-                // 若 src 不是 32bpp，先转成 32bpp Bgra 再拷贝
+                var sourceToCopy = src;
                 if (src.Format != System.Windows.Media.PixelFormats.Bgra32 &&
                     src.Format != System.Windows.Media.PixelFormats.Pbgra32)
                 {
-                    // 转格式：用 FormatConvertedBitmap（不拷贝大数据，只在读取时转换）
                     var converted = new FormatConvertedBitmap(src, System.Windows.Media.PixelFormats.Bgra32, null, 0);
                     converted.Freeze();
-                    converted.CopyPixels(pixels, stride, 0);
-                }
-                else
-                {
-                    src.CopyPixels(pixels, stride, 0);
+                    sourceToCopy = converted;
                 }
 
-                // 构造 Bitmap：直接用像素数组，不再走 PNG 编解码
-                // 注意：PArgb 与 Bgra 在内存布局上一致，只是 alpha 预乘语义不同；
-                //       OpenCvSharp ToMat 会按 Format32bppPArgb 处理，CvtColor BGRA2GRAY 能正确工作
                 var bmp = new Bitmap(w, h, dstFormat);
                 var data = bmp.LockBits(
                     new System.Drawing.Rectangle(0, 0, w, h),
@@ -4275,7 +4259,11 @@ namespace Ink_Canvas
                     dstFormat);
                 try
                 {
-                    Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+                    sourceToCopy.CopyPixels(
+                        new Int32Rect(0, 0, w, h),
+                        data.Scan0,
+                        data.Stride * h,
+                        data.Stride);
                 }
                 finally
                 {
@@ -5808,24 +5796,35 @@ namespace Ink_Canvas
         /// </summary>
         /// <param name="bitmap">要转换的源位图；若为 <see langword="null"/> 则直接返回 <see langword="null"/>。</param>
         /// <returns>转换得到的 <see cref="BitmapImage"/>；若输入为 <see langword="null"/> 或转换失败则返回 <see langword="null"/>。</returns>
-        private static BitmapImage ConvertBitmapToBitmapImage(Bitmap bitmap)
+        private static BitmapSource ConvertBitmapToBitmapImage(Bitmap bitmap)
         {
             try
             {
-                if (bitmap == null) return null;
+                if (bitmap == null || bitmap.Width <= 0 || bitmap.Height <= 0) return null;
 
-                using (var ms = new MemoryStream())
+                var rect = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
+                var data = bitmap.LockBits(
+                    rect,
+                    System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                    System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                try
                 {
-                    // 使用 Bmp 格式替代 Png：Bmp 为原始像素零压缩，内存编码仅需 2~5ms，比 Png 快 30 倍以上
-                    bitmap.Save(ms, System.Drawing.Imaging.ImageFormat.Bmp);
-                    ms.Position = 0;
-                    var bi = new BitmapImage();
-                    bi.BeginInit();
-                    bi.CacheOption = BitmapCacheOption.OnLoad;
-                    bi.StreamSource = ms;
-                    bi.EndInit();
-                    bi.Freeze();
-                    return bi;
+                    var source = BitmapSource.Create(
+                        bitmap.Width,
+                        bitmap.Height,
+                        bitmap.HorizontalResolution > 0 ? bitmap.HorizontalResolution : 96,
+                        bitmap.VerticalResolution > 0 ? bitmap.VerticalResolution : 96,
+                        System.Windows.Media.PixelFormats.Pbgra32,
+                        null,
+                        data.Scan0,
+                        data.Stride * bitmap.Height,
+                        data.Stride);
+                    source.Freeze();
+                    return source;
+                }
+                finally
+                {
+                    bitmap.UnlockBits(data);
                 }
             }
             catch

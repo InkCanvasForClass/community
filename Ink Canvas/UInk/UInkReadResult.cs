@@ -30,6 +30,8 @@ namespace Ink_Canvas.UInk
         internal ReadOnlyMemory<byte> Bytes;
         internal int Offset, Points, Pending;
 
+        internal void MarkLossy() => lossy = true;
+
         // 键仅取自解码器固定的规则编号；样本文本有界，不保存输入文件的任意字符串。
         internal void Note(string rule, bool loss = true)
         {

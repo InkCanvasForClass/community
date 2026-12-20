@@ -103,6 +103,11 @@ namespace Ink_Canvas
 
             _miniWhiteboardWindow = new MiniWhiteboardWindow();
             _miniWhiteboardWindow.Owner = this;
+            _miniWhiteboardWindow.Closed += (s, _) =>
+            {
+                if (ReferenceEquals(_miniWhiteboardWindow, s))
+                    _miniWhiteboardWindow = null;
+            };
             _miniWhiteboardWindow.Show();
         }
 

@@ -51,7 +51,7 @@ namespace Ink_Canvas.WorkflowAutomation.Rules
                     PInvoke.GetWindowThreadProcessId(handle, out pid);
                     if (pid == 0) return false;
 
-                    var process = Process.GetProcessById((int)pid);
+                    using var process = Process.GetProcessById((int)pid);
                     return string.Equals(process.ProcessName, s.ProcessName, StringComparison.OrdinalIgnoreCase);
                 }
                 catch (Win32Exception)
@@ -82,7 +82,7 @@ namespace Ink_Canvas.WorkflowAutomation.Rules
                 uint pid;
                 PInvoke.GetWindowThreadProcessId(handle, out pid);
                 if (pid == 0) return false;
-                var process = Process.GetProcessById((int)pid);
+                using var process = Process.GetProcessById((int)pid);
                 return string.Equals(process.ProcessName, s.ProcessName, StringComparison.OrdinalIgnoreCase);
             }
             catch (Win32Exception)

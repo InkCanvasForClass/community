@@ -101,7 +101,11 @@ namespace Ink_Canvas.Helpers
                 owned = false;
             }
             if (cursor == IntPtr.Zero || !GetIconInfo(cursor, out ICONINFO info))
+            {
+                if (owned && cursor != IntPtr.Zero)
+                    DestroyCursor(cursor);
                 return result;
+            }
 
             try
             {
@@ -197,9 +201,10 @@ namespace Ink_Canvas.Helpers
             int stride = width * 4;
             IntPtr bits = Marshal.AllocHGlobal(stride * height);
             IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
+            IntPtr oldObj = IntPtr.Zero;
             try
             {
-                SelectObject(dc, color);
+                oldObj = SelectObject(dc, color);
                 if (GetDIBits(dc, color, 0, (uint)height, bits, ref header, 0) == 0)
                     return false;
 
@@ -213,6 +218,8 @@ namespace Ink_Canvas.Helpers
             }
             finally
             {
+                if (oldObj != IntPtr.Zero)
+                    SelectObject(dc, oldObj);
                 DeleteDC(dc);
                 Marshal.FreeHGlobal(bits);
             }
@@ -262,9 +269,10 @@ namespace Ink_Canvas.Helpers
             };
 
             IntPtr bits = Marshal.AllocHGlobal(stride * height);
+            IntPtr oldObj = IntPtr.Zero;
             try
             {
-                SelectObject(dc, mask);
+                oldObj = SelectObject(dc, mask);
                 if (GetDIBits(dc, mask, 0, (uint)height, bits, ref header, 0) == 0)
                 {
                     SetOpaque(pixels);
@@ -285,6 +293,8 @@ namespace Ink_Canvas.Helpers
             }
             finally
             {
+                if (oldObj != IntPtr.Zero)
+                    SelectObject(dc, oldObj);
                 Marshal.FreeHGlobal(bits);
             }
         }

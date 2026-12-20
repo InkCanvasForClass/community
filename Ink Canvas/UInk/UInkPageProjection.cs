@@ -20,6 +20,12 @@ namespace Ink_Canvas.UInk
         public UInkReadResult ReadResult { get; private set; }
         public bool RequiresSaveAs => ReadResult.RequiresSaveAs;
 
+        internal void ReleasePages()
+        {
+            Pages.Clear();
+            RetainedPages.Clear();
+        }
+
         private sealed class WorkspacePages
         {
             internal readonly UInkWorkspace Workspace;
@@ -92,8 +98,13 @@ namespace Ink_Canvas.UInk
                     projection.UndisplayedWorkspaces.Add((entry.Workspace.Guid, entry.Workspace.WorkspaceType, entry.Pages.Count));
                     read.Note("undisplayedWorkspace");
                 }
-            if (selected == null) return projection;
+            if (selected == null)
+            {
+                foreach (var rec in read.Document.Canvases) UInkReader.DiscardRecord(rec);
+                return projection;
+            }
             projection.Workspace = selected.Workspace;
+            var reachableRecords = new HashSet<UInkCanvasRecord>();
             if (dpiX != dpiY) read.Note("nonUniformDpi");
             foreach (var candidates in selected.Pages.Values)
             {
@@ -102,6 +113,7 @@ namespace Ink_Canvas.UInk
                 var layers = candidates.Where(x => x.Device == device).Select(x => x.Record)
                     .OrderBy(r => r.Canvas.LayerIndex).ToArray();
                 if (layers.Length < candidates.Count) read.Note("undisplayedDevice");
+                foreach (var layer in layers) reachableRecords.Add(layer);
                 var c = layers[0].Canvas;
                 var page = new UInkPageData { Canvas = c, ReadResult = read, LastPosition = layers.Max(r => r.StreamOrdinal) };
                 page.HasIndexedContent = layers.Any(r => r.Blocks.Count > 0 || r.ContentEnd > r.ContentStart);
@@ -175,6 +187,8 @@ namespace Ink_Canvas.UInk
             else read.Note("HEXT-10", false);
             if (projection.Workspace.WorkspaceType == (int)UInkWorkspaceType.Whiteboard &&
                 projection.CurrentPageDisplayIndex >= whiteboardLimit) projection.CurrentPageDisplayIndex = 0;
+            foreach (var rec in read.Document.Canvases)
+                if (!reachableRecords.Contains(rec)) UInkReader.DiscardRecord(rec);
             if (projection.Pages.Count > 0) projection.Pages[projection.CurrentPageDisplayIndex].EnsureMaterialized();
             return projection;
         }

@@ -314,11 +314,13 @@ namespace Ink_Canvas.Helpers
                         }
 
                         bool isSlideShowActive = false;
+                        dynamic slideShowWindows = null;
+                        bool adoptedSlideShowWindow = false;
                         try
                         {
                             activePresentation = PPTApplication.ActivePresentation;
 
-                            dynamic slideShowWindows = PPTApplication.SlideShowWindows;
+                            slideShowWindows = PPTApplication.SlideShowWindows;
                             int count = 0;
                             if (slideShowWindows != null)
                             {
@@ -349,6 +351,7 @@ namespace Ink_Canvas.Helpers
                                             bool isNewWindow = _pptSlideShowWindow == null;
                                             PPTROTConnectionHelper.SafeReleaseComObject(_pptSlideShowWindow);
                                             _pptSlideShowWindow = slideShowWindow;
+                                            adoptedSlideShowWindow = true;
 
                                             if (isNewWindow)
                                             {
@@ -365,8 +368,6 @@ namespace Ink_Canvas.Helpers
                                     }
                                 }
                             }
-
-                            PPTROTConnectionHelper.SafeReleaseComObject(slideShowWindows);
                         }
                         catch (COMException ex) when ((uint)ex.ErrorCode == 0x8001010A)
                         {
@@ -377,12 +378,19 @@ namespace Ink_Canvas.Helpers
                         }
                         finally
                         {
+                            PPTROTConnectionHelper.SafeReleaseComObject(slideShowWindows);
+                            slideShowWindows = null;
+
                             PPTROTConnectionHelper.SafeReleaseComObject(activePresentation);
                             activePresentation = null;
 
-                            if (!PPTROTConnectionHelper.AreComObjectsEqual(_pptSlideShowWindow, slideShowWindow))
+                            if (slideShowWindow != null && !adoptedSlideShowWindow)
                             {
                                 PPTROTConnectionHelper.SafeReleaseComObject(slideShowWindow);
+                                slideShowWindow = null;
+                            }
+                            else if (adoptedSlideShowWindow)
+                            {
                                 slideShowWindow = null;
                             }
                         }
@@ -738,6 +746,7 @@ namespace Ink_Canvas.Helpers
         {
             dynamic slideShowWindows = null;
             dynamic slideShowWindow = null;
+            bool adopted = false;
 
             try
             {
@@ -756,7 +765,9 @@ namespace Ink_Canvas.Helpers
                 if (slideShowWindow == null)
                     return;
 
+                bool hadSameRef = ReferenceEquals(_pptSlideShowWindow, slideShowWindow);
                 OnSlideShowBegin(slideShowWindow);
+                adopted = !hadSameRef && ReferenceEquals(_pptSlideShowWindow, slideShowWindow);
             }
             catch (COMException comEx)
             {
@@ -768,7 +779,7 @@ namespace Ink_Canvas.Helpers
             }
             finally
             {
-                if (slideShowWindow != null && !PPTROTConnectionHelper.AreComObjectsEqual(_pptSlideShowWindow, slideShowWindow))
+                if (slideShowWindow != null && !adopted)
                 {
                     SafeReleaseComObject(slideShowWindow);
                 }
@@ -1298,29 +1309,53 @@ namespace Ink_Canvas.Helpers
         {
             var state = new PPTState();
             if (payload == null) return state;
+            object viewObj = null;
+            object slideObj = null;
+            object presentationObj = null;
+            object slidesObj = null;
             try
             {
                 dynamic window = payload;
-                dynamic view = window.View;
-                dynamic presentation = window.Presentation;
+                viewObj = window.View;
+                dynamic view = viewObj;
+                presentationObj = window.Presentation;
+                dynamic presentation = presentationObj;
                 state.SlideIndex = (int)view.CurrentShowPosition;
-                state.SlideId = (int)view.Slide.SlideID;
+                slideObj = view.Slide;
+                state.SlideId = (int)((dynamic)slideObj).SlideID;
                 state.PresentationName = (string)presentation.Name;
                 state.PresentationFullName = (string)presentation.FullName;
-                dynamic slides = presentation.Slides;
+                slidesObj = presentation.Slides;
+                dynamic slides = slidesObj;
                 state.TotalSlides = (int)slides.Count;
                 state.IsRunning = true;
                 var ids = new int[state.TotalSlides];
                 for (int i = 0; i < ids.Length; i++)
                 {
-                    try { ids[i] = (int)slides[i + 1].SlideID; }
+                    object itemSlide = null;
+                    try
+                    {
+                        itemSlide = slides[i + 1];
+                        ids[i] = (int)((dynamic)itemSlide).SlideID;
+                    }
                     catch (COMException) { /* 缺失的单页 ID 由 UI 侧按位置处理。 */ }
+                    finally
+                    {
+                        PPTROTConnectionHelper.SafeReleaseComObject(itemSlide);
+                    }
                 }
                 state.SlideIds = ids;
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"在 ROT STA 线程快照放映状态失败: {ex}", LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                PPTROTConnectionHelper.SafeReleaseComObject(slidesObj);
+                PPTROTConnectionHelper.SafeReleaseComObject(presentationObj);
+                PPTROTConnectionHelper.SafeReleaseComObject(slideObj);
+                PPTROTConnectionHelper.SafeReleaseComObject(viewObj);
             }
             return state;
         }
@@ -1330,6 +1365,10 @@ namespace Ink_Canvas.Helpers
             try
             {
                 _updateTime = DateTime.Now;
+                if (_pptSlideShowWindow != null && !ReferenceEquals(_pptSlideShowWindow, wn))
+                {
+                    PPTROTConnectionHelper.SafeReleaseComObject(_pptSlideShowWindow);
+                }
                 _pptSlideShowWindow = wn;
                 _lastPolledSlideNumber = -1; // 重置页码跟踪
 
@@ -1580,13 +1619,16 @@ namespace Ink_Canvas.Helpers
                 // 会让 DisconnectFromPPT 掉线。下面显式 SetApartmentState。
                 var navThread = new Thread(() =>
                 {
+                    object slideShowWindows = null;
+                    object slideShowWindow = null;
+                    object view = null;
                     try
                     {
-                        object slideShowWindows = PPTApplication.SlideShowWindows;
+                        slideShowWindows = PPTApplication.SlideShowWindows;
                         if (slideShowWindows != null)
                         {
                             dynamic ssw = slideShowWindows;
-                            object slideShowWindow = ssw[1];
+                            slideShowWindow = ssw[1];
                             if (slideShowWindow != null)
                             {
                                 dynamic sswObj = slideShowWindow;
@@ -1600,7 +1642,7 @@ namespace Ink_Canvas.Helpers
                                 }
                                 try
                                 {
-                                    object view = sswObj.View;
+                                    view = sswObj.View;
                                     if (view != null)
                                     {
                                         dynamic viewObj = view;
@@ -1611,9 +1653,7 @@ namespace Ink_Canvas.Helpers
                                 {
                                     LogCallbackException("调用 viewObj.Next() 翻到下一页失败", ex);
                                 }
-                                SafeReleaseComObject(slideShowWindow);
                             }
-                            SafeReleaseComObject(slideShowWindows);
                         }
                     }
                     catch (COMException comEx)
@@ -1628,6 +1668,12 @@ namespace Ink_Canvas.Helpers
                     catch (Exception ex)
                     {
                         LogHelper.WriteLogToFile($"切换到下一页失败: {ex}", LogHelper.LogType.Error);
+                    }
+                    finally
+                    {
+                        SafeReleaseComObject(view);
+                        SafeReleaseComObject(slideShowWindow);
+                        SafeReleaseComObject(slideShowWindows);
                     }
                 });
                 navThread.IsBackground = true;
@@ -1652,13 +1698,16 @@ namespace Ink_Canvas.Helpers
                 // 在新 STA 线程中执行翻页操作（同 TryNavigateNext，必须 STA 避免 RPC_E_WRONG_THREAD）
                 var navThread = new Thread(() =>
                 {
+                    object slideShowWindows = null;
+                    object slideShowWindow = null;
+                    object view = null;
                     try
                     {
-                        object slideShowWindows = PPTApplication.SlideShowWindows;
+                        slideShowWindows = PPTApplication.SlideShowWindows;
                         if (slideShowWindows != null)
                         {
                             dynamic ssw = slideShowWindows;
-                            object slideShowWindow = ssw[1];
+                            slideShowWindow = ssw[1];
                             if (slideShowWindow != null)
                             {
                                 dynamic sswObj = slideShowWindow;
@@ -1672,7 +1721,7 @@ namespace Ink_Canvas.Helpers
                                 }
                                 try
                                 {
-                                    object view = sswObj.View;
+                                    view = sswObj.View;
                                     if (view != null)
                                     {
                                         dynamic viewObj = view;
@@ -1683,9 +1732,7 @@ namespace Ink_Canvas.Helpers
                                 {
                                     LogCallbackException("调用 viewObj.Previous() 翻到上一页失败", ex);
                                 }
-                                SafeReleaseComObject(slideShowWindow);
                             }
-                            SafeReleaseComObject(slideShowWindows);
                         }
                     }
                     catch (COMException comEx)
@@ -1700,6 +1747,12 @@ namespace Ink_Canvas.Helpers
                     catch (Exception ex)
                     {
                         LogHelper.WriteLogToFile($"切换到上一页失败: {ex}", LogHelper.LogType.Error);
+                    }
+                    finally
+                    {
+                        SafeReleaseComObject(view);
+                        SafeReleaseComObject(slideShowWindow);
+                        SafeReleaseComObject(slideShowWindows);
                     }
                 });
                 navThread.IsBackground = true;
@@ -2097,15 +2150,21 @@ namespace Ink_Canvas.Helpers
 
         private int GetTotalSlideIndex(dynamic presentation)
         {
+            object slides = null;
             try
             {
                 if (presentation == null) return 0;
                 dynamic pres = presentation;
-                return pres.Slides.Count;
+                slides = pres.Slides;
+                return slides != null ? (int)((dynamic)slides).Count : 0;
             }
             catch
             {
                 return 0;
+            }
+            finally
+            {
+                SafeReleaseComObject(slides);
             }
         }
 
@@ -2952,6 +3011,7 @@ namespace Ink_Canvas.Helpers
                 var allProcesses = Process.GetProcesses();
                 foreach (var process in allProcesses)
                 {
+                    bool keep = false;
                     try
                     {
                         var pname = process.ProcessName.ToLower();
@@ -2978,6 +3038,7 @@ namespace Ink_Canvas.Helpers
                                 if (processPath.Contains("kingsoft") || processPath.Contains("wps office"))
                                 {
                                     wpsProcesses.Add(process);
+                                    keep = true;
                                 }
                             }
                             catch
@@ -2986,6 +3047,7 @@ namespace Ink_Canvas.Helpers
                                 if (exactWpsNames.Contains(pname))
                                 {
                                     wpsProcesses.Add(process);
+                                    keep = true;
                                 }
                             }
                         }
@@ -2993,6 +3055,10 @@ namespace Ink_Canvas.Helpers
                     catch (Exception ex)
                     {
                         LogHelper.WriteLogToFile($"检查进程{process.ProcessName}失败: {ex}", LogHelper.LogType.Error);
+                    }
+                    finally
+                    {
+                        if (!keep) process.Dispose();
                     }
                 }
             }

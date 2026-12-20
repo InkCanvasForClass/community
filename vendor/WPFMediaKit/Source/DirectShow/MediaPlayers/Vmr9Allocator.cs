@@ -144,7 +144,7 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         public void Dispose()
         {
             Dispose(true);
-            //GC.SuppressFinalize(this);
+            GC.SuppressFinalize(this);
         }
 
         /// <summary>
@@ -152,7 +152,8 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         /// </summary>
         protected virtual void Dispose(bool disposing)
         {
-            //if (m_disposed) return;
+            if (m_disposed) return;
+            m_disposed = true;
 
             if (disposing)
             {

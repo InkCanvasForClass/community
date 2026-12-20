@@ -118,10 +118,11 @@ namespace Ink_Canvas.Helpers
             IntPtr foregroundWindowHandle = PInvoke.GetForegroundWindow();
             uint processId;
             PInvoke.GetWindowThreadProcessId(new HWND(foregroundWindowHandle), out processId);
+            if (processId == 0) return "Unknown";
 
             try
             {
-                Process process = Process.GetProcessById((int)processId);
+                using Process process = Process.GetProcessById((int)processId);
                 return process.ProcessName;
             }
             catch (ArgumentException)
@@ -131,16 +132,46 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, char[] lpExeName, ref uint lpdwSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
         public static string ProcessPath()
         {
             IntPtr foregroundWindowHandle = PInvoke.GetForegroundWindow();
             uint processId;
             PInvoke.GetWindowThreadProcessId(new HWND(foregroundWindowHandle), out processId);
+            if (processId == 0) return "Unknown";
+
+            IntPtr hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+            if (hProcess != IntPtr.Zero)
+            {
+                try
+                {
+                    uint size = 1024;
+                    var buffer = new char[size];
+                    if (QueryFullProcessImageName(hProcess, 0, buffer, ref size) && size > 0)
+                    {
+                        return new string(buffer, 0, (int)size);
+                    }
+                }
+                finally
+                {
+                    CloseHandle(hProcess);
+                }
+            }
 
             try
             {
-                Process process = Process.GetProcessById((int)processId);
-                return process.MainModule.FileName;
+                using Process process = Process.GetProcessById((int)processId);
+                return process.MainModule?.FileName ?? "Unknown";
             }
             catch
             {

@@ -493,6 +493,21 @@ namespace Ink_Canvas.Helpers
         private static extern bool SetWindowPos(
             IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
+        protected override void OnClosed(EventArgs e)
+        {
+            base.OnClosed(e);
+            try
+            {
+                EnsureMouseHook(false);
+                if (_hwnd != IntPtr.Zero && HwndSource.FromHwnd(_hwnd) is HwndSource source)
+                {
+                    source.RemoveHook(WindowChromeStyleHook);
+                }
+            }
+            catch { }
+            SourceInitialized -= PerformanceTransparentWin_SourceInitialized;
+        }
+
         private enum WindowMessage
         {
             NcHitTest = 0x0084

@@ -124,6 +124,7 @@ namespace Ink_Canvas.Windows
             hideTimer?.Stop();
             hideTimer?.Dispose();
             mediaPlayer?.Close();
+            player?.Dispose();
         }
 
         private void SystemEvents_UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)

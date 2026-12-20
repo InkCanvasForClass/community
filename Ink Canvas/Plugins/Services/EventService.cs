@@ -3,7 +3,7 @@ using System.Windows.Ink;
 
 namespace Ink_Canvas.Plugins
 {
-    internal class EventService : IEventService
+    internal class EventService : IEventService, IDisposable
     {
         public event Action<bool> WhiteboardModeChanged;
         public event Action<bool> PenModeChanged;
@@ -58,5 +58,30 @@ namespace Ink_Canvas.Plugins
 
         internal void OnUndoRedoStateChanged(bool canUndo, bool canRedo)
             => UndoRedoStateChanged?.Invoke(canUndo, canRedo);
+
+        public void Dispose()
+        {
+            if (_mainWindow != null)
+            {
+                _mainWindow.PluginWhiteboardModeChanged -= OnWhiteboardModeChanged;
+                _mainWindow.PluginPenModeChanged -= OnPenModeChanged;
+                _mainWindow.PluginSlideChanged -= OnSlideChanged;
+                _mainWindow.PluginSlideShowStateChanged -= OnSlideShowStateChanged;
+                _mainWindow.PluginStrokesChanged -= OnStrokesChanged;
+                _mainWindow.PluginWhiteboardPageChanged -= OnWhiteboardPageChanged;
+                _mainWindow.PluginUndoRedoStateChanged -= OnUndoRedoStateChanged;
+                _mainWindow.PluginTopMostChanged -= OnTopMostChanged;
+            }
+            WhiteboardModeChanged = null;
+            PenModeChanged = null;
+            SlideChanged = null;
+            SlideShowStarted = null;
+            SlideShowEnded = null;
+            TopMostChanged = null;
+            AppExiting = null;
+            StrokesChanged = null;
+            WhiteboardPageChanged = null;
+            UndoRedoStateChanged = null;
+        }
     }
 }
