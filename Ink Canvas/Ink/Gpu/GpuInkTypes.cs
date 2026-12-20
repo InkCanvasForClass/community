@@ -88,6 +88,11 @@ namespace Ink_Canvas.Ink.Gpu
         public Color Color;
         public float Opacity;
         public bool IsDirty;
+        // Non-axis-aligned rectangular nibs are stored in a frame rotated by -angle;
+        // the renderer applies the matching +angle to the transform used for this stroke.
+        public bool HasLocalNibRotation;
+        public float LocalNibCos = 1f;
+        public float LocalNibSin;
 
         public int SegmentCount => Points != null && Points.Length >= 2 ? Points.Length - 1 : 0;
         public bool IsEmpty => Kind != GpuStrokeKind.D2DFallback
@@ -145,38 +150,70 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 bool axisAligned = (Math.Abs(t.M12) < 1e-5 && Math.Abs(t.M21) < 1e-5)
                     || (Math.Abs(t.M11) < 1e-5 && Math.Abs(t.M22) < 1e-5);
-                if (!axisAligned)
+                double halfW;
+                double halfH;
+                double nibCos = 1.0;
+                double nibSin = 0.0;
+                bool rotatedNib = false;
+                if (axisAligned)
                 {
-                    entry.Kind = GpuStrokeKind.D2DFallback;
-                    entry.DipBounds = stroke.GetBounds();
-                    return entry;
+                    halfW = (Math.Abs(wx) + Math.Abs(hx)) * 0.5;
+                    halfH = (Math.Abs(wy) + Math.Abs(hy)) * 0.5;
                 }
+                else
+                {
+                    double col1Len = Math.Sqrt(t.M11 * t.M11 + t.M12 * t.M12);
+                    double col2Len = Math.Sqrt(t.M21 * t.M21 + t.M22 * t.M22);
+                    double colDot = t.M11 * t.M21 + t.M12 * t.M22;
+                    bool orthogonal = col1Len > 1e-8 && col2Len > 1e-8
+                        && Math.Abs(colDot) <= 1e-4 * col1Len * col2Len;
+                    if (!orthogonal)
+                    {
+                        entry.Kind = GpuStrokeKind.D2DFallback;
+                        entry.DipBounds = stroke.GetBounds();
+                        return entry;
+                    }
 
-                double rectW = Math.Abs(wx) + Math.Abs(hx);
-                double rectH = Math.Abs(wy) + Math.Abs(hy);
-                double halfW = rectW * 0.5;
-                double halfH = rectH * 0.5;
+                    double angle = Math.Atan2(t.M12, t.M11);
+                    nibCos = Math.Cos(angle);
+                    nibSin = Math.Sin(angle);
+                    // A rectangular nib is symmetric under a 180-degree turn.
+                    if (nibCos < 0)
+                    {
+                        nibCos = -nibCos;
+                        nibSin = -nibSin;
+                    }
+                    halfW = w * col1Len * 0.5;
+                    halfH = h * col2Len * 0.5;
+                    rotatedNib = true;
+                }
 
                 int count = pts.Count;
                 int outCount = count == 1 ? 2 : count;
                 var gpuPts = new GpuInkPoint[outCount];
                 double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
                 double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+                double absNibCos = Math.Abs(nibCos);
+                double absNibSin = Math.Abs(nibSin);
 
                 for (int i = 0; i < count; i++)
                 {
                     var p = pts[i];
                     double q = ignorePressure ? 1.0 : 0.25 + 1.5 * Math.Clamp(p.PressureFactor, 0f, 1f);
-                    float rx = (float)(halfW * q);
-                    float ry = (float)(halfH * q);
-                    float x = (float)p.X;
-                    float y = (float)p.Y;
-                    gpuPts[i] = new GpuInkPoint(x, y, rx, ry);
+                    double rx = halfW * q;
+                    double ry = halfH * q;
+                    double x = p.X;
+                    double y = p.Y;
+                    double storedX = rotatedNib ? x * nibCos + y * nibSin : x;
+                    double storedY = rotatedNib ? -x * nibSin + y * nibCos : y;
+                    gpuPts[i] = new GpuInkPoint((float)storedX, (float)storedY, (float)rx, (float)ry);
 
-                    if (x - rx < minX) minX = x - rx;
-                    if (y - ry < minY) minY = y - ry;
-                    if (x + rx > maxX) maxX = x + rx;
-                    if (y + ry > maxY) maxY = y + ry;
+                    double extentX = rotatedNib ? rx * absNibCos + ry * absNibSin : rx;
+                    double extentY = rotatedNib ? rx * absNibSin + ry * absNibCos : ry;
+                    if (x - extentX < minX) minX = x - extentX;
+                    if (y - extentY < minY) minY = y - extentY;
+                    if (x + extentX > maxX) maxX = x + extentX;
+                    if (y + extentY > maxY) maxY = y + extentY;
                 }
 
                 if (count == 1)
@@ -184,6 +221,9 @@ namespace Ink_Canvas.Ink.Gpu
 
                 entry.Kind = GpuStrokeKind.RectNib;
                 entry.Points = gpuPts;
+                entry.HasLocalNibRotation = rotatedNib;
+                entry.LocalNibCos = (float)nibCos;
+                entry.LocalNibSin = (float)nibSin;
                 entry.DipBounds = BuildRect(minX, minY, maxX, maxY);
                 return entry;
             }

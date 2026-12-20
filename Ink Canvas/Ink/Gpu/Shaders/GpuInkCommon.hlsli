@@ -33,9 +33,44 @@ struct SceneSeg
     uint pad;
 };
 
+#ifdef USE_TYPED_BUFFERS
+Buffer<float4> InkData : register(t0);
+Texture2D<float> CoverageTex : register(t1);
+Buffer<uint4> SceneSegs : register(t2);
+#else
 StructuredBuffer<InkPoint> InkData : register(t0);
 Texture2D<float> CoverageTex : register(t1);
 StructuredBuffer<SceneSeg> SceneSegs : register(t2);
+#endif
+
+InkPoint LoadInkPoint(uint index)
+{
+#ifdef USE_TYPED_BUFFERS
+    float4 raw = InkData[index];
+    InkPoint pt;
+    pt.pos = raw.xy;
+    pt.r1 = raw.z;
+    pt.r2 = raw.w;
+    return pt;
+#else
+    return InkData[index];
+#endif
+}
+
+SceneSeg LoadSceneSeg(uint index)
+{
+#ifdef USE_TYPED_BUFFERS
+    uint4 raw = SceneSegs[index];
+    SceneSeg seg;
+    seg.i0 = raw.x;
+    seg.i1 = raw.y;
+    seg.packedColor = raw.z;
+    seg.pad = raw.w;
+    return seg;
+#else
+    return SceneSegs[index];
+#endif
+}
 
 struct PS_INPUT
 {

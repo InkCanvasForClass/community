@@ -18,6 +18,46 @@ namespace Ink_Canvas.UInk
         protected abstract void SetPoints(Stroke stroke, StylusPointCollection points);
         protected abstract void SetAttributes(Stroke stroke, DrawingAttributes attributes, bool clone);
         protected abstract void SetTransform(UIElement element, Transform transform);
+        protected abstract void TransformPoints(Stroke stroke, Matrix matrix);
+
+        protected static StylusPointCollection CreateTransformedPoints(StylusPointCollection source, Matrix matrix)
+        {
+            if (source == null) return null;
+            var result = new StylusPointCollection(source.Description, source.Count);
+            for (int i = 0; i < source.Count; i++)
+            {
+                var point = source[i];
+                double x = point.X, y = point.Y;
+                point.X = x * matrix.M11 + y * matrix.M21 + matrix.OffsetX;
+                point.Y = x * matrix.M12 + y * matrix.M22 + matrix.OffsetY;
+                result.Add(point);
+            }
+            return result;
+        }
+
+        // 实时画布撤销后续链条目时要对当前点集做逆变换；只读快照按链首重建基线。
+        protected virtual bool TransformUndoneAffineContinuation => true;
+
+        private void ApplyAffineManipulation(TimeMachineHistory entry, bool cleared)
+        {
+            if (entry.AffineAfterPoints != null)
+            {
+                foreach (var pair in entry.AffineAfterPoints)
+                {
+                    if (!Contains(pair.Key)) continue;
+                    SetPoints(pair.Key, cleared
+                        ? CreateTransformedPoints(pair.Value, entry.AffineMatrixInverse)
+                        : pair.Value.Clone());
+                }
+                return;
+            }
+
+            if (entry.AffineStrokes == null) return;
+            if (cleared && !TransformUndoneAffineContinuation) return;
+            Matrix delta = cleared ? entry.AffineMatrixInverse : entry.AffineMatrix;
+            foreach (var stroke in entry.AffineStrokes)
+                if (Contains(stroke)) TransformPoints(stroke, delta);
+        }
 
         internal void Apply(TimeMachineHistory entry)
         {
@@ -50,7 +90,9 @@ namespace Ink_Canvas.UInk
                 case TimeMachineHistoryType.Manipulation:
                 case TimeMachineHistoryType.DrawingAttributes:
                     bool manipulation = entry.CommitType == TimeMachineHistoryType.Manipulation;
-                    if (manipulation && entry.StylusPointDictionary != null)
+                    if (manipulation && entry.HasAffineTransform)
+                        ApplyAffineManipulation(entry, cleared);
+                    else if (manipulation && entry.StylusPointDictionary != null)
                         foreach (var pair in entry.StylusPointDictionary)
                             if (Contains(pair.Key)) SetPoints(pair.Key, cleared ? pair.Value.Item1 : pair.Value.Item2);
                     if (entry.DrawingAttributes != null)
@@ -118,6 +160,8 @@ namespace Ink_Canvas.UInk
         protected override bool Contains(object item) => item is Stroke stroke ? PresentStrokes.Contains(stroke) :
             includeElements && PresentElements.Contains((UIElement)item);
         protected override void SetPoints(Stroke stroke, StylusPointCollection points) => stroke.StylusPoints = points;
+        protected override void TransformPoints(Stroke stroke, Matrix matrix) =>
+            stroke.StylusPoints = CreateTransformedPoints(stroke.StylusPoints, matrix);
         protected override void SetAttributes(Stroke stroke, DrawingAttributes attributes, bool clone) =>
             stroke.DrawingAttributes = clone ? attributes.Clone() : attributes;
         protected override void SetTransform(UIElement element, Transform transform) =>

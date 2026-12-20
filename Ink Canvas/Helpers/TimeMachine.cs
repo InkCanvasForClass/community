@@ -100,6 +100,49 @@ namespace Ink_Canvas.Helpers
                     ElementTransforms = elementTransforms
                 });
         }
+
+        /// <summary>
+        /// 全画布仿射变换（双指缩放/旋转、漫游）的紧凑历史入口。
+        /// 只保留链首的变换后点集与矩阵，后续连续手势由矩阵在内存中递推，避免每个手势都克隆整页数万点。
+        /// </summary>
+        internal bool CanChainAffineManipulation(IReadOnlyList<Stroke> strokes)
+        {
+            if (strokes == null || strokes.Count == 0 || _currentIndex < 0 || _currentIndex >= _currentStrokeHistory.Count)
+                return false;
+            var previous = _currentStrokeHistory[_currentIndex];
+            if (previous.CommitType != TimeMachineHistoryType.Manipulation
+                || !previous.HasAffineTransform || previous.AffineStrokes == null
+                || previous.AffineStrokes.Count != strokes.Count)
+                return false;
+            for (int i = 0; i < strokes.Count; i++)
+                if (!ReferenceEquals(previous.AffineStrokes[i], strokes[i])) return false;
+            return true;
+        }
+
+        internal void CommitAffineManipulationHistory(
+            IReadOnlyList<Stroke> strokes,
+            Matrix matrix,
+            Dictionary<Stroke, StylusPointCollection> afterPoints,
+            Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> drawingAttributes,
+            Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms)
+        {
+            if (strokes == null || strokes.Count == 0 || !matrix.HasInverse) return;
+            var inverse = matrix;
+            inverse.Invert();
+            var entry = new TimeMachineHistory((Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>)null,
+                TimeMachineHistoryType.Manipulation)
+            {
+                DrawingAttributes = drawingAttributes,
+                ElementTransforms = elementTransforms,
+                HasAffineTransform = true,
+                AffineMatrix = matrix,
+                AffineMatrixInverse = inverse,
+                AffineStrokes = new List<Stroke>(strokes),
+                AffineAfterPoints = afterPoints
+            };
+            AppendHistoryAndCompact(entry);
+        }
+
         public void CommitStrokeDrawingAttributesHistory(Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> drawingAttributes)
         {
             AppendHistoryAndCompact(
@@ -275,6 +318,12 @@ namespace Ink_Canvas.Helpers
         public Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> StylusPointDictionary;
         public Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> DrawingAttributes;
         public Dictionary<UIElement, Tuple<Transform, Transform>> ElementTransforms;
+        internal bool HasAffineTransform;
+        internal Matrix AffineMatrix;
+        internal Matrix AffineMatrixInverse;
+        internal List<Stroke> AffineStrokes;
+        // 链首保存变换后点集；撤销时用逆矩阵还原，连续仿射手势为 null 并由矩阵递推。
+        internal Dictionary<Stroke, StylusPointCollection> AffineAfterPoints;
         public UIElement InsertedElement; // 新增
         public string PluginId;
         public string PluginStateBefore;

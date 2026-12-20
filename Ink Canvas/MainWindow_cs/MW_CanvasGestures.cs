@@ -52,6 +52,14 @@ namespace Ink_Canvas
         private Matrix _canvasGestureDeferredMatrix = Matrix.Identity;
         private bool _canvasGestureDeferredActive;
         private bool _canvasGestureDeferredGpuOnly;
+        private bool _canvasGestureCompactAffineHistory;
+        private CompactAffineGestureHistory _canvasGestureCommittedAffine;
+
+        private sealed class CompactAffineGestureHistory
+        {
+            internal Matrix Matrix;
+            internal List<Stroke> Strokes;
+        }
 
         private bool IsCanvasGestureManipulationSuppressed
             => !_isVideoPresenterSpecialMode && _pluginCanvasGestureHandler == null
@@ -164,11 +172,22 @@ namespace Ink_Canvas
         private void BeginCanvasGestureHistory(StrokeCollection selection)
         {
             var strokes = selection.Count > 0 ? selection : inkCanvas.Strokes;
+            // GPU 全画布预览不会在逐帧更新时改模型；无需在第二指刚落下时克隆整页数万点。
+            // 点集快照与矩阵在提交时合并，并且连续仿射手势可直接链接到上一历史条目。
+            bool compactAffine = selection.Count == 0
+                && IsGpuInkActive
+                && !IsBoardRoamingMode
+                && !_isVideoPresenterSpecialMode
+                && _pluginCanvasGestureHandler == null
+                && InkCanvasGridForInkReplay != null;
+            _canvasGestureCompactAffineHistory = compactAffine;
+            _canvasGestureCommittedAffine = null;
             _canvasGestureStrokePoints = new Dictionary<Stroke, StylusPointCollection>();
             _canvasGestureDrawingAttributes = new Dictionary<Stroke, DrawingAttributes>();
             foreach (var stroke in strokes)
             {
-                _canvasGestureStrokePoints[stroke] = stroke.StylusPoints.Clone();
+                if (!compactAffine)
+                    _canvasGestureStrokePoints[stroke] = stroke.StylusPoints.Clone();
                 _canvasGestureDrawingAttributes[stroke] = stroke.DrawingAttributes.Clone();
             }
             _canvasGestureElementTransforms = new Dictionary<UIElement, Transform>();
@@ -407,6 +426,11 @@ namespace Ink_Canvas
             {
                 if (changed && inkCanvas != null)
                 {
+                    bool captureCompactAffine = wasGpuOnly && _canvasGestureCompactAffineHistory
+                        && inkCanvas.Strokes.Count > 0;
+                    List<Stroke> compactStrokes = null;
+                    if (captureCompactAffine)
+                        compactStrokes = new List<Stroke>(inkCanvas.Strokes);
                     // Avoid rebuilding every committed DrawingVisual from item notifications while
                     // committing the model. One rebuild below is enough for the cached ink layer.
                     if (wasSelfRendering) _committedInkSelfRender = false;
@@ -435,6 +459,14 @@ namespace Ink_Canvas
                     UpdateGestureCircleGeometry();
                     _committedGestureMatrix = Matrix.Identity;
                     _committedRebuildNeeded = true;
+                    if (captureCompactAffine)
+                    {
+                        _canvasGestureCommittedAffine = new CompactAffineGestureHistory
+                        {
+                            Matrix = matrix,
+                            Strokes = compactStrokes
+                        };
+                    }
                 }
             }
             catch (Exception ex)
@@ -512,6 +544,8 @@ namespace Ink_Canvas
                 _canvasGestureDrawingAttributes = null;
                 _canvasGestureElementTransforms = null;
                 _canvasGestureSelectedStrokes = null;
+                _canvasGestureCompactAffineHistory = false;
+                _canvasGestureCommittedAffine = null;
             }
         }
 
@@ -721,18 +755,77 @@ namespace Ink_Canvas
                 _canvasGestureShapeStartStrokes = null;
                 _canvasGestureFirstContactId = -1;
                 _canvasGestureSecondContactId = -1;
+                _canvasGestureCompactAffineHistory = false;
+                _canvasGestureCommittedAffine = null;
             }
+        }
+
+        private void CommitCompactAffineManipulationHistory(
+            List<Stroke> movedStrokes,
+            Matrix matrix,
+            Dictionary<Stroke, DrawingAttributes> beforeAttributes,
+            Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms)
+        {
+            if (movedStrokes == null || movedStrokes.Count == 0) return;
+            var presentStrokes = new HashSet<Stroke>(inkCanvas.Strokes, ReferenceEqualityComparer.Instance);
+            bool affineChain = timeMachine.CanChainAffineManipulation(movedStrokes);
+            var chainRootAfterPoints = affineChain
+                ? null
+                : new Dictionary<Stroke, StylusPointCollection>(movedStrokes.Count);
+            Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> attributeHistory =
+                beforeAttributes != null
+                    ? new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>()
+                    : null;
+            foreach (var stroke in movedStrokes)
+            {
+                if (!presentStrokes.Contains(stroke)) continue;
+                var afterPoints = stroke.StylusPoints.Clone();
+                StrokeInitialHistory[stroke] = afterPoints;
+                if (chainRootAfterPoints != null) chainRootAfterPoints[stroke] = afterPoints;
+                if (beforeAttributes != null
+                    && beforeAttributes.TryGetValue(stroke, out var before))
+                {
+                    var after = stroke.DrawingAttributes.Clone();
+                    if (!before.Equals(after))
+                        attributeHistory[stroke] = Tuple.Create(before, after);
+                }
+            }
+            timeMachine.CommitAffineManipulationHistory(
+                movedStrokes,
+                matrix,
+                chainRootAfterPoints,
+                attributeHistory?.Count > 0 ? attributeHistory : null,
+                elementTransforms?.Count > 0 ? elementTransforms : null);
         }
 
         private void CommitCanvasGestureHistory()
         {
             CommitDeferredCanvasGesturePreview();
             if (_canvasGestureStrokePoints == null) return;
+            var compactAffine = _canvasGestureCommittedAffine;
+            _canvasGestureCommittedAffine = null;
+            var presentStrokes = new HashSet<Stroke>(inkCanvas.Strokes, ReferenceEqualityComparer.Instance);
+            var elements = new Dictionary<UIElement, Tuple<Transform, Transform>>();
+            if (_canvasGestureElementTransforms != null)
+                foreach (var item in _canvasGestureElementTransforms)
+                    if (inkCanvas.Children.Contains(item.Key) && item.Value.Value != item.Key.RenderTransform.Value)
+                        elements[item.Key] = Tuple.Create(item.Value, item.Key.RenderTransform.CloneCurrentValue());
+
+            if (compactAffine != null)
+            {
+                CommitCompactAffineManipulationHistory(
+                    compactAffine.Strokes,
+                    compactAffine.Matrix,
+                    _canvasGestureDrawingAttributes,
+                    elements);
+                return;
+            }
+
             var points = new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
             var attributes = new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
             foreach (var item in _canvasGestureStrokePoints)
             {
-                if (!inkCanvas.Strokes.Contains(item.Key)) continue;
+                if (!presentStrokes.Contains(item.Key)) continue;
                 var after = item.Key.StylusPoints.Clone();
                 var beforeAttributes = _canvasGestureDrawingAttributes[item.Key];
                 var afterAttributes = item.Key.DrawingAttributes.Clone();
@@ -744,10 +837,6 @@ namespace Ink_Canvas
                 }
                 if (attributesChanged) attributes[item.Key] = Tuple.Create(beforeAttributes, afterAttributes);
             }
-            var elements = new Dictionary<UIElement, Tuple<Transform, Transform>>();
-            foreach (var item in _canvasGestureElementTransforms)
-                if (inkCanvas.Children.Contains(item.Key) && item.Value.Value != item.Key.RenderTransform.Value)
-                    elements[item.Key] = Tuple.Create(item.Value, item.Key.RenderTransform.CloneCurrentValue());
             if (points.Count > 0 || attributes.Count > 0 || elements.Count > 0)
                 timeMachine.CommitStrokeManipulationHistory(points, attributes, elements);
         }

@@ -52,6 +52,7 @@ namespace Ink_Canvas.Ink.Gpu
         private const string PsResourceName = "InkCanvas.GpuInk.PS.cso";
         private const string VsSm4ResourceName = "InkCanvas.GpuInk.VS.sm4.cso";
         private const string PsSm4ResourceName = "InkCanvas.GpuInk.PS.sm4.cso";
+        private const string VsSm4TypedResourceName = "InkCanvas.GpuInk.VS.sm4.typed.cso";
 
         private struct SceneRun
         {
@@ -78,6 +79,14 @@ namespace Ink_Canvas.Ink.Gpu
         /// </summary>
         internal static FeatureLevel[] FeatureLevelsOverride { get; set; }
 
+        /// <summary>
+        /// 强制走 Typed Buffer（Buffer&lt;float4&gt; / Buffer&lt;uint4&gt;）回退路径。
+        /// 默认仅在 FL 10.x 驱动不支持 SM 4.0 StructuredBuffer 时自动开启，
+        /// 也可通过环境变量 INKCANVAS_GPU_INK_TYPED_BUFFER=1 或测试显式开启。
+        /// </summary>
+        internal static bool ForceTypedBuffers { get; set; } =
+            Environment.GetEnvironmentVariable("INKCANVAS_GPU_INK_TYPED_BUFFER") == "1";
+
         private ID3D11Device _device;
         private ID3D11DeviceContext _context;
         private ID3D11VertexShader _vertexShader;
@@ -94,6 +103,8 @@ namespace Ink_Canvas.Ink.Gpu
         private ID3D11Query _eventQuery;
 
         private bool _isHardware;
+        private bool _useTypedBuffers;
+        private bool _useSm4Shaders;
         private bool _supportsMapNoOverwriteOnDynamicBufferSrv;
         private int _bufferHead;
         private bool _isHealthy;
@@ -161,6 +172,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         public bool IsHealthy => !_disposed && _isHealthy;
         public bool IsHardware => _isHardware;
+        internal bool UsingTypedBuffers => _useTypedBuffers;
         public bool UsingD3DImage => _usingD3DImage && _d3dImage != null;
         public int PixelWidth => _pixelWidth;
         public int PixelHeight => _pixelHeight;
@@ -171,7 +183,7 @@ namespace Ink_Canvas.Ink.Gpu
         public D3DImage SharedD3DImage => _d3dImage;
         internal string DeviceSummary => _device == null
             ? "none"
-            : $"{(_isHardware ? "hw" : "warp")} {_device.FeatureLevel} SM{(_device.FeatureLevel < FeatureLevel.Level_11_0 ? "4.0" : "5.0")}";
+            : $"{(_isHardware ? "hw" : "warp")} {_device.FeatureLevel} SM{(_useSm4Shaders ? "4.0" : "5.0")}{(_useTypedBuffers ? "(Typed)" : string.Empty)}";
 
         internal string DescribeHudStatus(int cachedStrokeCount, bool hasPreviewTransform)
         {
@@ -186,9 +198,7 @@ namespace Ink_Canvas.Ink.Gpu
             string flText = _device == null
                 ? "--"
                 : _device.FeatureLevel.ToString().Replace("Level_", string.Empty);
-            string smText = _device != null && _device.FeatureLevel < FeatureLevel.Level_11_0
-                ? "SM4.0"
-                : "SM5.0";
+            string smText = (_useSm4Shaders ? "SM4.0" : "SM5.0") + (_useTypedBuffers ? "(Typed)" : string.Empty);
             string presentText = UsingD3DImage
                 ? "D3DImage"
                 : _d3d9BridgeFailed
@@ -303,18 +313,26 @@ namespace Ink_Canvas.Ink.Gpu
             }
 
             // Shader Model 5.0 字节码只能运行在 Feature Level 11_0 及以上；
-            // Feature Level 10_0/10_1 设备用同一份源码编译出来的 SM 4.0 版本。
-            bool useSm4Shaders = _device.FeatureLevel < FeatureLevel.Level_11_0;
-            if (useSm4Shaders && !SupportsStructuredBuffersViaShader4X())
+            // Feature Level 10_0/10_1 设备优先用 SM 4.0 StructuredBuffer 变体；
+            // 若驱动不支持 SM 4.x 结构化缓冲区，则自动回退到所有 FL 10.0 必选的 Typed Buffer (Buffer<float4>/Buffer<uint4>)。
+            bool deviceBelowFl11 = _device.FeatureLevel < FeatureLevel.Level_11_0;
+            bool fallbackToTyped = deviceBelowFl11 && !SupportsStructuredBuffersViaShader4X();
+            _useTypedBuffers = ForceTypedBuffers || fallbackToTyped;
+            _useSm4Shaders = deviceBelowFl11 || _useTypedBuffers;
+
+            if (fallbackToTyped)
             {
-                _lastFailureReason = "SM4.0 不支持结构化缓冲区";
-                LastCreateFailureReason = _lastFailureReason;
-                LogHelper.WriteLogToFile("[GpuInk] Feature Level 10.x 设备不支持通过 Shader Model 4.x 读取结构化缓冲区，不启用 GPU 墨迹渲染器", LogHelper.LogType.Warning);
-                return false;
+                LogHelper.WriteLogToFile("[GpuInk] Feature Level 10.x 设备不支持 SM4.0 结构化缓冲区，自动回退到 Typed Buffer (Buffer<float4>/Buffer<uint4>)", LogHelper.LogType.Info);
+            }
+            else if (ForceTypedBuffers)
+            {
+                LogHelper.WriteLogToFile("[GpuInk] 已强制启用 Typed Buffer 回退路径 (INKCANVAS_GPU_INK_TYPED_BUFFER=1)", LogHelper.LogType.Info);
             }
 
-            byte[] vsBytes = LoadEmbeddedResource(useSm4Shaders ? VsSm4ResourceName : VsResourceName);
-            byte[] psBytes = LoadEmbeddedResource(useSm4Shaders ? PsSm4ResourceName : PsResourceName);
+            byte[] vsBytes = LoadEmbeddedResource(_useTypedBuffers
+                ? VsSm4TypedResourceName
+                : (_useSm4Shaders ? VsSm4ResourceName : VsResourceName));
+            byte[] psBytes = LoadEmbeddedResource(_useSm4Shaders ? PsSm4ResourceName : PsResourceName);
             if (vsBytes == null || psBytes == null)
             {
                 _lastFailureReason = "着色器字节码缺失";
@@ -323,7 +341,9 @@ namespace Ink_Canvas.Ink.Gpu
                 return false;
             }
 
-            LogHelper.WriteLogToFile($"[GpuInk] D3D11 设备就绪: {(_isHardware ? "硬件" : "WARP 软件光栅化")}, FeatureLevel={_device.FeatureLevel}, 着色器=SM{(useSm4Shaders ? "4.0" : "5.0")}", LogHelper.LogType.Info);
+            LogHelper.WriteLogToFile(
+                $"[GpuInk] D3D11 设备就绪: {(_isHardware ? "硬件" : "WARP 软件光栅化")}, FeatureLevel={_device.FeatureLevel}, 着色器=SM{(_useSm4Shaders ? "4.0" : "5.0")}{(_useTypedBuffers ? "(Typed)" : string.Empty)}",
+                LogHelper.LogType.Info);
 
             try
             {
@@ -353,13 +373,13 @@ namespace Ink_Canvas.Ink.Gpu
                 Usage = ResourceUsage.Dynamic,
                 BindFlags = BindFlags.ShaderResource,
                 CPUAccessFlags = CpuAccessFlags.Write,
-                MiscFlags = ResourceOptionFlags.BufferStructured,
-                StructureByteStride = (uint)pointStride
+                MiscFlags = _useTypedBuffers ? ResourceOptionFlags.None : ResourceOptionFlags.BufferStructured,
+                StructureByteStride = _useTypedBuffers ? 0u : (uint)pointStride
             });
 
             _pointSrv = _device.CreateShaderResourceView(_pointBuffer, new ShaderResourceViewDescription
             {
-                Format = Format.Unknown,
+                Format = _useTypedBuffers ? Format.R32G32B32A32_Float : Format.Unknown,
                 ViewDimension = ShaderResourceViewDimension.Buffer,
                 Buffer = new BufferShaderResourceView
                 {
@@ -1006,14 +1026,18 @@ namespace Ink_Canvas.Ink.Gpu
                 if (entry == null || entry.IsEmpty || entry.Kind == GpuStrokeKind.D2DFallback) continue;
                 GpuInkPoint[] pts = entry.Points;
                 if (pts == null || pts.Length < 2 || entry.Opacity < 0.1f) continue;
+                Vector4 sampleView = viewTransform;
+                Vector4 sampleView2 = viewTransform2;
+                if (entry.Kind == GpuStrokeKind.RectNib && entry.HasLocalNibRotation)
+                    ApplyLocalNibRotation(entry, viewTransform, viewTransform2, out sampleView, out sampleView2);
 
                 for (int c = 0; c < 3; c++)
                 {
                     int index = c == 0 ? pts.Length / 2 : (c == 1 ? 0 : pts.Length - 1);
                     GpuInkPoint p = pts[index];
                     if (p.R1 * radiusScale < 0.5f) continue;
-                    float fx = p.X * viewTransform.X + p.Y * viewTransform2.X + viewTransform.Z;
-                    float fy = p.X * viewTransform2.Y + p.Y * viewTransform.Y + viewTransform.W;
+                    float fx = p.X * sampleView.X + p.Y * sampleView2.X + sampleView.Z;
+                    float fy = p.X * sampleView2.Y + p.Y * sampleView.Y + sampleView.W;
                     if (!(fx >= 0f && fy >= 0f && fx < _pixelWidth && fy < _pixelHeight)) continue;
                     int ix = (int)fx;
                     int iy = (int)fy;
@@ -1232,12 +1256,12 @@ namespace Ink_Canvas.Ink.Gpu
                 });
             }
 
-            (_scenePointBuffer, _scenePointSrv) = CreateImmutableStructuredBuffer(CollectionsMarshal.AsSpan(allPoints));
-            (_sceneSegBufferLod0, _sceneSegSrvLod0) = CreateImmutableStructuredBuffer(CollectionsMarshal.AsSpan(segsLod0));
+            (_scenePointBuffer, _scenePointSrv) = CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(allPoints), Format.R32G32B32A32_Float);
+            (_sceneSegBufferLod0, _sceneSegSrvLod0) = CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(segsLod0), Format.R32G32B32A32_UInt);
             if (buildLod && segsLod1.Count > 0)
-                (_sceneSegBufferLod1, _sceneSegSrvLod1) = CreateImmutableStructuredBuffer(CollectionsMarshal.AsSpan(segsLod1));
+                (_sceneSegBufferLod1, _sceneSegSrvLod1) = CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(segsLod1), Format.R32G32B32A32_UInt);
             if (buildLod && segsLod2.Count > 0)
-                (_sceneSegBufferLod2, _sceneSegSrvLod2) = CreateImmutableStructuredBuffer(CollectionsMarshal.AsSpan(segsLod2));
+                (_sceneSegBufferLod2, _sceneSegSrvLod2) = CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(segsLod2), Format.R32G32B32A32_UInt);
 
             _sceneRuns = runs;
             _sceneTotalSegmentsLod0 = segsLod0.Count;
@@ -1267,7 +1291,7 @@ namespace Ink_Canvas.Ink.Gpu
                 dst.Add(new GpuSceneSegment(basePt + (uint)prev, basePt + (uint)last, packedColor));
         }
 
-        private unsafe (ID3D11Buffer Buffer, ID3D11ShaderResourceView Srv) CreateImmutableStructuredBuffer<T>(Span<T> data) where T : unmanaged
+        private unsafe (ID3D11Buffer Buffer, ID3D11ShaderResourceView Srv) CreateImmutableShaderBuffer<T>(Span<T> data, Format typedFormat) where T : unmanaged
         {
             int count = data.Length;
             int stride = sizeof(T);
@@ -1277,8 +1301,8 @@ namespace Ink_Canvas.Ink.Gpu
                 Usage = ResourceUsage.Immutable,
                 BindFlags = BindFlags.ShaderResource,
                 CPUAccessFlags = CpuAccessFlags.None,
-                MiscFlags = ResourceOptionFlags.BufferStructured,
-                StructureByteStride = (uint)stride
+                MiscFlags = _useTypedBuffers ? ResourceOptionFlags.None : ResourceOptionFlags.BufferStructured,
+                StructureByteStride = _useTypedBuffers ? 0u : (uint)stride
             };
             ID3D11Buffer buffer;
             fixed (T* p = data)
@@ -1287,7 +1311,7 @@ namespace Ink_Canvas.Ink.Gpu
             }
             var srv = _device.CreateShaderResourceView(buffer, new ShaderResourceViewDescription
             {
-                Format = Format.Unknown,
+                Format = _useTypedBuffers ? typedFormat : Format.Unknown,
                 ViewDimension = ShaderResourceViewDimension.Buffer,
                 Buffer = new BufferShaderResourceView
                 {
@@ -1666,6 +1690,11 @@ namespace Ink_Canvas.Ink.Gpu
                 return strokeClip;
             }
 
+            Vector4 drawViewTransform = viewTransform;
+            Vector4 drawViewTransform2 = viewTransform2;
+            if (entry.Kind == GpuStrokeKind.RectNib && entry.HasLocalNibRotation)
+                ApplyLocalNibRotation(entry, viewTransform, viewTransform2, out drawViewTransform, out drawViewTransform2);
+
             if (d2dDirty)
             {
                 BindBasePipelineState(targetW, targetH);
@@ -1720,8 +1749,8 @@ namespace Ink_Canvas.Ink.Gpu
                     ScreenHeight = targetH,
                     Mode = drawMode,
                     BufferOffset = bufferOffset,
-                    ViewTransform = viewTransform,
-                    ViewTransform2 = viewTransform2,
+                    ViewTransform = drawViewTransform,
+                    ViewTransform2 = drawViewTransform2,
                     RectBounds = rectVec
                 });
                 _context.Draw((uint)(batchCount - 1) * 6u, 0);
@@ -1746,6 +1775,36 @@ namespace Ink_Canvas.Ink.Gpu
             _context.PSSetShaderResource(1, null);
 
             return strokeClip;
+        }
+
+        /// <summary>
+        /// Rectangular nibs with a local rotation are cached in a frame rotated by -angle.
+        /// Right-multiplying the draw transform by +angle keeps stroke centers in place
+        /// while presenting the nib's local axes as the shader's rectangle axes.
+        /// </summary>
+        private static void ApplyLocalNibRotation(
+            GpuStrokeCacheEntry entry,
+            Vector4 viewTransform,
+            Vector4 viewTransform2,
+            out Vector4 rotatedViewTransform,
+            out Vector4 rotatedViewTransform2)
+        {
+            float cos = entry.LocalNibCos;
+            float sin = entry.LocalNibSin;
+            float a = viewTransform.X;
+            float b = viewTransform2.X;
+            float c = viewTransform2.Y;
+            float d = viewTransform.Y;
+            rotatedViewTransform = new Vector4(
+                a * cos + b * sin,
+                -c * sin + d * cos,
+                viewTransform.Z,
+                viewTransform.W);
+            rotatedViewTransform2 = new Vector4(
+                -a * sin + b * cos,
+                c * cos + d * sin,
+                viewTransform2.Z,
+                viewTransform2.W);
         }
 
         private unsafe void UploadPoints(GpuInkPoint[] points, int startIndex, int count, int dstElementOffset, MapMode mapMode)

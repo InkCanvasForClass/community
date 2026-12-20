@@ -43,6 +43,15 @@ namespace Ink_Canvas.UInk
         protected override void SetAttributes(Stroke stroke, DrawingAttributes value, bool clone) => attributes[stroke] = (value, clone);
         protected override void SetTransform(UIElement element, Transform value) => ElementTransforms[element] = value;
 
+        protected override void TransformPoints(Stroke stroke, Matrix matrix)
+        {
+            var current = points.TryGetValue(stroke, out var value) ? value : stroke.StylusPoints;
+            points[stroke] = CreateTransformedPoints(current, matrix);
+        }
+
+        // 已撤销的后续链条目没有独立基线，链首逆变换已经还原到撤销前状态。
+        protected override bool TransformUndoneAffineContinuation => false;
+
         internal void InstallStrokes(StrokeCollection destination)
         {
             // 曾在场时生效的编辑也属于历史对象，后续撤销删除时仍需保留。

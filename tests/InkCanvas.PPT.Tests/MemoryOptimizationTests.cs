@@ -71,6 +71,97 @@ namespace InkCanvas.PPT.Tests
         });
 
         [Fact]
+        public Task TimeMachineAffineChainPreservesUndoRedoSnapshotsAndCompaction() => TestWorkspace.OnSta(() =>
+        {
+            var stroke = CreateStroke(10, 10);
+            var canvas = new System.Windows.Controls.InkCanvas();
+            canvas.Strokes.Add(stroke);
+            var original = stroke.StylusPoints.ToArray();
+            var tm = new TimeMachine();
+            tm.CommitStrokeUserInputHistory(new StrokeCollection { stroke });
+
+            var strokes = new List<Stroke> { stroke };
+            var first = Matrix.Identity;
+            first.ScaleAt(1.5, 1.5, 50, 50);
+            stroke.Transform(first, false);
+            var afterFirstPoints = stroke.StylusPoints.Clone();
+            tm.CommitAffineManipulationHistory(strokes, first,
+                new Dictionary<Stroke, StylusPointCollection> { [stroke] = afterFirstPoints }, null, null);
+            var afterFirst = stroke.StylusPoints.ToArray();
+
+            var second = Matrix.Identity;
+            second.Translate(20, 12);
+            stroke.Transform(second, false);
+            tm.CommitAffineManipulationHistory(strokes, second, null, null, null);
+            var afterSecond = stroke.StylusPoints.ToArray();
+
+            var exported = tm.ExportTimeMachineHistory();
+            Assert.True(exported[1].HasAffineTransform);
+            Assert.NotNull(exported[1].AffineAfterPoints);
+            Assert.True(exported[2].HasAffineTransform);
+            Assert.Null(exported[2].AffineAfterPoints);
+
+            var snapshot = new UInkHistorySnapshot(exported);
+            Assert.True(snapshot.TryGetPoints(stroke, out var replayed));
+            AssertPointsNear(afterSecond, replayed.ToArray());
+
+            new UInkCanvasReplay(canvas).Apply(tm.Undo());
+            AssertPointsNear(afterFirst, stroke.StylusPoints.ToArray());
+            new UInkCanvasReplay(canvas).Apply(tm.Undo());
+            AssertPointsNear(original, stroke.StylusPoints.ToArray());
+            Assert.True(new UInkHistorySnapshot(exported).TryGetPoints(stroke, out var undone));
+            AssertPointsNear(original, undone.ToArray());
+
+            new UInkCanvasReplay(canvas).Apply(tm.Redo());
+            AssertPointsNear(afterFirst, stroke.StylusPoints.ToArray());
+            new UInkCanvasReplay(canvas).Apply(tm.Redo());
+            AssertPointsNear(afterSecond, stroke.StylusPoints.ToArray());
+
+            // Compaction must materialize a new explicit baseline before continuation entries are sliced off.
+            for (int i = 0; i < 140; i++)
+                tm.CommitStrokeUserInputHistory(new StrokeCollection { CreateStroke(100 + i, 200 + i) });
+            var compacted = tm.ExportTimeMachineHistory();
+            var compactedSnapshot = new UInkHistorySnapshot(compacted);
+            Assert.True(compactedSnapshot.TryGetPoints(stroke, out var compactedPoints));
+            AssertPointsNear(afterSecond, compactedPoints.ToArray());
+
+            // With a UInk barrier the first compaction window can cut a long affine chain in half.
+            var chainTm = new TimeMachine();
+            var chainStroke = CreateStroke(0, 0);
+            var group = new UInkGroupHistory(new StrokeCollection { chainStroke }, mediaCount: 0);
+            chainTm.ImportTimeMachineHistory(new TimeMachineHistory[] { group });
+            var chainStrokes = new List<Stroke> { chainStroke };
+            for (int i = 0; i < 25; i++)
+            {
+                var step = Matrix.Identity;
+                step.Translate(1, 0.5);
+                chainStroke.Transform(step, false);
+                Dictionary<Stroke, StylusPointCollection> after = null;
+                if (i == 0)
+                    after = new Dictionary<Stroke, StylusPointCollection> { [chainStroke] = chainStroke.StylusPoints.Clone() };
+                chainTm.CommitAffineManipulationHistory(chainStrokes, step, after, null, null);
+            }
+            for (int i = 0; i < 100; i++)
+                chainTm.CommitStrokeUserInputHistory(new StrokeCollection { CreateStroke(300 + i, 400 + i) });
+            var sliced = chainTm.ExportTimeMachineHistory();
+            Assert.Same(group, sliced[0]);
+            Assert.True(new UInkHistorySnapshot(sliced).TryGetPoints(chainStroke, out var slicedPoints));
+            Assert.InRange(slicedPoints[0].X, 24.999, 25.001);
+            Assert.InRange(slicedPoints[0].Y, 12.499, 12.501);
+        });
+
+        private static void AssertPointsNear(IReadOnlyList<StylusPoint> expected, IReadOnlyList<StylusPoint> actual)
+        {
+            Assert.Equal(expected.Count, actual.Count);
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.InRange(actual[i].X, expected[i].X - 1e-9, expected[i].X + 1e-9);
+                Assert.InRange(actual[i].Y, expected[i].Y - 1e-9, expected[i].Y + 1e-9);
+                Assert.InRange(actual[i].PressureFactor, expected[i].PressureFactor - 1e-6, expected[i].PressureFactor + 1e-6);
+            }
+        }
+
+        [Fact]
         public Task TimeMachineBoundedCompactionPreservesReplayFidelityAndBaseline() => TestWorkspace.OnSta(() =>
         {
             var tm = new TimeMachine();

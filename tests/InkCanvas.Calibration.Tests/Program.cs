@@ -98,6 +98,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, PptOpacityUpdateWaitsForDispatcher };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
+            if (Array.IndexOf(args, "--uink-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.UInkBenchmark };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--hotkey-only") >= 0) tests = new Action[] { HotkeyRegistrationTests.RunAll };

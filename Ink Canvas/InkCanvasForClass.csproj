@@ -139,6 +139,8 @@
                       LogicalName="InkCanvas.GpuInk.VS.sm4.cso" />
     <EmbeddedResource Include="Ink\Gpu\Shaders\GpuInkPixelShader.sm4.cso"
                       LogicalName="InkCanvas.GpuInk.PS.sm4.cso" />
+    <EmbeddedResource Include="Ink\Gpu\Shaders\GpuInkVertexShader.sm4.typed.cso"
+                      LogicalName="InkCanvas.GpuInk.VS.sm4.typed.cso" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Costura.Fody" Version="6.2.0">

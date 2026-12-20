@@ -36,6 +36,11 @@ namespace InkCanvas.Calibration.Tests
         {
             if (!condition) throw new InvalidOperationException(message);
         }
+        private static void Near(Point actual, Point expected, string message)
+        {
+            if ((actual - expected).Length > 0.05)
+                throw new InvalidOperationException($"{message}: expected {expected}, got {actual}");
+        }
 
         private sealed class Contact : TouchDevice
         {
@@ -82,7 +87,8 @@ namespace InkCanvas.Calibration.Tests
                 DesktopRoamingIsActiveWithoutDisablingBooth, BoothRoamingHighlightIsExclusive,
                 RoamingZoomResumesAfterSingleFingerDropAndCancel,
                 BoothDirectTouchZoomResumesAndIgnoresMultiTouchSetting,
-                ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight })
+                ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight,
+                GpuPreviewRoamingPanCommitsCompactHistory, GpuPreviewTwoFingerRoamingZoomsAndCommitsHistory })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
                 catch (Exception ex)
@@ -270,6 +276,114 @@ namespace InkCanvas.Calibration.Tests
             Check(button.Label == videoBoothLabel
                   && ReferenceEquals(button.Background, Brushes.Transparent),
                 "Inactive video booth component must keep its normal label and transparent background");
+        }
+
+        private static void GpuPreviewRoamingPanCommitsCompactHistory()
+        {
+            var previousSettings = SettingsManager.Settings;
+            bool previousSoftware = Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                var window = CreateWindow(false);
+                var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+                var stroke = StrokeAt(100, 100);
+                canvas.Strokes.Add(stroke);
+                using var host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+                Check(host != null && host.IsActive, "GPU host failed to attach to roaming test canvas");
+                Set(window, "_gpuInkHost", host);
+                host.FlushNow();
+
+                Call(window, "BeginBoardRoaming", InputPoint(canvas, new Point(100, 100)));
+                Check(Field<bool>(window, "_boardRoamingGpuPreviewActive"),
+                    "GPU roaming should use deferred preview");
+                Call(window, "MoveBoardRoaming", InputPoint(canvas, new Point(130, 120)));
+                host.FlushPendingIfNotBatched();
+                Near(stroke.StylusPoints[0].ToPoint(), new Point(100, 100),
+                    "Roaming preview mutated stroke points before release");
+                Call(window, "EndBoardRoaming");
+                Near(stroke.StylusPoints[0].ToPoint(), new Point(130, 120),
+                    "Roaming release did not commit translated stroke");
+
+                var tm = Field<TimeMachine>(window, "timeMachine");
+                var history = tm.ExportTimeMachineHistory();
+                Check(history.Length == 1 && history[0].HasAffineTransform,
+                    "Roaming pan must create one compact affine undo entry");
+                Call(window, "ApplyHistoryToCanvas", tm.Undo(), null, null);
+                Near(stroke.StylusPoints[0].ToPoint(), new Point(100, 100),
+                    "Roaming pan undo did not restore original position");
+                Call(window, "ApplyHistoryToCanvas", tm.Redo(), null, null);
+                Near(stroke.StylusPoints[0].ToPoint(), new Point(130, 120),
+                    "Roaming pan redo did not restore translated position");
+            }
+            finally
+            {
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void GpuPreviewTwoFingerRoamingZoomsAndCommitsHistory()
+        {
+            var previousSettings = SettingsManager.Settings;
+            bool previousSoftware = Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomRoaming = true;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerRotationRoaming = false;
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                var window = CreateWindow(false);
+                var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+                var stroke = new Stroke(
+                    new StylusPointCollection { new StylusPoint(300, 300, 0.5f), new StylusPoint(340, 300, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Black, Width = 4, Height = 4, IgnorePressure = true });
+                canvas.Strokes.Add(stroke);
+                using var host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+                Check(host != null && host.IsActive, "GPU host failed to attach to two-finger roaming test canvas");
+                Set(window, "_gpuInkHost", host);
+                host.FlushNow();
+
+                Call(window, "BeginBoardRoamingTwoFingerGesture");
+                Check(Field<bool>(window, "_boardRoamingGpuPreviewTwoFinger"),
+                    "Two-finger GPU roaming should use deferred preview");
+                Call(window, "ApplyBoardRoamingTwoFingerGesture",
+                    new Point(300, 300), new Point(500, 300), new Point(260, 310), new Point(560, 310));
+                host.FlushPendingIfNotBatched();
+                Near(stroke.StylusPoints[0].ToPoint(), new Point(300, 300),
+                    "Two-finger roaming preview mutated stroke points before release");
+                Check(Math.Abs(stroke.DrawingAttributes.Width - 4) < 0.01,
+                    "Two-finger roaming preview mutated stroke width before release");
+
+                Call(window, "EndBoardRoamingTwoFingerGesture");
+                Near(stroke.StylusPoints[0].ToPoint(), new Point(260, 310),
+                    "Two-finger roaming release did not commit zoom and translation");
+                Near(stroke.StylusPoints[1].ToPoint(), new Point(320, 310),
+                    "Two-finger roaming release did not scale second point");
+                Check(Math.Abs(stroke.DrawingAttributes.Width - 6) < 0.01,
+                    $"Two-finger roaming release did not scale stroke width, width={stroke.DrawingAttributes.Width}");
+
+                var tm = Field<TimeMachine>(window, "timeMachine");
+                var history = tm.ExportTimeMachineHistory();
+                Check(history.Length == 1 && history[0].HasAffineTransform && history[0].AffineAfterPoints != null,
+                    "Two-finger roaming gesture must create one compact affine undo entry");
+                Call(window, "ApplyHistoryToCanvas", tm.Undo(), null, null);
+                Near(stroke.StylusPoints[0].ToPoint(), new Point(300, 300),
+                    "Two-finger roaming undo did not restore ink points");
+                Check(Math.Abs(stroke.DrawingAttributes.Width - 4) < 0.01,
+                    "Two-finger roaming undo did not restore ink width");
+                Call(window, "ApplyHistoryToCanvas", tm.Redo(), null, null);
+                Near(stroke.StylusPoints[0].ToPoint(), new Point(260, 310),
+                    "Two-finger roaming redo did not restore ink points");
+                Check(Math.Abs(stroke.DrawingAttributes.Width - 6) < 0.01,
+                    "Two-finger roaming redo did not restore ink width");
+            }
+            finally
+            {
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void AddInk(MainWindow window, Stroke stroke, bool trackHistory = false)
@@ -1160,6 +1274,144 @@ namespace InkCanvas.Calibration.Tests
                     "Lifting all contacts in video booth must end the direct touch gesture session");
             }
             finally { SettingsManager.Settings = previous; }
+        }
+
+        public static void UInkBenchmark()
+        {
+            const string path = @"C:\Users\PrefacedCorg\Downloads\132600507_25454c3f.uink";
+            if (!System.IO.File.Exists(path)) { Console.WriteLine("SKIP UInkBenchmark"); return; }
+            foreach (bool popupOpen in new[] { false, true })
+            {
+                var sw = Stopwatch.StartNew();
+                var read = Ink_Canvas.UInk.UInkReader.Read(path, new Ink_Canvas.UInk.UInkReadOptions { MaterializeContent = false });
+                var proj = Ink_Canvas.UInk.UInkPageProjection.Build(read, 1.0, 1.0, null, Ink_Canvas.UInk.UInkConversion.BlockToStroke);
+                var page = proj.Pages[proj.CurrentPageDisplayIndex];
+                page.EnsureMaterialized();
+                double tRead = sw.Elapsed.TotalMilliseconds;
+
+                var window = CreateWindow(popupOpen);
+                var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+                canvas.Width = 1920; canvas.Height = 1080;
+                canvas.Measure(new Size(1920, 1080));
+                canvas.Arrange(new Rect(0, 0, 1920, 1080));
+                var host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+                Set(window, "_gpuInkHost", host);
+
+                sw.Restart();
+                canvas.Strokes.Add(page.FinalStrokes);
+                var tm = Field<TimeMachine>(window, "timeMachine");
+                tm.ImportTimeMachineHistory(page.History);
+                host?.FlushNow();
+                double tInstall = sw.Elapsed.TotalMilliseconds;
+                canvas.UpdateLayout();
+                if (popupOpen) Refresh(window);
+
+                // Four consecutive two-finger gestures must chain one compact point baseline.
+                Set(window, "_currentToolMode", "pen");
+                Set(window, "InkCanvasGridForInkReplay", new Grid());
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                long managedBeforeGesture = GC.GetTotalMemory(false);
+                var gestureBegins = new double[4];
+                var gestureEnds = new double[4];
+                var gestureFrames = new List<double>(4 * 20);
+                for (int gesture = 0; gesture < gestureBegins.Length; gesture++)
+                {
+                    sw.Restart();
+                    Call(window, "BeginExternalCanvasGestureHistory");
+                    gestureBegins[gesture] = sw.Elapsed.TotalMilliseconds;
+                    for (int i = 0; i < 20; i++)
+                    {
+                        var delta = Matrix.Identity;
+                        double frameScale = 1.002 + i * 0.0001;
+                        delta.ScaleAt(frameScale, frameScale, 800, 450);
+                        delta.Translate(0.25, 0.15);
+                        sw.Restart();
+                        Call(window, "ApplyCanvasGestureTransformation", delta, new Vector(frameScale, frameScale), true, null);
+                        host?.FlushPendingIfNotBatched();
+                        gestureFrames.Add(sw.Elapsed.TotalMilliseconds);
+                    }
+                    sw.Restart();
+                    Call(window, "CommitExternalCanvasGestureHistory");
+                    host?.FlushPendingIfNotBatched();
+                    gestureEnds[gesture] = sw.Elapsed.TotalMilliseconds;
+                }
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                long managedAfterGesture = GC.GetTotalMemory(false);
+                var gestureHistory = tm.ExportTimeMachineHistory();
+                int chainStart = page.History.Length;
+                Check(gestureHistory.Length >= chainStart + gestureBegins.Length
+                      && gestureHistory[chainStart].HasAffineTransform
+                      && gestureHistory[chainStart].AffineAfterPoints != null
+                      && gestureHistory.Skip(chainStart + 1).Take(gestureBegins.Length - 1)
+                          .All(entry => entry.HasAffineTransform && entry.AffineAfterPoints == null),
+                    "Consecutive affine canvas gestures must chain a single point snapshot");
+                Set(window, "_currentToolMode", "roaming");
+
+                // Commit 30 user strokes (exercises TimeMachine compaction + GPU incremental append).
+                var commits = new double[30];
+                for (int i = 0; i < commits.Length; i++)
+                {
+                    var pts = new StylusPointCollection();
+                    for (int j = 0; j < 40; j++) pts.Add(new StylusPoint(200 + i * 10 + j, 300 + Math.Sin(j * 0.3) * 20));
+                    var s = new Stroke(pts);
+                    sw.Restart();
+                    canvas.Strokes.Add(s);
+                    tm.CommitStrokeUserInputHistory(new StrokeCollection { s });
+                    host?.FlushPendingIfNotBatched();
+                    commits[i] = sw.Elapsed.TotalMilliseconds;
+                }
+
+                sw.Restart();
+                Call(window, "BeginBoardRoaming", InputPoint(canvas, new Point(100, 100)));
+                host?.FlushPendingIfNotBatched();
+                double beginMs = sw.Elapsed.TotalMilliseconds;
+                var samples = new double[30];
+                for (int i = 1; i <= samples.Length; i++)
+                {
+                    sw.Restart();
+                    Call(window, "MoveBoardRoaming", InputPoint(canvas, new Point(100 + i * 2, 100 + i)));
+                    host?.FlushPendingIfNotBatched();
+                    samples[i - 1] = sw.Elapsed.TotalMilliseconds;
+                }
+                sw.Restart();
+                Call(window, "EndBoardRoaming");
+                host?.FlushPendingIfNotBatched();
+                double endMs = sw.Elapsed.TotalMilliseconds;
+                sw.Restart();
+                Call(window, "BeginBoardRoamingTwoFingerGesture");
+                double twoFingerBeginMs = sw.Elapsed.TotalMilliseconds;
+                var twoFingerFrames = new double[20];
+                for (int i = 1; i <= twoFingerFrames.Length; i++)
+                {
+                    sw.Restart();
+                    Call(window, "ApplyBoardRoamingTwoFingerGesture",
+                        new Point(300, 300), new Point(500, 300),
+                        new Point(300 - i, 300 + i * 0.5), new Point(500 + i, 300 + i * 0.5));
+                    Call(window, "RefreshBoardRoamingPopup", false);
+                    host?.FlushPendingIfNotBatched();
+                    twoFingerFrames[i - 1] = sw.Elapsed.TotalMilliseconds;
+                }
+                sw.Restart();
+                Call(window, "EndBoardRoamingTwoFingerGesture");
+                host?.FlushPendingIfNotBatched();
+                double twoFingerEndMs = sw.Elapsed.TotalMilliseconds;
+                Array.Sort(twoFingerFrames);
+                double commitMax = commits.Max(), commitAvg = commits.Average();
+                Array.Sort(samples);
+                Console.WriteLine($"BENCH UInk strokes={canvas.Strokes.Count} history={page.History.Length} popup={popupOpen} gpu={host?.IsActive} " +
+                    $"read={tRead:F0}ms install={tInstall:F0}ms commit-avg={commitAvg:F2}ms commit-max={commitMax:F2}ms " +
+                    $"gesture4(begin=[{string.Join(",", gestureBegins.Select(x => x.ToString("F1")))}] avg={gestureFrames.Average():F2} " +
+                    $"end=[{string.Join(",", gestureEnds.Select(x => x.ToString("F1")))}] retained={(managedAfterGesture - managedBeforeGesture) / 1048576.0:F1}MB) " +
+                    $"begin={beginMs:F2}ms move-p50={samples[15]:F2}ms move-p95={samples[28]:F2}ms move-max={samples[29]:F2}ms end={endMs:F2}ms " +
+                    $"roam2f(begin={twoFingerBeginMs:F1}ms avg={twoFingerFrames.Average():F2}ms p95={twoFingerFrames[17]:F2}ms max={twoFingerFrames[19]:F2}ms end={twoFingerEndMs:F1}ms) " +
+                    $"tmHistory={tm.ExportTimeMachineHistory().Length}");
+                Field<Popup>(window, "BoardRoamingPopup").IsOpen = false;
+                host?.Dispose();
+            }
         }
 
         public static void Benchmark()

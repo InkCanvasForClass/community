@@ -192,6 +192,8 @@ namespace Ink_Canvas
                 _canvasGestureStrokePoints = null;
                 _canvasGestureDrawingAttributes = null;
                 _canvasGestureElementTransforms = null;
+                _canvasGestureCompactAffineHistory = false;
+                _canvasGestureCommittedAffine = null;
                 // Content is already transformed; rebase cached preview bounds with the viewport.
                 if (IsValidBoardRoamingBounds(_boardRoamingWorldBounds))
                     _boardRoamingWorldBounds.Offset(-_boardRoamingViewportWorldPosition.X,

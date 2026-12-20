@@ -5,9 +5,10 @@
 // Modifications: Added viewTransform mapping from DIP to pixel space and
 // constant/variable axis-aligned rectangular nib sweep modes.
 //
-// 编译（fxc，两套字节码共用这份源码；语义名宏必须带上，否则 VAL_* 未定义）：
-//   fxc /T vs_5_0 /E main /O3 /WX /Fo GpuInkVertexShader.cso GpuInkVertexShader.hlsl      (Feature Level 11_0+)
-//   fxc /T vs_4_0 /E main /O3 /WX /Fo GpuInkVertexShader.sm4.cso GpuInkVertexShader.hlsl  (Feature Level 10_0/10_1)
+// 编译（fxc，三套字节码共用这份源码；语义名宏必须带上，否则 VAL_* 未定义）：
+//   fxc /T vs_5_0 /E main /O3 /WX /Fo GpuInkVertexShader.cso GpuInkVertexShader.hlsl                         (Feature Level 11_0+)
+//   fxc /T vs_4_0 /E main /O3 /WX /Fo GpuInkVertexShader.sm4.cso GpuInkVertexShader.hlsl                     (Feature Level 10_0/10_1 StructuredBuffer)
+//   fxc /T vs_4_0 /E main /O3 /WX /DUSE_TYPED_BUFFERS=1 /Fo GpuInkVertexShader.sm4.typed.cso GpuInkVertexShader.hlsl (Feature Level 10_0/10_1 Typed Buffer 回退)
 //   宏：/DVAL_START=VAL_START /DVAL_END=VAL_END /DVAL_RAD_START=VAL_RAD_START /DVAL_RAD_END=VAL_RAD_END
 //        /DVAL_AUX0=VAL_AUX0 /DVAL_AUX1=VAL_AUX1 /DVAL_MODE=VAL_MODE
 
@@ -75,9 +76,9 @@ PS_INPUT main(uint id : SV_VertexID)
     InkPoint data2;
     if (mode == 5)
     {
-        SceneSeg seg = SceneSegs[bufferOffset + itemIndex];
-        data1 = InkData[seg.i0];
-        data2 = InkData[seg.i1];
+        SceneSeg seg = LoadSceneSeg(bufferOffset + itemIndex);
+        data1 = LoadInkPoint(seg.i0);
+        data2 = LoadInkPoint(seg.i1);
         uint c = seg.packedColor;
         output.aux0 = float4(
             (c & 0xFFu) / 255.0,
@@ -88,8 +89,8 @@ PS_INPUT main(uint id : SV_VertexID)
     else
     {
         uint realIndex = bufferOffset + itemIndex;
-        data1 = InkData[realIndex];
-        data2 = InkData[realIndex + 1];
+        data1 = LoadInkPoint(realIndex);
+        data2 = LoadInkPoint(realIndex + 1);
     }
 
     float2 p1 = float2(

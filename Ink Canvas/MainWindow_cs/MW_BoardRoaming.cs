@@ -46,6 +46,11 @@ namespace Ink_Canvas
         private Matrix _boardRoamingInputInverse;
         private TranslateTransform _boardRoamingRenderTranslation;
         private bool _boardRoamingGpuPreviewActive;
+        private bool _boardRoamingGpuPreviewTwoFinger;
+        private Matrix _boardRoamingPendingMatrix = Matrix.Identity;
+        private double _boardRoamingPendingScale = 1;
+        private double _boardRoamingPendingRotationDegrees;
+        private Dictionary<Stroke, DrawingAttributes> _boardRoamingTwoFingerBeforeAttributes;
         private bool _isCommittingBoardRoaming;
         private bool _isBoardRoamingPopupDrag;
         private bool _boardRoamingInputEventsAttached;
@@ -490,7 +495,10 @@ namespace Ink_Canvas
                 {
                     var matrix = Matrix.Identity;
                     matrix.Translate(delta.X, delta.Y);
-                    TransformBoardRoamingContent(matrix, delta, 1);
+                    if (_boardRoamingGpuPreviewTwoFinger)
+                        ApplyDeferredBoardRoamingMatrix(matrix, 1, 0);
+                    else
+                        TransformBoardRoamingContent(matrix, delta, 1);
                     RefreshBoardRoamingPopup(false);
                 }
                 return;
@@ -583,9 +591,26 @@ namespace Ink_Canvas
             AttachBoardRoamingInputEvents();
 
             _isBoardRoamingTwoFingerGesture = true;
-            _boardRoamingStrokeHistory = new Dictionary<Stroke, StylusPointCollection>();
-            foreach (var stroke in inkCanvas.Strokes)
-                _boardRoamingStrokeHistory[stroke] = stroke.StylusPoints.Clone();
+            _boardRoamingGpuPreviewTwoFinger = IsGpuInkActive
+                && !_isVideoPresenterSpecialMode
+                && PluginCanvasViewportTransformChanged == null;
+            _boardRoamingPendingMatrix = Matrix.Identity;
+            _boardRoamingPendingScale = 1;
+            _boardRoamingPendingRotationDegrees = 0;
+            _boardRoamingTwoFingerBeforeAttributes = null;
+            if (_boardRoamingGpuPreviewTwoFinger)
+            {
+                _boardRoamingStrokeHistory = null;
+                _boardRoamingTwoFingerBeforeAttributes = new Dictionary<Stroke, DrawingAttributes>(inkCanvas.Strokes.Count);
+                foreach (var stroke in inkCanvas.Strokes)
+                    _boardRoamingTwoFingerBeforeAttributes[stroke] = stroke.DrawingAttributes.Clone();
+            }
+            else
+            {
+                _boardRoamingStrokeHistory = new Dictionary<Stroke, StylusPointCollection>();
+                foreach (var stroke in inkCanvas.Strokes)
+                    _boardRoamingStrokeHistory[stroke] = stroke.StylusPoints.Clone();
+            }
         }
 
         private void EndBoardRoamingTwoFingerGesture()
@@ -595,12 +620,20 @@ namespace Ink_Canvas
             CancelBoardRoamingPreviewRefresh();
             try
             {
-                CommitBoardRoamingHistory();
+                if (_boardRoamingGpuPreviewTwoFinger)
+                    CommitDeferredBoardRoamingTwoFingerGesture();
+                else
+                    CommitBoardRoamingHistory();
                 CompletePluginCanvasViewportTransform();
             }
             finally
             {
                 ResetBoardRoamingGestureState();
+                _boardRoamingGpuPreviewTwoFinger = false;
+                _boardRoamingPendingMatrix = Matrix.Identity;
+                _boardRoamingPendingScale = 1;
+                _boardRoamingPendingRotationDegrees = 0;
+                _boardRoamingTwoFingerBeforeAttributes = null;
                 _boardRoamingStrokeHistory = null;
                 _boardRoamingViewportWorldPosition = new Point();
                 _boardRoamingPreviewDirty = true;
@@ -650,7 +683,83 @@ namespace Ink_Canvas
             var trans = currentMidpoint - previousMidpoint;
             m.Translate(trans.X, trans.Y);
 
-            TransformBoardRoamingContent(m, trans, scale, previousMidpoint);
+            if (_boardRoamingGpuPreviewTwoFinger)
+                ApplyDeferredBoardRoamingMatrix(m, scale,
+                    enableRotate ? Math.Atan2(m.M12, m.M11) * 180.0 / Math.PI : 0);
+            else
+                TransformBoardRoamingContent(m, trans, scale, previousMidpoint);
+        }
+
+        private void ApplyDeferredBoardRoamingMatrix(Matrix frameMatrix, double scale, double rotationDegrees)
+        {
+            _boardRoamingPendingMatrix = Matrix.Multiply(_boardRoamingPendingMatrix, frameMatrix);
+            if (Math.Abs(scale - 1) > 1e-9) _boardRoamingPendingScale *= scale;
+            if (Math.Abs(rotationDegrees) > 1e-6) _boardRoamingPendingRotationDegrees += rotationDegrees;
+            _gpuInkHost?.SetPreviewTransform(_boardRoamingPendingMatrix);
+            TransformCanvasImages(frameMatrix);
+            if (frameMatrix.HasInverse)
+            {
+                var inverse = frameMatrix;
+                inverse.Invert();
+                var origin = inverse.Transform(new Point());
+                _boardRoamingViewportWorldPosition += new Vector(origin.X, origin.Y);
+            }
+        }
+
+        private void CommitDeferredBoardRoamingTwoFingerGesture()
+        {
+            var matrix = _boardRoamingPendingMatrix;
+            double scale = _boardRoamingPendingScale;
+            double rotationDegrees = _boardRoamingPendingRotationDegrees;
+            bool transformPoints = !matrix.IsIdentity;
+            bool transformScale = Math.Abs(scale - 1) > 1e-9;
+            bool transformRotation = Math.Abs(rotationDegrees) > 1e-4;
+            var movedStrokes = new List<Stroke>(inkCanvas.Strokes);
+            if (movedStrokes.Count == 0)
+            {
+                _gpuInkHost?.ClearPreviewTransform(flushIfNeeded: true);
+                if (inkCanvas.Children.Count > 0) MarkCurrentPageInkChanged();
+                return;
+            }
+
+            var affinePreviousCommitType = _currentCommitType;
+            bool affinePreviousApplyingGesture = _isApplyingCanvasGesture;
+            _currentCommitType = CommitReason.CodeInput;
+            _isApplyingCanvasGesture = true;
+            _isCommittingBoardRoaming = true;
+            _gpuInkHost?.BeginBatchUpdate();
+            try
+            {
+                if (transformPoints || transformScale || transformRotation)
+                {
+                    foreach (var stroke in movedStrokes)
+                    {
+                        if (transformPoints) stroke.Transform(matrix, false);
+                        if (transformScale) ScaleStrokeDrawingAttributes(stroke, scale, scale);
+                        if (transformRotation) RotateStrokeTipIfNeeded(stroke, rotationDegrees);
+                    }
+                }
+                _gpuInkHost?.ClearPreviewTransform();
+                UpdateGestureCircleGeometry();
+                PublishPluginCanvasViewportTransform(matrix);
+            }
+            finally
+            {
+                _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                _isCommittingBoardRoaming = false;
+                _isApplyingCanvasGesture = affinePreviousApplyingGesture;
+                _currentCommitType = affinePreviousCommitType;
+            }
+
+            if (!transformPoints && !transformScale && !transformRotation)
+                return;
+
+            CommitCompactAffineManipulationHistory(
+                movedStrokes,
+                matrix,
+                transformScale || transformRotation ? _boardRoamingTwoFingerBeforeAttributes : null,
+                null);
+            MarkCurrentPageInkChanged();
         }
 
         /// <summary>
@@ -764,6 +873,51 @@ namespace Ink_Canvas
             var delta = _boardRoamingPendingTranslation;
             if (delta.X != 0 || delta.Y != 0)
             {
+                if (_boardRoamingGpuPreviewActive)
+                {
+                    var movedStrokes = new List<Stroke>(inkCanvas.Strokes);
+
+                    var affinePreviousCommitType = _currentCommitType;
+                    _currentCommitType = CommitReason.CodeInput;
+                    _isCommittingBoardRoaming = true;
+                    _gpuInkHost?.BeginBatchUpdate();
+                    var matrix = Matrix.Identity;
+                    matrix.Translate(delta.X, delta.Y);
+                    try
+                    {
+                        foreach (var stroke in movedStrokes)
+                            stroke.Transform(matrix, false);
+                        _gpuInkHost?.ClearPreviewTransform();
+                        if (circles != null)
+                            foreach (var circle in circles)
+                                circle.Centroid += delta;
+                        PublishPluginCanvasViewportTransform(matrix);
+                    }
+                    finally
+                    {
+                        _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                        _isCommittingBoardRoaming = false;
+                        _currentCommitType = affinePreviousCommitType;
+                    }
+
+                    CommitCompactAffineManipulationHistory(movedStrokes, matrix, null, null);
+                    if (DrawingAttributesHistory?.Count > 0)
+                    {
+                        timeMachine.CommitStrokeDrawingAttributesHistory(DrawingAttributesHistory);
+                        DrawingAttributesHistory = new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
+                        foreach (var item in DrawingAttributesHistoryFlag)
+                            item.Value.Clear();
+                    }
+                    if (movedStrokes.Count > 0 || inkCanvas.Children.Count > 0)
+                        MarkCurrentPageInkChanged();
+                    if (_isVideoPresenterSpecialMode)
+                        ResetRotationBaseline();
+                    _boardRoamingStrokeHistory = null;
+                    _boardRoamingViewportWorldPosition = new Point();
+                    _boardRoamingPreviewDirty = true;
+                    return;
+                }
+
                 var strokes = new StrokeCollection(inkCanvas.Strokes);
                 _boardRoamingStrokeHistory = new Dictionary<Stroke, StylusPointCollection>(strokes.Count);
                 foreach (var stroke in strokes)
@@ -988,7 +1142,7 @@ namespace Ink_Canvas
 
             var needsBitmap = updateBounds || _boardRoamingPreviewDirty || worldBounds != _boardRoamingWorldBounds
                 || BoardRoamingPopupContent.PreviewImageControl.Source == null;
-            if (needsBitmap && _isBoardRoamingPointerDown && !forceRender
+            if (needsBitmap && (_isBoardRoamingPointerDown || _isBoardRoamingTwoFingerGesture) && !forceRender
                 && BoardRoamingPopupContent.PreviewImageControl.Source != null)
             {
                 // 拖动只移动视口框；世界边界扩展的重绘合并到下一帧。

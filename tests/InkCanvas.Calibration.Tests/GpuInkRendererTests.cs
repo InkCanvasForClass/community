@@ -25,15 +25,19 @@ namespace InkCanvas.Calibration.Tests
             GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
             // 第一轮按显卡能力建设备：Feature Level 11_0+ 用 SM 5.0 着色器。
             RunEngineTests();
-            // 第二轮只请求 Feature Level 10_0：着色器改走 SM 4.0 变体，断言与第一轮完全相同，
-            // 用来覆盖 Windows 7 上 Feature Level 10.0/10.1 老显卡走的路径。
+            // 第二轮只请求 Feature Level 10_0：着色器改走 SM 4.0 StructuredBuffer 变体；
+            // 第三轮强制启用 Typed Buffer（Buffer<float4>/Buffer<uint4>）回退路径，
+            // 覆盖不支持 SM 4.x 结构化缓冲区的真实 Win7 FL10.0 老显卡。
             GpuInkD3D11Engine.FeatureLevelsOverride = new[] { Vortice.Direct3D.FeatureLevel.Level_10_0 };
             try
             {
                 RunEngineTests();
+                GpuInkD3D11Engine.ForceTypedBuffers = true;
+                RunEngineTests();
             }
             finally
             {
+                GpuInkD3D11Engine.ForceTypedBuffers = false;
                 GpuInkD3D11Engine.FeatureLevelsOverride = null;
             }
             TestD3D11MultiMouseCursorOverlay();
@@ -53,6 +57,7 @@ namespace InkCanvas.Calibration.Tests
             TestBatchedAddAndMutateUsesIncrementalSyncFlush();
             TestOffCanvasStrokeAppearsDuringPreviewPanAndZoom();
             TestHighlighterRotationRotatesNibAngle();
+            TestHighlighterArbitraryRotationMatchesPreview();
             TestClearAndRestoreInWriteableBitmapModeForcesVisualRedrawAndPixels();
             TestRecoveryFlagsAndPreservedD3D9Failure();
         }
@@ -104,8 +109,17 @@ namespace InkCanvas.Calibration.Tests
                 $"Expected transparent at (10,10), got BGRA=({far.B},{far.G},{far.R},{far.A})");
 
             bool expectSm4 = GpuInkD3D11Engine.FeatureLevelsOverride != null;
-            Check(engine.DeviceSummary.EndsWith(expectSm4 ? "SM4.0" : "SM5.0"),
-                $"Unexpected shader variant: {engine.DeviceSummary}");
+            bool expectTyped = GpuInkD3D11Engine.ForceTypedBuffers;
+            Check(engine.UsingTypedBuffers == expectTyped,
+                $"Unexpected UsingTypedBuffers: expected={expectTyped}, got={engine.UsingTypedBuffers}");
+            string expectedSuffix = expectTyped ? "SM4.0(Typed)" : (expectSm4 ? "SM4.0" : "SM5.0");
+            Check(engine.DeviceSummary.EndsWith(expectedSuffix),
+                $"Unexpected shader variant: expected suffix {expectedSuffix}, got {engine.DeviceSummary}");
+            if (expectTyped)
+            {
+                Check(engine.DescribeHudStatus(1, false).Contains("SM4.0(Typed)"),
+                    $"HUD status should report SM4.0(Typed), got {engine.DescribeHudStatus(1, false)}");
+            }
 
             Console.WriteLine($"  [PASS] TestRoundCapsuleVariableWidth (hw={engine.IsHardware}, d3dImg={engine.UsingD3DImage}, {engine.DeviceSummary})");
         }
@@ -507,6 +521,66 @@ namespace InkCanvas.Calibration.Tests
                 $"Rotated highlighter nib must cover (215,150) after commit, got BGRA=({commitSide.B},{commitSide.G},{commitSide.R},{commitSide.A})");
 
             Console.WriteLine("  [PASS] TestHighlighterRotationRotatesNibAngle");
+        }
+
+        private static void TestHighlighterArbitraryRotationMatchesPreview()
+        {
+            const int width = 400;
+            const int height = 300;
+            var inkCanvas = new System.Windows.Controls.InkCanvas { Width = width, Height = height };
+            inkCanvas.Measure(new Size(width, height));
+            inkCanvas.Arrange(new Rect(0, 0, width, height));
+
+            using var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+            Check(host != null && host.IsActive, "Host attach failed for arbitrary highlighter rotation test");
+            host.FlushNow();
+
+            var stroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(150, 150, 0.5f), new StylusPoint(250, 150, 0.5f) },
+                new DrawingAttributes
+                {
+                    Color = Color.FromRgb(0, 255, 0),
+                    Width = 8,
+                    Height = 40,
+                    IgnorePressure = true,
+                    FitToCurve = false,
+                    IsHighlighter = true,
+                    StylusTip = StylusTip.Rectangle
+                });
+            stroke.AddPropertyData(UInkConversion.ImportedOpacityGuid, 0.5f);
+            inkCanvas.Strokes.Add(stroke);
+
+            var rot = Matrix.Identity;
+            rot.RotateAt(30, 200, 150);
+            host.SetPreviewTransform(rot);
+            host.FlushNow();
+            byte[] preview = host.ReadBackPixels();
+            Check(preview != null, "Preview readback failed");
+
+            host.BeginBatchUpdate();
+            stroke.Transform(rot, false);
+            Ink_Canvas.MainWindow.RotateStrokeTipIfNeeded(stroke, 30);
+            host.ClearPreviewTransform();
+            host.EndBatchUpdate(flushImmediately: true);
+
+            var entryAfter = GpuStrokeCacheEntry.Build(stroke);
+            Check(entryAfter.Kind == GpuStrokeKind.RectNib && entryAfter.HasLocalNibRotation,
+                $"30°-rotated highlighter must use the rotated RectNib fast path, got Kind={entryAfter.Kind}, HasLocalNibRotation={entryAfter.HasLocalNibRotation}");
+            byte[] committed = host.ReadBackPixels();
+            Check(committed != null && committed.Length == preview.Length, "Committed readback failed");
+
+            int litPreview = 0;
+            int mismatches = 0;
+            for (int i = 3; i < preview.Length; i += 4)
+            {
+                if (preview[i] > 0) litPreview++;
+                if (Math.Abs(preview[i] - committed[i]) > 8) mismatches++;
+            }
+            Check(litPreview > 2000, $"Rotated highlighter preview unexpectedly sparse: lit={litPreview}");
+            Check(mismatches <= litPreview / 20 + 32,
+                $"Committed rotated nib diverges from transformed preview: mismatches={mismatches}, litPreview={litPreview}");
+
+            Console.WriteLine($"  [PASS] TestHighlighterArbitraryRotationMatchesPreview (lit={litPreview}, mismatches={mismatches})");
         }
 
         private static void TestRealUInkBenchmark()
