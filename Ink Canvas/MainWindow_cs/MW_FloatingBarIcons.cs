@@ -5695,8 +5695,22 @@ namespace Ink_Canvas
                         UpdateToolbarComponentVisibility();
 
                         SaveStrokes();
-                        ClearStrokes(true);
-                        RestoreStrokes(true);
+                        _gpuInkHost?.BeginBatchUpdate();
+                        try
+                        {
+                            ClearStrokes(true);
+                            RestoreStrokes(true);
+                        }
+                        finally
+                        {
+                            _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                        }
+                        if (inkCanvas.Strokes.Count > 0 && _wasAnnotationCanvasActiveBeforeBoard)
+                        {
+                            inkCanvas.Visibility = Visibility.Visible;
+                            UpdateCommittedInkRendering();
+                            inkCanvas.InvalidateVisual();
+                        }
 
                         // 退出白板时按进入前画布状态恢复：从批注来继续批注全屏，从桌面来才回 rcWork。
                         if (IsAvoidFullScreenEnabled &&
@@ -5768,12 +5782,20 @@ namespace Ink_Canvas
                         AnimationsHelper.ShowWithSlideFromBottomAndFade(BlackboardRightSide);
 
                         SaveStrokes(true);
-                        ClearStrokes(true);
+                        _gpuInkHost?.BeginBatchUpdate();
+                        try
+                        {
+                            ClearStrokes(true);
 
-                        // 先初始化全局背景，RestoreStrokes 再恢复本页的颜色和图案。
-                        if (Settings.Canvas.UsingWhiteboard && CustomBackgroundColor.HasValue)
-                            GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
-                        RestoreStrokes();
+                            // 先初始化全局背景，RestoreStrokes 再恢复本页的颜色和图案。
+                            if (Settings.Canvas.UsingWhiteboard && CustomBackgroundColor.HasValue)
+                                GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
+                            RestoreStrokes();
+                        }
+                        finally
+                        {
+                            _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                        }
 
                         // 进入白板模式时全屏（仅在非PPT模式下）
                         if (IsAvoidFullScreenEnabled &&

@@ -4,6 +4,12 @@
 // Copyright (c) 2023-2026 AlanCRL Studio. Licensed under GPL-3.0.
 // Modifications: Split into per-stroke R8 coverage-union pass (MAX blend)
 // and premultiplied source-over resolve pass to L2 BGRA8 target.
+//
+// 编译（fxc，两套字节码共用这份源码；语义名宏必须带上，否则 VAL_* 未定义）：
+//   fxc /T ps_5_0 /E main /O3 /WX /Fo GpuInkPixelShader.cso GpuInkPixelShader.hlsl      (Feature Level 11_0+)
+//   fxc /T ps_4_0 /E main /O3 /WX /Fo GpuInkPixelShader.sm4.cso GpuInkPixelShader.hlsl  (Feature Level 10_0/10_1)
+//   宏：/DVAL_START=VAL_START /DVAL_END=VAL_END /DVAL_RAD_START=VAL_RAD_START /DVAL_RAD_END=VAL_RAD_END
+//        /DVAL_AUX0=VAL_AUX0 /DVAL_AUX1=VAL_AUX1 /DVAL_MODE=VAL_MODE
 
 #include "GpuInkCommon.hlsli"
 

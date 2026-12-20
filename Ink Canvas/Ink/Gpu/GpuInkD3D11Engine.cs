@@ -45,8 +45,13 @@ namespace Ink_Canvas.Ink.Gpu
         private const int MaxPointCapacity = 65536; // 1 MB StructuredBuffer<GpuInkPoint>
         private const int MaxTextureDimension = 8192;
         private const int LodSegmentThreshold = 40_000;
+        private const int ProbePatchSize = 16;
+        private const int ProbePatchCount = 4;
+        private const int ProbeAlphaThreshold = 8;
         private const string VsResourceName = "InkCanvas.GpuInk.VS.cso";
         private const string PsResourceName = "InkCanvas.GpuInk.PS.cso";
+        private const string VsSm4ResourceName = "InkCanvas.GpuInk.VS.sm4.cso";
+        private const string PsSm4ResourceName = "InkCanvas.GpuInk.PS.sm4.cso";
 
         private struct SceneRun
         {
@@ -63,8 +68,15 @@ namespace Ink_Canvas.Ink.Gpu
         private static readonly FeatureLevel[] SupportedFeatureLevels =
         {
             FeatureLevel.Level_11_1,
-            FeatureLevel.Level_11_0
+            FeatureLevel.Level_11_0,
+            FeatureLevel.Level_10_1,
+            FeatureLevel.Level_10_0
         };
+
+        /// <summary>
+        /// 仅供测试：覆盖 D3D11CreateDevice 请求的特性级别列表（例如只请求 Level_10_0 来验证 SM 4.0 着色器）。
+        /// </summary>
+        internal static FeatureLevel[] FeatureLevelsOverride { get; set; }
 
         private ID3D11Device _device;
         private ID3D11DeviceContext _context;
@@ -87,6 +99,20 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _isHealthy;
         private bool _deviceLostRecoveryAttempted;
         private bool _disposed;
+        private bool _batchingDisabled;
+        private bool _d3d9BridgeFailed;
+        private bool _presentNeedsFullBlit;
+        private bool _batchedPathVerified;
+        private bool _singleStrokePathVerified;
+        private bool _needsFullRedrawAfterRecovery;
+        private ID3D11Texture2D _probeTexture;
+
+        internal bool ConsumeNeedsFullRedraw()
+        {
+            bool needed = _needsFullRedrawAfterRecovery;
+            _needsFullRedrawAfterRecovery = false;
+            return needed;
+        }
 
         // Persistent VRAM scene cache for zero-upload batched pan/zoom/rotate rendering.
         private long _cachedSceneVersion = -1;
@@ -135,6 +161,42 @@ namespace Ink_Canvas.Ink.Gpu
             ? (ImageSource)_d3dImage
             : _writeableBitmap;
         public D3DImage SharedD3DImage => _d3dImage;
+        internal string DeviceSummary => _device == null
+            ? "none"
+            : $"{(_isHardware ? "hw" : "warp")} {_device.FeatureLevel} SM{(_device.FeatureLevel < FeatureLevel.Level_11_0 ? "4.0" : "5.0")}";
+
+        /// <summary>
+        /// 缺少硬件 D3D11 设备时，是否允许退回 WARP 软件光栅化。
+        /// 默认关闭：WARP 没有 D3D9Ex/D3DImage 直通，每帧都要把整块位图回读再交给 WPF，
+        /// 在老显卡上比 WPF 自带的 InkPresenter 更慢，画面会长时间空白。
+        /// 仅供排查问题时用环境变量 INKCANVAS_GPU_INK_ALLOW_WARP=1 或校准测试临时打开。
+        /// </summary>
+        internal static bool AllowSoftwareRasterizer { get; set; } =
+            Environment.GetEnvironmentVariable("INKCANVAS_GPU_INK_ALLOW_WARP") == "1";
+
+        /// <summary>
+        /// 呈现路径偏好。Windows 7 上 D3D9Ex/D3DImage 共享表面在窗口尺寸、全屏状态变化后容易失效，
+        /// 而且失效时不一定会触发 IsFrontBufferAvailable 翻转，画面会直接空掉。
+        /// 因此 Windows 7 默认改用 WriteableBitmap（只回读脏矩形，代价很小），
+        /// 其他系统默认仍走 D3DImage。环境变量 INKCANVAS_GPU_INK_PRESENT=d3dimage|bitmap 可强制指定。
+        /// </summary>
+        internal static bool PreferWriteableBitmapPresent { get; set; } = ResolvePreferWriteableBitmapPresent();
+
+        private static bool ResolvePreferWriteableBitmapPresent()
+        {
+            try
+            {
+                string mode = Environment.GetEnvironmentVariable("INKCANVAS_GPU_INK_PRESENT");
+                if (string.Equals(mode, "d3dimage", StringComparison.OrdinalIgnoreCase)) return false;
+                if (string.Equals(mode, "bitmap", StringComparison.OrdinalIgnoreCase)) return true;
+                Version os = Environment.OSVersion.Version;
+                return os.Major == 6 && os.Minor == 1;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         public static GpuInkD3D11Engine TryCreate()
         {
@@ -156,19 +218,21 @@ namespace Ink_Canvas.Ink.Gpu
             }
         }
 
-        private bool Initialize()
-        {
-            byte[] vsBytes = LoadEmbeddedResource(VsResourceName);
-            byte[] psBytes = LoadEmbeddedResource(PsResourceName);
-            if (vsBytes == null || psBytes == null)
-            {
-                LogHelper.WriteLogToFile("[GpuInk] 找不到内嵌着色器字节码资源", LogHelper.LogType.Warning);
-                return false;
-            }
+        private bool Initialize() => Initialize(preserveD3D9Failure: false);
 
+        private bool Initialize(bool preserveD3D9Failure)
+        {
+            _batchedPathVerified = false;
+            _singleStrokePathVerified = false;
             if (!TryCreateDevice(DriverType.Hardware, out _device, out _context))
             {
-                LogHelper.WriteLogToFile("[GpuInk] 硬件 D3D11 创建失败，尝试 WARP 软件光栅化", LogHelper.LogType.Warning);
+                // 没有任何可用的硬件 D3D11 设备时，退回 WARP 只是把光栅化搬到 CPU，
+                // 还要每帧回读位图再交给 WPF，比 WPF 自带的 InkPresenter 更慢，
+                // 画面会长时间空白，所以默认不启用。
+                LogHelper.WriteLogToFile("[GpuInk] 没有可用的硬件 D3D11 (Feature Level 10_0+) 设备，不启用 GPU 墨迹渲染器", LogHelper.LogType.Warning);
+                if (!AllowSoftwareRasterizer)
+                    return false;
+                LogHelper.WriteLogToFile("[GpuInk] INKCANVAS_GPU_INK_ALLOW_WARP=1，强制使用 WARP 软件光栅化（仅供排查）", LogHelper.LogType.Warning);
                 if (!TryCreateDevice(DriverType.Warp, out _device, out _context))
                     return false;
                 _isHardware = false;
@@ -177,6 +241,25 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 _isHardware = true;
             }
+
+            // Shader Model 5.0 字节码只能运行在 Feature Level 11_0 及以上；
+            // Feature Level 10_0/10_1 设备用同一份源码编译出来的 SM 4.0 版本。
+            bool useSm4Shaders = _device.FeatureLevel < FeatureLevel.Level_11_0;
+            if (useSm4Shaders && !SupportsStructuredBuffersViaShader4X())
+            {
+                LogHelper.WriteLogToFile("[GpuInk] Feature Level 10.x 设备不支持通过 Shader Model 4.x 读取结构化缓冲区，不启用 GPU 墨迹渲染器", LogHelper.LogType.Warning);
+                return false;
+            }
+
+            byte[] vsBytes = LoadEmbeddedResource(useSm4Shaders ? VsSm4ResourceName : VsResourceName);
+            byte[] psBytes = LoadEmbeddedResource(useSm4Shaders ? PsSm4ResourceName : PsResourceName);
+            if (vsBytes == null || psBytes == null)
+            {
+                LogHelper.WriteLogToFile("[GpuInk] 找不到内嵌着色器字节码资源", LogHelper.LogType.Warning);
+                return false;
+            }
+
+            LogHelper.WriteLogToFile($"[GpuInk] D3D11 设备就绪: {(_isHardware ? "硬件" : "WARP 软件光栅化")}, FeatureLevel={_device.FeatureLevel}, 着色器=SM{(useSm4Shaders ? "4.0" : "5.0")}", LogHelper.LogType.Info);
 
             try
             {
@@ -284,7 +367,10 @@ namespace Ink_Canvas.Ink.Gpu
 
             _eventQuery = _device.CreateQuery(new QueryDescription { QueryType = QueryType.Event });
 
-            if (_isHardware)
+            if (!preserveD3D9Failure)
+                _d3d9BridgeFailed = false;
+            _presentNeedsFullBlit = true;
+            if (_isHardware && !PreferWriteableBitmapPresent && !_d3d9BridgeFailed)
             {
                 _d3d9Bridge = D3D9ExSharedSurfaceBridge.TryCreate();
                 if (_d3d9Bridge != null)
@@ -292,6 +378,14 @@ namespace Ink_Canvas.Ink.Gpu
                     _d3dImage ??= new D3DImage();
                     _usingD3DImage = true;
                 }
+            }
+            else if (_isHardware && PreferWriteableBitmapPresent)
+            {
+                LogHelper.WriteLogToFile("[GpuInk] 当前系统默认使用 WriteableBitmap 呈现路径（Windows 7 或 INKCANVAS_GPU_INK_PRESENT=bitmap）", LogHelper.LogType.Info);
+            }
+            else if (_isHardware && _d3d9BridgeFailed)
+            {
+                LogHelper.WriteLogToFile("[GpuInk] 设备恢复后保持 WriteableBitmap 呈现路径（先前 D3D9Ex 共享表面已不可用）", LogHelper.LogType.Info);
             }
 
             _bufferHead = 0;
@@ -307,11 +401,40 @@ namespace Ink_Canvas.Ink.Gpu
                 null,
                 driverType,
                 DeviceCreationFlags.BgraSupport,
-                SupportedFeatureLevels,
+                FeatureLevelsOverride ?? SupportedFeatureLevels,
                 out device,
                 out _,
                 out context);
-            return hr.Success && device != null && context != null;
+            if (hr.Success && device != null && context != null)
+                return true;
+
+            LogHelper.WriteLogToFile($"[GpuInk] D3D11CreateDevice({driverType}) 失败: HRESULT=0x{hr.Code:X8}", LogHelper.LogType.Warning);
+            context?.Dispose();
+            device?.Dispose();
+            context = null;
+            device = null;
+            return false;
+        }
+
+        /// <summary>
+        /// Feature Level 10.x 设备用 SM 4.0 着色器读 StructuredBuffer 属于可选能力，
+        /// 由驱动通过 D3D11_FEATURE_D3D10_X_HARDWARE_OPTIONS 报告；不支持时不要启用 GPU 墨迹渲染器，
+        /// 否则着色器能建起来但绘制结果为空。
+        /// </summary>
+        private bool SupportsStructuredBuffersViaShader4X()
+        {
+            try
+            {
+                Vortice.Direct3D11.FeatureDataD3D10XHardwareOptions options =
+                    _device.CheckFeatureSupport<Vortice.Direct3D11.FeatureDataD3D10XHardwareOptions>(
+                        Vortice.Direct3D11.Feature.D3D10XHardwareOptions);
+                return options.ComputeShadersPlusRawAndStructuredBuffersViaShader4X;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[GpuInk] 查询 D3D10.x 硬件选项失败: {ex.Message}", LogHelper.LogType.Warning);
+                return false;
+            }
         }
 
         public bool EnsureSurfaceSize(int pixelWidth, int pixelHeight)
@@ -326,10 +449,13 @@ namespace Ink_Canvas.Ink.Gpu
             try
             {
                 ReleaseSizeDependentResources();
+                _batchedPathVerified = false;
+                _singleStrokePathVerified = false;
                 _pixelWidth = pixelWidth;
                 _pixelHeight = pixelHeight;
 
-                bool tryShared = _isHardware && _d3d9Bridge != null && _d3d9Bridge.IsAvailable && _d3dImage != null;
+                bool tryShared = _isHardware && !PreferWriteableBitmapPresent && !_d3d9BridgeFailed
+                    && _d3d9Bridge != null && _d3d9Bridge.IsAvailable && _d3dImage != null;
                 _l2WorkTexture = _device.CreateTexture2D(new Texture2DDescription
                 {
                     Width = (uint)pixelWidth,
@@ -426,7 +552,8 @@ namespace Ink_Canvas.Ink.Gpu
 
         public bool RebindD3DImageBackBuffer()
         {
-            if (!_isHardware || _d3d9Bridge == null || !_d3d9Bridge.IsAvailable || _d3dImage == null || _l2PresentTexture == null)
+            if (!_isHardware || PreferWriteableBitmapPresent || _d3d9BridgeFailed
+                || _d3d9Bridge == null || !_d3d9Bridge.IsAvailable || _d3dImage == null || _l2PresentTexture == null)
                 return false;
             try
             {
@@ -435,7 +562,11 @@ namespace Ink_Canvas.Ink.Gpu
                 {
                     using var dxgiResource = _l2PresentTexture.QueryInterface<IDXGIResource>();
                     if (!_d3d9Bridge.OpenSharedTexture(_pixelWidth, _pixelHeight, dxgiResource.SharedHandle, out surfacePtr))
+                    {
+                        LogHelper.WriteLogToFile("[GpuInk] 重新打开 D3D9Ex 共享表面失败，改用 WriteableBitmap 呈现", LogHelper.LogType.Warning);
+                        FallbackToWriteableBitmap();
                         return false;
+                    }
                 }
                 _d3dImage.Lock();
                 try
@@ -452,10 +583,12 @@ namespace Ink_Canvas.Ink.Gpu
                 _stagingTexture?.Dispose();
                 _stagingTexture = null;
                 _writeableBitmap = null;
+                _presentNeedsFullBlit = true;
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                LogHelper.WriteLogToFile($"[GpuInk] 重新绑定 D3DImage 后备缓冲失败，改用 WriteableBitmap 呈现: {ex.Message}", LogHelper.LogType.Warning);
                 _usingD3DImage = false;
                 EnsureWriteableBitmapAndStaging(_pixelWidth, _pixelHeight);
                 return false;
@@ -465,6 +598,7 @@ namespace Ink_Canvas.Ink.Gpu
         public void FallbackToWriteableBitmap()
         {
             _usingD3DImage = false;
+            _presentNeedsFullBlit = true;
             DetachD3DImageBackBuffer();
             if (_pixelWidth > 0 && _pixelHeight > 0)
                 EnsureWriteableBitmapAndStaging(_pixelWidth, _pixelHeight);
@@ -517,6 +651,7 @@ namespace Ink_Canvas.Ink.Gpu
             if (_writeableBitmap == null || _writeableBitmap.PixelWidth != pixelWidth || _writeableBitmap.PixelHeight != pixelHeight)
             {
                 _writeableBitmap = new WriteableBitmap(pixelWidth, pixelHeight, 96, 96, PixelFormats.Pbgra32, null);
+                _presentNeedsFullBlit = true;
             }
         }
 
@@ -533,21 +668,92 @@ namespace Ink_Canvas.Ink.Gpu
             bool isPreview = false,
             float previewScale = 1f)
         {
-            if (!IsHealthy || _l2WorkRtv == null || _coverageRtv == null) return;
+            if (!CanRender) return;
             try
             {
-                _context.ClearRenderTargetView(_l2WorkRtv, new Color4(0f, 0f, 0f, 0f));
-                BindBasePipelineState(_pixelWidth, _pixelHeight);
-
-                var fullClip = new RawRect(0, 0, _pixelWidth, _pixelHeight);
-                bool d2dDirty = false;
-
-                if (items.Count == 0)
+                if (IsDeviceLost() && !HandleDeviceFailure()) return;
+                if (!CanRender)
                 {
-                    ReleaseSceneCache();
+                    _isHealthy = false;
+                    return;
                 }
-                else if (sceneVersion >= 0 && EnsureSceneCache(items, sceneVersion))
+
+                bool batched = RenderFullCore(items, viewTransform, viewTransform2, sceneVersion, isPreview, previewScale, !_batchingDisabled);
+                bool alreadyVerified = batched ? _batchedPathVerified : _singleStrokePathVerified;
+                if (items.Count == 0 || !ShouldVerifyRenderedInk(isPreview, previewScale) || alreadyVerified) return;
+                if (VerifyRenderedInk(items, viewTransform, viewTransform2, out string detail, out bool sampled))
                 {
+                    if (sampled)
+                    {
+                        if (batched) _batchedPathVerified = true;
+                        else _singleStrokePathVerified = true;
+                    }
+                    return;
+                }
+
+                if (IsDeviceLost())
+                {
+                    LogHelper.WriteLogToFile($"[GpuInk] 渲染后 D3D11 设备已丢失（{detail}），尝试恢复后重绘", LogHelper.LogType.Warning);
+                    if (HandleDeviceFailure() && TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview, previewScale))
+                        return;
+                }
+                else if (batched)
+                {
+                    _batchingDisabled = true;
+                    LogHelper.WriteLogToFile($"[GpuInk] 批量绘制路径没有输出墨迹（{detail}），改为逐笔绘制重绘", LogHelper.LogType.Warning);
+                    if (TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview, previewScale))
+                        return;
+                }
+
+                LogHelper.WriteLogToFile($"[GpuInk] GPU 墨迹渲染校验失败（{detail}），回退到 WPF InkPresenter", LogHelper.LogType.Warning);
+                _isHealthy = false;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[GpuInk] RenderFull 失败: {ex.Message}", LogHelper.LogType.Warning);
+                if (!HandleDeviceFailure() || !CanRender)
+                {
+                    _isHealthy = false;
+                    return;
+                }
+                try
+                {
+                    if (!TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview, previewScale))
+                        _isHealthy = false;
+                }
+                catch (Exception retryEx)
+                {
+                    LogHelper.WriteLogToFile($"[GpuInk] 恢复后重绘失败: {retryEx.Message}", LogHelper.LogType.Warning);
+                    _isHealthy = false;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 执行一次全量重绘并呈现。返回本次是否走过批量（Mode 5）绘制路径。
+        /// </summary>
+        private bool RenderFullCore(
+            IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
+            Vector4 viewTransform,
+            Vector4 viewTransform2,
+            long sceneVersion,
+            bool isPreview,
+            float previewScale,
+            bool allowBatching)
+        {
+            bool batchedUsed = false;
+            _context.ClearRenderTargetView(_l2WorkRtv, new Color4(0f, 0f, 0f, 0f));
+            BindBasePipelineState(_pixelWidth, _pixelHeight);
+
+            var fullClip = new RawRect(0, 0, _pixelWidth, _pixelHeight);
+            bool d2dDirty = false;
+
+            if (items.Count == 0)
+            {
+                ReleaseSceneCache();
+            }
+            else if (allowBatching && sceneVersion >= 0 && EnsureSceneCache(items, sceneVersion))
+            {
                     int lod = 0;
                     if (isPreview && _sceneTotalSegmentsLod0 > LodSegmentThreshold)
                     {
@@ -597,6 +803,7 @@ namespace Ink_Canvas.Ink.Gpu
                                 ViewTransform2 = viewTransform2
                             });
                             _context.Draw((uint)segCount * 6u, 0);
+                            batchedUsed = true;
                         }
                         else
                         {
@@ -628,12 +835,228 @@ namespace Ink_Canvas.Ink.Gpu
                     }
                 }
 
-                PresentRegion(fullClip);
+            PresentRegion(fullClip);
+            _needsFullRedrawAfterRecovery = false;
+            return batchedUsed;
+        }
+
+        private bool TryRedrawWithoutBatching(
+            IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
+            Vector4 viewTransform,
+            Vector4 viewTransform2,
+            bool isPreview,
+            float previewScale)
+        {
+            if (!CanRender)
+            {
+                _isHealthy = false;
+                return false;
+            }
+            RenderFullCore(items, viewTransform, viewTransform2, -1, isPreview, previewScale, allowBatching: false);
+            if (!VerifyRenderedInk(items, viewTransform, viewTransform2, out _, out bool sampled))
+                return false;
+            if (sampled)
+                _singleStrokePathVerified = true;
+            return true;
+        }
+
+        private bool CanRender => IsHealthy && _l2WorkRtv != null && _coverageRtv != null && _l2WorkTexture != null;
+
+        private bool IsDeviceLost()
+        {
+            if (_device == null) return true;
+            try
+            {
+                return _device.DeviceRemovedReason.Failure;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        private bool ShouldVerifyRenderedInk(bool isPreview, float previewScale)
+        {
+            if (!isPreview) return true;
+            // 预览缩放很小时会走 LOD 抽稀，采样点不一定落在实际绘制的线段上，跳过校验。
+            return !(_sceneTotalSegmentsLod0 > LodSegmentThreshold && previewScale < 0.65f);
+        }
+
+        private void EnsureProbeTexture()
+        {
+            if (_probeTexture != null) return;
+            _probeTexture = _device.CreateTexture2D(new Texture2DDescription
+            {
+                Width = (uint)(ProbePatchCount * ProbePatchSize),
+                Height = ProbePatchSize,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = Format.B8G8R8A8_UNorm,
+                SampleDescription = new SampleDescription(1, 0),
+                Usage = ResourceUsage.Staging,
+                BindFlags = BindFlags.None,
+                CPUAccessFlags = CpuAccessFlags.Read
+            });
+        }
+
+        /// <summary>
+        /// 呈现完成后回读前几笔笔画中心线上的小采样块，确认 GPU 真的画出了墨迹。
+        /// 驱动或设备异常时 D3D11 调用往往不抛异常，只是静默不画，没有这一步就只能等用户看到空白才发现。
+        /// 返回 false 表示确认没有墨迹；无法判定（没有可采样点、表面太小）时返回 true。
+        /// </summary>
+        private unsafe bool VerifyRenderedInk(
+            IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
+            Vector4 viewTransform,
+            Vector4 viewTransform2,
+            out string detail,
+            out bool sampled,
+            RawRect? dirtyConstraint = null)
+        {
+            detail = null;
+            sampled = false;
+            if (items == null || items.Count == 0) return true;
+            if (_usingD3DImage && _l2PresentTexture == null) return true;
+            if (!_usingD3DImage && _writeableBitmap == null) return true;
+
+            int patch = Math.Min(ProbePatchSize, Math.Min(_pixelWidth, _pixelHeight));
+            if (patch < 8) return true;
+
+            float det = viewTransform.X * viewTransform.Y - viewTransform2.X * viewTransform2.Y;
+            float radiusScale = MathF.Sqrt(MathF.Abs(det));
+            if (!(radiusScale > 0f)) return true;
+
+            int[] px = new int[ProbePatchCount];
+            int[] py = new int[ProbePatchCount];
+            int count = 0;
+
+            for (int i = 0; i < items.Count && count < ProbePatchCount; i++)
+            {
+                GpuStrokeCacheEntry entry = items[i].Entry;
+                if (entry == null || entry.IsEmpty || entry.Kind == GpuStrokeKind.D2DFallback) continue;
+                GpuInkPoint[] pts = entry.Points;
+                if (pts == null || pts.Length < 2 || entry.Opacity < 0.1f) continue;
+
+                for (int c = 0; c < 3; c++)
+                {
+                    int index = c == 0 ? pts.Length / 2 : (c == 1 ? 0 : pts.Length - 1);
+                    GpuInkPoint p = pts[index];
+                    if (p.R1 * radiusScale < 0.5f) continue;
+                    float fx = p.X * viewTransform.X + p.Y * viewTransform2.X + viewTransform.Z;
+                    float fy = p.X * viewTransform2.Y + p.Y * viewTransform.Y + viewTransform.W;
+                    if (!(fx >= 0f && fy >= 0f && fx < _pixelWidth && fy < _pixelHeight)) continue;
+                    int ix = (int)fx;
+                    int iy = (int)fy;
+                    if (dirtyConstraint.HasValue)
+                    {
+                        RawRect dc = dirtyConstraint.Value;
+                        if (ix < dc.Left || ix >= dc.Right || iy < dc.Top || iy >= dc.Bottom) continue;
+                    }
+                    px[count] = ix;
+                    py[count] = iy;
+                    count++;
+                    break;
+                }
+            }
+
+            if (count == 0) return true;
+            sampled = true;
+
+            if (!_usingD3DImage)
+                return VerifyWriteableBitmapInk(px, py, count, patch, items.Count, out detail);
+
+            try
+            {
+                EnsureProbeTexture();
+                int half = patch / 2;
+                for (int i = 0; i < count; i++)
+                {
+                    int x0 = Math.Clamp(px[i] - half, 0, _pixelWidth - patch);
+                    int y0 = Math.Clamp(py[i] - half, 0, _pixelHeight - patch);
+                    var box = new Box(x0, y0, 0, x0 + patch, y0 + patch, 1);
+                    _context.CopySubresourceRegion(_probeTexture, 0, (uint)(i * patch), 0, 0, _l2PresentTexture, 0, box);
+                }
+
+                var mapped = _context.Map(_probeTexture, 0, MapMode.Read);
+                try
+                {
+                    int maxAlpha = 0;
+                    byte* basePtr = (byte*)mapped.DataPointer;
+                    int pitch = (int)mapped.RowPitch;
+                    for (int i = 0; i < count && maxAlpha < ProbeAlphaThreshold; i++)
+                    {
+                        for (int y = 0; y < patch; y++)
+                        {
+                            byte* row = basePtr + (long)y * pitch + (long)(i * patch) * 4;
+                            for (int x = 0; x < patch; x++)
+                            {
+                                int a = row[x * 4 + 3];
+                                if (a > maxAlpha) maxAlpha = a;
+                            }
+                        }
+                    }
+
+                    if (maxAlpha >= ProbeAlphaThreshold) return true;
+                    detail = $"采样点全部透明 (maxAlpha={maxAlpha}, 采样数={count}, 笔画数={items.Count}, 呈现路径=D3DImage, 批量={!_batchingDisabled})";
+                    return false;
+                }
+                finally
+                {
+                    _context.Unmap(_probeTexture, 0);
+                }
             }
             catch (Exception ex)
             {
-                LogHelper.WriteLogToFile($"[GpuInk] RenderFull 失败: {ex.Message}", LogHelper.LogType.Warning);
-                HandleDeviceFailure();
+                detail = $"采样回读异常: {ex.Message}";
+                return false;
+            }
+        }
+
+        private unsafe bool VerifyWriteableBitmapInk(int[] px, int[] py, int count, int patch, int itemCount, out string detail)
+        {
+            detail = null;
+            if (_writeableBitmap == null) return true;
+            try
+            {
+                int wbW = _writeableBitmap.PixelWidth;
+                int wbH = _writeableBitmap.PixelHeight;
+                int effectivePatch = Math.Min(patch, Math.Min(wbW, wbH));
+                if (effectivePatch < 1) return true;
+                int half = effectivePatch / 2;
+                int maxAlpha = 0;
+
+                _writeableBitmap.Lock();
+                try
+                {
+                    byte* basePtr = (byte*)_writeableBitmap.BackBuffer;
+                    int stride = _writeableBitmap.BackBufferStride;
+                    for (int i = 0; i < count && maxAlpha < ProbeAlphaThreshold; i++)
+                    {
+                        int x0 = Math.Clamp(px[i] - half, 0, wbW - effectivePatch);
+                        int y0 = Math.Clamp(py[i] - half, 0, wbH - effectivePatch);
+                        for (int y = 0; y < effectivePatch; y++)
+                        {
+                            byte* row = basePtr + (long)(y0 + y) * stride + (long)x0 * 4;
+                            for (int x = 0; x < effectivePatch; x++)
+                            {
+                                int a = row[x * 4 + 3];
+                                if (a > maxAlpha) maxAlpha = a;
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    _writeableBitmap.Unlock();
+                }
+
+                if (maxAlpha >= ProbeAlphaThreshold) return true;
+                detail = $"采样点全部透明 (maxAlpha={maxAlpha}, 采样数={count}, 笔画数={itemCount}, 呈现路径=WriteableBitmap, 批量={!_batchingDisabled})";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                detail = $"位图校验异常: {ex.Message}";
+                return false;
             }
         }
 
@@ -829,46 +1252,93 @@ namespace Ink_Canvas.Ink.Gpu
 
         public void RenderIncrementalAppend(IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> newItems, float dpiX, float dpiY)
         {
-            if (!IsHealthy || _l2WorkRtv == null || _coverageRtv == null || newItems.Count == 0) return;
+            if (!CanRender || newItems.Count == 0) return;
             try
             {
-                BindBasePipelineState(_pixelWidth, _pixelHeight);
-                var viewTransform = new Vector4(dpiX, dpiY, 0f, 0f);
-                var fullClip = new RawRect(0, 0, _pixelWidth, _pixelHeight);
-                bool d2dDirty = false;
-                bool hasDirty = false;
-                RawRect dirty = default;
-
-                for (int i = 0; i < newItems.Count; i++)
+                if (IsDeviceLost())
                 {
-                    var item = newItems[i];
-                    var bounds = DrawSingleStroke(item.Entry, item.Stroke, viewTransform, Vector4.Zero, fullClip,
-                        _l2WorkRtv, _l2WorkTexture, _pixelWidth, _pixelHeight, ref d2dDirty);
-                    if (bounds.Right > bounds.Left && bounds.Bottom > bounds.Top)
-                    {
-                        if (!hasDirty) { dirty = bounds; hasDirty = true; }
-                        else dirty = UnionRect(dirty, bounds);
-                    }
+                    HandleDeviceFailure();
+                    return;
+                }
+                if (!CanRender)
+                {
+                    _isHealthy = false;
+                    return;
                 }
 
-                if (hasDirty)
-                    PresentRegion(dirty);
+                var viewTransform = new Vector4(dpiX, dpiY, 0f, 0f);
+                RawRect? dirty = RenderAppendCore(newItems, viewTransform);
+                if (_singleStrokePathVerified) return;
+                if (VerifyRenderedInk(newItems, viewTransform, Vector4.Zero, out string detail, out bool sampled, dirty))
+                {
+                    if (sampled)
+                        _singleStrokePathVerified = true;
+                    return;
+                }
+
+                LogHelper.WriteLogToFile($"[GpuInk] 增量绘制的墨迹校验失败（{detail}），回退到 WPF InkPresenter", LogHelper.LogType.Warning);
+                _isHealthy = false;
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[GpuInk] RenderIncrementalAppend 失败: {ex.Message}", LogHelper.LogType.Warning);
-                HandleDeviceFailure();
+                if (!HandleDeviceFailure() || !CanRender)
+                {
+                    _isHealthy = false;
+                    return;
+                }
             }
+        }
+
+        /// <summary>
+        /// 逐笔增量绘制并呈现新增笔画的脏矩形。返回实际呈现的脏矩形（没有可呈现内容时为 null）。
+        /// </summary>
+        private RawRect? RenderAppendCore(
+            IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> newItems,
+            Vector4 viewTransform)
+        {
+            BindBasePipelineState(_pixelWidth, _pixelHeight);
+            var fullClip = new RawRect(0, 0, _pixelWidth, _pixelHeight);
+            bool d2dDirty = false;
+            bool hasDirty = false;
+            RawRect dirty = default;
+
+            for (int i = 0; i < newItems.Count; i++)
+            {
+                var item = newItems[i];
+                var bounds = DrawSingleStroke(item.Entry, item.Stroke, viewTransform, Vector4.Zero, fullClip,
+                    _l2WorkRtv, _l2WorkTexture, _pixelWidth, _pixelHeight, ref d2dDirty);
+                if (bounds.Right > bounds.Left && bounds.Bottom > bounds.Top)
+                {
+                    if (!hasDirty) { dirty = bounds; hasDirty = true; }
+                    else dirty = UnionRect(dirty, bounds);
+                }
+            }
+
+            if (!hasDirty) return null;
+            PresentRegion(dirty);
+            return dirty;
         }
 
         public void RenderDirtyRect(IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> allItems, RawRect dirtyPx, float dpiX, float dpiY)
         {
-            if (!IsHealthy || _l2WorkRtv == null || _coverageRtv == null) return;
+            if (!CanRender) return;
             dirtyPx = IntersectRect(dirtyPx, new RawRect(0, 0, _pixelWidth, _pixelHeight));
             if (dirtyPx.Right <= dirtyPx.Left || dirtyPx.Bottom <= dirtyPx.Top) return;
 
             try
             {
+                if (IsDeviceLost())
+                {
+                    HandleDeviceFailure();
+                    return;
+                }
+                if (!CanRender)
+                {
+                    _isHealthy = false;
+                    return;
+                }
+
                 BindBasePipelineState(_pixelWidth, _pixelHeight);
 
                 // Pass 0: Clear dirty rectangle on L2 with blending disabled (mode 4).
@@ -1322,51 +1792,101 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void PresentRegion(RawRect dirtyPx)
         {
-            dirtyPx = IntersectRect(dirtyPx, new RawRect(0, 0, _pixelWidth, _pixelHeight));
-            if (dirtyPx.Right <= dirtyPx.Left || dirtyPx.Bottom <= dirtyPx.Top) return;
-
-            if (_usingD3DImage && _d3dImage != null && _l2PresentTexture != null)
+            if (_usingD3DImage)
             {
-                if (!_d3dImage.IsFrontBufferAvailable)
+                if (!IsD3DImagePathUsable(out bool permanentFailure))
                 {
+                    if (permanentFailure)
+                    {
+                        LogHelper.WriteLogToFile("[GpuInk] D3D9Ex 共享表面已不可用，永久改用 WriteableBitmap 呈现", LogHelper.LogType.Warning);
+                        _d3d9BridgeFailed = true;
+                    }
                     FallbackToWriteableBitmap();
                 }
                 else
                 {
-                    bool isFullRect = dirtyPx.Left == 0 && dirtyPx.Top == 0 &&
-                        dirtyPx.Right == _pixelWidth && dirtyPx.Bottom == _pixelHeight;
-                    _d3dImage.Lock();
-                    try
-                    {
-                        if (isFullRect)
-                        {
-                            _context.CopyResource(_l2PresentTexture, _l2WorkTexture);
-                        }
-                        else
-                        {
-                            var box = new Box(dirtyPx.Left, dirtyPx.Top, 0, dirtyPx.Right, dirtyPx.Bottom, 1);
-                            _context.CopySubresourceRegion(_l2PresentTexture, 0, (uint)dirtyPx.Left, (uint)dirtyPx.Top, 0, _l2WorkTexture, 0, box);
-                        }
-                        WaitForGpuCompletionBounded();
-                        _d3dImage.AddDirtyRect(new Int32Rect(
-                            dirtyPx.Left, dirtyPx.Top,
-                            dirtyPx.Right - dirtyPx.Left,
-                            dirtyPx.Bottom - dirtyPx.Top));
-                    }
-                    finally
-                    {
-                        _d3dImage.Unlock();
-                    }
+                    PresentViaD3DImage(dirtyPx);
                     return;
                 }
             }
 
-            if (_writeableBitmap != null && _stagingTexture != null)
+            PresentViaWriteableBitmap(dirtyPx);
+        }
+
+        private bool IsD3DImagePathUsable(out bool permanentFailure)
+        {
+            permanentFailure = false;
+            if (_d3dImage == null || _l2PresentTexture == null || _d3d9Bridge == null || _d3d9BridgeFailed)
             {
-                var box = new Box(dirtyPx.Left, dirtyPx.Top, 0, dirtyPx.Right, dirtyPx.Bottom, 1);
-                _context.CopySubresourceRegion(_stagingTexture, 0, (uint)dirtyPx.Left, (uint)dirtyPx.Top, 0, _l2WorkTexture, 0, box);
-                CopyStagingToWriteableBitmap(_stagingTexture, _writeableBitmap, dirtyPx);
+                permanentFailure = true;
+                return false;
             }
+            if (!_d3d9Bridge.IsDeviceOperational())
+            {
+                permanentFailure = true;
+                return false;
+            }
+            return _d3dImage.IsFrontBufferAvailable;
+        }
+
+        /// <summary>
+        /// 新的呈现目标（新建的 WriteableBitmap / 重新创建的表面）必须先整帧拷贝一次，
+        /// 否则只拷贝脏矩形会留下未初始化的透明区域。
+        /// </summary>
+        private RawRect ExpandDirtyRect(RawRect dirtyPx)
+        {
+            if (_presentNeedsFullBlit)
+            {
+                _presentNeedsFullBlit = false;
+                dirtyPx = new RawRect(0, 0, _pixelWidth, _pixelHeight);
+            }
+            return IntersectRect(dirtyPx, new RawRect(0, 0, _pixelWidth, _pixelHeight));
+        }
+
+        private void PresentViaD3DImage(RawRect dirtyPx)
+        {
+            dirtyPx = ExpandDirtyRect(dirtyPx);
+            if (dirtyPx.Right <= dirtyPx.Left || dirtyPx.Bottom <= dirtyPx.Top) return;
+
+            bool isFullRect = dirtyPx.Left == 0 && dirtyPx.Top == 0 &&
+                dirtyPx.Right == _pixelWidth && dirtyPx.Bottom == _pixelHeight;
+            _d3dImage.Lock();
+            try
+            {
+                if (isFullRect)
+                {
+                    _context.CopyResource(_l2PresentTexture, _l2WorkTexture);
+                }
+                else
+                {
+                    var box = new Box(dirtyPx.Left, dirtyPx.Top, 0, dirtyPx.Right, dirtyPx.Bottom, 1);
+                    _context.CopySubresourceRegion(_l2PresentTexture, 0, (uint)dirtyPx.Left, (uint)dirtyPx.Top, 0, _l2WorkTexture, 0, box);
+                }
+                WaitForGpuCompletionBounded();
+                if (IsDeviceLost())
+                    throw new InvalidOperationException("呈现到 D3DImage 共享纹理时 D3D11 设备已丢失");
+                _d3dImage.AddDirtyRect(new Int32Rect(
+                    dirtyPx.Left, dirtyPx.Top,
+                    dirtyPx.Right - dirtyPx.Left,
+                    dirtyPx.Bottom - dirtyPx.Top));
+            }
+            finally
+            {
+                _d3dImage.Unlock();
+            }
+        }
+
+        private void PresentViaWriteableBitmap(RawRect dirtyPx)
+        {
+            dirtyPx = ExpandDirtyRect(dirtyPx);
+            if (dirtyPx.Right <= dirtyPx.Left || dirtyPx.Bottom <= dirtyPx.Top) return;
+            if (_writeableBitmap == null || _stagingTexture == null) return;
+
+            var box = new Box(dirtyPx.Left, dirtyPx.Top, 0, dirtyPx.Right, dirtyPx.Bottom, 1);
+            _context.CopySubresourceRegion(_stagingTexture, 0, (uint)dirtyPx.Left, (uint)dirtyPx.Top, 0, _l2WorkTexture, 0, box);
+            if (IsDeviceLost())
+                throw new InvalidOperationException("呈现到回读纹理时 D3D11 设备已丢失");
+            CopyStagingToWriteableBitmap(_stagingTexture, _writeableBitmap, dirtyPx);
         }
 
         private void WaitForGpuCompletionBounded()
@@ -1447,13 +1967,18 @@ namespace Ink_Canvas.Ink.Gpu
             LogHelper.WriteLogToFile("[GpuInk] 尝试从 D3D11 设备异常中恢复...", LogHelper.LogType.Warning);
             int w = _pixelWidth, h = _pixelHeight;
             ReleaseAllResources();
-            if (!Initialize())
+            if (!Initialize(preserveD3D9Failure: true))
             {
                 _isHealthy = false;
                 return false;
             }
-            if (w > 0 && h > 0)
-                EnsureSurfaceSize(w, h);
+            if (w > 0 && h > 0 && !EnsureSurfaceSize(w, h))
+            {
+                _isHealthy = false;
+                return false;
+            }
+            if (_isHealthy)
+                _needsFullRedrawAfterRecovery = true;
             return _isHealthy;
         }
 
@@ -1482,6 +2007,7 @@ namespace Ink_Canvas.Ink.Gpu
         {
             DetachD3DImageBackBuffer();
             _usingD3DImage = false;
+            _presentNeedsFullBlit = true;
             _d2dL2Target?.Dispose();
             _d2dL2Target = null;
             _d3d9Bridge?.ReleaseSharedSurface();
@@ -1508,6 +2034,8 @@ namespace Ink_Canvas.Ink.Gpu
         {
             ReleaseSceneCache();
             ReleaseSizeDependentResources();
+            _probeTexture?.Dispose();
+            _probeTexture = null;
             _d2dFactory?.Dispose();
             _d2dFactory = null;
             _d3d9Bridge?.Dispose();

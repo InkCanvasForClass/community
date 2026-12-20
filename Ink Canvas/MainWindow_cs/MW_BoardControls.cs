@@ -225,37 +225,45 @@ namespace Ink_Canvas
 
                 var targetIndex = isBackupMain ? 0 : CurrentWhiteboardIndex;
 
-                // 先清空当前画布的墨迹
-                inkCanvas.Strokes.Clear();
-
-                // 关闭所有媒体控件的播放器并释放文件句柄，再清空子元素
-                ShutdownAllCanvasMediaElements();
-
-                // 清空当前画布的所有内容（墨迹和图片）
-                // 这里必须清除图片，因为页面切换时需要完全重置画布状态
-                inkCanvas.Children.Clear();
-
-                if (!isBackupMain && InstallPendingUInkPage(targetIndex)) return;
-
-                // 如果历史记录为空，直接返回（新页面或空页面）
-                if (TimeMachineHistories[targetIndex] == null)
+                _gpuInkHost?.BeginBatchUpdate();
+                try
                 {
-                    timeMachine.ClearStrokeHistory();
-                    SyncPdfPageSidebarWithCanvas();
-                    ApplyFreezeStateToCurrentStrokes();
-                    UpdateInkFreezeButtonState();
-                    return;
-                }
+                    // 先清空当前画布的墨迹
+                    inkCanvas.Strokes.Clear();
 
-                var history = TimeMachineHistories[targetIndex];
-                timeMachine.ImportTimeMachineHistory(history);
-                var previous = _currentCommitType;
-                _currentCommitType = CommitReason.CodeInput;
-                List<UIElement> elements;
-                try { elements = RestorePageHistory(history); }
-                finally { _currentCommitType = previous; }
-                RestoreMultiTouchModeState(targetIndex);
-                ProcessElementsAfterRestore(elements);
+                    // 关闭所有媒体控件的播放器并释放文件句柄，再清空子元素
+                    ShutdownAllCanvasMediaElements();
+
+                    // 清空当前画布的所有内容（墨迹和图片）
+                    // 这里必须清除图片，因为页面切换时需要完全重置画布状态
+                    inkCanvas.Children.Clear();
+
+                    if (!isBackupMain && InstallPendingUInkPage(targetIndex)) return;
+
+                    // 如果历史记录为空，直接返回（新页面或空页面）
+                    if (TimeMachineHistories[targetIndex] == null)
+                    {
+                        timeMachine.ClearStrokeHistory();
+                        SyncPdfPageSidebarWithCanvas();
+                        ApplyFreezeStateToCurrentStrokes();
+                        UpdateInkFreezeButtonState();
+                        return;
+                    }
+
+                    var history = TimeMachineHistories[targetIndex];
+                    timeMachine.ImportTimeMachineHistory(history);
+                    var previous = _currentCommitType;
+                    _currentCommitType = CommitReason.CodeInput;
+                    List<UIElement> elements;
+                    try { elements = RestorePageHistory(history); }
+                    finally { _currentCommitType = previous; }
+                    RestoreMultiTouchModeState(targetIndex);
+                    ProcessElementsAfterRestore(elements);
+                }
+                finally
+                {
+                    _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                }
             }
             catch when (!throwOnError)
             {

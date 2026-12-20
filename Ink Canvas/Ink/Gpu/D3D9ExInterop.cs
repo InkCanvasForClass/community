@@ -7,6 +7,7 @@ namespace Ink_Canvas.Ink.Gpu
     /// Minimal Direct3D9Ex shared-surface bridge for presenting a D3D11 BGRA8 texture
     /// inside a WPF <see cref="System.Windows.Interop.D3DImage"/> without CPU readback.
     /// Vtable slot indices verified against Windows SDK 10.0.26100.0 shared/d3d9.h:
+    /// - IDirect3DDevice9Ex::CheckDeviceState = 128
     /// - IDirect3D9Ex::CreateDeviceEx = 20
     /// - IDirect3DDevice9Ex::CreateTexture = 23
     /// - IDirect3DTexture9::GetSurfaceLevel = 18
@@ -26,9 +27,12 @@ namespace Ink_Canvas.Ink.Gpu
         private const uint D3DPOOL_DEFAULT = 0;
 
         private const int SlotRelease = 2;
+        private const int SlotCheckDeviceState = 128;
         private const int SlotCreateDeviceEx = 20;
         private const int SlotCreateTexture = 23;
         private const int SlotGetSurfaceLevel = 18;
+        private const int S_OK = 0;
+        private const int S_PRESENT_OCCLUDED = 0x08760878;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct D3DPRESENT_PARAMETERS
@@ -63,6 +67,26 @@ namespace Ink_Canvas.Ink.Gpu
 
         public IntPtr SurfacePointer => _sharedSurface;
         public bool IsAvailable => !_disposed && _device != IntPtr.Zero;
+
+        /// <summary>
+        /// D3D9Ex 设备丢失（显示模式切换、驱动重置等）后共享表面会失效，
+        /// 此时 WPF 侧的 D3DImage 会直接空掉，所以每次呈现前都要确认设备仍然可用。
+        /// </summary>
+        public bool IsDeviceOperational()
+        {
+            if (_disposed || _device == IntPtr.Zero) return false;
+            try
+            {
+                IntPtr* vtbl = *(IntPtr**)_device;
+                var checkDeviceState = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)vtbl[SlotCheckDeviceState];
+                int hr = checkDeviceState(_device, IntPtr.Zero);
+                return hr == S_OK || hr == S_PRESENT_OCCLUDED;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         public static D3D9ExSharedSurfaceBridge TryCreate()
         {

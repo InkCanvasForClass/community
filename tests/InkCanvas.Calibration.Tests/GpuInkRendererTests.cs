@@ -20,6 +20,29 @@ namespace InkCanvas.Calibration.Tests
 
         public static void RunAll()
         {
+            // 像素级用例只验证着色器与调度逻辑，WARP 是符合规范的实现，
+            // 所以测试允许在没有硬件 D3D11 设备的机器上用软件光栅化跑完。
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            // 第一轮按显卡能力建设备：Feature Level 11_0+ 用 SM 5.0 着色器。
+            RunEngineTests();
+            // 第二轮只请求 Feature Level 10_0：着色器改走 SM 4.0 变体，断言与第一轮完全相同，
+            // 用来覆盖 Windows 7 上 Feature Level 10.0/10.1 老显卡走的路径。
+            GpuInkD3D11Engine.FeatureLevelsOverride = new[] { Vortice.Direct3D.FeatureLevel.Level_10_0 };
+            try
+            {
+                RunEngineTests();
+            }
+            finally
+            {
+                GpuInkD3D11Engine.FeatureLevelsOverride = null;
+            }
+            TestD3D11MultiMouseCursorOverlay();
+            TestWin32LayeredMultiMouseCursorOverlay();
+            TestRealUInkBenchmark();
+        }
+
+        private static void RunEngineTests()
+        {
             TestRoundCapsuleVariableWidth();
             TestHighlighterNoDoubleBlend();
             TestFilledGlyphStrokeFallback();
@@ -30,9 +53,8 @@ namespace InkCanvas.Calibration.Tests
             TestBatchedAddAndMutateUsesIncrementalSyncFlush();
             TestOffCanvasStrokeAppearsDuringPreviewPanAndZoom();
             TestHighlighterRotationRotatesNibAngle();
-            TestD3D11MultiMouseCursorOverlay();
-            TestWin32LayeredMultiMouseCursorOverlay();
-            TestRealUInkBenchmark();
+            TestClearAndRestoreInWriteableBitmapModeForcesVisualRedrawAndPixels();
+            TestRecoveryFlagsAndPreservedD3D9Failure();
         }
 
         private static void Check(bool condition, string message)
@@ -81,7 +103,11 @@ namespace InkCanvas.Calibration.Tests
             Check(far.A == 0 && far.R == 0 && far.G == 0 && far.B == 0,
                 $"Expected transparent at (10,10), got BGRA=({far.B},{far.G},{far.R},{far.A})");
 
-            Console.WriteLine($"  [PASS] TestRoundCapsuleVariableWidth (hw={engine.IsHardware}, d3dImg={engine.UsingD3DImage})");
+            bool expectSm4 = GpuInkD3D11Engine.FeatureLevelsOverride != null;
+            Check(engine.DeviceSummary.EndsWith(expectSm4 ? "SM4.0" : "SM5.0"),
+                $"Unexpected shader variant: {engine.DeviceSummary}");
+
+            Console.WriteLine($"  [PASS] TestRoundCapsuleVariableWidth (hw={engine.IsHardware}, d3dImg={engine.UsingD3DImage}, {engine.DeviceSummary})");
         }
 
         private static void TestHighlighterNoDoubleBlend()
@@ -584,6 +610,126 @@ namespace InkCanvas.Calibration.Tests
             Check(avgPreviewMs < 15.0, $"Preview pan/zoom too slow: {avgPreviewMs:F2}ms/frame (limit 15ms)");
 
             Console.WriteLine("  [PASS] TestRealUInkBenchmark");
+        }
+
+        private static void TestClearAndRestoreInWriteableBitmapModeForcesVisualRedrawAndPixels()
+        {
+            bool savedPrefer = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = true;
+            try
+            {
+                var inkCanvas = new System.Windows.Controls.InkCanvas { Width = 400, Height = 300 };
+                inkCanvas.Measure(new Size(400, 300));
+                inkCanvas.Arrange(new Rect(0, 0, 400, 300));
+
+                var host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive && !host.UsingD3DImage,
+                    "Host must attach using WriteableBitmap path when PreferWriteableBitmapPresent=true");
+
+                var desktopStroke = new Stroke(
+                    new StylusPointCollection { new StylusPoint(60, 120, 0.5f), new StylusPoint(260, 120, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Red, Width = 14, Height = 14, IgnorePressure = true });
+                var boardStroke = new Stroke(
+                    new StylusPointCollection { new StylusPoint(150, 40, 0.5f), new StylusPoint(150, 240, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Blue, Width = 14, Height = 14, IgnorePressure = true });
+
+                // 1. Desktop annotation
+                inkCanvas.Strokes.Add(desktopStroke);
+                host.FlushNow();
+                var wb = host.Engine.OutputImageSource as System.Windows.Media.Imaging.WriteableBitmap;
+                Check(wb != null, "OutputImageSource must be a WriteableBitmap");
+                var pDesk = SampleWriteableBitmap(wb, 160, 120);
+                Check(pDesk.A >= 250 && pDesk.R >= 240,
+                    $"Desktop stroke must be painted red in WriteableBitmap, got BGRA=({pDesk.B},{pDesk.G},{pDesk.R},{pDesk.A})");
+
+                // 2. Enter whiteboard (batched clear + board stroke)
+                host.BeginBatchUpdate();
+                inkCanvas.Strokes.Clear();
+                inkCanvas.Strokes.Add(boardStroke);
+                host.EndBatchUpdate(flushImmediately: true);
+                var pBoardDesk = SampleWriteableBitmap(wb, 220, 120);
+                var pBoard = SampleWriteableBitmap(wb, 150, 200);
+                Check(pBoardDesk.A == 0 && pBoard.A >= 250 && pBoard.B >= 240,
+                    $"Whiteboard stroke must replace desktop stroke, desk=({pBoardDesk.A}), board=({pBoard.B},{pBoard.G},{pBoard.R},{pBoard.A})");
+
+                // 3. Exit whiteboard (batched clear + restore desktop stroke)
+                host.BeginBatchUpdate();
+                inkCanvas.Strokes.Clear();
+                inkCanvas.Strokes.Add(desktopStroke);
+                host.EndBatchUpdate(flushImmediately: true);
+
+                Check(host.IsActive && !host.UsingD3DImage,
+                    "Host must stay active on WriteableBitmap path after exiting whiteboard");
+                var gpuBack = SamplePixel(host.ReadBackPixels(), 400, 160, 120);
+                var wbAfter = host.Engine.OutputImageSource as System.Windows.Media.Imaging.WriteableBitmap;
+                Check(wbAfter != null, "OutputImageSource must remain a WriteableBitmap after exiting whiteboard");
+                var pWbAfter = SampleWriteableBitmap(wbAfter, 160, 120);
+                var pWbBoardCleared = SampleWriteableBitmap(wbAfter, 150, 200);
+                Check(gpuBack.A >= 250 && gpuBack.R >= 240,
+                    $"Desktop stroke must be present in GPU target after whiteboard exit, got BGRA=({gpuBack.B},{gpuBack.G},{gpuBack.R},{gpuBack.A})");
+                Check(pWbAfter.A >= 250 && pWbAfter.R >= 240 && pWbBoardCleared.A == 0,
+                    $"Desktop stroke must be visibly present in WriteableBitmap after whiteboard exit, desk=({pWbAfter.B},{pWbAfter.G},{pWbAfter.R},{pWbAfter.A}), oldBoardA={pWbBoardCleared.A}");
+
+                // 4. Verify Dispose/Detach restores InkPresenter.Renderer.Strokes and Opacity
+                host.Dispose();
+                var bf = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+                var presenter = typeof(System.Windows.Controls.InkCanvas).GetField("_inkPresenter", bf)?.GetValue(inkCanvas) as InkPresenter;
+                var renderer = typeof(InkPresenter).GetField("_renderer", bf)?.GetValue(presenter);
+                var rendererStrokes = renderer?.GetType().GetProperty("Strokes", bf)?.GetValue(renderer) as StrokeCollection;
+                Check(ReferenceEquals(rendererStrokes, inkCanvas.Strokes) && presenter?.Opacity == 1.0,
+                    "Dispose/Detach must restore InkPresenter._renderer.Strokes and Opacity=1");
+
+                Console.WriteLine($"  [PASS] TestClearAndRestoreInWriteableBitmapModeForcesVisualRedrawAndPixels ({(GpuInkD3D11Engine.FeatureLevelsOverride != null ? "SM4.0" : "SM5.0")})");
+            }
+            finally
+            {
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedPrefer;
+            }
+        }
+
+        private static (byte B, byte G, byte R, byte A) SampleWriteableBitmap(System.Windows.Media.Imaging.WriteableBitmap wb, int x, int y)
+        {
+            byte[] px = new byte[4];
+            wb.CopyPixels(new Int32Rect(x, y, 1, 1), px, 4, 0);
+            return (px[0], px[1], px[2], px[3]);
+        }
+
+        private static void TestRecoveryFlagsAndPreservedD3D9Failure()
+        {
+            using var engine = GpuInkD3D11Engine.TryCreate();
+            Check(engine != null && engine.IsHealthy, "D3D11 engine should initialize");
+            Check(engine.EnsureSurfaceSize(200, 120), "EnsureSurfaceSize(200,120) should succeed");
+
+            var bf = BindingFlags.Instance | BindingFlags.NonPublic;
+            var engineType = typeof(GpuInkD3D11Engine);
+            var needsRedrawField = engineType.GetField("_needsFullRedrawAfterRecovery", bf);
+            var d3d9FailedField = engineType.GetField("_d3d9BridgeFailed", bf);
+            var d3d9BridgeField = engineType.GetField("_d3d9Bridge", bf);
+            var releaseAllMethod = engineType.GetMethod("ReleaseAllResources", bf);
+            var initMethod = engineType.GetMethod("Initialize", bf, null, new[] { typeof(bool) }, null);
+
+            Check(needsRedrawField != null && d3d9FailedField != null && d3d9BridgeField != null
+                && releaseAllMethod != null && initMethod != null,
+                "Expected internal recovery members on GpuInkD3D11Engine");
+
+            var stroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(20, 60, 0.5f), new StylusPoint(160, 60, 0.5f) },
+                new DrawingAttributes { Color = Colors.Green, Width = 8, Height = 8, IgnorePressure = true });
+            var entry = GpuStrokeCacheEntry.Build(stroke);
+
+            needsRedrawField.SetValue(engine, true);
+            engine.RenderFull(new[] { (stroke, entry) }, 1f, 1f);
+            Check(!engine.ConsumeNeedsFullRedraw(),
+                "RenderFull must clear _needsFullRedrawAfterRecovery after presenting");
+
+            d3d9FailedField.SetValue(engine, true);
+            releaseAllMethod.Invoke(engine, null);
+            bool reinitOk = (bool)initMethod.Invoke(engine, new object[] { true });
+            Check(reinitOk && engine.IsHealthy, "Initialize(preserveD3D9Failure: true) must succeed");
+            Check(!engine.UsingD3DImage && d3d9BridgeField.GetValue(engine) == null,
+                "Initialize(preserveD3D9Failure: true) must not recreate D3D9Ex bridge when _d3d9BridgeFailed is true");
+
+            Console.WriteLine($"  [PASS] TestRecoveryFlagsAndPreservedD3D9Failure ({(GpuInkD3D11Engine.FeatureLevelsOverride != null ? "SM4.0" : "SM5.0")})");
         }
 
         private static void TestD3D11MultiMouseCursorOverlay()
