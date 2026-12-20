@@ -60,7 +60,9 @@ namespace Ink_Canvas.Helpers
             string recognitionEngine,
             string environment,
             string inkRuntime,
-            IntPtr winRtInkOverlayHandle)
+            IntPtr winRtInkOverlayHandle,
+            string gpuInkState = null,
+            string memoryRuntime = null)
         {
             WinRtInkActive = winRtInkActive;
             InputPath = inputPath;
@@ -71,6 +73,8 @@ namespace Ink_Canvas.Helpers
             Environment = environment;
             InkRuntime = inkRuntime;
             WinRtInkOverlayHandle = winRtInkOverlayHandle;
+            GpuInkState = gpuInkState;
+            MemoryRuntime = memoryRuntime;
         }
 
         public bool WinRtInkActive { get; }
@@ -82,6 +86,8 @@ namespace Ink_Canvas.Helpers
         public string Environment { get; }
         public string InkRuntime { get; }
         public IntPtr WinRtInkOverlayHandle { get; }
+        public string GpuInkState { get; }
+        public string MemoryRuntime { get; }
     }
 
     internal readonly struct HudWinRtCanvasSnapshot

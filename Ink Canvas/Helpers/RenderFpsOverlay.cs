@@ -44,12 +44,14 @@ namespace Ink_Canvas.Helpers
         private readonly TextBlock _contextSection;
         private readonly HudRow _inputRow;
         private readonly HudRow _canvasBackendRow;
+        private readonly HudRow _gpuInkRow;
         private readonly HudRow _wpfSurfaceRow;
         private readonly HudRow _recognitionRow;
 
         private readonly TextBlock _runtimeSection;
         private readonly HudRow _environmentRow;
         private readonly HudRow _inkRuntimeRow;
+        private readonly HudRow _memoryRow;
         private readonly TextBlock _inputDetailHeader;
         private readonly TextBlock _inputDetailText;
         private readonly TextBlock _emptyText;
@@ -118,10 +120,12 @@ namespace Ink_Canvas.Helpers
             _panel.Children.Add(_contextSection);
             _inputRow = CreateRow("输入");
             _canvasBackendRow = CreateRow("画布");
+            _gpuInkRow = CreateRow("GPU 干墨");
             _wpfSurfaceRow = CreateRow("WPF");
             _recognitionRow = CreateRow("识别");
             _panel.Children.Add(_inputRow.Root);
             _panel.Children.Add(_canvasBackendRow.Root);
+            _panel.Children.Add(_gpuInkRow.Root);
             _panel.Children.Add(_wpfSurfaceRow.Root);
             _panel.Children.Add(_recognitionRow.Root);
 
@@ -129,8 +133,10 @@ namespace Ink_Canvas.Helpers
             _panel.Children.Add(_runtimeSection);
             _environmentRow = CreateRow("环境");
             _inkRuntimeRow = CreateRow("墨迹");
+            _memoryRow = CreateRow("内存");
             _panel.Children.Add(_environmentRow.Root);
             _panel.Children.Add(_inkRuntimeRow.Root);
+            _panel.Children.Add(_memoryRow.Root);
 
             _inputDetailHeader = CreateSectionHeader("输入详情");
             _inputDetailHeader.Margin = new Thickness(0, 5, 0, 0);
@@ -252,10 +258,12 @@ namespace Ink_Canvas.Helpers
             {
                 SetContextValue(_inputRow, "--");
                 SetContextValue(_canvasBackendRow, "--");
+                SetContextValue(_gpuInkRow, "--");
                 SetContextValue(_wpfSurfaceRow, "--");
                 SetContextValue(_recognitionRow, "--");
                 SetContextValue(_environmentRow, "--");
                 SetContextValue(_inkRuntimeRow, "--");
+                SetContextValue(_memoryRow, "--");
                 _inputDetailHeader.Visibility = Visibility.Collapsed;
                 _inputDetailText.Text = string.Empty;
                 _inputDetailText.Visibility = Visibility.Collapsed;
@@ -264,10 +272,12 @@ namespace Ink_Canvas.Helpers
 
             SetContextValue(_inputRow, runtime.InputPath);
             SetBackendValue(_canvasBackendRow, runtime.CanvasInkBackend);
+            SetBackendValue(_gpuInkRow, runtime.GpuInkState);
             SetContextValue(_wpfSurfaceRow, runtime.WpfSurface);
             SetBackendValue(_recognitionRow, runtime.RecognitionEngine);
             SetContextValue(_environmentRow, runtime.Environment);
             SetContextValue(_inkRuntimeRow, runtime.InkRuntime);
+            SetContextValue(_memoryRow, runtime.MemoryRuntime);
 
             bool showInputDetails = settings.ShowInputPath
                 && !string.IsNullOrWhiteSpace(runtime.InputDetails);
@@ -416,17 +426,22 @@ namespace Ink_Canvas.Helpers
 
             SetRowVisibility(_inputRow, settings.ShowInputPath);
             SetRowVisibility(_canvasBackendRow, settings.ShowCanvasBackend);
+            SetRowVisibility(_gpuInkRow, settings.ShowGpuInk);
             SetRowVisibility(_wpfSurfaceRow, settings.ShowWpfSurface);
             SetRowVisibility(_recognitionRow, settings.ShowRecognitionEngine);
             bool anyContext = settings.ShowInputPath
                 || settings.ShowCanvasBackend
+                || settings.ShowGpuInk
                 || settings.ShowWpfSurface
                 || settings.ShowRecognitionEngine;
             _contextSection.Visibility = anyContext ? Visibility.Visible : Visibility.Collapsed;
 
             SetRowVisibility(_environmentRow, settings.ShowEnvironment);
             SetRowVisibility(_inkRuntimeRow, settings.ShowInkRuntime);
-            bool anyRuntime = settings.ShowEnvironment || settings.ShowInkRuntime;
+            SetRowVisibility(_memoryRow, settings.ShowMemory);
+            bool anyRuntime = settings.ShowEnvironment
+                || settings.ShowInkRuntime
+                || settings.ShowMemory;
             _runtimeSection.Visibility = anyRuntime ? Visibility.Visible : Visibility.Collapsed;
 
             _emptyText.Visibility = anyFrame || anyContext || anyRuntime
@@ -458,14 +473,17 @@ namespace Ink_Canvas.Helpers
             {
                 row.Value.Foreground = ActiveRed;
             }
-            else if (value.Contains("已连接") || value.Contains("已启动"))
-            {
-                row.Value.Foreground = ActiveGreen;
-            }
-            else if (value.Contains("等待") || value.Contains("未启动")
+            else if (value.Contains("回退") || value.Contains("降级")
+                || value.Contains("等待") || value.Contains("未启动")
+                || value.Contains("未启用") || value.Contains("未初始化")
                 || value.Contains("待命") || value.Contains("准备启动"))
             {
                 row.Value.Foreground = ActiveAmber;
+            }
+            else if (value.Contains("已连接") || value.Contains("已启动")
+                || value.Contains("已启用"))
+            {
+                row.Value.Foreground = ActiveGreen;
             }
             else
             {
@@ -504,7 +522,7 @@ namespace Ink_Canvas.Helpers
                 VerticalAlignment = VerticalAlignment.Top
             };
             var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(66) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Grid.SetColumn(valueText, 1);
             grid.Children.Add(labelText);

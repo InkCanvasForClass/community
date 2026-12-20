@@ -1,11 +1,13 @@
+using System;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.SettingsHost;
 
 namespace Ink_Canvas
 {
     public partial class MainWindow
     {
         /// <summary>
-        /// 为右上角 HUD 汇总当前输入、渲染与识别后端状态。只在 UI 线程读取。
+        /// 为右上角 HUD 汇总当前输入、渲染、GPU 干墨、识别后端与内存状态。只在 UI 线程读取。
         /// </summary>
         internal HudRuntimeSnapshot DescribeHudRuntimeSnapshot()
         {
@@ -41,27 +43,43 @@ namespace Ink_Canvas
                 : null;
 
             bool winRtActive = IsWinRTInkPipelineAvailable;
+            bool gpuActive = IsGpuInkActive;
             string canvasInkBackend;
             if (winRtActive)
             {
-                canvasInkBackend = "WinRT InkPresenter · DComp";
+                canvasInkBackend = gpuActive
+                    ? "WinRT 湿墨(DComp) · D3D11 GPU 干墨"
+                    : "WinRT InkPresenter · DComp";
             }
             else if (Settings?.Canvas?.UseWinRTInk == true)
             {
-                canvasInkBackend = "WinRT · " + DescribeWinRTInkPipelineState();
+                canvasInkBackend = "WinRT · " + DescribeWinRTInkPipelineState()
+                    + (gpuActive ? " · GPU 干墨" : "");
             }
             else if (_rawInputInitialized && IsRawInputStackEnabled)
             {
-                canvasInkBackend = "RawInput 湿墨 · WPF";
+                canvasInkBackend = gpuActive
+                    ? "RawInput 湿墨 · D3D11 GPU 干墨"
+                    : "RawInput 湿墨 · WPF";
             }
             else
             {
-                canvasInkBackend = "WPF InkCanvas";
+                canvasInkBackend = gpuActive
+                    ? "WPF 湿墨 · D3D11 GPU 干墨"
+                    : "WPF InkCanvas";
             }
+
+            string gpuInkState = DescribeGpuInkState();
 
             string wpfSurface = IsUsingWindowChromeRendering
                 ? "WindowChrome · DWM"
                 : "分层窗口 · AllowsTransparency";
+            if (IsScreenBackgroundFrozen)
+                wpfSurface += " · 冻结背景";
+            if (IsCurrentPageFrozen)
+                wpfSurface += " · 冻结墨迹";
+            if (IsTransparentHitThrough)
+                wpfSurface += " · 穿透";
 
             var recognitionMode = ShapeRecognitionRouter.FromSettingsInt(
                 Settings?.InkToShape?.ShapeRecognitionEngine ?? 0);
@@ -89,7 +107,17 @@ namespace Ink_Canvas
                     break;
             }
             if (Settings?.InkToShape?.IsInkToShapeEnabled != true)
+            {
                 recognitionEngine += " · 形状识别关";
+            }
+            else
+            {
+                bool solidGeo = Settings.InkToShape.EnableSolidGeometryRecognition;
+                int ctxCount = Settings.InkToShape.SolidGeometryContextStrokeCount;
+                recognitionEngine += solidGeo
+                    ? $" · 立体几何开({ctxCount}笔)"
+                    : " · 立体几何关";
+            }
 
             var pieces = RenderPacingController.DescribeEnvironment();
             double budgetMs = RenderPacingController.FrameBudgetMs;
@@ -117,6 +145,40 @@ namespace Ink_Canvas
                 inkRuntime = "墨迹线程 关闭";
             }
 
+            string ptrMode = (Settings?.Canvas?.PointerBrushTipMode ?? 0) switch
+            {
+                1 => "固定",
+                _ => "模拟"
+            };
+            string penMode = (Settings?.Canvas?.PenPressureWidthMode ?? 0) switch
+            {
+                1 => "模拟",
+                2 => "固定",
+                _ => "压感"
+            };
+            inkRuntime += $" · 笔宽 指针:{ptrMode}/笔:{penMode}";
+
+            double managedMb = GC.GetTotalMemory(false) / (1024.0 * 1024.0);
+            int g0 = GC.CollectionCount(0);
+            int g1 = GC.CollectionCount(1);
+            int g2 = GC.CollectionCount(2);
+            int historyCount = timeMachine?.HistoryCount ?? 0;
+            int baselineCount = timeMachine?.BaselineCount ?? 0;
+            string historyText = baselineCount > 0
+                ? $"{historyCount}(基线{baselineCount})"
+                : $"{historyCount}";
+            string memoryRuntime;
+            if (PerformanceMonitorHelper.TryGetCurrentProcessMemoryMb(out double wsMb, out double privMb))
+            {
+                memoryRuntime = privMb > 0
+                    ? $"工作集 {wsMb:F0}MB · 专用 {privMb:F0}MB · 托管 {managedMb:F0}MB · GC {g0}/{g1}/{g2} · 撤销 {historyText} · 设置缓存 {SettingsPageCache.Count}/{SettingsPageCache.MaxCachedPages}"
+                    : $"工作集 {wsMb:F0}MB · 托管 {managedMb:F0}MB · GC {g0}/{g1}/{g2} · 撤销 {historyText} · 设置缓存 {SettingsPageCache.Count}/{SettingsPageCache.MaxCachedPages}";
+            }
+            else
+            {
+                memoryRuntime = $"托管 {managedMb:F0}MB · GC {g0}/{g1}/{g2} · 撤销 {historyText} · 设置缓存 {SettingsPageCache.Count}/{SettingsPageCache.MaxCachedPages}";
+            }
+
             return new HudRuntimeSnapshot(
                 winRtActive,
                 inputPath,
@@ -126,7 +188,9 @@ namespace Ink_Canvas
                 recognitionEngine,
                 pieces,
                 inkRuntime,
-                WinRtInkOverlayHandle);
+                WinRtInkOverlayHandle,
+                gpuInkState,
+                memoryRuntime);
         }
     }
 }

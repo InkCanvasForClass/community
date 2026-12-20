@@ -83,6 +83,42 @@ namespace Ink_Canvas.Helpers
         /// <summary>Whether monitoring is active.</summary>
         public static bool IsMonitoring => _isMonitoring;
 
+        /// <summary>
+        /// Zero-handle-allocation process memory snapshot using the current-process pseudo-handle (-1).
+        /// </summary>
+        internal static bool TryGetCurrentProcessMemoryMb(out double workingSetMb, out double privateMb)
+        {
+            workingSetMb = 0;
+            privateMb = 0;
+            try
+            {
+                var counters = new PROCESS_MEMORY_COUNTERS
+                {
+                    cb = (uint)Marshal.SizeOf<PROCESS_MEMORY_COUNTERS>()
+                };
+                if (GetProcessMemoryInfo(new IntPtr(-1), out counters, counters.cb))
+                {
+                    workingSetMb = counters.WorkingSetSize.ToInt64() / (1024.0 * 1024.0);
+                    privateMb = counters.PrivateUsage.ToInt64() / (1024.0 * 1024.0);
+                    return workingSetMb > 0;
+                }
+            }
+            catch
+            {
+                // Fall back to Environment.WorkingSet below.
+            }
+
+            try
+            {
+                workingSetMb = Environment.WorkingSet / (1024.0 * 1024.0);
+                return workingSetMb > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         /// <summary>Number of samples collected this session.</summary>
         public static int SampleCount { get; private set; }
 

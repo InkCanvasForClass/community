@@ -11,6 +11,7 @@ using System.Windows.Controls;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using Ink_Canvas;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink.Gpu;
 using Ink_Canvas.Plugins;
@@ -417,6 +418,57 @@ namespace InkCanvas.PPT.Tests
             finally
             {
                 allowWarpProp?.SetValue(null, previousAllowWarp);
+            }
+        });
+
+        [Fact]
+        public void HudSettingsAndMemoryDiagnosticsHaveValidDefaults()
+        {
+            var hud = new HudDisplaySettings();
+            Assert.True(hud.ShowGpuInk);
+            Assert.True(hud.ShowMemory);
+
+            bool ok = PerformanceMonitorHelper.TryGetCurrentProcessMemoryMb(out double workingSetMb, out double privateMb);
+            Assert.True(ok);
+            Assert.True(workingSetMb > 0);
+            Assert.True(privateMb >= 0);
+
+            var snapshot = new HudRuntimeSnapshot(
+                winRtInkActive: false,
+                inputPath: "RawInput 进程内",
+                inputDetails: null,
+                canvasInkBackend: "RawInput 湿墨 · D3D11 GPU 干墨",
+                wpfSurface: "WindowChrome · DWM",
+                recognitionEngine: "Auto → WinRT",
+                environment: "60Hz",
+                inkRuntime: "墨迹线程 关闭",
+                winRtInkOverlayHandle: IntPtr.Zero,
+                gpuInkState: "已启用 · D3D11 硬件 11_1 SM5.0",
+                memoryRuntime: "工作集 100MB");
+            Assert.Equal("已启用 · D3D11 硬件 11_1 SM5.0", snapshot.GpuInkState);
+            Assert.Equal("工作集 100MB", snapshot.MemoryRuntime);
+        }
+
+        [Fact]
+        public Task GpuInkD3D11EngineDescribeHudStatusFormatsHealthyState() => TestWorkspace.OnSta(() =>
+        {
+            bool previousAllowWarp = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                using var engine = GpuInkD3D11Engine.TryCreate();
+                if (engine == null)
+                    return;
+
+                string status = engine.DescribeHudStatus(cachedStrokeCount: 12, hasPreviewTransform: true);
+                Assert.Contains("已启用", status);
+                Assert.Contains("D3D11", status);
+                Assert.Contains("12笔", status);
+                Assert.Contains("预览变换", status);
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousAllowWarp;
             }
         });
     }

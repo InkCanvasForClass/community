@@ -105,7 +105,15 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _batchedPathVerified;
         private bool _singleStrokePathVerified;
         private bool _needsFullRedrawAfterRecovery;
+        private string _lastFailureReason;
         private ID3D11Texture2D _probeTexture;
+
+        internal static string LastCreateFailureReason { get; private set; }
+        internal string LastFailureReason => _lastFailureReason;
+        internal bool IsBatchingDisabled => _batchingDisabled;
+        internal bool IsD3D9BridgeFailed => _d3d9BridgeFailed;
+        internal bool DeviceLostRecovered => _deviceLostRecoveryAttempted && IsHealthy;
+        internal int SceneSegmentCount => _sceneTotalSegmentsLod0;
 
         internal bool ConsumeNeedsFullRedraw()
         {
@@ -165,6 +173,46 @@ namespace Ink_Canvas.Ink.Gpu
             ? "none"
             : $"{(_isHardware ? "hw" : "warp")} {_device.FeatureLevel} SM{(_device.FeatureLevel < FeatureLevel.Level_11_0 ? "4.0" : "5.0")}";
 
+        internal string DescribeHudStatus(int cachedStrokeCount, bool hasPreviewTransform)
+        {
+            if (!IsHealthy)
+            {
+                return string.IsNullOrWhiteSpace(_lastFailureReason)
+                    ? "故障 · 已回退 WPF"
+                    : $"故障({_lastFailureReason}) · 已回退 WPF";
+            }
+
+            string hwText = _isHardware ? "硬件" : "WARP";
+            string flText = _device == null
+                ? "--"
+                : _device.FeatureLevel.ToString().Replace("Level_", string.Empty);
+            string smText = _device != null && _device.FeatureLevel < FeatureLevel.Level_11_0
+                ? "SM4.0"
+                : "SM5.0";
+            string presentText = UsingD3DImage
+                ? "D3DImage"
+                : _d3d9BridgeFailed
+                    ? "WriteableBitmap(D3D9Ex回退)"
+                    : PreferWriteableBitmapPresent
+                        ? "WriteableBitmap(Win7/偏好)"
+                        : "WriteableBitmap";
+            string batchText = _batchingDisabled
+                ? "逐笔(批量降级)"
+                : HasSceneCache
+                    ? $"批量(缓存 {_sceneTotalSegmentsLod0}段)"
+                    : "批量";
+            string surfaceText = _pixelWidth > 0 && _pixelHeight > 0
+                ? $"{_pixelWidth}×{_pixelHeight}"
+                : "表面空闲已释放";
+
+            string status = $"已启用 · D3D11 {hwText} {flText} {smText} · {presentText} · {batchText} · {surfaceText} · {cachedStrokeCount}笔";
+            if (hasPreviewTransform)
+                status += " · 预览变换";
+            if (DeviceLostRecovered)
+                status += " · 设备已恢复";
+            return status;
+        }
+
         /// <summary>
         /// 缺少硬件 D3D11 设备时，是否允许退回 WARP 软件光栅化。
         /// 默认关闭：WARP 没有 D3D9Ex/D3DImage 直通，每帧都要把整块位图回读再交给 WPF，
@@ -200,11 +248,14 @@ namespace Ink_Canvas.Ink.Gpu
 
         public static GpuInkD3D11Engine TryCreate()
         {
+            LastCreateFailureReason = null;
             var engine = new GpuInkD3D11Engine();
             try
             {
                 if (!engine.Initialize())
                 {
+                    if (string.IsNullOrWhiteSpace(LastCreateFailureReason))
+                        LastCreateFailureReason = engine._lastFailureReason ?? "D3D11 初始化失败";
                     engine.Dispose();
                     return null;
                 }
@@ -212,6 +263,7 @@ namespace Ink_Canvas.Ink.Gpu
             }
             catch (Exception ex)
             {
+                LastCreateFailureReason = ex.Message;
                 LogHelper.WriteLogToFile($"[GpuInk] D3D11 初始化异常: {ex.Message}", LogHelper.LogType.Warning);
                 engine.Dispose();
                 return null;
@@ -231,10 +283,18 @@ namespace Ink_Canvas.Ink.Gpu
                 // 画面会长时间空白，所以默认不启用。
                 LogHelper.WriteLogToFile("[GpuInk] 没有可用的硬件 D3D11 (Feature Level 10_0+) 设备，不启用 GPU 墨迹渲染器", LogHelper.LogType.Warning);
                 if (!AllowSoftwareRasterizer)
+                {
+                    _lastFailureReason = "无硬件 D3D11 设备";
+                    LastCreateFailureReason = _lastFailureReason;
                     return false;
+                }
                 LogHelper.WriteLogToFile("[GpuInk] INKCANVAS_GPU_INK_ALLOW_WARP=1，强制使用 WARP 软件光栅化（仅供排查）", LogHelper.LogType.Warning);
                 if (!TryCreateDevice(DriverType.Warp, out _device, out _context))
+                {
+                    _lastFailureReason = "WARP 设备创建失败";
+                    LastCreateFailureReason = _lastFailureReason;
                     return false;
+                }
                 _isHardware = false;
             }
             else
@@ -247,6 +307,8 @@ namespace Ink_Canvas.Ink.Gpu
             bool useSm4Shaders = _device.FeatureLevel < FeatureLevel.Level_11_0;
             if (useSm4Shaders && !SupportsStructuredBuffersViaShader4X())
             {
+                _lastFailureReason = "SM4.0 不支持结构化缓冲区";
+                LastCreateFailureReason = _lastFailureReason;
                 LogHelper.WriteLogToFile("[GpuInk] Feature Level 10.x 设备不支持通过 Shader Model 4.x 读取结构化缓冲区，不启用 GPU 墨迹渲染器", LogHelper.LogType.Warning);
                 return false;
             }
@@ -255,6 +317,8 @@ namespace Ink_Canvas.Ink.Gpu
             byte[] psBytes = LoadEmbeddedResource(useSm4Shaders ? PsSm4ResourceName : PsResourceName);
             if (vsBytes == null || psBytes == null)
             {
+                _lastFailureReason = "着色器字节码缺失";
+                LastCreateFailureReason = _lastFailureReason;
                 LogHelper.WriteLogToFile("[GpuInk] 找不到内嵌着色器字节码资源", LogHelper.LogType.Warning);
                 return false;
             }
@@ -706,24 +770,31 @@ namespace Ink_Canvas.Ink.Gpu
                 }
 
                 LogHelper.WriteLogToFile($"[GpuInk] GPU 墨迹渲染校验失败（{detail}），回退到 WPF InkPresenter", LogHelper.LogType.Warning);
+                _lastFailureReason = "渲染校验失败";
                 _isHealthy = false;
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[GpuInk] RenderFull 失败: {ex.Message}", LogHelper.LogType.Warning);
+                _lastFailureReason = "设备异常";
                 if (!HandleDeviceFailure() || !CanRender)
                 {
+                    _lastFailureReason = "设备恢复失败";
                     _isHealthy = false;
                     return;
                 }
                 try
                 {
                     if (!TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview, previewScale))
+                    {
+                        _lastFailureReason = "渲染校验失败";
                         _isHealthy = false;
+                    }
                 }
                 catch (Exception retryEx)
                 {
                     LogHelper.WriteLogToFile($"[GpuInk] 恢复后重绘失败: {retryEx.Message}", LogHelper.LogType.Warning);
+                    _lastFailureReason = "设备恢复失败";
                     _isHealthy = false;
                 }
             }
@@ -1277,13 +1348,16 @@ namespace Ink_Canvas.Ink.Gpu
                 }
 
                 LogHelper.WriteLogToFile($"[GpuInk] 增量绘制的墨迹校验失败（{detail}），回退到 WPF InkPresenter", LogHelper.LogType.Warning);
+                _lastFailureReason = "渲染校验失败";
                 _isHealthy = false;
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[GpuInk] RenderIncrementalAppend 失败: {ex.Message}", LogHelper.LogType.Warning);
+                _lastFailureReason = "设备异常";
                 if (!HandleDeviceFailure() || !CanRender)
                 {
+                    _lastFailureReason = "设备恢复失败";
                     _isHealthy = false;
                     return;
                 }
@@ -1960,6 +2034,7 @@ namespace Ink_Canvas.Ink.Gpu
             if (_disposed) return false;
             if (_deviceLostRecoveryAttempted)
             {
+                _lastFailureReason = "设备恢复失败";
                 _isHealthy = false;
                 return false;
             }
@@ -1969,16 +2044,21 @@ namespace Ink_Canvas.Ink.Gpu
             ReleaseAllResources();
             if (!Initialize(preserveD3D9Failure: true))
             {
+                _lastFailureReason ??= "设备恢复失败";
                 _isHealthy = false;
                 return false;
             }
             if (w > 0 && h > 0 && !EnsureSurfaceSize(w, h))
             {
+                _lastFailureReason = "设备恢复失败";
                 _isHealthy = false;
                 return false;
             }
             if (_isHealthy)
+            {
+                _lastFailureReason = null;
                 _needsFullRedrawAfterRecovery = true;
+            }
             return _isHealthy;
         }
 

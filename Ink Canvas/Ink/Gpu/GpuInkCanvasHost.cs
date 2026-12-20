@@ -61,6 +61,9 @@ namespace Ink_Canvas.Ink.Gpu
         private DispatcherTimer _idleReleaseTimer;
         private static readonly TimeSpan IdleSurfaceReleaseDelay = TimeSpan.FromSeconds(15);
 
+        internal static string LastAttachFailureReason { get; private set; }
+        internal string FallbackReason { get; private set; }
+
         public bool IsActive => !_disposed && _engine != null && _engine.IsHealthy;
         public bool IsHardware => _engine?.IsHardware == true;
         public bool UsingD3DImage => _engine?.UsingD3DImage == true;
@@ -70,6 +73,16 @@ namespace Ink_Canvas.Ink.Gpu
         public bool HasPreviewTransform => _hasPreviewTransform;
         internal Transform VisualTransform => _gpuVisual.Transform;
         internal GpuInkD3D11Engine Engine => _engine;
+
+        internal string DescribeHudStatus()
+        {
+            if (IsActive)
+                return _engine.DescribeHudStatus(_strokeCache.Count, _hasPreviewTransform);
+
+            return string.IsNullOrWhiteSpace(FallbackReason)
+                ? "未启用 · 已回退 WPF"
+                : $"故障({FallbackReason}) · 已回退 WPF";
+        }
 
         private GpuInkCanvasHost(
             InkCanvas inkCanvas,
@@ -108,7 +121,12 @@ namespace Ink_Canvas.Ink.Gpu
 
         public static GpuInkCanvasHost TryAttach(InkCanvas inkCanvas)
         {
-            if (inkCanvas == null) return null;
+            LastAttachFailureReason = null;
+            if (inkCanvas == null)
+            {
+                LastAttachFailureReason = "InkCanvas 为空";
+                return null;
+            }
 
             try
             {
@@ -118,6 +136,7 @@ namespace Ink_Canvas.Ink.Gpu
                 var presenter = presenterField?.GetValue(inkCanvas) as InkPresenter;
                 if (presenter == null)
                 {
+                    LastAttachFailureReason = "无法获取 InkPresenter";
                     LogHelper.WriteLogToFile("[GpuInk] 无法获取 InkCanvas._inkPresenter，回退 WPF 渲染", LogHelper.LogType.Warning);
                     return null;
                 }
@@ -126,6 +145,7 @@ namespace Ink_Canvas.Ink.Gpu
                 var renderer = rendererField?.GetValue(presenter);
                 if (renderer == null)
                 {
+                    LastAttachFailureReason = "无法获取 WPF Renderer";
                     LogHelper.WriteLogToFile("[GpuInk] 无法获取 InkPresenter._renderer，回退 WPF 渲染", LogHelper.LogType.Warning);
                     return null;
                 }
@@ -137,6 +157,7 @@ namespace Ink_Canvas.Ink.Gpu
 
                 if (strokesProp == null || rootVisual == null || !strokesProp.CanWrite)
                 {
+                    LastAttachFailureReason = "Renderer 内部成员不匹配";
                     LogHelper.WriteLogToFile("[GpuInk] WPF Renderer 内部成员不匹配，回退 WPF 渲染", LogHelper.LogType.Warning);
                     return null;
                 }
@@ -147,6 +168,7 @@ namespace Ink_Canvas.Ink.Gpu
                 var engine = GpuInkD3D11Engine.TryCreate();
                 if (engine == null)
                 {
+                    LastAttachFailureReason = GpuInkD3D11Engine.LastCreateFailureReason ?? "D3D11 引擎创建失败";
                     LogHelper.WriteLogToFile("[GpuInk] D3D11 引擎创建失败，回退 WPF 渲染", LogHelper.LogType.Warning);
                     return null;
                 }
@@ -155,6 +177,7 @@ namespace Ink_Canvas.Ink.Gpu
             }
             catch (Exception ex)
             {
+                LastAttachFailureReason = ex.Message;
                 LogHelper.WriteLogToFile($"[GpuInk] 挂载失败，回退 WPF 渲染: {ex.Message}", LogHelper.LogType.Warning);
                 return null;
             }
@@ -338,6 +361,7 @@ namespace Ink_Canvas.Ink.Gpu
                 _fullRedrawNeeded = true;
 
             bool didFullRedraw = false;
+            bool renderedFrame = false;
             if (_fullRedrawNeeded)
             {
                 var items = BuildOrderedItemList(strokes);
@@ -366,6 +390,7 @@ namespace Ink_Canvas.Ink.Gpu
                     _engine.RenderFull(items, new System.Numerics.Vector4((float)_dpiX, (float)_dpiY, 0f, 0f), System.Numerics.Vector4.Zero, _sceneVersion);
                 }
                 didFullRedraw = true;
+                renderedFrame = true;
             }
             else if (_hasDirtyRect)
             {
@@ -381,10 +406,12 @@ namespace Ink_Canvas.Ink.Gpu
                 {
                     _engine.RenderFull(items, (float)_dpiX, (float)_dpiY);
                     didFullRedraw = true;
+                    renderedFrame = true;
                 }
                 else if (dirtyArea > 0)
                 {
                     _engine.RenderDirtyRect(items, dirtyPx, (float)_dpiX, (float)_dpiY);
+                    renderedFrame = true;
                 }
             }
             else if (_pendingAppend.Count > 0)
@@ -398,6 +425,7 @@ namespace Ink_Canvas.Ink.Gpu
                 }
                 ClearPendingAppend();
                 _engine.RenderIncrementalAppend(appendItems, (float)_dpiX, (float)_dpiY);
+                renderedFrame = true;
             }
 
             if (_engine.ConsumeNeedsFullRedraw() && _engine.IsHealthy)
@@ -405,6 +433,7 @@ namespace Ink_Canvas.Ink.Gpu
                 var recoveryItems = BuildOrderedItemList(strokes);
                 _engine.RenderFull(recoveryItems, new System.Numerics.Vector4((float)_dpiX, (float)_dpiY, 0f, 0f), System.Numerics.Vector4.Zero, _sceneVersion);
                 didFullRedraw = true;
+                renderedFrame = true;
             }
 
             if (!_engine.IsHealthy)
@@ -412,6 +441,9 @@ namespace Ink_Canvas.Ink.Gpu
                 DetachRendererFallback();
                 return;
             }
+
+            if (renderedFrame)
+                HudDiagnosticsRuntime.NotifyCanvasActivity();
 
             UpdateVisualDrawing(pxW / _dpiX, pxH / _dpiY, forceRedraw: didFullRedraw);
         }
@@ -819,6 +851,9 @@ namespace Ink_Canvas.Ink.Gpu
         private void DetachRendererFallback()
         {
             if (_disposed) return;
+            FallbackReason = string.IsNullOrWhiteSpace(_engine?.LastFailureReason)
+                ? "渲染器不可用"
+                : _engine.LastFailureReason;
             LogHelper.WriteLogToFile("[GpuInk] 渲染器不可用，自动回退到 WPF InkPresenter", LogHelper.LogType.Warning);
             Dispose();
         }

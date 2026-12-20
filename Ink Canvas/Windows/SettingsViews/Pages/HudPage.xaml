@@ -74,15 +74,23 @@
         </handy:SettingsCard>
 
         <handy:SettingsCard Header="画布墨迹后端"
-                            Description="显示当前实际走 WPF InkCanvas、RawInput 湿墨还是 WinRT InkPresenter，并标出 WinRT 被 RawInput、工具或启动故障阻塞的原因。">
+                            Description="显示当前湿墨与干墨实际路径（WPF InkCanvas、RawInput 湿墨、WinRT InkPresenter 与 D3D11 GPU 干墨），并标出 WinRT 阻塞原因。">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Draw}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowCanvasBackend" />
         </handy:SettingsCard>
 
+        <handy:SettingsCard Header="GPU 干墨"
+                            Description="显示 D3D11 GPU 干墨引擎的设备特性级别、SM5.0/SM4.0 着色器、呈现路径（D3DImage / WriteableBitmap）、批量缓存、表面尺寸与回退原因。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.MapLayers}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowGpuInk" />
+        </handy:SettingsCard>
+
         <handy:SettingsCard Header="WPF 呈现方式"
-                            Description="显示主窗口当前使用分层窗口还是 WindowChrome / DWM 合成。">
+                            Description="显示主窗口当前使用分层窗口还是 WindowChrome / DWM 合成，以及冻结背景、冻结墨迹和穿透状态。">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Window}" />
             </handy:SettingsCard.HeaderIcon>
@@ -90,7 +98,7 @@
         </handy:SettingsCard>
 
         <handy:SettingsCard Header="识别引擎"
-                            Description="显示形状识别当前解析到 IACore、WinRT 或 Auto 的实际落点；IACore 同时显示 IPC helper 是否连接成功、PID 或失败原因。">
+                            Description="显示形状识别当前解析到 IACore、WinRT 或 Auto 的实际落点、IPC helper 状态，以及立体几何语义识别开关。">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Library}" />
             </handy:SettingsCard.HeaderIcon>
@@ -109,11 +117,19 @@
         </handy:SettingsCard>
 
         <handy:SettingsCard Header="墨迹线程与延迟"
-                            Description="多线程湿墨是否就绪、待处理批次、活动槽和输入延迟分段。">
+                            Description="多线程湿墨是否就绪、待处理批次、活动槽、输入延迟分段与分设备笔宽模式。">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Speed}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowInkRuntime" />
+        </handy:SettingsCard>
+
+        <handy:SettingsCard Header="内存与缓存"
+                            Description="显示进程工作集、专用提交内存、托管堆、GC 次数、撤销历史与设置页 LRU 缓存占用。">
+            <handy:SettingsCard.HeaderIcon>
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Health}" />
+            </handy:SettingsCard.HeaderIcon>
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowMemory" />
         </handy:SettingsCard>
 
     </handy:SimpleStackPanel>

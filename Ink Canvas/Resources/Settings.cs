@@ -550,6 +550,12 @@ namespace Ink_Canvas
 
         [JsonProperty("showInkRuntime")]
         public bool ShowInkRuntime { get; set; } = true;
+
+        [JsonProperty("showGpuInk")]
+        public bool ShowGpuInk { get; set; } = true;
+
+        [JsonProperty("showMemory")]
+        public bool ShowMemory { get; set; } = true;
     }
 
     public class Canvas

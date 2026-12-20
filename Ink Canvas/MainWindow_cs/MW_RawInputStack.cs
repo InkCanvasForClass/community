@@ -3274,11 +3274,21 @@ namespace Ink_Canvas
                   + $"权限={(_rawInputHelperClient?.HelperElevated == true ? "管理员" : "普通")} "
                   + $"丢弃={_rawInputHelperClient?.DroppedItems ?? 0}"
                 : (parentElevated ? "进程内线程（管理员权限）" : "进程内线程");
+            int penDeviceCount = _rawInputUsesHelper
+                ? Math.Max(_rawPenDeviceHandles.Count, _rawInputHelperClient?.PenDeviceCount ?? 0)
+                : _rawPenDeviceHandles.Count;
             int touchDeviceCount = _rawInputUsesHelper
-                ? Math.Max(_rawHidDeviceHandles.Count,
-                    (_rawInputHelperClient?.TouchDeviceCount ?? 0)
-                    + (_rawInputHelperClient?.PenDeviceCount ?? 0))
-                : _rawHidDeviceHandles.Count;
+                ? Math.Max(0, _rawInputHelperClient?.TouchDeviceCount ?? Math.Max(0, _rawHidDeviceHandles.Count - _rawPenDeviceHandles.Count))
+                : Math.Max(0, _rawHidDeviceHandles.Count - penDeviceCount);
+            string pointerSource = _lastCanvasPointerSource switch
+            {
+                CanvasPointerCursorSource.Pen => "手写笔",
+                CanvasPointerCursorSource.Touch => "触摸",
+                _ => "鼠标"
+            };
+            string cursorOverlay = _d3dMultiMouseCursorOverlay?.IsActive == true
+                ? $" | 多鼠标光标 {_d3dMultiMouseCursorOverlay.BackendName}({_d3dMultiMouseCursorOverlay.ActiveCursorCount})"
+                : (_d3dMultiMouseCursorInitFailed && _rawMultiMouseActive ? " | 多鼠标光标 WPF回退" : "");
 
             string promotedLine;
             if (_rawInputUsesHelper)
@@ -3303,10 +3313,10 @@ namespace Ink_Canvas
             string inkThread = Helpers.InkLiveRender.Enabled
                 ? "墨迹线程 " + Helpers.InkLiveRender.DescribeState()
                 : "墨迹线程 关闭";
-            return $"输入 RawInput（{source}）{continuous} | 数字化器 {touchDeviceCount} | 触点 {_rawContacts.Count} | 笔 {activeStrokes}\n"
-                 + $"鼠标 {RawMouseInput.DeviceCount} 只（{mouseMode}）| 鼠标笔 {activeMouseStrokes} | 同时活动 {RawMouseInput.ConcurrentActiveCount(RawMouseConcurrentSeconds)}\n"
+            return $"输入 RawInput（{source}）{continuous} | 触摸 {touchDeviceCount} / 笔 {penDeviceCount} | 触点 {_rawContacts.Count} | 笔 {activeStrokes}\n"
+                 + $"鼠标 {RawMouseInput.DeviceCount} 只（{mouseMode}）| 鼠标笔 {activeMouseStrokes} | 同时活动 {RawMouseInput.ConcurrentActiveCount(RawMouseConcurrentSeconds)}{cursorOverlay}\n"
                  + promotedLine + "\n"
-                 + $"帧 {_rawFrameCount} | 事件 {_rawEventCount} | WPF拦截 {_rawWpfSuppressedCount} | {_rawLastEvent} | {gesture} | {_rawLastDevice}\n"
+                 + $"帧 {_rawFrameCount} | 事件 {_rawEventCount} | WPF拦截 {_rawWpfSuppressedCount} | {_rawLastEvent} | {gesture} | 指针 {pointerSource} | {_rawLastDevice}\n"
                  + latency + " | " + inkThread;
         }
 
