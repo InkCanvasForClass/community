@@ -7,7 +7,6 @@ namespace Ink_Canvas.Controls
     {
         public Button CloseButtonControl => Shell?.CloseButtonControl;
         public Button SelectAllButton => SelectAllStrokesButton;
-        public ToggleSwitch TwoFingerTranslateToggle => ToggleSwitchSelectionTwoFingerTranslate;
         public ToggleSwitch TwoFingerZoomToggle => ToggleSwitchSelectionTwoFingerZoom;
         public ToggleSwitch TwoFingerRotationToggle => ToggleSwitchSelectionTwoFingerRotation;
 

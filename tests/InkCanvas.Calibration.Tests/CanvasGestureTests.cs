@@ -89,6 +89,7 @@ namespace InkCanvas.Calibration.Tests
                     RawInputRepeatedStrokesReleaseTransientState,
                     MouseCursorDefaultsAndCustomOverride,
                     SelectedInkHighlightAndTwoFingerGesturePolicies,
+                    SelectionBoxObbRotationUniformCornersEdgeStretchAndDeviceHandles,
                     RawInputGestureResumesAfterSingleFingerLift,
                     RawInputPenStylusUpSkipsBothHandlersAndClearsState,
                     PenWetToDryHandoffStabilityRules,
@@ -2534,16 +2535,24 @@ namespace InkCanvas.Calibration.Tests
             Check(highlightLayer.Visibility == Visibility.Visible && highlightLayer.Visuals.Count == 1,
                 "Selecting ink strokes must display SelectedInkHighlightLayer");
 
-            // Rotation disabled: translate + zoom still apply even with pen-mode gestures off & multi-touch on
+            // Translation must always remain forced ON even if IsEnableTwoFingerTranslateOnSelection is false
+            settings.Gesture.IsEnableTwoFingerTranslateOnSelection = false;
             var beforeBounds = stroke.GetBounds();
             Call(fixture.Window, "ApplySelectionTwoFingerTransform",
                 new Vector(50, 20), 1.5, 90.0, new Point(150, 100));
             var afterBounds = stroke.GetBounds();
             Check(Math.Abs(afterBounds.Width - beforeBounds.Width * 1.5) < 5.0
                   && afterBounds.Left > beforeBounds.Left + 10.0,
-                $"Expected selection translate+zoom without rotation, before={beforeBounds}, after={afterBounds}");
+                $"Expected selection translate+zoom without rotation (even when translate setting=false), before={beforeBounds}, after={afterBounds}");
             Check(afterBounds.Height < 25.0,
                 $"Rotation must remain disabled when IsEnableTwoFingerRotationOnSelection is false, got bounds={afterBounds}");
+
+            var popupContent = new SelectionOptionsPopupContent();
+            Check(popupContent.SelectAllButton != null
+                  && popupContent.TwoFingerZoomToggle != null
+                  && popupContent.TwoFingerRotationToggle != null
+                  && popupContent.FindName("ToggleSwitchSelectionTwoFingerTranslate") == null,
+                "SelectionOptionsPopupContent must remove the two-finger move toggle and keep select-all, zoom, and rotation");
 
             // Rotation enabled: 90 deg rotation rotates horizontal stroke into vertical
             settings.Gesture.IsEnableTwoFingerRotationOnSelection = true;
@@ -2556,6 +2565,109 @@ namespace InkCanvas.Calibration.Tests
             fixture.Window.ClearAllSelection();
             Check(highlightLayer.Visibility == Visibility.Collapsed,
                 "Clearing selection must hide SelectedInkHighlightLayer");
+        }
+
+        private static void SelectionBoxObbRotationUniformCornersEdgeStretchAndDeviceHandles()
+        {
+            var settings = TranslationSettings();
+            settings.Gesture.IsEnableTwoFingerZoomOnSelection = true;
+            settings.Gesture.IsEnableTwoFingerRotationOnSelection = false;
+            using var fixture = new Fixture(settings);
+            var highlightLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            var selectionOverlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "SelectedInkHighlightLayer", highlightLayer);
+            Set(fixture.Window, "ImageSelectionOverlay", selectionOverlay);
+
+            var stroke = new Stroke(new StylusPointCollection(new[]
+            {
+                new StylusPoint(100, 100),
+                new StylusPoint(260, 140)
+            }))
+            {
+                DrawingAttributes = new DrawingAttributes { Width = 4, Height = 4, Color = Colors.Blue }
+            };
+            fixture.Canvas.Strokes.Add(stroke);
+            fixture.Canvas.Select(new StrokeCollection(new[] { stroke }));
+            fixture.Window.UpdateCompositeSelectionOverlay();
+
+            // 1. Native InkCanvas move/resize must stay suppressed
+            Call(fixture.Window, "SuppressNativeInkCanvasSelectionAdorners");
+            Check(!fixture.Canvas.MoveEnabled && !fixture.Canvas.ResizeEnabled,
+                $"Expected native InkCanvas MoveEnabled=false and ResizeEnabled=false, got Move={fixture.Canvas.MoveEnabled}, Resize={fixture.Canvas.ResizeEnabled}");
+
+            // 2. OBB rotation keeps frame width/height constant and rotates angle
+            double initW = selectionOverlay.CurrentFrameWidth;
+            double initH = selectionOverlay.CurrentFrameHeight;
+            Check(initW > initH && Math.Abs(selectionOverlay.CurrentAngle) < 0.01,
+                $"Expected horizontal initial OBB at angle 0, got w={initW}, h={initH}, angle={selectionOverlay.CurrentAngle}");
+
+            fixture.Window.PrepareCompositeTransformBaseline();
+            fixture.Window.RotateCompositeSelection(45.0);
+            Check(Math.Abs(selectionOverlay.CurrentFrameWidth - initW) < 1.0
+                  && Math.Abs(selectionOverlay.CurrentFrameHeight - initH) < 1.0
+                  && Math.Abs(selectionOverlay.CurrentAngle - 45.0) < 0.5,
+                $"OBB rotation must preserve frame size and rotate angle to 45, got w={selectionOverlay.CurrentFrameWidth} (init {initW}), h={selectionOverlay.CurrentFrameHeight} (init {initH}), angle={selectionOverlay.CurrentAngle}");
+
+            // 3. Corner drag scales uniformly (aspect ratio preserved) and keeps angle
+            double initAspect = initW / initH;
+            fixture.Window.PrepareCompositeTransformBaseline();
+            fixture.Window.ResizeCompositeSelectionByCorner(new Vector(40, 10), ImageResizeCorner.BottomRight, lockAspect: true);
+            double scaledAspect = selectionOverlay.CurrentFrameWidth / selectionOverlay.CurrentFrameHeight;
+            Check(Math.Abs(scaledAspect - initAspect) < 0.01
+                  && Math.Abs(selectionOverlay.CurrentAngle - 45.0) < 0.5,
+                $"Corner drag must scale uniformly keeping aspect {initAspect:F3} and angle 45, got w={selectionOverlay.CurrentFrameWidth:F2}, h={selectionOverlay.CurrentFrameHeight:F2}, aspect={scaledAspect:F3}, angle={selectionOverlay.CurrentAngle:F2}");
+
+            // 4. Edge drag stretches 1 axis only (at angle 0)
+            fixture.Window.ClearAllSelection();
+            fixture.Canvas.Select(new StrokeCollection(new[] { stroke }));
+            fixture.Window.UpdateCompositeSelectionOverlay();
+            double baseW = selectionOverlay.CurrentFrameWidth;
+            double baseH = selectionOverlay.CurrentFrameHeight;
+            fixture.Window.PrepareCompositeTransformBaseline();
+            fixture.Window.ResizeCompositeSelectionByCorner(new Vector(30, 0), ImageResizeCorner.Right, lockAspect: false);
+            Check(Math.Abs((selectionOverlay.CurrentFrameWidth - baseW) - 30.0) < 0.5
+                  && Math.Abs(selectionOverlay.CurrentFrameHeight - baseH) < 0.5,
+                $"Right edge drag must stretch width by ~30 and keep height constant, before=({baseW:F2},{baseH:F2}), after=({selectionOverlay.CurrentFrameWidth:F2},{selectionOverlay.CurrentFrameHeight:F2})");
+
+            // 5. Device-adaptive handle visibility
+            fixture.Window.MarkCanvasPointerSource(isMouse: true);
+            Check(selectionOverlay.AreCornerHandlesVisible
+                  && selectionOverlay.AreEdgeHandlesVisible
+                  && selectionOverlay.IsRotationHandleVisible,
+                "Mouse mode must show corner, edge, and rotation handles");
+
+            fixture.Window.MarkCanvasPointerSource(isMouse: false, isPen: true);
+            Check(selectionOverlay.AreCornerHandlesVisible
+                  && selectionOverlay.AreEdgeHandlesVisible
+                  && selectionOverlay.IsRotationHandleVisible,
+                "Pen mode must show corner, edge, and rotation handles");
+
+            fixture.Window.MarkCanvasPointerSource(isMouse: false, isPen: false);
+            Check(!selectionOverlay.AreCornerHandlesVisible
+                  && selectionOverlay.AreEdgeHandlesVisible
+                  && selectionOverlay.IsRotationHandleVisible,
+                "Touch mode with Zoom=true, Rotation=false must hide corners, keep edges and rotation visible");
+
+            settings.Gesture.IsEnableTwoFingerRotationOnSelection = true;
+            fixture.Window.UpdateSelectionOverlayHandleVisibility();
+            Check(!selectionOverlay.AreCornerHandlesVisible
+                  && selectionOverlay.AreEdgeHandlesVisible
+                  && !selectionOverlay.IsRotationHandleVisible,
+                "Touch mode with Zoom=true, Rotation=true must hide corners and rotation, keep edges visible");
+
+            settings.Gesture.IsEnableTwoFingerZoomOnSelection = false;
+            fixture.Window.UpdateSelectionOverlayHandleVisibility();
+            Check(selectionOverlay.AreCornerHandlesVisible
+                  && selectionOverlay.AreEdgeHandlesVisible
+                  && !selectionOverlay.IsRotationHandleVisible,
+                "Touch mode with Zoom=false, Rotation=true must show corners and edges, hide rotation");
+
+            settings.Gesture.IsEnableTwoFingerRotationOnSelection = false;
+            fixture.Window.UpdateSelectionOverlayHandleVisibility();
+            Check(selectionOverlay.AreCornerHandlesVisible
+                  && selectionOverlay.AreEdgeHandlesVisible
+                  && selectionOverlay.IsRotationHandleVisible,
+                "Touch mode with Zoom=false, Rotation=false must show all handles");
         }
 
         private static void RawInputGestureResumesAfterSingleFingerLift()

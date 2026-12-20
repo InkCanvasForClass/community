@@ -52,21 +52,6 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Label Grid.Column="0"
-                           Content="{x:Static props:FloatingBarStrings.Board_TwoFingerMove}"
-                           Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                           Padding="0"
-                           VerticalAlignment="Center" />
-                    <ui:ToggleSwitch Grid.Column="1"
-                                     x:Name="ToggleSwitchSelectionTwoFingerTranslate"
-                                     MinWidth="0" OnContent="" OffContent=""
-                                     VerticalAlignment="Center" />
-                </Grid>
-                <Grid Margin="0,6,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Label Grid.Column="0"
                            Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
                            Foreground="{DynamicResource FloatingBarForegroundBrush}"
                            Padding="0"

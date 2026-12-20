@@ -776,6 +776,10 @@ namespace Ink_Canvas
             inkCanvas.MouseRightButtonUp += InkCanvas_MouseRightButtonUp;
             // 注册橡皮擦操作结束事件
             inkCanvas.StylusUp += inkCanvas_StylusUp;
+            inkCanvas.MoveEnabled = false;
+            inkCanvas.ResizeEnabled = false;
+            inkCanvas.SelectionMoving += (s, e) => e.Cancel = true;
+            inkCanvas.SelectionResizing += (s, e) => e.Cancel = true;
             inkCanvas.Loaded += (s, e) => SuppressNativeInkCanvasSelectionAdorners();
             inkCanvas.SelectionChanging += (s, e) => SuppressNativeInkCanvasSelectionAdorners();
 

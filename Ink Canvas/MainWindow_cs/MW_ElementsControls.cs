@@ -702,11 +702,32 @@ namespace Ink_Canvas
                     newWidth = currentWidth + local.X; newHeight = currentHeight + local.Y;
                     pivotFracX = 0; pivotFracY = 0;
                     break;
+                case ImageResizeCorner.Top:
+                    newHeight = currentHeight - local.Y;
+                    pivotFracX = 0.5; pivotFracY = 1;
+                    break;
+                case ImageResizeCorner.Bottom:
+                    newHeight = currentHeight + local.Y;
+                    pivotFracX = 0.5; pivotFracY = 0;
+                    break;
+                case ImageResizeCorner.Left:
+                    newWidth = currentWidth - local.X;
+                    pivotFracX = 1; pivotFracY = 0.5;
+                    break;
+                case ImageResizeCorner.Right:
+                    newWidth = currentWidth + local.X;
+                    pivotFracX = 0; pivotFracY = 0.5;
+                    break;
             }
 
             if (lockAspect && currentWidth > 0 && currentHeight > 0)
             {
-                double uniform = Math.Min(newWidth / currentWidth, newHeight / currentHeight);
+                double uniform = corner switch
+                {
+                    ImageResizeCorner.Top or ImageResizeCorner.Bottom => newHeight / currentHeight,
+                    ImageResizeCorner.Left or ImageResizeCorner.Right => newWidth / currentWidth,
+                    _ => Math.Min(newWidth / currentWidth, newHeight / currentHeight)
+                };
                 newWidth = currentWidth * uniform;
                 newHeight = currentHeight * uniform;
             }
@@ -3048,6 +3069,7 @@ namespace Ink_Canvas
                 if (ImageSelectionOverlay == null || element == null) return;
                 EnsureImageOverlayHooks();
                 ImageSelectionOverlay.SetMode(SelectionOverlayMode.Element);
+                UpdateSelectionOverlayHandleVisibility();
                 AttachOverlayTracking(element);
                 UpdateImageResizeHandlesPosition(default);
                 ImageSelectionOverlay.Visibility = Visibility.Visible;
@@ -3314,11 +3336,32 @@ namespace Ink_Canvas
                     newW = curW + local.X; newH = curH + local.Y;
                     pivotFracX = 0; pivotFracY = 0;
                     break;
+                case ImageResizeCorner.Top:
+                    newH = curH - local.Y;
+                    pivotFracX = 0.5; pivotFracY = 1;
+                    break;
+                case ImageResizeCorner.Bottom:
+                    newH = curH + local.Y;
+                    pivotFracX = 0.5; pivotFracY = 0;
+                    break;
+                case ImageResizeCorner.Left:
+                    newW = curW - local.X;
+                    pivotFracX = 1; pivotFracY = 0.5;
+                    break;
+                case ImageResizeCorner.Right:
+                    newW = curW + local.X;
+                    pivotFracX = 0; pivotFracY = 0.5;
+                    break;
             }
 
             if (lockAspect && curW > 0 && curH > 0)
             {
-                double uniform = Math.Min(newW / curW, newH / curH);
+                double uniform = corner switch
+                {
+                    ImageResizeCorner.Top or ImageResizeCorner.Bottom => newH / curH,
+                    ImageResizeCorner.Left or ImageResizeCorner.Right => newW / curW,
+                    _ => Math.Min(newW / curW, newH / curH)
+                };
                 newW = curW * uniform;
                 newH = curH * uniform;
             }

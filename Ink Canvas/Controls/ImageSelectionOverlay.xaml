@@ -60,5 +60,50 @@
                  Stroke="#22D3A9"
                  StrokeThickness="1.5"
                  Cursor="SizeNWSE" />
+
+        <Grid x:Name="TopHandle"
+              Width="24" Height="18"
+              Background="Transparent"
+              Cursor="SizeNS">
+            <Rectangle Width="18" Height="7"
+                       RadiusX="3.5" RadiusY="3.5"
+                       Fill="White"
+                       Stroke="#22D3A9"
+                       StrokeThickness="1.5"
+                       IsHitTestVisible="False" />
+        </Grid>
+        <Grid x:Name="BottomHandle"
+              Width="24" Height="18"
+              Background="Transparent"
+              Cursor="SizeNS">
+            <Rectangle Width="18" Height="7"
+                       RadiusX="3.5" RadiusY="3.5"
+                       Fill="White"
+                       Stroke="#22D3A9"
+                       StrokeThickness="1.5"
+                       IsHitTestVisible="False" />
+        </Grid>
+        <Grid x:Name="LeftHandle"
+              Width="18" Height="24"
+              Background="Transparent"
+              Cursor="SizeWE">
+            <Rectangle Width="7" Height="18"
+                       RadiusX="3.5" RadiusY="3.5"
+                       Fill="White"
+                       Stroke="#22D3A9"
+                       StrokeThickness="1.5"
+                       IsHitTestVisible="False" />
+        </Grid>
+        <Grid x:Name="RightHandle"
+              Width="18" Height="24"
+              Background="Transparent"
+              Cursor="SizeWE">
+            <Rectangle Width="7" Height="18"
+                       RadiusX="3.5" RadiusY="3.5"
+                       Fill="White"
+                       Stroke="#22D3A9"
+                       StrokeThickness="1.5"
+                       IsHitTestVisible="False" />
+        </Grid>
     </Canvas>
 </UserControl>

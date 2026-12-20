@@ -12,7 +12,11 @@ namespace Ink_Canvas.Controls
         TopLeft,
         TopRight,
         BottomLeft,
-        BottomRight
+        BottomRight,
+        Top,
+        Bottom,
+        Left,
+        Right
     }
 
     public enum SelectionOverlayMode
@@ -66,6 +70,10 @@ namespace Ink_Canvas.Controls
     public partial class ImageSelectionOverlay : UserControl
     {
         private const double HandleSize = 12;
+        private const double HorizontalEdgeHandleHitWidth = 24;
+        private const double HorizontalEdgeHandleHitHeight = 18;
+        private const double VerticalEdgeHandleHitWidth = 18;
+        private const double VerticalEdgeHandleHitHeight = 24;
         // RotationHandle 的命中区是 XAML 中 28×28 的 Grid（内部才是 14×14 的视觉圆点）。
         // 定位必须用命中区尺寸取中心：若误用视觉点尺寸的一半去定位 Grid 左上角，
         // Grid（连同内部圆点）的中心会相对连线端点右偏/下偏各 7px —— 即"旋转手柄与连线错位"。
@@ -83,6 +91,32 @@ namespace Ink_Canvas.Controls
         public IInputElement CoordinateSource { get; set; }
 
         internal bool IsTouchMoving => _moveTouches.Count > 0;
+        internal double CurrentAngle => _overlayRotation.Angle;
+        internal double CurrentFrameWidth => Width;
+        internal double CurrentFrameHeight => Height;
+        internal bool AreCornerHandlesVisible =>
+            TopLeftHandle.Visibility == Visibility.Visible
+            && TopRightHandle.Visibility == Visibility.Visible
+            && BottomLeftHandle.Visibility == Visibility.Visible
+            && BottomRightHandle.Visibility == Visibility.Visible;
+        internal bool AreEdgeHandlesVisible =>
+            TopHandle.Visibility == Visibility.Visible
+            && BottomHandle.Visibility == Visibility.Visible
+            && LeftHandle.Visibility == Visibility.Visible
+            && RightHandle.Visibility == Visibility.Visible;
+        internal bool IsRotationHandleVisible =>
+            RotationHandle.Visibility == Visibility.Visible
+            && RotationLine.Visibility == Visibility.Visible;
+
+        internal static bool IsCornerHandle(ImageResizeCorner corner) =>
+            corner == ImageResizeCorner.TopLeft
+            || corner == ImageResizeCorner.TopRight
+            || corner == ImageResizeCorner.BottomLeft
+            || corner == ImageResizeCorner.BottomRight;
+
+        private bool _showCornerScaleHandles = true;
+        private bool _showEdgeStretchHandles = true;
+        private bool _showRotationHandle = true;
 
         internal bool TryJoinMoveTouch(TouchDevice device, Point canvasPoint)
         {
@@ -118,16 +152,28 @@ namespace Ink_Canvas.Controls
             TopRightHandle.MouseLeftButtonDown += (s, e) => BeginResize(ImageResizeCorner.TopRight, e, TopRightHandle);
             BottomLeftHandle.MouseLeftButtonDown += (s, e) => BeginResize(ImageResizeCorner.BottomLeft, e, BottomLeftHandle);
             BottomRightHandle.MouseLeftButtonDown += (s, e) => BeginResize(ImageResizeCorner.BottomRight, e, BottomRightHandle);
+            TopHandle.MouseLeftButtonDown += (s, e) => BeginResize(ImageResizeCorner.Top, e, TopHandle);
+            BottomHandle.MouseLeftButtonDown += (s, e) => BeginResize(ImageResizeCorner.Bottom, e, BottomHandle);
+            LeftHandle.MouseLeftButtonDown += (s, e) => BeginResize(ImageResizeCorner.Left, e, LeftHandle);
+            RightHandle.MouseLeftButtonDown += (s, e) => BeginResize(ImageResizeCorner.Right, e, RightHandle);
 
             TopLeftHandle.MouseMove += ResizeMove;
             TopRightHandle.MouseMove += ResizeMove;
             BottomLeftHandle.MouseMove += ResizeMove;
             BottomRightHandle.MouseMove += ResizeMove;
+            TopHandle.MouseMove += ResizeMove;
+            BottomHandle.MouseMove += ResizeMove;
+            LeftHandle.MouseMove += ResizeMove;
+            RightHandle.MouseMove += ResizeMove;
 
             TopLeftHandle.MouseLeftButtonUp += EndResize;
             TopRightHandle.MouseLeftButtonUp += EndResize;
             BottomLeftHandle.MouseLeftButtonUp += EndResize;
             BottomRightHandle.MouseLeftButtonUp += EndResize;
+            TopHandle.MouseLeftButtonUp += EndResize;
+            BottomHandle.MouseLeftButtonUp += EndResize;
+            LeftHandle.MouseLeftButtonUp += EndResize;
+            RightHandle.MouseLeftButtonUp += EndResize;
 
             RotationHandle.MouseLeftButtonDown += BeginRotate;
             RotationHandle.MouseMove += RotateMove;
@@ -141,16 +187,28 @@ namespace Ink_Canvas.Controls
             TopRightHandle.TouchDown += (s, e) => BeginResizeTouch(ImageResizeCorner.TopRight, e, TopRightHandle);
             BottomLeftHandle.TouchDown += (s, e) => BeginResizeTouch(ImageResizeCorner.BottomLeft, e, BottomLeftHandle);
             BottomRightHandle.TouchDown += (s, e) => BeginResizeTouch(ImageResizeCorner.BottomRight, e, BottomRightHandle);
+            TopHandle.TouchDown += (s, e) => BeginResizeTouch(ImageResizeCorner.Top, e, TopHandle);
+            BottomHandle.TouchDown += (s, e) => BeginResizeTouch(ImageResizeCorner.Bottom, e, BottomHandle);
+            LeftHandle.TouchDown += (s, e) => BeginResizeTouch(ImageResizeCorner.Left, e, LeftHandle);
+            RightHandle.TouchDown += (s, e) => BeginResizeTouch(ImageResizeCorner.Right, e, RightHandle);
 
             TopLeftHandle.TouchMove += ResizeMoveTouch;
             TopRightHandle.TouchMove += ResizeMoveTouch;
             BottomLeftHandle.TouchMove += ResizeMoveTouch;
             BottomRightHandle.TouchMove += ResizeMoveTouch;
+            TopHandle.TouchMove += ResizeMoveTouch;
+            BottomHandle.TouchMove += ResizeMoveTouch;
+            LeftHandle.TouchMove += ResizeMoveTouch;
+            RightHandle.TouchMove += ResizeMoveTouch;
 
             TopLeftHandle.TouchUp += EndResizeTouch;
             TopRightHandle.TouchUp += EndResizeTouch;
             BottomLeftHandle.TouchUp += EndResizeTouch;
             BottomRightHandle.TouchUp += EndResizeTouch;
+            TopHandle.TouchUp += EndResizeTouch;
+            BottomHandle.TouchUp += EndResizeTouch;
+            LeftHandle.TouchUp += EndResizeTouch;
+            RightHandle.TouchUp += EndResizeTouch;
 
             RotationHandle.TouchDown += BeginRotateTouch;
             RotationHandle.TouchMove += RotateMoveTouch;
@@ -170,17 +228,40 @@ namespace Ink_Canvas.Controls
         public void SetMode(SelectionOverlayMode mode)
         {
             bool isElementMode = true;
-            RotationHandle.Visibility = Visibility.Visible;
-            RotationLine.Visibility = Visibility.Visible;
             MoveSurface.Visibility = Visibility.Visible;
 
             OverlayRoot.Background = isElementMode ? Brushes.Transparent : null;
             MoveSurface.IsHitTestVisible = isElementMode;
             FrameBorder.Visibility = isElementMode ? Visibility.Visible : Visibility.Collapsed;
-            TopLeftHandle.Visibility = isElementMode ? Visibility.Visible : Visibility.Collapsed;
-            TopRightHandle.Visibility = isElementMode ? Visibility.Visible : Visibility.Collapsed;
-            BottomLeftHandle.Visibility = isElementMode ? Visibility.Visible : Visibility.Collapsed;
-            BottomRightHandle.Visibility = isElementMode ? Visibility.Visible : Visibility.Collapsed;
+            ApplyHandleVisibility();
+        }
+
+        public void SetHandleVisibility(bool showCornerScaleHandles, bool showEdgeStretchHandles, bool showRotationHandle)
+        {
+            _showCornerScaleHandles = showCornerScaleHandles;
+            _showEdgeStretchHandles = showEdgeStretchHandles;
+            _showRotationHandle = showRotationHandle;
+            ApplyHandleVisibility();
+        }
+
+        private void ApplyHandleVisibility()
+        {
+            var cornerVis = _showCornerScaleHandles ? Visibility.Visible : Visibility.Collapsed;
+            var edgeVis = _showEdgeStretchHandles ? Visibility.Visible : Visibility.Collapsed;
+            var rotateVis = _showRotationHandle ? Visibility.Visible : Visibility.Collapsed;
+
+            TopLeftHandle.Visibility = cornerVis;
+            TopRightHandle.Visibility = cornerVis;
+            BottomLeftHandle.Visibility = cornerVis;
+            BottomRightHandle.Visibility = cornerVis;
+
+            TopHandle.Visibility = edgeVis;
+            BottomHandle.Visibility = edgeVis;
+            LeftHandle.Visibility = edgeVis;
+            RightHandle.Visibility = edgeVis;
+
+            RotationHandle.Visibility = rotateVis;
+            RotationLine.Visibility = rotateVis;
         }
 
         public void UpdateFrame(Point centerCanvas, double width, double height, double rotationAngleDegrees)
@@ -220,8 +301,18 @@ namespace Ink_Canvas.Controls
             System.Windows.Controls.Canvas.SetLeft(BottomRightHandle, width - h);
             System.Windows.Controls.Canvas.SetTop(BottomRightHandle, height - h);
 
-            double rh = RotationHandleHitAreaSize / 2;
             double midX = width / 2;
+            double midY = height / 2;
+            System.Windows.Controls.Canvas.SetLeft(TopHandle, midX - HorizontalEdgeHandleHitWidth / 2);
+            System.Windows.Controls.Canvas.SetTop(TopHandle, -HorizontalEdgeHandleHitHeight / 2);
+            System.Windows.Controls.Canvas.SetLeft(BottomHandle, midX - HorizontalEdgeHandleHitWidth / 2);
+            System.Windows.Controls.Canvas.SetTop(BottomHandle, height - HorizontalEdgeHandleHitHeight / 2);
+            System.Windows.Controls.Canvas.SetLeft(LeftHandle, -VerticalEdgeHandleHitWidth / 2);
+            System.Windows.Controls.Canvas.SetTop(LeftHandle, midY - VerticalEdgeHandleHitHeight / 2);
+            System.Windows.Controls.Canvas.SetLeft(RightHandle, width - VerticalEdgeHandleHitWidth / 2);
+            System.Windows.Controls.Canvas.SetTop(RightHandle, midY - VerticalEdgeHandleHitHeight / 2);
+
+            double rh = RotationHandleHitAreaSize / 2;
             System.Windows.Controls.Canvas.SetLeft(RotationHandle, midX - rh);
             System.Windows.Controls.Canvas.SetTop(RotationHandle, -RotationHandleOffset - rh);
 
@@ -233,7 +324,7 @@ namespace Ink_Canvas.Controls
 
         private IInputElement GetSource() => CoordinateSource ?? (IInputElement)Parent;
 
-        private void BeginResize(ImageResizeCorner corner, MouseButtonEventArgs e, Ellipse handle)
+        private void BeginResize(ImageResizeCorner corner, MouseButtonEventArgs e, UIElement handle)
         {
             if (_activeTouchDeviceId.HasValue) return; // 忽略触摸提升的合成鼠标点击
             var source = GetSource();
@@ -250,12 +341,12 @@ namespace Ink_Canvas.Controls
         private void ResizeMove(object sender, MouseEventArgs e)
         {
             if (_activeTouchDeviceId.HasValue) return;
-            if (!_isResizing || !(sender is Ellipse handle) || !handle.IsMouseCaptured) return;
+            if (!_isResizing || !(sender is UIElement handle) || !handle.IsMouseCaptured) return;
             var source = GetSource();
             if (source == null) return;
             var current = e.GetPosition(source);
             var delta = current - _lastPoint;
-            bool lockAspect = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+            bool lockAspect = IsCornerHandle(_activeCorner);
             _lastPoint = current;
             ResizeDelta?.Invoke(this, new ImageResizeDeltaEventArgs(_activeCorner, delta, lockAspect));
             e.Handled = true;
@@ -265,7 +356,7 @@ namespace Ink_Canvas.Controls
         {
             if (_activeTouchDeviceId.HasValue) return;
             if (!_isResizing) return;
-            if (sender is Ellipse handle) handle.ReleaseMouseCapture();
+            if (sender is UIElement handle) handle.ReleaseMouseCapture();
             _isResizing = false;
             _isMouseInteracting = false;
             InteractionEnded?.Invoke(this, EventArgs.Empty);
@@ -313,7 +404,7 @@ namespace Ink_Canvas.Controls
             e.Handled = true;
         }
 
-        private void BeginResizeTouch(ImageResizeCorner corner, TouchEventArgs e, Ellipse handle)
+        private void BeginResizeTouch(ImageResizeCorner corner, TouchEventArgs e, UIElement handle)
         {
             if (_isMouseInteracting) return;
             var source = GetSource();
@@ -330,12 +421,12 @@ namespace Ink_Canvas.Controls
         private void ResizeMoveTouch(object sender, TouchEventArgs e)
         {
             if (!_isResizing || _activeTouchDeviceId != e.TouchDevice.Id) return;
-            if (!(sender is Ellipse handle) || !handle.AreAnyTouchesCaptured) return;
+            if (!(sender is UIElement handle) || !handle.AreAnyTouchesCaptured) return;
             var source = GetSource();
             if (source == null) return;
             var current = e.GetTouchPoint(source).Position;
             var delta = current - _lastPoint;
-            bool lockAspect = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+            bool lockAspect = IsCornerHandle(_activeCorner);
             _lastPoint = current;
             ResizeDelta?.Invoke(this, new ImageResizeDeltaEventArgs(_activeCorner, delta, lockAspect));
             e.Handled = true;
@@ -344,7 +435,7 @@ namespace Ink_Canvas.Controls
         private void EndResizeTouch(object sender, TouchEventArgs e)
         {
             if (!_isResizing || _activeTouchDeviceId != e.TouchDevice.Id) return;
-            if (sender is Ellipse handle) handle.ReleaseTouchCapture(e.TouchDevice);
+            if (sender is UIElement handle) handle.ReleaseTouchCapture(e.TouchDevice);
             _isResizing = false;
             _activeTouchDeviceId = null;
             InteractionEnded?.Invoke(this, EventArgs.Empty);

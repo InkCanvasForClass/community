@@ -853,6 +853,7 @@ namespace Ink_Canvas
                     ? _selectedElements.First()
                     : null;
 
+                ResetOrientedSelectionBox();
                 BorderStrokeSelectionClone.Background = Brushes.Transparent;
                 UpdateSelectionDisplay();
                 return;
@@ -881,6 +882,11 @@ namespace Ink_Canvas
         private bool updateBorderStrokeSelectionControlLocation()
         {
             var bounds = GetCompositeSelectionBounds();
+            if (_hasOrientedSelectionBox && _selectionBoxWidth > 0 && _selectionBoxHeight > 0)
+            {
+                var obbBounds = GetOrientedSelectionScreenBounds();
+                bounds = bounds.IsEmpty ? obbBounds : Rect.Union(bounds, obbBounds);
+            }
             if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
             {
                 bounds = inkCanvas.GetSelectionBounds();
@@ -1281,6 +1287,51 @@ namespace Ink_Canvas
         private Vector _accumulatedCompositeMoveDelta;
         private double _accumulatedCompositeRotateAngle;
         private ImageResizeCorner? _activeCompositeResizeCorner;
+        private bool _hasOrientedSelectionBox;
+        private Point _selectionBoxCenter;
+        private double _selectionBoxWidth;
+        private double _selectionBoxHeight;
+        private double _selectionBoxAngle;
+        private Point _initialSelectionBoxCenter;
+        private double _initialSelectionBoxWidth;
+        private double _initialSelectionBoxHeight;
+        private double _initialSelectionBoxAngle;
+
+        private void ResetOrientedSelectionBox()
+        {
+            _hasOrientedSelectionBox = false;
+            _selectionBoxCenter = default;
+            _selectionBoxWidth = 0;
+            _selectionBoxHeight = 0;
+            _selectionBoxAngle = 0;
+        }
+
+        private void EnsureOrientedSelectionBox(Rect fallbackBounds)
+        {
+            if (_hasOrientedSelectionBox && _selectionBoxWidth > 0 && _selectionBoxHeight > 0)
+                return;
+            if (fallbackBounds.IsEmpty || fallbackBounds.Width <= 0 || fallbackBounds.Height <= 0)
+                return;
+            _selectionBoxCenter = new Point(
+                fallbackBounds.Left + fallbackBounds.Width * 0.5,
+                fallbackBounds.Top + fallbackBounds.Height * 0.5);
+            _selectionBoxWidth = fallbackBounds.Width;
+            _selectionBoxHeight = fallbackBounds.Height;
+            _selectionBoxAngle = 0;
+            _hasOrientedSelectionBox = true;
+        }
+
+        private Rect GetOrientedSelectionScreenBounds()
+        {
+            if (!_hasOrientedSelectionBox || _selectionBoxWidth <= 0 || _selectionBoxHeight <= 0)
+                return Rect.Empty;
+            double rad = _selectionBoxAngle * Math.PI / 180.0;
+            double cos = Math.Abs(Math.Cos(rad));
+            double sin = Math.Abs(Math.Sin(rad));
+            double halfW = (cos * _selectionBoxWidth + sin * _selectionBoxHeight) * 0.5;
+            double halfH = (sin * _selectionBoxWidth + cos * _selectionBoxHeight) * 0.5;
+            return new Rect(_selectionBoxCenter.X - halfW, _selectionBoxCenter.Y - halfH, halfW * 2.0, halfH * 2.0);
+        }
 
         private void GridInkCanvasSelectionCover_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
@@ -1381,11 +1432,13 @@ namespace Ink_Canvas
                 // 仅选中单张元素且无墨迹时：跟随该元素局部旋转与专属图片工具栏
                 if (_selectedElements.Count == 1 && !hasStrokes)
                 {
+                    ResetOrientedSelectionBox();
                     ClearSelectedInkHighlight();
                     var singleElem = _selectedElements.First();
                     currentSelectedElement = singleElem;
                     AttachOverlayTracking(singleElem);
                     UpdateImageResizeHandlesPosition(default);
+                    UpdateSelectionOverlayHandleVisibility();
                     ImageSelectionOverlay.Visibility = Visibility.Visible;
 
                     if (BorderImageSelectionControl != null)
@@ -1406,9 +1459,10 @@ namespace Ink_Canvas
                 // 复合选区（墨迹+图片、或多图片、或纯墨迹）
                 UpdateSelectedInkHighlight();
                 DetachOverlayTracking();
-                var center = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+                EnsureOrientedSelectionBox(bounds);
                 ImageSelectionOverlay.SetMode(SelectionOverlayMode.Element);
-                ImageSelectionOverlay.UpdateFrame(center, bounds.Width, bounds.Height, 0);
+                ImageSelectionOverlay.UpdateFrame(_selectionBoxCenter, _selectionBoxWidth, _selectionBoxHeight, _selectionBoxAngle);
+                UpdateSelectionOverlayHandleVisibility();
                 ImageSelectionOverlay.Visibility = Visibility.Visible;
 
                 if (BorderStrokeSelectionControl != null)
@@ -1450,6 +1504,7 @@ namespace Ink_Canvas
                 {
                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                 }
+                ResetOrientedSelectionBox();
                 ClearSelectedInkHighlight();
             }
             catch (Exception ex)
@@ -1509,6 +1564,7 @@ namespace Ink_Canvas
                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 
                 // 4. 重置缓存
+                ResetOrientedSelectionBox();
                 ClearSelectedInkHighlight();
                 StrokesSelectionClone?.Clear();
                 _strokeTransformInitialPoints?.Clear();
@@ -1589,8 +1645,13 @@ namespace Ink_Canvas
                 };
             }
 
-            // 3. 初始外接包围盒
+            // 3. 初始外接包围盒 & OBB 快照
             _compositeTransformInitialBounds = GetCompositeSelectionBounds();
+            EnsureOrientedSelectionBox(_compositeTransformInitialBounds);
+            _initialSelectionBoxCenter = _selectionBoxCenter;
+            _initialSelectionBoxWidth = _selectionBoxWidth;
+            _initialSelectionBoxHeight = _selectionBoxHeight;
+            _initialSelectionBoxAngle = _selectionBoxAngle;
             _accumulatedCompositeResizeDelta = new Vector(0, 0);
             _accumulatedCompositeMoveDelta = new Vector(0, 0);
             _accumulatedCompositeRotateAngle = 0;
@@ -1607,6 +1668,10 @@ namespace Ink_Canvas
             _accumulatedCompositeMoveDelta = new Vector(0, 0);
             _accumulatedCompositeRotateAngle = 0;
             _activeCompositeResizeCorner = null;
+            _initialSelectionBoxCenter = default;
+            _initialSelectionBoxWidth = 0;
+            _initialSelectionBoxHeight = 0;
+            _initialSelectionBoxAngle = 0;
         }
 
         private DrawingVisual _selectedInkHighlightVisual;
@@ -1725,9 +1790,6 @@ namespace Ink_Canvas
             _isSyncingSelectionOptionsToggles = true;
             try
             {
-                if (SelectionOptionsPopupContent.TwoFingerTranslateToggle != null)
-                    SelectionOptionsPopupContent.TwoFingerTranslateToggle.IsOn =
-                        Settings?.Gesture?.IsEnableTwoFingerTranslateOnSelection ?? true;
                 if (SelectionOptionsPopupContent.TwoFingerZoomToggle != null)
                     SelectionOptionsPopupContent.TwoFingerZoomToggle.IsOn =
                         Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true;
@@ -1758,8 +1820,6 @@ namespace Ink_Canvas
                     AnimationsHelper.HidePopupWithSlideAndFade(SelectionOptionsPopup);
                 };
             }
-            if (SelectionOptionsPopupContent.TwoFingerTranslateToggle != null)
-                SelectionOptionsPopupContent.TwoFingerTranslateToggle.Toggled += SelectionTwoFingerTranslate_Toggled;
             if (SelectionOptionsPopupContent.TwoFingerZoomToggle != null)
                 SelectionOptionsPopupContent.TwoFingerZoomToggle.Toggled += SelectionTwoFingerZoom_Toggled;
             if (SelectionOptionsPopupContent.TwoFingerRotationToggle != null)
@@ -1768,19 +1828,12 @@ namespace Ink_Canvas
             _selectionOptionsPopupEventsAttached = true;
         }
 
-        private void SelectionTwoFingerTranslate_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
-            if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
-            Settings.Gesture.IsEnableTwoFingerTranslateOnSelection = toggle.IsOn;
-            SaveSettingsToFile();
-        }
-
         private void SelectionTwoFingerZoom_Toggled(object sender, RoutedEventArgs e)
         {
             if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
             if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
             Settings.Gesture.IsEnableTwoFingerZoomOnSelection = toggle.IsOn;
+            UpdateSelectionOverlayHandleVisibility();
             SaveSettingsToFile();
         }
 
@@ -1789,7 +1842,17 @@ namespace Ink_Canvas
             if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
             if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
             Settings.Gesture.IsEnableTwoFingerRotationOnSelection = toggle.IsOn;
+            UpdateSelectionOverlayHandleVisibility();
             SaveSettingsToFile();
+        }
+
+        internal void UpdateSelectionOverlayHandleVisibility()
+        {
+            if (ImageSelectionOverlay == null) return;
+            bool isTouch = _lastCanvasPointerSource == CanvasPointerCursorSource.Touch;
+            bool showCorners = !isTouch || !(Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true);
+            bool showRotation = !isTouch || !(Settings?.Gesture?.IsEnableTwoFingerRotationOnSelection ?? false);
+            ImageSelectionOverlay.SetHandleVisibility(showCorners, showEdgeStretchHandles: true, showRotation);
         }
 
         internal void SelectAllValidStrokes()
@@ -1810,6 +1873,7 @@ namespace Ink_Canvas
             }
 
             inkCanvas.Select(validStrokes);
+            ResetOrientedSelectionBox();
             UpdateCompositeSelectionOverlay();
         }
 
@@ -1822,7 +1886,7 @@ namespace Ink_Canvas
             bool hasElements = _selectedElements.Count > 0;
             if (!hasStrokes && !hasElements) return;
 
-            bool enableTranslate = Settings?.Gesture?.IsEnableTwoFingerTranslateOnSelection ?? true;
+            bool enableTranslate = true;
             bool enableZoom = Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true;
             bool enableRotate = Settings?.Gesture?.IsEnableTwoFingerRotationOnSelection ?? false;
             if (!enableTranslate && !enableZoom && !enableRotate) return;
@@ -1839,6 +1903,8 @@ namespace Ink_Canvas
             if (applyTranslate)
                 matrix.Translate(translation.X, translation.Y);
             if (matrix.IsIdentity) return;
+
+            EnsureOrientedSelectionBox(GetCompositeSelectionBounds());
 
             var previousCommitType = _currentCommitType;
             var previousApplying = _isApplyingCanvasGesture;
@@ -1904,13 +1970,24 @@ namespace Ink_Canvas
                 _currentCommitType = previousCommitType;
             }
 
+            if (_hasOrientedSelectionBox)
+            {
+                _selectionBoxCenter = matrix.Transform(_selectionBoxCenter);
+                if (applyScale)
+                {
+                    _selectionBoxWidth = Math.Max(15.0, _selectionBoxWidth * scale);
+                    _selectionBoxHeight = Math.Max(15.0, _selectionBoxHeight * scale);
+                }
+                if (applyRotate)
+                {
+                    _selectionBoxAngle = (_selectionBoxAngle + rotationDegrees) % 360.0;
+                }
+            }
+
             UpdateCompositeSelectionOverlay();
         }
 
-        private bool IsAnySelectionTwoFingerGestureEnabled()
-            => (Settings?.Gesture?.IsEnableTwoFingerTranslateOnSelection ?? true)
-               || (Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true)
-               || (Settings?.Gesture?.IsEnableTwoFingerRotationOnSelection ?? false);
+        private bool IsAnySelectionTwoFingerGestureEnabled() => true;
 
         private void AttachSelectionCanvasTouchEvents()
         {
@@ -2072,6 +2149,8 @@ namespace Ink_Canvas
             if (inkCanvas == null) return;
             try
             {
+                if (inkCanvas.MoveEnabled) inkCanvas.MoveEnabled = false;
+                if (inkCanvas.ResizeEnabled) inkCanvas.ResizeEnabled = false;
                 SuppressVisualTreeAdorners(inkCanvas);
             }
             catch (Exception ex)
@@ -2174,6 +2253,12 @@ namespace Ink_Canvas
                     }
                 }
 
+                _selectionBoxCenter = _initialSelectionBoxCenter + _accumulatedCompositeMoveDelta;
+                _selectionBoxWidth = _initialSelectionBoxWidth;
+                _selectionBoxHeight = _initialSelectionBoxHeight;
+                _selectionBoxAngle = _initialSelectionBoxAngle;
+                _hasOrientedSelectionBox = _initialSelectionBoxWidth > 0 && _initialSelectionBoxHeight > 0;
+
                 UpdateCompositeSelectionOverlay();
             }
             catch (Exception ex)
@@ -2192,16 +2277,14 @@ namespace Ink_Canvas
                 bool hasElements = _selectedElements.Count > 0;
                 if (!hasStrokes && !hasElements) return;
 
-                if (_compositeTransformInitialBounds.IsEmpty || (_strokeTransformInitialPoints.Count == 0 && _elementInitialStates.Count == 0))
+                if (_compositeTransformInitialBounds.IsEmpty || _initialSelectionBoxWidth <= 0 || _initialSelectionBoxHeight <= 0 || (_strokeTransformInitialPoints.Count == 0 && _elementInitialStates.Count == 0))
                 {
                     PrepareCompositeTransformBaseline();
                 }
 
                 _accumulatedCompositeRotateAngle += angleDelta;
 
-                var center = new Point(
-                    _compositeTransformInitialBounds.Left + _compositeTransformInitialBounds.Width / 2,
-                    _compositeTransformInitialBounds.Top + _compositeTransformInitialBounds.Height / 2);
+                var center = _initialSelectionBoxCenter;
 
                 var matrix = new Matrix();
                 matrix.RotateAt(_accumulatedCompositeRotateAngle, center.X, center.Y);
@@ -2251,6 +2334,12 @@ namespace Ink_Canvas
                     }
                 }
 
+                _selectionBoxCenter = _initialSelectionBoxCenter;
+                _selectionBoxWidth = _initialSelectionBoxWidth;
+                _selectionBoxHeight = _initialSelectionBoxHeight;
+                _selectionBoxAngle = (_initialSelectionBoxAngle + _accumulatedCompositeRotateAngle) % 360.0;
+                _hasOrientedSelectionBox = _initialSelectionBoxWidth > 0 && _initialSelectionBoxHeight > 0;
+
                 UpdateCompositeSelectionOverlay();
             }
             catch (Exception ex)
@@ -2269,12 +2358,12 @@ namespace Ink_Canvas
                 bool hasElements = _selectedElements.Count > 0;
                 if (!hasStrokes && !hasElements) return;
 
-                if (_compositeTransformInitialBounds.IsEmpty || (_strokeTransformInitialPoints.Count == 0 && _elementInitialStates.Count == 0))
+                if (_initialSelectionBoxWidth <= 0 || _initialSelectionBoxHeight <= 0 || (_strokeTransformInitialPoints.Count == 0 && _elementInitialStates.Count == 0))
                 {
                     PrepareCompositeTransformBaseline();
                 }
 
-                if (_compositeTransformInitialBounds.IsEmpty || _compositeTransformInitialBounds.Width <= 0 || _compositeTransformInitialBounds.Height <= 0)
+                if (_initialSelectionBoxWidth <= 0 || _initialSelectionBoxHeight <= 0)
                 {
                     return;
                 }
@@ -2282,71 +2371,105 @@ namespace Ink_Canvas
                 if (_activeCompositeResizeCorner != corner)
                 {
                     _activeCompositeResizeCorner = corner;
-                    switch (corner)
-                    {
-                        case ImageResizeCorner.TopLeft:
-                            _compositeTransformPivot = new Point(_compositeTransformInitialBounds.Right, _compositeTransformInitialBounds.Bottom);
-                            break;
-                        case ImageResizeCorner.TopRight:
-                            _compositeTransformPivot = new Point(_compositeTransformInitialBounds.Left, _compositeTransformInitialBounds.Bottom);
-                            break;
-                        case ImageResizeCorner.BottomLeft:
-                            _compositeTransformPivot = new Point(_compositeTransformInitialBounds.Right, _compositeTransformInitialBounds.Top);
-                            break;
-                        case ImageResizeCorner.BottomRight:
-                            _compositeTransformPivot = new Point(_compositeTransformInitialBounds.Left, _compositeTransformInitialBounds.Top);
-                            break;
-                    }
                 }
 
                 _accumulatedCompositeResizeDelta += canvasDelta;
 
-                double origW = _compositeTransformInitialBounds.Width;
-                double origH = _compositeTransformInitialBounds.Height;
+                double origW = _initialSelectionBoxWidth;
+                double origH = _initialSelectionBoxHeight;
+                double angle = _initialSelectionBoxAngle;
+                Vector local = CanvasVectorToLocal(_accumulatedCompositeResizeDelta, angle);
+
                 double newW = origW;
                 double newH = origH;
+                Point pivotLocal = new Point(0, 0);
 
                 switch (corner)
                 {
                     case ImageResizeCorner.TopLeft:
-                        newW = origW - _accumulatedCompositeResizeDelta.X;
-                        newH = origH - _accumulatedCompositeResizeDelta.Y;
+                        newW = origW - local.X;
+                        newH = origH - local.Y;
+                        pivotLocal = new Point(origW * 0.5, origH * 0.5);
                         break;
                     case ImageResizeCorner.TopRight:
-                        newW = origW + _accumulatedCompositeResizeDelta.X;
-                        newH = origH - _accumulatedCompositeResizeDelta.Y;
+                        newW = origW + local.X;
+                        newH = origH - local.Y;
+                        pivotLocal = new Point(-origW * 0.5, origH * 0.5);
                         break;
                     case ImageResizeCorner.BottomLeft:
-                        newW = origW - _accumulatedCompositeResizeDelta.X;
-                        newH = origH + _accumulatedCompositeResizeDelta.Y;
+                        newW = origW - local.X;
+                        newH = origH + local.Y;
+                        pivotLocal = new Point(origW * 0.5, -origH * 0.5);
                         break;
                     case ImageResizeCorner.BottomRight:
-                        newW = origW + _accumulatedCompositeResizeDelta.X;
-                        newH = origH + _accumulatedCompositeResizeDelta.Y;
+                        newW = origW + local.X;
+                        newH = origH + local.Y;
+                        pivotLocal = new Point(-origW * 0.5, -origH * 0.5);
+                        break;
+                    case ImageResizeCorner.Top:
+                        newW = origW;
+                        newH = origH - local.Y;
+                        pivotLocal = new Point(0, origH * 0.5);
+                        break;
+                    case ImageResizeCorner.Bottom:
+                        newW = origW;
+                        newH = origH + local.Y;
+                        pivotLocal = new Point(0, -origH * 0.5);
+                        break;
+                    case ImageResizeCorner.Left:
+                        newW = origW - local.X;
+                        newH = origH;
+                        pivotLocal = new Point(origW * 0.5, 0);
+                        break;
+                    case ImageResizeCorner.Right:
+                        newW = origW + local.X;
+                        newH = origH;
+                        pivotLocal = new Point(-origW * 0.5, 0);
                         break;
                 }
 
                 const double minDimension = 15.0;
-                newW = Math.Max(minDimension, newW);
-                newH = Math.Max(minDimension, newH);
+                bool isCorner = ImageSelectionOverlay.IsCornerHandle(corner);
+                double scaleX;
+                double scaleY;
 
-                if ((lockAspect || hasElements) && origW > 0 && origH > 0)
+                if (isCorner || lockAspect)
                 {
                     double uniform = Math.Min(newW / origW, newH / origH);
+                    double minUniform = Math.Min(1.0, Math.Max(0.05, minDimension / Math.Max(origW, origH)));
+                    uniform = Math.Max(minUniform, uniform);
+                    scaleX = uniform;
+                    scaleY = uniform;
                     newW = origW * uniform;
                     newH = origH * uniform;
                 }
-
-                double scaleX = newW / origW;
-                double scaleY = newH / origH;
+                else
+                {
+                    if (corner == ImageResizeCorner.Top || corner == ImageResizeCorner.Bottom)
+                    {
+                        newH = Math.Max(minDimension, newH);
+                        newW = origW;
+                    }
+                    else
+                    {
+                        newW = Math.Max(minDimension, newW);
+                        newH = origH;
+                    }
+                    scaleX = newW / origW;
+                    scaleY = newH / origH;
+                }
 
                 if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0)
                 {
                     return;
                 }
 
-                var matrix = new Matrix();
-                matrix.ScaleAt(scaleX, scaleY, _compositeTransformPivot.X, _compositeTransformPivot.Y);
+                var matrix = Matrix.Identity;
+                matrix.Translate(-_initialSelectionBoxCenter.X, -_initialSelectionBoxCenter.Y);
+                matrix.Rotate(-angle);
+                matrix.ScaleAt(scaleX, scaleY, pivotLocal.X, pivotLocal.Y);
+                matrix.Rotate(angle);
+                matrix.Translate(_initialSelectionBoxCenter.X, _initialSelectionBoxCenter.Y);
 
                 // 1. 缩放墨迹
                 if (hasStrokes)
@@ -2397,6 +2520,12 @@ namespace Ink_Canvas
                         }
                     }
                 }
+
+                _selectionBoxCenter = matrix.Transform(_initialSelectionBoxCenter);
+                _selectionBoxWidth = newW;
+                _selectionBoxHeight = newH;
+                _selectionBoxAngle = angle;
+                _hasOrientedSelectionBox = true;
 
                 UpdateCompositeSelectionOverlay();
             }

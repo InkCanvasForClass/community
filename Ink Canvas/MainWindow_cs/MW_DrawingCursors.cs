@@ -52,6 +52,7 @@ namespace Ink_Canvas
             }
             if (inkCanvas != null && IsPenDrawingCursorEligible())
                 SetCursorBasedOnEditingMode(inkCanvas);
+            UpdateSelectionOverlayHandleVisibility();
         }
 
         private void MainWindow_PreviewMouseMoveForDrawingCursor(object sender, MouseEventArgs e)
