@@ -454,8 +454,10 @@ namespace InkCanvas.Calibration.Tests
                     fixture.Begin(new Point(300, 220), new Point(500, 220));
                     fixture.MovePair(new Point(280, 220), new Point(520, 220));
                     host.FlushPendingIfNotBatched();
-                    Check(host.HasPreviewTransform && Field<bool>(host, "_showingWorldPreview"),
-                        "Zoom gesture did not use the cached world preview");
+                    Check(host.HasPreviewTransform
+                          && (Field<bool>(host, "_showingWorldPreview")
+                              || Field<bool>(host, "_showingViewportPreview")),
+                        "Zoom gesture did not use a cached visual preview");
                     Check(host.Engine.SceneCacheBuildCount == sceneBuildsBefore,
                         "Zoom gesture frames rebuilt the exact GPU scene");
 
@@ -463,12 +465,14 @@ namespace InkCanvas.Calibration.Tests
                     Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(160, 136),
                         "Zoom gesture did not commit scaled stroke coordinates");
                     Check(Field<bool>(host, "_heldWorldPreview")
-                          && Field<bool>(host, "_showingWorldPreview"),
+                          && (Field<bool>(host, "_showingWorldPreview")
+                              || Field<bool>(host, "_showingViewportPreview")),
                         "Zoom release should briefly hold the warm preview to avoid a frame hitch");
 
                     PumpFor(TimeSpan.FromMilliseconds(720));
                     Check(!Field<bool>(host, "_heldWorldPreview")
-                          && !Field<bool>(host, "_showingWorldPreview"),
+                          && !Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview"),
                         "Idle settlement left dry ink on the upscaled preview bitmap");
                     Check(Field<bool>(host, "_worldPreviewValid")
                           && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") != null,
@@ -482,10 +486,14 @@ namespace InkCanvas.Calibration.Tests
                     fixture.Begin(new Point(300, 220), new Point(500, 220));
                     fixture.MovePair(new Point(290, 225), new Point(530, 225));
                     host.FlushPendingIfNotBatched();
-                    Check(host.HasPreviewTransform && Field<bool>(host, "_showingWorldPreview")
+                    Check(host.HasPreviewTransform
+                          && (Field<bool>(host, "_showingWorldPreview")
+                              || Field<bool>(host, "_showingViewportPreview"))
                           && host.Engine.SceneCacheBuildCount == buildsAfterSettle,
                         "The next gesture did not reuse the warm preview without rebuilding the scene: " +
-                        $"transform={host.HasPreviewTransform} showing={Field<bool>(host, "_showingWorldPreview")} " +
+                        $"transform={host.HasPreviewTransform} " +
+                        $"showingWorld={Field<bool>(host, "_showingWorldPreview")} " +
+                        $"showingViewport={Field<bool>(host, "_showingViewportPreview")} " +
                         $"valid={Field<bool>(host, "_worldPreviewValid")} " +
                         $"builds={host.Engine.SceneCacheBuildCount}/{buildsAfterSettle} " +
                         $"full={Field<bool>(host, "_fullRedrawNeeded")} " +
@@ -535,13 +543,15 @@ namespace InkCanvas.Calibration.Tests
                     Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(160, 136),
                         "Annotation two-finger zoom did not commit");
                     Check(Field<bool>(host, "_heldWorldPreview")
-                          && Field<bool>(host, "_showingWorldPreview"),
+                          && (Field<bool>(host, "_showingWorldPreview")
+                              || Field<bool>(host, "_showingViewportPreview")),
                         "Annotation zoom should hold its preview until the next input mode starts");
 
                     settings.Gesture.IsEnableMultiTouchMode = true;
                     Call(fixture.Window, "ApplyMultiTouchModeRuntime", true);
                     Check(!Field<bool>(host, "_heldWorldPreview")
                           && !Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview")
                           && host.VisualTransform == null,
                         "Switching to multi-touch writing left annotation dry ink on the gesture preview");
 
@@ -553,6 +563,7 @@ namespace InkCanvas.Calibration.Tests
                         "Multi-touch writing did not start two independent wet strokes");
                     Check(!Field<bool>(host, "_heldWorldPreview")
                           && !Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview")
                           && host.VisualTransform == null,
                         "Multi-touch writing re-entered the old gesture preview while drawing");
                     Check(host.Engine.SceneCacheBuildCount == exactBuilds,
@@ -565,6 +576,7 @@ namespace InkCanvas.Calibration.Tests
                         "Multi-touch writing after annotation gesture did not commit both strokes");
                     Check(!Field<bool>(host, "_heldWorldPreview")
                           && !Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview")
                           && host.VisualTransform == null,
                         "Committed annotation strokes re-enabled the stale gesture preview");
                 }
@@ -616,6 +628,7 @@ namespace InkCanvas.Calibration.Tests
                     Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 2,
                         "Undo/write test did not activate two manual touch strokes");
                     Check(!Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview")
                           && !Field<bool>(host, "_heldWorldPreview"),
                         "Multi-touch writing after undo re-entered the stale gesture preview");
                     fixture.End();

@@ -959,23 +959,42 @@ namespace InkCanvas.Calibration.Tests
                     Set(scenario.Window, "_currentToolMode", "pen");
                     Set(scenario.Window, "InkCanvasGridForInkReplay", new Grid());
 
-                    var matrix = Matrix.Identity;
-                    matrix.ScaleAt(4, 4, 960, 540);
-                    Call(scenario.Window, "BeginExternalCanvasGestureHistory");
-                    Call(scenario.Window, "ApplyCanvasGestureTransformation",
-                        matrix, new Vector(4, 4), true, null);
-                    Call(scenario.Window, "CommitExternalCanvasGestureHistory");
-                    Check(Field<bool>(scenario.Host, "_heldWorldPreview"),
-                        "Large zoom did not keep the cached preview visible after commit");
-                    byte[] preview = scenario.Host.RenderPreviewSnapshotPixels(1920, 1080);
-                    scenario.Host.SettleHeldPreviewNow();
+                    byte[] preview = null;
+                    for (int step = 0; step < 6; step++)
+                    {
+                        var matrix = Matrix.Identity;
+                        matrix.ScaleAt(2, 2, 960, 540);
+                        Call(scenario.Window, "BeginExternalCanvasGestureHistory");
+                        Call(scenario.Window, "ApplyCanvasGestureTransformation",
+                            matrix, new Vector(2, 2), true, null);
+                        Call(scenario.Window, "CommitExternalCanvasGestureHistory");
+                        Check(Field<bool>(scenario.Host, "_heldWorldPreview"),
+                            $"Zoom step {step} did not keep the cached preview visible after commit");
+                        if (step == 5)
+                        {
+                            Check(Field<bool>(scenario.Host, "_showingViewportPreview"),
+                                "Deep zoom did not use the refreshed viewport preview");
+                            Check(Field<BitmapSource>(scenario.Host, "_viewportPreviewBitmap") != null,
+                                "Deep zoom did not retain a refreshed viewport preview bitmap");
+                            preview = scenario.Host.RenderPreviewSnapshotPixels(1920, 1080);
+                        }
+                        scenario.Host.SettleHeldPreviewNow();
+                    }
                     byte[] exact = scenario.Host.ReadBackPixels();
                     var shift = BestBlurredShift(preview, exact, 1920, 1080);
                     double delta = MeanAlphaDelta(preview, exact);
-                    Check(Math.Abs(shift.X) <= 8 && Math.Abs(shift.Y) <= 8,
-                        $"Settling a 4x zoom moved dense ink by ({shift.X},{shift.Y}) pixels");
                     Check(delta < 0.5,
-                        $"4x zoom preview and settled ink diverged by alpha {delta:F3}");
+                        $"64x zoom preview and settled ink diverged by alpha {delta:F3}");
+                    Check(shift.Error < 0.5
+                          && (delta < 0.01 || (Math.Abs(shift.X) <= 8 && Math.Abs(shift.Y) <= 8)),
+                        $"Settling 64x zoom moved dense ink by ({shift.X},{shift.Y}) pixels, " +
+                        $"shiftError={shift.Error:F4}, alphaDelta={delta:F4}");
+                    scenario.Canvas.Strokes.Clear();
+                    scenario.History.ClearStrokeHistory();
+                    scenario.Host.ReleaseEmptySurfaceNow();
+                    Check(Field<BitmapSource>(scenario.Host, "_worldPreviewBitmap") == null
+                          && Field<BitmapSource>(scenario.Host, "_viewportPreviewBitmap") == null,
+                        "Clearing the zoomed page retained gesture preview bitmaps");
                     return;
                 }
 

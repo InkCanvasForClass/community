@@ -73,6 +73,11 @@ namespace Ink_Canvas.Ink.Gpu
             }
         }
 
+        private sealed class SnapshotD3DImage : D3DImage
+        {
+            internal BitmapSource CaptureBackBufferSnapshot() => CopyBackBuffer();
+        }
+
         private static readonly FeatureLevel[] SupportedFeatureLevels =
         {
             FeatureLevel.Level_11_1,
@@ -469,7 +474,7 @@ namespace Ink_Canvas.Ink.Gpu
                 _d3d9Bridge = D3D9ExSharedSurfaceBridge.TryCreate();
                 if (_d3d9Bridge != null)
                 {
-                    _d3dImage ??= new D3DImage();
+                    _d3dImage ??= new SnapshotD3DImage();
                     _usingD3DImage = true;
                 }
             }
@@ -1980,6 +1985,63 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 _context.Unmap(tempStaging, 0);
             }
+        }
+
+        internal BitmapSource CaptureL2Bitmap()
+        {
+            if (!IsHealthy || _l2WorkTexture == null || _pixelWidth <= 0 || _pixelHeight <= 0)
+                return null;
+            ID3D11Texture2D staging = null;
+            try
+            {
+                staging = _device.CreateTexture2D(new Texture2DDescription
+                {
+                    Width = (uint)_pixelWidth,
+                    Height = (uint)_pixelHeight,
+                    MipLevels = 1,
+                    ArraySize = 1,
+                    Format = Format.B8G8R8A8_UNorm,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Staging,
+                    BindFlags = BindFlags.None,
+                    CPUAccessFlags = CpuAccessFlags.Read
+                });
+                _context.CopyResource(staging, _l2WorkTexture);
+                var bitmap = new WriteableBitmap(
+                    _pixelWidth, _pixelHeight, 96, 96, PixelFormats.Pbgra32, null);
+                CopyStagingToWriteableBitmap(
+                    staging, bitmap, new RawRect(0, 0, _pixelWidth, _pixelHeight));
+                bitmap.Freeze();
+                return bitmap;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[GpuInk] 抓取视口预览失败: {ex.Message}", LogHelper.LogType.Warning);
+                return null;
+            }
+            finally
+            {
+                staging?.Dispose();
+            }
+        }
+
+        internal BitmapSource CaptureOutputBitmap()
+        {
+            if (_d3dImage is SnapshotD3DImage snapshot)
+            {
+                try
+                {
+                    var bitmap = snapshot.CaptureBackBufferSnapshot();
+                    if (bitmap != null) return bitmap;
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[GpuInk] 复制 D3DImage 快照失败: {ex.Message}", LogHelper.LogType.Warning);
+                }
+            }
+            return CaptureL2Bitmap();
         }
 
         private void BindBasePipelineState(int targetWidth, int targetHeight)

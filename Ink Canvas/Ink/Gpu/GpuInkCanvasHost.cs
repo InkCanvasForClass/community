@@ -77,6 +77,11 @@ namespace Ink_Canvas.Ink.Gpu
         private readonly HashSet<Stroke> _worldPreviewOverlaySourceSet =
             new(ReferenceEqualityComparer.Instance);
         private int _worldPreviewOverlayPointCount;
+        private BitmapSource _viewportPreviewBitmap;
+        private Rect _viewportPreviewBounds = Rect.Empty;
+        private Matrix _viewportPreviewBaseMatrix = Matrix.Identity;
+        private bool _viewportPreviewValid;
+        private bool _showingViewportPreview;
 
         private BitmapSource _selectionBaseBitmap;
         private Rect _selectionBaseBounds = Rect.Empty;
@@ -434,15 +439,21 @@ namespace Ink_Canvas.Ink.Gpu
 
             // Dense pages can contain hundreds of thousands of tiny segments. Re-rasterizing
             // them for every pan/zoom/rotate frame makes a 40-100 ms frame even on D3D11.
-            // Composite a cached whole-scene bitmap during the gesture instead; off-canvas
-            // strokes are included because the bitmap covers the complete scene bounds.
-            bool continueHeld = _heldWorldPreview && _worldPreviewValid && _showingWorldPreview;
+            // Composite a cached bitmap during the gesture; use the high-resolution viewport
+            // snapshot while it covers the screen, and fall back to whole-scene bounds when
+            // panning exposes ink outside that snapshot.
+            bool hasPreviewSource = (_worldPreviewValid && _worldPreviewBitmap != null)
+                || (_viewportPreviewValid && _viewportPreviewBitmap != null);
+            bool continueHeld = _heldWorldPreview && hasPreviewSource
+                && (_showingWorldPreview || _showingViewportPreview);
             bool continueSelection = _selectionPreviewHeld && _selectionPreviewDisplayed;
-            if (_visualPreviewActive || continueHeld || continueSelection
-                || (!_hasPreviewTransform && CanUseVisualPreview()))
+            bool wantsVisualPreview = _visualPreviewActive || continueHeld || continueSelection
+                || (!_hasPreviewTransform && CanUseVisualPreview());
+            if (wantsVisualPreview)
             {
                 if (!_visualPreviewActive && !continueHeld && !continueSelection
-                    && !EnsureWorldPreviewBitmap())
+                    && !EnsureWorldPreviewBitmap()
+                    && !EnsureViewportPreviewBitmap())
                 {
                     // Fall through to the exact GPU transform path when preview allocation fails.
                 }
@@ -452,9 +463,17 @@ namespace Ink_Canvas.Ink.Gpu
                     CancelHeldPreviewSettlement();
                     _hasPreviewTransform = true;
                     _previewMatrix = dipTransform;
-                    if (!_showingWorldPreview && !_selectionPreviewDisplayed)
-                        DrawWorldPreviewBitmap();
-                    SetVisualTransform(Matrix.Multiply(_worldPreviewBaseMatrix, dipTransform));
+                    if (_selectionPreviewDisplayed)
+                    {
+                        SetVisualTransform(Matrix.Multiply(_worldPreviewBaseMatrix, dipTransform));
+                    }
+                    else
+                    {
+                        bool useViewport = RefreshVisualPreviewLayer(dipTransform);
+                        SetVisualTransform(Matrix.Multiply(
+                            useViewport ? _viewportPreviewBaseMatrix : _worldPreviewBaseMatrix,
+                            dipTransform));
+                    }
                     return;
                 }
             }
@@ -483,6 +502,9 @@ namespace Ink_Canvas.Ink.Gpu
                     if (committed)
                     {
                         _worldPreviewBaseMatrix = Matrix.Multiply(_worldPreviewBaseMatrix, previewMatrix);
+                        if (_viewportPreviewValid)
+                            _viewportPreviewBaseMatrix =
+                                Matrix.Multiply(_viewportPreviewBaseMatrix, previewMatrix);
                         _fullRedrawNeeded = true;
                         SetVisualTransform(_worldPreviewBaseMatrix);
                     }
@@ -497,12 +519,22 @@ namespace Ink_Canvas.Ink.Gpu
                     return;
                 }
                 if (committed)
+                {
                     _worldPreviewBaseMatrix = Matrix.Multiply(_worldPreviewBaseMatrix, previewMatrix);
-                if (_worldPreviewValid && _showingWorldPreview && (committed || _heldWorldPreview))
+                    if (_viewportPreviewValid)
+                        _viewportPreviewBaseMatrix =
+                            Matrix.Multiply(_viewportPreviewBaseMatrix, previewMatrix);
+                }
+                bool previewShowing = _showingWorldPreview || _showingViewportPreview;
+                bool previewAvailable = (_worldPreviewValid && _worldPreviewBitmap != null)
+                    || (_viewportPreviewValid && _viewportPreviewBitmap != null);
+                if (previewAvailable && previewShowing && (committed || _heldWorldPreview))
                 {
                     _heldWorldPreview = true;
                     if (committed) _fullRedrawNeeded = true;
-                    SetVisualTransform(_worldPreviewBaseMatrix);
+                    bool useViewport = RefreshVisualPreviewLayer(Matrix.Identity);
+                    SetVisualTransform(useViewport
+                        ? _viewportPreviewBaseMatrix : _worldPreviewBaseMatrix);
                     ScheduleHeldPreviewSettlement();
                     return;
                 }
@@ -538,6 +570,7 @@ namespace Ink_Canvas.Ink.Gpu
                 ClearSelectionPreviewData();
                 CancelVisualPreview(restoreEngineVisual: false);
                 InvalidateWorldPreview();
+                InvalidateViewportPreview();
                 _surfaceResizeNeeded = true;
                 _fullRedrawNeeded = true;
                 ScheduleFlush();
@@ -557,6 +590,7 @@ namespace Ink_Canvas.Ink.Gpu
             ClearSelectionPreviewData();
             CancelVisualPreview(restoreEngineVisual: false);
             InvalidateWorldPreview();
+            InvalidateViewportPreview();
             _fullRedrawNeeded = false;
             _hasDirtyRect = false;
             _dirtyDipRect = Rect.Empty;
@@ -588,6 +622,7 @@ namespace Ink_Canvas.Ink.Gpu
         private void FlushNow(bool settleHeldPreview)
         {
             if (_disposed) return;
+            bool refreshViewportPreview = false;
             if (!_visualPreviewActive && settleHeldPreview
                 && (_heldWorldPreview || _selectionPreviewHeld))
             {
@@ -598,11 +633,14 @@ namespace Ink_Canvas.Ink.Gpu
                     _selectionPreviewHeld = false;
                     _selectionPreviewDisplayed = false;
                     _selectionPreviewEngineWasCurrent = true;
+                    refreshViewportPreview = true;
                 }
                 if (_heldWorldPreview)
                 {
                     _heldWorldPreview = false;
                     _showingWorldPreview = false;
+                    _showingViewportPreview = false;
+                    refreshViewportPreview = true;
                     // Keep the warm bitmap and accumulated base matrix for the next gesture,
                     // but stop displaying it while idle so dry ink comes from the exact surface.
                 }
@@ -613,9 +651,10 @@ namespace Ink_Canvas.Ink.Gpu
                 _fullRedrawNeeded = true;
             }
             if (_selectionPreviewActive
-                || (_visualPreviewActive && (_showingWorldPreview || _selectionPreviewDisplayed))
+                || (_visualPreviewActive
+                    && (_showingWorldPreview || _showingViewportPreview || _selectionPreviewDisplayed))
                 || (!settleHeldPreview && (_heldWorldPreview || _selectionPreviewHeld
-                    || _showingWorldPreview || _selectionPreviewDisplayed)))
+                    || _showingWorldPreview || _showingViewportPreview || _selectionPreviewDisplayed)))
             {
                 _flushScheduled = false;
                 return;
@@ -638,6 +677,7 @@ namespace Ink_Canvas.Ink.Gpu
                 _dirtyDipRect = Rect.Empty;
                 ClearPendingAppend();
                 _surfaceResizeNeeded = true;
+                InvalidateViewportPreview();
                 return;
             }
 
@@ -804,6 +844,11 @@ namespace Ink_Canvas.Ink.Gpu
                 HudDiagnosticsRuntime.NotifyCanvasActivity();
 
             UpdateVisualDrawing(pxW / _dpiX, pxH / _dpiY, forceRedraw: didFullRedraw);
+            if (refreshViewportPreview)
+            {
+                InvalidateViewportPreview();
+                EnsureViewportPreviewBitmap();
+            }
         }
 
         public BitmapSource RenderPreviewBitmap(
@@ -898,6 +943,7 @@ namespace Ink_Canvas.Ink.Gpu
             _dirtyStrokes.Clear();
             ClearPendingAppend();
             InvalidateWorldPreview();
+            InvalidateViewportPreview();
             _sceneVersion++;
             _sceneBoundsVersion = -1;
 
@@ -951,13 +997,17 @@ namespace Ink_Canvas.Ink.Gpu
 
             int removedCount = e.Removed?.Count ?? 0;
             int addedCount = e.Added?.Count ?? 0;
+            bool viewportWasShowing = _showingViewportPreview;
+            if (removedCount > 0 || addedCount > 0)
+                InvalidateViewportPreview();
             bool extendWorldPreview = addedCount > 0 && removedCount == 0
                 && TryExtendWorldPreview(e.Added);
             if (removedCount > 0 || addedCount > 0)
             {
                 if (!extendWorldPreview)
                 {
-                    bool hidStaleEngine = _visualPreviewActive || _heldWorldPreview || _showingWorldPreview
+                    bool hidStaleEngine = _visualPreviewActive || _heldWorldPreview
+                        || _showingWorldPreview || _showingViewportPreview
                         || _selectionPreviewActive || _selectionPreviewHeld || _selectionPreviewDisplayed;
                     if (_selectionPreviewActive || _selectionPreviewHeld || _selectionPreviewDisplayed)
                         CancelSelectionPreview(restoreEngineVisual: false);
@@ -965,6 +1015,12 @@ namespace Ink_Canvas.Ink.Gpu
                     CancelVisualPreview(restoreEngineVisual: false);
                     InvalidateWorldPreview();
                     if (hidStaleEngine) _fullRedrawNeeded = true;
+                }
+                else if (viewportWasShowing && !_selectionPreviewDisplayed)
+                {
+                    _heldWorldPreview = true;
+                    DrawWorldPreviewBitmap();
+                    SetVisualTransform(_worldPreviewBaseMatrix);
                 }
                 _sceneVersion++;
                 _sceneBoundsVersion = -1;
@@ -1052,7 +1108,8 @@ namespace Ink_Canvas.Ink.Gpu
                     syncAppendEligible = true;
             }
 
-            bool previewDisplayed = (_heldWorldPreview && _showingWorldPreview)
+            bool previewDisplayed = (_heldWorldPreview
+                    && (_showingWorldPreview || _showingViewportPreview))
                 || (_selectionPreviewHeld && _selectionPreviewDisplayed);
             if (previewDisplayed && !_visualPreviewActive
                 && addedCount > 0 && removedCount == 0)
@@ -1091,6 +1148,7 @@ namespace Ink_Canvas.Ink.Gpu
                 _flushScheduled = false;
                 return;
             }
+            InvalidateViewportPreview();
 
             bool overlaySource = _worldPreviewOverlaySourceSet.Contains(stroke);
             bool overlayPreviewAvailable =
@@ -1119,7 +1177,7 @@ namespace Ink_Canvas.Ink.Gpu
             if (!_pendingAppendSet.Contains(stroke))
                 ClearPendingAppend();
             bool heldPreviewVisible = _selectionPreviewHeld
-                || (_heldWorldPreview && _showingWorldPreview);
+                || (_heldWorldPreview && (_showingWorldPreview || _showingViewportPreview));
             if (heldPreviewVisible)
             {
                 _fullRedrawNeeded = true;
@@ -1238,6 +1296,7 @@ namespace Ink_Canvas.Ink.Gpu
             _previewMatrix = Matrix.Identity;
             _heldWorldPreview = false;
             _showingWorldPreview = false;
+            _showingViewportPreview = false;
             _worldPreviewValid = false;
             _worldPreviewBitmap = null;
             _worldPreviewBounds = Rect.Empty;
@@ -1310,6 +1369,7 @@ namespace Ink_Canvas.Ink.Gpu
             _lastDrawnWidth = 0;
             _lastDrawnHeight = 0;
             _showingWorldPreview = false;
+            _showingViewportPreview = false;
             _selectionPreviewDisplayed = true;
         }
 
@@ -1364,6 +1424,23 @@ namespace Ink_Canvas.Ink.Gpu
             return true;
         }
 
+        private bool EnsureViewportPreviewBitmap()
+        {
+            if (_viewportPreviewValid && _viewportPreviewBitmap != null) return true;
+            if (_engine == null || !_engine.IsHealthy || _engine.PixelWidth <= 0 || _engine.PixelHeight <= 0
+                || _fullRedrawNeeded || _hasDirtyRect || _surfaceResizeNeeded
+                || _dirtyStrokes.Count > 0 || _pendingAppend.Count > 0)
+                return false;
+            var bitmap = _engine.CaptureOutputBitmap();
+            if (bitmap == null) return false;
+            _viewportPreviewBitmap = bitmap;
+            _viewportPreviewBounds = new Rect(
+                0, 0, bitmap.PixelWidth / _dpiX, bitmap.PixelHeight / _dpiY);
+            _viewportPreviewBaseMatrix = Matrix.Identity;
+            _viewportPreviewValid = true;
+            return true;
+        }
+
         private void InvalidateWorldPreview()
         {
             _worldPreviewBitmap = null;
@@ -1374,6 +1451,65 @@ namespace Ink_Canvas.Ink.Gpu
             _worldPreviewOverlaySources.Clear();
             _worldPreviewOverlaySourceSet.Clear();
             _worldPreviewOverlayPointCount = 0;
+        }
+
+        private void InvalidateViewportPreview()
+        {
+            _viewportPreviewBitmap = null;
+            _viewportPreviewBounds = Rect.Empty;
+            _viewportPreviewBaseMatrix = Matrix.Identity;
+            _viewportPreviewValid = false;
+            _showingViewportPreview = false;
+        }
+
+        private bool CanUseViewportPreview(Matrix previewMatrix)
+        {
+            if (!_viewportPreviewValid || _viewportPreviewBitmap == null
+                || _viewportPreviewBounds.IsEmpty)
+                return false;
+            var combined = Matrix.Multiply(_viewportPreviewBaseMatrix, previewMatrix);
+            if (!combined.HasInverse) return false;
+            combined.Invert();
+            var bounds = _viewportPreviewBounds;
+            const double tolerance = 0.5;
+            Point[] screenCorners =
+            {
+                new Point(0, 0),
+                new Point(bounds.Width, 0),
+                new Point(0, bounds.Height),
+                new Point(bounds.Width, bounds.Height)
+            };
+            foreach (var corner in screenCorners)
+            {
+                var mapped = combined.Transform(corner);
+                if (mapped.X < bounds.Left - tolerance || mapped.X > bounds.Right + tolerance
+                    || mapped.Y < bounds.Top - tolerance || mapped.Y > bounds.Bottom + tolerance)
+                    return false;
+            }
+            return true;
+        }
+
+        private bool RefreshVisualPreviewLayer(Matrix previewMatrix)
+        {
+            bool useViewport = CanUseViewportPreview(previewMatrix);
+            if ((useViewport && _showingViewportPreview)
+                || (!useViewport && _showingWorldPreview))
+                return useViewport;
+            if (useViewport)
+            {
+                using (DrawingContext dc = _gpuVisual.RenderOpen())
+                {
+                    dc.DrawImage(_viewportPreviewBitmap, _viewportPreviewBounds);
+                }
+                _lastDrawnSource = null;
+                _lastDrawnWidth = 0;
+                _lastDrawnHeight = 0;
+                _showingViewportPreview = true;
+                _showingWorldPreview = false;
+                return true;
+            }
+            DrawWorldPreviewBitmap();
+            return false;
         }
 
         private void DrawWorldPreviewBitmap()
@@ -1388,11 +1524,13 @@ namespace Ink_Canvas.Ink.Gpu
             _lastDrawnWidth = 0;
             _lastDrawnHeight = 0;
             _showingWorldPreview = true;
+            _showingViewportPreview = false;
         }
 
         private void RestoreEngineVisual()
         {
             _showingWorldPreview = false;
+            _showingViewportPreview = false;
             _heldWorldPreview = false;
             _gpuVisual.Transform = null;
             if (_engine.PixelWidth > 0 && _engine.PixelHeight > 0
@@ -1422,11 +1560,14 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void CancelVisualPreview(bool restoreEngineVisual = true)
         {
-            if (!_visualPreviewActive && !_heldWorldPreview && !_showingWorldPreview) return;
+            if (!_visualPreviewActive && !_heldWorldPreview
+                && !_showingWorldPreview && !_showingViewportPreview) return;
             _visualPreviewActive = false;
             _heldWorldPreview = false;
             _hasPreviewTransform = false;
             _previewMatrix = Matrix.Identity;
+            _showingWorldPreview = false;
+            _showingViewportPreview = false;
             if (restoreEngineVisual)
                 RestoreEngineVisual();
             else
@@ -1448,6 +1589,7 @@ namespace Ink_Canvas.Ink.Gpu
         private void OnInkCanvasSizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (_disposed) return;
+            InvalidateViewportPreview();
             _surfaceResizeNeeded = true;
             _fullRedrawNeeded = true;
             ScheduleFlush();
