@@ -88,7 +88,8 @@ namespace InkCanvas.Calibration.Tests
                 RoamingZoomResumesAfterSingleFingerDropAndCancel,
                 BoothDirectTouchZoomResumesAndIgnoresMultiTouchSetting,
                 ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight,
-                GpuPreviewRoamingPanCommitsCompactHistory, GpuPreviewTwoFingerRoamingZoomsAndCommitsHistory })
+                GpuPreviewRoamingPanCommitsCompactHistory, GpuPreviewTwoFingerRoamingZoomsAndCommitsHistory,
+                GpuPreviewSelectionUsesAndCommitsDeferredTransform })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
                 catch (Exception ex)
@@ -378,6 +379,84 @@ namespace InkCanvas.Calibration.Tests
                     "Two-finger roaming redo did not restore ink points");
                 Check(Math.Abs(stroke.DrawingAttributes.Width - 6) < 0.01,
                     "Two-finger roaming redo did not restore ink width");
+            }
+            finally
+            {
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void GpuPreviewSelectionUsesAndCommitsDeferredTransform()
+        {
+            var previousSettings = SettingsManager.Settings;
+            bool previousSoftware = Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomOnSelection = true;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerRotationOnSelection = true;
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                var window = CreateWindow(false);
+                var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+                canvas.Width = 1280;
+                canvas.Height = 720;
+                canvas.Measure(new Size(1280, 720));
+                canvas.Arrange(new Rect(0, 0, 1280, 720));
+                Set(window, "ImageSelectionOverlay", new ImageSelectionOverlay { Visibility = Visibility.Collapsed });
+                Set(window, "SelectedInkHighlightLayer", new VisualCanvas { Visibility = Visibility.Collapsed });
+                Set(window, "_selectedElements", new HashSet<FrameworkElement>());
+                Set(window, "_strokeTransformInitialPoints", new Dictionary<Stroke, StylusPointCollection>());
+                Set(window, "_strokeTransformInitialAttributes", new Dictionary<Stroke, DrawingAttributes>());
+                Set(window, "_elementInitialStates",
+                    new Dictionary<FrameworkElement, MainWindow.ElementTransformSnapshot>());
+
+                var stroke = new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(100, 100, 0.4f),
+                    new StylusPoint(260, 140, 0.4f)
+                }, new DrawingAttributes { Color = Colors.Blue, Width = 4, Height = 4, IgnorePressure = true });
+                canvas.Strokes.Add(stroke);
+                canvas.Select(new StrokeCollection { stroke });
+                using var host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+                Check(host != null && host.IsActive, "GPU host failed to attach to selection test canvas");
+                Set(window, "_gpuInkHost", host);
+                host.FlushNow();
+                window.UpdateCompositeSelectionOverlay();
+
+                var initialPoints = stroke.StylusPoints.Clone();
+                double initialWidth = stroke.DrawingAttributes.Width;
+                window.PrepareCompositeTransformBaseline();
+                Call(window, "BeginCompositeSelectionPreview");
+                Check(Field<bool>(window, "_selectionPreviewSessionActive") && host.IsSelectionPreviewActive,
+                    "Selection gesture did not switch to deferred GPU preview");
+
+                Call(window, "ApplySelectionTwoFingerTransform",
+                    new Vector(20, 10), 2.0, 30.0, new Point(180, 120));
+                window.MoveCompositeSelection(new Vector(6, -3));
+                Near(stroke.StylusPoints[0].ToPoint(), initialPoints[0].ToPoint(),
+                    "Deferred selection preview mutated points before commit");
+                Check(Math.Abs(stroke.DrawingAttributes.Width - initialWidth) < 0.01,
+                    "Deferred selection preview mutated stroke width before commit");
+
+                Call(window, "CommitCompositeTransformHistory");
+                Check(host.IsSelectionPreviewHeld,
+                    "Selection commit must keep the cached preview visible");
+                Check(Math.Abs(stroke.StylusPoints[0].X - initialPoints[0].X) > 10
+                      || Math.Abs(stroke.StylusPoints[0].Y - initialPoints[0].Y) > 10,
+                    "Selection commit did not write the accumulated transform to the stroke");
+                Check(stroke.DrawingAttributes.Width > initialWidth + 1,
+                    $"Selection commit did not scale stroke width: {initialWidth}->{stroke.DrawingAttributes.Width}");
+
+                var tm = Field<TimeMachine>(window, "timeMachine");
+                var history = tm.ExportTimeMachineHistory();
+                Check(history.Length == 1 && history[0].CommitType == TimeMachineHistoryType.Manipulation,
+                    "Deferred selection gesture must commit one manipulation history entry");
+                Call(window, "ApplyHistoryToCanvas", tm.Undo(), null, null);
+                Near(stroke.StylusPoints[0].ToPoint(), initialPoints[0].ToPoint(),
+                    "Selection undo did not restore the original point");
+                Check(Math.Abs(stroke.DrawingAttributes.Width - initialWidth) < 0.01,
+                    "Selection undo did not restore the original stroke width");
             }
             finally
             {
@@ -1276,6 +1355,60 @@ namespace InkCanvas.Calibration.Tests
             finally { SettingsManager.Settings = previous; }
         }
 
+        public static void BlankOneStrokeRoamBenchmark()
+        {
+            var window = CreateWindow(false);
+            var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+            canvas.Width = 1920;
+            canvas.Height = 1080;
+            canvas.Measure(new Size(1920, 1080));
+            canvas.Arrange(new Rect(0, 0, 1920, 1080));
+
+            var points = new StylusPointCollection();
+            for (int i = 0; i < 32; i++)
+                points.Add(new StylusPoint(500 + i * 8, 420 + Math.Sin(i * 0.3) * 30, 0.25f + i * 0.015f));
+            var stroke = new Stroke(points, new DrawingAttributes
+            {
+                Color = Colors.Red,
+                Width = 4,
+                Height = 4,
+                IgnorePressure = false
+            });
+            var host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+            Set(window, "_gpuInkHost", host);
+            host.FlushNow();
+            canvas.Strokes.Add(stroke);
+            host.FlushNow();
+
+            var sw = Stopwatch.StartNew();
+            Call(window, "BeginBoardRoaming", InputPoint(canvas, new Point(100, 100)));
+            double beginMs = sw.Elapsed.TotalMilliseconds;
+            var frames = new double[60];
+            for (int i = 1; i <= frames.Length; i++)
+            {
+                sw.Restart();
+                Call(window, "MoveBoardRoaming", InputPoint(canvas, new Point(100 + i * 4, 100 + i * 2)));
+                host.FlushPendingIfNotBatched();
+                frames[i - 1] = sw.Elapsed.TotalMilliseconds;
+            }
+            bool previewDuring = Field<bool>(host, "_visualPreviewActive");
+            bool worldDuring = Field<bool>(host, "_worldPreviewValid");
+            sw.Restart();
+            Call(window, "EndBoardRoaming");
+            host.FlushPendingIfNotBatched();
+            double endMs = sw.Elapsed.TotalMilliseconds;
+            Array.Sort(frames);
+            Console.WriteLine(
+                $"BLANK-ONE-STROKE begin={beginMs:F2}ms p50={frames[30]:F2}ms p95={frames[57]:F2}ms max={frames[59]:F2}ms " +
+                $"end={endMs:F2}ms preview={previewDuring} world={worldDuring} segments={host.Engine.SceneSegmentCount} " +
+                $"present={(host.UsingD3DImage ? "d3dimage" : "bitmap")}");
+            Check(previewDuring && worldDuring,
+                "Roaming a single freshly drawn stroke must use the cached visual preview");
+            Check(frames[57] < 15, $"Single-stroke roaming p95 too slow: {frames[57]:F2}ms");
+            Check(endMs < 40, $"Single-stroke roaming release too slow: {endMs:F2}ms");
+            host.Dispose();
+        }
+
         public static void UInkBenchmark()
         {
             string path = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
@@ -1444,11 +1577,16 @@ namespace InkCanvas.Calibration.Tests
             if (!System.IO.File.Exists(path)) { Console.WriteLine("SKIP UInkMemoryAudit"); return; }
 
             var scenario = CreateEmptyMemoryScenario();
+            var process = Process.GetCurrentProcess();
             ForceGc();
+            process.Refresh();
             long beforeOpen = GC.GetTotalMemory(true);
+            long privateBeforeOpen = process.PrivateMemorySize64;
             LoadMemoryScenario(scenario, path);
             ForceGc();
+            process.Refresh();
             long afterOpen = GC.GetTotalMemory(true);
+            long privateAfterOpen = process.PrivateMemorySize64;
             int openSegments = scenario.Host.Engine.SceneSegmentCount;
             int openPixels = scenario.Host.Engine.PixelWidth * scenario.Host.Engine.PixelHeight;
             bool previewCached = Field<System.Windows.Media.Imaging.BitmapSource>(scenario.Host, "_worldPreviewBitmap") != null;
@@ -1458,10 +1596,14 @@ namespace InkCanvas.Calibration.Tests
             long afterClear = GC.GetTotalMemory(true);
             ForceGc();
             long afterClearCompact = GC.GetTotalMemory(true);
+            process.Refresh();
+            long privateAfterClear = process.PrivateMemorySize64;
             Console.WriteLine(
                 $"MEMORY UInk before={beforeOpen / 1048576.0:F1}MiB afterOpen={afterOpen / 1048576.0:F1}MiB " +
                 $"afterClear={afterClear / 1048576.0:F1}MiB compact={afterClearCompact / 1048576.0:F1}MiB " +
                 $"deltaOpen={(afterOpen - beforeOpen) / 1048576.0:F1}MiB deltaClear={(afterClearCompact - beforeOpen) / 1048576.0:F1}MiB " +
+                $"privateBefore={privateBeforeOpen / 1048576.0:F1}MiB privateOpen={privateAfterOpen / 1048576.0:F1}MiB " +
+                $"privateClear={privateAfterClear / 1048576.0:F1}MiB privateDelta={(privateAfterClear - privateBeforeOpen) / 1048576.0:F1}MiB " +
                 $"rawAlive={scenario.RawPoints.IsAlive} strokeAlive={scenario.FirstStroke.IsAlive} " +
                 $"segments={openSegments}->{scenario.Host.Engine.SceneSegmentCount} pixels={openPixels}->{scenario.Host.Engine.PixelWidth * scenario.Host.Engine.PixelHeight} " +
                 $"preview={previewCached}->{Field<System.Windows.Media.Imaging.BitmapSource>(scenario.Host, "_worldPreviewBitmap") != null}");
@@ -1477,7 +1619,248 @@ namespace InkCanvas.Calibration.Tests
                 "UInk board slot must not keep saved history alive");
             Check(afterClearCompact - beforeOpen < 24L * 1024 * 1024,
                 $"Managed memory should return close to the pre-open state, delta={(afterClearCompact - beforeOpen) / 1048576.0:F1}MiB");
+            Check(privateAfterClear - privateBeforeOpen < 64L * 1024 * 1024,
+                $"Committed memory should return close to the pre-open state, delta={(privateAfterClear - privateBeforeOpen) / 1048576.0:F1}MiB " +
+                $"(open={(privateAfterOpen - privateBeforeOpen) / 1048576.0:F1}MiB)");
         }
+
+        public static void UInkOneStrokeRoamBenchmark()
+        {
+            string path = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+                ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Downloads", "132600507_25454c3f.uink");
+            if (!System.IO.File.Exists(path)) { Console.WriteLine("SKIP UInkOneStrokeRoamBenchmark"); return; }
+
+            var window = CreateWindow(false);
+            var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+            canvas.Width = 1920;
+            canvas.Height = 1080;
+            canvas.Measure(new Size(1920, 1080));
+            canvas.Arrange(new Rect(0, 0, 1920, 1080));
+
+            var read = Ink_Canvas.UInk.UInkReader.Read(path, new Ink_Canvas.UInk.UInkReadOptions { MaterializeContent = false });
+            var projection = Ink_Canvas.UInk.UInkPageProjection.Build(read, 1, 1, null, Ink_Canvas.UInk.UInkConversion.BlockToStroke);
+            var page = projection.Pages[0];
+            page.EnsureMaterialized();
+            var tm = Field<TimeMachine>(window, "timeMachine");
+            canvas.Strokes.Add(page.FinalStrokes);
+            tm.ImportTimeMachineHistory(page.History);
+            var host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+            Set(window, "_gpuInkHost", host);
+            host.FlushNow();
+            host.WarmPreviewCache();
+            Set(window, "_currentToolMode", "roaming");
+            Set(window, "InkCanvasGridForInkReplay", new Grid());
+
+            var added = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(600, 420, 0.2f),
+                new StylusPoint(720, 460, 0.6f),
+                new StylusPoint(840, 430, 0.8f)
+            }, new DrawingAttributes { Color = Colors.Red, Width = 4, Height = 4, IgnorePressure = false });
+            canvas.Strokes.Add(added);
+            tm.CommitStrokeUserInputHistory(new StrokeCollection { added });
+            host.FlushPendingIfNotBatched();
+            long sceneBuildsBeforeMutation = host.Engine.SceneCacheBuildCount;
+            var changedPoints = added.StylusPoints.Clone();
+            changedPoints.Add(new StylusPoint(900, 450, 0.5f));
+            added.StylusPoints = changedPoints;
+            host.FlushPendingIfNotBatched();
+
+            bool previewBefore = Field<bool>(host, "_visualPreviewActive");
+            bool worldBefore = Field<bool>(host, "_worldPreviewValid");
+            var process = Process.GetCurrentProcess();
+            long wsBefore = process.WorkingSet64;
+            long privateBefore = process.PrivateMemorySize64;
+            long managedBefore = GC.GetTotalMemory(false);
+            var sw = Stopwatch.StartNew();
+            Call(window, "BeginBoardRoaming", InputPoint(canvas, new Point(100, 100)));
+            double beginMs = sw.Elapsed.TotalMilliseconds;
+            var frames = new double[30];
+            for (int i = 1; i <= frames.Length; i++)
+            {
+                sw.Restart();
+                Call(window, "MoveBoardRoaming", InputPoint(canvas, new Point(100 + i * 4, 100 + i * 2)));
+                host.FlushPendingIfNotBatched();
+                frames[i - 1] = sw.Elapsed.TotalMilliseconds;
+            }
+            bool previewDuring = Field<bool>(host, "_visualPreviewActive");
+            bool worldDuring = Field<bool>(host, "_worldPreviewValid");
+            bool heldDuring = Field<bool>(host, "_heldWorldPreview");
+            double endMs;
+            sw.Restart();
+            Call(window, "EndBoardRoaming");
+            endMs = sw.Elapsed.TotalMilliseconds;
+            host.FlushPendingIfNotBatched();
+            canvas.Dispatcher.Invoke(new Action(() => { }),
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            double commitMs = sw.Elapsed.TotalMilliseconds - endMs;
+            bool heldAfter = Field<bool>(host, "_heldWorldPreview");
+            bool worldAfterPump = Field<bool>(host, "_worldPreviewValid");
+            bool previewAfterPump = Field<bool>(host, "_visualPreviewActive");
+            long sceneBuildsAfter = host.Engine.SceneCacheBuildCount;
+            process.Refresh();
+            long wsAfter = process.WorkingSet64;
+            long privateAfter = process.PrivateMemorySize64;
+            long managedAfter = GC.GetTotalMemory(false);
+            int surfacePixels = host.Engine.PixelWidth * host.Engine.PixelHeight;
+            var overlay = Field<List<Stroke>>(host, "_worldPreviewOverlaySources");
+            int overlayCount = overlay.Count;
+            Stroke overlaySource = overlayCount > 0 ? overlay[0] : null;
+            Point overlayPoint = overlaySource?.StylusPoints[0].ToPoint() ?? default;
+
+            canvas.Strokes.Clear();
+            tm.ClearStrokeHistory();
+            host.ReleaseEmptySurfaceNow();
+            ForceGc();
+            process.Refresh();
+            long wsReleased = process.WorkingSet64;
+            long privateReleased = process.PrivateMemorySize64;
+            long managedReleased = GC.GetTotalMemory(true);
+            Array.Sort(frames);
+            Check(previewDuring && worldDuring && heldAfter,
+                "Extending a dense page with one stroke must keep the prepared world preview active");
+            Check(worldBefore && worldAfterPump && !previewAfterPump
+                  && sceneBuildsAfter == sceneBuildsBeforeMutation,
+                "Per-point stroke invalidation and queued dispatcher flushes must not rebuild the dense scene");
+            Check(overlayCount == 1 && ReferenceEquals(overlaySource, added),
+                $"Expected one live preview overlay source, got {overlayCount}");
+            Near(overlayPoint, added.StylusPoints[0].ToPoint(),
+                "Incremental overlay source must follow the committed roaming transform");
+            Check(commitMs < 150, $"One-stroke roaming settlement should not rebuild the full scene: {commitMs:F1}ms");
+            Check(frames[28] < 50, $"One-stroke roaming p95 too slow: {frames[28]:F2}ms");
+            Check(host.Engine.PixelWidth == 0 && host.Engine.PixelHeight == 0,
+                "Explicit release after the one-stroke test must free GPU surfaces");
+            Check(wsAfter - wsReleased > surfacePixels && privateAfter - privateReleased > surfacePixels,
+                $"Releasing surfaces must return committed memory: WS={wsAfter - wsReleased}, private={privateAfter - privateReleased}");
+            Console.WriteLine(
+                $"ONE-STROKE begin={beginMs:F1}ms p50={frames[15]:F2}ms p95={frames[28]:F2}ms max={frames[29]:F2}ms " +
+                $"end={endMs:F1}ms commitSettle={commitMs:F1}ms preview={previewBefore}->{previewDuring} world={worldBefore}->{worldDuring} held={heldDuring}->{heldAfter} " +
+                $"managed={(managedAfter - managedBefore) / 1048576.0:F1}MiB WS={(wsAfter - wsBefore) / 1048576.0:F1}MiB private={(privateAfter - privateBefore) / 1048576.0:F1}MiB " +
+                $"releasedWS={(wsAfter - wsReleased) / 1048576.0:F1}MiB releasedPrivate={(privateAfter - privateReleased) / 1048576.0:F1}MiB " +
+                $"managedReleased={(managedReleased - managedBefore) / 1048576.0:F1}MiB " +
+                $"surface={host.Engine.PixelWidth}x{host.Engine.PixelHeight} present={(host.UsingD3DImage ? "d3dimage" : "bitmap")}");
+            host.Dispose();
+        }
+
+        public static void UInkSelectionTransformBenchmark()
+        {
+            string path = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+                ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Downloads", "132600507_25454c3f.uink");
+            if (!System.IO.File.Exists(path)) { Console.WriteLine("SKIP UInkSelectionTransformBenchmark"); return; }
+
+            var scenario = CreateEmptyMemoryScenario();
+            LoadMemoryScenario(scenario, path);
+            var window = scenario.Window;
+            var canvas = scenario.Canvas;
+            var host = scenario.Host;
+            var overlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+            var highlight = new VisualCanvas { Visibility = Visibility.Collapsed };
+            Set(window, "ImageSelectionOverlay", overlay);
+            Set(window, "SelectedInkHighlightLayer", highlight);
+            Set(window, "_selectedElements", new HashSet<FrameworkElement>());
+            Set(window, "_strokeTransformInitialPoints", new Dictionary<Stroke, StylusPointCollection>());
+            Set(window, "_strokeTransformInitialAttributes", new Dictionary<Stroke, DrawingAttributes>());
+            Set(window, "_elementInitialStates",
+                new Dictionary<FrameworkElement, MainWindow.ElementTransformSnapshot>());
+            ForceGc();
+            var process = Process.GetCurrentProcess();
+            process.Refresh();
+            long privateBefore = process.PrivateMemorySize64;
+            long managedBefore = GC.GetTotalMemory(false);
+
+            var selected = new StrokeCollection();
+            selected.Add(canvas.Strokes);
+            canvas.Select(selected);
+            var sw = Stopwatch.StartNew();
+            window.UpdateCompositeSelectionOverlay();
+            double highlightMs = sw.Elapsed.TotalMilliseconds;
+            sw.Restart();
+            Call(window, "PrepareCompositeTransformBaseline");
+            Call(window, "BeginCompositeSelectionPreview");
+            double previewBuildMs = sw.Elapsed.TotalMilliseconds;
+            Check(Field<bool>(window, "_selectionPreviewSessionActive")
+                  && host.IsSelectionPreviewActive,
+                "Selection must use the GPU selection preview");
+
+            long sceneBuilds = host.Engine.SceneCacheBuildCount;
+            var pointsBefore = canvas.Strokes[0].StylusPoints.Clone();
+            var frames = new double[40];
+            for (int i = 1; i <= frames.Length; i++)
+            {
+                sw.Restart();
+                Call(window, "ApplySelectionTwoFingerTransform",
+                    new Vector(i == 1 ? 0.5 : 0.25, 0.1),
+                    1.0 + 0.0005, i == 1 ? 0.25 : 0.1, new Point(800, 450));
+                frames[i - 1] = sw.Elapsed.TotalMilliseconds;
+            }
+            Check(NearPoints(canvas.Strokes[0].StylusPoints[0].ToPoint(), pointsBefore[0].ToPoint(), 0.01),
+                "Selection preview must not mutate stroke points while dragging");
+            Check(host.Engine.SceneCacheBuildCount == sceneBuilds,
+                "Selection gesture frames must not rebuild the GPU scene cache");
+
+            sw.Restart();
+            Call(window, "CommitCompositeTransformHistory");
+            double commitMs = sw.Elapsed.TotalMilliseconds;
+            Check(!NearPoints(canvas.Strokes[0].StylusPoints[0].ToPoint(), pointsBefore[0].ToPoint(), 0.5),
+                "Selection commit must write the accumulated transform to stroke points");
+            Check(host.IsSelectionPreviewHeld,
+                "Selection commit must keep the already-correct preview visible while GPU redraw is deferred");
+
+            long buildsAfterCommit = host.Engine.SceneCacheBuildCount;
+            Call(window, "PrepareCompositeTransformBaseline");
+            Call(window, "BeginCompositeSelectionPreview");
+            Check(host.IsSelectionPreviewActive && host.IsSelectionPreviewHeld == false,
+                "A repeated selection gesture must reuse the held preview");
+            var secondFrames = new double[15];
+            for (int i = 0; i < secondFrames.Length; i++)
+            {
+                sw.Restart();
+                window.MoveCompositeSelection(new Vector(0.2, -0.1));
+                secondFrames[i] = sw.Elapsed.TotalMilliseconds;
+            }
+            Check(host.Engine.SceneCacheBuildCount == buildsAfterCommit,
+                "Repeated selection gestures must not rebuild the GPU scene cache");
+            sw.Restart();
+            Call(window, "CommitCompositeTransformHistory");
+            double secondCommitMs = sw.Elapsed.TotalMilliseconds;
+            Array.Sort(secondFrames);
+            process.Refresh();
+            long privateAfter = process.PrivateMemorySize64;
+            long managedAfter = GC.GetTotalMemory(false);
+
+            canvas.Select(new StrokeCollection());
+            Call(window, "ClearAllSelection");
+            canvas.Strokes.Clear();
+            scenario.History.ClearStrokeHistory();
+            Call(window, "ReleaseWhiteboardPageMemory", 1);
+            host.ReleaseEmptySurfaceNow();
+            ForceGc();
+            process.Refresh();
+            long privateReleased = process.PrivateMemorySize64;
+            Array.Sort(frames);
+            Console.WriteLine(
+                $"SELECTION-UINK highlight={highlightMs:F1}ms previewBuild={previewBuildMs:F1}ms " +
+                $"p50={frames[20]:F2}ms p95={frames[38]:F2}ms max={frames[39]:F2}ms commit={commitMs:F1}ms " +
+                $"repeatP95={secondFrames[13]:F2}ms repeatCommit={secondCommitMs:F1}ms " +
+                $"private=+{(privateAfter - privateBefore) / 1048576.0:F1}MiB " +
+                $"released={(privateAfter - privateReleased) / 1048576.0:F1}MiB " +
+                $"managed=+{(managedAfter - managedBefore) / 1048576.0:F1}MiB " +
+                $"surface={host.Engine.PixelWidth}x{host.Engine.PixelHeight}");
+            Check(frames[38] < 20, $"Selection transform p95 too slow: {frames[38]:F2}ms");
+            Check(commitMs < 500, $"Selection commit too slow: {commitMs:F1}ms");
+            Check(secondFrames[13] < 10, $"Repeated selection move p95 too slow: {secondFrames[13]:F2}ms");
+            Check(host.Engine.PixelWidth == 0 && host.Engine.PixelHeight == 0,
+                "Selection benchmark must release GPU surfaces after clearing the page");
+            Check(Field<System.Windows.Media.Imaging.BitmapSource>(host, "_selectionPreviewBitmap") == null
+                  && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_selectionBaseBitmap") == null,
+                "Selection preview bitmaps must be released with the cleared page");
+            host.Dispose();
+        }
+
+        private static bool NearPoints(Point a, Point b, double tolerance)
+            => Math.Abs(a.X - b.X) <= tolerance && Math.Abs(a.Y - b.Y) <= tolerance;
 
         private sealed class UInkMemoryScenario
         {

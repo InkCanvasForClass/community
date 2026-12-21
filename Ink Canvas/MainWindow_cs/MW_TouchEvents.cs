@@ -2520,6 +2520,7 @@ namespace Ink_Canvas
             {
                 try
                 {
+                    _gpuInkHost?.SettleHeldPreviewNow();
                     inkCanvas.EditingMode = InkCanvasEditingMode.None;
                     var touchId = e.TouchDevice.Id;
                     var p = e.GetTouchPoint(inkCanvas).Position;
@@ -3268,7 +3269,7 @@ namespace Ink_Canvas
             if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint)
                 return;
 
-            if (isInMultiTouchMode || (!CanUseCanvasTwoFingerGesture() && !IsBoardRoamingMode)) return;
+            if (MultiTouchWritingEnabled || (!CanUseCanvasTwoFingerGesture() && !IsBoardRoamingMode)) return;
             if (IsPendingPalmGroupGestureContest()) return;
 
             bool hasMultipleManipulators = e.Manipulators.Count() >= 2;

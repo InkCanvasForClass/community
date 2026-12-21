@@ -153,6 +153,8 @@ namespace Ink_Canvas.Ink.Gpu
         private List<SceneRun> _previewRuns;
         private int _sceneTotalSegmentsLod0;
         private int _sceneSourceSegments;
+        private long _sceneCacheBuildCount;
+        internal long SceneCacheBuildCount => _sceneCacheBuildCount;
 
         // Double-buffered L2 target:
         // _l2WorkTexture is the private offscreen target where all clears/draws happen.
@@ -1173,6 +1175,7 @@ namespace Ink_Canvas.Ink.Gpu
                 return true;
 
             ReleaseSceneCache();
+            _sceneCacheBuildCount++;
 
             int totalPreviewPoints = 0;
             int totalPreviewSegments = 0;
@@ -1461,6 +1464,14 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void ReleaseSceneCache()
         {
+            try
+            {
+                // Keep the per-stroke point SRV bound; only scene buffers are being replaced.
+                // Clearing slot 0 here breaks the next DrawSingleStroke before it can rebind.
+                _context?.VSSetShaderResource(0, _pointSrv);
+                _context?.VSSetShaderResource(2, null);
+            }
+            catch { }
             for (int lod = 0; lod < SceneLodCount; lod++)
             {
                 _sceneSegSrvs[lod]?.Dispose();
@@ -1479,6 +1490,8 @@ namespace Ink_Canvas.Ink.Gpu
             _sceneSourceSegments = 0;
             _cachedSceneVersion = -1;
         }
+
+        internal void InvalidateSceneCache() => ReleaseSceneCache();
 
         public void RenderIncrementalAppend(IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> newItems, float dpiX, float dpiY)
         {
@@ -1702,6 +1715,15 @@ namespace Ink_Canvas.Ink.Gpu
             }
             finally
             {
+                try
+                {
+                    _context?.OMSetRenderTargets((ID3D11RenderTargetView)null);
+                    _context?.VSSetShaderResource(0, null);
+                    _context?.VSSetShaderResource(2, null);
+                    _context?.PSSetShaderResource(1, null);
+                    _context?.Flush();
+                }
+                catch { }
                 if (!ReferenceEquals(_d2dL2Target, savedD2d))
                     _d2dL2Target?.Dispose();
                 _d2dL2Target = savedD2d;
@@ -1726,14 +1748,17 @@ namespace Ink_Canvas.Ink.Gpu
             IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
             WpfRect worldBounds,
             int maxDimension,
-            long sceneVersion)
+            long sceneVersion,
+            float preferredScale = 1f)
         {
             if (!IsHealthy || items == null || items.Count == 0 || worldBounds.IsEmpty
                 || worldBounds.Width <= 0 || worldBounds.Height <= 0)
                 return null;
 
             maxDimension = Math.Clamp(maxDimension, 64, MaxTextureDimension);
-            double scale = Math.Min(1.0, maxDimension / Math.Max(worldBounds.Width, worldBounds.Height));
+            if (!(preferredScale > 0f) || !float.IsFinite(preferredScale)) preferredScale = 1f;
+            double scale = Math.Min(preferredScale,
+                maxDimension / Math.Max(worldBounds.Width, worldBounds.Height));
             int pixelWidth = Math.Clamp((int)Math.Ceiling(worldBounds.Width * scale), 1, MaxTextureDimension);
             int pixelHeight = Math.Clamp((int)Math.Ceiling(worldBounds.Height * scale), 1, MaxTextureDimension);
             float scaleX = pixelWidth / (float)worldBounds.Width;
@@ -1890,6 +1915,15 @@ namespace Ink_Canvas.Ink.Gpu
             }
             finally
             {
+                try
+                {
+                    _context?.OMSetRenderTargets((ID3D11RenderTargetView)null);
+                    _context?.VSSetShaderResource(0, null);
+                    _context?.VSSetShaderResource(2, null);
+                    _context?.PSSetShaderResource(1, null);
+                    _context?.Flush();
+                }
+                catch { }
                 if (!ReferenceEquals(_d2dL2Target, savedD2d))
                     _d2dL2Target?.Dispose();
                 _d2dL2Target = savedD2d;

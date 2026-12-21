@@ -1265,7 +1265,7 @@ namespace Ink_Canvas
             _winRTInkInputGate.CanvasInputEnabled =
                 IsEnabled && IsVisible && inkCanvas != null && !IsPluginCanvasToolActive && !IsExternalAnnotationActive;
             _winRTInkInputGate.PageFrozen = IsCurrentPageFrozen;
-            _winRTInkInputGate.MultiTouchWriting = GestureMultiTouchEnabledForCurrentContext || isInMultiTouchMode;
+            _winRTInkInputGate.MultiTouchWriting = MultiTouchWritingEnabled;
             _winRTInkInputGate.TwoFingerGestureAllowed = ResolveTwoFingerGestureAllowed();
             bool winRTPalmAvailable = GetPalmEraserRuntimeBlockReason(allowMultiTouchWriting: true) == null;
             _winRTInkInputGate.PalmEraserEnabled = winRTPalmAvailable;
@@ -1337,12 +1337,17 @@ namespace Ink_Canvas
         {
             if (_pluginCanvasGestureHandler != null)
                 return true;
-            if (!IsCanvasTwoFingerGestureEligibleForCurrentTool())
+            if (_isVideoPresenterSpecialMode)
+                return BoothTwoFingerTranslateEnabled || BoothTwoFingerZoomEnabled;
+            if (IsBoardRoamingMode || IsCurrentPageFrozen
+                || !IsCanvasTwoFingerGestureEligibleForCurrentTool())
                 return false;
-            if (IsInPPTPresentationMode)
-                return Settings.PowerPointSettings.IsEnableTwoFingerGestureInPresentationMode
-                       && Settings.Gesture.IsEnableTwoFingerGesture;
-            return Settings.Gesture.IsEnableTwoFingerGesture;
+            if ((IsInPPTPresentationMode || ArePPTControlsVisible)
+                && !Settings.PowerPointSettings.IsEnableTwoFingerGestureInPresentationMode)
+                return false;
+            return GestureTwoFingerTranslateEnabledForCurrentContext
+                || GestureTwoFingerZoomEnabledForCurrentContext
+                || GestureTwoFingerRotationEnabledForCurrentContext;
         }
 
         private bool IsCanvasPoint(int screenX, int screenY)

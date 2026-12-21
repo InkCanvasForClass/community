@@ -1036,6 +1036,8 @@ namespace Ink_Canvas
         private void ApplyMultiTouchModeRuntime(bool enable)
         {
             if (inkCanvas == null || isInMultiTouchMode == enable) return;
+            if (enable)
+                _gpuInkHost?.SettleHeldPreviewNow();
 
             var currentEditingMode = inkCanvas.EditingMode;
             int currentDrawingShapeMode = drawingShapeMode;

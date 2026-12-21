@@ -2988,6 +2988,11 @@ namespace Ink_Canvas
         private FrameworkElement _overlayTrackedElement;
         private readonly System.Collections.Generic.Dictionary<Stroke, StylusPointCollection> _strokeTransformInitialPoints = new();
         private readonly System.Collections.Generic.Dictionary<Stroke, DrawingAttributes> _strokeTransformInitialAttributes = new();
+        private bool _selectionPreviewSessionActive;
+        private Matrix _pendingCompositeStrokeMatrix = Matrix.Identity;
+        private double _pendingCompositeStrokeScaleX = 1;
+        private double _pendingCompositeStrokeScaleY = 1;
+        private double _pendingCompositeStrokeTipRotation;
 
         private void EnsureImageOverlayHooks()
         {
@@ -3010,6 +3015,7 @@ namespace Ink_Canvas
         private void ImageSelectionOverlay_InteractionStarted(object sender, EventArgs e)
         {
             PrepareCompositeTransformBaseline();
+            BeginCompositeSelectionPreview();
         }
 
         private void ImageSelectionOverlay_InteractionEnded(object sender, EventArgs e)
@@ -3019,8 +3025,10 @@ namespace Ink_Canvas
 
         private void CommitCompositeTransformHistory()
         {
+            bool usedPreviewSession = _selectionPreviewSessionActive;
             try
             {
+                CommitDeferredSelectionPreview();
                 if (inkCanvas != null && _strokeTransformInitialPoints.Count > 0)
                 {
                     var history = new System.Collections.Generic.Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
@@ -3029,10 +3037,13 @@ namespace Ink_Canvas
                     {
                         if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
                         {
-                            history[stroke] = Tuple.Create(initialPoints, stroke.StylusPoints.Clone());
+                            if (!AreStylusPointsEqual(initialPoints, stroke.StylusPoints))
+                                history[stroke] = Tuple.Create(initialPoints, stroke.StylusPoints.Clone());
                         }
                         if (_strokeTransformInitialAttributes.TryGetValue(stroke, out var initialAttrs)
-                            && !initialAttrs.Equals(stroke.DrawingAttributes))
+                            && (!initialAttrs.Equals(stroke.DrawingAttributes)
+                                || Math.Abs(initialAttrs.Width - stroke.DrawingAttributes.Width) > 1e-6
+                                || Math.Abs(initialAttrs.Height - stroke.DrawingAttributes.Height) > 1e-6))
                         {
                             attributesHistory[stroke] = Tuple.Create(initialAttrs, stroke.DrawingAttributes.Clone());
                         }
@@ -3052,10 +3063,29 @@ namespace Ink_Canvas
             }
             finally
             {
+                if (_selectionPreviewSessionActive)
+                {
+                    _gpuInkHost?.CancelSelectionPreviewGesture();
+                    _selectionPreviewSessionActive = false;
+                    _pendingCompositeStrokeMatrix = Matrix.Identity;
+                    _pendingCompositeStrokeScaleX = 1;
+                    _pendingCompositeStrokeScaleY = 1;
+                    _pendingCompositeStrokeTipRotation = 0;
+                }
                 ResetCompositeTransformBaseline();
                 if (inkCanvas != null && inkCanvas.GetSelectedStrokes().Count > 0)
                 {
-                    UpdateSelectedInkHighlight();
+                    if (usedPreviewSession)
+                    {
+                        // The highlight visual was already transformed with the cached preview.
+                        // Rebaking a dense halo here would re-tessellate hundreds of thousands
+                        // of segments on every drag release; keep the GPU transform as baseline.
+                        _selectedInkHighlightBaselineMatrix = _selectedInkHighlightMatrix;
+                    }
+                    else
+                    {
+                        UpdateSelectedInkHighlight();
+                    }
                 }
             }
         }

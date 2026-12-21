@@ -98,7 +98,10 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, PptOpacityUpdateWaitsForDispatcher };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
+            if (Array.IndexOf(args, "--blank-one-stroke") >= 0) tests = new Action[] { BoardRoamingTests.BlankOneStrokeRoamBenchmark };
             if (Array.IndexOf(args, "--uink-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.UInkBenchmark };
+            if (Array.IndexOf(args, "--uink-one-stroke") >= 0) tests = new Action[] { BoardRoamingTests.UInkOneStrokeRoamBenchmark };
+            if (Array.IndexOf(args, "--uink-selection") >= 0) tests = new Action[] { BoardRoamingTests.UInkSelectionTransformBenchmark };
             if (Array.IndexOf(args, "--uink-memory") >= 0) tests = new Action[] { BoardRoamingTests.UInkMemoryAudit };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
@@ -2497,7 +2500,8 @@ namespace InkCanvas.Calibration.Tests
                 int style = GetWindowLong(hwnd, GWL_STYLE);
                 Check((style & WS_CAPTION) != 0, "native caption style was removed");
                 Check((style & WS_MINIMIZEBOX) != 0, "native minimize style was removed");
-                Check((style & WS_SYSMENU) != 0, "native system-menu style was removed");
+                Check((style & WS_SYSMENU) == 0,
+                    "native system-menu style must be stripped to avoid duplicate caption buttons");
             }
             finally
             {

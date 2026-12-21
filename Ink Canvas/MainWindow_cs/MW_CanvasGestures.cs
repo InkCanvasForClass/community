@@ -72,11 +72,9 @@ namespace Ink_Canvas
                     && !Settings.PowerPointSettings.IsEnableTwoFingerGestureInPresentationMode)) return false;
             if (!IsCanvasTwoFingerGestureEligibleForCurrentTool()) return false;
 
-            return currentMode == 1
-                ? Settings.Gesture.IsEnableTwoFingerTranslateBoard || Settings.Gesture.IsEnableTwoFingerZoomBoard
-                    || Settings.Gesture.IsEnableTwoFingerRotationBoard
-                : Settings.Gesture.IsEnableTwoFingerTranslate || Settings.Gesture.IsEnableTwoFingerZoom
-                    || Settings.Gesture.IsEnableTwoFingerRotation;
+            return GestureTwoFingerTranslateEnabledForCurrentContext
+                || GestureTwoFingerZoomEnabledForCurrentContext
+                || GestureTwoFingerRotationEnabledForCurrentContext;
         }
 
         // Track before the editing-mode and handwriting branches. Raw touch remains available even
@@ -611,10 +609,9 @@ namespace Ink_Canvas
             if (!IsFiniteCanvasGesturePoint(initialCenter) || !IsFiniteCanvasGesturePoint(center)
                 || !double.IsFinite(initialVector.Length) || !double.IsFinite(vector.Length)) return true;
 
-            bool board = currentMode == 1;
-            bool translate = board ? Settings.Gesture.IsEnableTwoFingerTranslateBoard : Settings.Gesture.IsEnableTwoFingerTranslate;
-            bool rotate = board ? Settings.Gesture.IsEnableTwoFingerRotationBoard : Settings.Gesture.IsEnableTwoFingerRotation;
-            bool zoom = board ? Settings.Gesture.IsEnableTwoFingerZoomBoard : Settings.Gesture.IsEnableTwoFingerZoom;
+            bool translate = GestureTwoFingerTranslateEnabledForCurrentContext;
+            bool rotate = GestureTwoFingerRotationEnabledForCurrentContext;
+            bool zoom = GestureTwoFingerZoomEnabledForCurrentContext;
             var matrix = Matrix.Identity;
             if (translate) matrix.Translate(center.X - initialCenter.X, center.Y - initialCenter.Y);
             var pivot = matrix.Transform(initialCenter);

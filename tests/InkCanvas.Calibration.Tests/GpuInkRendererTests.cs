@@ -500,10 +500,10 @@ namespace InkCanvas.Calibration.Tests
 
             Check(stroke.StylusPoints[0].X == -200, "Preview pan must not mutate stroke points");
             Check(host.HasPreviewTransform, "HasPreviewTransform must be true during preview");
-            Check(host.VisualTransform == null,
-                $"GPU-only preview must leave VisualTransform null (no WPF transform fight), got {host.VisualTransform?.Value}");
+            Check(host.VisualTransform != null && !host.VisualTransform.Value.IsIdentity,
+                "Cached preview must transform the cached bitmap instead of repainting the GPU surface");
 
-            var afterPan = SampleHostPixel(host, 400, 150, 150);
+            var afterPan = SampleHostPixel(host, host.RenderPreviewSnapshotPixels(400, 300), 400, 150, 150);
             Check(afterPan.A >= 250 && afterPan.R >= 250,
                 $"Off-canvas stroke must appear at (150,150) during preview pan, got BGRA=({afterPan.B},{afterPan.G},{afterPan.R},{afterPan.A})");
 
@@ -514,7 +514,7 @@ namespace InkCanvas.Calibration.Tests
             host.SetPreviewTransform(rotPan);
             host.FlushNow();
 
-            var afterRot = SampleHostPixel(host, 400, 150, 50);
+            var afterRot = SampleHostPixel(host, host.RenderPreviewSnapshotPixels(400, 300), 400, 150, 50);
             Check(afterRot.A >= 250 && afterRot.R >= 250,
                 $"Off-canvas stroke must appear at (150,50) during affine rotation+pan preview, got BGRA=({afterRot.B},{afterRot.G},{afterRot.R},{afterRot.A})");
 
@@ -523,6 +523,7 @@ namespace InkCanvas.Calibration.Tests
             stroke.Transform(pan, false);
             host.ClearPreviewTransform();
             host.EndBatchUpdate(flushImmediately: true);
+            host.FlushNow();
 
             Check(!host.HasPreviewTransform, "HasPreviewTransform must be false after commit");
             Check(host.VisualTransform == null, "VisualTransform must reset to null after commit");
@@ -565,7 +566,7 @@ namespace InkCanvas.Calibration.Tests
             host.SetPreviewTransform(rot);
             host.FlushNow();
 
-            var previewSide = SampleHostPixel(host, 400, 215, 150);
+            var previewSide = SampleHostPixel(host, host.RenderPreviewSnapshotPixels(400, 300), 400, 215, 150);
             Check(previewSide.A >= 100 && previewSide.G >= 100,
                 $"Rotated highlighter nib must cover (215,150) during preview, got BGRA=({previewSide.B},{previewSide.G},{previewSide.R},{previewSide.A})");
 
@@ -575,6 +576,7 @@ namespace InkCanvas.Calibration.Tests
             Ink_Canvas.MainWindow.RotateStrokeTipIfNeeded(stroke, 90);
             host.ClearPreviewTransform();
             host.EndBatchUpdate(flushImmediately: true);
+            host.FlushNow();
 
             var entryAfter = GpuStrokeCacheEntry.Build(stroke);
             Check(entryAfter.Kind == GpuStrokeKind.RectNib,
@@ -618,7 +620,7 @@ namespace InkCanvas.Calibration.Tests
             rot.RotateAt(30, 200, 150);
             host.SetPreviewTransform(rot);
             host.FlushNow();
-            byte[] preview = host.ReadBackPixels();
+            byte[] preview = host.RenderPreviewSnapshotPixels(width, height);
             Check(preview != null, "Preview readback failed");
 
             host.BeginBatchUpdate();
@@ -626,12 +628,15 @@ namespace InkCanvas.Calibration.Tests
             Ink_Canvas.MainWindow.RotateStrokeTipIfNeeded(stroke, 30);
             host.ClearPreviewTransform();
             host.EndBatchUpdate(flushImmediately: true);
+            host.FlushNow();
 
             var entryAfter = GpuStrokeCacheEntry.Build(stroke);
             Check(entryAfter.Kind == GpuStrokeKind.RectNib && entryAfter.HasLocalNibRotation,
                 $"30°-rotated highlighter must use the rotated RectNib fast path, got Kind={entryAfter.Kind}, HasLocalNibRotation={entryAfter.HasLocalNibRotation}");
             byte[] committed = host.ReadBackPixels();
-            Check(committed != null && committed.Length == preview.Length, "Committed readback failed");
+            Check(committed != null && committed.Length == preview.Length,
+                $"Committed readback failed: committed={(committed?.Length ?? -1)}, preview={preview.Length}, " +
+                $"active={host.IsActive}, px={host.Engine.PixelWidth}x{host.Engine.PixelHeight}, fallback={host.FallbackReason}");
 
             int litPreview = 0;
             int mismatches = 0;

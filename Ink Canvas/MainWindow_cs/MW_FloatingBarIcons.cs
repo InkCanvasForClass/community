@@ -1734,6 +1734,11 @@ namespace Ink_Canvas
 
                 BtnClear_Click(null, null);
             }
+            if (inkCanvas.Strokes.Count == 0)
+            {
+                _gpuInkHost?.ReleaseEmptySurfaceNow();
+                ScheduleExplicitClearMemoryTrim();
+            }
         }
 
         #endregion
@@ -5387,7 +5392,11 @@ namespace Ink_Canvas
             }
 
             CancelSingleFingerDragMode();
-            if (inkCanvas.Strokes.Count == 0) _gpuInkHost?.ReleaseEmptySurfaceNow();
+            if (inkCanvas.Strokes.Count == 0)
+            {
+                _gpuInkHost?.ReleaseEmptySurfaceNow();
+                ScheduleExplicitClearMemoryTrim();
+            }
         }
 
         private bool lastIsInMultiTouchMode;
@@ -5805,6 +5814,11 @@ namespace Ink_Canvas
                         {
                             _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                         }
+                        if (inkCanvas.Strokes.Count == 0)
+                        {
+                            _gpuInkHost?.ReleaseEmptySurfaceNow();
+                            ScheduleExplicitClearMemoryTrim();
+                        }
                         if (inkCanvas.Strokes.Count > 0 && _wasAnnotationCanvasActiveBeforeBoard)
                         {
                             inkCanvas.Visibility = Visibility.Visible;
@@ -5866,6 +5880,8 @@ namespace Ink_Canvas
                         break;
                     case 1: //黑板或白板模式
                         currentMode = 1;
+                        // 展台直接退到桌面时不会重建工具栏；重新进入白板前必须切回白板配置。
+                        EnsureBoardToolbarMatchesCurrentMode();
                         // 仅在尚未记录时兜底记录（--board 启动、IPC 等不经过 ImageBlackboard_MouseUp 的路径）。
                         // 走白板按钮时 ImageBlackboard_MouseUp 已在展开之前记录过：
                         // 那里随后会调 UnFoldFloatingBar 把 isFloatingBarFolded 置为 false，

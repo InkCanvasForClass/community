@@ -399,6 +399,12 @@ namespace Ink_Canvas
             }
         }
 
+        internal void EnsureBoardToolbarMatchesCurrentMode()
+        {
+            if (BoardToolbarRegistry.RenderInBoothMode == _isVideoPresenterSpecialMode) return;
+            RebuildBoardToolbar();
+        }
+
         private void BindPopupPlacementTargets()
         {
             SetPopupPlacementTarget(BoardTwoFingerGestureBorder, "board.gesture");

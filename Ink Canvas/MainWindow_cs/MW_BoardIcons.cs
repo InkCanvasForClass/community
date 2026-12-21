@@ -419,6 +419,8 @@ namespace Ink_Canvas
                 RestoreNonStrokeElements(preservedElements);
                 ClearSecAgentSceneElements();
             }
+            if (inkCanvas.Strokes.Count == 0)
+                _gpuInkHost?.ReleaseEmptySurfaceNow();
         }
         /// <summary>
         /// 处理删除墨迹和历史记录图标点击事件，清空画布内容和时间机器历史

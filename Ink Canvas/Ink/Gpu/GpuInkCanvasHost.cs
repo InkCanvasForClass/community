@@ -58,20 +58,45 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _hasPreviewTransform;
         private Matrix _previewMatrix = Matrix.Identity;
         private bool _visualPreviewActive;
-        private const int VisualPreviewMinimumSegments = 20_000;
+        // Even a single stroke benefits from transforming a cached bitmap instead of
+        // re-rendering and re-presenting the full GPU surface on every gesture frame.
+        private const int VisualPreviewMinimumSegments = 1;
         private const int WorldPreviewMaxDimension = 1024;
+        private const int SelectionBasePreviewMaxDimension = 1024;
+        private const int SelectionPreviewMaxDimension = 2048;
+        private const int MaxPreviewOverlayPoints = 65_536;
         private BitmapSource _worldPreviewBitmap;
         private Rect _worldPreviewBounds = Rect.Empty;
         private bool _worldPreviewValid;
         private Matrix _worldPreviewBaseMatrix = Matrix.Identity;
         private bool _showingWorldPreview;
-        private bool _deferredWorldPreviewSettlement;
-        private DispatcherTimer _worldPreviewSettleTimer;
-        private static readonly TimeSpan WorldPreviewSettlementDelay = TimeSpan.FromMilliseconds(650);
+        private bool _heldWorldPreview;
+        private readonly List<Stroke> _worldPreviewOverlaySources = new();
+        private readonly HashSet<Stroke> _worldPreviewOverlaySourceSet =
+            new(ReferenceEqualityComparer.Instance);
+        private int _worldPreviewOverlayPointCount;
+
+        private BitmapSource _selectionBaseBitmap;
+        private Rect _selectionBaseBounds = Rect.Empty;
+        private BitmapSource _selectionPreviewBitmap;
+        private Rect _selectionPreviewBounds = Rect.Empty;
+        private readonly List<Stroke> _selectionPreviewSources = new();
+        private readonly HashSet<Stroke> _selectionPreviewSourceSet =
+            new(ReferenceEqualityComparer.Instance);
+        private bool _selectionPreviewActive;
+        private bool _selectionPreviewHeld;
+        private bool _selectionPreviewDisplayed;
+        private bool _selectionPreviewStartedHeld;
+        private bool _selectionPreviewEngineWasCurrent;
+        private Matrix _selectionPreviewMatrix = Matrix.Identity;
+        private Matrix _selectionTransformBaseline = Matrix.Identity;
+        private bool _applyingSelectionTransform;
         private long _sceneVersion = 1;
         private long _sceneBoundsVersion = -1;
         private Rect _sceneBounds = Rect.Empty;
         private DispatcherTimer _idleReleaseTimer;
+        private DispatcherTimer _heldPreviewSettleTimer;
+        private static readonly TimeSpan HeldPreviewSettleDelay = TimeSpan.FromMilliseconds(120);
         private static readonly TimeSpan IdleSurfaceReleaseDelay = TimeSpan.FromSeconds(15);
 
         internal static string LastAttachFailureReason { get; private set; }
@@ -84,6 +109,8 @@ namespace Ink_Canvas.Ink.Gpu
         public int BatchDepth => _batchDepth;
         public bool HasPendingWork => _fullRedrawNeeded || _hasDirtyRect || _dirtyStrokes.Count > 0 || _pendingAppend.Count > 0 || _surfaceResizeNeeded;
         public bool HasPreviewTransform => _hasPreviewTransform;
+        public bool IsSelectionPreviewActive => _selectionPreviewActive;
+        public bool IsSelectionPreviewHeld => _selectionPreviewHeld;
         internal Transform VisualTransform => _gpuVisual.Transform;
         internal GpuInkD3D11Engine Engine => _engine;
 
@@ -208,9 +235,13 @@ namespace Ink_Canvas.Ink.Gpu
             _batchDepth--;
             if (_batchDepth == 0 && HasPendingWork)
             {
-                if (_deferredWorldPreviewSettlement)
-                    ScheduleWorldPreviewSettlement();
-                else if (flushImmediately)
+                if (_heldWorldPreview || _selectionPreviewActive || _selectionPreviewHeld)
+                {
+                    if (_heldWorldPreview || _selectionPreviewHeld)
+                        ScheduleHeldPreviewSettlement();
+                    return;
+                }
+                if (flushImmediately)
                     FlushNow();
                 else
                     ScheduleFlush();
@@ -220,19 +251,160 @@ namespace Ink_Canvas.Ink.Gpu
         public void FlushPendingIfNotBatched()
         {
             if (_disposed || _batchDepth != 0 || !HasPendingWork) return;
-            if (_deferredWorldPreviewSettlement)
-                SettleWorldPreviewNow();
-            else
-                FlushNow();
+            if (_heldWorldPreview || _selectionPreviewActive || _selectionPreviewHeld) return;
+            FlushNow();
         }
 
         /// <summary>Pre-builds the gesture-time world bitmap after a page restore.</summary>
         public void WarmPreviewCache()
         {
-            if (_disposed || _batchDepth > 0) return;
+            if (_disposed || _batchDepth > 0 || _selectionPreviewActive || _selectionPreviewHeld) return;
             if (HasPendingWork) FlushNow();
             if (!CanUseVisualPreview()) return;
             EnsureWorldPreviewBitmap();
+        }
+
+        /// <summary>
+        /// Builds a persistent two-layer preview for a lasso selection: unselected ink stays in
+        /// one bitmap, while the selected ink is composited from a higher-resolution bitmap with
+        /// a WPF GPU matrix transform. Interactive move/scale/rotate therefore never rewrites
+        /// all <see cref="Stroke.StylusPoints"/> or the 4K D3D presentation target per frame.
+        /// </summary>
+        public bool BeginSelectionPreview(StrokeCollection selected)
+        {
+            if (_disposed || !IsActive || selected == null || selected.Count == 0) return false;
+            CancelHeldPreviewSettlement();
+
+            if (_selectionPreviewBitmap != null
+                && _selectionPreviewSources.Count == selected.Count)
+            {
+                bool same = true;
+                for (int i = 0; i < selected.Count; i++)
+                {
+                    if (!_selectionPreviewSourceSet.Contains(selected[i]))
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same)
+                {
+                    _selectionTransformBaseline = _selectionPreviewMatrix;
+                    _selectionPreviewStartedHeld = _selectionPreviewHeld;
+                    _selectionPreviewActive = true;
+                    _selectionPreviewHeld = false;
+                    _selectionPreviewDisplayed = false;
+                    _flushScheduled = false;
+                    DrawSelectionPreview();
+                    return true;
+                }
+            }
+
+            if (!CreateSelectionPreviewBitmaps(selected)) return false;
+            _selectionTransformBaseline = Matrix.Identity;
+            _selectionPreviewStartedHeld = false;
+            _selectionPreviewMatrix = Matrix.Identity;
+            _selectionPreviewActive = true;
+            _selectionPreviewHeld = false;
+            _flushScheduled = false;
+            DrawSelectionPreview();
+            return true;
+        }
+
+        /// <summary>
+        /// Aborts the current gesture's preview updates. A preview that was already held
+        /// before the gesture stays visible; a newly allocated one falls back to the engine.
+        /// </summary>
+        public void CancelSelectionPreviewGesture()
+        {
+            if (_disposed || !_selectionPreviewActive) return;
+            _selectionPreviewActive = false;
+            if (_selectionPreviewStartedHeld && _selectionPreviewDisplayed
+                && _selectionPreviewBitmap != null)
+            {
+                _selectionPreviewHeld = true;
+                _selectionPreviewMatrix = _selectionTransformBaseline;
+                DrawSelectionPreview();
+                return;
+            }
+            if (_selectionPreviewEngineWasCurrent)
+            {
+                CancelSelectionPreview(restoreEngineVisual: true);
+            }
+            else
+            {
+                CancelSelectionPreview(restoreEngineVisual: false);
+                _fullRedrawNeeded = true;
+                ScheduleFlush();
+            }
+        }
+
+        /// <summary>
+        /// Applies a transform relative to the state at <see cref="BeginSelectionPreview"/>.
+        /// The transform is composed after any transform already baked into the preview.
+        /// </summary>
+        public void UpdateSelectionPreview(Matrix deltaFromGestureStart)
+        {
+            if (_disposed || (!_selectionPreviewActive && !_selectionPreviewHeld)
+                || !_selectionPreviewDisplayed || _selectionPreviewBitmap == null)
+                return;
+            _selectionPreviewMatrix = Matrix.Multiply(_selectionTransformBaseline, deltaFromGestureStart);
+            DrawSelectionPreview();
+        }
+
+        /// <summary>
+        /// Applies the accumulated model change once while keeping the already-correct preview
+        /// visible. The GPU surface catches up lazily only when a later edit actually needs it.
+        /// </summary>
+        public bool CommitSelectionPreview(Action applyModelChange)
+        {
+            if (_disposed || (!_selectionPreviewActive && !_selectionPreviewHeld))
+                return false;
+            _applyingSelectionTransform = true;
+            _selectionPreviewActive = false;
+            _selectionPreviewHeld = true;
+            _fullRedrawNeeded = true;
+            _flushScheduled = false;
+            try
+            {
+                applyModelChange?.Invoke();
+            }
+            finally
+            {
+                _applyingSelectionTransform = false;
+            }
+            if (_selectionPreviewDisplayed) DrawSelectionPreview();
+            ScheduleHeldPreviewSettlement();
+            return true;
+        }
+
+        public void CancelSelectionPreview(bool restoreEngineVisual = true)
+        {
+            if (_disposed || (!_selectionPreviewActive && !_selectionPreviewHeld
+                && !_selectionPreviewDisplayed))
+                return;
+            ClearSelectionPreviewData();
+            if (restoreEngineVisual)
+                RestoreEngineVisual();
+            else
+                ClearGpuVisual();
+        }
+
+        private void ClearSelectionPreviewData()
+        {
+            _selectionPreviewActive = false;
+            _selectionPreviewHeld = false;
+            _selectionPreviewDisplayed = false;
+            _selectionBaseBitmap = null;
+            _selectionPreviewBitmap = null;
+            _selectionBaseBounds = Rect.Empty;
+            _selectionPreviewBounds = Rect.Empty;
+            _selectionPreviewSources.Clear();
+            _selectionPreviewSourceSet.Clear();
+            _selectionPreviewMatrix = Matrix.Identity;
+            _selectionTransformBaseline = Matrix.Identity;
+            _selectionPreviewStartedHeld = false;
+            _selectionPreviewEngineWasCurrent = false;
         }
 
         public void SetPreviewTransform(Matrix dipTransform)
@@ -244,6 +416,12 @@ namespace Ink_Canvas.Ink.Gpu
                 || !dipTransform.HasInverse)
                 return;
 
+            // A selection gesture owns its own selected-layer transform. A board roam must
+            // finish (or cancel) first instead of silently transforming both layers together.
+            if (_selectionPreviewActive && !_selectionPreviewHeld) return;
+            if (!_selectionPreviewActive && !_selectionPreviewHeld)
+                ClearSelectionPreviewData();
+
             if (dipTransform.IsIdentity)
             {
                 ClearPreviewTransform();
@@ -254,20 +432,23 @@ namespace Ink_Canvas.Ink.Gpu
             // them for every pan/zoom/rotate frame makes a 40-100 ms frame even on D3D11.
             // Composite a cached whole-scene bitmap during the gesture instead; off-canvas
             // strokes are included because the bitmap covers the complete scene bounds.
-            bool continueDeferred = _deferredWorldPreviewSettlement && _worldPreviewValid && _showingWorldPreview;
-            if (_visualPreviewActive || continueDeferred || (!_hasPreviewTransform && CanUseVisualPreview()))
+            bool continueHeld = _heldWorldPreview && _worldPreviewValid && _showingWorldPreview;
+            bool continueSelection = _selectionPreviewHeld && _selectionPreviewDisplayed;
+            if (_visualPreviewActive || continueHeld || continueSelection
+                || (!_hasPreviewTransform && CanUseVisualPreview()))
             {
-                if (!_visualPreviewActive && !continueDeferred && !EnsureWorldPreviewBitmap())
+                if (!_visualPreviewActive && !continueHeld && !continueSelection
+                    && !EnsureWorldPreviewBitmap())
                 {
                     // Fall through to the exact GPU transform path when preview allocation fails.
                 }
                 else
                 {
-                    _worldPreviewSettleTimer?.Stop();
                     _visualPreviewActive = true;
+                    CancelHeldPreviewSettlement();
                     _hasPreviewTransform = true;
                     _previewMatrix = dipTransform;
-                    if (!_showingWorldPreview)
+                    if (!_showingWorldPreview && !_selectionPreviewDisplayed)
                         DrawWorldPreviewBitmap();
                     SetVisualTransform(Matrix.Multiply(_worldPreviewBaseMatrix, dipTransform));
                     return;
@@ -293,23 +474,35 @@ namespace Ink_Canvas.Ink.Gpu
             if (wasVisualPreview)
             {
                 bool committed = _dirtyStrokes.Count > 0 || _fullRedrawNeeded || _pendingAppend.Count > 0;
+                if (_selectionPreviewHeld && _selectionPreviewDisplayed)
+                {
+                    if (committed)
+                    {
+                        _worldPreviewBaseMatrix = Matrix.Multiply(_worldPreviewBaseMatrix, previewMatrix);
+                        _fullRedrawNeeded = true;
+                        SetVisualTransform(_worldPreviewBaseMatrix);
+                    }
+                    else if (!_worldPreviewBaseMatrix.IsIdentity)
+                    {
+                        SetVisualTransform(_worldPreviewBaseMatrix);
+                    }
+                    else
+                    {
+                        _gpuVisual.Transform = null;
+                    }
+                    return;
+                }
                 if (committed)
                     _worldPreviewBaseMatrix = Matrix.Multiply(_worldPreviewBaseMatrix, previewMatrix);
-                if (committed && _worldPreviewValid && _showingWorldPreview)
+                if (_worldPreviewValid && _showingWorldPreview && (committed || _heldWorldPreview))
                 {
-                    _deferredWorldPreviewSettlement = true;
+                    _heldWorldPreview = true;
+                    if (committed) _fullRedrawNeeded = true;
                     SetVisualTransform(_worldPreviewBaseMatrix);
-                    if (_batchDepth == 0)
-                        ScheduleWorldPreviewSettlement();
+                    ScheduleHeldPreviewSettlement();
                     return;
                 }
-                if (_deferredWorldPreviewSettlement && _worldPreviewValid && _showingWorldPreview)
-                {
-                    SetVisualTransform(_worldPreviewBaseMatrix);
-                    if (_batchDepth == 0)
-                        ScheduleWorldPreviewSettlement();
-                    return;
-                }
+                _heldWorldPreview = false;
                 RestoreEngineVisual();
                 if (_batchDepth == 0 && HasPendingWork)
                 {
@@ -337,7 +530,9 @@ namespace Ink_Canvas.Ink.Gpu
             UpdateDpi();
             if (oldX != _dpiX || oldY != _dpiY)
             {
-                CancelVisualPreview();
+                CancelSelectionPreview(restoreEngineVisual: false);
+                ClearSelectionPreviewData();
+                CancelVisualPreview(restoreEngineVisual: false);
                 InvalidateWorldPreview();
                 _surfaceResizeNeeded = true;
                 _fullRedrawNeeded = true;
@@ -354,7 +549,9 @@ namespace Ink_Canvas.Ink.Gpu
         {
             if (_disposed || _inkCanvas.Strokes?.Count > 0) return;
             _idleReleaseTimer?.Stop();
-            CancelVisualPreview();
+            CancelSelectionPreview(restoreEngineVisual: false);
+            ClearSelectionPreviewData();
+            CancelVisualPreview(restoreEngineVisual: false);
             InvalidateWorldPreview();
             _fullRedrawNeeded = false;
             _hasDirtyRect = false;
@@ -370,14 +567,54 @@ namespace Ink_Canvas.Ink.Gpu
             _fullRedrawNeeded = true;
         }
 
-        public void FlushNow()
+        public void FlushNow() => FlushNow(settleHeldPreview: true);
+
+        /// <summary>
+        /// Replaces a held gesture preview with the exact GPU surface before a new input mode
+        /// starts. The warm preview cache is retained for later gestures.
+        /// </summary>
+        public void SettleHeldPreviewNow()
+        {
+            if (_disposed || _visualPreviewActive || _selectionPreviewActive) return;
+            CancelHeldPreviewSettlement();
+            if (_heldWorldPreview || _selectionPreviewHeld)
+                FlushNow();
+        }
+
+        private void FlushNow(bool settleHeldPreview)
         {
             if (_disposed) return;
-            if (_deferredWorldPreviewSettlement && !_visualPreviewActive && _batchDepth == 0)
+            if (!_visualPreviewActive && settleHeldPreview
+                && (_heldWorldPreview || _selectionPreviewHeld))
             {
-                _deferredWorldPreviewSettlement = false;
-                _worldPreviewSettleTimer?.Stop();
-                RestoreEngineVisual();
+                CancelHeldPreviewSettlement();
+                if (_selectionPreviewHeld)
+                {
+                    _selectionPreviewActive = false;
+                    _selectionPreviewHeld = false;
+                    _selectionPreviewDisplayed = false;
+                    _selectionPreviewEngineWasCurrent = true;
+                }
+                if (_heldWorldPreview)
+                {
+                    _heldWorldPreview = false;
+                    _showingWorldPreview = false;
+                    // Keep the warm bitmap and accumulated base matrix for the next gesture,
+                    // but stop displaying it while idle so dry ink comes from the exact surface.
+                }
+                _hasPreviewTransform = false;
+                _previewMatrix = Matrix.Identity;
+                _gpuVisual.Transform = null;
+                ClearGpuVisual();
+                _fullRedrawNeeded = true;
+            }
+            if (_selectionPreviewActive
+                || (_visualPreviewActive && (_showingWorldPreview || _selectionPreviewDisplayed))
+                || (!settleHeldPreview && (_heldWorldPreview || _selectionPreviewHeld
+                    || _showingWorldPreview || _selectionPreviewDisplayed)))
+            {
+                _flushScheduled = false;
+                return;
             }
             _flushScheduled = false;
             bool enginePreviewActive = _hasPreviewTransform && !_visualPreviewActive;
@@ -584,6 +821,28 @@ namespace Ink_Canvas.Ink.Gpu
             return IsActive ? _engine.ReadBackL2Pixels() : null;
         }
 
+        internal byte[] RenderPreviewSnapshotPixels(double dipWidth, double dipHeight)
+        {
+            int pixelWidth = Math.Max(1, (int)Math.Ceiling(dipWidth * _dpiX));
+            int pixelHeight = Math.Max(1, (int)Math.Ceiling(dipHeight * _dpiY));
+            if (pixelWidth <= 0 || pixelHeight <= 0) return null;
+            var visual = new DrawingVisual();
+            using (DrawingContext dc = visual.RenderOpen())
+            {
+                var transform = _gpuVisual.Transform;
+                if (transform != null) dc.PushTransform(transform);
+                if (_gpuVisual.Drawing != null) dc.DrawDrawing(_gpuVisual.Drawing);
+                if (transform != null) dc.Pop();
+            }
+            var bitmap = new RenderTargetBitmap(
+                pixelWidth, pixelHeight, 96 * _dpiX, 96 * _dpiY, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            int stride = pixelWidth * 4;
+            var pixels = new byte[stride * pixelHeight];
+            bitmap.CopyPixels(pixels, stride, 0);
+            return pixels;
+        }
+
         private List<(Stroke Stroke, GpuStrokeCacheEntry Entry)> BuildOrderedItemList(StrokeCollection strokes)
         {
             if (strokes == null || strokes.Count == 0)
@@ -628,6 +887,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void RebuildCache()
         {
+            ClearSelectionPreviewData();
             foreach (var stroke in _strokeCache.Keys)
                 stroke.Invalidated -= OnStrokeInvalidated;
             _strokeCache.Clear();
@@ -671,7 +931,9 @@ namespace Ink_Canvas.Ink.Gpu
         private void OnStrokesReplaced(object sender, InkCanvasStrokesReplacedEventArgs e)
         {
             if (_disposed) return;
-            CancelVisualPreview();
+            CancelSelectionPreview(restoreEngineVisual: false);
+            ClearSelectionPreviewData();
+            CancelVisualPreview(restoreEngineVisual: false);
             try { _rendererStrokesProp.SetValue(_renderer, _emptyRendererStrokes); } catch { }
             SubscribeStrokes(e.NewStrokes);
             RebuildCache();
@@ -685,10 +947,21 @@ namespace Ink_Canvas.Ink.Gpu
 
             int removedCount = e.Removed?.Count ?? 0;
             int addedCount = e.Added?.Count ?? 0;
+            bool extendWorldPreview = addedCount > 0 && removedCount == 0
+                && TryExtendWorldPreview(e.Added);
             if (removedCount > 0 || addedCount > 0)
             {
-                CancelVisualPreview();
-                InvalidateWorldPreview();
+                if (!extendWorldPreview)
+                {
+                    bool hidStaleEngine = _visualPreviewActive || _heldWorldPreview || _showingWorldPreview
+                        || _selectionPreviewActive || _selectionPreviewHeld || _selectionPreviewDisplayed;
+                    if (_selectionPreviewActive || _selectionPreviewHeld || _selectionPreviewDisplayed)
+                        CancelSelectionPreview(restoreEngineVisual: false);
+                    ClearSelectionPreviewData();
+                    CancelVisualPreview(restoreEngineVisual: false);
+                    InvalidateWorldPreview();
+                    if (hidStaleEngine) _fullRedrawNeeded = true;
+                }
                 _sceneVersion++;
                 _sceneBoundsVersion = -1;
             }
@@ -775,6 +1048,12 @@ namespace Ink_Canvas.Ink.Gpu
                     syncAppendEligible = true;
             }
 
+            bool previewDisplayed = (_heldWorldPreview && _showingWorldPreview)
+                || (_selectionPreviewHeld && _selectionPreviewDisplayed);
+            if (previewDisplayed && !_visualPreviewActive
+                && addedCount > 0 && removedCount == 0)
+                return;
+
             if (_batchDepth == 0 && addedCount > 0 && _engine.PixelWidth == 0)
             {
                 FlushNow();
@@ -797,15 +1076,52 @@ namespace Ink_Canvas.Ink.Gpu
             if (!_strokeCache.TryGetValue(stroke, out var entry)) return;
             entry.IsDirty = true;
             _dirtyStrokes.Add(stroke);
-            if (!_visualPreviewActive)
+
+            if (_applyingSelectionTransform || _visualPreviewActive)
             {
-                if (_deferredWorldPreviewSettlement) CancelVisualPreview();
-                InvalidateWorldPreview();
+                _sceneVersion++;
+                _sceneBoundsVersion = -1;
+                if (!_pendingAppendSet.Contains(stroke))
+                    ClearPendingAppend();
+                _fullRedrawNeeded = true;
+                _flushScheduled = false;
+                return;
+            }
+
+            bool overlaySource = _worldPreviewOverlaySourceSet.Contains(stroke);
+            bool overlayPreviewAvailable =
+                (_worldPreviewValid && _worldPreviewBitmap != null)
+                || (_selectionPreviewDisplayed && _selectionPreviewBitmap != null);
+            if (!(overlaySource && overlayPreviewAvailable))
+            {
+                if (_selectionPreviewActive || _selectionPreviewHeld || _selectionPreviewDisplayed)
+                {
+                    CancelSelectionPreview(restoreEngineVisual: false);
+                    _fullRedrawNeeded = true;
+                }
+                ClearSelectionPreviewData();
+                if (_heldWorldPreview) CancelVisualPreview(restoreEngineVisual: false);
+                if (_worldPreviewValid) InvalidateWorldPreview();
+            }
+            else
+            {
+                if (_selectionPreviewDisplayed)
+                    DrawSelectionPreview();
+                else if (_showingWorldPreview)
+                    DrawWorldPreviewBitmap();
             }
             _sceneVersion++;
             _sceneBoundsVersion = -1;
             if (!_pendingAppendSet.Contains(stroke))
                 ClearPendingAppend();
+            bool heldPreviewVisible = _selectionPreviewHeld
+                || (_heldWorldPreview && _showingWorldPreview);
+            if (heldPreviewVisible)
+            {
+                _fullRedrawNeeded = true;
+                _flushScheduled = false;
+                return;
+            }
             ScheduleFlush();
         }
 
@@ -818,6 +1134,194 @@ namespace Ink_Canvas.Ink.Gpu
                 || _inkCanvas.Strokes == null || _inkCanvas.Strokes.Count == 0)
                 return false;
             return !GetCachedSceneBounds().IsEmpty;
+        }
+
+        private bool TryExtendWorldPreview(StrokeCollection added)
+        {
+            if (added == null || added.Count == 0
+                || (!(_worldPreviewValid && _worldPreviewBitmap != null)
+                    && !(_selectionPreviewDisplayed && _selectionPreviewBitmap != null))
+                || _visualPreviewActive || _surfaceResizeNeeded
+                || ((!_heldWorldPreview && !_selectionPreviewHeld)
+                    && (_fullRedrawNeeded || _hasDirtyRect))
+                || (!_heldWorldPreview && !_selectionPreviewHeld && _dirtyStrokes.Count > 0))
+                return false;
+            for (int i = 0; i < added.Count; i++)
+                if (added[i] == null || added[i].GetType() != typeof(Stroke)) return false;
+
+            int addedPoints = 0;
+            foreach (Stroke stroke in added) addedPoints += stroke.StylusPoints.Count;
+            if (_worldPreviewOverlayPointCount + addedPoints > MaxPreviewOverlayPoints) return false;
+            foreach (Stroke stroke in added)
+            {
+                if (_worldPreviewOverlaySourceSet.Add(stroke))
+                {
+                    _worldPreviewOverlaySources.Add(stroke);
+                    _worldPreviewOverlayPointCount += stroke.StylusPoints.Count;
+                }
+            }
+
+            if (_selectionPreviewDisplayed)
+            {
+                DrawSelectionPreview();
+            }
+            else if (_showingWorldPreview)
+            {
+                _heldWorldPreview = true;
+                DrawWorldPreviewBitmap();
+            }
+            return true;
+        }
+
+        private bool CreateSelectionPreviewBitmaps(StrokeCollection selected)
+        {
+            if (_engine == null || !_engine.IsHealthy || selected == null || selected.Count == 0)
+                return false;
+
+            _selectionPreviewEngineWasCurrent = !_fullRedrawNeeded && !_hasDirtyRect
+                && _dirtyStrokes.Count == 0 && _pendingAppend.Count == 0;
+            RefreshStrokeCacheForPreview();
+            var selectedSet = new HashSet<Stroke>(ReferenceEqualityComparer.Instance);
+            foreach (Stroke stroke in selected)
+                if (stroke != null) selectedSet.Add(stroke);
+            if (selectedSet.Count == 0) return false;
+
+            var allItems = BuildOrderedItemList(_inkCanvas.Strokes);
+            var baseItems = new List<(Stroke, GpuStrokeCacheEntry)>(allItems.Count);
+            var selectedItems = new List<(Stroke, GpuStrokeCacheEntry)>(selectedSet.Count);
+            Rect baseBounds = Rect.Empty;
+            Rect selectedBounds = Rect.Empty;
+            for (int i = 0; i < allItems.Count; i++)
+            {
+                var item = allItems[i];
+                if (selectedSet.Contains(item.Item1))
+                {
+                    selectedItems.Add(item);
+                    UnionBounds(ref selectedBounds, item.Item2?.DipBounds ?? Rect.Empty);
+                }
+                else
+                {
+                    baseItems.Add(item);
+                    UnionBounds(ref baseBounds, item.Item2?.DipBounds ?? Rect.Empty);
+                }
+            }
+            if (selectedItems.Count == 0 || selectedBounds.IsEmpty) return false;
+            if (!baseBounds.IsEmpty) baseBounds.Inflate(2, 2);
+            selectedBounds.Inflate(2, 2);
+
+            _engine.InvalidateSceneCache();
+            BitmapSource baseBitmap = null;
+            if (baseItems.Count > 0 && !baseBounds.IsEmpty)
+            {
+                baseBitmap = _engine.RenderScenePreviewToBitmap(
+                    baseItems, baseBounds, SelectionBasePreviewMaxDimension, _sceneVersion,
+                    (float)Math.Max(_dpiX, _dpiY));
+                _engine.InvalidateSceneCache();
+                if (baseBitmap == null) return false;
+            }
+            BitmapSource selectedBitmap = _engine.RenderScenePreviewToBitmap(
+                selectedItems, selectedBounds, SelectionPreviewMaxDimension, _sceneVersion,
+                (float)Math.Max(_dpiX, _dpiY));
+            _engine.InvalidateSceneCache();
+            if (selectedBitmap == null)
+            {
+                baseBitmap = null;
+                return false;
+            }
+
+            _visualPreviewActive = false;
+            _hasPreviewTransform = false;
+            _previewMatrix = Matrix.Identity;
+            _heldWorldPreview = false;
+            _showingWorldPreview = false;
+            _worldPreviewValid = false;
+            _worldPreviewBitmap = null;
+            _worldPreviewBounds = Rect.Empty;
+            _worldPreviewBaseMatrix = Matrix.Identity;
+            _worldPreviewOverlaySources.Clear();
+            _worldPreviewOverlaySourceSet.Clear();
+            _worldPreviewOverlayPointCount = 0;
+
+            _selectionBaseBitmap = baseBitmap;
+            _selectionBaseBounds = baseBitmap == null ? Rect.Empty : baseBounds;
+            _selectionPreviewBitmap = selectedBitmap;
+            _selectionPreviewBounds = selectedBounds;
+            _selectionPreviewSources.Clear();
+            _selectionPreviewSourceSet.Clear();
+            foreach (Stroke stroke in selected)
+            {
+                if (stroke == null || !_selectionPreviewSourceSet.Add(stroke)) continue;
+                _selectionPreviewSources.Add(stroke);
+            }
+            _selectionPreviewMatrix = Matrix.Identity;
+            _selectionTransformBaseline = Matrix.Identity;
+            _selectionPreviewDisplayed = false;
+            _gpuVisual.Transform = null;
+            _fullRedrawNeeded = true;
+            return true;
+        }
+
+        private void RefreshStrokeCacheForPreview()
+        {
+            if (_dirtyStrokes.Count > 0)
+            {
+                var dirty = new List<Stroke>(_dirtyStrokes.Count);
+                foreach (var stroke in _dirtyStrokes)
+                    if (_strokeCache.ContainsKey(stroke)) dirty.Add(stroke);
+                var rebuilt = new GpuStrokeCacheEntry[dirty.Count];
+                if (dirty.Count >= 64)
+                    Parallel.For(0, dirty.Count, i => rebuilt[i] = GpuStrokeCacheEntry.Build(dirty[i]));
+                else
+                    for (int i = 0; i < dirty.Count; i++) rebuilt[i] = GpuStrokeCacheEntry.Build(dirty[i]);
+                for (int i = 0; i < dirty.Count; i++) _strokeCache[dirty[i]] = rebuilt[i];
+                _dirtyStrokes.Clear();
+            }
+            ClearPendingAppend();
+            _hasDirtyRect = false;
+            _dirtyDipRect = Rect.Empty;
+        }
+
+        private static void UnionBounds(ref Rect bounds, Rect add)
+        {
+            if (add.IsEmpty || add.Width <= 0 || add.Height <= 0) return;
+            bounds = bounds.IsEmpty ? add : Rect.Union(bounds, add);
+        }
+
+        private void DrawSelectionPreview()
+        {
+            if (_selectionBaseBitmap == null && _selectionPreviewBitmap == null) return;
+            using (DrawingContext dc = _gpuVisual.RenderOpen())
+            {
+                if (_selectionBaseBitmap != null)
+                    dc.DrawImage(_selectionBaseBitmap, _selectionBaseBounds);
+                if (_selectionPreviewBitmap != null)
+                {
+                    dc.PushTransform(new MatrixTransform(_selectionPreviewMatrix));
+                    dc.DrawImage(_selectionPreviewBitmap, _selectionPreviewBounds);
+                    dc.Pop();
+                }
+                DrawPreviewOverlaySources(dc);
+            }
+            _lastDrawnSource = null;
+            _lastDrawnWidth = 0;
+            _lastDrawnHeight = 0;
+            _showingWorldPreview = false;
+            _selectionPreviewDisplayed = true;
+        }
+
+        private void DrawPreviewOverlaySources(DrawingContext dc)
+        {
+            if (_worldPreviewOverlaySources.Count == 0) return;
+            var inverse = _worldPreviewBaseMatrix;
+            if (!inverse.HasInverse) return;
+            inverse.Invert();
+            dc.PushTransform(new MatrixTransform(inverse));
+            foreach (var stroke in _worldPreviewOverlaySources)
+            {
+                if (stroke == null || !_inkCanvas.Strokes.Contains(stroke)) continue;
+                stroke.Draw(dc);
+            }
+            dc.Pop();
         }
 
         private Rect GetCachedSceneBounds()
@@ -842,12 +1346,17 @@ namespace Ink_Canvas.Ink.Gpu
             // 留一点抗锯齿边距，避免平移/旋转到边缘时裁到半透明像素。
             bounds.Inflate(2, 2);
             var items = BuildOrderedItemList(_inkCanvas.Strokes);
-            var bitmap = _engine.RenderScenePreviewToBitmap(items, bounds, WorldPreviewMaxDimension, _sceneVersion);
+            var bitmap = _engine.RenderScenePreviewToBitmap(
+                items, bounds, WorldPreviewMaxDimension, _sceneVersion,
+                (float)Math.Max(_dpiX, _dpiY));
             if (bitmap == null) return false;
             _worldPreviewBitmap = bitmap;
             _worldPreviewBounds = bounds;
             _worldPreviewBaseMatrix = Matrix.Identity;
             _worldPreviewValid = true;
+            _worldPreviewOverlaySources.Clear();
+            _worldPreviewOverlaySourceSet.Clear();
+            _worldPreviewOverlayPointCount = 0;
             return true;
         }
 
@@ -857,6 +1366,10 @@ namespace Ink_Canvas.Ink.Gpu
             _worldPreviewBounds = Rect.Empty;
             _worldPreviewBaseMatrix = Matrix.Identity;
             _worldPreviewValid = false;
+            _heldWorldPreview = false;
+            _worldPreviewOverlaySources.Clear();
+            _worldPreviewOverlaySourceSet.Clear();
+            _worldPreviewOverlayPointCount = 0;
         }
 
         private void DrawWorldPreviewBitmap()
@@ -865,17 +1378,18 @@ namespace Ink_Canvas.Ink.Gpu
             using (DrawingContext dc = _gpuVisual.RenderOpen())
             {
                 dc.DrawImage(_worldPreviewBitmap, _worldPreviewBounds);
+                DrawPreviewOverlaySources(dc);
             }
             _lastDrawnSource = null;
             _lastDrawnWidth = 0;
             _lastDrawnHeight = 0;
             _showingWorldPreview = true;
-            _inkPresenter?.InvalidateVisual();
         }
 
         private void RestoreEngineVisual()
         {
             _showingWorldPreview = false;
+            _heldWorldPreview = false;
             _gpuVisual.Transform = null;
             if (_engine.PixelWidth > 0 && _engine.PixelHeight > 0
                 && _engine.OutputImageSource != null)
@@ -886,7 +1400,6 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 ClearGpuVisual();
             }
-            _inkPresenter?.InvalidateVisual();
         }
 
         private void SetVisualTransform(Matrix? matrix)
@@ -901,51 +1414,19 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 _gpuVisual.Transform = null;
             }
-            _inkPresenter?.InvalidateVisual();
-            _inkCanvas?.InvalidateVisual();
         }
 
-        private void ScheduleWorldPreviewSettlement()
+        private void CancelVisualPreview(bool restoreEngineVisual = true)
         {
-            if (_disposed || _inkCanvas?.Dispatcher == null || !_deferredWorldPreviewSettlement) return;
-            if (_worldPreviewSettleTimer == null)
-            {
-                _worldPreviewSettleTimer = new DispatcherTimer(
-                    DispatcherPriority.ApplicationIdle, _inkCanvas.Dispatcher)
-                {
-                    Interval = WorldPreviewSettlementDelay
-                };
-                _worldPreviewSettleTimer.Tick += OnWorldPreviewSettleTimerTick;
-            }
-            _worldPreviewSettleTimer.Stop();
-            _worldPreviewSettleTimer.Start();
-        }
-
-        private void OnWorldPreviewSettleTimerTick(object sender, EventArgs e)
-        {
-            _worldPreviewSettleTimer?.Stop();
-            if (_disposed || _visualPreviewActive || _batchDepth > 0 || !_deferredWorldPreviewSettlement) return;
-            SettleWorldPreviewNow();
-        }
-
-        private void SettleWorldPreviewNow()
-        {
-            if (_disposed || _visualPreviewActive) return;
-            _deferredWorldPreviewSettlement = false;
-            _worldPreviewSettleTimer?.Stop();
-            if (_showingWorldPreview) RestoreEngineVisual();
-            if (HasPendingWork) FlushNow();
-        }
-
-        private void CancelVisualPreview()
-        {
-            if (!_visualPreviewActive && !_deferredWorldPreviewSettlement && !_showingWorldPreview) return;
+            if (!_visualPreviewActive && !_heldWorldPreview && !_showingWorldPreview) return;
             _visualPreviewActive = false;
-            _deferredWorldPreviewSettlement = false;
-            _worldPreviewSettleTimer?.Stop();
+            _heldWorldPreview = false;
             _hasPreviewTransform = false;
             _previewMatrix = Matrix.Identity;
-            RestoreEngineVisual();
+            if (restoreEngineVisual)
+                RestoreEngineVisual();
+            else
+                ClearGpuVisual();
         }
 
         private void AddPendingAppend(Stroke stroke)
@@ -1058,8 +1539,6 @@ namespace Ink_Canvas.Ink.Gpu
             _lastDrawnSource = src;
             _lastDrawnWidth = dipWidth;
             _lastDrawnHeight = dipHeight;
-            _inkPresenter?.InvalidateVisual();
-            _inkCanvas?.InvalidateVisual();
         }
 
         private void ScheduleIdleSurfaceRelease()
@@ -1080,6 +1559,42 @@ namespace Ink_Canvas.Ink.Gpu
         private void CancelIdleSurfaceRelease()
         {
             _idleReleaseTimer?.Stop();
+        }
+
+        private void ScheduleHeldPreviewSettlement()
+        {
+            if (_disposed || _batchDepth > 0) return;
+            if (_heldPreviewSettleTimer == null)
+            {
+                _heldPreviewSettleTimer = new DispatcherTimer(
+                    DispatcherPriority.Background, _inkCanvas.Dispatcher)
+                {
+                    Interval = HeldPreviewSettleDelay
+                };
+                _heldPreviewSettleTimer.Tick += OnHeldPreviewSettleTimerTick;
+            }
+            _heldPreviewSettleTimer.Stop();
+            _heldPreviewSettleTimer.Start();
+        }
+
+        private void CancelHeldPreviewSettlement()
+        {
+            _heldPreviewSettleTimer?.Stop();
+        }
+
+        private void OnHeldPreviewSettleTimerTick(object sender, EventArgs e)
+        {
+            _heldPreviewSettleTimer?.Stop();
+            if (_disposed) return;
+            if (_batchDepth > 0)
+            {
+                ScheduleHeldPreviewSettlement();
+                return;
+            }
+            if (_visualPreviewActive || _selectionPreviewActive)
+                return;
+            if (_heldWorldPreview || _selectionPreviewHeld)
+                FlushNow();
         }
 
         private void OnIdleReleaseTimerTick(object sender, EventArgs e)
@@ -1114,7 +1629,7 @@ namespace Ink_Canvas.Ink.Gpu
                 // 之后所有 ScheduleFlush 都会被它挡住，墨迹要等到下一次直接 FlushNow 才出现。
                 _flushScheduled = false;
                 if (!_disposed && _batchDepth == 0)
-                    FlushNow();
+                    FlushNow(settleHeldPreview: false);
             }));
         }
 
@@ -1131,6 +1646,13 @@ namespace Ink_Canvas.Ink.Gpu
         public void Dispose()
         {
             if (_disposed) return;
+            _selectionPreviewActive = false;
+            _selectionPreviewHeld = false;
+            _selectionPreviewDisplayed = false;
+            _selectionBaseBitmap = null;
+            _selectionPreviewBitmap = null;
+            _selectionPreviewSources.Clear();
+            _selectionPreviewSourceSet.Clear();
             _disposed = true;
 
             if (_idleReleaseTimer != null)
@@ -1139,13 +1661,13 @@ namespace Ink_Canvas.Ink.Gpu
                 _idleReleaseTimer.Tick -= OnIdleReleaseTimerTick;
                 _idleReleaseTimer = null;
             }
-            if (_worldPreviewSettleTimer != null)
+            if (_heldPreviewSettleTimer != null)
             {
-                _worldPreviewSettleTimer.Stop();
-                _worldPreviewSettleTimer.Tick -= OnWorldPreviewSettleTimerTick;
-                _worldPreviewSettleTimer = null;
+                _heldPreviewSettleTimer.Stop();
+                _heldPreviewSettleTimer.Tick -= OnHeldPreviewSettleTimerTick;
+                _heldPreviewSettleTimer = null;
             }
-            _deferredWorldPreviewSettlement = false;
+            _heldWorldPreview = false;
             InvalidateWorldPreview();
 
             try
