@@ -429,6 +429,21 @@
   <data name="Canvas_ApplyColor" xml:space="preserve">
     <value>Apply Color</value>
   </data>
+  <data name="Canvas_ApplyBackground" xml:space="preserve">
+    <value>Apply Background</value>
+  </data>
+  <data name="Canvas_BackgroundStyle" xml:space="preserve">
+    <value>Background Style</value>
+  </data>
+  <data name="Canvas_BackgroundSolid" xml:space="preserve">
+    <value>Solid</value>
+  </data>
+  <data name="Canvas_BackgroundDots" xml:space="preserve">
+    <value>Dots</value>
+  </data>
+  <data name="Canvas_BackgroundGrid" xml:space="preserve">
+    <value>Grid</value>
+  </data>
   <data name="Canvas_DarkMode" xml:space="preserve">
     <value>Dark</value>
   </data>

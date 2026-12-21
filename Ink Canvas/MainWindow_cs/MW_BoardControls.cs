@@ -93,7 +93,7 @@ namespace Ink_Canvas
             EndBoardRoaming();
             ApplyFreezeStateToCurrentStrokes();
             var uinkSlot = isBackupMain ? null : GetUInkSlot(CurrentWhiteboardIndex);
-            if (uinkSlot != null && _boardResources != null)
+            if (uinkSlot != null)
                 uinkSlot.Background = CurrentUInkBackground(uinkSlot);
 
             // 确保画布上的所有UI元素都被保存到时间机器历史记录中
@@ -263,6 +263,7 @@ namespace Ink_Canvas
                 finally
                 {
                     _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    _gpuInkHost?.SettleHeldPreviewNow();
                     _gpuInkHost?.WarmPreviewCache();
                 }
             }

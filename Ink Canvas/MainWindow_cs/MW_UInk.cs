@@ -709,18 +709,48 @@ namespace Ink_Canvas
             ReleaseUnusedUInkBoardResources();
         }
 
+        private int _explicitClearMemoryTrimInFlight;
+
         private void ScheduleExplicitClearMemoryTrim()
         {
             // 清空/删页会释放大块 LOH（原始 UInk 点数组、GPU 镜射段和 WPF 笔迹集合）。
-            // 低频操作完成后压缩一次 LOH，避免任务管理器里的私有内存长期不回落。
+            // 低频操作完成后在后台合并执行一次整理，避免同步 finalizer/压缩 GC 把 UI 卡死；
+            // 连续点击清空或清空按钮内部重复触发时只保留一个任务。
+            if (System.Threading.Interlocked.CompareExchange(
+                    ref _explicitClearMemoryTrimInFlight, 1, 0) != 0)
+                return;
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
-                if (inkCanvas?.Strokes?.Count > 0) return;
-                System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
-                    System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-                GC.WaitForPendingFinalizers();
-                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+                {
+                    System.Threading.Volatile.Write(ref _explicitClearMemoryTrimInFlight, 0);
+                    return;
+                }
+                if (inkCanvas?.Strokes?.Count != 0)
+                {
+                    System.Threading.Volatile.Write(ref _explicitClearMemoryTrimInFlight, 0);
+                    return;
+                }
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+                        GC.WaitForPendingFinalizers();
+                        System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
+                            System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"[Memory] 后台清空整理失败: {ex.Message}", LogHelper.LogType.Warning);
+                    }
+                    finally
+                    {
+                        System.Threading.Volatile.Write(ref _explicitClearMemoryTrimInFlight, 0);
+                    }
+                });
             }));
         }
 
@@ -1037,45 +1067,91 @@ namespace Ink_Canvas
             return history;
         }
 
-        private static UInkBackground BackgroundFromColor(Color color) => new UInkBackground
+        private Color? _activeBackgroundColor;
+        private int _activeBackgroundPattern;
+
+        private static int NormalizeBackgroundPattern(int pattern) =>
+            pattern == 1 ? 1 : pattern == 2 ? 2 : 0;
+
+        private static Brush CreateBackgroundBrush(Color color, int pattern)
         {
-            Color = new UInkColor { Fallback = (uint)(color.R << 16 | color.G << 8 | color.B) }
-        };
-
-        private UInkBackground DefaultUInkBackground() => BackgroundFromColor(
-            _boardResources == null && GridBackgroundCover.Background is SolidColorBrush native ? native.Color :
-            CustomBackgroundColor ?? (Settings.Canvas.UsingWhiteboard ? Color.FromRgb(234, 235, 237) : Color.FromRgb(22, 41, 36)));
-
-        private UInkBackground CurrentUInkBackground(UInkBoardSlot slot) =>
-            GridBackgroundCover.Background is SolidColorBrush solid ? BackgroundFromColor(solid.Color) :
-                slot.Background ?? DefaultUInkBackground();
-
-        private void ApplyUInkBackground(UInkBoardSlot slot)
-        {
-            if (_boardResources == null && slot?.Background == null && GridBackgroundCover.Background is not DrawingBrush) return;
-            var background = slot?.Background ?? DefaultUInkBackground();
-            uint rgb = background.Color.Fallback;
-            var fill = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
-            if (background.Pattern != 1 && background.Pattern != 2) { GridBackgroundCover.Background = fill; return; }
+            pattern = NormalizeBackgroundPattern(pattern);
+            var fill = new SolidColorBrush(color);
+            fill.Freeze();
+            if (pattern == 0) return fill;
 
             // CANVAS-9：使用同一逻辑尺寸的平铺图案，色差随背景亮度调整。
             var tile = new Rect(0, 0, 20, 20);
-            var detail = new SolidColorBrush(fill.Color.R + fill.Color.G + fill.Color.B > 384
+            var detail = new SolidColorBrush(color.R + color.G + color.B > 384
                 ? Color.FromArgb(60, 0, 0, 0) : Color.FromArgb(60, 255, 255, 255));
+            detail.Freeze();
             var drawing = new DrawingGroup();
             using (var dc = drawing.Open())
             {
                 dc.DrawRectangle(fill, null, tile);
-                if (background.Pattern == 1) dc.DrawEllipse(detail, null, new Point(10, 10), 1, 1);
+                if (pattern == 1)
+                    dc.DrawEllipse(detail, null, new Point(10, 10), 1, 1);
                 else
                 {
                     dc.DrawRectangle(detail, null, new Rect(0, 0, 20, 1));
                     dc.DrawRectangle(detail, null, new Rect(0, 1, 1, 19));
                 }
             }
-            var brush = new DrawingBrush(drawing) { TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute, Viewport = tile };
+            drawing.Freeze();
+            var brush = new DrawingBrush(drawing)
+            {
+                TileMode = TileMode.Tile,
+                ViewportUnits = BrushMappingMode.Absolute,
+                Viewport = tile
+            };
             brush.Freeze();
-            GridBackgroundCover.Background = brush;
+            return brush;
+        }
+
+        private void ApplyBackgroundPresentation(Color color, int pattern)
+        {
+            pattern = NormalizeBackgroundPattern(pattern);
+            GridBackgroundCover.Background = CreateBackgroundBrush(color, pattern);
+            _activeBackgroundColor = color;
+            _activeBackgroundPattern = pattern;
+        }
+
+        private static UInkBackground BackgroundFromColor(Color color, int pattern = 0)
+        {
+            pattern = NormalizeBackgroundPattern(pattern);
+            return new UInkBackground
+            {
+                Color = new UInkColor { Fallback = (uint)(color.R << 16 | color.G << 8 | color.B) },
+                Pattern = pattern == 0 ? null : pattern
+            };
+        }
+
+        private UInkBackground DefaultUInkBackground()
+        {
+            if (_boardResources == null && GridBackgroundCover.Background is SolidColorBrush native)
+                return BackgroundFromColor(native.Color);
+            return BackgroundFromColor(
+                CustomBackgroundColor ?? (Settings.Canvas.UsingWhiteboard
+                    ? Color.FromRgb(234, 235, 237) : Color.FromRgb(22, 41, 36)),
+                CustomBackgroundPattern);
+        }
+
+        private UInkBackground CurrentUInkBackground(UInkBoardSlot slot)
+        {
+            if (GridBackgroundCover.Background is SolidColorBrush solid)
+                return BackgroundFromColor(solid.Color);
+            if (GridBackgroundCover.Background is DrawingBrush && _activeBackgroundColor.HasValue)
+                return BackgroundFromColor(_activeBackgroundColor.Value, _activeBackgroundPattern);
+            return slot.Background ?? DefaultUInkBackground();
+        }
+
+        private void ApplyUInkBackground(UInkBoardSlot slot)
+        {
+            if (_boardResources == null && slot?.Background == null && GridBackgroundCover.Background is not DrawingBrush) return;
+            var background = slot?.Background ?? DefaultUInkBackground();
+            uint rgb = background.Color.Fallback;
+            var color = Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+            ApplyBackgroundPresentation(color, background.Pattern ?? 0);
         }
 
         private (int Unbound, int Restored, int ByPosition) RestoreUInkToPPT(UInkPageProjection projection, UInkMediaRestoreCache resources, DpiScale dpi)

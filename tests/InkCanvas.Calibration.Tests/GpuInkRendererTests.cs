@@ -201,8 +201,12 @@ namespace InkCanvas.Calibration.Tests
                 items.Add((dense, GpuStrokeCacheEntry.Build(dense)));
             }
 
+            var highlighterPoints = new StylusPointCollection();
+            for (int x = 50; x <= 250; x += 2)
+                highlighterPoints.Add(new StylusPoint(
+                    x, 120 + Math.Sin((x - 50) * 0.12) * 15, 0.5f));
             var highlighter = new Stroke(
-                new StylusPointCollection { new StylusPoint(50, 120, 0.5f), new StylusPoint(250, 120, 0.5f) },
+                highlighterPoints,
                 new DrawingAttributes
                 {
                     Color = Color.FromRgb(0, 255, 0),
@@ -224,6 +228,13 @@ namespace InkCanvas.Calibration.Tests
             var overlap = SamplePixel(pixels, 300, 150, 120);
             Check(Math.Abs(overlap.A - 89) <= 6 && overlap.G >= 78 && overlap.R <= 4 && overlap.B <= 4,
                 $"Batched highlighter preview must preserve green alpha, got BGRA=({overlap.B},{overlap.G},{overlap.R},{overlap.A})");
+            for (int x = 70; x <= 230; x += 2)
+            {
+                var sample = SamplePixel(pixels, 300, x, 120);
+                Check(Math.Abs(sample.A - 89) <= 7 && Math.Abs(sample.G - sample.A) <= 5,
+                    $"Contiguous highlighter segments must not accumulate alpha at x={x}, " +
+                    $"got BGRA=({sample.B},{sample.G},{sample.R},{sample.A})");
+            }
 
             Console.WriteLine("  [PASS] TestBatchedHighlighterPreviewBitmap");
         }

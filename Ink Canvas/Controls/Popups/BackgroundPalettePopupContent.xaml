@@ -6,6 +6,42 @@
              xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
 mc:Ignorable="d">
+    <UserControl.Resources>
+        <Style x:Key="BackgroundPatternRadioStyle" TargetType="RadioButton">
+            <Setter Property="Width" Value="64"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextForeground}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsPageBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Root"
+                                CornerRadius="4"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.86"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#2563eb"/>
+                                <Setter TargetName="Root" Property="BorderBrush" Value="#2563eb"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
     <Grid>
         <controls:PopupShellContent x:Name="Shell" Title="{x:Static props:CanvasStrings.Canvas_BackgroundSettings}" d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
@@ -45,10 +81,36 @@ mc:Ignorable="d">
                 </ikw:SimpleStackPanel>
                 <Border Height="1" d:Background="Green"
                         Background="{DynamicResource SettingsPageBorderBrush}"/>
+                <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundStyle}"
+                           Foreground="{DynamicResource TextForeground}"
+                           FontSize="10" FontWeight="Bold"
+                           HorizontalAlignment="Center"
+                           Margin="0,4,0,0"/>
+                <ikw:SimpleStackPanel Orientation="Horizontal"
+                                      HorizontalAlignment="Center"
+                                      Spacing="2">
+                    <RadioButton x:Name="BackgroundSolidPatternBtn"
+                                 GroupName="BackgroundPattern"
+                                 Tag="0"
+                                 IsChecked="True"
+                                 Content="{x:Static props:CanvasStrings.Canvas_BackgroundSolid}"
+                                 Style="{StaticResource BackgroundPatternRadioStyle}"/>
+                    <RadioButton x:Name="BackgroundDotsPatternBtn"
+                                 GroupName="BackgroundPattern"
+                                 Tag="1"
+                                 Content="{x:Static props:CanvasStrings.Canvas_BackgroundDots}"
+                                 Style="{StaticResource BackgroundPatternRadioStyle}"/>
+                    <RadioButton x:Name="BackgroundGridPatternBtn"
+                                 GroupName="BackgroundPattern"
+                                 Tag="2"
+                                 Content="{x:Static props:CanvasStrings.Canvas_BackgroundGrid}"
+                                 Style="{StaticResource BackgroundPatternRadioStyle}"/>
+                </ikw:SimpleStackPanel>
                 <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundColor}"
                            Foreground="{DynamicResource TextForeground}"
                            FontSize="10" FontWeight="Bold"
-                           HorizontalAlignment="Center"/>
+                           HorizontalAlignment="Center"
+                           Margin="0,4,0,0"/>
                 <Border x:Name="BackgroundColorPreview"
                         Width="100" Height="40"
                         BorderThickness="1"
@@ -99,7 +161,7 @@ mc:Ignorable="d">
                                Foreground="{DynamicResource TextForeground}" />
                 </StackPanel>
                 <Button x:Name="ApplyBackgroundColorBtn"
-                        Content="{x:Static props:CanvasStrings.Canvas_ApplyColor}"
+                        Content="{x:Static props:CanvasStrings.Canvas_ApplyBackground}"
                         Background="#2563eb"
                         Foreground="Black"
                         HorizontalAlignment="Center" />

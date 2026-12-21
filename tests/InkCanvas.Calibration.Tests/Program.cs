@@ -66,7 +66,8 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationPreservesOtherSettings, AutoStartMigrationKeepsExplicitValues,
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
-                AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
+                AutoStartMigrationHandlesMissingStartup, BackgroundPatternSettingRoundTrips,
+                BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
                 ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
@@ -525,6 +526,19 @@ namespace InkCanvas.Calibration.Tests
                         "Auto-start migration did not preserve the startup property name");
                 });
             }
+        }
+
+        private static void BackgroundPatternSettingRoundTrips()
+        {
+            var settings = new Settings();
+            settings.Canvas.CustomBackgroundPattern = 1;
+            string json = JsonConvert.SerializeObject(settings);
+            var raw = ParseRawSettings(json);
+            Check(raw["canvas"]?["customBackgroundPattern"]?.Value<int>() == 1,
+                "Background pattern was not saved under customBackgroundPattern");
+            var restored = JsonConvert.DeserializeObject<Settings>(json);
+            Check(restored?.Canvas?.CustomBackgroundPattern == 1,
+                "Background pattern did not round-trip through settings JSON");
         }
 
         private static void PageConstruction()

@@ -255,6 +255,9 @@ namespace Ink_Canvas
             content.RSlider.ValueChanged += BackgroundRSlider_ValueChanged;
             content.GSlider.ValueChanged += BackgroundGSlider_ValueChanged;
             content.BSlider.ValueChanged += BackgroundBSlider_ValueChanged;
+            content.SolidPatternBtn.Click += BackgroundPatternBtn_Click;
+            content.DotsPatternBtn.Click += BackgroundPatternBtn_Click;
+            content.GridPatternBtn.Click += BackgroundPatternBtn_Click;
             content.ApplyBtn.Click += ApplyBackgroundColorBtn_Click;
             content.CloseButtonControl.Click += CloseBordertools_Click;
         }

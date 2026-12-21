@@ -15,7 +15,18 @@ namespace Ink_Canvas.Controls
         public Border WhiteboardBtn => WhiteboardModeBtn;
         public Border BlackboardBtn => BlackboardModeBtn;
         public Border DarkModeBtnControl => DarkModeBtn;
+        public RadioButton SolidPatternBtn => BackgroundSolidPatternBtn;
+        public RadioButton DotsPatternBtn => BackgroundDotsPatternBtn;
+        public RadioButton GridPatternBtn => BackgroundGridPatternBtn;
         public Button CloseButtonControl => Shell?.CloseButtonControl;
+
+        public void SetBackgroundPattern(int pattern)
+        {
+            pattern = pattern == 1 ? 1 : pattern == 2 ? 2 : 0;
+            BackgroundSolidPatternBtn.IsChecked = pattern == 0;
+            BackgroundDotsPatternBtn.IsChecked = pattern == 1;
+            BackgroundGridPatternBtn.IsChecked = pattern == 2;
+        }
 
         public BackgroundPalettePopupContent()
         {

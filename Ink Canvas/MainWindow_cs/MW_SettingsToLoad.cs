@@ -482,13 +482,15 @@ namespace Ink_Canvas
 
                 if (Settings.Canvas.UsingWhiteboard)
                 {
-                    GridBackgroundCover.Background = new SolidColorBrush(Color.FromRgb(234, 235, 237));
+                    ApplyBackgroundPresentation(Color.FromRgb(234, 235, 237),
+                        NormalizeBackgroundPattern(Settings.Canvas.CustomBackgroundPattern));
                     UpdateWatermarkForegroundByBackground();
                     isUselightThemeColor = false;
                 }
                 else
                 {
-                    GridBackgroundCover.Background = new SolidColorBrush(Color.FromRgb(22, 41, 36));
+                    ApplyBackgroundPresentation(Color.FromRgb(22, 41, 36),
+                        NormalizeBackgroundPattern(Settings.Canvas.CustomBackgroundPattern));
                     UpdateWatermarkForegroundByBackground();
                     isUselightThemeColor = true;
                 }

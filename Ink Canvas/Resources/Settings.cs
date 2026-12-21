@@ -657,6 +657,9 @@ namespace Ink_Canvas
         public bool UsingWhiteboard { get; set; }
         [JsonProperty("customBackgroundColor")]
         public string CustomBackgroundColor { get; set; } = "#162924";
+        /// <summary>背景样式：0=纯色，1=点阵，2=网格（对应 UInk background.pattern）。</summary>
+        [JsonProperty("customBackgroundPattern")]
+        public int CustomBackgroundPattern { get; set; } = 0;
         [JsonProperty("hyperbolaAsymptoteOption")]
         public OptionalOperation HyperbolaAsymptoteOption { get; set; } = OptionalOperation.Ask;
         [JsonProperty("isCompressPicturesUploaded")]

@@ -96,7 +96,9 @@ namespace Ink_Canvas.Ink.Gpu
         private Rect _sceneBounds = Rect.Empty;
         private DispatcherTimer _idleReleaseTimer;
         private DispatcherTimer _heldPreviewSettleTimer;
-        private static readonly TimeSpan HeldPreviewSettleDelay = TimeSpan.FromMilliseconds(120);
+        // Keep the cached gesture bitmap visible long enough that a quick follow-up
+        // move/zoom/rotate reuses it instead of forcing a full-resolution settle between gestures.
+        private static readonly TimeSpan HeldPreviewSettleDelay = TimeSpan.FromMilliseconds(650);
         private static readonly TimeSpan IdleSurfaceReleaseDelay = TimeSpan.FromSeconds(15);
 
         internal static string LastAttachFailureReason { get; private set; }

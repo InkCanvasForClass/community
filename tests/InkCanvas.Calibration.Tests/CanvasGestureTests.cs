@@ -60,6 +60,7 @@ namespace InkCanvas.Calibration.Tests
                     GpuPenModeHonorsGestureMenuWithoutRebuildingScene,
                     GpuZoomSettlesCrispSurfaceAndKeepsPreviewWarm,
                     AnnotationGestureToMultiTouchWritingSettlesDryInk,
+                    GpuUndoThenMultiTouchWritingUsesUndoSurface,
                     SelectionToolbarTracksDeferredGpuPreview,
                     PinchUsesFingerCenter, RotationUsesFingerCenter, SelectedInkDoesNotMoveOtherContent,
                     GestureDiscardsTemporaryInk, RemainingFingerDoesNotResumeWriting,
@@ -465,7 +466,7 @@ namespace InkCanvas.Calibration.Tests
                           && Field<bool>(host, "_showingWorldPreview"),
                         "Zoom release should briefly hold the warm preview to avoid a frame hitch");
 
-                    PumpFor(TimeSpan.FromMilliseconds(180));
+                    PumpFor(TimeSpan.FromMilliseconds(720));
                     Check(!Field<bool>(host, "_heldWorldPreview")
                           && !Field<bool>(host, "_showingWorldPreview"),
                         "Idle settlement left dry ink on the upscaled preview bitmap");
@@ -578,6 +579,77 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void GpuUndoThenMultiTouchWritingUsesUndoSurface()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchModeBoard = true;
+                using var fixture = new Fixture(settings);
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "GPU host attach failed for undo/write test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+                    Call(fixture.Window, "BeginExternalCanvasGestureHistory");
+                    var transform = Matrix.Identity;
+                    transform.RotateAt(25, 220, 160);
+                    transform.Translate(140, 90);
+                    Call(fixture.Window, "ApplyCanvasGestureTransformation",
+                        transform, new Vector(1, 1), false, null);
+                    Call(fixture.Window, "CommitExternalCanvasGestureHistory");
+                    var transformedPoint = fixture.Ink.StylusPoints[0].ToPoint();
+                    host.FlushNow();
+
+                    var undo = Field<TimeMachine>(fixture.Window, "timeMachine").Undo();
+                    fixture.Window.ApplyHistoryToCanvas(undo);
+                    Pump();
+                    host.FlushNow();
+
+                    Call(fixture.Window, "ApplyMultiTouchModeRuntime", true);
+                    fixture.Begin(new Point(300, 250), new Point(500, 250));
+                    fixture.MovePair(new Point(340, 260), new Point(540, 260));
+                    Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 2,
+                        "Undo/write test did not activate two manual touch strokes");
+                    Check(!Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_heldWorldPreview"),
+                        "Multi-touch writing after undo re-entered the stale gesture preview");
+                    fixture.End();
+                    host.FlushNow();
+
+                    byte[] pixels = host.ReadBackPixels();
+                    int width = host.Engine.PixelWidth;
+                    int height = host.Engine.PixelHeight;
+                    double scaleX = width / Math.Max(1.0, fixture.Canvas.ActualWidth);
+                    double scaleY = height / Math.Max(1.0, fixture.Canvas.ActualHeight);
+                    byte AlphaAt(Point p)
+                    {
+                        int x = Math.Clamp((int)Math.Round(p.X * scaleX), 0, width - 1);
+                        int y = Math.Clamp((int)Math.Round(p.Y * scaleY), 0, height - 1);
+                        return pixels[(y * width + x) * 4 + 3];
+                    }
+                    Check(AlphaAt(transformedPoint) == 0,
+                        $"Undo/write left rotated ink at {transformedPoint}");
+                    Check(AlphaAt(new Point(220, 160)) > 0,
+                        "Undo/write did not restore the original dry ink");
+                    Check(AlphaAt(new Point(320, 255)) > 0,
+                        "Manual multi-touch writing after undo did not commit visible ink");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
         private static void SelectionToolbarTracksDeferredGpuPreview()
         {
             bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
@@ -661,7 +733,7 @@ namespace InkCanvas.Calibration.Tests
                     var warmSelectionBitmap =
                         Field<System.Windows.Media.Imaging.BitmapSource>(host, "_selectionPreviewBitmap");
                     long buildsBeforeSettle = host.Engine.SceneCacheBuildCount;
-                    PumpFor(TimeSpan.FromMilliseconds(160));
+                    PumpFor(TimeSpan.FromMilliseconds(720));
                     Check(!host.IsSelectionPreviewHeld
                           && !Field<bool>(host, "_selectionPreviewDisplayed")
                           && host.VisualTransform == null,
@@ -2681,10 +2753,21 @@ namespace InkCanvas.Calibration.Tests
             var move = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
             var up = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
             int before = fixture.Canvas.Strokes.Count;
+            long sampleTicks = Stopwatch.Frequency;
+            long sampleStep = Math.Max(1L, Stopwatch.Frequency / 20_000);
 
-            downPen.Invoke(fixture.Window, new[] { RawContactEvent(71, "Down", 300, 220, 0.72f), 0L, true });
-            move.Invoke(fixture.Window, new[] { RawContactEvent(71, "Move", 330, 232, 0.91f), 0L });
-            move.Invoke(fixture.Window, new[] { RawContactEvent(71, "Move", 360, 245, 0.64f), 0L });
+            downPen.Invoke(fixture.Window, new[]
+            {
+                RawContactEvent(71, "Down", 300, 220, 0.72f), sampleTicks, true
+            });
+            move.Invoke(fixture.Window, new[]
+            {
+                RawContactEvent(71, "Move", 330, 232, 0.91f), sampleTicks + sampleStep
+            });
+            move.Invoke(fixture.Window, new[]
+            {
+                RawContactEvent(71, "Move", 360, 245, 0.64f), sampleTicks + sampleStep * 2
+            });
 
             var contacts = Field<System.Collections.IDictionary>(fixture.Window, "_rawContacts");
             var panState = contacts[71];

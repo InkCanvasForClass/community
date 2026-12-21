@@ -1291,7 +1291,11 @@ namespace Ink_Canvas.Ink.Gpu
                 for (int i = 0; i < items.Count; i++)
                 {
                     var entry = items[i].Entry;
-                    if (!IsPreviewBatchable(entry))
+                    // Direct scene-segment batching uses source-over blending. Only opaque
+                    // capsules can overlap safely that way; translucent ink and rectangular
+                    // highlighters must keep the per-stroke MAX-coverage resolve pass or every
+                    // segment inside the same stroke accumulates alpha again.
+                    if (!IsPreviewBatchable(entry) || !IsBatchableOpaqueCapsule(entry))
                     {
                         if (inPreviewRun) { AddPreviewRun(true, -1); inPreviewRun = false; }
                         AddPreviewRun(false, i);

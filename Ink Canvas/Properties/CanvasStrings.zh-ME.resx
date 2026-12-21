@@ -429,6 +429,21 @@
   <data name="Canvas_ApplyColor" xml:space="preserve">
     <value>一键涂装</value>
   </data>
+  <data name="Canvas_ApplyBackground" xml:space="preserve">
+    <value>套用背景</value>
+  </data>
+  <data name="Canvas_BackgroundStyle" xml:space="preserve">
+    <value>背景樣式</value>
+  </data>
+  <data name="Canvas_BackgroundSolid" xml:space="preserve">
+    <value>純色</value>
+  </data>
+  <data name="Canvas_BackgroundDots" xml:space="preserve">
+    <value>點陣</value>
+  </data>
+  <data name="Canvas_BackgroundGrid" xml:space="preserve">
+    <value>網格</value>
+  </data>
   <data name="Canvas_DarkMode" xml:space="preserve">
     <value>暗黑系</value>
   </data>

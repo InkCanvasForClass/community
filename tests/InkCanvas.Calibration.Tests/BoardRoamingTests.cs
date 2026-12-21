@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -27,6 +28,8 @@ namespace InkCanvas.Calibration.Tests
 
         private static T Field<T>(object target, string name) =>
             (T)target.GetType().GetField(name, Members).GetValue(target);
+        private static T Property<T>(object target, string name) =>
+            (T)target.GetType().GetProperty(name, Members).GetValue(target);
         private static void Set(object target, string name, object value) =>
             target.GetType().GetField(name, Members).SetValue(target, value);
         private static object Call(object target, string name, params object[] args) =>
@@ -89,7 +92,9 @@ namespace InkCanvas.Calibration.Tests
                 BoothDirectTouchZoomResumesAndIgnoresMultiTouchSetting,
                 ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight,
                 GpuPreviewRoamingPanCommitsCompactHistory, GpuPreviewTwoFingerRoamingZoomsAndCommitsHistory,
-                GpuPreviewSelectionUsesAndCommitsDeferredTransform })
+                GpuPreviewSelectionUsesAndCommitsDeferredTransform,
+                UInkBoardBackgroundAndRestoredInk, UInkBackgroundPatternsRoundTrip,
+                UInkTransformUndoThenWriteClearsOldSurface })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
                 catch (Exception ex)
@@ -457,9 +462,388 @@ namespace InkCanvas.Calibration.Tests
                     "Selection undo did not restore the original point");
                 Check(Math.Abs(stroke.DrawingAttributes.Width - initialWidth) < 0.01,
                     "Selection undo did not restore the original stroke width");
+                var highlightVisual = Field<DrawingVisual>(window, "_selectedInkHighlightVisual");
+                Check(highlightVisual == null || highlightVisual.Transform == null
+                      || highlightVisual.Transform.Value.IsIdentity,
+                    "Selection undo left the highlight visual at the transformed position");
+                var restoredBox = (Rect)Call(window, "GetOrientedSelectionScreenBounds");
+                var restoredStrokeBounds = stroke.GetBounds();
+                Check(Math.Abs(restoredBox.Left - restoredStrokeBounds.Left) < 1.5
+                      && Math.Abs(restoredBox.Top - restoredStrokeBounds.Top) < 1.5
+                      && Math.Abs(restoredBox.Width - restoredStrokeBounds.Width) < 1.5
+                      && Math.Abs(restoredBox.Height - restoredStrokeBounds.Height) < 1.5,
+                    $"Selection undo left a stale oriented box: box={restoredBox}, stroke={restoredStrokeBounds}");
             }
             finally
             {
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void UInkBoardBackgroundAndRestoredInk()
+        {
+            var previousSettings = SettingsManager.Settings;
+            bool previousSoftware = Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Canvas.UsingWhiteboard = true;
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                var scenario = CreateEmptyMemoryScenario();
+                var blue = Color.FromRgb(24, 92, 210);
+                var green = Color.FromRgb(22, 41, 36);
+                var strokes = new StrokeCollection
+                {
+                    StrokeAt(240, 220),
+                    StrokeAt(500, 360)
+                };
+                scenario.Canvas.Strokes.Add(strokes);
+                scenario.History.CommitStrokeUserInputHistory(strokes);
+                var history = scenario.History.ExportTimeMachineHistory();
+                var board = Field<Array>(scenario.Window, "_uinkBoard");
+                var slot = Activator.CreateInstance(board.GetType().GetElementType(), true);
+                var slotType = slot.GetType();
+                slotType.GetField("Imported", Members).SetValue(slot, true);
+                slotType.GetField("Pending", Members).SetValue(slot, null);
+                slotType.GetField("SavedHistory", Members).SetValue(slot, history);
+                slotType.GetField("Background", Members).SetValue(slot,
+                    new Ink_Canvas.UInk.UInkBackground
+                    {
+                        Color = new Ink_Canvas.UInk.UInkColor { Fallback = 0x162924 }
+                    });
+                board.SetValue(slot, 1);
+                Field<TimeMachineHistory[][]>(scenario.Window, "TimeMachineHistories")[1] = history;
+                Set(scenario.Window, "_boardResources", null);
+                Set(scenario.Window, "_boardToolbarViews", new Dictionary<string, FrameworkElement>());
+                Field<Grid>(scenario.Window, "GridBackgroundCover").Background =
+                    new SolidColorBrush(blue);
+                scenario.Host.FlushNow();
+                scenario.Host.WarmPreviewCache();
+
+                Call(scenario.Window, "SaveStrokes", false);
+                var savedBackground = slotType.GetField("Background", Members).GetValue(slot);
+                var savedBackgroundColor = savedBackground.GetType().GetField("Color", Members)
+                    .GetValue(savedBackground);
+                uint savedColor = (uint)savedBackgroundColor.GetType().GetField("Fallback", Members)
+                    .GetValue(savedBackgroundColor);
+                Check(savedColor == (uint)(blue.R << 16 | blue.G << 8 | blue.B),
+                    $"UInk page save did not retain the live blue background, got #{savedColor:X6}");
+
+                Call(scenario.Window, "ClearStrokes", true);
+                Field<Grid>(scenario.Window, "GridBackgroundCover").Background =
+                    new SolidColorBrush(green);
+                Call(scenario.Window, "RestoreStrokes", false, true);
+
+                var restoredBrush = Field<Grid>(scenario.Window, "GridBackgroundCover").Background as SolidColorBrush;
+                Check(restoredBrush != null && restoredBrush.Color == blue,
+                    $"Restoring the UInk whiteboard page reverted the background to {restoredBrush?.Color}");
+                Check(scenario.Canvas.Strokes.Count == 2,
+                    "Restoring the UInk whiteboard page did not restore its strokes");
+                byte[] pixels = scenario.Host.ReadBackPixels();
+                Check(pixels != null && pixels.Where((_, index) => index % 4 == 3).Any(alpha => alpha > 0),
+                    "Restored UInk ink stayed invisible until a later gesture");
+                byte[] snapshot = scenario.Host.RenderPreviewSnapshotPixels(
+                    scenario.Canvas.ActualWidth, scenario.Canvas.ActualHeight);
+                Check(snapshot != null
+                      && snapshot.Where((_, index) => index % 4 == 3).Any(alpha => alpha > 0),
+                    "Restored UInk ink was rendered in the engine but missing from the WPF visual");
+                scenario.Host.Dispose();
+
+                string sample = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+                    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        "Downloads", "132600507_25454c3f.uink");
+                if (File.Exists(sample))
+                {
+                    var imported = CreateEmptyMemoryScenario();
+                    LoadMemoryScenario(imported, sample);
+                    var importedBoard = Field<Array>(imported.Window, "_uinkBoard");
+                    var importedSlot = importedBoard.GetValue(1);
+                    var importedSlotType = importedSlot.GetType();
+                    importedSlotType.GetField("Background", Members).SetValue(importedSlot,
+                        new Ink_Canvas.UInk.UInkBackground
+                        {
+                            Color = new Ink_Canvas.UInk.UInkColor { Fallback = 0x162924 }
+                        });
+                    Set(imported.Window, "_boardToolbarViews", new Dictionary<string, FrameworkElement>());
+                    Field<Grid>(imported.Window, "GridBackgroundCover").Background =
+                        new SolidColorBrush(blue);
+                    Call(imported.Window, "SaveStrokes", false);
+                    Call(imported.Window, "ClearStrokes", true);
+                    Field<Grid>(imported.Window, "GridBackgroundCover").Background =
+                        new SolidColorBrush(green);
+                    Call(imported.Window, "RestoreStrokes", false, true);
+                    var importedBrush =
+                        Field<Grid>(imported.Window, "GridBackgroundCover").Background as SolidColorBrush;
+                    Check(importedBrush?.Color == blue,
+                        "Imported UInk page lost its blue background after whiteboard exit/re-entry");
+                    byte[] importedPixels = imported.Host.ReadBackPixels();
+                    Check(importedPixels != null
+                          && importedPixels.Where((_, index) => index % 4 == 3).Any(alpha => alpha > 0),
+                        "Imported UInk strokes were blank after whiteboard exit/re-entry");
+                    byte[] importedSnapshot = imported.Host.RenderPreviewSnapshotPixels(
+                        imported.Canvas.ActualWidth, imported.Canvas.ActualHeight);
+                    Check(importedSnapshot != null
+                          && importedSnapshot.Where((_, index) => index % 4 == 3).Any(alpha => alpha > 0),
+                        "Imported UInk strokes stayed hidden on the WPF visual until a gesture");
+                    imported.Host.Dispose();
+                }
+            }
+            finally
+            {
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void UInkTransformUndoThenWriteClearsOldSurface()
+        {
+            var previousSettings = SettingsManager.Settings;
+            bool previousSoftware = Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                var scenario = CreateEmptyMemoryScenario();
+                var original = new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(180, 180, 0.5f),
+                    new StylusPoint(320, 220, 0.5f)
+                }, new DrawingAttributes { Color = Colors.Red, Width = 12, Height = 12, IgnorePressure = true });
+                scenario.Canvas.Strokes.Add(original);
+                scenario.History.CommitStrokeUserInputHistory(new StrokeCollection { original });
+                scenario.Host.FlushNow();
+
+                Call(scenario.Window, "BeginExternalCanvasGestureHistory");
+                var matrix = Matrix.Identity;
+                matrix.ScaleAt(1.4, 1.4, 250, 200);
+                matrix.RotateAt(35, 250, 200);
+                matrix.Translate(620, 260);
+                Call(scenario.Window, "ApplyCanvasGestureTransformation",
+                    matrix, new Vector(1.4, 1.4), true, null);
+                Call(scenario.Window, "CommitExternalCanvasGestureHistory");
+                var transformedStart = original.StylusPoints[0].ToPoint();
+                scenario.Host.FlushNow();
+
+                var undo = scenario.History.Undo();
+                scenario.Window.ApplyHistoryToCanvas(undo);
+                scenario.Canvas.Dispatcher.Invoke(
+                    new Action(() => { }),
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                var added = new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(720, 520, 0.5f),
+                    new StylusPoint(900, 580, 0.5f)
+                }, new DrawingAttributes { Color = Colors.Blue, Width = 10, Height = 10, IgnorePressure = true });
+                scenario.Canvas.Strokes.Add(added);
+                scenario.History.CommitStrokeUserInputHistory(new StrokeCollection { added });
+                scenario.Canvas.Dispatcher.Invoke(
+                    new Action(() => { }),
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                scenario.Host.FlushNow();
+
+                byte[] pixels = scenario.Host.ReadBackPixels();
+                int width = scenario.Host.Engine.PixelWidth;
+                int height = scenario.Host.Engine.PixelHeight;
+                Check(pixels != null && width > 0 && height > 0, "GPU readback failed after undo and write");
+                double scaleX = width / Math.Max(1.0, scenario.Canvas.ActualWidth);
+                double scaleY = height / Math.Max(1.0, scenario.Canvas.ActualHeight);
+                byte AlphaAt(Point p)
+                {
+                    int x = Math.Clamp((int)Math.Round(p.X * scaleX), 0, width - 1);
+                    int y = Math.Clamp((int)Math.Round(p.Y * scaleY), 0, height - 1);
+                    return pixels[(y * width + x) * 4 + 3];
+                }
+                Check(AlphaAt(transformedStart) == 0,
+                    $"Undo left stale transformed ink at {transformedStart}");
+                Check(AlphaAt(new Point(250, 200)) > 0,
+                    "Undo did not restore the original stroke on the GPU surface");
+                Check(AlphaAt(new Point(810, 550)) > 0,
+                    "The post-undo stroke was not painted on the exact GPU surface");
+                scenario.Host.Dispose();
+
+                string sample = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+                    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        "Downloads", "132600507_25454c3f.uink");
+                if (File.Exists(sample))
+                {
+                    var imported = CreateEmptyMemoryScenario();
+                    LoadMemoryScenario(imported, sample);
+                    byte[] beforeTransform = imported.Host.ReadBackPixels();
+                    Call(imported.Window, "BeginExternalCanvasGestureHistory");
+                    var importedMatrix = Matrix.Identity;
+                    importedMatrix.ScaleAt(1.12, 1.12, 960, 540);
+                    importedMatrix.RotateAt(8, 960, 540);
+                    importedMatrix.Translate(90, -45);
+                    Call(imported.Window, "ApplyCanvasGestureTransformation",
+                        importedMatrix, new Vector(1.12, 1.12), true, null);
+                    Call(imported.Window, "CommitExternalCanvasGestureHistory");
+                    imported.Host.FlushNow();
+                    var importedUndo = imported.History.Undo();
+                    imported.Window.ApplyHistoryToCanvas(importedUndo);
+                    imported.Canvas.Dispatcher.Invoke(
+                        new Action(() => { }),
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    imported.Host.FlushNow();
+                    byte[] afterUndo = imported.Host.ReadBackPixels();
+                    int mismatch = 0;
+                    for (int i = 0; i < beforeTransform.Length; i++)
+                    {
+                        int channel = i % 4;
+                        if (channel == 3 && Math.Abs(beforeTransform[i] - afterUndo[i]) > 12)
+                            mismatch++;
+                    }
+                    Check(mismatch <= 64,
+                        $"UInk transform undo left {mismatch} stale surface pixels");
+                    var postUndo = new Stroke(new StylusPointCollection
+                    {
+                        new StylusPoint(1100, 700, 0.5f),
+                        new StylusPoint(1250, 740, 0.5f)
+                    }, new DrawingAttributes
+                    {
+                        Color = Colors.Blue, Width = 14, Height = 14, IgnorePressure = true
+                    });
+                    imported.Canvas.Strokes.Add(postUndo);
+                    imported.History.CommitStrokeUserInputHistory(new StrokeCollection { postUndo });
+                    imported.Host.FlushNow();
+                    byte[] afterWrite = imported.Host.ReadBackPixels();
+                    int afterMismatch = 0;
+                    for (int i = 0; i < beforeTransform.Length; i++)
+                        if (Math.Abs(beforeTransform[i] - afterWrite[i]) > 12)
+                            afterMismatch++;
+                    Check(afterMismatch > 0,
+                        "Writing after imported-page undo did not update the GPU surface");
+                    imported.Host.Dispose();
+                }
+            }
+            finally
+            {
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void UInkBackgroundPatternsRoundTrip()
+        {
+            var previousSettings = SettingsManager.Settings;
+            bool previousSoftware = Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            UInkMemoryScenario scenario = null;
+            string tempDirectory = null;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Canvas.UsingWhiteboard = true;
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                scenario = CreateEmptyMemoryScenario();
+                var content = new BackgroundPalettePopupContent();
+                Set(scenario.Window, "BackgroundPalettePopupContent", content);
+                Set(scenario.Window, "_boardToolbarViews", new Dictionary<string, FrameworkElement>());
+                Set(scenario.Window, "_boardResources", null);
+
+                string fixture = Path.Combine(AppContext.BaseDirectory,
+                    "TestData", "UInk", "v11", "basic-appearance.uink");
+                var read = Ink_Canvas.UInk.UInkReader.Read(fixture,
+                    new Ink_Canvas.UInk.UInkReadOptions { MaterializeContent = false });
+                var projection = Ink_Canvas.UInk.UInkPageProjection.Build(read, 1, 1, null,
+                    Ink_Canvas.UInk.UInkConversion.BlockToStroke);
+                int pageCount = projection.Pages.Count;
+                Set(scenario.Window, "_whiteboardTotalCount", pageCount);
+                Call(scenario.Window, "IndexUInkWhiteboard", projection, pageCount, new DpiScale(1, 1));
+                Call(scenario.Window, "RestoreStrokes", false, true);
+
+                var board = Field<Array>(scenario.Window, "_uinkBoard");
+                var slot = board.GetValue(1);
+                var slotType = slot.GetType();
+                var importedBackground = slotType.GetField("Background", Members).GetValue(slot);
+                int importedPattern = (int)importedBackground.GetType().GetField("Pattern", Members)
+                    .GetValue(importedBackground);
+                var importedColor = importedBackground.GetType().GetField("Color", Members)
+                    .GetValue(importedBackground);
+                uint importedRgb = (uint)importedColor.GetType().GetField("Fallback", Members)
+                    .GetValue(importedColor);
+                Check(importedPattern == 1 && importedRgb == 16447472,
+                    $"Imported dotted UInk background was not retained: pattern={importedPattern}, rgb=#{importedRgb:X6}");
+                Check(Field<Grid>(scenario.Window, "GridBackgroundCover").Background is DrawingBrush,
+                    "Imported dotted UInk background was rendered as a solid color");
+                Check(scenario.Canvas.Strokes.Count > 0,
+                    "Imported appearance fixture did not install its strokes");
+
+                Call(scenario.Window, "LoadCustomBackgroundColor", false);
+                Check(content.DotsPatternBtn.IsChecked == true,
+                    "Opening the background menu did not select the imported dotted style");
+                Check(content.ColorPreview.Background is DrawingBrush,
+                    "Background palette preview did not show the dotted style");
+                Check(Field<Grid>(scenario.Window, "GridBackgroundCover").Background is DrawingBrush,
+                    "Opening the background menu overwrote the imported dotted page with a solid color");
+
+                content.SetBackgroundPattern(99);
+                Check(content.SolidPatternBtn.IsChecked == true
+                      && content.DotsPatternBtn.IsChecked != true
+                      && content.GridPatternBtn.IsChecked != true,
+                    "Unknown UInk background patterns must select solid instead of clamping to grid");
+
+                Call(scenario.Window, "BackgroundPatternBtn_Click", content.GridPatternBtn,
+                    new RoutedEventArgs());
+                Check(Property<int>(scenario.Window, "CustomBackgroundPattern") == 2
+                      && content.GridPatternBtn.IsChecked == true,
+                    "Selecting the grid style did not update the background palette state");
+                Check(content.ColorPreview.Background is DrawingBrush,
+                    "Background palette preview did not update to the grid style");
+                Call(scenario.Window, "ApplyBackgroundColorBtn_Click", content.ApplyBtn,
+                    new RoutedEventArgs());
+                Check(SettingsManager.Settings.Canvas.CustomBackgroundPattern == 2,
+                    "Applying a patterned background did not persist the selected pattern");
+                Check(Field<Grid>(scenario.Window, "GridBackgroundCover").Background is DrawingBrush,
+                    "Applying the grid style did not render a patterned background");
+
+                Call(scenario.Window, "SaveStrokes", false);
+                var savedBackground = slotType.GetField("Background", Members).GetValue(slot);
+                int savedPattern = (int)savedBackground.GetType().GetField("Pattern", Members)
+                    .GetValue(savedBackground);
+                Check(savedPattern == 2,
+                    $"Saving the UInk page did not retain its grid pattern: {savedPattern}");
+
+                Call(scenario.Window, "ClearStrokes", true);
+                Field<Grid>(scenario.Window, "GridBackgroundCover").Background = Brushes.Green;
+                Call(scenario.Window, "RestoreStrokes", false, true);
+                Check(Field<Grid>(scenario.Window, "GridBackgroundCover").Background is DrawingBrush,
+                    "Restoring the UInk page lost its patterned background");
+
+                tempDirectory = Path.Combine(Path.GetTempPath(),
+                    "InkCanvas-background-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(tempDirectory);
+                string savedPath = Path.Combine(tempDirectory, "roundtrip.uink");
+                Set(scenario.Window, "_boardResources", null);
+                Call(scenario.Window, "SaveStrokes", false);
+                var captured = (Ink_Canvas.UInk.UInkCaptureContext)Call(scenario.Window, "CaptureUInk");
+                try { captured.Save(savedPath, false); }
+                finally { captured.ReleaseResources(); }
+                var roundtrip = Ink_Canvas.UInk.UInkReader.Read(savedPath);
+                var roundtripBackground = roundtrip.Document.Canvases
+                    .Single(record => record.Canvas.PageIndex == 0).Canvas.Background;
+                Check(roundtripBackground?.Pattern == 2 && roundtripBackground.Color?.Fallback == importedRgb,
+                    $"UInk save/read changed the grid background: pattern={roundtripBackground?.Pattern}, " +
+                    $"rgb=#{roundtripBackground?.Color?.Fallback ?? 0:X6}");
+
+                var unknownColor = Color.FromRgb(7, 8, 9);
+                Call(scenario.Window, "ApplyBackgroundPresentation", unknownColor, 99);
+                var fallbackBrush = Field<Grid>(scenario.Window, "GridBackgroundCover").Background
+                    as SolidColorBrush;
+                Check(fallbackBrush?.Color == unknownColor,
+                    "An unknown pattern was not presented as a solid fallback background");
+                Call(scenario.Window, "SaveStrokes", false);
+                var fallbackBackground = slotType.GetField("Background", Members).GetValue(slot);
+                var normalizedPattern = fallbackBackground.GetType().GetField("Pattern", Members)
+                    .GetValue(fallbackBackground);
+                Check(normalizedPattern == null,
+                    "An unknown pattern was serialized instead of falling back to omitted Blank");
+            }
+            finally
+            {
+                scenario?.Host?.Dispose();
+                if (tempDirectory != null && Directory.Exists(tempDirectory))
+                    Directory.Delete(tempDirectory, true);
                 Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
                 SettingsManager.Settings = previousSettings;
             }
@@ -1882,6 +2266,7 @@ namespace InkCanvas.Calibration.Tests
             canvas.Arrange(new Rect(0, 0, 1920, 1080));
             Set(window, "TimeMachineHistories", new TimeMachineHistory[101][]);
             Set(window, "savedMultiTouchModeStates", new bool[101]);
+            Set(window, "_whiteboardTotalCount", 1);
             Set(window, "_uinkWorkspaceIds", new string[3]);
             var boardField = typeof(MainWindow).GetField("_uinkBoard", Members);
             boardField.SetValue(window, Array.CreateInstance(boardField.FieldType.GetElementType(), 101));
@@ -1904,6 +2289,7 @@ namespace InkCanvas.Calibration.Tests
             var projection = Ink_Canvas.UInk.UInkPageProjection.Build(read, 1, 1, null, Ink_Canvas.UInk.UInkConversion.BlockToStroke);
             var page = projection.Pages[0];
             page.EnsureMaterialized();
+            Set(scenario.Window, "_whiteboardTotalCount", projection.Pages.Count);
             scenario.Window.IndexUInkWhiteboard(projection, projection.Pages.Count, new DpiScale(1, 1));
             var histories = Field<TimeMachineHistory[][]>(scenario.Window, "TimeMachineHistories");
             histories[1] = page.History;

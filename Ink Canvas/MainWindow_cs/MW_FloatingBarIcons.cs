@@ -5905,7 +5905,7 @@ namespace Ink_Canvas
 
                             // 先初始化全局背景，RestoreStrokes 再恢复本页的颜色和图案。
                             if (Settings.Canvas.UsingWhiteboard && CustomBackgroundColor.HasValue)
-                                GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
+                                ApplyBackgroundPresentation(CustomBackgroundColor.Value, CustomBackgroundPattern);
                             RestoreStrokes();
                         }
                         finally

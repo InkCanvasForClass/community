@@ -1312,6 +1312,25 @@ namespace Ink_Canvas
             _selectionBoxAngle = 0;
         }
 
+        private void RefreshSelectionChromeAfterHistoryReplay()
+        {
+            if (inkCanvas == null) return;
+            var selectedStrokes = inkCanvas.GetSelectedStrokes();
+            if ((selectedStrokes == null || selectedStrokes.Count == 0)
+                && (_selectedElements == null || _selectedElements.Count == 0))
+                return;
+
+            CancelSelectionGesturePreview();
+            if (_strokeTransformInitialPoints != null
+                && _strokeTransformInitialAttributes != null
+                && _elementInitialStates != null)
+                ResetCompositeTransformBaseline();
+            ResetOrientedSelectionBox();
+            UpdateSelectedInkHighlight();
+            UpdateCompositeSelectionOverlay(rebuildHighlight: false);
+            _selectedInkHighlightBaselineMatrix = _selectedInkHighlightMatrix;
+        }
+
         private void EnsureOrientedSelectionBox(Rect fallbackBounds)
         {
             if (_hasOrientedSelectionBox && _selectionBoxWidth > 0 && _selectionBoxHeight > 0)

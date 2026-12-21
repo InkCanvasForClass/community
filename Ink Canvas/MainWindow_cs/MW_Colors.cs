@@ -141,34 +141,29 @@ namespace Ink_Canvas
             if (changeColorTheme)
                 if (currentMode != 0)
                 {
+                    Color backgroundColor;
+                    int backgroundPattern;
                     if (Settings.Canvas.UsingWhiteboard)
                     {
-                        // 检查是否有自定义背景色，如果有则使用自定义背景色
-                        if (CustomBackgroundColor.HasValue)
-                        {
-                            GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
-                        }
-                        else
-                        {
-                            GridBackgroundCover.Background = new SolidColorBrush(Color.FromRgb(234, 235, 237));
-                        }
-                        UpdateWatermarkForegroundByBackground();
+                        backgroundColor = CustomBackgroundColor ?? Color.FromRgb(234, 235, 237);
+                        backgroundPattern = CustomBackgroundPattern;
                         isUselightThemeColor = false;
                     }
                     else
                     {
-                        // 黑板模式下，检查是否有自定义背景色
-                        if (CustomBackgroundColor.HasValue)
-                        {
-                            GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
-                        }
-                        else
-                        {
-                            GridBackgroundCover.Background = new SolidColorBrush(Color.FromRgb(22, 41, 36));
-                        }
-                        UpdateWatermarkForegroundByBackground();
+                        backgroundColor = CustomBackgroundColor ?? Color.FromRgb(22, 41, 36);
+                        backgroundPattern = CustomBackgroundPattern;
                         isUselightThemeColor = true;
                     }
+                    // 当前页若来自 UInk，保留它自己的颜色和点阵/网格，不把主题刷新覆盖成纯色。
+                    if (_activeBackgroundColor.HasValue
+                        && GridBackgroundCover.Background is SolidColorBrush or DrawingBrush)
+                    {
+                        backgroundColor = _activeBackgroundColor.Value;
+                        backgroundPattern = _activeBackgroundPattern;
+                    }
+                    ApplyBackgroundPresentation(backgroundColor, backgroundPattern);
+                    UpdateWatermarkForegroundByBackground();
                 }
 
             if (currentMode == 0)
