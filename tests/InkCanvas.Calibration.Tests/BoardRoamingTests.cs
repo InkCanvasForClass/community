@@ -959,8 +959,7 @@ namespace InkCanvas.Calibration.Tests
                     Set(scenario.Window, "_currentToolMode", "pen");
                     Set(scenario.Window, "InkCanvasGridForInkReplay", new Grid());
 
-                    byte[] preview = null;
-                    for (int step = 0; step < 6; step++)
+                    for (int step = 0; step < 7; step++)
                     {
                         var matrix = Matrix.Identity;
                         matrix.ScaleAt(2, 2, 960, 540);
@@ -970,24 +969,60 @@ namespace InkCanvas.Calibration.Tests
                         Call(scenario.Window, "CommitExternalCanvasGestureHistory");
                         Check(Field<bool>(scenario.Host, "_heldWorldPreview"),
                             $"Zoom step {step} did not keep the cached preview visible after commit");
-                        if (step == 5)
-                        {
-                            Check(Field<bool>(scenario.Host, "_showingViewportPreview"),
-                                "Deep zoom did not use the refreshed viewport preview");
-                            Check(Field<BitmapSource>(scenario.Host, "_viewportPreviewBitmap") != null,
-                                "Deep zoom did not retain a refreshed viewport preview bitmap");
-                            preview = scenario.Host.RenderPreviewSnapshotPixels(1920, 1080);
-                        }
                         scenario.Host.SettleHeldPreviewNow();
                     }
+                    Check(Field<BitmapSource>(scenario.Host, "_viewportPreviewBitmap") != null,
+                        "Deep zoom did not retain a refreshed viewport preview bitmap");
+
+                    // One final gesture mixes zoom, translation and rotation while crossing the
+                    // old viewport-coverage boundary repeatedly. The visual source must stay fixed.
+                    var previousTarget = Matrix.Identity;
+                    double previousScale = 1;
+                    long stablePreviewDraws = -1;
+                    long buildsBeforeCombined = scenario.Host.Engine.SceneCacheBuildCount;
+                    Call(scenario.Window, "BeginExternalCanvasGestureHistory");
+                    for (int frame = 1; frame <= 20; frame++)
+                    {
+                        double t = frame / 20.0;
+                        double scale = 1 + t;
+                        double rotation = 28 * Math.Sin(t * Math.PI * 2);
+                        double panX = 360 * Math.Sin(t * Math.PI * 2);
+                        double panY = 180 * Math.Sin(t * Math.PI * 4);
+                        var target = Matrix.Identity;
+                        target.ScaleAt(scale, scale, 960, 540);
+                        target.RotateAt(rotation, 960, 540);
+                        target.Translate(panX, panY);
+                        var frameDelta = previousTarget;
+                        frameDelta.Invert();
+                        frameDelta.Append(target);
+                        Call(scenario.Window, "ApplyCanvasGestureTransformation",
+                            frameDelta, new Vector(scale / previousScale, scale / previousScale), true, null);
+                        previousTarget = target;
+                        previousScale = scale;
+                        long previewDraws = scenario.Host.VisualPreviewDrawCount;
+                        Check(previewDraws > 0, $"Combined gesture frame {frame} drew no preview");
+                        if (stablePreviewDraws < 0) stablePreviewDraws = previewDraws;
+                        Check(previewDraws == stablePreviewDraws,
+                            $"Combined gesture frame {frame} switched its preview image source");
+                        Check(Field<bool>(scenario.Host, "_showingViewportPreview")
+                              && Field<bool>(scenario.Host, "_showingWorldPreview"),
+                            $"Combined gesture frame {frame} stopped compositing both preview layers");
+                        Check(scenario.Host.Engine.SceneCacheBuildCount == buildsBeforeCombined,
+                            $"Combined gesture frame {frame} rebuilt the exact GPU scene");
+                    }
+                    Call(scenario.Window, "CommitExternalCanvasGestureHistory");
+                    Check(Field<bool>(scenario.Host, "_heldWorldPreview"),
+                        "Combined 256x zoom did not hold the cached preview after commit");
+                    byte[] preview = scenario.Host.RenderPreviewSnapshotPixels(1920, 1080);
+                    scenario.Host.SettleHeldPreviewNow();
                     byte[] exact = scenario.Host.ReadBackPixels();
                     var shift = BestBlurredShift(preview, exact, 1920, 1080);
                     double delta = MeanAlphaDelta(preview, exact);
                     Check(delta < 0.5,
-                        $"64x zoom preview and settled ink diverged by alpha {delta:F3}");
+                        $"Combined 256x gesture preview and settled ink diverged by alpha {delta:F3}");
                     Check(shift.Error < 0.5
                           && (delta < 0.01 || (Math.Abs(shift.X) <= 8 && Math.Abs(shift.Y) <= 8)),
-                        $"Settling 64x zoom moved dense ink by ({shift.X},{shift.Y}) pixels, " +
+                        $"Settling combined 256x gesture moved dense ink by ({shift.X},{shift.Y}) pixels, " +
                         $"shiftError={shift.Error:F4}, alphaDelta={delta:F4}");
                     scenario.Canvas.Strokes.Clear();
                     scenario.History.ClearStrokeHistory();

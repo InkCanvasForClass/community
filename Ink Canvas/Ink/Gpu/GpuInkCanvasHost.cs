@@ -82,6 +82,7 @@ namespace Ink_Canvas.Ink.Gpu
         private Matrix _viewportPreviewBaseMatrix = Matrix.Identity;
         private bool _viewportPreviewValid;
         private bool _showingViewportPreview;
+        private long _visualPreviewDrawCount;
 
         private BitmapSource _selectionBaseBitmap;
         private Rect _selectionBaseBounds = Rect.Empty;
@@ -122,6 +123,7 @@ namespace Ink_Canvas.Ink.Gpu
         public bool IsSelectionPreviewHeld => _selectionPreviewHeld;
         internal Transform VisualTransform => _gpuVisual.Transform;
         internal GpuInkD3D11Engine Engine => _engine;
+        internal long VisualPreviewDrawCount => _visualPreviewDrawCount;
 
         internal string DescribeHudStatus()
         {
@@ -469,10 +471,9 @@ namespace Ink_Canvas.Ink.Gpu
                     }
                     else
                     {
-                        bool useViewport = RefreshVisualPreviewLayer(dipTransform);
-                        SetVisualTransform(Matrix.Multiply(
-                            useViewport ? _viewportPreviewBaseMatrix : _worldPreviewBaseMatrix,
-                            dipTransform));
+                        if (!_showingWorldPreview && !_showingViewportPreview)
+                            DrawVisualPreviewBitmap();
+                        SetVisualTransform(dipTransform);
                     }
                     return;
                 }
@@ -532,9 +533,8 @@ namespace Ink_Canvas.Ink.Gpu
                 {
                     _heldWorldPreview = true;
                     if (committed) _fullRedrawNeeded = true;
-                    bool useViewport = RefreshVisualPreviewLayer(Matrix.Identity);
-                    SetVisualTransform(useViewport
-                        ? _viewportPreviewBaseMatrix : _worldPreviewBaseMatrix);
+                    DrawVisualPreviewBitmap();
+                    SetVisualTransform(null);
                     ScheduleHeldPreviewSettlement();
                     return;
                 }
@@ -1016,7 +1016,8 @@ namespace Ink_Canvas.Ink.Gpu
                     InvalidateWorldPreview();
                     if (hidStaleEngine) _fullRedrawNeeded = true;
                 }
-                else if (viewportWasShowing && !_selectionPreviewDisplayed)
+                else if (viewportWasShowing && !_selectionPreviewDisplayed
+                         && !_showingWorldPreview)
                 {
                     _heldWorldPreview = true;
                     DrawWorldPreviewBitmap();
@@ -1462,69 +1463,71 @@ namespace Ink_Canvas.Ink.Gpu
             _showingViewportPreview = false;
         }
 
-        private bool CanUseViewportPreview(Matrix previewMatrix)
+        private Geometry BuildWorldPreviewClip()
         {
+            var worldBounds = new RectangleGeometry(_worldPreviewBounds);
             if (!_viewportPreviewValid || _viewportPreviewBitmap == null
-                || _viewportPreviewBounds.IsEmpty)
-                return false;
-            var combined = Matrix.Multiply(_viewportPreviewBaseMatrix, previewMatrix);
-            if (!combined.HasInverse) return false;
-            combined.Invert();
-            var bounds = _viewportPreviewBounds;
-            const double tolerance = 0.5;
-            Point[] screenCorners =
+                || _viewportPreviewBounds.IsEmpty || !_worldPreviewBaseMatrix.HasInverse)
+                return worldBounds;
+
+            var inverseWorld = _worldPreviewBaseMatrix;
+            inverseWorld.Invert();
+            var viewportToWorld = Matrix.Multiply(_viewportPreviewBaseMatrix, inverseWorld);
+            var viewportInWorld = new RectangleGeometry(_viewportPreviewBounds)
             {
-                new Point(0, 0),
-                new Point(bounds.Width, 0),
-                new Point(0, bounds.Height),
-                new Point(bounds.Width, bounds.Height)
+                Transform = new MatrixTransform(viewportToWorld)
             };
-            foreach (var corner in screenCorners)
-            {
-                var mapped = combined.Transform(corner);
-                if (mapped.X < bounds.Left - tolerance || mapped.X > bounds.Right + tolerance
-                    || mapped.Y < bounds.Top - tolerance || mapped.Y > bounds.Bottom + tolerance)
-                    return false;
-            }
-            return true;
+            var clip = new CombinedGeometry(
+                GeometryCombineMode.Exclude, worldBounds, viewportInWorld);
+            if (clip.CanFreeze) clip.Freeze();
+            return clip;
         }
 
-        private bool RefreshVisualPreviewLayer(Matrix previewMatrix)
+        private void DrawVisualPreviewBitmap()
         {
-            bool useViewport = CanUseViewportPreview(previewMatrix);
-            if ((useViewport && _showingViewportPreview)
-                || (!useViewport && _showingWorldPreview))
-                return useViewport;
-            if (useViewport)
+            bool hasWorld = _worldPreviewValid && _worldPreviewBitmap != null;
+            bool hasViewport = _viewportPreviewValid && _viewportPreviewBitmap != null;
+            if (!hasWorld && !hasViewport) return;
+            using (DrawingContext dc = _gpuVisual.RenderOpen())
             {
-                using (DrawingContext dc = _gpuVisual.RenderOpen())
+                if (hasWorld)
                 {
-                    dc.DrawImage(_viewportPreviewBitmap, _viewportPreviewBounds);
+                    var world = new DrawingGroup
+                    {
+                        ClipGeometry = BuildWorldPreviewClip(),
+                        Transform = new MatrixTransform(_worldPreviewBaseMatrix)
+                    };
+                    using (var worldDc = world.Open())
+                    {
+                        worldDc.DrawImage(_worldPreviewBitmap, _worldPreviewBounds);
+                        DrawPreviewOverlaySources(worldDc);
+                    }
+                    if (world.CanFreeze) world.Freeze();
+                    dc.DrawDrawing(world);
                 }
-                _lastDrawnSource = null;
-                _lastDrawnWidth = 0;
-                _lastDrawnHeight = 0;
-                _showingViewportPreview = true;
-                _showingWorldPreview = false;
-                return true;
+                if (hasViewport)
+                {
+                    var viewport = new DrawingGroup
+                    {
+                        Transform = new MatrixTransform(_viewportPreviewBaseMatrix)
+                    };
+                    using (var viewportDc = viewport.Open())
+                        viewportDc.DrawImage(_viewportPreviewBitmap, _viewportPreviewBounds);
+                    if (viewport.CanFreeze) viewport.Freeze();
+                    dc.DrawDrawing(viewport);
+                }
             }
-            DrawWorldPreviewBitmap();
-            return false;
+            _visualPreviewDrawCount++;
+            _lastDrawnSource = null;
+            _lastDrawnWidth = 0;
+            _lastDrawnHeight = 0;
+            _showingWorldPreview = hasWorld;
+            _showingViewportPreview = hasViewport;
         }
 
         private void DrawWorldPreviewBitmap()
         {
-            if (_worldPreviewBitmap == null) return;
-            using (DrawingContext dc = _gpuVisual.RenderOpen())
-            {
-                dc.DrawImage(_worldPreviewBitmap, _worldPreviewBounds);
-                DrawPreviewOverlaySources(dc);
-            }
-            _lastDrawnSource = null;
-            _lastDrawnWidth = 0;
-            _lastDrawnHeight = 0;
-            _showingWorldPreview = true;
-            _showingViewportPreview = false;
+            DrawVisualPreviewBitmap();
         }
 
         private void RestoreEngineVisual()
