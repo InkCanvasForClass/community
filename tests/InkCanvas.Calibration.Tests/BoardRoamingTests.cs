@@ -94,7 +94,7 @@ namespace InkCanvas.Calibration.Tests
                 GpuPreviewRoamingPanCommitsCompactHistory, GpuPreviewTwoFingerRoamingZoomsAndCommitsHistory,
                 GpuPreviewSelectionUsesAndCommitsDeferredTransform,
                 BackgroundPaletteLayout, UInkBoardBackgroundAndRestoredInk, UInkBackgroundPatternsRoundTrip,
-                UInkTransformUndoThenWriteClearsOldSurface })
+                UInkTransformUndoThenWriteClearsOldSurface, UInkLargeZoomPreviewSettlesAligned })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
                 catch (Exception ex)
@@ -932,6 +932,77 @@ namespace InkCanvas.Calibration.Tests
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
                 using var stream = File.Create(screenshot);
                 encoder.Save(stream);
+            }
+        }
+
+        private static void UInkLargeZoomPreviewSettlesAligned()
+        {
+            var previousSettings = SettingsManager.Settings;
+            bool previousSoftware = Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            UInkMemoryScenario scenario = null;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Canvas.UsingWhiteboard = true;
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                string sample = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+                    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        "Downloads", "132600507_25454c3f.uink");
+                if (File.Exists(sample))
+                {
+                    scenario = CreateEmptyMemoryScenario();
+                    LoadMemoryScenario(scenario, sample);
+                    var cached = Field<BitmapSource>(scenario.Host, "_worldPreviewBitmap");
+                    Check(cached?.PixelWidth == 2048,
+                        $"Dense gesture preview cache width was {cached?.PixelWidth}, expected 2048");
+                    Set(scenario.Window, "_boardToolbarViews", new Dictionary<string, FrameworkElement>());
+                    Set(scenario.Window, "_currentToolMode", "pen");
+                    Set(scenario.Window, "InkCanvasGridForInkReplay", new Grid());
+
+                    var matrix = Matrix.Identity;
+                    matrix.ScaleAt(4, 4, 960, 540);
+                    Call(scenario.Window, "BeginExternalCanvasGestureHistory");
+                    Call(scenario.Window, "ApplyCanvasGestureTransformation",
+                        matrix, new Vector(4, 4), true, null);
+                    Call(scenario.Window, "CommitExternalCanvasGestureHistory");
+                    Check(Field<bool>(scenario.Host, "_heldWorldPreview"),
+                        "Large zoom did not keep the cached preview visible after commit");
+                    byte[] preview = scenario.Host.RenderPreviewSnapshotPixels(1920, 1080);
+                    scenario.Host.SettleHeldPreviewNow();
+                    byte[] exact = scenario.Host.ReadBackPixels();
+                    var shift = BestBlurredShift(preview, exact, 1920, 1080);
+                    double delta = MeanAlphaDelta(preview, exact);
+                    Check(Math.Abs(shift.X) <= 8 && Math.Abs(shift.Y) <= 8,
+                        $"Settling a 4x zoom moved dense ink by ({shift.X},{shift.Y}) pixels");
+                    Check(delta < 0.5,
+                        $"4x zoom preview and settled ink diverged by alpha {delta:F3}");
+                    return;
+                }
+
+                var window = CreateWindow(false);
+                var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+                canvas.Width = 1920;
+                canvas.Height = 1080;
+                canvas.Measure(new Size(1920, 1080));
+                canvas.Arrange(new Rect(0, 0, 1920, 1080));
+                canvas.Strokes.Add(new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(-400, 500),
+                    new StylusPoint(2500, 500)
+                }, new DrawingAttributes { Color = Colors.Black, Width = 4, Height = 4 }));
+                var host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+                host.FlushNow();
+                host.WarmPreviewCache();
+                var fallbackCache = Field<BitmapSource>(host, "_worldPreviewBitmap");
+                Check(fallbackCache?.PixelWidth == 2048,
+                    $"Wide gesture preview cache width was {fallbackCache?.PixelWidth}, expected 2048");
+                host.Dispose();
+            }
+            finally
+            {
+                scenario?.Host?.Dispose();
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                SettingsManager.Settings = previousSettings;
             }
         }
 
@@ -2037,6 +2108,61 @@ namespace InkCanvas.Calibration.Tests
                 Field<Popup>(window, "BoardRoamingPopup").IsOpen = false;
                 host?.Dispose();
             }
+        }
+
+        private static double MeanAlphaDelta(byte[] a, byte[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length || a.Length == 0) return double.NaN;
+            long total = 0;
+            int count = a.Length / 4;
+            for (int i = 3; i < a.Length; i += 4)
+                total += Math.Abs(a[i] - b[i]);
+            return total / (double)count;
+        }
+
+        private static (int X, int Y, double Error) BestBlurredShift(
+            byte[] preview, byte[] exact, int width, int height)
+        {
+            const int block = 8;
+            int bw = width / block, bh = height / block;
+            if (preview == null || exact == null || preview.Length != exact.Length)
+                return (0, 0, double.NaN);
+            var a = new double[bw * bh];
+            var b = new double[bw * bh];
+            for (int by = 0; by < bh; by++)
+            for (int bx = 0; bx < bw; bx++)
+            {
+                long sumA = 0, sumB = 0;
+                for (int y = 0; y < block; y++)
+                for (int x = 0; x < block; x++)
+                {
+                    int px = bx * block + x, py = by * block + y;
+                    sumA += preview[(py * width + px) * 4 + 3];
+                    sumB += exact[(py * width + px) * 4 + 3];
+                }
+                a[by * bw + bx] = sumA / (double)(block * block);
+                b[by * bw + bx] = sumB / (double)(block * block);
+            }
+            double best = double.PositiveInfinity;
+            int bestX = 0, bestY = 0;
+            for (int dy = -12; dy <= 12; dy++)
+            for (int dx = -12; dx <= 12; dx++)
+            {
+                double sum = 0;
+                int count = 0;
+                for (int y = 12; y < bh - 12; y++)
+                for (int x = 12; x < bw - 12; x++)
+                {
+                    sum += Math.Abs(a[y * bw + x] - b[(y - dy) * bw + x - dx]);
+                    count++;
+                }
+                double error = sum / Math.Max(1, count);
+                if (error >= best) continue;
+                best = error;
+                bestX = dx * block;
+                bestY = dy * block;
+            }
+            return (bestX, bestY, best);
         }
 
         public static void UInkMemoryAudit()

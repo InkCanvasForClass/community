@@ -1827,8 +1827,10 @@ namespace Ink_Canvas.Ink.Gpu
                 bool d2dDirty = false;
                 if (EnsureSceneCache(items, sceneVersion))
                 {
-                    int lod = SelectPreviewLod(isPreview: true);
-                    var previewRuns = lod > 0 && _previewRuns != null ? _previewRuns : _sceneRuns;
+                    // This bitmap is later compared against the exact settled surface. Simplified
+                    // gesture LOD here becomes a visible position jump when the user zooms far in.
+                    const int lod = 0;
+                    var previewRuns = _sceneRuns;
                     bool sceneBound = false;
                     for (int i = 0; i < previewRuns.Count; i++)
                     {

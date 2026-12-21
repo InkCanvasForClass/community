@@ -61,7 +61,9 @@ namespace Ink_Canvas.Ink.Gpu
         // Even a single stroke benefits from transforming a cached bitmap instead of
         // re-rendering and re-presenting the full GPU surface on every gesture frame.
         private const int VisualPreviewMinimumSegments = 1;
-        private const int WorldPreviewMaxDimension = 1024;
+        // Repeated zoom magnifies this cache by several times. A 1024px cache makes dense
+        // pages visibly jump when the exact surface settles; 2048 keeps 1080p content stable.
+        private const int WorldPreviewMaxDimension = 2048;
         private const int SelectionBasePreviewMaxDimension = 1024;
         private const int SelectionPreviewMaxDimension = 2048;
         private const int MaxPreviewOverlayPoints = 65_536;
