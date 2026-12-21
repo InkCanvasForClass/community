@@ -426,6 +426,9 @@
   <data name="Canvas_BackgroundColor" xml:space="preserve">
     <value>漆工上线</value>
   </data>
+  <data name="Canvas_BackgroundCustom" xml:space="preserve">
+    <value>自訂顏色</value>
+  </data>
   <data name="Canvas_ApplyColor" xml:space="preserve">
     <value>一键涂装</value>
   </data>

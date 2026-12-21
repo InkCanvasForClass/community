@@ -61,6 +61,7 @@ namespace Ink_Canvas
                 ApplyBackgroundPresentation(defaultWhiteboardColor, 0);
                 UpdateRGBSliders(defaultWhiteboardColor);
                 UpdateBackgroundPatternButtonsState();
+                UpdateColorPreviewFromSliders();
                 SaveSettingsToFile();
             }
 
@@ -89,6 +90,7 @@ namespace Ink_Canvas
                 ApplyBackgroundPresentation(defaultBlackboardColor, 0);
                 UpdateRGBSliders(defaultBlackboardColor);
                 UpdateBackgroundPatternButtonsState();
+                UpdateColorPreviewFromSliders();
                 SaveSettingsToFile();
             }
 
@@ -117,6 +119,7 @@ namespace Ink_Canvas
                 ApplyBackgroundPresentation(darkModeColor, 0);
                 UpdateRGBSliders(darkModeColor);
                 UpdateBackgroundPatternButtonsState();
+                UpdateColorPreviewFromSliders();
                 SaveSettingsToFile();
             }
 
@@ -169,23 +172,48 @@ namespace Ink_Canvas
                 || !int.TryParse(tag, out int pattern))
                 return;
             CustomBackgroundPattern = NormalizeBackgroundPattern(pattern);
-            UpdateBackgroundPatternButtonsState();
-            UpdateColorPreviewFromSliders();
+            if (TryGetBackgroundPreviewColor(out var previewColor))
+                ApplyCustomBackgroundColor(previewColor, showNotification: false);
+            else
+            {
+                UpdateBackgroundPatternButtonsState();
+                UpdateColorPreviewFromSliders();
+            }
+        }
+
+        private void BackgroundColorPresetBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: string tag }
+                && BackgroundPatternVisual.TryParseHexRgb(tag, out var color))
+                ApplyCustomBackgroundColor(color, showNotification: false);
+        }
+
+        private bool TryGetBackgroundPreviewColor(out Color color)
+        {
+            if (BackgroundRSlider != null
+                && BackgroundGSlider != null
+                && BackgroundBSlider != null)
+            {
+                color = Color.FromRgb(
+                    (byte)BackgroundRSlider.Value,
+                    (byte)BackgroundGSlider.Value,
+                    (byte)BackgroundBSlider.Value);
+                return true;
+            }
+            color = default;
+            return false;
         }
 
         private void UpdateColorPreviewFromSliders()
         {
-            if (BackgroundColorPreview != null
-                && BackgroundRSlider != null
-                && BackgroundGSlider != null
-                && BackgroundBSlider != null)
+            if (TryGetBackgroundPreviewColor(out var previewColor))
             {
-                Color previewColor = Color.FromRgb(
-                    (byte)BackgroundRSlider.Value,
-                    (byte)BackgroundGSlider.Value,
-                    (byte)BackgroundBSlider.Value
-                );
-                BackgroundColorPreview.Background = CreateBackgroundBrush(previewColor, CustomBackgroundPattern);
+                if (BackgroundPalettePopupContent != null)
+                    BackgroundPalettePopupContent.SetPreviewAppearance(
+                        previewColor, CustomBackgroundPattern);
+                else if (BackgroundColorPreview != null)
+                    BackgroundColorPreview.Background =
+                        CreateBackgroundBrush(previewColor, CustomBackgroundPattern);
             }
         }
 
@@ -266,7 +294,7 @@ namespace Ink_Canvas
         /// <summary>
         /// 应用自定义背景颜色
         /// </summary>
-        private void ApplyCustomBackgroundColor(Color color)
+        private void ApplyCustomBackgroundColor(Color color, bool showNotification = true)
         {
             // 保存当前选择的颜色
             CustomBackgroundColor = color;
@@ -290,15 +318,14 @@ namespace Ink_Canvas
             SaveSettingsToFile();
 
             // 立即更新界面
-            if (BackgroundPalette != null)
-            {
-                UpdateBackgroundButtonsState();
-                UpdateRGBSliders(color); // 更新RGB滑块的值
-            }
+            UpdateBackgroundButtonsState();
+            UpdateRGBSliders(color);
             UpdateBackgroundPatternButtonsState();
+            UpdateColorPreviewFromSliders();
 
             // 显示提示信息
-            ShowNotification(string.Format(MainWindowStrings.Main_Board_CustomBgApplied, colorHex));
+            if (showNotification)
+                ShowNotification(string.Format(MainWindowStrings.Main_Board_CustomBgApplied, colorHex));
         }
 
         /// <summary>
@@ -534,6 +561,9 @@ namespace Ink_Canvas
             if (BackgroundRSlider != null) BackgroundRSlider.Value = color.R;
             if (BackgroundGSlider != null) BackgroundGSlider.Value = color.G;
             if (BackgroundBSlider != null) BackgroundBSlider.Value = color.B;
+            if (BackgroundRValue != null) BackgroundRValue.Text = color.R.ToString();
+            if (BackgroundGValue != null) BackgroundGValue.Text = color.G.ToString();
+            if (BackgroundBValue != null) BackgroundBValue.Text = color.B.ToString();
         }
     }
 }

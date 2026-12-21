@@ -7,9 +7,39 @@
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
 mc:Ignorable="d">
     <UserControl.Resources>
-        <Style x:Key="BackgroundPatternRadioStyle" TargetType="RadioButton">
-            <Setter Property="Width" Value="64"/>
+        <Style x:Key="BackgroundSwatchRadioStyle" TargetType="RadioButton">
+            <Setter Property="Width" Value="58"/>
             <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Root"
+                                Padding="1"
+                                CornerRadius="4"
+                                Background="Transparent"
+                                BorderBrush="{DynamicResource SettingsPageBorderBrush}"
+                                BorderThickness="2">
+                            <Border x:Name="Swatch"
+                                    CornerRadius="2"
+                                    Background="{TemplateBinding Background}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Root" Property="BorderBrush" Value="#2563eb"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="BackgroundPatternRadioStyle" TargetType="RadioButton">
+            <Setter Property="Width" Value="68"/>
+            <Setter Property="Height" Value="68"/>
             <Setter Property="Margin" Value="2"/>
             <Setter Property="Foreground" Value="{DynamicResource TextForeground}"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -21,6 +51,7 @@ mc:Ignorable="d">
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="Root"
                                 CornerRadius="4"
+                                Padding="4"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}">
@@ -29,7 +60,7 @@ mc:Ignorable="d">
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.86"/>
+                                <Setter TargetName="Root" Property="Opacity" Value="0.82"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Root" Property="Background" Value="#2563eb"/>
@@ -81,90 +112,175 @@ mc:Ignorable="d">
                 </ikw:SimpleStackPanel>
                 <Border Height="1" d:Background="Green"
                         Background="{DynamicResource SettingsPageBorderBrush}"/>
-                <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundStyle}"
+                <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundColor}"
                            Foreground="{DynamicResource TextForeground}"
                            FontSize="10" FontWeight="Bold"
                            HorizontalAlignment="Center"
                            Margin="0,4,0,0"/>
                 <ikw:SimpleStackPanel Orientation="Horizontal"
                                       HorizontalAlignment="Center"
-                                      Spacing="2">
-                    <RadioButton x:Name="BackgroundSolidPatternBtn"
-                                 GroupName="BackgroundPattern"
-                                 Tag="0"
-                                 IsChecked="True"
-                                 Content="{x:Static props:CanvasStrings.Canvas_BackgroundSolid}"
-                                 Style="{StaticResource BackgroundPatternRadioStyle}"/>
-                    <RadioButton x:Name="BackgroundDotsPatternBtn"
-                                 GroupName="BackgroundPattern"
-                                 Tag="1"
-                                 Content="{x:Static props:CanvasStrings.Canvas_BackgroundDots}"
-                                 Style="{StaticResource BackgroundPatternRadioStyle}"/>
-                    <RadioButton x:Name="BackgroundGridPatternBtn"
-                                 GroupName="BackgroundPattern"
-                                 Tag="2"
-                                 Content="{x:Static props:CanvasStrings.Canvas_BackgroundGrid}"
-                                 Style="{StaticResource BackgroundPatternRadioStyle}"/>
+                                      Spacing="0">
+                    <RadioButton x:Name="BackgroundGreenPresetBtn"
+                                 GroupName="BackgroundPreset"
+                                 Tag="#123B32"
+                                 Background="#123B32"
+                                 ToolTip="#123B32"
+                                 Style="{StaticResource BackgroundSwatchRadioStyle}"/>
+                    <RadioButton x:Name="BackgroundNavyPresetBtn"
+                                 GroupName="BackgroundPreset"
+                                 Tag="#172A46"
+                                 Background="#172A46"
+                                 ToolTip="#172A46"
+                                 Style="{StaticResource BackgroundSwatchRadioStyle}"/>
+                    <RadioButton x:Name="BackgroundBlackPresetBtn"
+                                 GroupName="BackgroundPreset"
+                                 Tag="#000000"
+                                 Background="#000000"
+                                 ToolTip="#000000"
+                                 Style="{StaticResource BackgroundSwatchRadioStyle}"/>
                 </ikw:SimpleStackPanel>
-                <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundColor}"
+                <ikw:SimpleStackPanel Orientation="Horizontal"
+                                      HorizontalAlignment="Center"
+                                      Spacing="0">
+                    <RadioButton x:Name="BackgroundWhitePresetBtn"
+                                 GroupName="BackgroundPreset"
+                                 Tag="#FFFFFF"
+                                 Background="#FFFFFF"
+                                 ToolTip="#FFFFFF"
+                                 Style="{StaticResource BackgroundSwatchRadioStyle}"/>
+                    <RadioButton x:Name="BackgroundLightGrayPresetBtn"
+                                 GroupName="BackgroundPreset"
+                                 Tag="#E5E7EB"
+                                 Background="#E5E7EB"
+                                 ToolTip="#E5E7EB"
+                                 Style="{StaticResource BackgroundSwatchRadioStyle}"/>
+                    <RadioButton x:Name="BackgroundIvoryPresetBtn"
+                                 GroupName="BackgroundPreset"
+                                 Tag="#F5F1E6"
+                                 Background="#F5F1E6"
+                                 ToolTip="#F5F1E6"
+                                 Style="{StaticResource BackgroundSwatchRadioStyle}"/>
+                </ikw:SimpleStackPanel>
+                <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundCustom}"
                            Foreground="{DynamicResource TextForeground}"
                            FontSize="10" FontWeight="Bold"
                            HorizontalAlignment="Center"
                            Margin="0,4,0,0"/>
                 <Border x:Name="BackgroundColorPreview"
-                        Width="100" Height="40"
+                        Width="120" Height="38"
                         BorderThickness="1"
                         BorderBrush="{DynamicResource SettingsPageBorderBrush}"
                         Background="White"
                         CornerRadius="4"
                         HorizontalAlignment="Center" />
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="R:" Width="20"
+                <Grid Width="176" HorizontalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="20"/>
+                        <ColumnDefinition Width="122"/>
+                        <ColumnDefinition Width="34"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="R:"
                                VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextForeground}" />
-                    <Slider x:Name="BackgroundRSlider"
+                               Foreground="{DynamicResource TextForeground}"/>
+                    <Slider x:Name="BackgroundRSlider" Grid.Row="0" Grid.Column="1"
                             Minimum="0" Maximum="255" Value="255"
-                            Width="100"
-                            VerticalAlignment="Center" />
-                    <TextBlock x:Name="BackgroundRValue"
-                               Text="255" Width="30"
+                            VerticalAlignment="Center"/>
+                    <TextBlock x:Name="BackgroundRValue" Grid.Row="0" Grid.Column="2"
+                               Text="255" VerticalAlignment="Center" TextAlignment="Right"
+                               Foreground="{DynamicResource TextForeground}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="G:"
                                VerticalAlignment="Center"
-                               TextAlignment="Right"
-                               Foreground="{DynamicResource TextForeground}" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="G:" Width="20"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextForeground}" />
-                    <Slider x:Name="BackgroundGSlider"
+                               Foreground="{DynamicResource TextForeground}"/>
+                    <Slider x:Name="BackgroundGSlider" Grid.Row="1" Grid.Column="1"
                             Minimum="0" Maximum="255" Value="255"
-                            Width="100"
-                            VerticalAlignment="Center" />
-                    <TextBlock x:Name="BackgroundGValue"
-                               Text="255" Width="30"
+                            VerticalAlignment="Center"/>
+                    <TextBlock x:Name="BackgroundGValue" Grid.Row="1" Grid.Column="2"
+                               Text="255" VerticalAlignment="Center" TextAlignment="Right"
+                               Foreground="{DynamicResource TextForeground}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="B:"
                                VerticalAlignment="Center"
-                               TextAlignment="Right"
-                               Foreground="{DynamicResource TextForeground}" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="B:" Width="20"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextForeground}" />
-                    <Slider x:Name="BackgroundBSlider"
+                               Foreground="{DynamicResource TextForeground}"/>
+                    <Slider x:Name="BackgroundBSlider" Grid.Row="2" Grid.Column="1"
                             Minimum="0" Maximum="255" Value="255"
-                            Width="100"
-                            VerticalAlignment="Center" />
-                    <TextBlock x:Name="BackgroundBValue"
-                               Text="255" Width="30"
-                               VerticalAlignment="Center"
-                               TextAlignment="Right"
-                               Foreground="{DynamicResource TextForeground}" />
-                </StackPanel>
+                            VerticalAlignment="Center"/>
+                    <TextBlock x:Name="BackgroundBValue" Grid.Row="2" Grid.Column="2"
+                               Text="255" VerticalAlignment="Center" TextAlignment="Right"
+                               Foreground="{DynamicResource TextForeground}"/>
+                </Grid>
                 <Button x:Name="ApplyBackgroundColorBtn"
                         Content="{x:Static props:CanvasStrings.Canvas_ApplyBackground}"
                         Background="#2563eb"
-                        Foreground="Black"
+                        Foreground="White"
                         HorizontalAlignment="Center" />
+                <Border Height="1" d:Background="Green"
+                        Background="{DynamicResource SettingsPageBorderBrush}"
+                        Margin="0,2,0,0"/>
+                <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundStyle}"
+                           Foreground="{DynamicResource TextForeground}"
+                           FontSize="10" FontWeight="Bold"
+                           HorizontalAlignment="Center"
+                           Margin="0,2,0,0"/>
+                <ikw:SimpleStackPanel Orientation="Horizontal"
+                                      HorizontalAlignment="Center"
+                                      Spacing="0">
+                    <RadioButton x:Name="BackgroundSolidPatternBtn"
+                                 GroupName="BackgroundPattern"
+                                 Tag="0"
+                                 IsChecked="True"
+                                 Style="{StaticResource BackgroundPatternRadioStyle}">
+                        <StackPanel>
+                            <Border x:Name="BackgroundSolidPatternPreview"
+                                    Width="52" Height="34"
+                                    CornerRadius="3"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource SettingsPageBorderBrush}"
+                                    Background="White"/>
+                            <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundSolid}"
+                                       FontSize="10"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="BackgroundDotsPatternBtn"
+                                 GroupName="BackgroundPattern"
+                                 Tag="1"
+                                 Style="{StaticResource BackgroundPatternRadioStyle}">
+                        <StackPanel>
+                            <Border x:Name="BackgroundDotsPatternPreview"
+                                    Width="52" Height="34"
+                                    CornerRadius="3"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource SettingsPageBorderBrush}"
+                                    Background="White"/>
+                            <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundDots}"
+                                       FontSize="10"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="BackgroundGridPatternBtn"
+                                 GroupName="BackgroundPattern"
+                                 Tag="2"
+                                 Style="{StaticResource BackgroundPatternRadioStyle}">
+                        <StackPanel>
+                            <Border x:Name="BackgroundGridPatternPreview"
+                                    Width="52" Height="34"
+                                    CornerRadius="3"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource SettingsPageBorderBrush}"
+                                    Background="White"/>
+                            <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundGrid}"
+                                       FontSize="10"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </RadioButton>
+                </ikw:SimpleStackPanel>
             </ikw:SimpleStackPanel>
         </ContentControl>
     </Grid>

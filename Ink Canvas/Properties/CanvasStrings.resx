@@ -426,6 +426,9 @@
   <data name="Canvas_BackgroundColor" xml:space="preserve">
     <value>背景颜色</value>
   </data>
+  <data name="Canvas_BackgroundCustom" xml:space="preserve">
+    <value>自定义颜色</value>
+  </data>
   <data name="Canvas_ApplyColor" xml:space="preserve">
     <value>应用颜色</value>
   </data>

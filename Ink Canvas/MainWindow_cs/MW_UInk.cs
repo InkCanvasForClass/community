@@ -1071,42 +1071,10 @@ namespace Ink_Canvas
         private int _activeBackgroundPattern;
 
         private static int NormalizeBackgroundPattern(int pattern) =>
-            pattern == 1 ? 1 : pattern == 2 ? 2 : 0;
+            BackgroundPatternVisual.NormalizePattern(pattern);
 
-        private static Brush CreateBackgroundBrush(Color color, int pattern)
-        {
-            pattern = NormalizeBackgroundPattern(pattern);
-            var fill = new SolidColorBrush(color);
-            fill.Freeze();
-            if (pattern == 0) return fill;
-
-            // CANVAS-9：使用同一逻辑尺寸的平铺图案，色差随背景亮度调整。
-            var tile = new Rect(0, 0, 20, 20);
-            var detail = new SolidColorBrush(color.R + color.G + color.B > 384
-                ? Color.FromArgb(60, 0, 0, 0) : Color.FromArgb(60, 255, 255, 255));
-            detail.Freeze();
-            var drawing = new DrawingGroup();
-            using (var dc = drawing.Open())
-            {
-                dc.DrawRectangle(fill, null, tile);
-                if (pattern == 1)
-                    dc.DrawEllipse(detail, null, new Point(10, 10), 1, 1);
-                else
-                {
-                    dc.DrawRectangle(detail, null, new Rect(0, 0, 20, 1));
-                    dc.DrawRectangle(detail, null, new Rect(0, 1, 1, 19));
-                }
-            }
-            drawing.Freeze();
-            var brush = new DrawingBrush(drawing)
-            {
-                TileMode = TileMode.Tile,
-                ViewportUnits = BrushMappingMode.Absolute,
-                Viewport = tile
-            };
-            brush.Freeze();
-            return brush;
-        }
+        private static Brush CreateBackgroundBrush(Color color, int pattern) =>
+            BackgroundPatternVisual.CreateBrush(color, pattern);
 
         private void ApplyBackgroundPresentation(Color color, int pattern)
         {
@@ -1121,7 +1089,7 @@ namespace Ink_Canvas
             pattern = NormalizeBackgroundPattern(pattern);
             return new UInkBackground
             {
-                Color = new UInkColor { Fallback = (uint)(color.R << 16 | color.G << 8 | color.B) },
+                Color = new UInkColor { Fallback = BackgroundPatternVisual.RgbFromColor(color) },
                 Pattern = pattern == 0 ? null : pattern
             };
         }
@@ -1150,7 +1118,7 @@ namespace Ink_Canvas
             if (_boardResources == null && slot?.Background == null && GridBackgroundCover.Background is not DrawingBrush) return;
             var background = slot?.Background ?? DefaultUInkBackground();
             uint rgb = background.Color.Fallback;
-            var color = Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+            var color = BackgroundPatternVisual.ColorFromRgb(rgb);
             ApplyBackgroundPresentation(color, background.Pattern ?? 0);
         }
 

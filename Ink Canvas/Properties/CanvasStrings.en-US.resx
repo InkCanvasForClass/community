@@ -426,6 +426,9 @@
   <data name="Canvas_BackgroundColor" xml:space="preserve">
     <value>Background Color</value>
   </data>
+  <data name="Canvas_BackgroundCustom" xml:space="preserve">
+    <value>Custom Color</value>
+  </data>
   <data name="Canvas_ApplyColor" xml:space="preserve">
     <value>Apply Color</value>
   </data>

@@ -308,6 +308,8 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_BackgroundColor => ResourceManager.GetString(nameof(Canvas_BackgroundColor), _resourceCulture);
 
+        public static string Canvas_BackgroundCustom => ResourceManager.GetString(nameof(Canvas_BackgroundCustom), _resourceCulture);
+
         public static string Canvas_ApplyColor => ResourceManager.GetString(nameof(Canvas_ApplyColor), _resourceCulture);
 
         public static string Canvas_ApplyBackground => ResourceManager.GetString(nameof(Canvas_ApplyBackground), _resourceCulture);

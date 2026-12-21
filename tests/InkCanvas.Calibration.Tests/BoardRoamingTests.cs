@@ -93,7 +93,7 @@ namespace InkCanvas.Calibration.Tests
                 ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight,
                 GpuPreviewRoamingPanCommitsCompactHistory, GpuPreviewTwoFingerRoamingZoomsAndCommitsHistory,
                 GpuPreviewSelectionUsesAndCommitsDeferredTransform,
-                UInkBoardBackgroundAndRestoredInk, UInkBackgroundPatternsRoundTrip,
+                BackgroundPaletteLayout, UInkBoardBackgroundAndRestoredInk, UInkBackgroundPatternsRoundTrip,
                 UInkTransformUndoThenWriteClearsOldSurface })
             {
                 try { test(); Console.WriteLine("PASS Roaming " + test.Method.Name); }
@@ -774,8 +774,43 @@ namespace InkCanvas.Calibration.Tests
                     "Opening the background menu did not select the imported dotted style");
                 Check(content.ColorPreview.Background is DrawingBrush,
                     "Background palette preview did not show the dotted style");
+                Check(content.PresetButtons.Count == 6,
+                    $"Background palette exposed {content.PresetButtons.Count} preset colors instead of 6");
+                var navyPreset = content.PresetButtons.Single(button => Equals(button.Tag, "#172A46"));
+                var ivoryPreset = content.PresetButtons.Single(button => Equals(button.Tag, "#F5F1E6"));
+                Check(content.PresetButtons.All(button => button.IsChecked != true),
+                    "Imported custom RGB background incorrectly selected a quick preset");
+                Check(content.SolidPatternPreview.Background is SolidColorBrush solidPreview
+                      && solidPreview.Color == BackgroundPatternVisual.ColorFromRgb(importedRgb),
+                    "Background style previews did not use the imported background color");
+                var dotsPreview = content.DotsPatternPreview.Background as DrawingBrush;
+                var gridPreview = content.GridPatternPreview.Background as DrawingBrush;
+                Check(dotsPreview?.Viewport.Width == BackgroundPatternVisual.PatternStep
+                      && dotsPreview.Viewport.Height == BackgroundPatternVisual.PatternStep
+                      && gridPreview?.Viewport.Width == BackgroundPatternVisual.PatternStep
+                      && gridPreview.Viewport.Height == BackgroundPatternVisual.PatternStep,
+                    "Background style previews did not use the shared 24 DIP tile size");
+                var detailBrush = (dotsPreview.Drawing as DrawingGroup)?.Children
+                    .OfType<GeometryDrawing>().LastOrDefault()?.Brush as SolidColorBrush;
+                Check(detailBrush?.Color.A == BackgroundPatternVisual.PatternDetailAlpha,
+                    $"Dotted preview detail alpha was {detailBrush?.Color.A}, expected {BackgroundPatternVisual.PatternDetailAlpha}");
                 Check(Field<Grid>(scenario.Window, "GridBackgroundCover").Background is DrawingBrush,
                     "Opening the background menu overwrote the imported dotted page with a solid color");
+
+                Call(scenario.Window, "BackgroundColorPresetBtn_Click", ivoryPreset,
+                    new RoutedEventArgs());
+                Check(SettingsManager.Settings.Canvas.CustomBackgroundColor == "#F5F1E6"
+                      && SettingsManager.Settings.Canvas.CustomBackgroundPattern == 1
+                      && ivoryPreset.IsChecked == true,
+                    "Quick background preset did not apply immediately while preserving the pattern: " +
+                    $"color={SettingsManager.Settings.Canvas.CustomBackgroundColor}, " +
+                    $"pattern={SettingsManager.Settings.Canvas.CustomBackgroundPattern}, " +
+                    $"checked={ivoryPreset.IsChecked}");
+                Call(scenario.Window, "BackgroundColorPresetBtn_Click", navyPreset,
+                    new RoutedEventArgs());
+                Check(SettingsManager.Settings.Canvas.CustomBackgroundColor == "#172A46"
+                      && navyPreset.IsChecked == true,
+                    "Quick background preset did not update the selected swatch");
 
                 content.SetBackgroundPattern(99);
                 Check(content.SolidPatternBtn.IsChecked == true
@@ -788,6 +823,9 @@ namespace InkCanvas.Calibration.Tests
                 Check(Property<int>(scenario.Window, "CustomBackgroundPattern") == 2
                       && content.GridPatternBtn.IsChecked == true,
                     "Selecting the grid style did not update the background palette state");
+                Check(SettingsManager.Settings.Canvas.CustomBackgroundPattern == 2
+                      && Field<Grid>(scenario.Window, "GridBackgroundCover").Background is DrawingBrush,
+                    "Selecting a previewed style did not apply immediately");
                 Check(content.ColorPreview.Background is DrawingBrush,
                     "Background palette preview did not update to the grid style");
                 Call(scenario.Window, "ApplyBackgroundColorBtn_Click", content.ApplyBtn,
@@ -822,7 +860,7 @@ namespace InkCanvas.Calibration.Tests
                 var roundtrip = Ink_Canvas.UInk.UInkReader.Read(savedPath);
                 var roundtripBackground = roundtrip.Document.Canvases
                     .Single(record => record.Canvas.PageIndex == 0).Canvas.Background;
-                Check(roundtripBackground?.Pattern == 2 && roundtripBackground.Color?.Fallback == importedRgb,
+                Check(roundtripBackground?.Pattern == 2 && roundtripBackground.Color?.Fallback == 0x172A46,
                     $"UInk save/read changed the grid background: pattern={roundtripBackground?.Pattern}, " +
                     $"rgb=#{roundtripBackground?.Color?.Fallback ?? 0:X6}");
 
@@ -846,6 +884,54 @@ namespace InkCanvas.Calibration.Tests
                     Directory.Delete(tempDirectory, true);
                 Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
                 SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void BackgroundPaletteLayout()
+        {
+            var content = new BackgroundPalettePopupContent();
+            content.RSlider.Value = 0x17;
+            content.GSlider.Value = 0x2A;
+            content.BSlider.Value = 0x46;
+            content.RValue.Text = "23";
+            content.GValue.Text = "42";
+            content.BValue.Text = "70";
+            content.SetPreviewAppearance(Color.FromRgb(0x17, 0x2A, 0x46), 2);
+            content.Measure(new Size(320, 600));
+            var size = content.DesiredSize;
+            Check(size.Width >= 220 && size.Width <= 320,
+                $"Expanded background palette width is out of range: {size.Width:F1}");
+            Check(size.Height >= 300 && size.Height <= 560,
+                $"Expanded background palette height is out of range: {size.Height:F1}");
+
+            content.Arrange(new Rect(new Point(), size));
+            content.UpdateLayout();
+            int width = Math.Max(1, (int)Math.Ceiling(size.Width));
+            int height = Math.Max(1, (int)Math.Ceiling(size.Height));
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(content);
+            byte[] pixels = new byte[width * height * 4];
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            Check(pixels.Where((_, index) => index % 4 == 3).Any(alpha => alpha > 0),
+                "Expanded background palette rendered blank");
+
+            string screenshot = Environment.GetEnvironmentVariable("INKCANVAS_BACKGROUND_PALETTE_SHOT");
+            if (!string.IsNullOrEmpty(screenshot))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(screenshot)));
+                var host = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(245, 246, 248)),
+                    Child = content
+                };
+                host.Measure(size);
+                host.Arrange(new Rect(new Point(), size));
+                host.UpdateLayout();
+                bitmap.Render(host);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var stream = File.Create(screenshot);
+                encoder.Save(stream);
             }
         }
 
