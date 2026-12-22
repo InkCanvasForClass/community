@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,6 +9,7 @@ using System.Windows.Media;
 using Ink_Canvas;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
+using InkCanvasPPTAgent.Contracts;
 using static InkCanvas.FloatingBar.Tests.Frames;
 
 namespace InkCanvas.FloatingBar.Tests
@@ -41,6 +43,7 @@ namespace InkCanvas.FloatingBar.Tests
             await Case("visibility changes interrupted in both directions", ReverseVisibility);
             await Case("animation disabled during visibility change", DisableVisibilityMotion);
             await Case("rebuild during motion releases old components", RebuildDuringMotion);
+            await Case("PPT page navigation restores annotation without replaying toolbar motion", PptPageNavigationRestoresAnnotationWithoutToolbarMotion);
         }
 
         private void ToggleHead()
@@ -255,6 +258,111 @@ namespace InkCanvas.FloatingBar.Tests
                 Near(1, View("eraser").Opacity, "rebuilt opacity");
                 Check(View("eraser").RenderTransform.Value.IsIdentity, "new grouping retains old motion");
             });
+        }
+
+        private Task FlipPptSlide(int position, int slideId)
+        {
+            var method = typeof(MainWindow).GetMethod(
+                "OnPPTSlideShowNextSlide",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            var task = (Task)method.Invoke(_window, new object[]
+            {
+                new PPTState
+                {
+                    SlideIndex = position,
+                    SlideId = slideId,
+                    SlideIds = new[] { 101, 102, 103 },
+                    TotalSlides = 3,
+                    IsRunning = true
+                }
+            });
+            return task ?? Task.CompletedTask;
+        }
+
+        private async Task PptPageNavigationRestoresAnnotationWithoutToolbarMotion()
+        {
+            await Prepare();
+            _window.IsInPPTPresentationMode = true;
+            var pptLink = DispatchProxy.Create<IPPTLinkManager, PptLinkProxy>();
+            var pptProxy = (PptLinkProxy)(object)pptLink;
+            typeof(MainWindow).GetField("_pptManager", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(_window, pptLink);
+            var pptUi = new PPTUIManager(_window);
+            typeof(MainWindow).GetField("_pptUIManager", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(_window, pptUi);
+            MainWindow.Settings.PowerPointSettings.EnablePPTButtonPageClickable = true;
+            MainWindow.Settings.PowerPointSettings.EnablePPTButtonEnhancedPreview = false;
+            pptUi.UpdateSlideShowStatus(true, 1, 3);
+            _window.ShowFloatingBar(FloatingBarPlacement.PptExpanded, skipAnimation: true);
+            await Until("PPT cursor layout settled", () => Idle);
+            typeof(MainWindow).GetField("drawingAttributes", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(_window, _window.inkCanvas.DefaultDrawingAttributes);
+
+            var eraser = View("eraser");
+            _window.SetAnnotationModeFromAutomation(true);
+            await Until("annotation entry in flight before page navigation", () =>
+                eraser.IsVisible && eraser.Opacity > 0.05 && eraser.Opacity < 0.8);
+
+            var pageClick = typeof(MainWindow).GetMethod(
+                "OnPPTNavBarPageClickAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            async Task RunNavigationFlip(int slide, int slideId, string stage)
+            {
+                pptProxy.NavigationOpen = true;
+                var navigationTask = (Task)pageClick.Invoke(_window, new object[] { null });
+                await navigationTask.WaitAsync(Deadline);
+                await Until($"{stage}: pointer layout settled",
+                    () => !_window.IsAnnotating && Idle && !_window.IsFloatingBarMotionActive);
+
+                _ = FlipPptSlide(slide, slideId);
+                pptProxy.NavigationOpen = false;
+                await Until($"{stage}: annotation restored", () => _window.IsAnnotating);
+
+                Check(!_window.IsFloatingBarMotionActive,
+                    $"{stage}: restoring annotation after native slide navigation replayed toolbar motion " +
+                    $"(extent={ToolbarRegistry.IsExtentAnimating}, registry={ToolbarRegistry.IsMotionActive})");
+                Check(eraser.IsVisible && eraser.Opacity >= 0.999,
+                    $"{stage}: annotation controls were not restored immediately");
+            }
+
+            await RunNavigationFlip(2, 102, "entry animation interrupted");
+            await Until("first navigation restore settled", () => Idle && !_window.IsFloatingBarMotionActive);
+            await RunNavigationFlip(3, 103, "later page flip");
+        }
+
+        private class PptLinkProxy : DispatchProxy
+        {
+            internal bool NavigationOpen { get; set; }
+
+            protected override object Invoke(MethodInfo targetMethod, object[] args)
+            {
+                switch (targetMethod.Name)
+                {
+                    case "get_IsConnected":
+                    case "get_IsInSlideShow":
+                        return true;
+                    case "get_SlidesCount":
+                        return 3;
+                    case "get_PresentationName":
+                        return "Regression";
+                    case "get_PresentationPath":
+                        return @"C:\Presentations\Regression.pptx";
+                    case "GetCurrentSlideNumber":
+                        return 1;
+                    case "TryNavigateNext":
+                        return true;
+                    case "TryShowSlideNavigation":
+                        return true;
+                    case "TryShowSlideNavigationState":
+                        return NavigationOpen;
+                    case "ExportSlideThumbnails":
+                        return new List<PPTSlideThumbnail>();
+                    default:
+                        return targetMethod.ReturnType.IsValueType
+                            ? Activator.CreateInstance(targetMethod.ReturnType)
+                            : null;
+                }
+            }
         }
     }
 }
