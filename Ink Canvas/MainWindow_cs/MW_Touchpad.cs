@@ -15,7 +15,10 @@ namespace Ink_Canvas
         private TouchpadManipulation _boardTouchpad;
         private HwndSource _boardTouchpadSource;
         private bool _isBoardTouchpadGesture;
+        private bool _isBoardWheelGesture;
         private DispatcherTimer _boardTouchpadWheelTimer;
+        private const int BoardWmMouseWheel = 0x020a;
+        private const int BoardWmMouseHWheel = 0x020e;
 
         private void InitializeBoardTouchpadInput()
         {
@@ -67,22 +70,32 @@ namespace Ink_Canvas
 
         private IntPtr BoardTouchpadWndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            const int wmMouseWheel = 0x020a, wmMouseHWheel = 0x020e;
             if (currentMode != 1 || _isVideoPresenterSpecialMode
-                || (message != wmMouseWheel && message != wmMouseHWheel)) return IntPtr.Zero;
+                || (message != BoardWmMouseWheel && message != BoardWmMouseHWheel)) return IntPtr.Zero;
             var packed = lParam.ToInt64();
             var screenPoint = new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
             if (!IsBoardCanvasPoint(PointFromScreen(screenPoint))) return IntPtr.Zero;
-            // Pinch compatibility messages carry MK_CONTROL; Keyboard.Modifiers may not reflect it.
-            int delta = unchecked((short)(wParam.ToInt64() >> 16));
-            bool control = (wParam.ToInt64() & 0x0008) != 0;
+            var decoded = DecodeBoardWheelMessage(message, wParam, Keyboard.Modifiers);
             var wheelTarget = _canvasGestureDeferredActive && _canvasGestureDeferredTarget != null
                 && VisualTreeHelper.GetParent(_canvasGestureDeferredTarget) is Visual parentVisual
                 ? parentVisual
                 : inkCanvas;
-            handled = HandleBoardTouchpadWheel(delta, message == wmMouseHWheel, control,
+            handled = HandleBoardTouchpadWheel(decoded.Delta,
+                decoded.Horizontal, decoded.Control, decoded.Alt,
                 wheelTarget.PointFromScreen(screenPoint));
             return IntPtr.Zero;
+        }
+
+        private static (int Delta, bool Horizontal, bool Control, bool Alt, bool Shift)
+            DecodeBoardWheelMessage(int message, IntPtr wParam, ModifierKeys modifiers)
+        {
+            // Pinch compatibility messages carry MK_CONTROL; Keyboard.Modifiers may not reflect it.
+            int delta = unchecked((short)(wParam.ToInt64() >> 16));
+            long keyState = wParam.ToInt64();
+            bool control = (keyState & 0x0008) != 0 || (modifiers & ModifierKeys.Control) != 0;
+            bool alt = (keyState & 0x0001) != 0 || (modifiers & ModifierKeys.Alt) != 0;
+            bool shift = (keyState & 0x0004) != 0 || (modifiers & ModifierKeys.Shift) != 0;
+            return (delta, message == BoardWmMouseHWheel || shift, control, alt, shift);
         }
 
         private (bool Translate, bool Zoom) GetBoardTouchpadGestureOptions() =>
@@ -90,16 +103,24 @@ namespace Ink_Canvas
                 Settings.Gesture.IsEnableTwoFingerZoomBoard);
 
         private bool HandleBoardTouchpadWheel(int delta, bool horizontal, bool control, Point center)
+            => HandleBoardTouchpadWheel(delta, horizontal, control, false, center);
+
+        // Plain wheel pans vertically, Shift pans horizontally, Ctrl zooms and Alt rotates,
+        // always anchored at the pointer.
+        private bool HandleBoardTouchpadWheel(int delta, bool horizontal, bool control, bool alt, Point center)
         {
             if (currentMode != 1 || _isVideoPresenterSpecialMode) return false;
             if (delta == 0 || IsCurrentPageFrozen) return true;
-            var options = GetBoardTouchpadGestureOptions();
-            if (control ? !options.Zoom : !options.Translate) return true;
             var matrix = Matrix.Identity;
             if (control)
             {
                 var scale = Math.Pow(1.1, Math.Clamp(delta / 120.0, -4, 4));
                 matrix.ScaleAt(scale, scale, center.X, center.Y);
+            }
+            else if (alt)
+            {
+                var degrees = Math.Clamp(delta / 120.0, -4, 4) * 5.0;
+                matrix.RotateAt(degrees, center.X, center.Y);
             }
             else
             {
@@ -107,7 +128,9 @@ namespace Ink_Canvas
                 var distance = delta / 120.0 * (lines < 0 ? inkCanvas.ActualHeight : lines * 16.0);
                 matrix.Translate(horizontal ? -distance : 0, horizontal ? 0 : distance);
             }
+            _isBoardWheelGesture = true;
             ApplyBoardTouchpadDelta(matrix);
+            if (!_isBoardTouchpadGesture) _isBoardWheelGesture = false;
             if (_isBoardTouchpadGesture)
             {
                 _boardTouchpadWheelTimer ??= new DispatcherTimer(DispatcherPriority.Input)
@@ -179,6 +202,7 @@ namespace Ink_Canvas
             _boardTouchpad?.Stop();
             if (!_isBoardTouchpadGesture) return;
             _isBoardTouchpadGesture = false;
+            _isBoardWheelGesture = false;
             _boardTouchpadWheelTimer?.Stop();
             try
             {

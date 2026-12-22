@@ -44,6 +44,22 @@ namespace InkCanvas.Calibration.Tests
             if ((actual - expected).Length > 0.05)
                 throw new InvalidOperationException($"{message}: expected {expected}, got {actual}");
         }
+        private static void PumpDispatcherFor(TimeSpan duration)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var stop = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Background)
+            {
+                Interval = duration
+            };
+            stop.Tick += (_, __) =>
+            {
+                stop.Stop();
+                frame.Continue = false;
+            };
+            stop.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
 
         private sealed class Contact : TouchDevice
         {
@@ -81,7 +97,8 @@ namespace InkCanvas.Calibration.Tests
                 TouchpadCompletionCommitsHistory, TouchpadHistoryIncludesImagesAndAttributes,
                 TouchpadPageSwitchCommitsHistory, TouchpadPanKeepsNavigationVisible, WheelCompatibilityHandlesBothAxes,
                 NativeTouchpadInitializesAndDisposes, NativeTouchpadCumulativeTransformBecomesDelta,
-                TouchpadPreservesPreviouslyPannedImage, TouchpadWheelRespectsGestureSettings,
+                TouchpadPreservesPreviouslyPannedImage, WheelModifiersMapNavigation,
+                GpuWheelRefreshUpdatesDryInkSurface,
                 TouchpadZoomRefreshesOpenNavigation, SharedMediaTransformPreservesCanvasCoordinates,
                 SharedMediaTransformPreservesOtherElements, RoamingContinuesAfterImageTransformFailure,
                 RepeatedCanvasTransformsKeepImagesEditable,
@@ -1674,38 +1691,216 @@ namespace InkCanvas.Calibration.Tests
                 "Desktop annotation wheel route was intercepted");
         }
 
-        private static void TouchpadWheelRespectsGestureSettings()
+        private static void WheelModifiersMapNavigation()
         {
             var previous = MainWindow.Settings;
             try
             {
-                foreach (var tool in new[] { "pen", "eraser", "roaming" })
-                foreach (bool translate in new[] { false, true })
-                foreach (bool zoom in new[] { false, true })
-                foreach (bool control in new[] { false, true })
-                foreach (bool horizontal in new[] { false, true })
-                {
-                    MainWindow.Settings = new Settings();
-                    var gestures = MainWindow.Settings.Gesture;
-                    gestures.IsEnableTwoFingerTranslateBoard = translate;
-                    // net6 uses the whiteboard zoom setting for all tools.
-                    gestures.IsEnableTwoFingerZoomBoard = zoom;
-                    var window = CreateWindow(false);
-                    Set(window, "_currentToolMode", tool);
-                    var stroke = StrokeAt(200, 150);
-                    AddInk(window, stroke, true);
-                    bool allowed = control ? zoom : tool == "roaming" || translate;
-                    Check((bool)Call(window, "HandleBoardTouchpadWheel", 120, horizontal, control, new Point(100, 100)),
-                        "Disabled gestures must still consume wheel input to prevent passthrough");
-                    bool moved = stroke.StylusPoints[0].ToPoint() != new Point(200, 150);
-                    Check(moved == allowed, $"{tool}: translate={translate}, zoom={zoom}, pinch={control} ignored settings");
-                    Call(window, "EndBoardTouchpadGesture");
-                    if (!allowed)
-                        Check(Field<TimeMachine>(window, "timeMachine").ExportTimeMachineHistory().Length == 0,
-                            "Disabled gesture created undo history");
-                }
+                MainWindow.Settings = new Settings();
+                // Mouse wheel shortcuts stay available even when two-finger gestures are disabled.
+                MainWindow.Settings.Gesture.IsEnableTwoFingerTranslateBoard = false;
+                MainWindow.Settings.Gesture.IsEnableTwoFingerZoomBoard = false;
+                MainWindow.Settings.Gesture.IsEnableTwoFingerRotationBoard = false;
+                double lines = SystemParameters.WheelScrollLines;
+                double distance = lines < 0 ? 450 : lines * 16;
+                var decode = typeof(MainWindow).GetMethod("DecodeBoardWheelMessage",
+                    BindingFlags.Static | BindingFlags.NonPublic);
+                Check(decode != null, "Mouse wheel modifier decoder was not found");
+                (int Delta, bool Horizontal, bool Control, bool Alt, bool Shift) Decode(
+                    int message, long keyState, ModifierKeys modifiers) =>
+                    ((int, bool, bool, bool, bool))decode.Invoke(null,
+                        new object[] { message, new IntPtr(keyState), modifiers });
+                var shiftDecoded = Decode(0x020a, (120L << 16) | 0x0004, ModifierKeys.None);
+                Check(shiftDecoded.Delta == 120 && shiftDecoded.Shift && shiftDecoded.Horizontal,
+                    "Shift+vertical wheel was not decoded as horizontal pan");
+                var controlDecoded = Decode(0x020a, (120L << 16) | 0x0008, ModifierKeys.None);
+                Check(controlDecoded.Delta == 120 && controlDecoded.Control,
+                    "Ctrl+wheel state was not decoded");
+                var altDecoded = Decode(0x020a, (120L << 16) | 0x0001, ModifierKeys.None);
+                Check(altDecoded.Delta == 120 && altDecoded.Alt,
+                    "Alt+wheel state was not decoded");
+                var tiltDecoded = Decode(0x020e, 120L << 16, ModifierKeys.None);
+                Check(tiltDecoded.Horizontal, "Native horizontal wheel was not decoded");
+
+                var vertical = CreateWindow(false);
+                Set(vertical, "_currentToolMode", "pen");
+                var verticalStroke = StrokeAt(200, 150);
+                AddInk(vertical, verticalStroke, true);
+                var verticalStart = verticalStroke.StylusPoints[0].ToPoint();
+                Check((bool)Call(vertical, "HandleBoardTouchpadWheel", 120, false, false, new Point(300, 200)),
+                    "Plain mouse wheel was not consumed");
+                Call(vertical, "EndBoardTouchpadGesture");
+                Near(verticalStroke.StylusPoints[0].ToPoint(),
+                    new Point(verticalStart.X, verticalStart.Y + distance),
+                    "Plain wheel must pan vertically");
+
+                var horizontal = CreateWindow(false);
+                Set(horizontal, "_currentToolMode", "pen");
+                var horizontalStroke = StrokeAt(200, 150);
+                AddInk(horizontal, horizontalStroke, true);
+                var horizontalStart = horizontalStroke.StylusPoints[0].ToPoint();
+                Call(horizontal, "HandleBoardTouchpadWheel", 120, true, false, new Point(300, 200));
+                Call(horizontal, "EndBoardTouchpadGesture");
+                Near(horizontalStroke.StylusPoints[0].ToPoint(),
+                    new Point(horizontalStart.X - distance, horizontalStart.Y),
+                    "Shift/horizontal wheel must pan horizontally");
+
+                var zoom = CreateWindow(false);
+                Set(zoom, "_currentToolMode", "pen");
+                var zoomStroke = StrokeAt(200, 150);
+                AddInk(zoom, zoomStroke, true);
+                var zoomCenter = new Point(300, 200);
+                var zoomStart = zoomStroke.StylusPoints[0].ToPoint();
+                Call(zoom, "HandleBoardTouchpadWheel", 120, false, true, zoomCenter);
+                Call(zoom, "EndBoardTouchpadGesture");
+                var expectedZoom = Matrix.Identity;
+                expectedZoom.ScaleAt(1.1, 1.1, zoomCenter.X, zoomCenter.Y);
+                Near(zoomStroke.StylusPoints[0].ToPoint(), expectedZoom.Transform(zoomStart),
+                    "Ctrl+wheel must zoom around the pointer");
+
+                var rotate = CreateWindow(false);
+                Set(rotate, "_currentToolMode", "pen");
+                var rotateStroke = StrokeAt(200, 150);
+                AddInk(rotate, rotateStroke, true);
+                var rotateCenter = new Point(300, 200);
+                var rotateStart = rotateStroke.StylusPoints[0].ToPoint();
+                Check((bool)Call(rotate, "HandleBoardTouchpadWheel",
+                        120, false, false, true, rotateCenter),
+                    "Alt+wheel was not consumed");
+                Call(rotate, "EndBoardTouchpadGesture");
+                var expectedRotate = Matrix.Identity;
+                expectedRotate.RotateAt(5, rotateCenter.X, rotateCenter.Y);
+                Near(rotateStroke.StylusPoints[0].ToPoint(), expectedRotate.Transform(rotateStart),
+                    "Alt+wheel must rotate around the pointer");
+
+                var frozen = CreateWindow(false);
+                Set(frozen, "_currentToolMode", "pen");
+                Field<bool[]>(frozen, "frozenPages")[1] = true;
+                var frozenStroke = StrokeAt(200, 150);
+                AddInk(frozen, frozenStroke, true);
+                Check((bool)Call(frozen, "HandleBoardTouchpadWheel",
+                        120, false, false, new Point(300, 200)),
+                    "Frozen page wheel must still be consumed");
+                Call(frozen, "EndBoardTouchpadGesture");
+                Near(frozenStroke.StylusPoints[0].ToPoint(), new Point(200, 150),
+                    "Frozen page must not move under mouse wheel");
             }
             finally { MainWindow.Settings = previous; }
+        }
+
+        private static void GpuWheelRefreshUpdatesDryInkSurface()
+        {
+            var previousSettings = SettingsManager.Settings;
+            bool previousSoftware = Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            Ink_Canvas.Ink.Gpu.GpuInkCanvasHost host = null;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                var window = CreateWindow(false);
+                var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+                canvas.Width = 800;
+                canvas.Height = 450;
+                canvas.Measure(new Size(800, 450));
+                canvas.Arrange(new Rect(0, 0, 800, 450));
+                Set(window, "_currentToolMode", "pen");
+                Set(window, "InkCanvasGridForInkReplay", new Grid());
+                var stroke = new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(300, 220),
+                    new StylusPoint(340, 240)
+                }, new DrawingAttributes
+                {
+                    Color = Colors.Black, Width = 16, Height = 16, IgnorePressure = true
+                });
+                canvas.Strokes.Add(stroke);
+                host = Ink_Canvas.Ink.Gpu.GpuInkCanvasHost.TryAttach(canvas);
+                Set(window, "_gpuInkHost", host);
+                host.FlushNow();
+                host.WarmPreviewCache();
+
+                Call(window, "HandleBoardTouchpadWheel", 120, false, false, new Point(400, 225));
+                Check(host.HasPreviewTransform
+                      && stroke.StylusPoints[0].ToPoint() == new Point(300, 220),
+                    "Wheel pan did not keep the model intact while previewing");
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(1200));
+                var movedStart = stroke.StylusPoints[0].ToPoint();
+                Check(movedStart.X == 300 && movedStart.Y > 220,
+                    $"Wheel pan committed the wrong dry-ink position: {movedStart}");
+                Check(!Field<bool>(host, "_heldWorldPreview")
+                      && host.VisualTransform == null,
+                    "Wheel did not settle dry ink after the scroll burst ended");
+
+                byte[] pixels = host.ReadBackPixels();
+                int width = host.Engine.PixelWidth;
+                int height = host.Engine.PixelHeight;
+                Check(pixels != null && width > 0 && height > 0,
+                    $"Wheel GPU readback failed: {width}x{height}");
+                byte AlphaAt(double x, double y)
+                {
+                    double scaleX = width / Math.Max(1.0, canvas.ActualWidth);
+                    double scaleY = height / Math.Max(1.0, canvas.ActualHeight);
+                    int px = Math.Clamp((int)Math.Round(x * scaleX), 0, width - 1);
+                    int py = Math.Clamp((int)Math.Round(y * scaleY), 0, height - 1);
+                    return pixels[(py * width + px) * 4 + 3];
+                }
+                Check(AlphaAt(300, 220) <= 4,
+                    "Wheel left stale dry ink on the old GPU surface position");
+                Check(AlphaAt(movedStart.X, movedStart.Y) > 128,
+                    "Wheel did not redraw dry ink at its new GPU surface position");
+                Check(host.VisualTransform == null,
+                    "Wheel settlement left the dry-ink surface transformed");
+
+                string sample = Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+                    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        "Downloads", "132600507_25454c3f.uink");
+                if (File.Exists(sample))
+                {
+                    var dense = CreateEmptyMemoryScenario();
+                    try
+                    {
+                        dense.Canvas.Width = 800;
+                        dense.Canvas.Height = 450;
+                        dense.Canvas.Measure(new Size(800, 450));
+                        dense.Canvas.Arrange(new Rect(0, 0, 800, 450));
+                        LoadMemoryScenario(dense, sample);
+                        Set(dense.Window, "_currentToolMode", "roaming");
+                        Set(dense.Window, "InkCanvasGridForInkReplay", new Grid());
+                        Call(dense.Window, "HandleBoardTouchpadWheel",
+                            120, false, true, new Point(400, 225));
+                        PumpDispatcherFor(TimeSpan.FromMilliseconds(1200));
+                        byte[] beforePan = dense.Host.ReadBackPixels();
+                        int denseWidth = dense.Host.Engine.PixelWidth;
+                        int denseHeight = dense.Host.Engine.PixelHeight;
+                        Check(beforePan != null && denseWidth > 0 && denseHeight > 0,
+                            "Dense UInk wheel baseline readback failed");
+                        long buildsBeforePan = dense.Host.Engine.SceneCacheBuildCount;
+
+                        Call(dense.Window, "HandleBoardTouchpadWheel",
+                            120, false, false, new Point(400, 225));
+                        PumpDispatcherFor(TimeSpan.FromMilliseconds(1200));
+                        byte[] afterPan = dense.Host.ReadBackPixels();
+                        Check(!Field<bool>(dense.Host, "_heldWorldPreview")
+                              && dense.Host.VisualTransform == null,
+                            "Dense UInk wheel did not settle back to the exact surface");
+                        Check(dense.Host.Engine.SceneCacheBuildCount > buildsBeforePan,
+                            "Dense UInk wheel did not rebuild the exact GPU scene");
+                        int changedAlpha = 0;
+                        for (int i = 3; i < beforePan.Length; i += 4)
+                            if (Math.Abs(beforePan[i] - afterPan[i]) > 12)
+                                changedAlpha++;
+                        Check(changedAlpha > denseWidth * denseHeight / 20,
+                            $"Dense UInk wheel only refreshed {changedAlpha} alpha samples");
+                    }
+                    finally { dense.Host.Dispose(); }
+                }
+            }
+            finally
+            {
+                host?.Dispose();
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void TouchpadZoomRefreshesOpenNavigation()

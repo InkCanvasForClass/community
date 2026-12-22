@@ -174,7 +174,7 @@ namespace Ink_Canvas
             // 点集快照与矩阵在提交时合并，并且连续仿射手势可直接链接到上一历史条目。
             bool compactAffine = selection.Count == 0
                 && IsGpuInkActive
-                && !IsBoardRoamingMode
+                && (!IsBoardRoamingMode || _isBoardWheelGesture)
                 && !_isVideoPresenterSpecialMode
                 && _pluginCanvasGestureHandler == null
                 && InkCanvasGridForInkReplay != null;
@@ -313,7 +313,8 @@ namespace Ink_Canvas
         /// </summary>
         private bool TryBeginDeferredCanvasGesturePreview()
         {
-            if (_canvasGestureDeferredActive || (currentMode != 0 && !IsGpuInkActive) || IsBoardRoamingMode
+            if (_canvasGestureDeferredActive || (currentMode != 0 && !IsGpuInkActive)
+                || (IsBoardRoamingMode && !_isBoardWheelGesture)
                 || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
                 || _canvasGestureStrokePoints == null || InkCanvasGridForInkReplay == null)
                 return false;
