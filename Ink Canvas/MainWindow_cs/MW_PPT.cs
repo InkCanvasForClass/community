@@ -3229,18 +3229,7 @@ namespace Ink_Canvas
             // 先取状态再切鼠标：CursorIcon_Click 内部会停轮询并清理 IsCommentMode / IsSlideNavigationOpen
             var wasCommentMode = IsAnnotating;
 
-            // 缩略图导航只是临时交出鼠标，关闭后还要恢复原批注工具。
-            // 这段程序性切换不展示工具栏收展动画，否则每次页码导航都会把
-            // “进入批注”的组件展开动画重播一次。
-            BeginToolbarVisibilityAnimationSuppress();
-            try
-            {
-                CursorIcon_Click(null, null);
-            }
-            finally
-            {
-                EndToolbarVisibilityAnimationSuppress();
-            }
+            CursorIcon_Click(null, null);
 
             IsCommentMode = wasCommentMode;
             IsSlideNavigationOpen = true;   // 导航由调用方刚刚打开（TryShowSlideNavigation 已成功）
@@ -3306,7 +3295,6 @@ namespace Ink_Canvas
 
             IsCommentMode = false;
 
-            BeginToolbarVisibilityAnimationSuppress();
             try
             {
                 PenIcon_Click(null, null);
@@ -3314,10 +3302,6 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"恢复批注失败: {ex}", LogHelper.LogType.Warning);
-            }
-            finally
-            {
-                EndToolbarVisibilityAnimationSuppress();
             }
         }
 
