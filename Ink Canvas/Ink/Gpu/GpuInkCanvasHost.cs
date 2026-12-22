@@ -82,6 +82,7 @@ namespace Ink_Canvas.Ink.Gpu
         private Matrix _viewportPreviewBaseMatrix = Matrix.Identity;
         private bool _viewportPreviewValid;
         private bool _showingViewportPreview;
+        private bool _previewUsesViewportBitmap;
         private long _visualPreviewDrawCount;
         private long _zoomDiagPreviewSession;
         private long _zoomDiagTransformAttempts;
@@ -90,6 +91,7 @@ namespace Ink_Canvas.Ink.Gpu
         private long _zoomDiagTransformSessionFrames;
         private long _zoomDiagTransformActiveFrames;
         private bool _zoomDiagTransformSessionActive;
+        private bool _lastSettleKeptHeldPreview;
         private string _zoomDiagLastTransformOutcome = string.Empty;
 
         private BitmapSource _selectionBaseBitmap;
@@ -132,6 +134,7 @@ namespace Ink_Canvas.Ink.Gpu
         internal Transform VisualTransform => _gpuVisual.Transform;
         internal GpuInkD3D11Engine Engine => _engine;
         internal long VisualPreviewDrawCount => _visualPreviewDrawCount;
+        internal bool LastSettleKeptHeldPreview => _lastSettleKeptHeldPreview;
 
         internal string DescribeZoomPreviewState()
         {
@@ -620,9 +623,9 @@ namespace Ink_Canvas.Ink.Gpu
 
             // Dense pages can contain hundreds of thousands of tiny segments. Re-rasterizing
             // them for every pan/zoom/rotate frame makes a 40-100 ms frame even on D3D11.
-            // Composite a cached bitmap during the gesture; use the high-resolution viewport
-            // snapshot while it covers the screen, and fall back to whole-scene bounds when
-            // panning exposes ink outside that snapshot.
+            // Pick exactly one cached bitmap for the whole gesture. Mixing a viewport snapshot
+            // with the whole-scene cache creates a moving crisp/blurry seam as soon as the ink
+            // reaches the screen edge or moves off-screen, which reads as flicker and residue.
             bool hasPreviewSource = (_worldPreviewValid && _worldPreviewBitmap != null)
                 || (_viewportPreviewValid && _viewportPreviewBitmap != null);
             bool continueHeld = _heldWorldPreview && hasPreviewSource
@@ -653,7 +656,23 @@ namespace Ink_Canvas.Ink.Gpu
                     else
                     {
                         if (!_showingWorldPreview && !_showingViewportPreview)
-                            DrawVisualPreviewBitmap();
+                        {
+                            DrawVisualPreviewBitmap(
+                                chooseSource: true,
+                                allowViewport: true,
+                                outerTransform: dipTransform);
+                        }
+                        else if (_previewUsesViewportBitmap
+                                 && !CanViewportPreviewCoverViewport(dipTransform))
+                        {
+                            // A gesture that started as pure zoom can later gain a pan/rotation.
+                            // Swap to the single world bitmap before it exposes a transparent edge.
+                            DrawVisualPreviewBitmap(
+                                chooseSource: true,
+                                allowViewport: false,
+                                outerTransform: dipTransform,
+                                intentionalRedraw: true);
+                        }
                         SetVisualTransform(dipTransform);
                     }
                     TraceZoomDiagTransform(
@@ -861,10 +880,15 @@ namespace Ink_Canvas.Ink.Gpu
             if (_disposed) return;
             bool settlingDiag = !_visualPreviewActive && settleHeldPreview
                 && (_heldWorldPreview || _selectionPreviewHeld);
+            bool heldPreviewVisibleForSwap = settlingDiag
+                && ((_selectionPreviewHeld && _selectionPreviewDisplayed)
+                    || (_heldWorldPreview
+                        && (_showingWorldPreview || _showingViewportPreview)));
             long diagStarted = settlingDiag ? GpuInkZoomDiagnostics.StartTiming() : 0;
             long diagBuildsBefore = _engine?.SceneCacheBuildCount ?? -1;
             if (settlingDiag)
             {
+                _lastSettleKeptHeldPreview = false;
                 GpuInkZoomDiagnostics.Trace("host-settle-begin",
                     $"settleHeldPreview={settleHeldPreview} heldWorld={_heldWorldPreview} " +
                     $"selectionHeld={_selectionPreviewHeld} " +
@@ -874,6 +898,15 @@ namespace Ink_Canvas.Ink.Gpu
             void TraceSettleAbort(string reason)
             {
                 if (!settlingDiag) return;
+                if (heldPreviewVisibleForSwap)
+                {
+                    _showingWorldPreview = false;
+                    _showingViewportPreview = false;
+                    _selectionPreviewDisplayed = false;
+                    _previewUsesViewportBitmap = false;
+                    _gpuVisual.Transform = null;
+                    ClearGpuVisual();
+                }
                 GpuInkZoomDiagnostics.Trace("host-settle-abort",
                     $"reason={reason} " +
                     $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted))} " +
@@ -888,23 +921,18 @@ namespace Ink_Canvas.Ink.Gpu
                 {
                     _selectionPreviewActive = false;
                     _selectionPreviewHeld = false;
-                    _selectionPreviewDisplayed = false;
                     _selectionPreviewEngineWasCurrent = true;
                     refreshViewportPreview = true;
                 }
                 if (_heldWorldPreview)
                 {
                     _heldWorldPreview = false;
-                    _showingWorldPreview = false;
-                    _showingViewportPreview = false;
                     refreshViewportPreview = true;
-                    // Keep the warm bitmap and accumulated base matrix for the next gesture,
-                    // but stop displaying it while idle so dry ink comes from the exact surface.
+                    // Keep the held preview on screen while the exact surface is rebuilt.
+                    // Clearing it first exposes a blank/stale D3DImage for hundreds of ms.
                 }
                 _hasPreviewTransform = false;
                 _previewMatrix = Matrix.Identity;
-                _gpuVisual.Transform = null;
-                ClearGpuVisual();
                 _fullRedrawNeeded = true;
             }
             if (_selectionPreviewActive
@@ -1106,6 +1134,16 @@ namespace Ink_Canvas.Ink.Gpu
                 HudDiagnosticsRuntime.NotifyCanvasActivity();
 
             UpdateVisualDrawing(pxW / _dpiX, pxH / _dpiY, forceRedraw: didFullRedraw);
+            if (settlingDiag)
+            {
+                _lastSettleKeptHeldPreview = heldPreviewVisibleForSwap;
+                // The exact surface is now complete and synchronized. Swap in one UI mutation.
+                _showingWorldPreview = false;
+                _showingViewportPreview = false;
+                _selectionPreviewDisplayed = false;
+                _previewUsesViewportBitmap = false;
+                _gpuVisual.Transform = null;
+            }
             if (refreshViewportPreview)
             {
                 InvalidateViewportPreview();
@@ -1118,6 +1156,7 @@ namespace Ink_Canvas.Ink.Gpu
                 GpuInkZoomDiagnostics.Trace("host-settle-end",
                     $"didFullRedraw={didFullRedraw} renderedFrame={renderedFrame} " +
                     $"refreshViewport={refreshViewportPreview} buildsDelta={buildsDelta} " +
+                    $"keptPreviewUntilSwap={heldPreviewVisibleForSwap} " +
                     $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
                     $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}");
                 if (elapsed >= 40)
@@ -1833,53 +1872,43 @@ namespace Ink_Canvas.Ink.Gpu
             _showingViewportPreview = false;
         }
 
-        private Geometry BuildWorldPreviewClip(out string diagnostics)
+        private bool CanViewportPreviewCoverViewport(Matrix outerTransform)
         {
-            var worldBounds = new RectangleGeometry(_worldPreviewBounds);
             if (!_viewportPreviewValid || _viewportPreviewBitmap == null
                 || _viewportPreviewBounds.IsEmpty)
-            {
-                diagnostics = $"clip=worldOnly world={GpuInkZoomDiagnostics.Rect(_worldPreviewBounds)}";
-                return worldBounds;
-            }
-            if (!_worldPreviewBaseMatrix.HasInverse || !IsFiniteMatrix(_worldPreviewBaseMatrix))
-            {
-                diagnostics = "clip=worldOnly reason=world-base-not-invertible";
-                GpuInkZoomDiagnostics.WarningThrottled("world-clip-no-inverse",
-                    "host-world-preview-clip-invalid",
-                    DescribeZoomBuffers(),
-                    250);
-                return worldBounds;
-            }
+                return false;
+            var snapshotToScreen = Matrix.Multiply(_viewportPreviewBaseMatrix, outerTransform);
+            if (!IsFiniteMatrix(snapshotToScreen) || !snapshotToScreen.HasInverse)
+                return false;
+            var screenToSnapshot = snapshotToScreen;
+            screenToSnapshot.Invert();
 
-            var inverseWorld = _worldPreviewBaseMatrix;
-            inverseWorld.Invert();
-            var viewportToWorld = Matrix.Multiply(_viewportPreviewBaseMatrix, inverseWorld);
-            var viewportInWorldBounds = _viewportPreviewBounds;
-            viewportInWorldBounds.Transform(viewportToWorld);
-            diagnostics =
-                $"clip=exclude world={GpuInkZoomDiagnostics.Rect(_worldPreviewBounds)} " +
-                $"viewportWorld={GpuInkZoomDiagnostics.Rect(viewportInWorldBounds)} " +
-                $"viewportToWorld={GpuInkZoomDiagnostics.Matrix(viewportToWorld)}";
-            if (!IsFiniteMatrix(viewportToWorld))
-            {
-                diagnostics += " invalidViewportToWorld=true";
-                GpuInkZoomDiagnostics.WarningThrottled("world-clip-nonfinite",
-                    "host-world-preview-clip-invalid",
-                    diagnostics + " " + DescribeZoomBuffers(),
-                    250);
-            }
-            var viewportInWorld = new RectangleGeometry(_viewportPreviewBounds)
-            {
-                Transform = new MatrixTransform(viewportToWorld)
-            };
-            var clip = new CombinedGeometry(
-                GeometryCombineMode.Exclude, worldBounds, viewportInWorld);
-            if (clip.CanFreeze) clip.Freeze();
-            return clip;
+            double left = _viewportPreviewBounds.Left - 0.75;
+            double top = _viewportPreviewBounds.Top - 0.75;
+            double right = _viewportPreviewBounds.Right + 0.75;
+            double bottom = _viewportPreviewBounds.Bottom + 0.75;
+            double width = _viewportPreviewBounds.Width;
+            double height = _viewportPreviewBounds.Height;
+            return IsScreenPointCoveredBySnapshot(screenToSnapshot, 0, 0, left, top, right, bottom)
+                && IsScreenPointCoveredBySnapshot(screenToSnapshot, width, 0, left, top, right, bottom)
+                && IsScreenPointCoveredBySnapshot(screenToSnapshot, width, height, left, top, right, bottom)
+                && IsScreenPointCoveredBySnapshot(screenToSnapshot, 0, height, left, top, right, bottom);
         }
 
-        private void DrawVisualPreviewBitmap()
+        private static bool IsScreenPointCoveredBySnapshot(
+            Matrix screenToSnapshot, double x, double y,
+            double left, double top, double right, double bottom)
+        {
+            Point sourcePoint = screenToSnapshot.Transform(new Point(x, y));
+            return sourcePoint.X >= left && sourcePoint.X <= right
+                && sourcePoint.Y >= top && sourcePoint.Y <= bottom;
+        }
+
+        private void DrawVisualPreviewBitmap(
+            bool chooseSource = false,
+            bool allowViewport = false,
+            Matrix? outerTransform = null,
+            bool intentionalRedraw = false)
         {
             bool hasWorld = _worldPreviewValid && _worldPreviewBitmap != null;
             bool hasViewport = _viewportPreviewValid && _viewportPreviewBitmap != null;
@@ -1890,16 +1919,36 @@ namespace Ink_Canvas.Ink.Gpu
                     DescribeZoomBuffers() + " " + DescribeZoomPreviewState());
                 return;
             }
-            bool unexpectedRedraw = _visualPreviewActive && _zoomDiagTransformActiveFrames > 0;
-            string clipDiagnostics = "clip=none";
+            if (chooseSource)
+            {
+                _previewUsesViewportBitmap = allowViewport && hasViewport
+                    && CanViewportPreviewCoverViewport(outerTransform ?? Matrix.Identity);
+            }
+            if (_previewUsesViewportBitmap && !hasViewport)
+                _previewUsesViewportBitmap = false;
+            bool drawViewport = hasViewport && _previewUsesViewportBitmap;
+            bool drawWorld = hasWorld && !drawViewport;
+            if (!drawViewport && !drawWorld)
+            {
+                if (hasViewport)
+                {
+                    drawViewport = true;
+                    _previewUsesViewportBitmap = true;
+                }
+                else
+                {
+                    drawWorld = true;
+                    _previewUsesViewportBitmap = false;
+                }
+            }
+            bool unexpectedRedraw = _visualPreviewActive
+                && _zoomDiagTransformActiveFrames > 0 && !intentionalRedraw;
             using (DrawingContext dc = _gpuVisual.RenderOpen())
             {
-                if (hasWorld)
+                if (drawWorld)
                 {
-                    var clip = BuildWorldPreviewClip(out clipDiagnostics);
                     var world = new DrawingGroup
                     {
-                        ClipGeometry = clip,
                         Transform = new MatrixTransform(_worldPreviewBaseMatrix)
                     };
                     using (var worldDc = world.Open())
@@ -1910,7 +1959,7 @@ namespace Ink_Canvas.Ink.Gpu
                     if (world.CanFreeze) world.Freeze();
                     dc.DrawDrawing(world);
                 }
-                if (hasViewport)
+                if (drawViewport)
                 {
                     var viewport = new DrawingGroup
                     {
@@ -1926,13 +1975,14 @@ namespace Ink_Canvas.Ink.Gpu
             _lastDrawnSource = null;
             _lastDrawnWidth = 0;
             _lastDrawnHeight = 0;
-            _showingWorldPreview = hasWorld;
-            _showingViewportPreview = hasViewport;
+            _showingWorldPreview = drawWorld;
+            _showingViewportPreview = drawViewport;
             string details =
                 $"draw={_visualPreviewDrawCount} session={_zoomDiagPreviewSession} " +
                 $"sessionFrame={_zoomDiagTransformSessionFrames} activeFrames={_zoomDiagTransformActiveFrames} " +
-                $"unexpectedRedraw={unexpectedRedraw} hasWorld={hasWorld} hasViewport={hasViewport} " +
-                $"{clipDiagnostics} {DescribeZoomBuffers()} {DescribeZoomPreviewState()}";
+                $"unexpectedRedraw={unexpectedRedraw} source={(_previewUsesViewportBitmap ? "viewport" : "world")} " +
+                $"hasWorld={hasWorld} hasViewport={hasViewport} drawWorld={drawWorld} drawViewport={drawViewport} " +
+                $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}";
             GpuInkZoomDiagnostics.Trace("host-preview-draw", details);
             if (unexpectedRedraw)
             {
@@ -1954,6 +2004,7 @@ namespace Ink_Canvas.Ink.Gpu
             _showingWorldPreview = false;
             _showingViewportPreview = false;
             _heldWorldPreview = false;
+            _previewUsesViewportBitmap = false;
             _gpuVisual.Transform = null;
             if (_engine.PixelWidth > 0 && _engine.PixelHeight > 0
                 && _engine.OutputImageSource != null)
@@ -1997,6 +2048,7 @@ namespace Ink_Canvas.Ink.Gpu
             _previewMatrix = Matrix.Identity;
             _showingWorldPreview = false;
             _showingViewportPreview = false;
+            _previewUsesViewportBitmap = false;
             if (restoreEngineVisual)
                 RestoreEngineVisual();
             else

@@ -983,6 +983,14 @@ namespace InkCanvas.Calibration.Tests
                         Call(scenario.Window, "BeginExternalCanvasGestureHistory");
                         Call(scenario.Window, "ApplyCanvasGestureTransformation",
                             matrix, new Vector(2, 2), true, null);
+                        bool pureZoomWorld = Field<bool>(scenario.Host, "_showingWorldPreview");
+                        bool pureZoomViewport = Field<bool>(scenario.Host, "_showingViewportPreview");
+                        Check(pureZoomWorld ^ pureZoomViewport,
+                            $"Pure zoom step {step} mixed preview bitmaps " +
+                            $"(world={pureZoomWorld}, viewport={pureZoomViewport})");
+                        if (step > 0)
+                            Check(pureZoomViewport,
+                                $"Pure zoom step {step} did not keep the crisp viewport snapshot");
                         Call(scenario.Window, "CommitExternalCanvasGestureHistory");
                         Check(Field<bool>(scenario.Host, "_heldWorldPreview"),
                             $"Zoom step {step} did not keep the cached preview visible after commit");
@@ -1021,9 +1029,11 @@ namespace InkCanvas.Calibration.Tests
                         if (stablePreviewDraws < 0) stablePreviewDraws = previewDraws;
                         Check(previewDraws == stablePreviewDraws,
                             $"Combined gesture frame {frame} switched its preview image source");
-                        Check(Field<bool>(scenario.Host, "_showingViewportPreview")
-                              && Field<bool>(scenario.Host, "_showingWorldPreview"),
-                            $"Combined gesture frame {frame} stopped compositing both preview layers");
+                        bool showingWorld = Field<bool>(scenario.Host, "_showingWorldPreview");
+                        bool showingViewport = Field<bool>(scenario.Host, "_showingViewportPreview");
+                        Check(showingWorld ^ showingViewport,
+                            $"Combined gesture frame {frame} mixed preview bitmaps " +
+                            $"(world={showingWorld}, viewport={showingViewport})");
                         Check(scenario.Host.Engine.SceneCacheBuildCount == buildsBeforeCombined,
                             $"Combined gesture frame {frame} rebuilt the exact GPU scene");
                     }

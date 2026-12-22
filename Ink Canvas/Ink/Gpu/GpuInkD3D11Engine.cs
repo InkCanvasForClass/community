@@ -932,7 +932,8 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 ReleaseSceneCache();
             }
-            else if (allowBatching && sceneVersion >= 0 && EnsureSceneCache(items, sceneVersion))
+            else if (allowBatching && sceneVersion >= 0
+                     && EnsureSceneCache(items, sceneVersion, includePreviewLods: isPreview))
             {
                     int lod = SelectPreviewLod(isPreview);
                     ID3D11ShaderResourceView activeSegSrv = _sceneSegSrvs[lod];
@@ -1250,10 +1251,18 @@ namespace Ink_Canvas.Ink.Gpu
             }
         }
 
-        private bool EnsureSceneCache(IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items, long sceneVersion)
+        private bool EnsureSceneCache(
+            IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
+            long sceneVersion,
+            bool includePreviewLods)
         {
             if (_cachedSceneVersion == sceneVersion && _sceneRuns != null)
-                return true;
+            {
+                bool previewLodsReady = !includePreviewLods
+                    || _previewRuns != null
+                    || _sceneSourceSegments <= LodSegmentThreshold;
+                if (previewLodsReady) return true;
+            }
 
             long diagStarted = GpuInkZoomDiagnostics.StartTiming();
             ReleaseSceneCache();
@@ -1284,7 +1293,7 @@ namespace Ink_Canvas.Ink.Gpu
                     $"build={diagBuild} outcome={outcome} sceneVersion={sceneVersion} " +
                     $"items={items.Count} previewPoints={totalPreviewPoints} " +
                     $"previewSegments={totalPreviewSegments} exactSegments={totalExactSegments} " +
-                    $"maxPoints={maxPoints} lodBuilt={lodBuilt} " +
+                    $"maxPoints={maxPoints} previewLodsRequested={includePreviewLods} lodBuilt={lodBuilt} " +
                     $"sceneSegments0={_sceneTotalSegmentsLod0} sourceSegments={_sceneSourceSegments} " +
                     $"runs={_sceneRuns?.Count ?? -1} previewRuns={_previewRuns?.Count ?? -1} " +
                     $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)}";
@@ -1304,7 +1313,7 @@ namespace Ink_Canvas.Ink.Gpu
                 return true;
             }
 
-            bool buildLod = totalPreviewSegments > LodSegmentThreshold;
+            bool buildLod = includePreviewLods && totalPreviewSegments > LodSegmentThreshold;
             var allPoints = new List<GpuInkPoint>(totalPreviewPoints);
             var segs = new List<GpuSceneSegment>[SceneLodCount];
             segs[0] = new List<GpuSceneSegment>(totalExactSegments);
@@ -1935,7 +1944,7 @@ namespace Ink_Canvas.Ink.Gpu
 
                 var fullClip = new RawRect(0, 0, pixelWidth, pixelHeight);
                 bool d2dDirty = false;
-                if (EnsureSceneCache(items, sceneVersion))
+                if (EnsureSceneCache(items, sceneVersion, includePreviewLods: false))
                 {
                     sceneCacheUsed = true;
                     // This bitmap is later compared against the exact settled surface. Simplified
@@ -2641,7 +2650,10 @@ namespace Ink_Canvas.Ink.Gpu
             _context.Flush();
 
             long startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-            long maxWaitTicks = System.Diagnostics.Stopwatch.Frequency / 10; // 100ms
+            // 墨迹铺满 4K 屏幕时，精确帧的 GPU 栅格化可能明显超过 100ms。
+            // 超时后立刻撤掉预览会把尚未写完的 D3DImage 表面亮出来，表现为闪动和残影；
+            // 这里等到真正的 Event Query 完成，并仅用 1s 作为设备挂死保护。
+            long maxWaitTicks = System.Diagnostics.Stopwatch.Frequency; // 1000ms
             bool completed = false;
             int spins = 0;
             while (true)
@@ -2653,7 +2665,8 @@ namespace Ink_Canvas.Ink.Gpu
                 }
                 if (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks >= maxWaitTicks)
                     break;
-                Thread.SpinWait(64);
+                if (spins < 256) Thread.SpinWait(64);
+                else Thread.Sleep(1);
                 spins++;
             }
             double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(started);

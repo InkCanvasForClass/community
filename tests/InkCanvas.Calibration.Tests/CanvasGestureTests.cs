@@ -481,6 +481,8 @@ namespace InkCanvas.Calibration.Tests
                         "Exact dry-ink surface remained transformed after settlement");
                     Check(host.Engine.SceneCacheBuildCount > sceneBuildsBefore,
                         "Idle settlement did not render the exact full-resolution surface");
+                    Check(host.LastSettleKeptHeldPreview,
+                        "Idle settlement cleared the held preview before swapping in the exact surface");
 
                     long buildsAfterSettle = host.Engine.SceneCacheBuildCount;
                     fixture.Begin(new Point(300, 220), new Point(500, 220));
