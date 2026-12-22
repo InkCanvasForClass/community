@@ -99,12 +99,13 @@ namespace Ink_Canvas.Helpers
 
         // === 摄像头属性控制（手机专业模式）===
         // 通过 DirectShow IAMVideoProcAmp / IAMCameraControl 写入摄像头硬件。
-        // 视频展台特殊模式下 VideoCaptureElement 占用设备流式预览，这里用一个
-        // "不抢占设备"的常驻 FilterGraphNoThread + source filter 同时持有两个接口，
-        // 属性写入驱动 KSPROPERTY 后全局生效，VideoCaptureElement 的画面随之改变。
+        // 视频展台特殊模式下优先转发给 VideoCaptureElement 当前正在出图的采集 Filter；
+        // 探测滑块支持范围仍使用不抢占设备的 FilterGraphNoThread，作为写入回退路径。
 
         /// <summary>
-        /// 亮度（曝光度）归一化值，范围 -100..100，0 表示摄像头默认状态（写 Auto 标志回到自动控制）。
+        /// 亮度（曝光度）归一化值，范围 -100..100，0 表示摄像头默认状态。
+        /// 亮度属于 IAMVideoProcAmp 图像属性，默认写 Manual + 驱动 DefaultValue；
+        /// 曝光、对焦、增益、白平衡这类控制项在默认值处回到 Auto。
         /// 等价于 <see cref="GetCameraPropertyValue"/>(<see cref="BoothCameraProperty.Brightness"/>)，
         /// 保留是为了与早期代码兼容。setter 会异步把值应用到硬件。
         /// 摄像头不支持时 setter 静默忽略。
@@ -130,10 +131,10 @@ namespace Ink_Canvas.Helpers
 
         // --- 统一属性 API（推荐新代码使用）---
 
-        /// <summary>当前摄像头所有属性的支持状态与归一化值（-100..100，0=默认（Auto））。需先 ProbeCameraPropertiesAsync。</summary>
+        /// <summary>当前摄像头所有属性的支持状态与归一化值（-100..100，0=驱动默认）。需先 ProbeCameraPropertiesAsync。</summary>
         IReadOnlyDictionary<BoothCameraProperty, CameraPropState> CameraProperties { get; }
 
-        /// <summary>读取指定属性的归一化值（-100..100，0=默认（Auto））。未支持/未探测时返回 0。</summary>
+        /// <summary>读取指定属性的归一化值（-100..100，0=驱动默认）。未支持/未探测时返回 0。</summary>
         int GetCameraPropertyValue(BoothCameraProperty prop);
 
         /// <summary>
@@ -191,9 +192,12 @@ namespace Ink_Canvas.Helpers
         public int HwMax;
         /// <summary>硬件默认值。</summary>
         public int HwDefault;
-        /// <summary>摄像头是否支持 Auto（自动）模式。归一化值为 0 时优先写 Auto 让摄像头回到自动控制，而非锁死在 Manual+默认值。</summary>
+        /// <summary>
+        /// 摄像头是否支持 Auto（自动）模式。曝光、对焦、增益、白平衡在归一化值为 0 时优先写 Auto；
+        /// 亮度、对比度、饱和度等图像属性仍写 Manual + DefaultValue。
+        /// </summary>
         public bool SupportsAuto;
-        /// <summary>归一化值 -100..100，0=默认（Auto）。+100=max，-100=min。</summary>
+        /// <summary>归一化值 -100..100，0=驱动默认。+100=max，-100=min。</summary>
         public int NormalizedValue;
     }
 

@@ -390,6 +390,36 @@ namespace WPFMediaKit.DirectShow.Controls
             MediaPlayerBase.Dispatcher.BeginInvoke((Action)(() => VideoCapturePlayer.ShowCapturePropertyPages(hwnd)));
         }
 
+        /// <summary>
+        /// Queues an IAMVideoProcAmp write on the capture graph's own dispatcher.
+        /// Returns false before the graph owns a running video source, allowing the host
+        /// to fall back to its idle property-probe graph.
+        /// </summary>
+        public bool QueueVideoProcAmp(
+            VideoProcAmpProperty property,
+            int value,
+            VideoProcAmpFlags flags)
+        {
+            var player = VideoCapturePlayer;
+            if (player == null || !HasVideo) return false;
+            player.Dispatcher.BeginInvoke(new Action(() => player.SetVideoProcAmp(property, value, flags)));
+            return true;
+        }
+
+        /// <summary>
+        /// Queues an IAMCameraControl write on the capture graph's own dispatcher.
+        /// </summary>
+        public bool QueueCameraControl(
+            CameraControlProperty property,
+            int value,
+            CameraControlFlags flags)
+        {
+            var player = VideoCapturePlayer;
+            if (player == null || !HasVideo) return false;
+            player.Dispatcher.BeginInvoke(new Action(() => player.SetCameraControl(property, value, flags)));
+            return true;
+        }
+
         protected override MediaPlayerBase OnRequestMediaPlayer()
         {
             return new VideoCapturePlayer();

@@ -837,7 +837,7 @@ namespace Ink_Canvas
 
         /// <summary>
         /// 视频展台亮度（曝光度）归一化值，范围 -100..100，0 为摄像头默认。
-        /// 通过 DirectShow IAMVideoProcAmp.Brightness 写入摄像头硬件；摄像头不支持时 UI 自动禁用滑块。
+        /// 默认通过 Manual + DefaultValue 写入 IAMVideoProcAmp.Brightness；摄像头不支持时 UI 自动禁用滑块。
         /// </summary>
         [JsonProperty("videoPresenterBrightness")]
         public int VideoPresenterBrightness { get; set; } = 0;
@@ -850,7 +850,7 @@ namespace Ink_Canvas
         [JsonProperty("videoPresenterSaturation")]
         public int VideoPresenterSaturation { get; set; } = 0;
 
-        /// <summary>色温（白平衡），-100..100，0=默认。IAMVideoProcAmp.WhiteBalance，写入时切到 Manual。</summary>
+        /// <summary>色温（白平衡），-100..100，0=默认 Auto，非 0 写入 IAMVideoProcAmp.WhiteBalance Manual。</summary>
         [JsonProperty("videoPresenterWhiteBalance")]
         public int VideoPresenterWhiteBalance { get; set; } = 0;
 

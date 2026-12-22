@@ -74,7 +74,8 @@ namespace InkCanvas.Calibration.Tests
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat,
                 HandyWindowChromeKeepsNativeAnimationStyles, InstallationPathGuardRejectsTransferFolders,
                 InkResourceCacheTests.RunAll, HotkeyRegistrationTests.RunAll, FloatingBarEdgeFlip,
-                StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, InkGeometrySemanticTests.RunAll,
+                StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, CameraPropertyPolicyTests.RunAll,
+                InkGeometrySemanticTests.RunAll,
                 GpuInkRendererTests.RunAll };
             if (Array.IndexOf(args, "--gpu-ink-only") >= 0) tests = new Action[] { GpuInkRendererTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
@@ -95,6 +96,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--calibration-only") >= 0) tests = new Action[] { TouchCalibrationTests.RunAll };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory };
             if (Array.IndexOf(args, "--camera-provider-only") >= 0) tests = new Action[] { CameraProviderRegistryTests.RunAll };
+            if (Array.IndexOf(args, "--camera-property-only") >= 0) tests = new Action[] { CameraPropertyPolicyTests.RunAll };
             if (Array.IndexOf(args, "--geometry-only") >= 0) tests = new Action[] { InkGeometrySemanticTests.RunAll };
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, PptOpacityUpdateWaitsForDispatcher };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
