@@ -1,5 +1,6 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Ink.Gpu;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -54,6 +55,9 @@ namespace Ink_Canvas
         private bool _canvasGestureDeferredGpuOnly;
         private bool _canvasGestureCompactAffineHistory;
         private CompactAffineGestureHistory _canvasGestureCommittedAffine;
+        private long _zoomDiagDeferredSession;
+        private long _zoomDiagDeferredUpdates;
+        private string _canvasGestureDiagSource = "unknown";
 
         private sealed class CompactAffineGestureHistory
         {
@@ -313,14 +317,36 @@ namespace Ink_Canvas
         /// </summary>
         private bool TryBeginDeferredCanvasGesturePreview()
         {
-            if (_canvasGestureDeferredActive || (currentMode != 0 && !IsGpuInkActive)
-                || (IsBoardRoamingMode && !_isBoardWheelGesture)
-                || _isVideoPresenterSpecialMode || _pluginCanvasGestureHandler != null
-                || _canvasGestureStrokePoints == null || InkCanvasGridForInkReplay == null)
+            string rejectReason = null;
+            if (_canvasGestureDeferredActive) rejectReason = "already-active";
+            else if (currentMode != 0 && !IsGpuInkActive) rejectReason = "non-gpu-mode";
+            else if (IsBoardRoamingMode && !_isBoardWheelGesture) rejectReason = "board-roaming-non-wheel";
+            else if (_isVideoPresenterSpecialMode) rejectReason = "video-presenter";
+            else if (_pluginCanvasGestureHandler != null) rejectReason = "plugin-handler";
+            else if (_canvasGestureStrokePoints == null) rejectReason = "history-not-ready";
+            else if (InkCanvasGridForInkReplay == null) rejectReason = "canvas-grid-missing";
+            if (rejectReason != null)
+            {
+                if (_canvasGestureStrokePoints != null && rejectReason != "already-active")
+                {
+                    GpuInkZoomDiagnostics.WarningThrottled(
+                        $"gesture-preview-reject-{rejectReason}",
+                        "gesture-deferred-rejected",
+                        $"source={_canvasGestureDiagSource} reason={rejectReason} " +
+                        $"currentMode={currentMode} gpuActive={IsGpuInkActive} " +
+                        $"boardRoam={IsBoardRoamingMode} wheel={_isBoardWheelGesture} " +
+                        $"video={_isVideoPresenterSpecialMode} plugin={_pluginCanvasGestureHandler != null} " +
+                        $"grid={(InkCanvasGridForInkReplay != null)} " +
+                        $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}",
+                        300);
+                }
                 return false;
+            }
 
             if (IsGpuInkActive)
             {
+                _zoomDiagDeferredSession++;
+                _zoomDiagDeferredUpdates = 0;
                 _canvasGestureDeferredTarget = null;
                 _canvasGestureDeferredOriginalTransform = null;
                 _canvasGestureDeferredOriginalCacheMode = null;
@@ -328,6 +354,11 @@ namespace Ink_Canvas
                 _committedGestureMatrix = Matrix.Identity;
                 _canvasGestureDeferredGpuOnly = true;
                 _canvasGestureDeferredActive = true;
+                GpuInkZoomDiagnostics.Trace("gesture-deferred-begin",
+                    $"session={_zoomDiagDeferredSession} source={_canvasGestureDiagSource} " +
+                    $"path=gpuOnly currentMode={currentMode} boardRoam={IsBoardRoamingMode} " +
+                    $"wheel={_isBoardWheelGesture} strokes={inkCanvas?.Strokes.Count ?? 0} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
                 return true;
             }
 
@@ -342,6 +373,8 @@ namespace Ink_Canvas
             _canvasGestureDeferredMatrix = Matrix.Identity;
             _committedGestureMatrix = Matrix.Identity;
             _canvasGestureDeferredGpuOnly = false;
+            _zoomDiagDeferredSession++;
+            _zoomDiagDeferredUpdates = 0;
             if (CommittedInkLayer != null)
                 CommittedInkLayer.RenderTransform = Transform.Identity;
             target.SetCurrentValue(UIElement.RenderTransformProperty, new MatrixTransform(Matrix.Identity));
@@ -355,6 +388,12 @@ namespace Ink_Canvas
                 });
             }
             _canvasGestureDeferredActive = true;
+            GpuInkZoomDiagnostics.Trace("gesture-deferred-begin",
+                $"session={_zoomDiagDeferredSession} source={_canvasGestureDiagSource} " +
+                $"path=renderTransform currentMode={currentMode} boardRoam={IsBoardRoamingMode} " +
+                $"wheel={_isBoardWheelGesture} strokes={inkCanvas?.Strokes.Count ?? 0} " +
+                $"target={target.GetType().Name} " +
+                $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
             return true;
         }
 
@@ -362,6 +401,10 @@ namespace Ink_Canvas
         {
             if (!_canvasGestureDeferredActive) return;
 
+            long started = GpuInkZoomDiagnostics.StartTiming();
+            long update = ++_zoomDiagDeferredUpdates;
+            if (string.IsNullOrEmpty(_canvasGestureDiagSource))
+                _canvasGestureDiagSource = "unknown";
             _canvasGestureDeferredMatrix = Matrix.Multiply(_canvasGestureDeferredMatrix, deltaMatrix);
             if (_canvasGestureDeferredGpuOnly)
             {
@@ -379,6 +422,47 @@ namespace Ink_Canvas
 
             if (enableZoom && (Math.Abs(scale.X - 1) > 1e-9 || Math.Abs(scale.Y - 1) > 1e-9))
                 PreviewGestureTipScale(scale.X, scale.Y, applyToStrokes: false);
+
+            bool invalidMatrix = !double.IsFinite(_canvasGestureDeferredMatrix.M11)
+                || !double.IsFinite(_canvasGestureDeferredMatrix.M12)
+                || !double.IsFinite(_canvasGestureDeferredMatrix.M21)
+                || !double.IsFinite(_canvasGestureDeferredMatrix.M22)
+                || !double.IsFinite(_canvasGestureDeferredMatrix.OffsetX)
+                || !double.IsFinite(_canvasGestureDeferredMatrix.OffsetY)
+                || !_canvasGestureDeferredMatrix.HasInverse;
+            double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(started);
+            if (invalidMatrix)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("gesture-deferred-invalid-matrix",
+                    "gesture-deferred-invalid-matrix",
+                    $"session={_zoomDiagDeferredSession} update={update} " +
+                    $"source={_canvasGestureDiagSource} delta={GpuInkZoomDiagnostics.Matrix(deltaMatrix)} " +
+                    $"accumulated={GpuInkZoomDiagnostics.Matrix(_canvasGestureDeferredMatrix)} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}",
+                    100);
+            }
+            if (_canvasGestureDeferredGpuOnly && _gpuInkHost != null
+                && !_gpuInkHost.HasPreviewTransform)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("gesture-missing-host-preview",
+                    "gesture-missing-host-preview",
+                    $"session={_zoomDiagDeferredSession} update={update} " +
+                    $"source={_canvasGestureDiagSource} " +
+                    $"accumulated={GpuInkZoomDiagnostics.Matrix(_canvasGestureDeferredMatrix)} " +
+                    $"{_gpuInkHost.DescribeZoomBuffers()} {_gpuInkHost.DescribeZoomPreviewState()}",
+                    150);
+            }
+            if (invalidMatrix || GpuInkZoomDiagnostics.ShouldTraceSample(update, 6, 8))
+            {
+                GpuInkZoomDiagnostics.Trace("gesture-deferred-update",
+                    $"session={_zoomDiagDeferredSession} update={update} " +
+                    $"source={_canvasGestureDiagSource} gpuOnly={_canvasGestureDeferredGpuOnly} " +
+                    $"delta={GpuInkZoomDiagnostics.Matrix(deltaMatrix)} " +
+                    $"accumulated={GpuInkZoomDiagnostics.Matrix(_canvasGestureDeferredMatrix)} " +
+                    $"scale={GpuInkZoomDiagnostics.Vector(scale)} enableZoom={enableZoom} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
+            }
         }
 
         /// <summary>
@@ -405,6 +489,12 @@ namespace Ink_Canvas
         {
             if (!_canvasGestureDeferredActive) return;
 
+            long diagStarted = GpuInkZoomDiagnostics.StartTiming();
+            long diagSession = _zoomDiagDeferredSession;
+            long diagUpdates = _zoomDiagDeferredUpdates;
+            long diagDrawsBefore = _gpuInkHost?.VisualPreviewDrawCount ?? -1;
+            long diagBuildsBefore = _gpuInkHost?.Engine?.SceneCacheBuildCount ?? -1;
+            int diagStrokeCount = inkCanvas?.Strokes.Count ?? -1;
             var target = _canvasGestureDeferredTarget;
             var originalTransform = _canvasGestureDeferredOriginalTransform;
             var originalCacheMode = _canvasGestureDeferredOriginalCacheMode;
@@ -413,6 +503,11 @@ namespace Ink_Canvas
             bool changed = !matrix.IsIdentity;
             bool wasSelfRendering = _committedInkSelfRender;
             bool previousApplying = _isApplyingCanvasGesture;
+            GpuInkZoomDiagnostics.Trace("gesture-deferred-commit-begin",
+                $"session={diagSession} updates={diagUpdates} source={_canvasGestureDiagSource} " +
+                $"gpuOnly={wasGpuOnly} changed={changed} strokes={diagStrokeCount} " +
+                $"matrix={GpuInkZoomDiagnostics.Matrix(matrix)} " +
+                $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
             _canvasGestureDeferredActive = false;
             _canvasGestureDeferredGpuOnly = false;
             _canvasGestureDeferredTarget = null;
@@ -421,6 +516,7 @@ namespace Ink_Canvas
             _canvasGestureDeferredMatrix = Matrix.Identity;
 
             _isApplyingCanvasGesture = true;
+            string diagOutcome = "ok";
             try
             {
                 if (changed && inkCanvas != null)
@@ -470,6 +566,7 @@ namespace Ink_Canvas
             }
             catch (Exception ex)
             {
+                diagOutcome = "exception";
                 LogHelper.WriteLogToFile($"Deferred canvas gesture commit failed: {ex}", LogHelper.LogType.Warning);
             }
             finally
@@ -490,6 +587,22 @@ namespace Ink_Canvas
                         RebuildCommittedStrokeVisuals();
                         _committedRebuildNeeded = false;
                     }
+                }
+                double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
+                long drawsAfter = _gpuInkHost?.VisualPreviewDrawCount ?? -1;
+                long buildsAfter = _gpuInkHost?.Engine?.SceneCacheBuildCount ?? -1;
+                string details =
+                    $"session={diagSession} updates={diagUpdates} source={_canvasGestureDiagSource} " +
+                    $"outcome={diagOutcome} gpuOnly={wasGpuOnly} changed={changed} " +
+                    $"strokes={diagStrokeCount} draws={diagDrawsBefore}->{drawsAfter} " +
+                    $"sceneBuilds={diagBuildsBefore}->{buildsAfter} " +
+                    $"matrix={GpuInkZoomDiagnostics.Matrix(matrix)} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}";
+                GpuInkZoomDiagnostics.Trace("gesture-deferred-commit", details);
+                if (elapsed >= 40)
+                {
+                    GpuInkZoomDiagnostics.Warning("gesture-deferred-commit-slow", details);
                 }
             }
         }
@@ -800,6 +913,8 @@ namespace Ink_Canvas
         {
             CommitDeferredCanvasGesturePreview();
             if (_canvasGestureStrokePoints == null) return;
+            long diagStarted = GpuInkZoomDiagnostics.StartTiming();
+            int diagSourceStrokes = _canvasGestureStrokePoints.Count;
             var compactAffine = _canvasGestureCommittedAffine;
             _canvasGestureCommittedAffine = null;
             var presentStrokes = new HashSet<Stroke>(inkCanvas.Strokes, ReferenceEqualityComparer.Instance);
@@ -816,6 +931,18 @@ namespace Ink_Canvas
                     compactAffine.Matrix,
                     _canvasGestureDrawingAttributes,
                     elements);
+                double compactElapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
+                string compactDetails =
+                    $"source={_canvasGestureDiagSource} compact=true " +
+                    $"sourceStrokes={diagSourceStrokes} strokes={compactAffine.Strokes.Count} " +
+                    $"elements={elements.Count} " +
+                    $"matrix={GpuInkZoomDiagnostics.Matrix(compactAffine.Matrix)} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(compactElapsed)} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}";
+                GpuInkZoomDiagnostics.Trace("gesture-history-commit", compactDetails);
+                if (compactElapsed >= 40)
+                    GpuInkZoomDiagnostics.Warning("gesture-history-commit-slow", compactDetails);
+                _canvasGestureDiagSource = "unknown";
                 return;
             }
 
@@ -837,6 +964,17 @@ namespace Ink_Canvas
             }
             if (points.Count > 0 || attributes.Count > 0 || elements.Count > 0)
                 timeMachine.CommitStrokeManipulationHistory(points, attributes, elements);
+            double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
+            string details =
+                $"source={_canvasGestureDiagSource} compact=false " +
+                $"sourceStrokes={diagSourceStrokes} pointChanges={points.Count} " +
+                $"attributeChanges={attributes.Count} elements={elements.Count} " +
+                $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
+                $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}";
+            GpuInkZoomDiagnostics.Trace("gesture-history-commit", details);
+            if (elapsed >= 40)
+                GpuInkZoomDiagnostics.Warning("gesture-history-commit-slow", details);
+            _canvasGestureDiagSource = "unknown";
         }
     }
 }

@@ -2300,6 +2300,7 @@ namespace Ink_Canvas
                 _isApplyingCanvasGesture = true;
                 try
                 {
+                    _canvasGestureDiagSource = "raw-touch";
                     ApplyCanvasGestureTransformation(matrix,
                         enableZoom ? new Vector(scale, scale) : new Vector(1, 1), enableZoom);
                 }

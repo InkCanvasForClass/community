@@ -83,6 +83,14 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _viewportPreviewValid;
         private bool _showingViewportPreview;
         private long _visualPreviewDrawCount;
+        private long _zoomDiagPreviewSession;
+        private long _zoomDiagTransformAttempts;
+        private long _zoomDiagSelectionFrames;
+        private long _zoomDiagSelectionDraws;
+        private long _zoomDiagTransformSessionFrames;
+        private long _zoomDiagTransformActiveFrames;
+        private bool _zoomDiagTransformSessionActive;
+        private string _zoomDiagLastTransformOutcome = string.Empty;
 
         private BitmapSource _selectionBaseBitmap;
         private Rect _selectionBaseBounds = Rect.Empty;
@@ -124,6 +132,44 @@ namespace Ink_Canvas.Ink.Gpu
         internal Transform VisualTransform => _gpuVisual.Transform;
         internal GpuInkD3D11Engine Engine => _engine;
         internal long VisualPreviewDrawCount => _visualPreviewDrawCount;
+
+        internal string DescribeZoomPreviewState()
+        {
+            int pixelWidth = _engine?.PixelWidth ?? 0;
+            int pixelHeight = _engine?.PixelHeight ?? 0;
+            long sceneBuilds = _engine?.SceneCacheBuildCount ?? -1;
+            int sceneSegments = _engine?.SceneSourceSegmentCount ?? -1;
+            bool pending = _fullRedrawNeeded || _hasDirtyRect || _surfaceResizeNeeded
+                || _dirtyStrokes.Count > 0 || _pendingAppend.Count > 0;
+            string transform = _gpuVisual.Transform == null
+                ? "null"
+                : GpuInkZoomDiagnostics.Matrix(_gpuVisual.Transform.Value);
+            return
+                $"gpu(active={IsActive} hw={IsHardware} d3d={UsingD3DImage} size={pixelWidth}x{pixelHeight} " +
+                $"visual={_visualPreviewActive} hasTransform={_hasPreviewTransform} held={_heldWorldPreview} " +
+                $"showWorld={_showingWorldPreview} showViewport={_showingViewportPreview} " +
+                $"worldValid={_worldPreviewValid} viewportValid={_viewportPreviewValid} " +
+                $"draws={_visualPreviewDrawCount} sessions={_zoomDiagPreviewSession} " +
+                $"sceneBuilds={sceneBuilds} sceneSourceSegs={sceneSegments} pending={pending} " +
+                $"full={_fullRedrawNeeded} dirtyRect={_hasDirtyRect} dirtyStrokes={_dirtyStrokes.Count} " +
+                $"pendingAppend={_pendingAppend.Count} batch={_batchDepth} " +
+                $"selectionActive={_selectionPreviewActive} selectionHeld={_selectionPreviewHeld} " +
+                $"selectionShown={_selectionPreviewDisplayed} visualMatrix={transform})";
+        }
+
+        internal string DescribeZoomBuffers()
+        {
+            return
+                $"buffers(world={GpuInkZoomDiagnostics.Bitmap(_worldPreviewBitmap)} " +
+                $"worldBounds={GpuInkZoomDiagnostics.Rect(_worldPreviewBounds)} " +
+                $"worldBase={GpuInkZoomDiagnostics.Matrix(_worldPreviewBaseMatrix)} " +
+                $"overlaySources={_worldPreviewOverlaySources.Count} overlayPoints={_worldPreviewOverlayPointCount} " +
+                $"viewport={GpuInkZoomDiagnostics.Bitmap(_viewportPreviewBitmap)} " +
+                $"viewportBounds={GpuInkZoomDiagnostics.Rect(_viewportPreviewBounds)} " +
+                $"viewportBase={GpuInkZoomDiagnostics.Matrix(_viewportPreviewBaseMatrix)} " +
+                $"dpi={GpuInkZoomDiagnostics.Number(_dpiX)}x{GpuInkZoomDiagnostics.Number(_dpiY)} " +
+                $"sceneVersion={_sceneVersion})";
+        }
 
         internal string DescribeHudStatus()
         {
@@ -284,6 +330,19 @@ namespace Ink_Canvas.Ink.Gpu
         public bool BeginSelectionPreview(StrokeCollection selected)
         {
             if (_disposed || !IsActive || selected == null || selected.Count == 0) return false;
+            long diagStarted = GpuInkZoomDiagnostics.StartTiming();
+            long diagDrawsBefore = _zoomDiagSelectionDraws;
+            _zoomDiagSelectionFrames = 0;
+
+            void TraceBegin(string outcome, int sourceCount, int previewSourceCount)
+            {
+                GpuInkZoomDiagnostics.Trace("host-selection-preview-begin",
+                    $"outcome={outcome} requestedStrokes={selected.Count} sourceStrokes={sourceCount} " +
+                    $"previewSources={previewSourceCount} selectionDraws={diagDrawsBefore}->{_zoomDiagSelectionDraws} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted))} " +
+                    $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}");
+            }
+
             CancelHeldPreviewSettlement();
 
             if (_selectionPreviewBitmap != null
@@ -307,11 +366,14 @@ namespace Ink_Canvas.Ink.Gpu
                     _selectionPreviewDisplayed = false;
                     _flushScheduled = false;
                     DrawSelectionPreview();
+                    TraceBegin("reused", _selectionPreviewSources.Count, _selectionPreviewSourceSet.Count);
                     return true;
                 }
             }
 
             if (!CreateSelectionPreviewBitmaps(selected)) return false;
+            int diagSourceCount = _selectionPreviewSources.Count;
+            int diagPreviewSourceCount = _selectionPreviewSourceSet.Count;
             _selectionTransformBaseline = Matrix.Identity;
             _selectionPreviewStartedHeld = false;
             _selectionPreviewMatrix = Matrix.Identity;
@@ -319,6 +381,7 @@ namespace Ink_Canvas.Ink.Gpu
             _selectionPreviewHeld = false;
             _flushScheduled = false;
             DrawSelectionPreview();
+            TraceBegin("created", diagSourceCount, diagPreviewSourceCount);
             return true;
         }
 
@@ -329,6 +392,10 @@ namespace Ink_Canvas.Ink.Gpu
         public void CancelSelectionPreviewGesture()
         {
             if (_disposed || !_selectionPreviewActive) return;
+            GpuInkZoomDiagnostics.Trace("host-selection-gesture-cancel",
+                $"frames={_zoomDiagSelectionFrames} " +
+                $"matrix={GpuInkZoomDiagnostics.Matrix(_selectionPreviewMatrix)} " +
+                DescribeZoomPreviewState());
             _selectionPreviewActive = false;
             if (_selectionPreviewStartedHeld && _selectionPreviewDisplayed
                 && _selectionPreviewBitmap != null)
@@ -359,8 +426,29 @@ namespace Ink_Canvas.Ink.Gpu
             if (_disposed || (!_selectionPreviewActive && !_selectionPreviewHeld)
                 || !_selectionPreviewDisplayed || _selectionPreviewBitmap == null)
                 return;
+            long started = GpuInkZoomDiagnostics.StartTiming();
+            long frame = ++_zoomDiagSelectionFrames;
             _selectionPreviewMatrix = Matrix.Multiply(_selectionTransformBaseline, deltaFromGestureStart);
             DrawSelectionPreview();
+            bool finite = IsFiniteMatrix(_selectionPreviewMatrix) && _selectionPreviewMatrix.HasInverse;
+            if (!finite)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("selection-preview-invalid-matrix",
+                    "host-selection-invalid-matrix",
+                    $"frame={frame} delta={GpuInkZoomDiagnostics.Matrix(deltaFromGestureStart)} " +
+                    $"matrix={GpuInkZoomDiagnostics.Matrix(_selectionPreviewMatrix)} " +
+                    DescribeZoomPreviewState(),
+                    150);
+            }
+            if (!finite || GpuInkZoomDiagnostics.ShouldTraceSample(frame, 6, 8))
+            {
+                GpuInkZoomDiagnostics.Trace("host-selection-transform",
+                    $"frame={frame} delta={GpuInkZoomDiagnostics.Matrix(deltaFromGestureStart)} " +
+                    $"matrix={GpuInkZoomDiagnostics.Matrix(_selectionPreviewMatrix)} " +
+                    $"selectionDraws={_zoomDiagSelectionDraws} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}");
+            }
         }
 
         /// <summary>
@@ -371,6 +459,10 @@ namespace Ink_Canvas.Ink.Gpu
         {
             if (_disposed || (!_selectionPreviewActive && !_selectionPreviewHeld))
                 return false;
+            long diagStarted = GpuInkZoomDiagnostics.StartTiming();
+            long diagFrames = _zoomDiagSelectionFrames;
+            long diagDrawsBefore = _zoomDiagSelectionDraws;
+            var diagMatrix = _selectionPreviewMatrix;
             _applyingSelectionTransform = true;
             _selectionPreviewActive = false;
             _selectionPreviewHeld = true;
@@ -386,6 +478,11 @@ namespace Ink_Canvas.Ink.Gpu
             }
             if (_selectionPreviewDisplayed) DrawSelectionPreview();
             ScheduleHeldPreviewSettlement();
+            GpuInkZoomDiagnostics.Trace("host-selection-commit",
+                $"frames={diagFrames} selectionDraws={diagDrawsBefore}->{_zoomDiagSelectionDraws} " +
+                $"matrix={GpuInkZoomDiagnostics.Matrix(diagMatrix)} " +
+                $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted))} " +
+                DescribeZoomPreviewState());
             return true;
         }
 
@@ -394,6 +491,10 @@ namespace Ink_Canvas.Ink.Gpu
             if (_disposed || (!_selectionPreviewActive && !_selectionPreviewHeld
                 && !_selectionPreviewDisplayed))
                 return;
+            GpuInkZoomDiagnostics.Trace("host-selection-cancel",
+                $"restoreEngine={restoreEngineVisual} frames={_zoomDiagSelectionFrames} " +
+                $"matrix={GpuInkZoomDiagnostics.Matrix(_selectionPreviewMatrix)} " +
+                DescribeZoomPreviewState());
             ClearSelectionPreviewData();
             if (restoreEngineVisual)
                 RestoreEngineVisual();
@@ -418,23 +519,101 @@ namespace Ink_Canvas.Ink.Gpu
             _selectionPreviewEngineWasCurrent = false;
         }
 
+        private void BeginZoomDiagTransformSession()
+        {
+            _zoomDiagPreviewSession++;
+            _zoomDiagTransformSessionFrames = 0;
+            _zoomDiagTransformActiveFrames = 0;
+            _zoomDiagTransformSessionActive = true;
+            _zoomDiagLastTransformOutcome = string.Empty;
+        }
+
+        private void TraceZoomDiagTransform(string outcome, Matrix matrix, long started,
+            string detail, bool beginSession)
+        {
+            double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(started);
+            bool startedSession = beginSession || !_zoomDiagTransformSessionActive;
+            if (startedSession) BeginZoomDiagTransformSession();
+            _zoomDiagTransformSessionFrames++;
+            if (outcome == "visual-transform" || outcome == "selection-layered-transform")
+                _zoomDiagTransformActiveFrames++;
+            bool outcomeChanged = !string.Equals(_zoomDiagLastTransformOutcome, outcome, StringComparison.Ordinal);
+            bool sampled = GpuInkZoomDiagnostics.ShouldTraceSample(
+                _zoomDiagTransformSessionFrames, firstSamples: 4, every: 8);
+            if (startedSession || outcomeChanged || sampled)
+            {
+                string extra = startedSession || outcomeChanged
+                    ? $" {DescribeZoomBuffers()}"
+                    : string.Empty;
+                GpuInkZoomDiagnostics.Trace("host-preview-transform",
+                    $"session={_zoomDiagPreviewSession} frame={_zoomDiagTransformSessionFrames} " +
+                    $"attempt={_zoomDiagTransformAttempts} outcome={outcome} " +
+                    $"detail={detail ?? "none"} {GpuInkZoomDiagnostics.Matrix(matrix)} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)}" +
+                    $"{extra} {DescribeZoomPreviewState()}");
+            }
+            if (elapsed >= 24)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("host-preview-frame-slow",
+                    "host-preview-frame-slow",
+                    $"session={_zoomDiagPreviewSession} frame={_zoomDiagTransformSessionFrames} " +
+                    $"outcome={outcome} ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
+                    $"{GpuInkZoomDiagnostics.Matrix(matrix)} {DescribeZoomPreviewState()}",
+                    250);
+            }
+            _zoomDiagLastTransformOutcome = outcome;
+        }
+
+        private void EndZoomDiagTransformSession(string reason)
+        {
+            if (!_zoomDiagTransformSessionActive) return;
+            GpuInkZoomDiagnostics.Trace("host-preview-session-end",
+                $"session={_zoomDiagPreviewSession} reason={reason} " +
+                $"frames={_zoomDiagTransformSessionFrames} activeFrames={_zoomDiagTransformActiveFrames} " +
+                $"{DescribeZoomPreviewState()}");
+            _zoomDiagTransformSessionActive = false;
+            _zoomDiagTransformSessionFrames = 0;
+            _zoomDiagTransformActiveFrames = 0;
+            _zoomDiagLastTransformOutcome = string.Empty;
+        }
+
         public void SetPreviewTransform(Matrix dipTransform)
         {
             if (_disposed) return;
+            long attempt = ++_zoomDiagTransformAttempts;
+            long started = GpuInkZoomDiagnostics.StartTiming();
             if (!double.IsFinite(dipTransform.M11) || !double.IsFinite(dipTransform.M12)
                 || !double.IsFinite(dipTransform.M21) || !double.IsFinite(dipTransform.M22)
                 || !double.IsFinite(dipTransform.OffsetX) || !double.IsFinite(dipTransform.OffsetY)
                 || !dipTransform.HasInverse)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("host-preview-invalid",
+                    "host-preview-invalid",
+                    $"attempt={attempt} finite={IsFiniteMatrix(dipTransform)} " +
+                    $"invertible={dipTransform.HasInverse} {GpuInkZoomDiagnostics.Matrix(dipTransform)} " +
+                    $"{DescribeZoomPreviewState()}",
+                    250);
                 return;
+            }
 
             // A selection gesture owns its own selected-layer transform. A board roam must
             // finish (or cancel) first instead of silently transforming both layers together.
-            if (_selectionPreviewActive && !_selectionPreviewHeld) return;
+            if (_selectionPreviewActive && !_selectionPreviewHeld)
+            {
+                GpuInkZoomDiagnostics.TraceThrottled("host-preview-selection-block",
+                    "host-preview-selection-block",
+                    $"attempt={attempt} {GpuInkZoomDiagnostics.Matrix(dipTransform)} " +
+                    $"{DescribeZoomPreviewState()}",
+                    250);
+                return;
+            }
             if (!_selectionPreviewActive && !_selectionPreviewHeld)
                 ClearSelectionPreviewData();
 
             if (dipTransform.IsIdentity)
             {
+                GpuInkZoomDiagnostics.Trace("host-preview-identity",
+                    $"attempt={attempt} {DescribeZoomPreviewState()}");
                 ClearPreviewTransform();
                 return;
             }
@@ -461,6 +640,8 @@ namespace Ink_Canvas.Ink.Gpu
                 }
                 else
                 {
+                    bool startedSession = !_zoomDiagTransformSessionActive;
+                    if (startedSession) BeginZoomDiagTransformSession();
                     _visualPreviewActive = true;
                     CancelHeldPreviewSettlement();
                     _hasPreviewTransform = true;
@@ -475,26 +656,61 @@ namespace Ink_Canvas.Ink.Gpu
                             DrawVisualPreviewBitmap();
                         SetVisualTransform(dipTransform);
                     }
+                    TraceZoomDiagTransform(
+                        _selectionPreviewDisplayed ? "selection-layered-transform" : "visual-transform",
+                        dipTransform, started,
+                        $"selection={_selectionPreviewDisplayed} continueHeld={continueHeld} " +
+                        $"continueSelection={continueSelection}",
+                        beginSession: false);
                     return;
                 }
             }
 
+            bool startedExactSession = !_zoomDiagTransformSessionActive;
+            string fallbackReason = wantsVisualPreview
+                ? "preview-allocation-failed"
+                : "visual-preview-not-ready";
+            if (startedExactSession)
+            {
+                GpuInkZoomDiagnostics.Warning("host-preview-exact-fallback",
+                    $"attempt={attempt} reason={fallbackReason} {GpuInkZoomDiagnostics.Matrix(dipTransform)} " +
+                    $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}");
+            }
             _hasPreviewTransform = true;
             _previewMatrix = dipTransform;
             _fullRedrawNeeded = true;
             if (_batchDepth == 0)
                 ScheduleFlush();
+            TraceZoomDiagTransform("exact-gpu-transform", dipTransform, started,
+                $"reason={fallbackReason} scheduled={_batchDepth == 0}",
+                beginSession: startedExactSession);
         }
 
         public void ClearPreviewTransform(bool flushIfNeeded = false)
         {
             if (_disposed) return;
             if (!_hasPreviewTransform) return;
+            long started = GpuInkZoomDiagnostics.StartTiming();
             bool wasVisualPreview = _visualPreviewActive;
             var previewMatrix = _previewMatrix;
+            GpuInkZoomDiagnostics.Trace("host-preview-clear-begin",
+                $"flushIfNeeded={flushIfNeeded} visual={wasVisualPreview} " +
+                $"{GpuInkZoomDiagnostics.Matrix(previewMatrix)} {DescribeZoomPreviewState()}");
             _visualPreviewActive = false;
             _hasPreviewTransform = false;
             _previewMatrix = Matrix.Identity;
+
+            void TraceClearEnd(string outcome, string extra = null)
+            {
+                EndZoomDiagTransformSession(outcome);
+                GpuInkZoomDiagnostics.Trace("host-preview-clear",
+                    $"outcome={outcome} visual={wasVisualPreview} " +
+                    $"{GpuInkZoomDiagnostics.Matrix(previewMatrix)} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    $"{(string.IsNullOrEmpty(extra) ? string.Empty : extra + " ")}" +
+                    DescribeZoomPreviewState());
+            }
+
             if (wasVisualPreview)
             {
                 bool committed = _dirtyStrokes.Count > 0 || _fullRedrawNeeded || _pendingAppend.Count > 0;
@@ -517,6 +733,8 @@ namespace Ink_Canvas.Ink.Gpu
                     {
                         _gpuVisual.Transform = null;
                     }
+                    TraceClearEnd("selection-held",
+                        $"committed={committed} worldBase={GpuInkZoomDiagnostics.Matrix(_worldPreviewBaseMatrix)}");
                     return;
                 }
                 if (committed)
@@ -536,6 +754,9 @@ namespace Ink_Canvas.Ink.Gpu
                     DrawVisualPreviewBitmap();
                     SetVisualTransform(null);
                     ScheduleHeldPreviewSettlement();
+                    TraceClearEnd("held-preview",
+                        $"committed={committed} worldBase={GpuInkZoomDiagnostics.Matrix(_worldPreviewBaseMatrix)} " +
+                        $"viewportBase={GpuInkZoomDiagnostics.Matrix(_viewportPreviewBaseMatrix)}");
                     return;
                 }
                 _heldWorldPreview = false;
@@ -547,6 +768,7 @@ namespace Ink_Canvas.Ink.Gpu
                     else
                         ScheduleFlush();
                 }
+                TraceClearEnd("restored-engine", $"committed={committed}");
                 return;
             }
             _fullRedrawNeeded = true;
@@ -557,6 +779,16 @@ namespace Ink_Canvas.Ink.Gpu
                 else
                     ScheduleFlush();
             }
+            TraceClearEnd("exact-scheduled",
+                $"worldBase={GpuInkZoomDiagnostics.Matrix(_worldPreviewBaseMatrix)} " +
+                $"viewportBase={GpuInkZoomDiagnostics.Matrix(_viewportPreviewBaseMatrix)}");
+        }
+
+        private static bool IsFiniteMatrix(Matrix matrix)
+        {
+            return double.IsFinite(matrix.M11) && double.IsFinite(matrix.M12)
+                && double.IsFinite(matrix.M21) && double.IsFinite(matrix.M22)
+                && double.IsFinite(matrix.OffsetX) && double.IsFinite(matrix.OffsetY);
         }
 
         public void NotifyDpiChanged()
@@ -616,15 +848,40 @@ namespace Ink_Canvas.Ink.Gpu
             if (_disposed || _visualPreviewActive || _selectionPreviewActive) return;
             CancelHeldPreviewSettlement();
             if (_heldWorldPreview || _selectionPreviewHeld)
+            {
+                GpuInkZoomDiagnostics.Trace("host-settle-now",
+                    $"heldWorld={_heldWorldPreview} selectionHeld={_selectionPreviewHeld} " +
+                    DescribeZoomPreviewState());
                 FlushNow();
+            }
         }
 
         private void FlushNow(bool settleHeldPreview)
         {
             if (_disposed) return;
+            bool settlingDiag = !_visualPreviewActive && settleHeldPreview
+                && (_heldWorldPreview || _selectionPreviewHeld);
+            long diagStarted = settlingDiag ? GpuInkZoomDiagnostics.StartTiming() : 0;
+            long diagBuildsBefore = _engine?.SceneCacheBuildCount ?? -1;
+            if (settlingDiag)
+            {
+                GpuInkZoomDiagnostics.Trace("host-settle-begin",
+                    $"settleHeldPreview={settleHeldPreview} heldWorld={_heldWorldPreview} " +
+                    $"selectionHeld={_selectionPreviewHeld} " +
+                    $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}");
+            }
+
+            void TraceSettleAbort(string reason)
+            {
+                if (!settlingDiag) return;
+                GpuInkZoomDiagnostics.Trace("host-settle-abort",
+                    $"reason={reason} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted))} " +
+                    DescribeZoomPreviewState());
+            }
+
             bool refreshViewportPreview = false;
-            if (!_visualPreviewActive && settleHeldPreview
-                && (_heldWorldPreview || _selectionPreviewHeld))
+            if (settlingDiag)
             {
                 CancelHeldPreviewSettlement();
                 if (_selectionPreviewHeld)
@@ -657,6 +914,7 @@ namespace Ink_Canvas.Ink.Gpu
                     || _showingWorldPreview || _showingViewportPreview || _selectionPreviewDisplayed)))
             {
                 _flushScheduled = false;
+                TraceSettleAbort("preview-still-active");
                 return;
             }
             _flushScheduled = false;
@@ -664,6 +922,7 @@ namespace Ink_Canvas.Ink.Gpu
 
             if (!_engine.IsHealthy)
             {
+                TraceSettleAbort("engine-unhealthy");
                 DetachRendererFallback();
                 return;
             }
@@ -678,6 +937,7 @@ namespace Ink_Canvas.Ink.Gpu
                 ClearPendingAppend();
                 _surfaceResizeNeeded = true;
                 InvalidateViewportPreview();
+                TraceSettleAbort("empty-surface");
                 return;
             }
 
@@ -701,6 +961,7 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 if (!_engine.EnsureSurfaceSize(pxW, pxH))
                 {
+                    TraceSettleAbort("ensure-surface-failed");
                     DetachRendererFallback();
                     return;
                 }
@@ -836,6 +1097,7 @@ namespace Ink_Canvas.Ink.Gpu
 
             if (!_engine.IsHealthy)
             {
+                TraceSettleAbort("renderer-became-unhealthy");
                 DetachRendererFallback();
                 return;
             }
@@ -848,6 +1110,23 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 InvalidateViewportPreview();
                 EnsureViewportPreviewBitmap();
+            }
+            if (settlingDiag)
+            {
+                double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
+                long buildsDelta = (_engine.SceneCacheBuildCount - diagBuildsBefore);
+                GpuInkZoomDiagnostics.Trace("host-settle-end",
+                    $"didFullRedraw={didFullRedraw} renderedFrame={renderedFrame} " +
+                    $"refreshViewport={refreshViewportPreview} buildsDelta={buildsDelta} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
+                    $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}");
+                if (elapsed >= 40)
+                {
+                    GpuInkZoomDiagnostics.Warning("host-settle-slow",
+                        $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} buildsDelta={buildsDelta} " +
+                        $"didFullRedraw={didFullRedraw} refreshViewport={refreshViewportPreview} " +
+                        DescribeZoomPreviewState());
+                }
             }
         }
 
@@ -1354,6 +1633,7 @@ namespace Ink_Canvas.Ink.Gpu
         private void DrawSelectionPreview()
         {
             if (_selectionBaseBitmap == null && _selectionPreviewBitmap == null) return;
+            long started = GpuInkZoomDiagnostics.StartTiming();
             using (DrawingContext dc = _gpuVisual.RenderOpen())
             {
                 if (_selectionBaseBitmap != null)
@@ -1366,12 +1646,25 @@ namespace Ink_Canvas.Ink.Gpu
                 }
                 DrawPreviewOverlaySources(dc);
             }
+            _zoomDiagSelectionDraws++;
             _lastDrawnSource = null;
             _lastDrawnWidth = 0;
             _lastDrawnHeight = 0;
             _showingWorldPreview = false;
             _showingViewportPreview = false;
             _selectionPreviewDisplayed = true;
+            if (GpuInkZoomDiagnostics.ShouldTraceSample(_zoomDiagSelectionDraws, 4, 12))
+            {
+                GpuInkZoomDiagnostics.Trace("host-selection-draw",
+                    $"draw={_zoomDiagSelectionDraws} frame={_zoomDiagSelectionFrames} " +
+                    $"matrix={GpuInkZoomDiagnostics.Matrix(_selectionPreviewMatrix)} " +
+                    $"baseBitmap={GpuInkZoomDiagnostics.Bitmap(_selectionBaseBitmap)} " +
+                    $"baseBounds={GpuInkZoomDiagnostics.Rect(_selectionBaseBounds)} " +
+                    $"selectedBitmap={GpuInkZoomDiagnostics.Bitmap(_selectionPreviewBitmap)} " +
+                    $"selectedBounds={GpuInkZoomDiagnostics.Rect(_selectionPreviewBounds)} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    DescribeZoomPreviewState());
+            }
         }
 
         private void DrawPreviewOverlaySources(DrawingContext dc)
@@ -1406,15 +1699,37 @@ namespace Ink_Canvas.Ink.Gpu
         private bool EnsureWorldPreviewBitmap()
         {
             if (_worldPreviewValid && _worldPreviewBitmap != null) return true;
-            if (!CanUseVisualPreview()) return false;
+            if (!CanUseVisualPreview())
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("world-preview-not-ready",
+                    "host-world-preview-unavailable",
+                    DescribeZoomBuffers() + " " + DescribeZoomPreviewState(),
+                    250);
+                return false;
+            }
+            long started = GpuInkZoomDiagnostics.StartTiming();
+            long buildsBefore = _engine.SceneCacheBuildCount;
             Rect bounds = GetCachedSceneBounds();
             // 留一点抗锯齿边距，避免平移/旋转到边缘时裁到半透明像素。
             bounds.Inflate(2, 2);
             var items = BuildOrderedItemList(_inkCanvas.Strokes);
+            GpuInkZoomDiagnostics.Trace("host-world-preview-begin",
+                $"items={items.Count} bounds={GpuInkZoomDiagnostics.Rect(bounds)} " +
+                $"maxDimension={WorldPreviewMaxDimension} sceneVersion={_sceneVersion} " +
+                DescribeZoomPreviewState());
             var bitmap = _engine.RenderScenePreviewToBitmap(
                 items, bounds, WorldPreviewMaxDimension, _sceneVersion,
                 (float)Math.Max(_dpiX, _dpiY));
-            if (bitmap == null) return false;
+            long buildsDelta = _engine.SceneCacheBuildCount - buildsBefore;
+            if (bitmap == null)
+            {
+                GpuInkZoomDiagnostics.Warning("host-world-preview-failed",
+                    $"items={items.Count} bounds={GpuInkZoomDiagnostics.Rect(bounds)} " +
+                    $"buildsDelta={buildsDelta} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    DescribeZoomPreviewState());
+                return false;
+            }
             _worldPreviewBitmap = bitmap;
             _worldPreviewBounds = bounds;
             _worldPreviewBaseMatrix = Matrix.Identity;
@@ -1422,6 +1737,11 @@ namespace Ink_Canvas.Ink.Gpu
             _worldPreviewOverlaySources.Clear();
             _worldPreviewOverlaySourceSet.Clear();
             _worldPreviewOverlayPointCount = 0;
+            GpuInkZoomDiagnostics.Trace("host-world-preview-ready",
+                $"items={items.Count} bitmap={GpuInkZoomDiagnostics.Bitmap(bitmap)} " +
+                $"bounds={GpuInkZoomDiagnostics.Rect(bounds)} buildsDelta={buildsDelta} " +
+                $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                DescribeZoomBuffers());
             return true;
         }
 
@@ -1431,19 +1751,55 @@ namespace Ink_Canvas.Ink.Gpu
             if (_engine == null || !_engine.IsHealthy || _engine.PixelWidth <= 0 || _engine.PixelHeight <= 0
                 || _fullRedrawNeeded || _hasDirtyRect || _surfaceResizeNeeded
                 || _dirtyStrokes.Count > 0 || _pendingAppend.Count > 0)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("viewport-preview-not-ready",
+                    "host-viewport-preview-unavailable",
+                    $"engineHealthy={_engine?.IsHealthy} " +
+                    $"enginePixels={_engine?.PixelWidth}x{_engine?.PixelHeight} " +
+                    $"full={_fullRedrawNeeded} dirtyRect={_hasDirtyRect} resize={_surfaceResizeNeeded} " +
+                    $"dirtyStrokes={_dirtyStrokes.Count} pendingAppend={_pendingAppend.Count} " +
+                    DescribeZoomPreviewState(),
+                    250);
                 return false;
+            }
+            long started = GpuInkZoomDiagnostics.StartTiming();
             var bitmap = _engine.CaptureOutputBitmap();
-            if (bitmap == null) return false;
+            if (bitmap == null)
+            {
+                GpuInkZoomDiagnostics.Warning("host-viewport-capture-failed",
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    DescribeZoomPreviewState());
+                return false;
+            }
             _viewportPreviewBitmap = bitmap;
             _viewportPreviewBounds = new Rect(
                 0, 0, bitmap.PixelWidth / _dpiX, bitmap.PixelHeight / _dpiY);
             _viewportPreviewBaseMatrix = Matrix.Identity;
             _viewportPreviewValid = true;
+            GpuInkZoomDiagnostics.Trace("host-viewport-preview-ready",
+                $"bitmap={GpuInkZoomDiagnostics.Bitmap(bitmap)} " +
+                $"bounds={GpuInkZoomDiagnostics.Rect(_viewportPreviewBounds)} " +
+                $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                DescribeZoomBuffers());
             return true;
         }
 
         private void InvalidateWorldPreview()
         {
+            bool relevant = _worldPreviewValid || _worldPreviewBitmap != null
+                || _heldWorldPreview || (_visualPreviewActive && _showingWorldPreview);
+            if (relevant)
+            {
+                string details = DescribeZoomBuffers() + " " + DescribeZoomPreviewState();
+                GpuInkZoomDiagnostics.Trace("host-world-preview-invalidate", details);
+                if (_visualPreviewActive && _showingWorldPreview)
+                {
+                    GpuInkZoomDiagnostics.WarningThrottled("world-invalidated-during-preview",
+                        "host-layer-invalidated-during-preview",
+                        "layer=world " + details,
+                        250);
+                }
+            }
             _worldPreviewBitmap = null;
             _worldPreviewBounds = Rect.Empty;
             _worldPreviewBaseMatrix = Matrix.Identity;
@@ -1456,6 +1812,20 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void InvalidateViewportPreview()
         {
+            bool relevant = _viewportPreviewValid || _viewportPreviewBitmap != null
+                || (_visualPreviewActive && _showingViewportPreview);
+            if (relevant)
+            {
+                string details = DescribeZoomBuffers() + " " + DescribeZoomPreviewState();
+                GpuInkZoomDiagnostics.Trace("host-viewport-preview-invalidate", details);
+                if (_visualPreviewActive && _showingViewportPreview)
+                {
+                    GpuInkZoomDiagnostics.WarningThrottled("viewport-invalidated-during-preview",
+                        "host-layer-invalidated-during-preview",
+                        "layer=viewport " + details,
+                        250);
+                }
+            }
             _viewportPreviewBitmap = null;
             _viewportPreviewBounds = Rect.Empty;
             _viewportPreviewBaseMatrix = Matrix.Identity;
@@ -1463,16 +1833,42 @@ namespace Ink_Canvas.Ink.Gpu
             _showingViewportPreview = false;
         }
 
-        private Geometry BuildWorldPreviewClip()
+        private Geometry BuildWorldPreviewClip(out string diagnostics)
         {
             var worldBounds = new RectangleGeometry(_worldPreviewBounds);
             if (!_viewportPreviewValid || _viewportPreviewBitmap == null
-                || _viewportPreviewBounds.IsEmpty || !_worldPreviewBaseMatrix.HasInverse)
+                || _viewportPreviewBounds.IsEmpty)
+            {
+                diagnostics = $"clip=worldOnly world={GpuInkZoomDiagnostics.Rect(_worldPreviewBounds)}";
                 return worldBounds;
+            }
+            if (!_worldPreviewBaseMatrix.HasInverse || !IsFiniteMatrix(_worldPreviewBaseMatrix))
+            {
+                diagnostics = "clip=worldOnly reason=world-base-not-invertible";
+                GpuInkZoomDiagnostics.WarningThrottled("world-clip-no-inverse",
+                    "host-world-preview-clip-invalid",
+                    DescribeZoomBuffers(),
+                    250);
+                return worldBounds;
+            }
 
             var inverseWorld = _worldPreviewBaseMatrix;
             inverseWorld.Invert();
             var viewportToWorld = Matrix.Multiply(_viewportPreviewBaseMatrix, inverseWorld);
+            var viewportInWorldBounds = _viewportPreviewBounds;
+            viewportInWorldBounds.Transform(viewportToWorld);
+            diagnostics =
+                $"clip=exclude world={GpuInkZoomDiagnostics.Rect(_worldPreviewBounds)} " +
+                $"viewportWorld={GpuInkZoomDiagnostics.Rect(viewportInWorldBounds)} " +
+                $"viewportToWorld={GpuInkZoomDiagnostics.Matrix(viewportToWorld)}";
+            if (!IsFiniteMatrix(viewportToWorld))
+            {
+                diagnostics += " invalidViewportToWorld=true";
+                GpuInkZoomDiagnostics.WarningThrottled("world-clip-nonfinite",
+                    "host-world-preview-clip-invalid",
+                    diagnostics + " " + DescribeZoomBuffers(),
+                    250);
+            }
             var viewportInWorld = new RectangleGeometry(_viewportPreviewBounds)
             {
                 Transform = new MatrixTransform(viewportToWorld)
@@ -1487,14 +1883,23 @@ namespace Ink_Canvas.Ink.Gpu
         {
             bool hasWorld = _worldPreviewValid && _worldPreviewBitmap != null;
             bool hasViewport = _viewportPreviewValid && _viewportPreviewBitmap != null;
-            if (!hasWorld && !hasViewport) return;
+            if (!hasWorld && !hasViewport)
+            {
+                GpuInkZoomDiagnostics.Warning("host-preview-draw-empty",
+                    $"visual={_visualPreviewActive} held={_heldWorldPreview} " +
+                    DescribeZoomBuffers() + " " + DescribeZoomPreviewState());
+                return;
+            }
+            bool unexpectedRedraw = _visualPreviewActive && _zoomDiagTransformActiveFrames > 0;
+            string clipDiagnostics = "clip=none";
             using (DrawingContext dc = _gpuVisual.RenderOpen())
             {
                 if (hasWorld)
                 {
+                    var clip = BuildWorldPreviewClip(out clipDiagnostics);
                     var world = new DrawingGroup
                     {
-                        ClipGeometry = BuildWorldPreviewClip(),
+                        ClipGeometry = clip,
                         Transform = new MatrixTransform(_worldPreviewBaseMatrix)
                     };
                     using (var worldDc = world.Open())
@@ -1523,6 +1928,19 @@ namespace Ink_Canvas.Ink.Gpu
             _lastDrawnHeight = 0;
             _showingWorldPreview = hasWorld;
             _showingViewportPreview = hasViewport;
+            string details =
+                $"draw={_visualPreviewDrawCount} session={_zoomDiagPreviewSession} " +
+                $"sessionFrame={_zoomDiagTransformSessionFrames} activeFrames={_zoomDiagTransformActiveFrames} " +
+                $"unexpectedRedraw={unexpectedRedraw} hasWorld={hasWorld} hasViewport={hasViewport} " +
+                $"{clipDiagnostics} {DescribeZoomBuffers()} {DescribeZoomPreviewState()}";
+            GpuInkZoomDiagnostics.Trace("host-preview-draw", details);
+            if (unexpectedRedraw)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("preview-redraw-active-gesture",
+                    "host-preview-redraw-active-gesture",
+                    details,
+                    150);
+            }
         }
 
         private void DrawWorldPreviewBitmap()
@@ -1532,6 +1950,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void RestoreEngineVisual()
         {
+            string before = DescribeZoomBuffers() + " " + DescribeZoomPreviewState();
             _showingWorldPreview = false;
             _showingViewportPreview = false;
             _heldWorldPreview = false;
@@ -1545,6 +1964,10 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 ClearGpuVisual();
             }
+            EndZoomDiagTransformSession("restore-engine-visual");
+            GpuInkZoomDiagnostics.Trace("host-restore-engine-visual",
+                $"output={_engine.OutputImageSource?.GetType().Name ?? "null"} " +
+                $"before[{before}] after[{DescribeZoomPreviewState()}]");
         }
 
         private void SetVisualTransform(Matrix? matrix)
@@ -1565,6 +1988,9 @@ namespace Ink_Canvas.Ink.Gpu
         {
             if (!_visualPreviewActive && !_heldWorldPreview
                 && !_showingWorldPreview && !_showingViewportPreview) return;
+            GpuInkZoomDiagnostics.Trace("host-preview-cancel",
+                $"restoreEngine={restoreEngineVisual} " +
+                DescribeZoomBuffers() + " " + DescribeZoomPreviewState());
             _visualPreviewActive = false;
             _heldWorldPreview = false;
             _hasPreviewTransform = false;
@@ -1574,7 +2000,12 @@ namespace Ink_Canvas.Ink.Gpu
             if (restoreEngineVisual)
                 RestoreEngineVisual();
             else
+            {
                 ClearGpuVisual();
+                EndZoomDiagTransformSession("cancel-without-restore");
+                GpuInkZoomDiagnostics.Trace("host-preview-cancel-end",
+                    DescribeZoomPreviewState());
+            }
         }
 
         private void AddPendingAppend(Stroke stroke)
@@ -1681,6 +2112,18 @@ namespace Ink_Canvas.Ink.Gpu
                 Math.Abs(dipHeight - _lastDrawnHeight) < 0.01)
                 return;
 
+            if (_visualPreviewActive && (_showingWorldPreview || _showingViewportPreview
+                || _selectionPreviewDisplayed))
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("engine-visual-overwrites-preview",
+                    "host-engine-visual-overwrites-preview",
+                    $"forceRedraw={forceRedraw} " +
+                    $"size={GpuInkZoomDiagnostics.Number(dipWidth, "F1")}x" +
+                    $"{GpuInkZoomDiagnostics.Number(dipHeight, "F1")} " +
+                    $"source={src.GetType().Name} " +
+                    DescribeZoomBuffers() + " " + DescribeZoomPreviewState(),
+                    150);
+            }
             using (DrawingContext dc = _gpuVisual.RenderOpen())
             {
                 dc.DrawImage(src, new Rect(0, 0, dipWidth, dipHeight));
@@ -1724,10 +2167,22 @@ namespace Ink_Canvas.Ink.Gpu
             }
             _heldPreviewSettleTimer.Stop();
             _heldPreviewSettleTimer.Start();
+            GpuInkZoomDiagnostics.TraceThrottled("host-held-schedule",
+                "host-held-schedule",
+                $"delayMs={HeldPreviewSettleDelay.TotalMilliseconds:F0} " +
+                DescribeZoomPreviewState(),
+                80);
         }
 
         private void CancelHeldPreviewSettlement()
         {
+            if (_heldPreviewSettleTimer?.IsEnabled == true)
+            {
+                GpuInkZoomDiagnostics.TraceThrottled("host-held-cancel",
+                    "host-held-cancel",
+                    DescribeZoomPreviewState(),
+                    80);
+            }
             _heldPreviewSettleTimer?.Stop();
         }
 
@@ -1737,13 +2192,25 @@ namespace Ink_Canvas.Ink.Gpu
             if (_disposed) return;
             if (_batchDepth > 0)
             {
+                GpuInkZoomDiagnostics.Trace("host-held-timer",
+                    $"reason=batch-delayed batch={_batchDepth} {DescribeZoomPreviewState()}");
                 ScheduleHeldPreviewSettlement();
                 return;
             }
             if (_visualPreviewActive || _selectionPreviewActive)
+            {
+                GpuInkZoomDiagnostics.Trace("host-held-timer",
+                    $"reason=preview-active visual={_visualPreviewActive} " +
+                    $"selection={_selectionPreviewActive} {DescribeZoomPreviewState()}");
                 return;
+            }
             if (_heldWorldPreview || _selectionPreviewHeld)
+            {
+                GpuInkZoomDiagnostics.Trace("host-held-timer",
+                    $"reason=settle heldWorld={_heldWorldPreview} " +
+                    $"selectionHeld={_selectionPreviewHeld} {DescribeZoomPreviewState()}");
                 FlushNow();
+            }
         }
 
         private void OnIdleReleaseTimerTick(object sender, EventArgs e)

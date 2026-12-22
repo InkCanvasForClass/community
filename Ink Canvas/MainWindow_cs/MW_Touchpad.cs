@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Ink.Gpu;
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -19,6 +20,14 @@ namespace Ink_Canvas
         private DispatcherTimer _boardTouchpadWheelTimer;
         private const int BoardWmMouseWheel = 0x020a;
         private const int BoardWmMouseHWheel = 0x020e;
+        private long _zoomDiagWheelSequence;
+        private long _zoomDiagCurrentWheelSequence;
+        private long _zoomDiagWheelBurstStartedTicks;
+        private long _zoomDiagWheelBurstEvents;
+        private long _zoomDiagNativeTouchpadFrames;
+        private long _zoomDiagBoardApplyFrames;
+        private string _zoomDiagBoardApplySource = "direct";
+        private string _zoomDiagEndTrigger = "direct";
 
         private void InitializeBoardTouchpadInput()
         {
@@ -74,15 +83,39 @@ namespace Ink_Canvas
                 || (message != BoardWmMouseWheel && message != BoardWmMouseHWheel)) return IntPtr.Zero;
             var packed = lParam.ToInt64();
             var screenPoint = new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
-            if (!IsBoardCanvasPoint(PointFromScreen(screenPoint))) return IntPtr.Zero;
+            var clientPoint = PointFromScreen(screenPoint);
+            if (!IsBoardCanvasPoint(clientPoint))
+            {
+                GpuInkZoomDiagnostics.TraceThrottled("board-wheel-miss",
+                    "board-wheel-miss",
+                    $"msg=0x{message:X4} screen={GpuInkZoomDiagnostics.Point(screenPoint)} " +
+                    $"client={GpuInkZoomDiagnostics.Point(clientPoint)}",
+                    250);
+                return IntPtr.Zero;
+            }
+            long keyState = wParam.ToInt64();
+            int rawDelta = unchecked((short)(keyState >> 16));
             var decoded = DecodeBoardWheelMessage(message, wParam, Keyboard.Modifiers);
             var wheelTarget = _canvasGestureDeferredActive && _canvasGestureDeferredTarget != null
                 && VisualTreeHelper.GetParent(_canvasGestureDeferredTarget) is Visual parentVisual
                 ? parentVisual
                 : inkCanvas;
+            var center = wheelTarget.PointFromScreen(screenPoint);
+            long sequence = ++_zoomDiagWheelSequence;
+            _zoomDiagCurrentWheelSequence = sequence;
+            GpuInkZoomDiagnostics.Trace("board-wheel-input",
+                $"seq={sequence} msg={(message == BoardWmMouseHWheel ? "hwheel" : "wheel")} " +
+                $"rawDelta={rawDelta} keyState=0x{keyState & 0xffff:X4} keyboard={Keyboard.Modifiers} " +
+                $"decodedDelta={decoded.Delta} horizontal={decoded.Horizontal} control={decoded.Control} " +
+                $"alt={decoded.Alt} shift={decoded.Shift} center={GpuInkZoomDiagnostics.Point(center)} " +
+                $"target={(_canvasGestureDeferredActive && _canvasGestureDeferredTarget != null ? "deferredParent" : "inkCanvas")}");
             handled = HandleBoardTouchpadWheel(decoded.Delta,
                 decoded.Horizontal, decoded.Control, decoded.Alt,
-                wheelTarget.PointFromScreen(screenPoint));
+                center);
+            GpuInkZoomDiagnostics.Trace("board-wheel-output",
+                $"seq={sequence} handled={handled} boardGesture={_isBoardTouchpadGesture} " +
+                $"wheelGesture={_isBoardWheelGesture} " +
+                $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
             return IntPtr.Zero;
         }
 
@@ -109,8 +142,22 @@ namespace Ink_Canvas
         // always anchored at the pointer.
         private bool HandleBoardTouchpadWheel(int delta, bool horizontal, bool control, bool alt, Point center)
         {
-            if (currentMode != 1 || _isVideoPresenterSpecialMode) return false;
-            if (delta == 0 || IsCurrentPageFrozen) return true;
+            long started = GpuInkZoomDiagnostics.StartTiming();
+            long sequence = _zoomDiagCurrentWheelSequence;
+            if (sequence == 0) sequence = ++_zoomDiagWheelSequence;
+            if (currentMode != 1 || _isVideoPresenterSpecialMode)
+            {
+                GpuInkZoomDiagnostics.Trace("wheel-rejected",
+                    $"seq={sequence} reason=mode currentMode={currentMode} videoPresenter={_isVideoPresenterSpecialMode}");
+                return false;
+            }
+            if (delta == 0 || IsCurrentPageFrozen)
+            {
+                GpuInkZoomDiagnostics.Trace("wheel-rejected",
+                    $"seq={sequence} reason={(delta == 0 ? "zero-delta" : "frozen-page")} delta={delta}");
+                return true;
+            }
+            string mode = control ? "zoom" : alt ? "rotate" : horizontal ? "panH" : "panV";
             var matrix = Matrix.Identity;
             if (control)
             {
@@ -128,8 +175,23 @@ namespace Ink_Canvas
                 var distance = delta / 120.0 * (lines < 0 ? inkCanvas.ActualHeight : lines * 16.0);
                 matrix.Translate(horizontal ? -distance : 0, horizontal ? 0 : distance);
             }
+            bool wasGesture = _isBoardTouchpadGesture;
             _isBoardWheelGesture = true;
-            ApplyBoardTouchpadDelta(matrix);
+            _zoomDiagBoardApplySource = "wheel";
+            try
+            {
+                ApplyBoardTouchpadDelta(matrix);
+            }
+            finally
+            {
+                _zoomDiagBoardApplySource = "direct";
+            }
+            if (!wasGesture && _isBoardTouchpadGesture)
+            {
+                _zoomDiagWheelBurstStartedTicks = GpuInkZoomDiagnostics.StartTiming();
+                _zoomDiagWheelBurstEvents = 0;
+            }
+            if (_isBoardTouchpadGesture) _zoomDiagWheelBurstEvents++;
             if (!_isBoardTouchpadGesture) _isBoardWheelGesture = false;
             if (_isBoardTouchpadGesture)
             {
@@ -142,38 +204,113 @@ namespace Ink_Canvas
                 _boardTouchpadWheelTimer.Tick += BoardTouchpadWheelCompleted;
                 _boardTouchpadWheelTimer.Start();
             }
+            GpuInkZoomDiagnostics.Trace("wheel-apply",
+                $"seq={sequence} mode={mode} delta={delta} horizontal={horizontal} control={control} " +
+                $"alt={alt} center={GpuInkZoomDiagnostics.Point(center)} " +
+                $"{GpuInkZoomDiagnostics.Matrix(matrix)} beforeGesture={wasGesture} " +
+                $"afterGesture={_isBoardTouchpadGesture} wheelGesture={_isBoardWheelGesture} " +
+                $"burstEvents={_zoomDiagWheelBurstEvents} " +
+                $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
             return true;
         }
 
-        private void BoardTouchpadWheelCompleted(object sender, EventArgs e) => EndBoardTouchpadGesture();
+        private void BoardTouchpadWheelCompleted(object sender, EventArgs e)
+        {
+            _zoomDiagEndTrigger = "wheel-timer";
+            EndBoardTouchpadGesture();
+        }
 
         private void ApplyNativeBoardTouchpadDelta(Matrix delta)
         {
+            long frame = ++_zoomDiagNativeTouchpadFrames;
+            long started = GpuInkZoomDiagnostics.StartTiming();
             // Native deltas use window DIPs. Conjugate into the canvas coordinate system.
             var transform = inkCanvas.TransformToAncestor(this);
             var origin = transform.Transform(new Point());
             var x = transform.Transform(new Point(1, 0)) - origin;
             var y = transform.Transform(new Point(0, 1)) - origin;
             var toWindow = new Matrix(x.X, x.Y, y.X, y.Y, origin.X, origin.Y);
+            bool conjugatedDeferred = false;
             if (_canvasGestureDeferredActive && !_canvasGestureDeferredGpuOnly && _canvasGestureDeferredMatrix.HasInverse)
             {
                 // p_win = (p_local * M_deferred) * M_base_to_win, so strip M_deferred first.
                 var invDeferred = _canvasGestureDeferredMatrix;
                 invDeferred.Invert();
                 toWindow = Matrix.Multiply(invDeferred, toWindow);
+                conjugatedDeferred = true;
             }
-            if (!toWindow.HasInverse) return;
+            if (!toWindow.HasInverse)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("native-touchpad-no-inverse",
+                    "touchpad-native-rejected",
+                    $"frame={frame} reason=toWindow-not-invertible " +
+                    $"{GpuInkZoomDiagnostics.Matrix(toWindow)} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}",
+                    250);
+                return;
+            }
             var fromWindow = toWindow;
             fromWindow.Invert();
-            ApplyBoardTouchpadDelta(toWindow * delta * fromWindow);
+            var canvasDelta = toWindow * delta * fromWindow;
+            if (GpuInkZoomDiagnostics.ShouldTraceSample(frame, 6, 12))
+            {
+                GpuInkZoomDiagnostics.Trace("touchpad-native-frame",
+                    $"frame={frame} raw={GpuInkZoomDiagnostics.Matrix(delta)} " +
+                    $"toWindow={GpuInkZoomDiagnostics.Matrix(toWindow)} conjugatedDeferred={conjugatedDeferred} " +
+                    $"canvasDelta={GpuInkZoomDiagnostics.Matrix(canvasDelta)} " +
+                    $"deferredActive={_canvasGestureDeferredActive} gpuOnly={_canvasGestureDeferredGpuOnly} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
+            }
+            _zoomDiagBoardApplySource = "native-touchpad";
+            try
+            {
+                ApplyBoardTouchpadDelta(canvasDelta);
+            }
+            finally
+            {
+                _zoomDiagBoardApplySource = "direct";
+            }
+            if (GpuInkZoomDiagnostics.ShouldTraceSample(frame, 6, 12))
+            {
+                GpuInkZoomDiagnostics.Trace("touchpad-native-applied",
+                    $"frame={frame} boardGesture={_isBoardTouchpadGesture} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
+            }
         }
 
         private void ApplyBoardTouchpadDelta(Matrix delta)
         {
-            if (currentMode != 1 || IsCurrentPageFrozen || delta.IsIdentity || !IsFiniteCanvasGestureMatrix(delta)
-                || delta.M11 <= 0 || delta.M22 <= 0 || _isBoardRoamingPointerDown
-                || _boardRoamingContactIds.Count > 0 || dec.Count > 0 || _canvasGestureOwnsTouchInput
-                || Mouse.LeftButton == MouseButtonState.Pressed) return;
+            string source = _zoomDiagBoardApplySource;
+            long attempt = ++_zoomDiagBoardApplyFrames;
+            string rejectReason = null;
+            if (currentMode != 1) rejectReason = "mode";
+            else if (IsCurrentPageFrozen) rejectReason = "frozen-page";
+            else if (delta.IsIdentity) rejectReason = "identity";
+            else if (!IsFiniteCanvasGestureMatrix(delta)) rejectReason = "non-finite";
+            else if (delta.M11 <= 0 || delta.M22 <= 0) rejectReason = "non-positive-axis";
+            else if (_isBoardRoamingPointerDown) rejectReason = "roaming-pointer-down";
+            else if (_boardRoamingContactIds.Count > 0) rejectReason = "roaming-contacts";
+            else if (dec.Count > 0) rejectReason = "touch-contacts";
+            else if (_canvasGestureOwnsTouchInput) rejectReason = "canvas-gesture-touch";
+            else if (Mouse.LeftButton == MouseButtonState.Pressed) rejectReason = "left-button-down";
+            if (rejectReason != null)
+            {
+                bool suspicious = rejectReason == "non-finite" || rejectReason == "non-positive-axis";
+                string details =
+                    $"attempt={attempt} source={source} reason={rejectReason} " +
+                    $"{GpuInkZoomDiagnostics.Matrix(delta)} boardGesture={_isBoardTouchpadGesture} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}";
+                if (suspicious)
+                    GpuInkZoomDiagnostics.WarningThrottled($"touchpad-apply-reject-{rejectReason}",
+                        "touchpad-apply-rejected", details, 250);
+                else if (GpuInkZoomDiagnostics.ShouldTraceSample(attempt, 5, 20))
+                    GpuInkZoomDiagnostics.Trace("touchpad-apply-rejected", details);
+                return;
+            }
+            long started = GpuInkZoomDiagnostics.StartTiming();
+            bool beganGesture = !_isBoardTouchpadGesture;
             if (!_isBoardTouchpadGesture)
             {
                 BeginCanvasGestureHistory(new StrokeCollection());
@@ -182,6 +319,7 @@ namespace Ink_Canvas
             _isApplyingCanvasGesture = true;
             try
             {
+                _canvasGestureDiagSource = source;
                 ApplyCanvasGestureTransformation(delta, new Vector(delta.M11, delta.M22), delta.M11 != 1,
                     new StrokeCollection());
             }
@@ -195,21 +333,57 @@ namespace Ink_Canvas
             }
             _boardRoamingPreviewDirty = true;
             RefreshBoardRoamingPopup(delta.M11 != 1);
+            if (GpuInkZoomDiagnostics.ShouldTraceSample(attempt, 6, 12) || beganGesture)
+            {
+                GpuInkZoomDiagnostics.Trace("touchpad-apply",
+                    $"attempt={attempt} source={source} beganGesture={beganGesture} " +
+                    $"delta={GpuInkZoomDiagnostics.Matrix(delta)} " +
+                    $"accumulated={(_canvasGestureDeferredActive ? GpuInkZoomDiagnostics.Matrix(_canvasGestureDeferredMatrix) : "none")} " +
+                    $"wheelGesture={_isBoardWheelGesture} " +
+                    $"viewportWorld={GpuInkZoomDiagnostics.Point(_boardRoamingViewportWorldPosition)} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
+            }
         }
 
         private void EndBoardTouchpadGesture()
         {
             _boardTouchpad?.Stop();
-            if (!_isBoardTouchpadGesture) return;
+            if (!_isBoardTouchpadGesture)
+            {
+                _zoomDiagCurrentWheelSequence = 0;
+                _zoomDiagEndTrigger = "direct";
+                return;
+            }
+            string trigger = _zoomDiagEndTrigger;
+            long started = GpuInkZoomDiagnostics.StartTiming();
+            var finalMatrix = _canvasGestureDeferredActive
+                ? _canvasGestureDeferredMatrix
+                : Matrix.Identity;
+            double burstMs = _zoomDiagWheelBurstStartedTicks == 0
+                ? 0
+                : GpuInkZoomDiagnostics.ElapsedMilliseconds(_zoomDiagWheelBurstStartedTicks);
+            long burstEvents = _zoomDiagWheelBurstEvents;
+            GpuInkZoomDiagnostics.Trace("touchpad-end-begin",
+                $"trigger={trigger} boardGesture={_isBoardTouchpadGesture} wheelGesture={_isBoardWheelGesture} " +
+                $"burstEvents={burstEvents} burstMs={GpuInkZoomDiagnostics.Milliseconds(burstMs)} " +
+                $"final={GpuInkZoomDiagnostics.Matrix(finalMatrix)} " +
+                $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
             _isBoardTouchpadGesture = false;
             _isBoardWheelGesture = false;
             _boardTouchpadWheelTimer?.Stop();
+            string outcome = "ok";
             try
             {
                 CommitDeferredCanvasGesturePreview();
                 CommitGestureTipPreview();
                 CommitCanvasGestureHistory();
                 MarkCurrentPageInkChanged();
+            }
+            catch
+            {
+                outcome = "exception";
+                throw;
             }
             finally
             {
@@ -225,6 +399,16 @@ namespace Ink_Canvas
                 _boardRoamingViewportWorldPosition = new Point();
                 _boardRoamingPreviewDirty = true;
                 RefreshBoardRoamingPopup(false);
+                _zoomDiagWheelBurstStartedTicks = 0;
+                _zoomDiagWheelBurstEvents = 0;
+                _zoomDiagCurrentWheelSequence = 0;
+                _zoomDiagEndTrigger = "direct";
+                GpuInkZoomDiagnostics.Trace("touchpad-end",
+                    $"trigger={trigger} outcome={outcome} burstEvents={burstEvents} " +
+                    $"burstMs={GpuInkZoomDiagnostics.Milliseconds(burstMs)} " +
+                    $"endMs={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    $"final={GpuInkZoomDiagnostics.Matrix(finalMatrix)} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
             }
         }
     }

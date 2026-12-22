@@ -857,6 +857,7 @@ namespace Ink_Canvas
             if (inkCanvas == null)
                 return;
 
+            _canvasGestureDiagSource = "winrt-touch";
             var strokes = inkCanvas.GetSelectedStrokes();
             if (strokes.Count == 0
                 && (_canvasGestureDeferredActive || TryBeginDeferredCanvasGesturePreview()))
