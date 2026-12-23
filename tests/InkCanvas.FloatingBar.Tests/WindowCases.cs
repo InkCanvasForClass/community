@@ -1745,12 +1745,12 @@ namespace InkCanvas.FloatingBar.Tests
                 var normalHeight = oobeWindow.Height;
 
                 // Test backdrop switching on OOBE
-                var noneResult = OobeWindowChrome.ApplyBackdrop(oobeWindow, "None");
+                var noneResult = oobeWindow.ApplyChromeBackdrop("None");
                 Check(!noneResult.Applied, "OOBE None backdrop should not report applied");
                 Check(WindowChrome.GetWindowChrome(oobeWindow).GlassFrameThickness == new Thickness(0, 0, 0, 1),
                     "OOBE None GlassFrameThickness should be (0,0,0,1)");
 
-                var micaResult = OobeWindowChrome.ApplyBackdrop(oobeWindow, "Mica");
+                var micaResult = oobeWindow.ApplyChromeBackdrop("Mica");
                 if (isWin11)
                 {
                     Check(micaResult.Applied && !micaResult.UsesLegacyAccent,
@@ -1759,7 +1759,7 @@ namespace InkCanvas.FloatingBar.Tests
                         "OOBE Win11 Mica GlassFrameThickness should be -1");
                 }
 
-                var acrylicResult = OobeWindowChrome.ApplyBackdrop(oobeWindow, "Acrylic10");
+                var acrylicResult = oobeWindow.ApplyChromeBackdrop("Acrylic10");
                 Check(acrylicResult.Applied && acrylicResult.UsesLegacyAccent,
                     "OOBE Acrylic10 should apply legacy AccentPolicy");
                 Check(WindowChrome.GetWindowChrome(oobeWindow).GlassFrameThickness == default(Thickness),

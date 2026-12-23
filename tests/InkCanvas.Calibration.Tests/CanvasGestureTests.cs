@@ -2527,8 +2527,7 @@ namespace InkCanvas.Calibration.Tests
             Set(fixture.Window, "GridTransparencyFakeBackground",
                 new Grid { Background = Brushes.Transparent });
             Set(fixture.Window, "GridBackgroundCoverHolder", new Grid());
-            Set(fixture.Window, "<ToggleSwitchDrawShapeBorderAutoHide>k__BackingField",
-                new iNKORE.UI.WPF.Modern.Controls.ToggleSwitch { IsOn = false });
+            Set(fixture.Window, "<IsShapeBorderAutoHideEnabled>k__BackingField", false);
             Set(fixture.Window, "PenPalettePopupContent",
                 new Ink_Canvas.Controls.PenPalettePopupContent());
             Set(fixture.Window, "BoardPenPalettePopupContent",
@@ -3870,9 +3869,9 @@ namespace InkCanvas.Calibration.Tests
             Set(fixture.Window, "_liveStrokesSnapshot", new StrokeCollection());
             var pageListField = typeof(MainWindow).GetField("blackBoardSidePageListViewObservableCollection", Members);
             pageListField.SetValue(fixture.Window, Activator.CreateInstance(pageListField.FieldType));
-            Set(fixture.Window, "BlackboardLeftSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
-            Set(fixture.Window, "BlackboardCenterSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
-            Set(fixture.Window, "BlackboardRightSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
+            Set(fixture.Window, "BlackboardLeftSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            Set(fixture.Window, "BlackboardCenterSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            Set(fixture.Window, "BlackboardRightSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
 
             var boardCover = Field<Grid>(fixture.Window, "GridBackgroundCover");
             var fakeBg = Field<Grid>(fixture.Window, "GridTransparencyFakeBackground");
@@ -4039,9 +4038,9 @@ namespace InkCanvas.Calibration.Tests
             using var fixture = new Fixture(settings);
             InitializeToolbarState(fixture);
 
-            Set(fixture.Window, "BlackboardLeftSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
-            Set(fixture.Window, "BlackboardCenterSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
-            Set(fixture.Window, "BlackboardRightSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
+            Set(fixture.Window, "BlackboardLeftSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            Set(fixture.Window, "BlackboardCenterSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            Set(fixture.Window, "BlackboardRightSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
             var pageListField = typeof(MainWindow).GetField("blackBoardSidePageListViewObservableCollection", Members);
             pageListField.SetValue(fixture.Window, Activator.CreateInstance(pageListField.FieldType));
 

@@ -5,8 +5,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using Ink_Canvas;
-using iNKORE.UI.WPF.Modern;
-using iNKORE.UI.WPF.Modern.Controls;
 
 namespace InkCanvas.FloatingBar.Tests
 {
@@ -38,8 +36,15 @@ namespace InkCanvas.FloatingBar.Tests
                     app.Resources["MonoUIFontFamily"] = new System.Windows.Media.FontFamily("Consolas");
                     app.Resources["GlobalUIFontFamily"] = new System.Windows.Media.FontFamily("Microsoft YaHei UI");
                     app.Resources["ContentControlThemeFontFamily"] = app.Resources["GlobalUIFontFamily"];
-                    app.Resources.MergedDictionaries.Add(new ThemeResources());
-                    app.Resources.MergedDictionaries.Add(new XamlControlsResources());
+                    app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
+                    app.Resources.MergedDictionaries.Add(new ResourceDictionary
+                    {
+                        Source = new Uri("/InkCanvas.Controls;component/Themes/SettingsSwitch.xaml", UriKind.Relative)
+                    });
+                    app.Resources.MergedDictionaries.Add(new ResourceDictionary
+                    {
+                        Source = new Uri("/InkCanvasForClass;component/Windows/SettingsViews/Handy/SettingsComponents.xaml", UriKind.Relative)
+                    });
                     foreach (var name in new[] { "FloatingBarThemeFallback", "SeewoImageDictionary", "DrawShapeImageDictionary", "IconImageDictionary" })
                         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"/InkCanvasForClass;component/Resources/{name}.xaml", UriKind.Relative) });
                     result = await RunAsync(app, filter);

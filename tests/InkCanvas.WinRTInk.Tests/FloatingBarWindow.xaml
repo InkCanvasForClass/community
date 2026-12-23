@@ -6,14 +6,14 @@
         Width="272" Height="68"
         WindowStyle="None" ResizeMode="NoResize"
         ShowActivated="False" ShowInTaskbar="False"
-        Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}"
+        Foreground="#18181B"
         AllowsTransparency="True" Background="Transparent"
         WindowStartupLocation="Manual" UseLayoutRounding="True"
         SnapsToDevicePixels="True">
     <!-- 独立 HWND 位于墨迹覆盖层上方；透明边缘仍可书写。 -->
     <Border x:Name="BarBody" Margin="8" Padding="10,8"
-            Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            Background="#FFFFFF"
+            BorderBrush="#D4D4D8"
             BorderThickness="1">
         <DockPanel>
             <Button x:Name="FloatingBarProbeButton" DockPanel.Dock="Right"
