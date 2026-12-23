@@ -40,6 +40,7 @@ namespace InkCanvas.Calibration.Tests
         {
             var app = new Application();
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
+            app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
             app.Resources.MergedDictionaries.Add(new ResourceDictionary
             {
                 Source = new Uri(
@@ -558,6 +559,23 @@ namespace InkCanvas.Calibration.Tests
 
         private static void PageConstruction()
         {
+            foreach (var controlType in new[]
+                     {
+                         typeof(Button),
+                         typeof(TextBox),
+                         typeof(ComboBox),
+                         typeof(CheckBox),
+                         typeof(RadioButton),
+                         typeof(ToggleButton),
+                         typeof(Slider),
+                         typeof(ScrollViewer),
+                         typeof(TabControl)
+                     })
+            {
+                Check(Application.Current.TryFindResource(controlType) is Style,
+                    $"{controlType.Name} did not resolve an App-level HandyControls implicit style");
+            }
+
             _ = new TouchCalibrationPage();
             var canvasPage = new CanvasPage();
             var cursorCombo = (System.Windows.Controls.ComboBox)canvasPage.FindName("ComboBoxMouseCursorType");

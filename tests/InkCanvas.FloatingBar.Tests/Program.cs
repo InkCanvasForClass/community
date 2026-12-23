@@ -37,6 +37,7 @@ namespace InkCanvas.FloatingBar.Tests
                     app.Resources["GlobalUIFontFamily"] = new System.Windows.Media.FontFamily("Microsoft YaHei UI");
                     app.Resources["ContentControlThemeFontFamily"] = app.Resources["GlobalUIFontFamily"];
                     app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
+                    app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
                     app.Resources.MergedDictionaries.Add(new ResourceDictionary
                     {
                         Source = new Uri("/InkCanvas.Controls;component/Themes/SettingsSwitch.xaml", UriKind.Relative)

@@ -19,6 +19,7 @@ namespace InkCanvas.WinRTInk.Tests
 
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
+            app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
             var window = new InkTestWindow();
             if (Array.IndexOf(args, "--smoke") >= 0)
                 ConfigureSmoke(app, window);

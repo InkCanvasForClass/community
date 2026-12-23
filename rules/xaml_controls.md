@@ -9,6 +9,14 @@
 - 通用控件使用 `xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"`。
 - 工具栏字形统一从 `ToolbarOriginalIcons`、`ToolbarSvgIcons` 或 `FluentGlyphs` 获取，不再使用 `FontIconData`、`FontIcon` 兼容实现。
 
+## 原生 WPF 控件与 HandyControls 样式
+
+`App.xaml` 固定合并 `hc:ThemeResources` 与 `hc:Theme`，原生 `Button`、`TextBox`、`ComboBox`、`CheckBox`、`RadioButton`、`ToggleButton`、`Slider`、`ScrollViewer`、`TabControl`、`ListBox`、`ListView`、`Expander`、`Menu`、`ToolTip`、`ProgressBar` 等直接使用 HandyControls 的全局隐式样式，不需要逐页重复合并 `<hc:Theme />`。
+
+- 优先使用标准 WPF 控件，由 `App.xaml` 的全局隐式样式统一外观。
+- 需要 HandyControls 特有属性或模板时才改用对应 `hc:` 控件，例如 `hc:ComboBox`、`hc:TextBox`、`hc:ScrollViewer`、`hc:TabControl`。
+- 局部显式 `Style`/`Template` 会覆盖全局隐式样式；除特殊工具栏、穿透层和自绘控件外，不要复制整套 HandyControls 模板。
+
 ## 自定义窗口 chrome
 
 所有基于 HandyControls 的独立窗口统一继承 `Ink_Canvas.Windows.HandyChromeWindow`，包括设置、OOBE、反馈、弹窗和工具窗口。
