@@ -464,6 +464,12 @@
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>C控制设置、OOBE 等现代窗口的云母、亚克力等背景效果。</value>
   </data>
+  <data name="Theme_WindowBackdrop_Opacity" xml:space="preserve">
+    <value>窗口材质不透明度</value>
+  </data>
+  <data name="Theme_WindowBackdrop_Opacity_Description" xml:space="preserve">
+    <value>调整主题着色对云母、亚克力和模糊背景的覆盖程度；数值越高，系统材质越淡、窗口越接近不透明主题色。</value>
+  </data>
   <data name="Theme_WindowBackdrop_Mica" xml:space="preserve">
     <value>云母</value>
   </data>

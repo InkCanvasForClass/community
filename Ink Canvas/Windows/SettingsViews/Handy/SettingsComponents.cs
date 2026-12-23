@@ -170,7 +170,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
 
             // 低透明度控件表面：放在 hc:Theme 之后（后加入的合并字典优先），
             // 输入框/按钮/下拉框的背景就会透出窗口后面的 Mica。
-            _surfaceDictionary = SettingsSurfaceResources.Create(SettingsSurfaceResources.CurrentIsDark);
+            _surfaceDictionary = HandyChromeSurfaceResources.Create(
+                HandyChromeSurfaceResources.CurrentIsDark);
             Resources.MergedDictionaries.Add(_surfaceDictionary);
 
             // 下拉框磨砂玻璃：打开时模糊页面，下拉层用半透明画刷透出模糊内容。

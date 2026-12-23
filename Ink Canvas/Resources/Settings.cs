@@ -1295,6 +1295,13 @@ namespace Ink_Canvas
         public string WindowBackdrop { get; set; } = "Mica";
 
         /// <summary>
+        /// 窗口材质主题着色层的透明度。0 为完全透出系统材质，1 为完全覆盖为不透明主题色；
+        /// 默认 0.8 对齐 Fluent 亚克力的 TintOpacity。
+        /// </summary>
+        [JsonProperty("windowBackdropOpacity")]
+        public double WindowBackdropOpacity { get; set; } = 0.8;
+
+        /// <summary>
         /// 拖动/缩放窗口时是否保持亚克力/模糊实时渲染。
         /// 默认关闭：Win10 拖动时暂时关闭 AccentPolicy（无效果）以降低开销；高性能设备可开启。
         /// </summary>

@@ -207,7 +207,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 return;
             }
 
-            var dark = SettingsSurfaceResources.CurrentIsDark;
+            var dark = HandyChromeSurfaceResources.CurrentIsDark;
             var brush = new SolidColorBrush(dark
                 ? Color.FromArgb(0xC8, 0x1C, 0x1C, 0x1C)
                 : Color.FromArgb(0xD4, 0xFA, 0xFA, 0xFA));

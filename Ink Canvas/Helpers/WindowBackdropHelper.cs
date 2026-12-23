@@ -1,9 +1,6 @@
-using iNKORE.UI.WPF.Modern;
-using iNKORE.UI.WPF.Modern.Helpers.Styles;
 using System;
 using System.Diagnostics;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -29,6 +26,8 @@ namespace Ink_Canvas.Helpers
         private const int DwmwaSystemBackdropType = 38;
         private const int DwmwaMicaEffect = 1029;
         private const int DwmcpRound = 2;
+        // Fluent 亚克力的 TintOpacity 默认值为 0.8（0xCC）。
+        private const double DefaultBackdropOpacity = 0.8;
 
         /// <summary>Windows 11 22H2（22621）起 DWM 正式支持 Mica/Acrylic/Tabbed 系统背景。</summary>
         private static readonly Version Windows11SystemBackdropMinVersion = new Version(10, 0, 22621);
@@ -119,6 +118,21 @@ namespace Ink_Canvas.Helpers
             public bool UsesLegacyAccent { get; }
         }
 
+        public static double NormalizeBackdropOpacity(double opacity)
+        {
+            return double.IsFinite(opacity)
+                ? Math.Clamp(opacity, 0.0, 1.0)
+                : DefaultBackdropOpacity;
+        }
+
+        public static double ResolveConfiguredBackdropOpacity(Settings settings = null)
+        {
+            var opacity = settings?.Appearance?.WindowBackdropOpacity
+                ?? Ink_Canvas.Windows.SettingsViews.Helpers.SettingsManager.Settings?.Appearance?.WindowBackdropOpacity
+                ?? DefaultBackdropOpacity;
+            return NormalizeBackdropOpacity(opacity);
+        }
+
         /// <summary>
         /// 把界面上/设置里保存的背景名称统一解析为细分类型。
         /// 两个入口（设置窗口、OOBE）必须共用同一套映射，否则同一个选项在两边表现不同。
@@ -156,11 +170,19 @@ namespace Ink_Canvas.Helpers
         /// 亚克力（自动）优先原生，不支持时降级传统亚克力。
         /// 生效时窗口自身背景应为透明；未生效时必须回退为 RegionBrush 纯色，避免透出 DWM 白底。
         /// </summary>
-        public static WindowBackdropResult ApplyBackdrop(Window window, string backdropName, bool isDark)
+        public static WindowBackdropResult ApplyBackdrop(
+            Window window,
+            string backdropName,
+            bool isDark,
+            double? opacity = null)
         {
             if (window == null) return new WindowBackdropResult(false, false);
 
-            var result = ApplyBackdropCore(window, backdropName, isDark);
+            var result = ApplyBackdropCore(
+                window,
+                backdropName,
+                isDark,
+                NormalizeBackdropOpacity(opacity ?? ResolveConfiguredBackdropOpacity()));
             // 透明背景下系统会画一圈 1px 深色边框，看起来像难看的黑线，需要一并去掉。
             ApplyFrameChrome(window, result.Applied);
             // Win11 明确要求 DWM 圆角，Win10 没有该能力，保持直角。
@@ -215,7 +237,11 @@ namespace Ink_Canvas.Helpers
             return version >= Windows10AcrylicMinVersion ? "legacy:acrylic" + themeSuffix : "none";
         }
 
-        private static WindowBackdropResult ApplyBackdropCore(Window window, string backdropName, bool isDark)
+        private static WindowBackdropResult ApplyBackdropCore(
+            Window window,
+            string backdropName,
+            bool isDark,
+            double opacity)
         {
             var mode = ParseBackdropMode(backdropName);
 
@@ -254,9 +280,12 @@ namespace Ink_Canvas.Helpers
                     return new WindowBackdropResult(false, false);
                 }
 
-                var applied = mode == WindowBackdropMode.Blur
-                    ? TryApplyLegacyAccent(window, AccentStateBlurBehind, Colors.Transparent)
-                    : TryApplyLegacyAcrylic(window, GetLegacyAcrylicTint(isDark));
+                var applied = TryApplyLegacyBackdrop(
+                    window,
+                    backdropName,
+                    isDark,
+                    opacity,
+                    resetFirst: true);
                 return new WindowBackdropResult(applied, true);
             }
 
@@ -296,7 +325,13 @@ namespace Ink_Canvas.Helpers
             if (version >= Windows10AcrylicMinVersion)
             {
                 return new WindowBackdropResult(
-                    TryApplyLegacyAcrylic(window, GetLegacyAcrylicTint(isDark)), true);
+                    TryApplyLegacyBackdrop(
+                        window,
+                        backdropName,
+                        isDark,
+                        opacity,
+                        resetFirst: true),
+                    true);
             }
 
             RemoveLegacyAcrylic(window);
@@ -431,8 +466,8 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         private sealed class DragProbe
         {
-            public bool AttachScheduled;
-            public bool Attached;
+            public bool AttachScheduled = false;
+            public bool Attached = false;
             public bool Moving;
             public long StartTicks;
             public long LastTicks;
@@ -597,15 +632,56 @@ namespace Ink_Canvas.Helpers
 
         #endregion
 
-        /// <summary>Win10 没有 Mica，非 Disable 的系统背景统一降级为同一主题的亚克力。</summary>
-        private static Color GetLegacyAcrylicTint(bool isDark)
+        /// <summary>
+        /// Win10 没有 Mica，非 Disable 的系统背景统一降级为同一主题的亚克力。
+        /// AccentPolicy 的 Alpha 就是着色层不透明度；浅色必须用纯白，不能叠中性灰。
+        /// </summary>
+        internal static Color GetLegacyAcrylicTint(bool isDark, double opacity)
         {
-            // AccentPolicy 没有独立的材质参数：tint 的 alpha 越高越接近不透明纯色，
-            // 模糊越不可见。统一按系统亚克力的标准观感取 50% 主题基色，
-            // 深浅色保持一致，避免浅色下窗口变成一块白板。
-            return isDark
-                ? Color.FromArgb(0x80, 0x1C, 0x1C, 0x1C)
-                : Color.FromArgb(0x80, 0xF3, 0xF3, 0xF3);
+            return GetBackdropTintColor(isDark, opacity, keepLegacyEffectActive: true);
+        }
+
+        internal static SolidColorBrush CreateBackdropTintBrush(bool isDark, double opacity)
+        {
+            var brush = new SolidColorBrush(
+                GetBackdropTintColor(isDark, opacity, keepLegacyEffectActive: false));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static Color GetBackdropTintColor(
+            bool isDark,
+            double opacity,
+            bool keepLegacyEffectActive)
+        {
+            var normalized = NormalizeBackdropOpacity(opacity);
+            int alpha = (int)Math.Round(normalized * 255.0);
+            if (keepLegacyEffectActive) alpha = Math.Max(1, alpha);
+            alpha = Math.Clamp(alpha, 0, 255);
+
+            byte channel = isDark ? (byte)0x1C : (byte)0xFF;
+            return Color.FromArgb((byte)alpha, channel, channel, channel);
+        }
+
+        internal static Brush GetBackdropSurfaceBrush(
+            Window window,
+            string backdropName,
+            bool isDark,
+            double opacity,
+            WindowBackdropResult result)
+        {
+            if (!result.Applied)
+            {
+                return window?.TryFindResource("RegionBrush") as Brush ?? Brushes.White;
+            }
+
+            // 传统 AccentPolicy 亚克力直接由 GradientColor 的 Alpha 控制不透明度；
+            // 原生 DWM 材质和纯模糊路径没有独立的 opacity 参数，用可控 Alpha 的主题色叠加等效实现。
+            bool useWpfTint = !result.UsesLegacyAccent ||
+                              ParseBackdropMode(backdropName) == WindowBackdropMode.Blur;
+            return useWpfTint
+                ? CreateBackdropTintBrush(isDark, opacity)
+                : Brushes.Transparent;
         }
 
         /// <summary>效果要求的最低系统版本描述；null 表示当前系统已支持。</summary>
@@ -826,13 +902,29 @@ namespace Ink_Canvas.Helpers
 
         public static bool TryApplyLegacyAcrylic(Window window, Color tint)
         {
-            return TryApplyLegacyAccent(window, AccentStateAcrylicBlurBehind, tint);
+            var opacity = NormalizeBackdropOpacity(tint.A / 255.0);
+            var isDark = tint.R < 0x80 && tint.G < 0x80 && tint.B < 0x80;
+            return TryApplyLegacyAccent(
+                window,
+                AccentStateAcrylicBlurBehind,
+                tint,
+                resetFirst: true,
+                opacity,
+                isDark,
+                "Acrylic10");
         }
 
         /// <summary>传统模糊（ACCENT_ENABLE_BLURBEHIND）：Win10 老式模糊，无亚克力噪点与着色。</summary>
         public static bool TryApplyLegacyBlur(Window window)
         {
-            return TryApplyLegacyAccent(window, AccentStateBlurBehind, Colors.Transparent);
+            return TryApplyLegacyAccent(
+                window,
+                AccentStateBlurBehind,
+                Colors.Transparent,
+                resetFirst: true,
+                ResolveConfiguredBackdropOpacity(),
+                ResolveIsDarkTheme(),
+                "Blur");
         }
 
         /// <summary>
@@ -921,22 +1013,64 @@ namespace Ink_Canvas.Helpers
         /// 状态迁移后可能被 DWM 丢弃，需要显式重写。返回值表示本次是否仍为传统效果。
         /// </summary>
         public static bool ReapplyLegacyEffect(
-            Window window, string backdropName, bool isDark, bool forceReset = false)
+            Window window,
+            string backdropName,
+            bool isDark,
+            double? opacity = null,
+            bool forceReset = false)
         {
             if (window == null) return false;
 
-            var mode = ParseBackdropMode(backdropName);
-            bool applied = mode == WindowBackdropMode.Blur
-                ? TryApplyLegacyAccent(window, AccentStateBlurBehind, Colors.Transparent, forceReset)
-                : TryApplyLegacyAccent(window, AccentStateAcrylicBlurBehind, GetLegacyAcrylicTint(isDark), forceReset);
+            var normalizedOpacity = NormalizeBackdropOpacity(
+                opacity ?? ResolveConfiguredBackdropOpacity());
+            bool applied = TryApplyLegacyBackdrop(
+                window,
+                backdropName,
+                isDark,
+                normalizedOpacity,
+                forceReset);
 
             ApplyFrameChrome(window, applied);
             ApplyWindowCornerPreference(window);
             return applied;
         }
 
+        private static bool TryApplyLegacyBackdrop(
+            Window window,
+            string backdropName,
+            bool isDark,
+            double opacity,
+            bool resetFirst)
+        {
+            var normalizedOpacity = NormalizeBackdropOpacity(opacity);
+            var mode = ParseBackdropMode(backdropName);
+            return mode == WindowBackdropMode.Blur
+                ? TryApplyLegacyAccent(
+                    window,
+                    AccentStateBlurBehind,
+                    Colors.Transparent,
+                    resetFirst,
+                    normalizedOpacity,
+                    isDark,
+                    backdropName)
+                : TryApplyLegacyAccent(
+                    window,
+                    AccentStateAcrylicBlurBehind,
+                    GetLegacyAcrylicTint(isDark, normalizedOpacity),
+                    resetFirst,
+                    normalizedOpacity,
+                    isDark,
+                    backdropName);
+        }
+
         private static bool TryApplyLegacyAccent(
-            Window window, int accentState, Color tint, bool resetFirst = true)
+            Window window,
+            int accentState,
+            Color tint,
+            bool resetFirst,
+            double opacity,
+            bool isDark,
+            string backdropName)
         {
             if (window == null) throw new ArgumentNullException(nameof(window));
 
@@ -975,7 +1109,7 @@ namespace Ink_Canvas.Helpers
             var applied = SetAccentPolicy(hwnd, accent);
             if (applied)
             {
-                TrackAccentForDrag(window, accent);
+                TrackAccentForDrag(window, accent, backdropName, isDark, opacity);
                 Ink_Canvas.Windows.HandyWindowChromeHelper.ClearWindowRegionOnWin11(hwnd);
             }
 
@@ -998,6 +1132,9 @@ namespace Ink_Canvas.Helpers
             public int AccentState;
             public uint GradientColor;
             public long SuppressDragSuspendUntil;
+            public string BackdropName;
+            public bool IsDark;
+            public double Opacity;
         }
 
         private static readonly ConditionalWeakTable<Window, AccentDragSession> AccentDragSessions =
@@ -1007,11 +1144,19 @@ namespace Ink_Canvas.Helpers
         /// Win10 默认在拖动/缩放期间暂停 AccentPolicy（背景无效果），松手后恢复；
         /// 开启“实时窗口效果”或 Win11 则保持实时。
         /// </summary>
-        private static void TrackAccentForDrag(Window window, AccentPolicy accent)
+        private static void TrackAccentForDrag(
+            Window window,
+            AccentPolicy accent,
+            string backdropName,
+            bool isDark,
+            double opacity)
         {
             var session = AccentDragSessions.GetValue(window, _ => new AccentDragSession());
             session.AccentState = accent.AccentState;
             session.GradientColor = accent.GradientColor;
+            session.BackdropName = backdropName;
+            session.IsDark = isDark;
+            session.Opacity = NormalizeBackdropOpacity(opacity);
             if (session.AttachScheduled) return;
 
             session.AttachScheduled = true;
@@ -1067,7 +1212,7 @@ namespace Ink_Canvas.Helpers
                         session.Suspended = true;
                         // 先切 WPF 层（窗口底色/表面画刷），等这一帧真正渲染上屏后再停 AccentPolicy；
                         // 否则 DWM 可能先合成一帧“无模糊 + 透明窗口”的黑底，起拖时闪一下。
-                        ApplyNoneBackdropSurface(window);
+                        ApplyNoneBackdropSurface(window, session.IsDark);
                         EventHandler firstFrame = null;
                         firstFrame = (sender, args) =>
                         {
@@ -1080,7 +1225,7 @@ namespace Ink_Canvas.Helpers
                                 {
                                     // 实际进入的是最大化，恢复实时效果，不留“无效果”帧。
                                     session.Suspended = false;
-                                    RestoreBackdropSurface(window);
+                                    RestoreBackdropSurface(window, session);
                                     return;
                                 }
 
@@ -1101,7 +1246,7 @@ namespace Ink_Canvas.Helpers
                             AccentState = session.AccentState,
                             GradientColor = session.GradientColor
                         });
-                        RestoreBackdropSurface(window);
+                        RestoreBackdropSurface(window, session);
                     }
 
                     return IntPtr.Zero;
@@ -1134,10 +1279,9 @@ namespace Ink_Canvas.Helpers
         /// 把窗口临时切成“无效果”选项的视觉：表面画刷回退不透明主题色，
         /// 客户区与自绘标题栏使用 RegionBrush，和手动选择“无效果”时一致。
         /// </summary>
-        private static void ApplyNoneBackdropSurface(Window window)
+        private static void ApplyNoneBackdropSurface(Window window, bool isDark)
         {
-            var isDark = ResolveIsDarkTheme();
-            Ink_Canvas.Windows.SettingsViews.Handy.SettingsSurfaceResources.ReapplyAll(isDark, false);
+            Ink_Canvas.Windows.HandyChromeSurfaceResources.ReapplyAll(isDark, false);
             window.SetResourceReference(Control.BackgroundProperty, "RegionBrush");
             if (window is HandyControl.Controls.Window hcWindow)
             {
@@ -1147,11 +1291,22 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>拖动结束后恢复有背景时的透明底色与半透明表面画刷。</summary>
-        private static void RestoreBackdropSurface(Window window)
+        private static void RestoreBackdropSurface(Window window, AccentDragSession session)
         {
-            var isDark = ResolveIsDarkTheme();
-            Ink_Canvas.Windows.SettingsViews.Handy.SettingsSurfaceResources.ReapplyAll(isDark, true);
-            window.Background = Brushes.Transparent;
+            var isDark = session?.IsDark ?? ResolveIsDarkTheme();
+            var opacity = session?.Opacity ?? ResolveConfiguredBackdropOpacity();
+            var backdropName = session?.BackdropName;
+
+            Ink_Canvas.Windows.HandyChromeSurfaceResources.ReapplyAll(isDark, true);
+            var surfaceBrush = string.IsNullOrWhiteSpace(backdropName)
+                ? Brushes.Transparent
+                : GetBackdropSurfaceBrush(
+                    window,
+                    backdropName,
+                    isDark,
+                    opacity,
+                    new WindowBackdropResult(true, true));
+            window.Background = surfaceBrush;
             if (window is HandyControl.Controls.Window hcWindow)
             {
                 hcWindow.NonClientAreaBackground = Brushes.Transparent;
@@ -1344,19 +1499,6 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        /// <summary>
-        /// 记录每个窗口的背景应用状态与首次显示后重应用所需的回调，避免重复挂载 Loaded 处理器。
-        /// </summary>
-        private static readonly ConditionalWeakTable<Window, BackdropRequest> Requests =
-            new ConditionalWeakTable<Window, BackdropRequest>();
-
-        private sealed class BackdropRequest
-        {
-            public BackdropType Type;
-            public bool Hooked;
-            public bool ReappliedAfterShow;
-        }
-
         public static void Apply(Window window, Settings settings = null)
         {
             if (window == null) return;
@@ -1364,201 +1506,48 @@ namespace Ink_Canvas.Helpers
             var backdropName = settings?.Appearance?.WindowBackdrop
                 ?? MainWindow.Settings?.Appearance?.WindowBackdrop
                 ?? "None";
+            var opacity = ResolveConfiguredBackdropOpacity(settings);
 
-            Apply(window, backdropName);
+            ApplyWithOpacity(window, backdropName, opacity);
         }
 
         public static void Apply(Window window, string backdropName)
         {
+            ApplyWithOpacity(window, backdropName, ResolveConfiguredBackdropOpacity());
+        }
+
+        private static void ApplyWithOpacity(
+            Window window,
+            string backdropName,
+            double opacity)
+        {
             if (window == null) return;
 
-            try
+            bool isDark = ResolveIsDarkTheme();
+            var normalizedOpacity = NormalizeBackdropOpacity(opacity);
+            var result = ApplyBackdrop(window, backdropName, isDark, normalizedOpacity);
+            ApplyImmersiveDarkMode(window, isDark);
+
+            var surfaceBrush = GetBackdropSurfaceBrush(
+                window,
+                backdropName,
+                isDark,
+                normalizedOpacity,
+                result);
+            window.Background = surfaceBrush;
+            if (window is HandyControl.Controls.Window handyWindow)
             {
-                var normalizedName = string.IsNullOrWhiteSpace(backdropName) ? "None" : backdropName;
-                if (!Enum.TryParse(normalizedName, true, out BackdropType backdropType))
-                {
-                    backdropType = BackdropType.None;
-                }
-
-                // 目标效果与窗口当前效果一致时必须走这条分支，不能再执行下面的“先移除再设置”：
-                // BackdropHelper.Remove 会清掉 DWM 系统背景并移除窗口深色模式，而随后的
-                // SetSystemBackdropType 传入相同值不会触发库内部的属性变更回调，于是窗口会
-                // 停留在“背景已被移除”的状态。Windows 11 上系统背景生效时窗口自身背景是透明的，
-                // 此时整页会直接透出桌面与 DWM 回退色，表现为发白；Win10 没有系统背景所以不复现。
-                if (TryGetWindowHelperBackdropType(window, out BackdropType currentType) &&
-                    currentType == backdropType)
-                {
-                    ApplyNativeBackdrop(window, backdropType);
-                    return;
-                }
-
-                BackdropHelper.Remove(window);
-                Acrylic10Helper.Remove(window);
-
-                if (TrySetWindowHelperBackdrop(window, backdropType))
-                {
-                    // 属性值发生变化，库内部已完成样式重建、深色模式同步与 DWM 背景应用。
-                    AttachReapplyAfterShow(window, backdropType);
-                    return;
-                }
-
-                if (backdropType == BackdropType.None)
-                {
-                    SyncWindowDarkMode(window);
-                    return;
-                }
-
-                if (string.Equals(normalizedName, "Acrylic10", StringComparison.OrdinalIgnoreCase))
-                {
-                    Acrylic10Helper.Apply(window, true);
-                }
-                else
-                {
-                    BackdropHelper.Apply(window, backdropType, true);
-                }
-
-                AttachReapplyAfterShow(window, backdropType);
+                handyWindow.NonClientAreaBackground = result.Applied
+                    ? Brushes.Transparent
+                    : surfaceBrush;
             }
-            catch
+            if (window is Ink_Canvas.Windows.HandyChromeWindow chromeWindow)
             {
-                // Unsupported systems simply fall back to the normal window background.
+                chromeWindow.SetChromeGlassMode(
+                    Ink_Canvas.Windows.HandyWindowChromeHelper.GetChromeGlassMode(
+                        result.Applied,
+                        result.UsesLegacyAccent));
             }
-        }
-
-        /// <summary>
-        /// 只刷新 DWM 侧的系统背景与深色模式，不重建窗口样式。
-        /// </summary>
-        private static void ApplyNativeBackdrop(Window window, BackdropType backdropType)
-        {
-            try
-            {
-                if (backdropType.IsSupported())
-                {
-                    BackdropHelper.Apply(window, backdropType, true);
-                }
-
-                SyncWindowDarkMode(window);
-            }
-            catch
-            {
-            }
-        }
-
-        /// <summary>
-        /// 让窗口的 DWM 深色模式与当前实际主题保持一致（BackdropHelper.Remove 会把深色模式一并清除）。
-        /// </summary>
-        private static void SyncWindowDarkMode(Window window)
-        {
-            try
-            {
-                var theme = ThemeManager.GetActualTheme(window);
-                bool isDark = theme == ElementTheme.Dark ||
-                    (theme == ElementTheme.Default && ThemeManager.Current.ActualApplicationTheme == ApplicationTheme.Dark);
-
-                if (isDark)
-                {
-                    BackdropHelper.ApplyDarkMode(window);
-                }
-                else
-                {
-                    BackdropHelper.RemoveDarkMode(window);
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        /// <summary>
-        /// 窗口显示完成后再应用一次系统背景：构造阶段窗口尚未显示时设置的 DWM 系统背景
-        /// 在部分系统上不会被采纳，首帧会退回纯色回退背景，需要窗口可见后重新应用。
-        /// </summary>
-        private static void AttachReapplyAfterShow(Window window, BackdropType backdropType)
-        {
-            try
-            {
-                var request = Requests.GetValue(window, _ => new BackdropRequest());
-                request.Type = backdropType;
-
-                if (request.Hooked || request.ReappliedAfterShow || window.IsLoaded) return;
-                request.Hooked = true;
-
-                RoutedEventHandler onLoaded = null;
-                onLoaded = (sender, e) =>
-                {
-                    window.Loaded -= onLoaded;
-                    request.ReappliedAfterShow = true;
-
-                    if (!window.IsVisible) return;
-
-                    ApplyNativeBackdrop(window, request.Type);
-                };
-                window.Loaded += onLoaded;
-            }
-            catch
-            {
-            }
-        }
-
-        private static bool TrySetWindowHelperBackdrop(Window window, BackdropType backdropType)
-        {
-            try
-            {
-                var method = FindWindowHelperMethod(
-                    "SetSystemBackdropType",
-                    new[] { typeof(Window), typeof(BackdropType) });
-
-                if (method == null)
-                {
-                    return false;
-                }
-
-                method.Invoke(null, new object[] { window, backdropType });
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static bool TryGetWindowHelperBackdropType(Window window, out BackdropType backdropType)
-        {
-            backdropType = BackdropType.None;
-
-            try
-            {
-                var method = FindWindowHelperMethod("GetSystemBackdropType", new[] { typeof(Window) });
-                if (method == null)
-                {
-                    return false;
-                }
-
-                if (method.Invoke(null, new object[] { window }) is BackdropType value)
-                {
-                    backdropType = value;
-                    return true;
-                }
-            }
-            catch
-            {
-            }
-
-            return false;
-        }
-
-        private static MethodInfo FindWindowHelperMethod(string methodName, Type[] parameterTypes)
-        {
-            var windowHelperType = AppDomain.CurrentDomain.GetAssemblies()
-                .Select(assembly => assembly.GetType("iNKORE.UI.WPF.Modern.Controls.Helpers.WindowHelper", false))
-                .FirstOrDefault(type => type != null);
-
-            return windowHelperType?.GetMethod(
-                methodName,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
-                null,
-                parameterTypes,
-                null);
         }
     }
 }

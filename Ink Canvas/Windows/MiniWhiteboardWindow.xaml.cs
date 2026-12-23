@@ -15,7 +15,7 @@ namespace Ink_Canvas
     /// MiniWhiteboardWindow.xaml 的交互逻辑
     /// 浮窗小白板，提供简易的书写和绘图功能，支持多页管理和PPT联动
     /// </summary>
-    public partial class MiniWhiteboardWindow : Window
+    public partial class MiniWhiteboardWindow : HandyControl.Controls.Window
     {
 
         // Page management
@@ -24,6 +24,10 @@ namespace Ink_Canvas
         private readonly List<TimeMachineHistory[]> _pageHistories = new List<TimeMachineHistory[]>();
         private int _currentPageIndex = 0; // 0-based internal index
         private int _totalCount = 1;
+        private WindowBackdropHelper.WindowBackdropResult _lastWindowBackdropResult;
+        private string _lastWindowBackdropName = "None";
+        private bool _lastWindowBackdropIsDark;
+        private bool _hasWindowBackdropState;
 
         // Undo/redo per page
         private readonly List<bool> _pageLastModeIsRedo = new List<bool>();
@@ -51,13 +55,87 @@ namespace Ink_Canvas
             Height = settings.DefaultHeight;
             Opacity = settings.DefaultOpacity;
 
-            // Apply window backdrop from settings (Mica/Acrylic/None)
-            Helpers.WindowBackdropHelper.Apply(this);
+            HandyThemeHelper.Apply(MainWindow.Settings);
+            ApplyWindowBackdrop();
 
             // Apply pen settings
             ApplyPenSettings();
 
             LogHelper.WriteLogToFile("小白板窗口已打开", LogHelper.LogType.Event);
+        }
+
+        private void Window_StateChanged(object sender, EventArgs e)
+        {
+            if (IsLoaded && WindowState != WindowState.Minimized)
+            {
+                ApplyWindowBackdrop();
+            }
+        }
+
+        private void ApplyWindowBackdrop() => ApplyWindowBackdropWithOpacity(null);
+
+        private void ApplyWindowBackdropWithOpacity(double? opacityOverride)
+        {
+            var settings = MainWindow.Settings;
+            var isDark = HandyThemeHelper.ResolveIsDark(settings);
+            var backdropName = settings?.Appearance?.WindowBackdrop ?? "None";
+            var opacity = WindowBackdropHelper.NormalizeBackdropOpacity(
+                opacityOverride ?? WindowBackdropHelper.ResolveConfiguredBackdropOpacity(settings));
+            var result = WindowBackdropHelper.ApplyBackdrop(
+                this,
+                backdropName,
+                isDark,
+                opacity);
+            _lastWindowBackdropResult = result;
+            _lastWindowBackdropName = backdropName;
+            _lastWindowBackdropIsDark = isDark;
+            _hasWindowBackdropState = true;
+            Background = WindowBackdropHelper.GetBackdropSurfaceBrush(
+                this,
+                backdropName,
+                isDark,
+                opacity,
+                result);
+        }
+
+        internal void RefreshWindowBackdrop(double? opacity = null)
+        {
+            var settings = MainWindow.Settings;
+            var isDark = HandyThemeHelper.ResolveIsDark(settings);
+            var backdropName = settings?.Appearance?.WindowBackdrop ?? "None";
+            var resolvedOpacity = WindowBackdropHelper.NormalizeBackdropOpacity(
+                opacity ?? WindowBackdropHelper.ResolveConfiguredBackdropOpacity(settings));
+
+            if (!_hasWindowBackdropState ||
+                isDark != _lastWindowBackdropIsDark ||
+                !string.Equals(
+                    backdropName,
+                    _lastWindowBackdropName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyWindowBackdropWithOpacity(resolvedOpacity);
+                return;
+            }
+
+            var result = _lastWindowBackdropResult;
+            if (result.Applied && result.UsesLegacyAccent)
+            {
+                var applied = WindowBackdropHelper.ReapplyLegacyEffect(
+                    this,
+                    backdropName,
+                    isDark,
+                    resolvedOpacity,
+                    forceReset: false);
+                result = new WindowBackdropHelper.WindowBackdropResult(applied, true);
+                _lastWindowBackdropResult = result;
+            }
+
+            Background = WindowBackdropHelper.GetBackdropSurfaceBrush(
+                this,
+                backdropName,
+                isDark,
+                resolvedOpacity,
+                result);
         }
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)

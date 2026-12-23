@@ -44,6 +44,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             ComboBoxTheme.SelectedIndex = settings.Appearance.Theme;
             SelectComboBoxItemByTag(ComboBoxWindowBackdrop, settings.Appearance.WindowBackdrop);
+            WindowBackdropOpacitySlider.Value =
+                WindowBackdropHelper.NormalizeBackdropOpacity(settings.Appearance.WindowBackdropOpacity);
+            UpdateWindowBackdropOpacityText();
             SwitchRealtimeWindowEffects.IsOn = settings.Appearance.EnableRealtimeWindowEffects;
             // 开关只对 Win10 有意义：Win11 有原生系统背景，不需要传统 AccentPolicy 实时效果。
             CardRealtimeWindowEffects.Visibility = Environment.OSVersion.Version.Build >= 22000
@@ -167,6 +170,43 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 SettingsManager.SaveSettingsToFile();
             }
             catch (Exception ex) { Debug.WriteLine($"切换拖动实时效果时出错: {ex.Message}"); }
+        }
+
+        private void WindowBackdropOpacitySlider_ValueChanged(
+            object sender,
+            RoutedPropertyChangedEventArgs<double> e)
+        {
+            UpdateWindowBackdropOpacityText();
+            if (!_isLoaded) return;
+
+            try
+            {
+                var value = Math.Round(WindowBackdropOpacitySlider.Value, 2);
+                if (Math.Abs(WindowBackdropOpacitySlider.Value - value) > 0.0001)
+                {
+                    WindowBackdropOpacitySlider.Value = value;
+                    return;
+                }
+
+                if (Math.Abs(SettingsManager.Settings.Appearance.WindowBackdropOpacity - value) < 0.0001)
+                {
+                    return;
+                }
+
+                SettingsManager.Settings.Appearance.WindowBackdropOpacity = value;
+                SettingsManager.SaveSettingsToFile();
+                SettingsActionHub.OnWindowBackdropOpacityChanged(value);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"调整窗口材质不透明度时出错: {ex.Message}");
+            }
+        }
+
+        private void UpdateWindowBackdropOpacityText()
+        {
+            if (WindowBackdropOpacityText == null || WindowBackdropOpacitySlider == null) return;
+            WindowBackdropOpacityText.Text = string.Format("{0:P0}", WindowBackdropOpacitySlider.Value);
         }
 
         private void ComboBoxUIFont_SelectionChanged(object sender, SelectionChangedEventArgs e)

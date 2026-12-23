@@ -464,6 +464,12 @@
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>贴膜师傅上线</value>
   </data>
+  <data name="Theme_WindowBackdrop_Opacity" xml:space="preserve">
+    <value>視窗材質不透明度</value>
+  </data>
+  <data name="Theme_WindowBackdrop_Opacity_Description" xml:space="preserve">
+    <value>調整主題著色對雲母、亞克力與模糊背景的覆蓋程度；數值越高，系統材質越淡、視窗越接近不透明主題色。</value>
+  </data>
   <data name="Theme_WindowBackdrop_Mica" xml:space="preserve">
     <value>高级感拉满</value>
   </data>

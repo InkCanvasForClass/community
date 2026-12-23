@@ -10,16 +10,10 @@
            Width="1180" Height="800"
            MinWidth="920" MinHeight="620"
            WindowStartupLocation="CenterScreen"
-           Background="Transparent"
            Foreground="{DynamicResource PrimaryTextBrush}"
            ResizeMode="CanResize"
-           ShowNonClientArea="True"
            ShowTitle="False"
-           FontSize="13"
-           NonClientAreaHeight="48"
-           TitleMargin="10,0,0,0"
-           UseLayoutRounding="True"
-           SnapsToDevicePixels="True">
+           FontSize="13">
     <!--
         HandyControls 设置窗口：
         - 窗口本体是 hc:Window（自绘标题栏 + 系统按钮），左侧是文字分节 + 扁平项导航，搜索是 hc:TextBox。

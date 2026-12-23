@@ -17,18 +17,11 @@
         MinWidth="880"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize"
-        Background="Transparent"
         Foreground="{DynamicResource PrimaryTextBrush}"
-        ShowNonClientArea="True"
-        NonClientAreaHeight="48"
-        TitleMargin="10,0,0,0"
-        UseLayoutRounding="True"
-        SnapsToDevicePixels="True"
         FontSize="13"
         Topmost="True"
         Loaded="OobeWindow_OnLoaded"
-        Closing="OobeWindow_OnClosing"
-        StateChanged="OobeWindow_OnStateChanged">
+        Closing="OobeWindow_OnClosing">
 
     <local:HandyChromeWindow.Resources>
         <ResourceDictionary>

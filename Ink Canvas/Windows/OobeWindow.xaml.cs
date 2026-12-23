@@ -29,13 +29,6 @@ namespace Ink_Canvas.Windows
         private int _currentStep = WelcomeIndex;
         private bool _suppressNavSelection;
 
-        // 当前已应用的背景选项：亚克力（自动）/亚克力 10/11 在部分系统上是同一底层效果，
-        // 名称变化时不需要重新应用，否则窗口会闪一下。
-        private string _appliedBackdropName;
-        private bool _backdropActive;
-        private bool _backdropUsesLegacyAccent;
-        private WindowState _lastWindowState = WindowState.Normal;
-
         private FrameworkElement[] _stepPanels;
         private SettingsNavItem[] _navItems;
 
@@ -47,15 +40,12 @@ namespace Ink_Canvas.Windows
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
             _settings = settings;
-            var isDark = OobeWindowChrome.ResolveIsDark();
-            OobeWindowChrome.ApplyApplicationTheme();
+            HandyThemeHelper.Apply(settings);
             InitializeComponent();
             // 记录 XAML 中的设计最小尺寸，实际生效值会按屏幕工作区收敛
             _designMinWidth = MinWidth;
             _designMinHeight = MinHeight;
-            Resources.MergedDictionaries.Add(
-                Ink_Canvas.Windows.SettingsViews.Handy.SettingsSurfaceResources.Create(isDark, false));
-            OobeWindowChrome.Apply(this);
+            ApplyChromeAppearance(settings, "None");
 
             Opacity = 0;
 
@@ -334,23 +324,14 @@ namespace Ink_Canvas.Windows
             if (ComboBoxWindowBackdrop == null) return;
 
             var backdropName = GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None");
-            var isDark = OobeWindowChrome.ResolveIsDark();
             // 亚克力（自动）与亚克力 11（Win11）/ 亚克力 10（Win10）底层是同一个 DWM 效果，
             // 只是选项名不同，直接同步名称即可，不必重新走一遍应用流程。
-            if (!string.IsNullOrEmpty(_appliedBackdropName) &&
-                string.Equals(
-                    WindowBackdropHelper.GetEffectiveBackdropKey(_appliedBackdropName, isDark),
-                    WindowBackdropHelper.GetEffectiveBackdropKey(backdropName, isDark),
-                    StringComparison.Ordinal))
+            if (UpdateChromeBackdropNameIfEquivalent(backdropName))
             {
-                _appliedBackdropName = backdropName;
                 return;
             }
 
-            var result = OobeWindowChrome.ApplyBackdrop(this, backdropName);
-            _backdropActive = result.Applied;
-            _backdropUsesLegacyAccent = result.UsesLegacyAccent;
-            _appliedBackdropName = backdropName;
+            ApplyChromeBackdrop(backdropName);
             // 按当前 Windows 版本把系统不支持的效果置灰，并同步选中项的提示。
             Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdropSupportStates(ComboBoxWindowBackdrop);
         }
@@ -365,27 +346,10 @@ namespace Ink_Canvas.Windows
             if (themeIndex < 0) themeIndex = 2;
             _settings.Appearance.Theme = themeIndex;
 
-            var isDark = OobeWindowChrome.ResolveIsDark();
-            OobeWindowChrome.ApplyApplicationTheme();
-            try
-            {
-                HandyControl.Themes.ThemeManager.SetRequestedTheme(
-                    this,
-                    isDark ? HandyControl.Themes.ElementTheme.Dark : HandyControl.Themes.ElementTheme.Light);
-            }
-            catch
-            {
-                // 主题服务尚未就绪时忽略。
-            }
-
             // 窗口背景是上次按旧主题算好的静态快照，换肤后必须重新应用，
             // 否则深色模式下仍保留浅色底板（窗口看起来依然是白色）。
-            // ApplyBackdrop 内部会按“是否生效”同步表面画刷（无背景时回退不透明色）。
-            var backdropName = GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None");
-            var result = OobeWindowChrome.ApplyBackdrop(this, backdropName);
-            _backdropActive = result.Applied;
-            _backdropUsesLegacyAccent = result.UsesLegacyAccent;
-            _appliedBackdropName = backdropName;
+            // ApplyChromeTheme 内部会按“是否生效”同步表面画刷（无背景时回退不透明色）。
+            ApplyChromeTheme(_settings);
         }
 
         #endregion
@@ -600,29 +564,11 @@ namespace Ink_Canvas.Windows
             ApplyWorkAreaConstraints(workAreaWidthDip, workAreaHeightDip);
         }
 
-        private void OobeWindow_OnStateChanged(object sender, EventArgs e)
+        protected override void OnChromeStateChanged(bool fromMinimized)
         {
-            bool fromMinimized = _lastWindowState == WindowState.Minimized;
-            _lastWindowState = this.WindowState;
-
             if (this.WindowState == WindowState.Normal)
             {
                 SetMaxSizeOnly();
-            }
-
-            // 最小化/最大化后 DWM 可能丢掉 AccentPolicy 亚克力或系统背景，
-            // 状态恢复后做轻量刷新（避免重建 WindowChrome / 闪黑）。
-            if (this.WindowState != WindowState.Minimized && IsLoaded && _backdropActive)
-            {
-                var backdropName = GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None");
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    if (this.WindowState != WindowState.Minimized && _backdropActive)
-                    {
-                        OobeWindowChrome.ReapplyBackdropAfterStateChange(
-                            this, backdropName, _backdropActive, _backdropUsesLegacyAccent, fromMinimized);
-                    }
-                }), System.Windows.Threading.DispatcherPriority.ContextIdle);
             }
         }
 
@@ -658,10 +604,7 @@ namespace Ink_Canvas.Windows
                     try
                     {
                         var backdropName = GetSelectedComboBoxTag(ComboBoxWindowBackdrop, "None");
-                        var result = OobeWindowChrome.ApplyBackdrop(this, backdropName);
-                        _backdropActive = result.Applied;
-                        _backdropUsesLegacyAccent = result.UsesLegacyAccent;
-                        _appliedBackdropName = backdropName;
+                        ApplyChromeBackdrop(backdropName);
                     }
                     catch
                     {

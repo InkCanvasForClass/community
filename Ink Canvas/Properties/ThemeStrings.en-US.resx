@@ -464,6 +464,12 @@
   <data name="Theme_WindowBackdrop_Description" xml:space="preserve">
     <value>Controls Mica, Acrylic, and other background effects for modern windows such as Settings and OOBE.</value>
   </data>
+  <data name="Theme_WindowBackdrop_Opacity" xml:space="preserve">
+    <value>Window material opacity</value>
+  </data>
+  <data name="Theme_WindowBackdrop_Opacity_Description" xml:space="preserve">
+    <value>Adjust how much of the Mica, Acrylic, or Blur backdrop is covered by the theme tint. Higher values make the system material subtler and the window closer to a solid theme color.</value>
+  </data>
   <data name="Theme_WindowBackdrop_Mica" xml:space="preserve">
     <value>Mica</value>
   </data>

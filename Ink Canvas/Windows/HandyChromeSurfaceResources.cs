@@ -3,15 +3,14 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
 
-namespace Ink_Canvas.Windows.SettingsViews.Handy
+namespace Ink_Canvas.Windows
 {
     /// <summary>
-    /// 设置窗口的控件表面覆盖层：把 HandyControls 主题里的 RegionBrush / SecondaryRegionBrush /
-    /// BorderBrush 等换成低透明度画刷，让 Mica 从输入框、按钮、下拉框背后透出来。
-    /// 页面把它合并在 hc:Theme 之后（后加入的合并字典优先），窗口级再合并一份给标题栏/导航区控件；
-    /// 深浅色切换时由 <see cref="ReapplyAll"/> 原地换值，DynamicResource 会自动重新解析。
+    /// Handy chrome 窗口及其内容的表面覆盖层：把 HandyControls 主题里的 RegionBrush /
+    /// SecondaryRegionBrush / BorderBrush 等换成低透明度画刷，让 Mica 从窗口和控件背后透出来。
+    /// 窗口和独立页面都把它合并在 hc:Theme 之后；<see cref="ReapplyAll"/> 原地更新所有登记字典。
     /// </summary>
-    internal static class SettingsSurfaceResources
+    internal static class HandyChromeSurfaceResources
     {
         private static readonly List<WeakReference<ResourceDictionary>> Registries =
             new List<WeakReference<ResourceDictionary>>();
@@ -44,6 +43,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 Registries.Add(new WeakReference<ResourceDictionary>(dictionary));
             }
 
+            return dictionary;
+        }
+
+        public static ResourceDictionary Attach(ResourceDictionary resources)
+        {
+            if (resources == null) return null;
+
+            var dictionary = Create(CurrentIsDark, CurrentTranslucent);
+            resources.MergedDictionaries.Add(dictionary);
             return dictionary;
         }
 

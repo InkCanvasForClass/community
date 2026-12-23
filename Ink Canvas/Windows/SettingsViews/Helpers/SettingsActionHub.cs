@@ -105,6 +105,35 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             ThemeChangeRequested?.Invoke(themeIndex);
         }
 
+        /// <summary>窗口材质不透明度变化后，同步刷新所有已经打开的透明窗口。</summary>
+        public static void OnWindowBackdropOpacityChanged(double opacity)
+        {
+            var application = Application.Current;
+            if (application == null) return;
+
+            var normalizedOpacity =
+                WindowBackdropHelper.NormalizeBackdropOpacity(opacity);
+            foreach (Window window in application.Windows)
+            {
+                try
+                {
+                    if (window is HandyChromeWindow chromeWindow)
+                    {
+                        chromeWindow.RefreshChromeBackdrop(normalizedOpacity);
+                    }
+                    else if (window is MiniWhiteboardWindow miniWhiteboardWindow)
+                    {
+                        miniWhiteboardWindow.RefreshWindowBackdrop(normalizedOpacity);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        $"刷新窗口背景不透明度失败({window?.GetType().Name}): {ex.Message}");
+                }
+            }
+        }
+
         public static void OnGlobalUIFontChanged(string font)
         {
             GlobalFontHelper.Apply(font);

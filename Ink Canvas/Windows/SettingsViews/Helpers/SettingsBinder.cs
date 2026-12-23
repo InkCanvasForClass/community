@@ -163,15 +163,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         private static bool IsIsOnControl(FrameworkElement element)
         {
             return element is LabeledSettingsCard
-                || element is Switch
-                || element is iNKORE.UI.WPF.Modern.Controls.ToggleSwitch;
+                || element is Switch;
         }
 
         private static bool GetIsOn(FrameworkElement element)
         {
             if (element is LabeledSettingsCard lsc) return lsc.IsOn;
             if (element is Switch sw) return sw.IsOn;
-            if (element is iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ts) return ts.IsOn;
             return false;
         }
 
@@ -179,7 +177,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         {
             if (element is LabeledSettingsCard lsc) lsc.IsOn = value;
             else if (element is Switch sw) sw.IsOn = value;
-            else if (element is iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ts) ts.IsOn = value;
         }
 
         private static void ApplyValueToControl(FrameworkElement element, object value)
@@ -212,16 +209,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
                         SetValueToSettings(propertyPath, lsc.IsOn);
                         SettingsManager.SaveSettingsToFile();
                         InvokeSettingsChanged(element, lsc.IsOn);
-                    };
-                }
-                else if (element is iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ts)
-                {
-                    ts.Toggled += (s, e) =>
-                    {
-                        if (_isInitializing) return;
-                        SetValueToSettings(propertyPath, ts.IsOn);
-                        SettingsManager.SaveSettingsToFile();
-                        InvokeSettingsChanged(element, ts.IsOn);
                     };
                 }
                 else if (element is Switch sw)
