@@ -210,8 +210,8 @@ _pageTypes = new Dictionary<string, Type>
 - `SettingsNavigator.SettingsKey` 附加属性（`Windows/SettingsViews/Helpers/SettingsNavigator.cs`）标记控件对应的 Settings.json 键名：
 
   ```xml
-  <ui:ToggleSwitch controls:SettingsNavigator.SettingsKey="enableInkFade"
-                   Header="{i18n:I18n Key=Canvas_EnableInkFade}" ... />
+  <handy:Switch controls:SettingsNavigator.SettingsKey="enableInkFade"
+                 helpers:SettingsBinder.PropertyPath="Canvas.EnableInkFade" />
   ```
 
 - `SettingsWindow.SetPendingHighlightKey(key)`：存 `_pendingHighlightKey`；若当前页面已 Loaded 立即触发，否则推迟
@@ -243,12 +243,12 @@ public class Canvas
 
 #### 2. 在对应页面的 XAML 中添加设置控件
 
-使用 `controls:LabeledSettingsCard` 或 `ui:SettingsCard`：
+使用 `controls:LabeledSettingsCard` 或 `handy:SettingsCard`：
 
 ```xml
 <controls:LabeledSettingsCard x:Name="CardEnableInkFade"
-    Header="{i18n:I18n Key=Canvas_EnableInkFade}"
-    Icon="{x:Static ui:SegoeFluentIcons.Delay}"
+    Header="{x:Static props:CanvasStrings.Canvas_EnableInkFade}"
+    Icon="{x:Static handy:SettingsIcons.Delay}"
     SwitchName="ToggleSwitchEnableInkFade"
     Toggled="CardEnableInkFade_Toggled" />
 ```

@@ -8,7 +8,6 @@
 
 ![GitHub License](https://img.shields.io/github/license/InkCanvasForClass/community)
 ![GitHub top language](https://img.shields.io/github/languages/top/InkCanvasForClass/community)
-[![Using iNKORE.UI.WPF.Modern](https://github.com/iNKORE-NET/UI.WPF.Modern/blob/main/assets/images/badges/UI.WPF.Modern_Main_Shield.svg?raw=true)](https://github.com/iNKORE-NET/UI.WPF.Modern)
 ![GitHub Repo stars](https://img.shields.io/github/stars/InkCanvasForClass/community)
 ![GitHub forks](https://img.shields.io/github/forks/InkCanvasForClass/community)
 [![All Contributors](https://img.shields.io/github/all-contributors/InkCanvasForClass/community?color=ee8449)](#贡献者)
@@ -182,9 +181,7 @@
 | **[Vortice.Direct2D1 / DXGI / Direct3D11 / DirectComposition](https://github.com/amerkoleci/Vortice.Windows)** | MIT | DirectX 与合成交互 |
 | **[WebDav.Client](https://github.com/skazantsev/WebDavClient)** | 见上游 LICENSE | WebDAV 客户端 |
 | **[gong-wpf-dragdrop](https://github.com/punker76/gong-wpf-dragdrop)** | 见上游 LICENSE | 拖放行为 |
-| **[iNKORE.UI.WPF.Modern](https://github.com/iNKORE-NET/UI.WPF.Modern)**（经派生包引入，详见下节） | iNKORE.UI.WPF.Modern Software License（自定义，非 OSI 认证） | Fluent 风格 UI 控件 |
-| **[iNKORE.UI.WPF](https://github.com/iNKORE-NET/UI.WPF)** | LGPL-2.1-or-later | UI 基础设施 |
-| **[Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)**（随 iNKORE.UI.WPF.Modern 分发） | MIT | 图标字体 |
+| **[HandyControls](https://github.com/ghost1372/HandyControls)** | MIT | WPF 控件与主题 |
 | **Microsoft.Office.Interop.PowerPoint / MicrosoftOfficeCore** | 随 Office PIA 分发，权利归 Microsoft | PowerPoint 互操作 |
 | **Microsoft.Windows.CsWin32 / Nerdbank.GitVersioning / Microsoft.SourceLink.GitHub / Microsoft.NETFramework.ReferenceAssemblies** | MIT | 仅构建期使用，不随程序分发 |
 
@@ -192,23 +189,9 @@
 
 对各第三方组件的使用不构成对其项目的任何所有权主张。当本项目的许可条款与某第三方组件的许可证存在冲突或不一致时，就相关组件的使用、复制、修改与分发事宜，以相应第三方组件许可证的具体条款为准。
 
-### iNKORE.UI.WPF.Modern
+### HandyControls
 
-- **Project Name**: iNKORE.UI.WPF.Modern
-- **Authors**: iNKORE Studios and all iNKORE.UI.WPF.Modern contributors
-- **Repository**: <https://github.com/iNKORE-NET/UI.WPF.Modern>
-- **License**: [iNKORE.UI.WPF.Modern Software License](https://github.com/iNKORE-NET/UI.WPF.Modern/blob/main/LICENSE.md)（自定义许可证，非 OSI 认证）
-
-本项目通过组织维护的非官方派生包 **InkCanvasForClass.UI.WPF.Modern** 引用该组件（程序集与命名空间仍为 `iNKORE.UI.WPF.Modern`，代码无需改动）。该派生包由组织在 <https://github.com/InkCanvasForClass/UI.WPF.Modern> 构建并发布，保留上游的 `LICENSE.md`、版权声明与署名信息，未修改许可证条款，也不代表 iNKORE Studios 发布或背书。
-
-### iNKORE.UI.WPF
-
-- **License**: LGPL-2.1-or-later
-- **Repository**: <https://github.com/iNKORE-NET/UI.WPF>
-
-### Fluent System Icons（随 iNKORE.UI.WPF.Modern 分发）
-
-- **Copyright**: Copyright (c) 2020 Microsoft Corporation
+- **Repository**: <https://github.com/ghost1372/HandyControls>
 - **License**: MIT
 
 ### Microsoft Tablet PC Ink Analysis

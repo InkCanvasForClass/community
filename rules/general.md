@@ -159,13 +159,13 @@ protected override void AfterBuild(IBoardToolbarHost host, BoardToolbarButton vi
 }
 ```
 
-### Page 命名空间冲突
+### Window 命名空间冲突
 
-`iNKORE.UI.WPF.Modern.Controls.Page` 和 `System.Windows.Controls.Page` 之间存在歧义，需要显式 using：
+`HandyControl.Controls.Window` 和 `System.Windows.Window` 同名，同时使用时需要显式别名：
 
 ```csharp
-using Page = iNKORE.UI.WPF.Modern.Controls.Page;
-using SimpleStackPanel = iNKORE.UI.WPF.Controls.SimpleStackPanel;
+using HandyWindow = HandyControl.Controls.Window;
+using Window = System.Windows.Window;
 ```
 
 ### Thickness 构造函数
