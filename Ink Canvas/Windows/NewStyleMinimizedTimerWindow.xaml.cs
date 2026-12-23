@@ -1,6 +1,5 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern;
 using System;
 using System.Timers;
 using System.Windows;
@@ -172,7 +171,9 @@ namespace Ink_Canvas.Windows
             }
             else
             {
-                MainBorder.Background = (Brush)FindResource(ThemeKeys.CardBackgroundFillColorDefaultBrushKey);//还原
+                MainBorder.SetResourceReference(
+                    System.Windows.Controls.Border.BackgroundProperty,
+                    "RegionBrush");
                 SettingsManager.Settings.Timer.IsOpenTransparency = true;
                 SettingsManager.SaveSettingsToFile();
             }

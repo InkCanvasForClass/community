@@ -348,7 +348,7 @@ namespace Ink_Canvas
         {
             try
             {
-                ThemeHelper.ApplyTheme(this, MainWindow.Settings);
+                HandyThemeHelper.ApplyToWindow(this, MainWindow.Settings);
                 InvalidateVisual();
             }
             catch (Exception ex)

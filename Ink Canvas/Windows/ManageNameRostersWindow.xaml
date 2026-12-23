@@ -15,7 +15,7 @@
         </Grid.RowDefinitions>
         <TextBlock Grid.Row="0" Margin="0,0,0,8"
                    Text="{x:Static props:RandomStrings.Random_Roster_ManageTitle}"
-                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                   Foreground="{DynamicResource SecondaryTextBrush}"
                    TextWrapping="Wrap" />
         <!-- 固定高度 + 仅纵向滚动：禁用横向滚动，避免操作列被裁切 -->
         <ListView Name="RostersListView" Grid.Row="1"

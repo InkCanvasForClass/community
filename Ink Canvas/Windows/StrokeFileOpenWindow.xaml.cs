@@ -5,7 +5,6 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Ink_Canvas.Helpers;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -15,14 +14,14 @@ namespace Ink_Canvas.Windows
 {
     public enum StrokeFileOpenTarget { Screen, Whiteboard, Booth }
 
-    public partial class StrokeFileOpenWindow : Window
+    public partial class StrokeFileOpenWindow : HandyChromeWindow
     {
         public StrokeFileOpenTarget? SelectedTarget { get; private set; }
 
         public StrokeFileOpenWindow(string filePath)
         {
             InitializeComponent();
-            WindowBackdropHelper.Apply(this);
+            ApplyChromeAppearance(MainWindow.Settings);
             FileNameText.Text = Path.GetFileName(filePath);
             FileNameText.ToolTip = filePath;
             Loaded += (_, _) => FitToWorkArea(true);

@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows;
 using System;
 using System.ComponentModel;
 using System.IO;
@@ -11,17 +12,16 @@ using Windows.Win32.Foundation;
 
 namespace Ink_Canvas
 {
-    public partial class PrivacyAgreementWindow : Window
+    public partial class PrivacyAgreementWindow : HandyChromeWindow
     {
         public bool UserAccepted { get; private set; } = false;
 
         public PrivacyAgreementWindow()
         {
             InitializeComponent();
-            WindowBackdropHelper.Apply(this);
+            ApplyChromeAppearance(MainWindow.Settings);
             Topmost = true;
             AnimationsHelper.ShowWithSlideFromBottomAndFade(this, 0.25);
-            ApplyTheme();
         }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -93,48 +93,5 @@ namespace Ink_Canvas
             Close();
         }
 
-        private void ApplyTheme()
-        {
-            try
-            {
-                var settings = MainWindow.Settings;
-                if (settings == null) return;
-
-                iNKORE.UI.WPF.Modern.ElementTheme target;
-                switch (settings.Appearance.Theme)
-                {
-                    case 0: target = iNKORE.UI.WPF.Modern.ElementTheme.Light; break;
-                    case 1: target = iNKORE.UI.WPF.Modern.ElementTheme.Dark; break;
-                    default:
-                        target = IsSystemThemeLight()
-                            ? iNKORE.UI.WPF.Modern.ElementTheme.Light
-                            : iNKORE.UI.WPF.Modern.ElementTheme.Dark; break;
-                }
-                iNKORE.UI.WPF.Modern.ThemeManager.SetRequestedTheme(this, target);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"应用隐私说明窗口主题出错: {ex.Message}", LogHelper.LogType.Error);
-            }
-        }
-
-        private static bool IsSystemThemeLight()
-        {
-            try
-            {
-                var registryKey = Microsoft.Win32.Registry.CurrentUser;
-                using (var themeKey = registryKey.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    var value = themeKey?.GetValue("AppsUseLightTheme");
-                    if (value is int i) return i == 1;
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile(
-                    $"[UI] 隐私说明窗口读取系统主题注册表项失败: {ex.Message}", LogHelper.LogType.Info);
-            }
-            return true;
-        }
     }
 }

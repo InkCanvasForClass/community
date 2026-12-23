@@ -1,6 +1,7 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Models;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -19,7 +20,7 @@ namespace Ink_Canvas.Controls.Booth
     /// 展台照片导出窗口：勾选要导出的照片，选择目标文件夹，逐张写成 PNG 文件。
     /// 导出过程不修改展台内存中的照片与墨迹。
     /// </summary>
-    public partial class BoothExportWindow : Window
+    public partial class BoothExportWindow : HandyChromeWindow
     {
         /// <summary>列表项：一张照片 + 是否勾选导出。</summary>
         public sealed class ExportItem : INotifyPropertyChanged
@@ -101,8 +102,7 @@ namespace Ink_Canvas.Controls.Booth
                 var settings = Ink_Canvas.MainWindow.Settings;
                 if (settings == null) return;
 
-                ThemeHelper.ApplyTheme(this, settings);
-                WindowBackdropHelper.Apply(this, settings);
+                ApplyChromeAppearance(settings);
             }
             catch (Exception ex)
             {

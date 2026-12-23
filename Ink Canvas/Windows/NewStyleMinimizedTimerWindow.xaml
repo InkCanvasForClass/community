@@ -1,7 +1,7 @@
 <Window x:Class="Ink_Canvas.Windows.NewStyleMinimizedTimerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        xmlns:hc="https://handyorg.github.io/handycontrol"
         Topmost="True"
         ShowInTaskbar="False"
         WindowStyle="None"
@@ -12,16 +12,17 @@
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <hc:Theme />
                 <ResourceDictionary Source="DigitResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
 
     <Border x:Name="MainBorder"
-            Background="{DynamicResource {x:Static ui:ThemeKeys.CardBackgroundFillColorDefaultBrushKey}}"
+            Background="{DynamicResource RegionBrush}"
             CornerRadius="12"
             BorderThickness="1"
-            BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
+            BorderBrush="{DynamicResource BorderBrush}"
             MouseLeftButtonDown="MainBorder_MouseLeftButtonDown">
         <Grid>
             <!-- Close button -->
@@ -47,7 +48,7 @@
                     </ControlTemplate>
                 </Button.Template>
                 <TextBlock Text="✕" FontSize="12" FontWeight="Bold"
-                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Button>
 
@@ -73,7 +74,7 @@
                     </ControlTemplate>
                 </Button.Template>
                 <TextBlock Text="💡" FontSize="14"
-                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Button>
 

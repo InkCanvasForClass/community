@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows;
 using System;
 using System.Windows;
 using System.Windows.Input;
@@ -8,12 +9,12 @@ namespace Ink_Canvas
     /// <summary>
     /// Interaction logic for StopwatchWindow.xaml
     /// </summary>
-    public partial class OperatingGuideWindow : Window
+    public partial class OperatingGuideWindow : HandyChromeWindow
     {
         public OperatingGuideWindow()
         {
             InitializeComponent();
-            WindowBackdropHelper.Apply(this);
+            ApplyChromeAppearance(MainWindow.Settings);
             RefreshTheme();
             AnimationsHelper.ShowWithSlideFromBottomAndFade(this, 0.25);
         }
@@ -27,7 +28,7 @@ namespace Ink_Canvas
         {
             try
             {
-                ThemeHelper.ApplyTheme(this, MainWindow.Settings);
+                ApplyChromeTheme(MainWindow.Settings);
                 InvalidateVisual();
             }
             catch (Exception ex)

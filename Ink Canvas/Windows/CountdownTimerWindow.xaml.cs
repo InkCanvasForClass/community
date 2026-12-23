@@ -1,5 +1,4 @@
 using Ink_Canvas.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System;
 using System.Media;
 using System.Timers;
@@ -77,7 +76,7 @@ namespace Ink_Canvas
                         TextBlockSecond.Text = "00";
                         timer.Stop();
                         isTimerRunning = false;
-                        FontIconStart.Icon = SegoeFluentIcons.Play;
+                        FontIconStart.Text = FluentGlyphs.Play;
                         BtnStartCover.Visibility = Visibility.Visible;
                         var textForeground = Application.Current.FindResource("TimerWindowTextForeground") as SolidColorBrush;
                         if (textForeground != null)
@@ -267,12 +266,12 @@ namespace Ink_Canvas
             if (WindowState == WindowState.Normal)
             {
                 WindowState = WindowState.Maximized;
-                FontIconFullscreen.Icon = SegoeFluentIcons.BackToWindow;
+                FontIconFullscreen.Text = FluentGlyphs.BackToWindow;
             }
             else
             {
                 WindowState = WindowState.Normal;
-                FontIconFullscreen.Icon = SegoeFluentIcons.FullScreen;
+                FontIconFullscreen.Text = FluentGlyphs.FullScreen;
             }
         }
 
@@ -308,7 +307,7 @@ namespace Ink_Canvas
                     TextBlockHour.Foreground = textForeground3;
                 else
                     TextBlockHour.Foreground = new SolidColorBrush(StringToColor("#FF5B5D5F"));
-                FontIconStart.Icon = SegoeFluentIcons.Play;
+                FontIconStart.Text = FluentGlyphs.Play;
                 isTimerRunning = false;
                 timer.Stop();
                 isPaused = false;
@@ -365,7 +364,7 @@ namespace Ink_Canvas
                     TextBlockHour.Foreground = textForeground1;
                 else
                     TextBlockHour.Foreground = Brushes.Black;
-                FontIconStart.Icon = SegoeFluentIcons.Pause;
+                FontIconStart.Text = FluentGlyphs.Pause;
                 isPaused = false;
                 timer.Start();
                 UpdateStopTime();
@@ -381,7 +380,7 @@ namespace Ink_Canvas
                     TextBlockHour.Foreground = textForeground3;
                 else
                     TextBlockHour.Foreground = new SolidColorBrush(StringToColor("#FF5B5D5F"));
-                FontIconStart.Icon = SegoeFluentIcons.Play;
+                FontIconStart.Text = FluentGlyphs.Play;
                 BorderStopTime.Visibility = Visibility.Collapsed;
                 isPaused = true;
                 timer.Stop();
@@ -397,7 +396,7 @@ namespace Ink_Canvas
                     TextBlockHour.Foreground = textForeground2;
                 else
                     TextBlockHour.Foreground = Brushes.Black;
-                FontIconStart.Icon = SegoeFluentIcons.Pause;
+                FontIconStart.Text = FluentGlyphs.Pause;
                 BtnResetCover.Visibility = Visibility.Collapsed;
 
                 if (totalSeconds <= 10)
@@ -441,6 +440,8 @@ namespace Ink_Canvas
         {
             try
             {
+                HandyThemeHelper.Apply(MainWindow.Settings);
+
                 // 根据主题设置文本颜色
                 var textForeground = Application.Current.FindResource("TimerWindowTextForeground") as SolidColorBrush;
                 if (textForeground != null)

@@ -24,6 +24,7 @@ namespace Ink_Canvas.Windows.FeedbackPages
         public FeedbackPage3()
         {
             InitializeComponent();
+            HandyChromeSurfaceResources.Attach(Resources);
             BtnOpenFeishuForm.Click += (s, e) => BtnOpenFeishuFormClick?.Invoke(this, e);
             CardCopyFeishuUrl.Click += (s, e) => CardCopyFeishuUrlClick?.Invoke(this, e);
             BtnOpenGitHubIssue.Click += (s, e) => BtnOpenGitHubIssueClick?.Invoke(this, e);

@@ -1,48 +1,52 @@
-<Window x:Class="Ink_Canvas.Controls.Booth.BoothExportWindow"
+<windows:HandyChromeWindow x:Class="Ink_Canvas.Controls.Booth.BoothExportWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        xmlns:hc="https://handyorg.github.io/handycontrol"
+        xmlns:windows="clr-namespace:Ink_Canvas.Windows"
         Width="820" Height="640"
         MinWidth="680" MinHeight="480"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         ResizeMode="CanResize"
-        Background="{DynamicResource HistoryWindowCardBackgroundBrush}"
-        ui:ThemeManager.IsThemeAware="True"
         PreviewKeyDown="Window_PreviewKeyDown">
-    <Window.Resources>
-        <Style x:Key="BoothSecondaryButtonStyle" TargetType="Button">
-            <Setter Property="Foreground" Value="{DynamicResource HistoryWindowTextPrimaryBrush}" />
-            <Setter Property="Background" Value="{DynamicResource SettingsPageBackground}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource HistoryWindowCardBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.85" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.45" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
+    <windows:HandyChromeWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <hc:Theme />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="BoothSecondaryButtonStyle" TargetType="Button">
+                <Setter Property="Foreground" Value="{DynamicResource HistoryWindowTextPrimaryBrush}" />
+                <Setter Property="Background" Value="{DynamicResource SecondaryRegionBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource HistoryWindowCardBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Padding" Value="12,6" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Root"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="4"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Root" Property="Opacity" Value="0.85" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="Root" Property="Opacity" Value="0.45" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </windows:HandyChromeWindow.Resources>
 
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -59,7 +63,7 @@
                        Foreground="{DynamicResource HistoryWindowTextSecondaryBrush}"/>
         </StackPanel>
 
-        <Border Grid.Row="1" Background="{DynamicResource SettingsPageBackground}" CornerRadius="8"
+        <Border x:Name="PhotoListSurface" Grid.Row="1" Background="{DynamicResource RegionBrush}" CornerRadius="8"
                 BorderBrush="{DynamicResource HistoryWindowCardBorderBrush}" BorderThickness="1">
             <Grid>
                 <ListBox x:Name="PhotoList" BorderThickness="0" Background="Transparent"
@@ -75,7 +79,7 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <Border Margin="6" Padding="8" Width="220"
-                                    Background="{DynamicResource HistoryWindowCardBackgroundBrush}"
+                                    Background="{DynamicResource SecondaryRegionBrush}"
                                     CornerRadius="6"
                                     BorderBrush="{DynamicResource HistoryWindowCardBorderBrush}"
                                     BorderThickness="1">
@@ -110,7 +114,7 @@
                        Foreground="{DynamicResource HistoryWindowTextPrimaryBrush}" Margin="0,0,10,0"/>
             <TextBox x:Name="FolderTextBox" Grid.Column="1" Height="32" VerticalContentAlignment="Center"
                      Padding="8,0"
-                     Background="{DynamicResource SettingsPageBackground}"
+                     Background="{DynamicResource SecondaryRegionBrush}"
                      Foreground="{DynamicResource HistoryWindowTextPrimaryBrush}"
                      CaretBrush="{DynamicResource HistoryWindowTextPrimaryBrush}"
                      BorderBrush="{DynamicResource HistoryWindowCardBorderBrush}"
@@ -144,4 +148,4 @@
                     Click="StartExportButton_Click"/>
         </Grid>
     </Grid>
-</Window>
+</windows:HandyChromeWindow>

@@ -1,5 +1,6 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using OSVersionExtension;
 using System;
@@ -15,7 +16,7 @@ namespace Ink_Canvas.Windows.FeedbackPages
     /// 反馈窗口，提供用户反馈和问题报告功能。
     /// 收集系统环境信息并生成GitHub Issue的Markdown模板。
     /// </summary>
-    public partial class FeedbackWindow : Window
+    public partial class FeedbackWindow : HandyChromeWindow
     {
         private string _appVersion = "";
         private string _updateChannel = "";
@@ -32,6 +33,7 @@ namespace Ink_Canvas.Windows.FeedbackPages
         public FeedbackWindow()
         {
             InitializeComponent();
+            ApplyChromeAppearance(SettingsManager.Settings);
             _page1 = new FeedbackPage1();
             _page2 = new FeedbackPage2();
             _page3 = new FeedbackPage3();
@@ -166,7 +168,7 @@ namespace Ink_Canvas.Windows.FeedbackPages
 
         private void ButtonBack_Click(object sender, RoutedEventArgs e)
         {
-            if (ContentFrame.BackStackDepth > 0)
+            if (ContentFrame.CanGoBack)
             {
                 ContentFrame.GoBack();
                 UpdateButtonVisibility();
