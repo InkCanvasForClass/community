@@ -44,21 +44,6 @@
         "resolved": "3.7.0",
         "contentHash": "FlfuUPRCYApu1Rtp89NAcSPtx4VU4qH6ZyL/X88SfwsheVn/HRWBp76xRq336FFQSpV09dENaEKCFHZG91//dg=="
       },
-      "InkCanvasForClass.UI.WPF.Modern": {
-        "type": "Direct",
-        "requested": "[0.11.0-icc.1d361c1, )",
-        "resolved": "0.11.0-icc.1d361c1",
-        "contentHash": "+fcRdUs1s7sg8sU162JgMOLfzoGEsUytFtf3B4TTk3fCFXZOexfy8AevZHtvwKOijYgqS5bs5MQP2dO8/lLZcA==",
-        "dependencies": {
-          "iNKORE.UI.WPF": "1.2.8"
-        }
-      },
-      "iNKORE.UI.WPF": {
-        "type": "Direct",
-        "requested": "[1.2.8, )",
-        "resolved": "1.2.8",
-        "contentHash": "7b+z25JFdhGAfyJqlVIF0vLbmgsRvqDZMvhGPTz20gzQigDPMqVUOoCCKB5824GtYsjFCYNilmaowb+4yWATkQ=="
-      },
       "MdXaml": {
         "type": "Direct",
         "requested": "[1.27.0, )",

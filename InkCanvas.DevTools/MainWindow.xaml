@@ -1,17 +1,14 @@
 <Window x:Class="InkCanvas.DevTools.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
         Title="InkCanvas 开发者调试工具"
         Height="600"
         Width="820"
         MinHeight="460"
         MinWidth="640"
         WindowStartupLocation="CenterScreen"
-        ui:ThemeManager.IsThemeAware="True"
-        ui:TitleBar.ExtendViewIntoTitleBar="True"
-        ui:WindowHelper.UseModernWindowStyle="True"
-        ui:WindowHelper.CornerStyle="Round">
+        Background="#F3F3F3"
+        Foreground="#18181B">
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -95,10 +92,10 @@
 
         <!-- 输出日志 -->
         <Border Grid.Row="3"
-                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                BorderBrush="#D4D4D8"
                 BorderThickness="1"
                 CornerRadius="6"
-                Background="{DynamicResource ControlFillColorDefaultBrush}">
+                Background="#FFFFFF">
             <TextBox x:Name="OutputTextBox"
                      IsReadOnly="True"
                      AcceptsReturn="True"
