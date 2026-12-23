@@ -1,6 +1,5 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 
 namespace Ink_Canvas
 {
@@ -33,8 +32,8 @@ namespace Ink_Canvas
             return Get(name, IsSolidStyleEnabled);
         }
 
-        public static FontIconData? GetOriginalFontIcon(string name)
-            => IsOriginalStyleEnabled ? ToolbarOriginalIcons.GetFontIcon(name) : null;
+        public static string GetOriginalGlyph(string name)
+            => IsOriginalStyleEnabled ? ToolbarOriginalIcons.GetGlyph(name) : null;
 
         private static string NormalizeSvgIconName(string name)
         {

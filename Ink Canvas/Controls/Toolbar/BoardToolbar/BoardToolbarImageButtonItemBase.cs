@@ -1,11 +1,9 @@
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
-using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 
 namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 {
@@ -21,7 +19,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         public virtual string LabelLocalizationKey => LocalizationKey;
 
         public virtual string IconGeometry => null;
-        public virtual FontIconData? IconKey => null;
+        public virtual string IconGlyph => null;
 
         public virtual Func<FrameworkElement> CustomSettingsPanelFactory => null;
 
@@ -39,11 +37,11 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 Position = DefaultPosition
             };
 
-            var iconKey = IconKey;
-            if (iconKey != null)
+            var iconGlyph = IconGlyph;
+            if (!string.IsNullOrEmpty(iconGlyph))
             {
                 btn.Loaded += (s, e) => btn.Dispatcher.BeginInvoke(
-                    new Action(() => ReplaceImageWithFontIcon(btn, iconKey.Value)));
+                    new Action(() => ReplaceImageWithGlyph(btn, iconGlyph)));
             }
             else if (!string.IsNullOrEmpty(IconGeometry))
                 btn.IconGeometry = IconGeometry;
@@ -53,14 +51,18 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             return btn;
         }
 
-        private static void ReplaceImageWithFontIcon(BoardToolbarButton btn, FontIconData icon)
+        private static void ReplaceImageWithGlyph(BoardToolbarButton btn, string glyph)
         {
             if (btn?.ButtonBorderControl?.Child is not Grid grid) return;
 
             Image oldIcon = null;
             foreach (var child in grid.Children)
             {
-                if (child is FontIcon) return;
+                if (child is DependencyObject dependencyObject
+                    && ToolbarGlyphVisual.IsGlyphElement(dependencyObject))
+                {
+                    return;
+                }
                 if (child is Image image)
                 {
                     oldIcon = image;
@@ -70,23 +72,12 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
             if (oldIcon == null) return;
 
-            var fontIcon = new FontIcon
-            {
-                Icon = icon,
-                Width = 20,
-                Height = 20,
-                VerticalAlignment = VerticalAlignment.Top,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                FontSize = 20,
-                Margin = new Thickness(0)
-            };
-            if (btn.Foreground is Brush foreground)
-                fontIcon.Foreground = foreground;
+            var glyphElement = ToolbarGlyphVisual.Create(glyph, 20, new Thickness(0));
 
             int index = grid.Children.IndexOf(oldIcon);
             if (index < 0) return;
             grid.Children.RemoveAt(index);
-            grid.Children.Insert(index, fontIcon);
+            grid.Children.Insert(index, glyphElement);
         }
 
         public void ApplyPosition(FrameworkElement view, ButtonPosition position)

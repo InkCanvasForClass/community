@@ -1,5 +1,4 @@
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -15,7 +14,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
         public string DisplayName => Strings.GetString(LocalizationKey) ?? "页码";
         public string Description => "页码";
         public string IconGeometry => ToolbarSvgIcons.Current("page-info");
-        public FontIconData? IconKey => null;
+        public string IconGlyph => null;
         public ButtonPosition DefaultPosition => ButtonPosition.Middle;
 
         public FrameworkElement BuildView(IBoardToolbarHost host)

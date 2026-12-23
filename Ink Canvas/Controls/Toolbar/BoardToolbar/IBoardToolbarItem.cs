@@ -1,4 +1,3 @@
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System;
 using System.Windows;
 
@@ -16,7 +15,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         string IconGeometry { get; }
 
-        FontIconData? IconKey { get; }
+        string IconGlyph { get; }
 
         ButtonPosition DefaultPosition { get; }
 

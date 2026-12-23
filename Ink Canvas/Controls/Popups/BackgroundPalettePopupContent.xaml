@@ -3,7 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
 mc:Ignorable="d">
     <UserControl.Resources>
@@ -76,12 +75,12 @@ mc:Ignorable="d">
     <Grid>
         <controls:PopupShellContent x:Name="Shell" Title="{x:Static props:CanvasStrings.Canvas_BackgroundSettings}" d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
-            <ikw:SimpleStackPanel Margin="8" Spacing="4">
+            <controls:SpacingStackPanel Margin="8" Spacing="4">
                 <TextBlock Text="{x:Static props:CanvasStrings.Canvas_WhiteboardMode}"
                            Foreground="{DynamicResource TextForeground}"
                            FontSize="10" FontWeight="Bold"
                            HorizontalAlignment="Center"/>
-                <ikw:SimpleStackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
+                <controls:SpacingStackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
                     <Border x:Name="WhiteboardModeBtn"
                             Width="50" Height="30"
                             Background="#2563eb"
@@ -109,7 +108,7 @@ mc:Ignorable="d">
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center" />
                     </Border>
-                </ikw:SimpleStackPanel>
+                </controls:SpacingStackPanel>
                 <Border Height="1" d:Background="Green"
                         Background="{DynamicResource SettingsPageBorderBrush}"/>
                 <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundColor}"
@@ -117,9 +116,9 @@ mc:Ignorable="d">
                            FontSize="10" FontWeight="Bold"
                            HorizontalAlignment="Center"
                            Margin="0,4,0,0"/>
-                <ikw:SimpleStackPanel Orientation="Horizontal"
-                                      HorizontalAlignment="Center"
-                                      Spacing="0">
+                <controls:SpacingStackPanel Orientation="Horizontal"
+                                            HorizontalAlignment="Center"
+                                            Spacing="0">
                     <RadioButton x:Name="BackgroundGreenPresetBtn"
                                  GroupName="BackgroundPreset"
                                  Tag="#123B32"
@@ -138,10 +137,10 @@ mc:Ignorable="d">
                                  Background="#000000"
                                  ToolTip="#000000"
                                  Style="{StaticResource BackgroundSwatchRadioStyle}"/>
-                </ikw:SimpleStackPanel>
-                <ikw:SimpleStackPanel Orientation="Horizontal"
-                                      HorizontalAlignment="Center"
-                                      Spacing="0">
+                </controls:SpacingStackPanel>
+                <controls:SpacingStackPanel Orientation="Horizontal"
+                                            HorizontalAlignment="Center"
+                                            Spacing="0">
                     <RadioButton x:Name="BackgroundWhitePresetBtn"
                                  GroupName="BackgroundPreset"
                                  Tag="#FFFFFF"
@@ -160,7 +159,7 @@ mc:Ignorable="d">
                                  Background="#F5F1E6"
                                  ToolTip="#F5F1E6"
                                  Style="{StaticResource BackgroundSwatchRadioStyle}"/>
-                </ikw:SimpleStackPanel>
+                </controls:SpacingStackPanel>
                 <TextBlock Text="{x:Static props:CanvasStrings.Canvas_BackgroundCustom}"
                            Foreground="{DynamicResource TextForeground}"
                            FontSize="10" FontWeight="Bold"
@@ -225,9 +224,9 @@ mc:Ignorable="d">
                            FontSize="10" FontWeight="Bold"
                            HorizontalAlignment="Center"
                            Margin="0,2,0,0"/>
-                <ikw:SimpleStackPanel Orientation="Horizontal"
-                                      HorizontalAlignment="Center"
-                                      Spacing="0">
+                <controls:SpacingStackPanel Orientation="Horizontal"
+                                            HorizontalAlignment="Center"
+                                            Spacing="0">
                     <RadioButton x:Name="BackgroundSolidPatternBtn"
                                  GroupName="BackgroundPattern"
                                  Tag="0"
@@ -280,8 +279,8 @@ mc:Ignorable="d">
                                        Margin="0,3,0,0"/>
                         </StackPanel>
                     </RadioButton>
-                </ikw:SimpleStackPanel>
-            </ikw:SimpleStackPanel>
+                </controls:SpacingStackPanel>
+            </controls:SpacingStackPanel>
         </ContentControl>
     </Grid>
 </UserControl>

@@ -3,8 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
-             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
              xmlns:helpers="clr-namespace:Ink_Canvas.Helpers"
              xmlns:local="clr-namespace:Ink_Canvas.Controls"
@@ -24,10 +22,10 @@
     <Grid>
         <controls:PopupShellContent x:Name="Shell" Title="{x:Static props:FloatingBarStrings.Tools_MoreFeaturesTitle}" d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
-            <ikw:SimpleStackPanel x:Name="MenuPanel" Margin="2" Spacing="3" HorizontalAlignment="Center">
-                <ikw:SimpleStackPanel.Resources>
+            <controls:SpacingStackPanel x:Name="MenuPanel" Margin="2" Spacing="3" HorizontalAlignment="Center">
+                <controls:SpacingStackPanel.Resources>
                     <Style TargetType="Label" BasedOn="{StaticResource AutoFitToolPopupLabel8}" />
-                </ikw:SimpleStackPanel.Resources>
+                </controls:SpacingStackPanel.Resources>
                 <!-- All buttons declared here; layout is applied dynamically via ApplyMenuLayout() -->
                 <controls:ToolMenuButton x:Name="TimerToolBtn" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" Visibility="Collapsed" />
                 <controls:ToolMenuButton x:Name="RandomDrawToolBtn" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" Visibility="Collapsed" />
@@ -40,7 +38,7 @@
                 <controls:ToolMenuButton x:Name="RedoToolBtn" Label="{x:Static props:FloatingBarStrings.Board_Redo}" Visibility="Collapsed" />
                 <controls:ToolMenuButton x:Name="ManualToolBtn" Label="{x:Static props:FloatingBarStrings.Tools_Manual}" Visibility="Collapsed" />
                 <controls:ToolMenuButton x:Name="SettingsToolBtn" Label="{x:Static props:NavStrings.Settings_Title}" Visibility="Collapsed" />
-            </ikw:SimpleStackPanel>
+            </controls:SpacingStackPanel>
         </ContentControl>
     </Grid>
 </local:ToolsPopupContent>

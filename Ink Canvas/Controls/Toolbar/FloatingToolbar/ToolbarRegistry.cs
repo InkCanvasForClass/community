@@ -4,7 +4,6 @@ using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -54,6 +53,10 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             if (panel is StackPanel stackPanel)
             {
                 return stackPanel.Orientation == Orientation.Vertical;
+            }
+            if (panel is Ink_Canvas.Controls.SpacingStackPanel spacingPanel)
+            {
+                return spacingPanel.Orientation == Orientation.Vertical;
             }
 
             return _rootOrientation == Orientation.Vertical;
@@ -1869,7 +1872,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         public string DisplayName => _info.DisplayName;
         public string Description => _info.Description;
         public string IconGeometry => _info.IconGeometry;
-        public FontIconData? IconKey => null;
+        public string IconGlyph => null;
         public ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AlwaysShow().WithHideOnCollapsed();
         public bool DefaultShowSeparateBorder => false;
         public bool DefaultPreventHideOnDragClick => false;

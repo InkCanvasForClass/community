@@ -1,4 +1,3 @@
-using iNKORE.UI.WPF.Modern.Controls;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -16,11 +15,11 @@ namespace Ink_Canvas.Controls
         private bool _savedRotation;
 
         /// <summary>多指书写状态载体（UI 上不显示，由页签选择驱动）。</summary>
-        public ToggleSwitch MultiTouchToggle => ToggleSwitchEnableMultiTouchMode;
+        public SettingsSwitch MultiTouchToggle => ToggleSwitchEnableMultiTouchMode;
 
-        public ToggleSwitch TwoFingerTranslateToggle => ToggleSwitchEnableTwoFingerTranslate;
-        public ToggleSwitch TwoFingerZoomToggle => ToggleSwitchEnableTwoFingerZoom;
-        public ToggleSwitch TwoFingerRotationToggle => ToggleSwitchEnableTwoFingerRotation;
+        public SettingsSwitch TwoFingerTranslateToggle => ToggleSwitchEnableTwoFingerTranslate;
+        public SettingsSwitch TwoFingerZoomToggle => ToggleSwitchEnableTwoFingerZoom;
+        public SettingsSwitch TwoFingerRotationToggle => ToggleSwitchEnableTwoFingerRotation;
         public FrameworkElement TwoFingerRotationRow => TwoFingerRotateRow;
 
         public Button CloseButtonControl => Shell?.CloseButtonControl;

@@ -1,5 +1,4 @@
 using Ink_Canvas.Plugins;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System;
 using System.Collections.Generic;
 using System.Windows;
@@ -19,7 +18,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
         string IconGeometry { get; }
 
-        FontIconData? IconKey { get; }
+        string IconGlyph { get; }
 
         ToolbarRuleset DefaultHidingRuleset { get; }
 

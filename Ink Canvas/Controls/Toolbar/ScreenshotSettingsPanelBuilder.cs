@@ -1,7 +1,7 @@
+using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows.SettingsViews.Handy;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
-using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.IO;
 using System.Windows;
@@ -59,12 +59,9 @@ namespace Ink_Canvas.Controls.Toolbar
                 }
             };
 
-            var locationToggle = new iNKORE.UI.WPF.Modern.Controls.ToggleSwitch
+            var locationToggle = new Switch
             {
                 IsOn = auto.IsSaveScreenshotToCustomLocation,
-                MinWidth = 0,
-                OnContent = "",
-                OffContent = "",
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -79,7 +76,7 @@ namespace Ink_Canvas.Controls.Toolbar
             {
                 Header = StorageStrings.Storage_ScreenshotSaveLocation,
                 Description = StorageStrings.Storage_ScreenshotSaveLocationDesc,
-                HeaderIcon = new FontIcon(SegoeFluentIcons.Folder),
+                Icon = FluentGlyphs.Folder,
                 Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -108,7 +105,7 @@ namespace Ink_Canvas.Controls.Toolbar
             var clipboardCard = new Ink_Canvas.Controls.LabeledSettingsCard
             {
                 Header = StorageStrings.Storage_CopyScreenshotToClipboard,
-                Icon = SegoeFluentIcons.Copy,
+                Icon = FluentGlyphs.Copy,
                 IsOn = auto.IsCopyScreenshotToClipboard
             };
             clipboardCard.Toggled += (s, e) =>
@@ -121,7 +118,7 @@ namespace Ink_Canvas.Controls.Toolbar
             var autoSaveStrokesCard = new Ink_Canvas.Controls.LabeledSettingsCard
             {
                 Header = StorageStrings.Storage_AutoSaveInkOnScreenshot,
-                Icon = SegoeFluentIcons.Save,
+                Icon = FluentGlyphs.Save,
                 IsOn = auto.IsAutoSaveStrokesAtScreenshot
             };
             autoSaveStrokesCard.Toggled += (s, e) =>
@@ -134,7 +131,7 @@ namespace Ink_Canvas.Controls.Toolbar
             var dateFolderCard = new Ink_Canvas.Controls.LabeledSettingsCard
             {
                 Header = StorageStrings.Storage_ScreenshotsByDateFolder,
-                Icon = SegoeFluentIcons.Folder,
+                Icon = FluentGlyphs.Folder,
                 IsOn = auto.IsSaveScreenshotsInDateFolders
             };
             dateFolderCard.Toggled += (s, e) =>

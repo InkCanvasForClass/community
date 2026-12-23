@@ -5,7 +5,6 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:props="clr-namespace:Ink_Canvas.Properties"
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
-             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
              mc:Ignorable="d"
              d:DesignWidth="230" d:DesignHeight="200">
     <Grid>
@@ -56,10 +55,10 @@
                            Foreground="{DynamicResource FloatingBarForegroundBrush}"
                            Padding="0"
                            VerticalAlignment="Center" />
-                    <ui:ToggleSwitch Grid.Column="1"
-                                     x:Name="ToggleSwitchSelectionTwoFingerZoom"
-                                     MinWidth="0" OnContent="" OffContent=""
-                                     VerticalAlignment="Center" />
+                    <controls:SettingsSwitch Grid.Column="1"
+                                             x:Name="ToggleSwitchSelectionTwoFingerZoom"
+                                             Style="{StaticResource SettingsSwitchStyle}"
+                                             VerticalAlignment="Center" />
                 </Grid>
                 <Grid Margin="0,6,0,0">
                     <Grid.ColumnDefinitions>
@@ -71,10 +70,10 @@
                            Foreground="{DynamicResource FloatingBarForegroundBrush}"
                            Padding="0"
                            VerticalAlignment="Center" />
-                    <ui:ToggleSwitch Grid.Column="1"
-                                     x:Name="ToggleSwitchSelectionTwoFingerRotation"
-                                     MinWidth="0" OnContent="" OffContent=""
-                                     VerticalAlignment="Center" />
+                    <controls:SettingsSwitch Grid.Column="1"
+                                             x:Name="ToggleSwitchSelectionTwoFingerRotation"
+                                             Style="{StaticResource SettingsSwitchStyle}"
+                                             VerticalAlignment="Center" />
                 </Grid>
             </StackPanel>
         </ContentControl>

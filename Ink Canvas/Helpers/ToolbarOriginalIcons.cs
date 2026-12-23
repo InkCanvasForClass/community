@@ -1,7 +1,5 @@
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
-using FluentSystemIcons = iNKORE.UI.WPF.Modern.Common.IconKeys.FluentSystemIcons;
 
 namespace Ink_Canvas.Helpers
 {
@@ -123,18 +121,18 @@ namespace Ink_Canvas.Helpers
             };
         }
 
-        public static FontIconData? GetFontIcon(string iconName)
+        public static string GetGlyph(string iconName)
         {
             return (iconName ?? string.Empty).ToLowerInvariant() switch
             {
-                "booth-capture" => FluentSystemIcons.Camera_24_Regular,
-                "booth-rotate" => FluentSystemIcons.ArrowClockwise_24_Regular,
-                "booth-correction" => FluentSystemIcons.Crop_24_Regular,
-                "booth-scan" => FluentSystemIcons.DocumentBulletList_24_Regular,
-                "booth-import" => FluentSystemIcons.ImageMultiple_24_Regular,
-                "booth-export" => FluentSystemIcons.Save_24_Regular,
-                "booth-menu" => FluentSystemIcons.Navigation_24_Regular,
-                "booth-expand" => FluentSystemIcons.ChevronUp_24_Regular,
+                "booth-capture" => FluentGlyphs.Camera,
+                "booth-rotate" => FluentGlyphs.Rotate,
+                "booth-correction" => FluentGlyphs.Crop,
+                "booth-scan" => FluentGlyphs.Document,
+                "booth-import" => FluentGlyphs.Upload,
+                "booth-export" => FluentGlyphs.Save,
+                "booth-menu" => FluentGlyphs.More,
+                "booth-expand" => FluentGlyphs.ChevronUp,
                 _ => null
             };
         }

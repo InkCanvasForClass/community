@@ -3,7 +3,6 @@ using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -1260,7 +1259,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         public string DisplayName => _info.DisplayName;
         public string Description => _info.Description;
         public string IconGeometry => _info.IconGeometry;
-        public FontIconData? IconKey => null;
+        public string IconGlyph => null;
         public ButtonPosition DefaultPosition => ButtonPosition.Middle;
 
         public PluginBoardToolbarItemWrapper(PluginToolbarItemInfo info)
