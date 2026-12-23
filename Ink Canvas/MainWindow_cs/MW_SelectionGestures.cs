@@ -376,8 +376,7 @@ namespace Ink_Canvas
 
                         if (isMatch)
                         {
-                            child.SetResourceReference(Control.BorderBrushProperty,
-                                iNKORE.UI.WPF.Modern.ThemeKeys.TextFillColorPrimaryBrushKey);
+                            child.SetResourceReference(Control.BorderBrushProperty, "PrimaryTextBrush");
                         }
                         else
                         {
@@ -1970,7 +1969,7 @@ namespace Ink_Canvas
         private void SelectionTwoFingerZoom_Toggled(object sender, RoutedEventArgs e)
         {
             if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
-            if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
+            if (sender is not Ink_Canvas.Controls.SettingsSwitch toggle) return;
             Settings.Gesture.IsEnableTwoFingerZoomOnSelection = toggle.IsOn;
             UpdateSelectionOverlayHandleVisibility();
             SaveSettingsToFile();
@@ -1979,7 +1978,7 @@ namespace Ink_Canvas
         private void SelectionTwoFingerRotation_Toggled(object sender, RoutedEventArgs e)
         {
             if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
-            if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
+            if (sender is not Ink_Canvas.Controls.SettingsSwitch toggle) return;
             Settings.Gesture.IsEnableTwoFingerRotationOnSelection = toggle.IsOn;
             UpdateSelectionOverlayHandleVisibility();
             SaveSettingsToFile();

@@ -299,8 +299,8 @@ namespace Ink_Canvas
         protected override bool ShouldHandleWindowChromeHitTest(Point windowPoint)
         {
 
-            // 弹窗（ContentDialog）是主窗口内的覆盖层，必须始终接收点击。
-            if (iNKORE.UI.WPF.Modern.Controls.ContentDialog.GetOpenDialog(this) != null)
+            // 主窗口内的内联对话框覆盖层必须始终接收点击。
+            if (InlineDialogRoot != null && InlineDialogRoot.Visibility == Visibility.Visible)
                 return true;
 
             // 浮动工具栏、侧边栏把手/快捷面板、PPT 翻页条/胶囊/快捷面板、通知、
@@ -325,7 +325,7 @@ namespace Ink_Canvas
         {
             EnsureChromeHitTestCacheHooks();
 
-            if (iNKORE.UI.WPF.Modern.Controls.ContentDialog.GetOpenDialog(this) != null)
+            if (InlineDialogRoot != null && InlineDialogRoot.Visibility == Visibility.Visible)
                 return true;
 
             RefreshChromeHitTestCacheIfNeeded();
@@ -363,7 +363,7 @@ namespace Ink_Canvas
                 _chromeHitTestAvailabilityCheckQueued = false;
                 if (Dispatcher.HasShutdownStarted) return;
                 RefreshChromeHitTestCacheIfNeeded();
-                bool available = iNKORE.UI.WPF.Modern.Controls.ContentDialog.GetOpenDialog(this) != null
+                bool available = (InlineDialogRoot != null && InlineDialogRoot.Visibility == Visibility.Visible)
                     || _chromeHitTestRectsScreenPx.Count > 0;
                 SetCursorAwareHitRegionsAvailable(available);
             }));

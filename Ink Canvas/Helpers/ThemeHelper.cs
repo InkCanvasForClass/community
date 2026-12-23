@@ -1,4 +1,4 @@
-using iNKORE.UI.WPF.Modern;
+using HandyControl.Themes;
 using Microsoft.Win32;
 using System;
 using System.Windows;
@@ -106,7 +106,7 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>
-        /// 将 Windows 系统强调色应用到 ModernWPF 全局主题管理器。
+        /// 将 Windows 系统强调色应用到 HandyControls 全局主题管理器。
         /// 这将使所有 AccentButtonStyle（强调按钮、弹窗确认按钮等）自动使用系统强调色。
         /// </summary>
         public static void ApplySystemAccentColor()
@@ -114,7 +114,7 @@ namespace Ink_Canvas.Helpers
             try
             {
                 var accentColor = GetSystemAccentColor();
-                ThemeManager.Current.AccentColor = accentColor;
+                ThemeManager.Current.AccentColor = new SolidColorBrush(accentColor);
             }
             catch (Exception ex)
             {

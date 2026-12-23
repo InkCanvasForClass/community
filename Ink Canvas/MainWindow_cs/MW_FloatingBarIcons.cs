@@ -5,7 +5,6 @@ using Ink_Canvas.Helpers;
 using Ink_Canvas.Helpers.Motion;
 using Ink_Canvas.Properties;
 using Ink_Canvas.WorkflowAutomation;
-using iNKORE.UI.WPF.Modern;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -24,7 +23,6 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Application = System.Windows.Application;
 using Button = System.Windows.Controls.Button;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using Panel = System.Windows.Controls.Panel;
@@ -745,7 +743,7 @@ namespace Ink_Canvas
         ///             隱藏白板模式下和浮動工具欄的"手勢"面板
         ///         </item>
         ///         <item>
-        ///             當<c>ToggleSwitchDrawShapeBorderAutoHide</c>開啟時，會自動隱藏白板模式下和浮動工具欄的"形狀"面板
+        ///             當<c>IsShapeBorderAutoHideEnabled</c>開啟時，會自動隱藏白板模式下和浮動工具欄的"形狀"面板
         ///         </item>
         ///         <item>
         ///             按需高亮指定的浮動工具欄和白板工具欄中的按鈕，通過param：<paramref name="mode"/> 來指定
@@ -5403,7 +5401,7 @@ namespace Ink_Canvas
 
         private void CancelSingleFingerDragMode()
         {
-            if (ToggleSwitchDrawShapeBorderAutoHide.IsOn) CollapseBorderDrawShape();
+            if (IsShapeBorderAutoHideEnabled) CollapseBorderDrawShape();
 
             GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 

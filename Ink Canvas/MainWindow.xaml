@@ -3,8 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-        xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
         xmlns:c="clr-namespace:Ink_Canvas.Converter"
         xmlns:Controls="http://schemas.microsoft.com/netfx/2009/xaml/presentation"
         xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
@@ -417,12 +415,12 @@
                     Panel.ZIndex="1001"/>
         </Grid>
         <Canvas x:Name="WhiteboardTipsOverlayCanvas" IsHitTestVisible="False">
-            <ikw:SimpleStackPanel Canvas.Left="25" Canvas.Top="15" Orientation="Vertical">
+            <controls:SpacingStackPanel Canvas.Left="25" Canvas.Top="15" Orientation="Vertical">
                 <TextBlock Text="{Binding nowTime}" Name="WaterMarkTime" Visibility="Collapsed"  d:Visibility="Visible" FontSize="30"
                            FontWeight="Bold" Foreground="White" Opacity="0.6" />
                 <TextBlock Text="{Binding nowDate}" Name="WaterMarkDate" Visibility="Collapsed"  d:Visibility="Visible" Margin="2,0,0,0"
                            FontSize="16" Foreground="White" Opacity="0.45" />
-            </ikw:SimpleStackPanel>
+            </controls:SpacingStackPanel>
             <TextBlock Text="{x:Static props:MainWindowStrings.Main_WatermarkText}" Name="BlackBoardWaterMark"
                        Visibility="Collapsed"  d:Visibility="Visible" FontSize="24" FontWeight="Bold" Foreground="White" Opacity="0.5" />
         </Canvas>
@@ -433,10 +431,10 @@
                     Panel.ZIndex="1001"
                     HorizontalAlignment="Left" VerticalAlignment="Top" Margin="800,400,0,0"
                     CornerRadius="8" Height="48" Padding="4"
-                    Background="{DynamicResource {x:Static ui:ThemeKeys.AcrylicBackgroundFillColorDefaultBrushKey}}"
+                    Background="{DynamicResource RegionBrush}"
                     Visibility="Collapsed"
                     BorderThickness="1"
-                    BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.SurfaceStrokeColorFlyoutBrushKey}}">
+                    BorderBrush="{DynamicResource BorderBrush}">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="16" ShadowDepth="8" Direction="270" Opacity="0.14" Color="#000000" />
                 </Border.Effect>
@@ -447,7 +445,7 @@
                         <Setter Property="Padding" Value="0" />
                         <Setter Property="Background" Value="Transparent" />
                         <Setter Property="BorderThickness" Value="0" />
-                        <Setter Property="Foreground" Value="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}" />
+                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
                         <Setter Property="Focusable" Value="False" />
                         <Setter Property="Template">
                             <Setter.Value>
@@ -461,11 +459,11 @@
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="RootBorder" Property="Background"
-                                                    Value="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}" />
+                                                    Value="{DynamicResource SecondaryRegionBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsPressed" Value="True">
                                             <Setter TargetName="RootBorder" Property="Background"
-                                                    Value="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorTertiaryBrushKey}}" />
+                                                    Value="{DynamicResource ThirdlyRegionBrush}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -478,7 +476,7 @@
                         <Setter Property="Padding" Value="0" />
                         <Setter Property="Background" Value="Transparent" />
                         <Setter Property="BorderThickness" Value="0" />
-                        <Setter Property="Foreground" Value="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}" />
+                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
                         <Setter Property="Focusable" Value="False" />
                         <Setter Property="Template">
                             <Setter.Value>
@@ -492,17 +490,17 @@
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="RootBorder" Property="Background"
-                                                    Value="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}" />
+                                                    Value="{DynamicResource SecondaryRegionBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsPressed" Value="True">
                                             <Setter TargetName="RootBorder" Property="Background"
-                                                    Value="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorTertiaryBrushKey}}" />
+                                                    Value="{DynamicResource ThirdlyRegionBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsChecked" Value="True">
                                             <Setter TargetName="RootBorder" Property="Background"
-                                                    Value="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}" />
+                                                    Value="{DynamicResource PrimaryBrush}" />
                                             <Setter Property="Foreground"
-                                                    Value="{DynamicResource {x:Static ui:ThemeKeys.TextOnAccentFillColorPrimaryBrushKey}}" />
+                                                    Value="{DynamicResource ReverseTextBrush}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -515,7 +513,9 @@
                             Style="{StaticResource WinUICommandBarButtonStyle}"
                             ToolTip="{x:Static props:MainWindowStrings.Main_ContextClone}"
                             Click="BtnStrokeSelectionClone_Click">
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Copy}" FontSize="16" />
+                        <TextBlock Text="{x:Static helpers:FluentGlyphs.Copy}"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="16" />
                     </Button>
                     <Button Name="BorderStrokeSelectionCloneToNewBoard"
                             Style="{StaticResource WinUICommandBarButtonStyle}"
@@ -537,8 +537,10 @@
                             ToolTip="{x:Static props:MainWindowStrings.Main_ContextRotate45}"
                             Click="BtnStrokeSelectionRotate45_Click">
                         <Grid Width="36" Height="36">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Rotate}" FontSize="16"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.Rotate}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="16"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
                             <TextBlock Text="45" FontSize="7" FontWeight="SemiBold"
                                        HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                        Margin="5,0,0,5" />
@@ -548,8 +550,10 @@
                             ToolTip="{x:Static props:MainWindowStrings.Main_ContextRotate90}"
                             Click="BtnStrokeSelectionRotate90_Click">
                         <Grid Width="36" Height="36">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Rotate}" FontSize="16"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.Rotate}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="16"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
                             <TextBlock Text="90" FontSize="7" FontWeight="SemiBold"
                                        HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                        Margin="5,0,0,5" />
@@ -572,13 +576,17 @@
                     <Button Style="{StaticResource WinUICommandBarButtonStyle}"
                             ToolTip="{x:Static props:MainWindowStrings.Main_ContextDelete}"
                             Click="BtnStrokeSelectionDelete_Click">
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Delete}" FontSize="16" />
+                        <TextBlock Text="{x:Static helpers:FluentGlyphs.Delete}"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="16" />
                     </Button>
                     <ToggleButton Name="BtnStrokeSelectionMore"
                                   Style="{StaticResource WinUICommandBarToggleButtonStyle}"
                                   ToolTip="{x:Static props:MainWindowStrings.Main_ContextMore}"
                                   Click="BtnStrokeSelectionMore_Click">
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.More}" FontSize="16" />
+                        <TextBlock Text="{x:Static helpers:FluentGlyphs.More}"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="16" />
                     </ToggleButton>
                 </StackPanel>
             </Border>
@@ -587,10 +595,10 @@
                     Panel.ZIndex="1001"
                     HorizontalAlignment="Left" VerticalAlignment="Top" Margin="800,458,0,0"
                     Width="328" CornerRadius="8" Padding="16,12,16,16"
-                    Background="{DynamicResource {x:Static ui:ThemeKeys.AcrylicBackgroundFillColorDefaultBrushKey}}"
+                    Background="{DynamicResource RegionBrush}"
                     Visibility="Collapsed"
                     BorderThickness="1"
-                    BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.SurfaceStrokeColorFlyoutBrushKey}}">
+                    BorderBrush="{DynamicResource BorderBrush}">
                 <Border.RenderTransform>
                     <TranslateTransform x:Name="StrokeSelectionFlyoutTranslate" Y="0" />
                 </Border.RenderTransform>
@@ -637,7 +645,7 @@
                         <Setter Property="Padding" Value="0" />
                         <Setter Property="Background" Value="Transparent" />
                         <Setter Property="BorderThickness" Value="0" />
-                        <Setter Property="Foreground" Value="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}" />
+                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
                         <Setter Property="Focusable" Value="False" />
                         <Setter Property="Template">
                             <Setter.Value>
@@ -648,11 +656,11 @@
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="RootBorder" Property="Background"
-                                                    Value="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}" />
+                                                    Value="{DynamicResource SecondaryRegionBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsPressed" Value="True">
                                             <Setter TargetName="RootBorder" Property="Background"
-                                                    Value="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorTertiaryBrushKey}}" />
+                                                    Value="{DynamicResource ThirdlyRegionBrush}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -664,7 +672,7 @@
                     <!-- Colors -->
                     <TextBlock Text="{x:Static props:MainWindowStrings.Main_ContextColors}"
                                FontSize="14" FontWeight="SemiBold"
-                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                               Foreground="{DynamicResource PrimaryTextBrush}"
                                Margin="0,0,0,10" />
                     <StackPanel Name="PanelStrokeSelectionSwatches" Orientation="Horizontal" Margin="-2,0,-2,0">
                         <Button Style="{StaticResource WinUISwatchButtonStyle}" Background="#FCDB4A" Margin="0,0,12,0"
@@ -685,11 +693,11 @@
                     <Grid Margin="0,16,0,4">
                         <TextBlock Text="{x:Static props:MainWindowStrings.Main_ContextSize}"
                                    FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                                   Foreground="{DynamicResource PrimaryTextBrush}"
                                    HorizontalAlignment="Left" VerticalAlignment="Center" />
                         <TextBlock Name="TextStrokeSelectionSizeValue"
                                    Text="5.0" FontSize="12"
-                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
                                    HorizontalAlignment="Right" VerticalAlignment="Center" />
                     </Grid>
                     <Grid>
@@ -709,7 +717,9 @@
                                 Style="{StaticResource WinUIFlyoutResetButtonStyle}"
                                 ToolTip="{x:Static props:MainWindowStrings.Main_ContextReset}"
                                 Click="BtnStrokeSelectionSizeReset_Click">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Refresh}" FontSize="15" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.Refresh}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="15" />
                         </Button>
                     </Grid>
 
@@ -717,11 +727,11 @@
                     <Grid Margin="0,12,0,4">
                         <TextBlock Text="{x:Static props:MainWindowStrings.Main_ContextOpacity}"
                                    FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                                   Foreground="{DynamicResource PrimaryTextBrush}"
                                    HorizontalAlignment="Left" VerticalAlignment="Center" />
                         <TextBlock Name="TextStrokeSelectionOpacityValue"
                                    Text="100%" FontSize="12"
-                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
                                    HorizontalAlignment="Right" VerticalAlignment="Center" />
                     </Grid>
                     <Grid>
@@ -742,7 +752,9 @@
                                 Style="{StaticResource WinUIFlyoutResetButtonStyle}"
                                 ToolTip="{x:Static props:MainWindowStrings.Main_ContextReset}"
                                 Click="BtnStrokeSelectionOpacityReset_Click">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Refresh}" FontSize="15" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.Refresh}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="15" />
                         </Button>
                     </Grid>
                 </StackPanel>
@@ -755,16 +767,16 @@
                     Visibility="Collapsed"  d:Visibility="Visible"
                     BorderThickness="1" BorderBrush="{DynamicResource FloatingBarBorderBrush}">
                 <Viewbox Margin="0,-2.5">
-                    <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="10" Height="60">
+                    <controls:SpacingStackPanel Orientation="Horizontal" Spacing="10" Height="60">
                         <Border Name="BorderImageClone" Margin="0,2,-9,2" Background="Transparent"
                                 CornerRadius="{Binding ElementName=BorderImageSelectionControl, Path=CornerRadius}"
                                 Width="40" MouseDown="Border_MouseDown" MouseUp="BorderImageClone_MouseUp">
-                            <ikw:SimpleStackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <controls:SpacingStackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <Image Source="{DynamicResource ImageSelectionCloneIcon}"
                                        RenderOptions.BitmapScalingMode="HighQuality" Height="25" Width="25" />
                                 <TextBlock Text="{x:Static props:MainWindowStrings.Main_ContextClone}" FontSize="10" Foreground="{DynamicResource FloatingBarForegroundBrush}"
                                            HorizontalAlignment="Center" />
-                            </ikw:SimpleStackPanel>
+                            </controls:SpacingStackPanel>
                         </Border>
                         <Border Name="BorderImageCloneToNewBoard"
                                 Margin="0,2,-9,2"
@@ -774,7 +786,7 @@
                                 MouseDown="Border_MouseDown" 
                                 MouseUp="BorderImageCloneToNewBoard_MouseUp"
                                 Visibility="{Binding Visibility, ElementName=GridBackgroundCover}">
-                            <ikw:SimpleStackPanel VerticalAlignment="Center"
+                            <controls:SpacingStackPanel VerticalAlignment="Center"
                                                  HorizontalAlignment="Center">
                                 <Image Source="{DynamicResource ImageSelectionCloneToNewBoardIcon}"
                                        RenderOptions.BitmapScalingMode="HighQuality"
@@ -784,7 +796,7 @@
                                            FontSize="8"
                                            Foreground="{DynamicResource FloatingBarForegroundBrush}"
                                            HorizontalAlignment="Center" />
-                            </ikw:SimpleStackPanel>
+                            </controls:SpacingStackPanel>
                         </Border>
                         <Border Width="1" 
                                 Height="45" 
@@ -792,10 +804,10 @@
                                 Background="{DynamicResource FloatingBarForegroundBrush}" />
                         <Border CornerRadius="{Binding ElementName=BorderImageSelectionControl, Path=CornerRadius}"
                                 Height="40">
-                            <ikw:SimpleStackPanel VerticalAlignment="Center" 
+                            <controls:SpacingStackPanel VerticalAlignment="Center"
                                                  Spacing="5" 
                                                  Margin="0,-10">
-                                <ikw:SimpleStackPanel Orientation="Horizontal"
+                                <controls:SpacingStackPanel Orientation="Horizontal"
                                                      Spacing="10">
                                     <Image Source="{DynamicResource Rotate45DrawingImage}"
                                            Height="22"
@@ -805,19 +817,19 @@
                                            Height="22"
                                            MouseDown="Border_MouseDown"
                                            MouseUp="BorderImageRotateRight_MouseUp" />
-                                </ikw:SimpleStackPanel>
+                                </controls:SpacingStackPanel>
                                 <TextBlock Text="{x:Static props:BoothStrings.Rotate}"
                                            FontSize="10"
                                            HorizontalAlignment="Center"
                                            Foreground="{DynamicResource FloatingBarForegroundBrush}" />
-                            </ikw:SimpleStackPanel>
+                            </controls:SpacingStackPanel>
                         </Border>
                         <Border Width="1" Height="45" BorderBrush="{DynamicResource FloatingBarForegroundBrush}"
                                 Background="{DynamicResource FloatingBarForegroundBrush}" />
                         <Border CornerRadius="{Binding ElementName=BorderImageSelectionControl, Path=CornerRadius}"
                                 Height="40">
-                            <ikw:SimpleStackPanel VerticalAlignment="Center" Spacing="5" Margin="0,-10">
-                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:SpacingStackPanel VerticalAlignment="Center" Spacing="5" Margin="0,-10">
+                                <controls:SpacingStackPanel Orientation="Horizontal" Spacing="10">
                                     <Grid MouseDown="Border_MouseDown" MouseUp="GridImageScaleDecrease_MouseUp">
                                         <Image Source="{DynamicResource ImageSelectionScaleIcon1}"
                                                RenderOptions.BitmapScalingMode="HighQuality" Height="25" Width="25" />
@@ -832,25 +844,25 @@
                                                    VerticalAlignment="Bottom" HorizontalAlignment="Right"
                                                    Margin="0,0,-3,-4" FontSize="11" />
                                     </Grid>
-                                </ikw:SimpleStackPanel>
+                                </controls:SpacingStackPanel>
                                 <TextBlock Text="{x:Static props:MainWindowStrings.Main_ContextZoom}" FontSize="10" HorizontalAlignment="Center"
                                            Foreground="{DynamicResource FloatingBarForegroundBrush}" />
-                            </ikw:SimpleStackPanel>
+                            </controls:SpacingStackPanel>
                         </Border>
                         <Border Width="1" Height="45" BorderBrush="{DynamicResource FloatingBarForegroundBrush}"
                                 Background="{DynamicResource FloatingBarForegroundBrush}" />
                         <Border Margin="-8,0,0,0"
                                 CornerRadius="{Binding ElementName=BorderImageSelectionControl, Path=CornerRadius}"
                                 Width="40" MouseDown="Border_MouseDown" MouseUp="BorderImageDelete_MouseUp">
-                            <ikw:SimpleStackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <controls:SpacingStackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <Image Source="{DynamicResource ImageSelectionDeleteIcon}"
                                        RenderOptions.BitmapScalingMode="HighQuality" Height="25" Width="25" />
                                 <TextBlock Margin="0,5,0,0" Text="{x:Static props:MainWindowStrings.Main_ContextDelete}" FontSize="10"
                                            Foreground="{DynamicResource FloatingBarForegroundBrush}"
                                            HorizontalAlignment="Center" />
-                            </ikw:SimpleStackPanel>
+                            </controls:SpacingStackPanel>
                         </Border>
-                    </ikw:SimpleStackPanel>
+                    </controls:SpacingStackPanel>
                 </Viewbox>
             </Border>
 
@@ -865,8 +877,7 @@
                     BorderThickness="1"
                     SnapsToDevicePixels="True"
                     Visibility="Collapsed"  d:Visibility="Visible"
-                    Panel.ZIndex="1001"
-                    ui:ThemeManager.RequestedTheme="Dark">
+                    Panel.ZIndex="1001">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="24"
                                       ShadowDepth="3"
@@ -895,7 +906,7 @@
                     </Style>
                 </Border.Resources>
                 <Grid>
-                    <ikw:SimpleStackPanel VerticalAlignment="Center"
+                    <controls:SpacingStackPanel VerticalAlignment="Center"
                                          HorizontalAlignment="Center"
                                          Spacing="8"
                                          Margin="0,10,0,10">
@@ -927,11 +938,12 @@
                                 ToolTip="{x:Static props:FloatingBarStrings.Board_PreviousPage}"
                                 MouseDown="Border_MouseDown"
                                 MouseUp="BorderPdfSidebarPagePrev_MouseUp">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.ChevronLeft}"
-                                         FontSize="14"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Center"
-                                         Foreground="{DynamicResource FloatingBarForegroundBrush}" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.ChevronLeft}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="14"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource FloatingBarForegroundBrush}" />
                         </Border>
                         <Border Name="BorderPdfSidebarPageNext"
                                 Style="{StaticResource PdfSidebarNavButtonStyle}"
@@ -940,18 +952,19 @@
                                 ToolTip="{x:Static props:FloatingBarStrings.Board_NextPage}"
                                 MouseDown="Border_MouseDown"
                                 MouseUp="BorderPdfSidebarPageNext_MouseUp">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.ChevronRight}"
-                                         FontSize="14"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Center"
-                                         Foreground="{DynamicResource FloatingBarForegroundBrush}" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.ChevronRight}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="14"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource FloatingBarForegroundBrush}" />
                         </Border>
                         <TextBlock Text="{x:Static props:MainWindowStrings.Main_ContextPageTurn}"
                                    FontSize="9"
                                    HorizontalAlignment="Center"
                                    Foreground="{DynamicResource FloatingBarForegroundBrush}"
                                    Opacity="0.55" />
-                    </ikw:SimpleStackPanel>
+                    </controls:SpacingStackPanel>
                 </Grid>
             </Border>
 
@@ -964,7 +977,7 @@
         <Grid Visibility="Collapsed"  d:Visibility="Visible">
             <Grid Visibility="{Binding ElementName=GridBackgroundCoverHolder, Path=Visibility}" d:Visibility="Visible">
                 <Viewbox Margin="10" Height="50" HorizontalAlignment="Right" VerticalAlignment="Bottom">
-                    <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="5">
+                    <controls:SpacingStackPanel Orientation="Horizontal" Spacing="5">
                         <Border Width="36" Height="36" CornerRadius="5"
                                 Background="{DynamicResource FloatingBarBackgroundBrush}" BorderThickness="1" d:BorderBrush="Red" d:Background="Green"
                                 BorderBrush="{DynamicResource FloatingBarBorderBrush}">
@@ -991,7 +1004,7 @@
                                     Source="{DynamicResource ResourceKey=SeewoImageSource.HorizontalNextSlideNormal}" />
                             </Grid>
                         </Border>
-                    </ikw:SimpleStackPanel>
+                    </controls:SpacingStackPanel>
                 </Viewbox>
             </Grid>
         </Grid>
@@ -1007,9 +1020,9 @@
                     </Viewbox.LayoutTransform>
                     <Grid Name="BlackboardLeftSide" Visibility="Collapsed" d:Visibility="Visible" Margin="0,0,0,3" Height="50"
                           HorizontalAlignment="Center" VerticalAlignment="Bottom">
-                        <ikw:SimpleStackPanel x:Name="BlackboardLeftSidePanel" Orientation="Horizontal">
+                        <controls:SpacingStackPanel x:Name="BlackboardLeftSidePanel" Orientation="Horizontal">
                             <!-- 白板左下角导航将由 BoardToolbarRegistry 动态构建 -->
-                        </ikw:SimpleStackPanel>
+                        </controls:SpacingStackPanel>
                     </Grid>
                 </Viewbox>
                 <!-- 中间 -->
@@ -1021,9 +1034,9 @@
                     </Viewbox.LayoutTransform>
                     <Grid x:Name="BlackboardCenterSide" Visibility="Collapsed"  d:Visibility="Visible" Margin="0,0,0,3" Height="50"
                           HorizontalAlignment="Center" VerticalAlignment="Bottom">
-                        <ikw:SimpleStackPanel x:Name="BlackboardCenterSidePanel" Orientation="Horizontal">
+                        <controls:SpacingStackPanel x:Name="BlackboardCenterSidePanel" Orientation="Horizontal">
                             <!-- 白板工具栏按钮将由 BoardToolbarRegistry 动态构建 -->
-                        </ikw:SimpleStackPanel>
+                        </controls:SpacingStackPanel>
                     </Grid>
                 </Viewbox>
                 <!--菜单-->
@@ -1078,13 +1091,13 @@
                     </Viewbox.LayoutTransform>
                     <Grid Name="BlackboardRightSide" Visibility="Collapsed"  d:Visibility="Visible" Margin="0,0,0,3" Height="50"
                           HorizontalAlignment="Center" VerticalAlignment="Bottom">
-                        <ikw:SimpleStackPanel x:Name="BlackboardRightSidePanel" Orientation="Horizontal">
+                        <controls:SpacingStackPanel x:Name="BlackboardRightSidePanel" Orientation="Horizontal">
                             <!-- 白板右下角导航将由 BoardToolbarRegistry 动态构建 -->
-                        </ikw:SimpleStackPanel>
+                        </controls:SpacingStackPanel>
                     </Grid>
                 </Viewbox>
 
-                <ikw:SimpleStackPanel Spacing="10" Orientation="Horizontal"
+                <controls:SpacingStackPanel Spacing="10" Orientation="Horizontal"
                                      VerticalAlignment="Bottom"
                                      HorizontalAlignment="Right"
                                      Height="50" Margin="10" d:Margin="10,10,10,60"
@@ -1093,7 +1106,8 @@
                             Width="50" Height="48" FontSize="26" Click="BtnWhiteBoardAdd_Click"
                             Foreground="{DynamicResource FloatingBarForegroundBrush}"
                             Background="{DynamicResource FloatingBarBackgroundBrush}">
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Add}" />
+                        <TextBlock Text="{x:Static helpers:FluentGlyphs.Add}"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                     </Button>
                     <Button Name="BtnWhiteBoardSwitchPrevious" FontFamily="Symbol"
                             Width="50" Height="48" FontSize="25" Click="BtnWhiteBoardSwitchPrevious_Click"
@@ -1166,21 +1180,48 @@
                             Foreground="{DynamicResource FloatingBarForegroundBrush}"
                             Background="{DynamicResource FloatingBarBackgroundBrush}"
                             IsEnabled="False">
-                        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Delete}" />
+                        <TextBlock Text="{x:Static helpers:FluentGlyphs.Delete}"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                     </Button>
-                </ikw:SimpleStackPanel>
+                </controls:SpacingStackPanel>
             </Grid>
         </Grid>
         <!--通知弹窗-->
         <Grid Name="GridNotifications" Margin="0,110" Visibility="Collapsed"  d:Visibility="Visible" HorizontalAlignment="Center"
               VerticalAlignment="Bottom">
-            <ui:InfoBar x:Name="NotificationInfoBar"
-                        IsOpen="True"
-                        IsClosable="False"
-                        Severity="Warning"
-                        Title="{x:Static props:NotificationStrings.Type_Reminder}"
-                        MaxWidth="900"
-                        Message="{Binding Text, ElementName=TextBlockNotice}" />
+            <Border x:Name="NotificationInfoBar"
+                    MaxWidth="900"
+                    Padding="12,10"
+                    CornerRadius="6"
+                    Background="{DynamicResource SecondaryRegionBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="{x:Static helpers:FluentGlyphs.Warning}"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="16"
+                               Margin="0,1,10,0"
+                               VerticalAlignment="Top"
+                               Foreground="{DynamicResource WarningBrush}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Static props:NotificationStrings.Type_Reminder}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource PrimaryTextBrush}" />
+                        <TextBlock Text="{Binding Text, ElementName=TextBlockNotice}"
+                                   FontSize="12"
+                                   Margin="0,2,0,0"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
             <TextBlock x:Name="TextBlockNotice" Visibility="Collapsed"  d:Visibility="Visible"
                        Text="{x:Static props:NotificationStrings.TestText}" />
         </Grid>
@@ -1200,10 +1241,10 @@
             </Grid>
         </Grid>
         <!-- 隐藏的全局页码源:旧代码与 PPTUIManager 通过 PPTBtnPageNow/Total 设置文字 -->
-        <ikw:SimpleStackPanel Visibility="Collapsed">
+        <controls:SpacingStackPanel Visibility="Collapsed">
             <TextBlock Name="PPTBtnPageNow" Text="?"/>
             <TextBlock Name="PPTBtnPageTotal" Text="/ ?"/>
-        </ikw:SimpleStackPanel>
+        </controls:SpacingStackPanel>
         <!--PPT侧边翻页按钮//左-->
         <localControls:PPTNavBar x:Name="LeftSidePanelForPPTNavigation"
                                  Visibility="Collapsed"  d:Visibility="Visible"
@@ -1247,7 +1288,10 @@
                             Background="Transparent" BorderThickness="0"
                             ToolTip="{x:Static props:FloatingBarStrings.IdleMiniBar_Expand}"
                             Click="IdleMiniBarExpand_Click">
-                        <ui:FontIcon Name="IdleMiniBarExpandIcon" Icon="{x:Static ui:SegoeFluentIcons.ChevronRight}" FontSize="16" />
+                        <TextBlock Name="IdleMiniBarExpandIcon"
+                                   Text="{x:Static helpers:FluentGlyphs.ChevronRight}"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="16" />
                     </Button>
                     <!-- 常规内容 -->
                     <StackPanel Name="IdleMiniBarButtons" Orientation="Horizontal" VerticalAlignment="Center">
@@ -1256,7 +1300,9 @@
                                 Background="Transparent" BorderThickness="0"
                                 Click="IdleMiniBarAnnotate_Click">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Edit}" FontSize="15" />
+                                <TextBlock Text="{x:Static helpers:FluentGlyphs.Edit}"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           FontSize="15" />
                                 <TextBlock Name="IdleMiniBarAnnotateText" Margin="6,0,0,0"
                                            VerticalAlignment="Center" FontSize="13"
                                            Text="{x:Static props:FloatingBarStrings.IdleMiniBar_StartAnnotate}" />
@@ -1268,7 +1314,9 @@
                                 Background="Transparent" BorderThickness="0"
                                 ToolTip="{x:Static props:FloatingBarStrings.IdleMiniBar_ClearPage}"
                                 Click="IdleMiniBarClear_Click">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Delete}" FontSize="15" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.Delete}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="15" />
                         </Button>
                         <Border Width="1" Height="20" Margin="4,0" VerticalAlignment="Center"
                                 Background="{DynamicResource FloatingBarBorderBrush}" Opacity="0.5" />
@@ -1277,14 +1325,18 @@
                                 Background="Transparent" BorderThickness="0"
                                 ToolTip="{x:Static props:FloatingBarStrings.IdleMiniBar_Whiteboard}"
                                 Click="IdleMiniBarWhiteboard_Click">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Draw}" FontSize="15" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.Draw}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="15" />
                         </Button>
                         <Button Name="IdleMiniBarMoreButton"
                                 Width="34" Height="34" Padding="0" Margin="2,0,0,0"
                                 Background="Transparent" BorderThickness="0"
                                 ToolTip="{x:Static props:FloatingBarStrings.IdleMiniBar_More}"
                                 Click="IdleMiniBarMore_Click">
-                            <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.More}" FontSize="15" />
+                            <TextBlock Text="{x:Static helpers:FluentGlyphs.More}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="15" />
                         </Button>
                     </StackPanel>
                 </StackPanel>
@@ -1326,9 +1378,9 @@
                     Visibility="Collapsed"  d:Visibility="Visible"
                     VerticalAlignment="Bottom" Margin="0,0,0,16" Background="{DynamicResource FloatingBarBackgroundBrush}" CornerRadius="5"
                     BorderBrush="#a1a1aa" BorderThickness="1">
-                <ikw:SimpleStackPanel Orientation="Horizontal">
+                <controls:SpacingStackPanel Orientation="Horizontal">
                     <Border CornerRadius="5,0,0,5" Margin="-1" Padding="12" Background="#b91c1c">
-                        <ikw:SimpleStackPanel Orientation="Horizontal">
+                        <controls:SpacingStackPanel Orientation="Horizontal">
                             <Image Width="24" Height="24">
                                 <Image.Source>
                                     <DrawingImage>
@@ -1341,14 +1393,14 @@
                                     </DrawingImage>
                                 </Image.Source>
                             </Image>
-                        </ikw:SimpleStackPanel>
+                        </controls:SpacingStackPanel>
                     </Border>
                     <StackPanel Width="128" Orientation="Vertical" VerticalAlignment="Center" Margin="8,0,0,0">
                         <TextBlock Name="InkReplayPanelStatusText" FontSize="17" FontWeight="Bold" Foreground="#b91c1c"
                                    Text="{x:Static props:MainWindowStrings.Main_InkReplayPlaying}" VerticalAlignment="Center" />
                         <TextBlock FontSize="12" Foreground="#b91c1c" Text="{x:Static props:MainWindowStrings.Main_InkReplayExitHint}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <ikw:SimpleStackPanel Orientation="Horizontal" Margin="9,0,0,0" Spacing="6">
+                    <controls:SpacingStackPanel Orientation="Horizontal" Margin="9,0,0,0" Spacing="6">
                         <Border Name="InkReplayPlayPauseBorder" MouseDown="InkReplayPlayPauseBorder_OnMouseDown"
                                 MouseUp="InkReplayPlayPauseBorder_OnMouseUp" CornerRadius="16" Height="32" Width="32">
                             <Grid>
@@ -1472,8 +1524,8 @@
                             </TextBlock>
                         </StackPanel>
 
-                    </ikw:SimpleStackPanel>
-                </ikw:SimpleStackPanel>
+                    </controls:SpacingStackPanel>
+                </controls:SpacingStackPanel>
             </Border>
         </Grid>
         <!-- 侧边栏把手与快捷面板已迁到独立的 ScreenChromeWindow：
@@ -1513,7 +1565,7 @@
                 Panel.ZIndex="1200"
                 Visibility="Collapsed"
                 Background="#B0000000">
-            <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+            <controls:SpacingStackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                     Orientation="Vertical" Spacing="16">
                 <!-- 自定义圆环进度指示器 -->
                 <Grid Width="64" Height="64">
@@ -1534,81 +1586,89 @@
                         Foreground="White" FontSize="14"
                         HorizontalAlignment="Center"
                         Text="{x:Static props:PPTStrings.LoadingPPT}"/>
-            </ikw:SimpleStackPanel>
+            </controls:SpacingStackPanel>
         </Grid>
         <!-- 内联对话框根容器 -->
         <Grid x:Name="InlineDialogRoot"
                 Panel.ZIndex="9999"
                 Visibility="Collapsed"
-                Background="{DynamicResource ContentDialogSmokeFill}">
+                Background="#66000000">
             <Border x:Name="InlineDialogCard"
-                    MinWidth="{DynamicResource ContentDialogMinWidth}"
-                    MinHeight="{DynamicResource ContentDialogMinHeight}"
-                    MaxWidth="{DynamicResource ContentDialogMaxWidth}"
-                    MaxHeight="{DynamicResource ContentDialogMaxHeight}"
+                    MinWidth="320"
+                    MinHeight="160"
+                    MaxWidth="548"
+                    MaxHeight="756"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Background="{DynamicResource ContentDialogBackground}"
-                    BorderBrush="{DynamicResource ContentDialogBorderBrush}"
-                    BorderThickness="{DynamicResource ContentDialogBorderWidth}"
-                    CornerRadius="{DynamicResource OverlayCornerRadius}"
+                    Background="{DynamicResource RegionBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
                     RenderTransformOrigin="0.5,0.5">
+                <Border.Resources>
+                    <Style x:Key="InlineDialogSecondaryButtonStyle" TargetType="Button">
+                        <Setter Property="MinHeight" Value="32" />
+                        <Setter Property="Padding" Value="12,6" />
+                        <Setter Property="Background" Value="{DynamicResource SecondaryRegionBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+                    </Style>
+                </Border.Resources>
                 <Border.RenderTransform>
                     <ScaleTransform x:Name="InlineDialogScaleTransform" ScaleX="1.05" ScaleY="1.05" />
                 </Border.RenderTransform>
-                <Border CornerRadius="{DynamicResource OverlayCornerRadius}">
+                <Border CornerRadius="8">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Border Padding="{DynamicResource ContentDialogPadding}"
-                                Background="{DynamicResource ContentDialogTopOverlay}"
-                                BorderBrush="{DynamicResource ContentDialogSeparatorBorderBrush}"
-                                BorderThickness="{DynamicResource ContentDialogSeparatorThickness}"
-                                CornerRadius="{DynamicResource OverlayCornerRadius}">
+                        <Border Padding="24"
+                                Background="{DynamicResource RegionBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="0,0,0,1"
+                                CornerRadius="8,8,0,0">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <ContentControl x:Name="InlineDialogTitle"
-                                                Margin="{DynamicResource ContentDialogTitleMargin}"
+                                                Margin="0,0,0,12"
                                                 HorizontalAlignment="Left"
                                                 VerticalAlignment="Top"
-                                                FontFamily="{DynamicResource ContentControlThemeFontFamily}"
                                                 FontSize="20"
                                                 FontWeight="SemiBold"
-                                                Foreground="{DynamicResource ContentDialogForeground}"
+                                                Foreground="{DynamicResource PrimaryTextBrush}"
                                                 IsTabStop="False">
                                     <ContentControl.Template>
                                         <ControlTemplate TargetType="ContentControl">
-                                            <ui:ContentPresenterEx Margin="{TemplateBinding Padding}"
-                                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                                              Content="{TemplateBinding Content}"
-                                                              TextWrapping="Wrap" />
+                                            <TextBlock Margin="{TemplateBinding Padding}"
+                                                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                       VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                       Text="{TemplateBinding Content}"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                                       TextWrapping="Wrap" />
                                         </ControlTemplate>
                                     </ContentControl.Template>
                                 </ContentControl>
                                 <TextBlock x:Name="InlineDialogContent"
                                            Grid.Row="1"
-                                           FontFamily="{DynamicResource ContentControlThemeFontFamily}"
-                                           FontSize="{DynamicResource ControlContentThemeFontSize}"
-                                           Foreground="{DynamicResource ContentDialogForeground}"
+                                           FontSize="14"
+                                           Foreground="{DynamicResource PrimaryTextBrush}"
                                            TextWrapping="Wrap" />
                             </Grid>
                         </Border>
                         <Border Grid.Row="1"
-                                Padding="{DynamicResource ContentDialogPadding}"
+                                Padding="24"
                                 HorizontalAlignment="Stretch"
                                 VerticalAlignment="Bottom"
-                                Background="{DynamicResource ContentDialogBackground}"
+                                Background="{DynamicResource RegionBrush}"
                                 CornerRadius="0,0,8,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="{DynamicResource ContentDialogButtonSpacing}" />
+                                    <ColumnDefinition Width="12" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Button x:Name="InlineDialogSecondaryButton"
@@ -1616,7 +1676,7 @@
                                         Content="{x:Static props:CommonStrings.No}"
                                         IsTabStop="False"
                                         Click="InlineDialogSecondaryButton_Click"
-                                        Style="{DynamicResource DefaultButtonStyle}" />
+                                        Style="{StaticResource InlineDialogSecondaryButtonStyle}" />
                                 <Button x:Name="InlineDialogPrimaryButton"
                                         Grid.Column="2"
                                         HorizontalAlignment="Stretch"
