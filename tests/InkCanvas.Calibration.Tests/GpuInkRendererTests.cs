@@ -511,8 +511,8 @@ namespace InkCanvas.Calibration.Tests
 
             Check(stroke.StylusPoints[0].X == -200, "Preview pan must not mutate stroke points");
             Check(host.HasPreviewTransform, "HasPreviewTransform must be true during preview");
-            Check(host.VisualTransform != null && !host.VisualTransform.Value.IsIdentity,
-                "Cached preview must transform the cached bitmap instead of repainting the GPU surface");
+            Check(host.VisualTransform == null,
+                "Small off-canvas scenes must stay on the exact vector GPU preview without a bitmap transform");
 
             var afterPan = SampleHostPixel(host, host.RenderPreviewSnapshotPixels(400, 300), 400, 150, 150);
             Check(afterPan.A >= 250 && afterPan.R >= 250,

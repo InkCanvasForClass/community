@@ -2191,6 +2191,7 @@ namespace InkCanvas.Calibration.Tests
                 host.FlushPendingIfNotBatched();
                 frames[i - 1] = sw.Elapsed.TotalMilliseconds;
             }
+            bool transformDuring = host.HasPreviewTransform;
             bool previewDuring = Field<bool>(host, "_visualPreviewActive");
             bool worldDuring = Field<bool>(host, "_worldPreviewValid");
             sw.Restart();
@@ -2202,9 +2203,9 @@ namespace InkCanvas.Calibration.Tests
                 $"BLANK-ONE-STROKE begin={beginMs:F2}ms p50={frames[30]:F2}ms p95={frames[57]:F2}ms max={frames[59]:F2}ms " +
                 $"end={endMs:F2}ms preview={previewDuring} world={worldDuring} segments={host.Engine.SceneSegmentCount} " +
                 $"present={(host.UsingD3DImage ? "d3dimage" : "bitmap")}");
-            Check(previewDuring && worldDuring,
-                "Roaming a single freshly drawn stroke must use the cached visual preview");
-            Check(frames[57] < 15, $"Single-stroke roaming p95 too slow: {frames[57]:F2}ms");
+            Check(transformDuring && !previewDuring && !worldDuring,
+                "Roaming a single freshly drawn stroke must stay on the exact vector GPU preview");
+            Check(frames[57] < 24, $"Single-stroke exact roaming p95 too slow: {frames[57]:F2}ms");
             Check(endMs < 40, $"Single-stroke roaming release too slow: {endMs:F2}ms");
             host.Dispose();
         }

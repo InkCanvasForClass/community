@@ -58,9 +58,10 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _hasPreviewTransform;
         private Matrix _previewMatrix = Matrix.Identity;
         private bool _visualPreviewActive;
-        // Even a single stroke benefits from transforming a cached bitmap instead of
-        // re-rendering and re-presenting the full GPU surface on every gesture frame.
-        private const int VisualPreviewMinimumSegments = 1;
+        // Small scenes stay on the vector D3D path so repeated zoom never magnifies a
+        // low-resolution cache. Bitmap preview is reserved for genuinely dense scenes.
+        private const int VisualPreviewMinimumSegments = 4096;
+        private const int VisualPreviewMinimumStrokes = 64;
         // Repeated zoom magnifies this cache by several times. A 1024px cache makes dense
         // pages visibly jump when the exact surface settles; 2048 keeps 1080p content stable.
         private const int WorldPreviewMaxDimension = 2048;
@@ -635,9 +636,15 @@ namespace Ink_Canvas.Ink.Gpu
                 || (!_hasPreviewTransform && CanUseVisualPreview());
             if (wantsVisualPreview)
             {
-                if (!_visualPreviewActive && !continueHeld && !continueSelection
-                    && !EnsureWorldPreviewBitmap()
-                    && !EnsureViewportPreviewBitmap())
+                bool previewSourceReady = true;
+                if (!_visualPreviewActive && !continueHeld && !continueSelection)
+                {
+                    bool viewportCovers = CanViewportPreviewCoverViewport(dipTransform);
+                    previewSourceReady = viewportCovers
+                        ? EnsureViewportPreviewBitmap()
+                        : EnsureWorldPreviewBitmap() || EnsureViewportPreviewBitmap();
+                }
+                if (!previewSourceReady)
                 {
                     // Fall through to the exact GPU transform path when preview allocation fails.
                 }
@@ -686,14 +693,22 @@ namespace Ink_Canvas.Ink.Gpu
             }
 
             bool startedExactSession = !_zoomDiagTransformSessionActive;
+            bool belowBitmapThreshold = !ShouldUseBitmapPreview();
             string fallbackReason = wantsVisualPreview
                 ? "preview-allocation-failed"
-                : "visual-preview-not-ready";
+                : belowBitmapThreshold
+                    ? "below-bitmap-threshold"
+                    : "visual-preview-not-ready";
             if (startedExactSession)
             {
-                GpuInkZoomDiagnostics.Warning("host-preview-exact-fallback",
-                    $"attempt={attempt} reason={fallbackReason} {GpuInkZoomDiagnostics.Matrix(dipTransform)} " +
-                    $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}");
+                string details =
+                    $"attempt={attempt} reason={fallbackReason} " +
+                    $"{GpuInkZoomDiagnostics.Matrix(dipTransform)} " +
+                    $"{DescribeZoomBuffers()} {DescribeZoomPreviewState()}";
+                if (belowBitmapThreshold)
+                    GpuInkZoomDiagnostics.Trace("host-preview-exact-selected", details);
+                else
+                    GpuInkZoomDiagnostics.Warning("host-preview-exact-fallback", details);
             }
             _hasPreviewTransform = true;
             _previewMatrix = dipTransform;
@@ -1143,11 +1158,17 @@ namespace Ink_Canvas.Ink.Gpu
                 _selectionPreviewDisplayed = false;
                 _previewUsesViewportBitmap = false;
                 _gpuVisual.Transform = null;
+                if (_worldPreviewValid)
+                {
+                    // The accumulated world bitmap belongs to an older zoom generation.
+                    // Rebuild it lazily from the current model only if a later gesture needs it.
+                    InvalidateWorldPreview();
+                }
             }
             if (refreshViewportPreview)
             {
                 InvalidateViewportPreview();
-                EnsureViewportPreviewBitmap();
+                if (CanUseVisualPreview()) EnsureViewportPreviewBitmap();
             }
             if (settlingDiag)
             {
@@ -1509,12 +1530,20 @@ namespace Ink_Canvas.Ink.Gpu
         private bool CanUseVisualPreview()
         {
             if (_engine == null || !_engine.IsHealthy || _engine.PixelWidth <= 0 || _engine.PixelHeight <= 0
-                || _engine.SceneSourceSegmentCount < VisualPreviewMinimumSegments
+                || !ShouldUseBitmapPreview()
                 || _fullRedrawNeeded || _hasDirtyRect || _surfaceResizeNeeded
                 || _dirtyStrokes.Count > 0 || _pendingAppend.Count > 0
                 || _inkCanvas.Strokes == null || _inkCanvas.Strokes.Count == 0)
                 return false;
             return !GetCachedSceneBounds().IsEmpty;
+        }
+
+        private bool ShouldUseBitmapPreview()
+        {
+            if (_engine == null || !_engine.IsHealthy || _inkCanvas == null || _inkCanvas.Strokes == null)
+                return false;
+            return _engine.SceneSourceSegmentCount >= VisualPreviewMinimumSegments
+                || _inkCanvas.Strokes.Count >= VisualPreviewMinimumStrokes;
         }
 
         private bool TryExtendWorldPreview(StrokeCollection added)
@@ -1787,7 +1816,8 @@ namespace Ink_Canvas.Ink.Gpu
         private bool EnsureViewportPreviewBitmap()
         {
             if (_viewportPreviewValid && _viewportPreviewBitmap != null) return true;
-            if (_engine == null || !_engine.IsHealthy || _engine.PixelWidth <= 0 || _engine.PixelHeight <= 0
+            if (!CanUseVisualPreview()
+                || _engine == null || !_engine.IsHealthy || _engine.PixelWidth <= 0 || _engine.PixelHeight <= 0
                 || _fullRedrawNeeded || _hasDirtyRect || _surfaceResizeNeeded
                 || _dirtyStrokes.Count > 0 || _pendingAppend.Count > 0)
             {

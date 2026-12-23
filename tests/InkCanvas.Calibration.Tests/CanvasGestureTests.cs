@@ -59,6 +59,7 @@ namespace InkCanvas.Calibration.Tests
                     IndependentSceneSwitches, GestureMenuPoliciesAgreeAcrossInputStacks,
                     GpuPenModeHonorsGestureMenuWithoutRebuildingScene,
                     GpuZoomSettlesCrispSurfaceAndKeepsPreviewWarm,
+                    GpuSmallSceneKeepsExactVectorPreview,
                     AnnotationGestureToMultiTouchWritingSettlesDryInk,
                     GpuUndoThenMultiTouchWritingUsesUndoSurface,
                     SelectionToolbarTracksDeferredGpuPreview,
@@ -442,6 +443,12 @@ namespace InkCanvas.Calibration.Tests
                 settings.Gesture.IsEnableTwoFingerZoomBoard = true;
                 settings.Gesture.IsEnableTwoFingerRotationBoard = false;
                 using var fixture = new Fixture(settings);
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
                 var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
                 Check(host != null && host.IsActive, "GPU host attach failed for crisp zoom test");
                 Set(fixture.Window, "_gpuInkHost", host);
@@ -474,9 +481,12 @@ namespace InkCanvas.Calibration.Tests
                           && !Field<bool>(host, "_showingWorldPreview")
                           && !Field<bool>(host, "_showingViewportPreview"),
                         "Idle settlement left dry ink on the upscaled preview bitmap");
-                    Check(Field<bool>(host, "_worldPreviewValid")
-                          && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") != null,
-                        "Idle settlement discarded the warm preview cache needed by the next gesture");
+                    var firstViewportBitmap =
+                        Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap");
+                    Check(firstViewportBitmap != null
+                          && !Field<bool>(host, "_worldPreviewValid")
+                          && Field<Matrix>(host, "_worldPreviewBaseMatrix").IsIdentity,
+                        "Idle settlement retained a stale whole-scene bitmap instead of the current viewport snapshot");
                     Check(host.VisualTransform == null,
                         "Exact dry-ink surface remained transformed after settlement");
                     Check(host.Engine.SceneCacheBuildCount > sceneBuildsBefore,
@@ -506,6 +516,68 @@ namespace InkCanvas.Calibration.Tests
                         $"mode={fixture.Canvas.EditingMode} " +
                         $"can={Call(fixture.Window, "CanUseCanvasTwoFingerGesture")}");
                     fixture.End();
+                    PumpFor(TimeSpan.FromMilliseconds(720));
+                    var refreshedViewportBitmap =
+                        Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap");
+                    Check(refreshedViewportBitmap != null
+                          && !ReferenceEquals(firstViewportBitmap, refreshedViewportBitmap),
+                        "Settlement reused the previous zoom generation's viewport bitmap");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
+        private static void GpuSmallSceneKeepsExactVectorPreview()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchModeBoard = false;
+                settings.Gesture.IsEnableTwoFingerTranslateBoard = false;
+                settings.Gesture.IsEnableTwoFingerZoomBoard = true;
+                settings.Gesture.IsEnableTwoFingerRotationBoard = false;
+                using var fixture = new Fixture(settings);
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "GPU host attach failed for small-scene zoom test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+                    Check(Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") == null
+                          && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap") == null,
+                        "A small ink scene allocated bitmap preview caches");
+                    long sceneBuildsBefore = host.Engine.SceneCacheBuildCount;
+
+                    fixture.Begin(new Point(300, 220), new Point(500, 220));
+                    fixture.MovePair(new Point(280, 220), new Point(520, 220));
+                    host.FlushPendingIfNotBatched();
+                    Check(host.HasPreviewTransform
+                          && !Field<bool>(host, "_visualPreviewActive")
+                          && host.VisualTransform == null,
+                        "Small ink zoom did not stay on the exact vector GPU preview path");
+                    Check(Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") == null
+                          && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap") == null,
+                        "Small ink zoom switched to a low-resolution bitmap");
+                    Check(host.Engine.SceneCacheBuildCount == sceneBuildsBefore,
+                        "Small ink exact preview rebuilt the GPU scene cache");
+
+                    fixture.End();
+                    host.FlushNow();
+                    Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(160, 136),
+                        "Small ink exact preview did not commit scaled stroke coordinates");
+                    Check(Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") == null
+                          && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap") == null,
+                        "Small ink settlement retained bitmap preview caches");
                 }
                 finally
                 {
@@ -530,6 +602,12 @@ namespace InkCanvas.Calibration.Tests
                 settings.Gesture.IsEnableTwoFingerZoom = true;
                 settings.Gesture.IsEnableTwoFingerRotation = false;
                 using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
                 Set(fixture.Window, "_currentMode", 0);
                 var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
                 Check(host != null && host.IsActive, "GPU host attach failed for annotation mode test");
