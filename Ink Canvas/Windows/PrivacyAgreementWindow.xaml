@@ -15,13 +15,6 @@
         Topmost="True"
         Loaded="Window_Loaded" Closing="Window_Closing">
 
-    <windows:HandyChromeWindow.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </windows:HandyChromeWindow.Resources>
 
     <Grid>
         <Grid.RowDefinitions>

@@ -18,33 +18,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
     /// </summary>
     public class SettingsPage : ContentControl
     {
-        /// <summary>
-        /// 需要从窗口级 hc:Theme 搬到页面资源的原生控件类型。
-        /// App 级先合并了 iNKORE ThemeResources，Frame 里的页面默认会拿到 iNKORE 控件样式
-        /// （浅色下白字/白底）；HandySettingsWindow 捕获 hc 的隐式样式后，页面初始化时
-        /// 放进自己的 Resources，优先于 App 级生效。
-        /// </summary>
-        private static readonly Type[] ThemedControlTypes =
-        {
-            typeof(Button), typeof(TextBox), typeof(ComboBox),
-            typeof(CheckBox), typeof(RadioButton), typeof(ToggleButton),
-            typeof(Slider), typeof(ProgressBar), typeof(ListBox), typeof(ListView)
-        };
-
-        private static readonly Dictionary<Type, Style> ThemedControlStyles = new Dictionary<Type, Style>();
-
-        internal static void CaptureControlStyles(FrameworkElement source)
-        {
-            ThemedControlStyles.Clear();
-            foreach (var type in ThemedControlTypes)
-            {
-                if (source.TryFindResource(type) is Style style)
-                {
-                    ThemedControlStyles[type] = style;
-                }
-            }
-        }
-
         public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(
             nameof(Title), typeof(object), typeof(SettingsPage), new PropertyMetadata(null));
 
@@ -106,55 +79,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             set => SetValue(IsEmbeddedProperty, value);
         }
 
-        /// <summary>
-        /// WPF 的隐式样式只按元素的“精确类型”查找，页面类型是 SettingsPage 的派生类，
-        /// 因此 App 资源里 TargetType=SettingsPage 的隐式样式不会自动落到各页面上。
-        /// 这里在初始化时显式套用一次，页面 XAML 就不用逐页写 Style。
-        /// </summary>
-        private static HandyControl.Themes.Theme _sharedSessionTheme;
         private ResourceDictionary _surfaceDictionary;
-
-        private static HandyControl.Themes.Theme GetOrCreateSharedTheme() =>
-            _sharedSessionTheme ??= new HandyControl.Themes.Theme();
-
-        internal void AttachSharedTheme()
-        {
-            var shared = GetOrCreateSharedTheme();
-            bool hasShared = false;
-            for (int i = Resources.MergedDictionaries.Count - 1; i >= 0; i--)
-            {
-                if (Resources.MergedDictionaries[i] is HandyControl.Themes.Theme existing)
-                {
-                    if (ReferenceEquals(existing, shared))
-                        hasShared = true;
-                    else
-                        Resources.MergedDictionaries.RemoveAt(i);
-                }
-            }
-            if (!hasShared)
-            {
-                Resources.MergedDictionaries.Insert(0, shared);
-            }
-        }
-
-        internal void DetachSharedTheme()
-        {
-            for (int i = Resources.MergedDictionaries.Count - 1; i >= 0; i--)
-            {
-                if (Resources.MergedDictionaries[i] is HandyControl.Themes.Theme)
-                    Resources.MergedDictionaries.RemoveAt(i);
-            }
-            if (_surfaceDictionary != null)
-            {
-                Resources.MergedDictionaries.Remove(_surfaceDictionary);
-                _surfaceDictionary = null;
-            }
-        }
-
-        internal static void ReleaseSharedTheme()
-        {
-            _sharedSessionTheme = null;
-        }
 
         protected override void OnInitialized(EventArgs e)
         {
@@ -164,12 +89,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 Style = TryFindResource(typeof(SettingsPage)) as Style;
             }
 
-            // Frame 里的页面解析不到窗口级 hc:Theme，hc:ComboBox 等控件会退化成系统默认样式。
-            // 整个设置窗口会话共享同一个 HandyControl.Themes.Theme 实例，避免每页各自复制一份完整主题字典。
-            AttachSharedTheme();
-
-            // 低透明度控件表面：放在 hc:Theme 之后（后加入的合并字典优先），
-            // 输入框/按钮/下拉框的背景就会透出窗口后面的 Mica。
+            // 低透明度控件表面：App 级 hc:Theme 已提供全局隐式样式，
+            // 页面只需追加表面画刷，让输入框/按钮/下拉框透出窗口背景。
             _surfaceDictionary = HandyChromeSurfaceResources.Create(
                 HandyChromeSurfaceResources.CurrentIsDark);
             Resources.MergedDictionaries.Add(_surfaceDictionary);
@@ -178,14 +99,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             SettingsComboBoxDropDown.Attach(this);
 
             // 首下触摸由 GlobalTouchInput 统一处理，不再给每种控件单独挂触摸适配。
-
-            foreach (var pair in ThemedControlStyles)
-            {
-                if (!Resources.Contains(pair.Key))
-                {
-                    Resources[pair.Key] = pair.Value;
-                }
-            }
         }
     }
 

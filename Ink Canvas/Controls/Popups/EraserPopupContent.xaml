@@ -10,9 +10,6 @@
              mc:Ignorable="d">
     <UserControl.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
             <c:StringToGeometryConverter x:Key="StringToGeometryConverter" />
             <Style x:Key="ClearInkButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="#b91c1c" />
@@ -55,9 +52,9 @@
                     <controls:SpacingStackPanel Orientation="Horizontal" Spacing="2"
                                                 VerticalAlignment="Center"
                                                 HorizontalAlignment="Center">
-                        <Label Content="{x:Static props:FloatingBarStrings.Board_Size}" FontWeight="Bold"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}" FontSize="16"
-                               VerticalAlignment="Center" />
+                        <TextBlock Text="{x:Static props:FloatingBarStrings.Board_Size}" FontWeight="Bold"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}" FontSize="16"
+                                   VerticalAlignment="Center" />
                         <ComboBox x:Name="ComboBoxEraserSize"
                                       SelectedIndex="2">
                             <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_VerySmall}" />

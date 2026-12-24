@@ -26,7 +26,6 @@
     <local:HandyChromeWindow.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
                 <ResourceDictionary Source="SettingsViews/Handy/SettingsComponents.xaml" />
             </ResourceDictionary.MergedDictionaries>
 

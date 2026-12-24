@@ -73,3 +73,4 @@ public PenPalettePopupContent()
 4. **与主窗口双向同步**：通过访问器属性暴露控件给 MainWindow
 5. **触摸点击**：弹层内 ComboBox 首击不中/展开即收起、Slider 拖完点不动等问题，见 [XAML 控件使用规范](./xaml_controls.md) 的「ComboBox / 弹出控件的触摸点击（踩坑记录）」。
 6. **不引用 iNKORE**：弹层内容使用 HandyControls、仓库自有控件和标准 WPF 控件，不写旧 `ui:` / `ikw:` 兼容层。
+7. **普通文字用 TextBlock**：弹层标题、说明、数值和按钮文字使用 `TextBlock`，不要把 `Label` 当普通文本；`Label` 仅保留给 `Target`/访问键等标签语义。弹层不要重复合并 `<hc:Theme />`，全局 Label 覆盖只在 App 级兜底。

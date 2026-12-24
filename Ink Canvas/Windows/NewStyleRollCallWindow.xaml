@@ -19,7 +19,6 @@
     <windows:HandyChromeWindow.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
                 <ResourceDictionary Source="../Resources/NewRollCallWindowResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
 

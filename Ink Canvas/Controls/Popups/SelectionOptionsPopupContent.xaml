@@ -50,11 +50,11 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Label Grid.Column="0"
-                           Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
-                           Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                           Padding="0"
-                           VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="0"
+                               Text="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
+                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                               Padding="0"
+                               VerticalAlignment="Center" />
                     <controls:SettingsSwitch Grid.Column="1"
                                              x:Name="ToggleSwitchSelectionTwoFingerZoom"
                                              Style="{StaticResource SettingsSwitchStyle}"
@@ -65,11 +65,11 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Label Grid.Column="0"
-                           Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerRotate}"
-                           Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                           Padding="0"
-                           VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="0"
+                               Text="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerRotate}"
+                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                               Padding="0"
+                               VerticalAlignment="Center" />
                     <controls:SettingsSwitch Grid.Column="1"
                                              x:Name="ToggleSwitchSelectionTwoFingerRotation"
                                              Style="{StaticResource SettingsSwitchStyle}"

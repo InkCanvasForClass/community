@@ -18,13 +18,6 @@
                            Background="{DynamicResource RegionBrush}"
                            Foreground="{DynamicResource PrimaryTextBrush}"
                            FontSize="13">
-    <windows:HandyChromeWindow.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </windows:HandyChromeWindow.Resources>
 
     <Grid Margin="24,18,24,20">
         <Grid.RowDefinitions>

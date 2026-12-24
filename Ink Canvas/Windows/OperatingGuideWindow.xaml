@@ -15,13 +15,6 @@
         WindowStartupLocation="CenterScreen"
         Topmost="True"
         ResizeMode="CanResize">
-    <windows:HandyChromeWindow.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </windows:HandyChromeWindow.Resources>
     <Grid>
         <Grid x:Name="ContentSurface" Background="Transparent">
             <ScrollViewer Padding="0"

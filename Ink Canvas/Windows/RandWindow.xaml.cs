@@ -224,11 +224,11 @@ namespace Ink_Canvas
                     {
                         if (Names.Count != 0)
                         {
-                            LabelOutput.Content = Names[selectedNumber - 1];
+                            LabelOutput.Text = Names[selectedNumber - 1];
                         }
                         else
                         {
-                            LabelOutput.Content = selectedNumber.ToString();
+                            LabelOutput.Text = selectedNumber.ToString();
                         }
                     });
 
@@ -268,7 +268,7 @@ namespace Ink_Canvas
                     }
                     if (TotalCount <= 5)
                     {
-                        LabelOutput.Content = outputString.Trim();
+                        LabelOutput.Text = outputString.Trim();
                     }
                     else if (TotalCount <= 10)
                     {
@@ -278,13 +278,13 @@ namespace Ink_Canvas
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput.Content = outputString.Trim();
+                        LabelOutput.Text = outputString.Trim();
                         outputString = "";
                         for (int i = (outputs.Count + 1) / 2; i < outputs.Count; i++)
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput2.Content = outputString.Trim();
+                        LabelOutput2.Text = outputString.Trim();
                     }
                     else
                     {
@@ -295,19 +295,19 @@ namespace Ink_Canvas
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput.Content = outputString.Trim();
+                        LabelOutput.Text = outputString.Trim();
                         outputString = "";
                         for (int i = (outputs.Count + 1) / 3; i < (outputs.Count + 1) * 2 / 3; i++)
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput2.Content = outputString.Trim();
+                        LabelOutput2.Text = outputString.Trim();
                         outputString = "";
                         for (int i = (outputs.Count + 1) * 2 / 3; i < outputs.Count; i++)
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput3.Content = outputString.Trim();
+                        LabelOutput3.Text = outputString.Trim();
                     }
 
                     if (isAutoClose)

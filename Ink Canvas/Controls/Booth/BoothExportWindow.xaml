@@ -11,9 +11,6 @@
         PreviewKeyDown="Window_PreviewKeyDown">
     <windows:HandyChromeWindow.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
             <Style x:Key="BoothSecondaryButtonStyle" TargetType="Button">
                 <Setter Property="Foreground" Value="{DynamicResource HistoryWindowTextPrimaryBrush}" />
                 <Setter Property="Background" Value="{DynamicResource SecondaryRegionBrush}" />

@@ -7,13 +7,6 @@
         Width="720"
         Height="560"
         WindowStartupLocation="CenterOwner">
-    <windows:HandyChromeWindow.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </windows:HandyChromeWindow.Resources>
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

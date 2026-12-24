@@ -3,6 +3,8 @@ using Ink_Canvas.Windows;
 using System;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace InkCanvas.Calibration.Tests
@@ -11,10 +13,52 @@ namespace InkCanvas.Calibration.Tests
     {
         public static void RunAll()
         {
+            VerifyPlainLabelStyleOverride();
             VerifyPromptWindowConstruction();
             VerifyNonBlockingAutoClose();
             VerifySynchronousDialog();
             Console.WriteLine("PASS DialogInfrastructure");
+        }
+
+        private static void VerifyPlainLabelStyleOverride()
+        {
+            var app = Application.Current;
+            var overrideDictionary = new ResourceDictionary
+            {
+                Source = new Uri(
+                    "/InkCanvasForClass;component/Resources/HandyControlOverrides.xaml",
+                    UriKind.Relative)
+            };
+            app.Resources.MergedDictionaries.Add(overrideDictionary);
+            try
+            {
+                var style = app.TryFindResource(typeof(Label)) as Style;
+                Check(style != null, "App-level Label override style was not found.");
+
+                var label = new Label
+                {
+                    Content = "Label probe",
+                    Style = style
+                };
+                label.Measure(new Size(200, 100));
+                label.Arrange(new Rect(0, 0, 200, 100));
+                label.ApplyTemplate();
+
+                Check(label.BorderThickness == default,
+                    "Plain Label override must not draw a border.");
+                Check(label.Padding == default,
+                    "Plain Label override must not add label-box padding.");
+                Check(double.IsNaN(label.Height),
+                    "Plain Label override must not force a fixed control height.");
+                Check(VisualTreeHelper.GetChildrenCount(label) == 1 &&
+                      VisualTreeHelper.GetChild(label, 0) is Border border &&
+                      border.BorderThickness == default,
+                    "Plain Label template still renders a HandyControls label border.");
+            }
+            finally
+            {
+                app.Resources.MergedDictionaries.Remove(overrideDictionary);
+            }
         }
 
         private static void VerifyPromptWindowConstruction()

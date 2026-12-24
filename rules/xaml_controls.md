@@ -16,6 +16,8 @@
 - 优先使用标准 WPF 控件，由 `App.xaml` 的全局隐式样式统一外观。
 - 需要 HandyControls 特有属性或模板时才改用对应 `hc:` 控件，例如 `hc:ComboBox`、`hc:TextBox`、`hc:ScrollViewer`、`hc:TabControl`。
 - 局部显式 `Style`/`Template` 会覆盖全局隐式样式；除特殊工具栏、穿透层和自绘控件外，不要复制整套 HandyControls 模板。
+- 普通标题、说明、数值和按钮文字统一用 `TextBlock`；只有确实需要 `Target`、访问键等 `Label` 语义时才使用 `Label`。HandyControls 默认把 `Label` 当作带边框的盒子控件，`Resources/HandyControlOverrides.xaml` 会在全局 `hc:Theme` 之后把它兜底覆盖为无边框文本。
+- 不要再在各窗口或弹层里单独合并 `<hc:Theme />`，否则会绕开 App 级样式覆盖。
 
 ## 自定义窗口 chrome
 

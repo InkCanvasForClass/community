@@ -6,13 +6,6 @@
              xmlns:hc="https://handyorg.github.io/handycontrol"
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
 mc:Ignorable="d">
-    <UserControl.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </UserControl.Resources>
     <Grid>
         <controls:PopupTabShellContent x:Name="Shell" d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
@@ -28,10 +21,10 @@ mc:Ignorable="d">
                         <Image Source="{DynamicResource HandMoveIcon}"
                                RenderOptions.BitmapScalingMode="HighQuality"
                                Height="24" Width="24" />
-                        <Label x:Name="TwoFingerMoveLabel"
-                               Content="{x:Static props:FloatingBarStrings.Board_TwoFingerMove}"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                               VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TwoFingerMoveLabel"
+                                   Text="{x:Static props:FloatingBarStrings.Board_TwoFingerMove}"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                   VerticalAlignment="Center"/>
                         <controls:SettingsSwitch x:Name="ToggleSwitchEnableTwoFingerTranslate"
                                                  Style="{StaticResource SettingsSwitchStyle}"
                                                  RenderTransformOrigin="0.5,0.5" />
@@ -40,10 +33,10 @@ mc:Ignorable="d">
                         <Image Source="{DynamicResource ZoomIcon}"
                                RenderOptions.BitmapScalingMode="HighQuality"
                                Height="24" Width="24" />
-                        <Label x:Name="TwoFingerZoomLabel"
-                               Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                               VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TwoFingerZoomLabel"
+                                   Text="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                   VerticalAlignment="Center"/>
                         <controls:SettingsSwitch x:Name="ToggleSwitchEnableTwoFingerZoom"
                                                  Style="{StaticResource SettingsSwitchStyle}"
                                                  RenderTransformOrigin="0.5,0.5" />
@@ -52,10 +45,10 @@ mc:Ignorable="d">
                         <Image Source="{DynamicResource RotateIcon}"
                                RenderOptions.BitmapScalingMode="HighQuality"
                                Height="24" Width="24" />
-                        <Label x:Name="TwoFingerRotateLabel"
-                               Content="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerRotate}"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                               VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TwoFingerRotateLabel"
+                                   Text="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerRotate}"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                   VerticalAlignment="Center"/>
                         <controls:SettingsSwitch x:Name="ToggleSwitchEnableTwoFingerRotation"
                                                  Style="{StaticResource SettingsSwitchStyle}"
                                                  RenderTransformOrigin="0.5,0.5" />

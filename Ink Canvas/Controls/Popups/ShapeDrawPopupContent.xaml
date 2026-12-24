@@ -6,13 +6,6 @@
              xmlns:hc="https://handyorg.github.io/handycontrol"
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
 mc:Ignorable="d">
-    <UserControl.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </UserControl.Resources>
     <Grid>
         <controls:PopupShellContent x:Name="Shell"
                                     Title="{x:Static props:FloatingBarStrings.Board_Shape}"
@@ -51,10 +44,10 @@ mc:Ignorable="d">
                     <controls:GeometryButton x:Name="BoardImageDrawCone" IconSource="{DynamicResource GeoIconCone}" Label="{x:Static props:GeometryStrings.DrawCone}" />
                     <controls:SpacingStackPanel x:Name="CircleCenterRow" Orientation="Horizontal" Height="38" Spacing="8"
                                                 VerticalAlignment="Center">
-                        <Label Content="{x:Static props:CanvasStrings.Canvas_ShowCircleCenter}"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                               VerticalAlignment="Center"
-                               Padding="0" />
+                        <TextBlock Text="{x:Static props:CanvasStrings.Canvas_ShowCircleCenter}"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                   VerticalAlignment="Center"
+                                   Padding="0" />
                         <controls:SettingsSwitch x:Name="ToggleSwitchShowCircleCenter"
                                                  Style="{StaticResource SettingsSwitchStyle}" />
                     </controls:SpacingStackPanel>

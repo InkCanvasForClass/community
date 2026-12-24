@@ -20,6 +20,12 @@ namespace InkCanvas.WinRTInk.Tests
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri(
+                    "/InkCanvasForClass;component/Resources/HandyControlOverrides.xaml",
+                    UriKind.Relative)
+            });
             var window = new InkTestWindow();
             if (Array.IndexOf(args, "--smoke") >= 0)
                 ConfigureSmoke(app, window);

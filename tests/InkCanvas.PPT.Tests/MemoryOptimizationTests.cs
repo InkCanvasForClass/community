@@ -361,11 +361,6 @@ namespace InkCanvas.PPT.Tests
 
         private sealed class TestSettingsPage : SettingsPage
         {
-            public TestSettingsPage()
-            {
-                AttachSharedTheme();
-            }
-
             public bool HasThemeDictionary()
             {
                 foreach (var d in Resources.MergedDictionaries)
@@ -375,23 +370,12 @@ namespace InkCanvas.PPT.Tests
                 }
                 return false;
             }
-
-            public HandyControl.Themes.Theme GetThemeDictionary()
-            {
-                foreach (var d in Resources.MergedDictionaries)
-                {
-                    if (d is HandyControl.Themes.Theme t)
-                        return t;
-                }
-                return null;
-            }
         }
 
         [Fact]
-        public Task SettingsPageCacheEvictsOldestAndDetachesSharedTheme() => TestWorkspace.OnSta(() =>
+        public Task SettingsPageCacheEvictsOldestWithoutPerPageThemeDictionaries() => TestWorkspace.OnSta(() =>
         {
             SettingsPageCache.Clear();
-            SettingsPage.ReleaseSharedTheme();
             try
             {
                 int total = SettingsPageCache.MaxCachedPages + 3;
@@ -401,6 +385,7 @@ namespace InkCanvas.PPT.Tests
                     var page = new TestSettingsPage();
                     pages.Add(page);
                     SettingsPageCache.Set($"page_{i}", page);
+                    Assert.False(page.HasThemeDictionary());
                 }
 
                 Assert.Equal(SettingsPageCache.MaxCachedPages, SettingsPageCache.Count);
@@ -411,20 +396,15 @@ namespace InkCanvas.PPT.Tests
                     Assert.False(pages[i].HasThemeDictionary());
                 }
 
-                HandyControl.Themes.Theme sharedTheme = null;
                 for (int i = 3; i < total; i++)
                 {
                     Assert.True(SettingsPageCache.Contains($"page_{i}"));
-                    var theme = pages[i].GetThemeDictionary();
-                    Assert.NotNull(theme);
-                    sharedTheme ??= theme;
-                    Assert.Same(sharedTheme, theme);
+                    Assert.False(pages[i].HasThemeDictionary());
                 }
             }
             finally
             {
                 SettingsPageCache.Clear();
-                SettingsPage.ReleaseSharedTheme();
                 Assert.Equal(0, SettingsPageCache.Count);
             }
         });

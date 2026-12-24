@@ -31,10 +31,10 @@
                     </DrawingImage>
                 </Image.Source>
             </Image>
-            <Label x:Name="LabelControl"
-                   FontSize="14" d:Content="田田田"
-                   HorizontalAlignment="Center"
-                   Foreground="{DynamicResource FloatBarForeground}" />
+            <TextBlock x:Name="LabelControl"
+                       FontSize="14" d:Text="田田田"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource FloatBarForeground}" />
         </local:SpacingStackPanel>
     </Border>
 </UserControl>

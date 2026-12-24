@@ -18,14 +18,11 @@
         HandyControls 设置窗口：
         - 窗口本体是 hc:Window（自绘标题栏 + 系统按钮），左侧是文字分节 + 扁平项导航，搜索是 hc:TextBox。
         - 页面由 SettingsPageCache 提供，均为 WPF + HandyControls 的 SettingsPage。
-        - 页面在 Frame 内解析不到窗口资源，主题色板在 App 级合并，窗口级只放 <hc:Theme />。
+        - 色板、全局隐式样式和 Label 覆盖均由 App.xaml 提供，窗口只合并设置页专用资源。
     -->
     <windows:HandyChromeWindow.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <!-- 色板 <hc:ThemeResources/> 已提到 App 级（页面在 Frame 里够不到窗口资源），
-                     这里只放控件样式 <hc:Theme/>；换肤由 ThemeManager.Current.ApplicationTheme 统一切换。 -->
-                <hc:Theme />
                 <ResourceDictionary Source="Handy/SettingsComponents.xaml" />
             </ResourceDictionary.MergedDictionaries>
 

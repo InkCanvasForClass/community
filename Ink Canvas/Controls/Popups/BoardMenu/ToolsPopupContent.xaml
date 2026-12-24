@@ -8,10 +8,11 @@
              xmlns:local="clr-namespace:Ink_Canvas.Controls"
              mc:Ignorable="d">
     <local:ToolsPopupContent.Resources>
-        <Style x:Key="AutoFitToolPopupLabel8" TargetType="Label">
+        <Style x:Key="AutoFitToolPopupLabel8" TargetType="TextBlock">
             <Setter Property="Padding" Value="0" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Foreground" Value="{DynamicResource FloatBarForeground}" />
             <Setter Property="helpers:AutoFontSizeHelper.IsEnabled" Value="True" />
             <Setter Property="helpers:AutoFontSizeHelper.MinFontSize" Value="3.5" />
@@ -24,7 +25,7 @@
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
             <controls:SpacingStackPanel x:Name="MenuPanel" Margin="2" Spacing="3" HorizontalAlignment="Center">
                 <controls:SpacingStackPanel.Resources>
-                    <Style TargetType="Label" BasedOn="{StaticResource AutoFitToolPopupLabel8}" />
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource AutoFitToolPopupLabel8}" />
                 </controls:SpacingStackPanel.Resources>
                 <!-- All buttons declared here; layout is applied dynamically via ApplyMenuLayout() -->
                 <controls:ToolMenuButton x:Name="TimerToolBtn" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" Visibility="Collapsed" />

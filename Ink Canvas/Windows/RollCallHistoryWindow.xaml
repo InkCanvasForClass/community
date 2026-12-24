@@ -11,20 +11,12 @@
         Topmost="True"
         Title="{x:Static props:RandomStrings.Random_History_WindowTitle}" Height="500" Width="400"
         Loaded="Window_Loaded">
-    <windows:HandyChromeWindow.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </windows:HandyChromeWindow.Resources>
     <Grid>
         <!-- 主内容区 -->
         <Grid x:Name="MainContentSurface" Background="Transparent" Margin="10,10,10,10">
-            <Label Content="{x:Static props:RandomStrings.Random_History_Title}" 
-                   Margin="10" 
-                   Foreground="{DynamicResource PrimaryTextBrush}"
-                  />
+            <TextBlock Text="{x:Static props:RandomStrings.Random_History_Title}"
+                       Margin="10"
+                       Foreground="{DynamicResource PrimaryTextBrush}" />
             <TextBox Name="TextBoxHistory" 
                      
                      VerticalScrollBarVisibility="Auto" 

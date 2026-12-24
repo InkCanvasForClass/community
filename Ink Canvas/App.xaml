@@ -273,6 +273,7 @@
                 <!-- HandyControls 色板和全局隐式控件样式：原生 WPF 控件与 hc: 控件统一从 App 级解析。 -->
                 <hc:ThemeResources />
                 <hc:Theme />
+                <ResourceDictionary Source="Resources/HandyControlOverrides.xaml" />
                 <ResourceDictionary Source="/InkCanvas.Controls;component/Themes/SettingsSwitch.xaml" />
                 <!-- 设置窗口自有控件（SettingsPage/SettingsCard/SettingsExpander）的隐式样式：
                      放在应用级并排在 hc:Theme 之后，确保自有控件覆盖默认主题样式。 -->

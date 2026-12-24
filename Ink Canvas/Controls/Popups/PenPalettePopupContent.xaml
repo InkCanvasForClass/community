@@ -8,13 +8,6 @@
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
              xmlns:helpers="clr-namespace:Ink_Canvas.Helpers"
 mc:Ignorable="d">
-    <UserControl.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </UserControl.Resources>
     <Grid>
         <controls:PopupTabShellContent x:Name="Shell"/>
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
@@ -22,10 +15,10 @@ mc:Ignorable="d">
                 <controls:SpacingStackPanel x:Name="_CommonPropsPanel">
                     <!--笔锋-->
                     <controls:SpacingStackPanel Orientation="Horizontal">
-                        <Label Content="{x:Static props:FloatingBarStrings.FloatingBar_PenTipStyle}"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                               FontSize="16" FontWeight="Bold"
-                               VerticalAlignment="Center" />
+                        <TextBlock Text="{x:Static props:FloatingBarStrings.FloatingBar_PenTipStyle}"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                   FontSize="16" FontWeight="Bold"
+                                   VerticalAlignment="Center" />
                         <controls:SettingsSwitch x:Name="ToggleSwitchPenStyle"
                                                  Style="{StaticResource SettingsSwitchStyle}"
                                                  VerticalAlignment="Center" Margin="8,0,0,0" />
@@ -33,28 +26,28 @@ mc:Ignorable="d">
                     <!--笔尖 纠正 加深-->
                     <controls:SpacingStackPanel Orientation="Horizontal">
                         <controls:SpacingStackPanel x:Name="NibModeSimpleStackPanel" Orientation="Horizontal" Spacing="4">
-                            <Label Content="{x:Static props:StartupStrings.EnableNibMode}" FontSize="12"
-                                VerticalAlignment="Center" />
+                            <TextBlock Text="{x:Static props:StartupStrings.EnableNibMode}" FontSize="12"
+                                       VerticalAlignment="Center" />
                             <controls:SettingsSwitch x:Name="ToggleSwitchEnableNibMode"
                                                      Style="{StaticResource SettingsSwitchStyle}" />
                         </controls:SpacingStackPanel>
                         <controls:SpacingStackPanel x:Name="_InkToShapePanel" Orientation="Horizontal" Spacing="4">
-                            <Label Content="{x:Static props:CanvasStrings.InkRecog_Title}" FontSize="12"
-                                VerticalAlignment="Center" />
+                            <TextBlock Text="{x:Static props:CanvasStrings.InkRecog_Title}" FontSize="12"
+                                       VerticalAlignment="Center" />
                             <controls:SettingsSwitch x:Name="FloatingBarToggleSwitchEnableInkToShape"
                                                      Style="{StaticResource SettingsSwitchStyle}" />
                         </controls:SpacingStackPanel>
                         <controls:SpacingStackPanel x:Name="_HighlighterOverlapPanel" Orientation="Horizontal" Spacing="4">
-                            <Label Content="{x:Static props:FloatingBarStrings.FloatingBar_HighlighterOverlap}" FontSize="12"
-                                VerticalAlignment="Center" />
+                            <TextBlock Text="{x:Static props:FloatingBarStrings.FloatingBar_HighlighterOverlap}" FontSize="12"
+                                       VerticalAlignment="Center" />
                             <controls:SettingsSwitch x:Name="ToggleSwitchHighlighterOverlap"
                                                      Style="{StaticResource SettingsSwitchStyle}" />
                         </controls:SpacingStackPanel>
                     </controls:SpacingStackPanel>
                     <!--粗细-->
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <Label Margin="0,0,10,0" Content="{x:Static props:FloatingBarStrings.OldUI_Thickness}" FontWeight="Bold"
-                               FontSize="17" VerticalAlignment="Center" Visibility="Hidden" />
+                        <TextBlock Margin="0,0,10,0" Text="{x:Static props:FloatingBarStrings.OldUI_Thickness}" FontWeight="Bold"
+                                   FontSize="17" VerticalAlignment="Center" Visibility="Hidden" />
                         <UniformGrid Rows="1" Columns="5" Width="245">
                             <Button Tag="2" Click="PenWidthPresetButton_Click" Padding="8,2" Margin="0,0,6,0" MinWidth="40" ToolTip="1"
                                     Foreground="{DynamicResource FloatingBarForegroundBrush}" BorderThickness="0" Background="Transparent">
@@ -79,8 +72,8 @@ mc:Ignorable="d">
                         </UniformGrid>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <Label Margin="0,0,10,0" Content="{x:Static props:FloatingBarStrings.OldUI_Thickness}" FontWeight="Bold"
-                               FontSize="17" VerticalAlignment="Center" />
+                        <TextBlock Margin="0,0,10,0" Text="{x:Static props:FloatingBarStrings.OldUI_Thickness}" FontWeight="Bold"
+                                   FontSize="17" VerticalAlignment="Center" />
                         <Slider x:Name="_PenWidthSlider" Minimum="1"
                                 Maximum="45" Width="200"
                                 FontSize="20" IsSnapToTickEnabled="True"
@@ -92,8 +85,8 @@ mc:Ignorable="d">
                     </StackPanel>
                     <!--透明度-->
                     <StackPanel Orientation="Horizontal">
-                        <Label Margin="0,0,10,0" Content="{x:Static props:FloatingBarStrings.FloatingBar_Opacity}" FontWeight="Bold"
-                               FontSize="17" VerticalAlignment="Center" />
+                        <TextBlock Margin="0,0,10,0" Text="{x:Static props:FloatingBarStrings.FloatingBar_Opacity}" FontWeight="Bold"
+                                   FontSize="17" VerticalAlignment="Center" />
                         <Slider x:Name="_PenAlphaSlider" Margin="0,0,0,0"
                                 Minimum="1" Maximum="255" Width="200"
                                 FontSize="20"
@@ -105,8 +98,8 @@ mc:Ignorable="d">
                     </StackPanel>
                     <!--渐隐延迟-->
                     <StackPanel x:Name="_LaserPenFadePanel" Orientation="Horizontal" Visibility="Collapsed" d:Visibility="Visible">
-                        <Label Margin="0,0,10,0" Content="{x:Static props:FloatingBarStrings.FloatingBar_FadeDelay}" FontWeight="Bold"
-                               FontSize="17" VerticalAlignment="Center" />
+                        <TextBlock Margin="0,0,10,0" Text="{x:Static props:FloatingBarStrings.FloatingBar_FadeDelay}" FontWeight="Bold"
+                                   FontSize="17" VerticalAlignment="Center" />
                         <Slider x:Name="_LaserPenFadeTimeSlider" Minimum="1"
                                 Maximum="15" Width="200"
                                 FontSize="20" IsSnapToTickEnabled="True"
@@ -118,8 +111,8 @@ mc:Ignorable="d">
                     </StackPanel>
                     <!--渐隐速度倍率-->
                     <StackPanel x:Name="_LaserPenFadeSpeedPanel" Orientation="Horizontal" Visibility="Collapsed" d:Visibility="Visible">
-                        <Label Margin="0,0,10,0" Content="{x:Static props:FloatingBarStrings.FloatingBar_FadeSpeed}" FontWeight="Bold"
-                               FontSize="17" VerticalAlignment="Center" />
+                        <TextBlock Margin="0,0,10,0" Text="{x:Static props:FloatingBarStrings.FloatingBar_FadeSpeed}" FontWeight="Bold"
+                                   FontSize="17" VerticalAlignment="Center" />
                         <Slider x:Name="_LaserPenFadeSpeedSlider" Minimum="0.1"
                                 Maximum="5" Width="200"
                                 FontSize="20" IsSnapToTickEnabled="True"

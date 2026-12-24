@@ -503,7 +503,6 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         protected override void OnChromeThemeChanged(bool isDark)
         {
-            SettingsPage.CaptureControlStyles(this);
             UpdateSurfaceBrushes(isDark);
             UpdateNavigationBackdrop();
         }
@@ -619,8 +618,6 @@ namespace Ink_Canvas.Windows.SettingsViews
 
             if (RootFrame != null)
             {
-                if (RootFrame.Content is Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage currentPage)
-                    currentPage.DetachSharedTheme();
                 RootFrame.Content = null;
                 while (RootFrame.CanGoBack)
                     RootFrame.RemoveBackEntry();
@@ -634,7 +631,6 @@ namespace Ink_Canvas.Windows.SettingsViews
             _pluginPageInfos.Clear();
             _entryOrder.Clear();
             SettingsPageCache.Clear();
-            Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage.ReleaseSharedTheme();
         }
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)

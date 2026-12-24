@@ -12,13 +12,6 @@
         ResizeMode="NoResize"
         Title="{x:Static props:FeedbackStrings.WindowTitle}"
         Height="550" Width="650">
-    <windows:HandyChromeWindow.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </windows:HandyChromeWindow.Resources>
     <Grid Margin="30">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>

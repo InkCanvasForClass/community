@@ -40,6 +40,12 @@ namespace InkCanvas.FloatingBar.Tests
                     app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
                     app.Resources.MergedDictionaries.Add(new ResourceDictionary
                     {
+                        Source = new Uri(
+                            "/InkCanvasForClass;component/Resources/HandyControlOverrides.xaml",
+                            UriKind.Relative)
+                    });
+                    app.Resources.MergedDictionaries.Add(new ResourceDictionary
+                    {
                         Source = new Uri("/InkCanvas.Controls;component/Themes/SettingsSwitch.xaml", UriKind.Relative)
                     });
                     app.Resources.MergedDictionaries.Add(new ResourceDictionary

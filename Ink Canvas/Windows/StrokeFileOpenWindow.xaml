@@ -11,9 +11,6 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Topmost="True">
     <windows:HandyChromeWindow.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
             <Style x:Key="DestinationButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />

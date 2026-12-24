@@ -19,9 +19,6 @@
         MouseLeftButtonUp="Window_MouseLeftButtonUp">
     <Window.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <hc:Theme />
-            </ResourceDictionary.MergedDictionaries>
         <SolidColorBrush x:Key="ScreenshotBarBackgroundBrush" Color="#F21F1F1F" />
         <SolidColorBrush x:Key="ScreenshotBarPrimaryBrush" Color="#0F9F7A" />
         <SolidColorBrush x:Key="ScreenshotBarPrimaryHoverBrush" Color="#10B981" />
