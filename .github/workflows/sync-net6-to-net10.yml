@@ -20,6 +20,8 @@ name: Sync net6 to net10
 #   6. build 失败 → 升级所有 NuGet 包到最新稳定版（只升不降）→ 重新 restore + build
 #   7. 没有实际变更 → 跳过 restore/build、NuGet 升级和推送
 #   8. 有变更且编译通过才推送，否则中止报警
+#   9. AutomaticUpdateVersionControl.txt 与 prerelease.yml 由 net10 发布流程维护，
+#      不从 net6 同步；否则 net6 的版本指针会让 net10 客户端下载到 net6 包
 #
 # 为什么不再用 merge + revert：
 #   net6-only 的提交常被后续 net6 提交改写，merge 到 net10 后再 `git revert` 必然冲突；
@@ -75,9 +77,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Continue'
+          $script:Net10OwnedPaths = @(
+            'AutomaticUpdateVersionControl.txt',
+            '.github/workflows/prerelease.yml'
+          )
 
           function Get-ConflictFiles {
             @((git diff --name-only --diff-filter=U -z) -split "`0" | Where-Object { $_ })
+          }
+
+          function Restore-Net10OwnedFiles {
+            param([string]$Reference)
+            foreach ($path in $script:Net10OwnedPaths) {
+              git checkout $Reference -- $path 2>$null
+              if ($LASTEXITCODE -eq 0) {
+                git add -- $path 2>$null
+              } else {
+                git rm -f -- $path 2>$null
+              }
+            }
           }
 
           # 对单个冲突文件做三方合并，保留 `<<<<<<<` / `=======` / `>>>>>>>` 标记。
@@ -205,8 +223,17 @@ jobs:
               if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
             }
 
+            # 2.5) net10 的发布状态归 net10 自己管理，不能接受 net6 的版本指针或发布脚本
+            $ownedConflicts = $Conflicted | Where-Object { $script:Net10OwnedPaths -contains $_ }
+            foreach ($path in $ownedConflicts) {
+              Write-Host "解决 net10 自有文件冲突（保留 net10）: $path"
+              git checkout --ours -- $path 2>$null
+              if ($LASTEXITCODE -ne 0) { git checkout $baseHead -- $path 2>$null }
+              git add -- $path 2>$null
+            }
+
             # 3) yml：同步工作流自身跟 net6 走（保证同步脚本永远是最新版），其他取 net10
-            $ymlConflicts = $Conflicted | Where-Object { $_ -match "\.ya?ml$" }
+            $ymlConflicts = $Conflicted | Where-Object { $_ -match "\.ya?ml$" -and $script:Net10OwnedPaths -notcontains $_ }
             foreach ($path in $ymlConflicts) {
               if ($path -match "sync-net6-to-net10\.yml$") {
                 Write-Host "解决 yml 冲突（取 net6 版本）: $path"
@@ -335,7 +362,7 @@ jobs:
             # 5) 其他文件（含绝大多数 .cs）：不再整文件取 net6。
             #    整文件覆盖会把 net10 独有的实现/成员一起删掉，所以这里做三方合并，
             #    保留冲突标记，交给人工在 PR 里解决。
-            $otherConflicts = $Conflicted | Where-Object { $_ -notmatch "\.csproj$" -and $_ -notmatch "packages\.lock\.json$" -and $_ -notmatch "\.ya?ml$" -and $_ -notmatch "\.resx$" -and ($_ -notmatch $unionPattern) }
+            $otherConflicts = $Conflicted | Where-Object { $script:Net10OwnedPaths -notcontains $_ -and $_ -notmatch "\.csproj$" -and $_ -notmatch "packages\.lock\.json$" -and $_ -notmatch "\.ya?ml$" -and $_ -notmatch "\.resx$" -and ($_ -notmatch $unionPattern) }
             foreach ($path in $otherConflicts) {
               Write-Host "保留合并冲突（三方合并）: $path"
               if (Write-MergeConflictFile -Path $path) {
@@ -482,6 +509,8 @@ jobs:
               $shortSha = ((git rev-parse --short $sha) | Out-String).Trim()
               $branch = "sync/manual-$shortSha"
 
+              Restore-Net10OwnedFiles -Reference $baseHead
+
               # 水位写进这个提交：PR 合并后自动生效，后续 net6 提交从 $sha 之后继续
               Set-Content -Path .github/last-synced-net6.txt -Value $sha
               git add -- .github/last-synced-net6.txt
@@ -532,6 +561,9 @@ jobs:
 
             Write-Host "冲突解决完成: $subject"
           }
+
+          # 即使 cherry-pick 无冲突地改到了 net10 自有发布状态，也统一恢复到同步前版本
+          Restore-Net10OwnedFiles -Reference $baseHead
 
           # ===== 3. 同步工作流自身跟随 net6 =====
           git checkout origin/net6 -- .github/workflows/sync-net6-to-net10.yml 2>$null
