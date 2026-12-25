@@ -7,7 +7,7 @@ namespace Ink_Canvas.Plugins
 {
     /// <summary>
     /// 插件独立日志器。将每个插件的输出写入独立目录下的按日轮转文件中。
-    /// <para>文件路径：<c>PluginLogs/<plugin-id>/<yyyy-MM-dd>.log</c>。</para>
+    /// <para>文件路径：<c>Logs/Plugins/<plugin-id>/<yyyy-MM-dd>.log</c>。</para>
     /// </summary>
     public class PluginLogger
     {
@@ -28,7 +28,7 @@ namespace Ink_Canvas.Plugins
 
         public PluginLogger(string logsRoot, string pluginId)
         {
-            _logsRoot = logsRoot ?? Path.Combine(App.RootPath, "PluginLogs");
+            _logsRoot = logsRoot ?? AppPaths.GetPluginLogsDirectory(App.RootPath);
             _pluginId = SanitizeId(pluginId);
         }
 

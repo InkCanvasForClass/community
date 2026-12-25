@@ -8,7 +8,7 @@ namespace Ink_Canvas.Plugins
     /// 插件独立宿主包装。每个插件加载时获得自己的 <see cref="PluginHostProxy"/>：
     /// 除日志外的所有调用转发到共享的 <see cref="PluginManager"/>，
     /// 而 <see cref="Log"/> / <see cref="LogError"/> 路由到该插件独立的 <see cref="PluginLogger"/>，
-    /// 保证插件日志统一写入 <c>PluginLogs/&lt;plugin-id&gt;/</c> 目录，互不混入宿主日志，
+    /// 保证插件日志统一写入 <c>Logs/Plugins/&lt;plugin-id&gt;/</c> 目录，互不混入宿主日志，
     /// 也禁止插件自行写文件或写入主程序日志。
     /// </summary>
     internal sealed class PluginHostProxy : IPluginHost

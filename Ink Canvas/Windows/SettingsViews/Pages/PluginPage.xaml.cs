@@ -151,7 +151,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             // 检查是否有更新
             MergedPluginInfo marketInfo = null;
-            var pendingPackage = Path.Combine(App.RootPath, "PluginPackages", pluginInfo.Id + ".icpx");
+            var pendingPackage = Path.Combine(AppPaths.GetPluginPackagesDirectory(App.RootPath), pluginInfo.Id + ".icpx");
             var hasPendingUpdate = File.Exists(pendingPackage);
 
             if (!hasPendingUpdate && _market.MergedPlugins != null)
@@ -435,7 +435,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             LoadPlugins();
 
             // 下载后热安装通常已消费包；若仍有残留包再提示可手动应用/重启
-            var pending = Path.Combine(App.RootPath, "PluginPackages", marketInfo.Id + ".icpx");
+            var pending = Path.Combine(AppPaths.GetPluginPackagesDirectory(App.RootPath), marketInfo.Id + ".icpx");
             if (File.Exists(pending))
             {
                 MessageBoxHelper.Show(this,
@@ -456,7 +456,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 PluginManager.Instance.InstallPendingPackages();
                 LoadPlugins();
 
-                var pending = Path.Combine(App.RootPath, "PluginPackages", pluginId + ".icpx");
+                var pending = Path.Combine(AppPaths.GetPluginPackagesDirectory(App.RootPath), pluginId + ".icpx");
                 if (File.Exists(pending))
                 {
                     var restart = MessageBoxHelper.Show(this,
@@ -493,7 +493,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             try
             {
                 // 卸载插件：释放 AssemblyLoadContext、清理配置文件中残留的组件条目，
-                // 删除插件目录，并清理 PluginConfigs / PluginLogs / 错误记录 / 禁用标记。
+                // 删除插件目录，并清理 Plugins/Configs、Logs/Plugins、错误记录与禁用标记。
                 var loaded = PluginManager.Instance.Plugins.FirstOrDefault(p => p.Id == info.Id);
                 if (loaded != null)
                 {

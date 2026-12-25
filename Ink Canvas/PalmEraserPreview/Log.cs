@@ -35,7 +35,8 @@ public static class Log
 
             string[] candidates =
             {
-                Path.Combine(!string.IsNullOrWhiteSpace(App.RootPath) ? App.RootPath : AppContext.BaseDirectory, "logs"),
+                AppPaths.GetDiagnosticLogsDirectory(
+                    !string.IsNullOrWhiteSpace(App.RootPath) ? App.RootPath : AppContext.BaseDirectory),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TouchSuite", "Calibrator", "logs"),
             };
 

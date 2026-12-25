@@ -14,7 +14,7 @@ namespace Ink_Canvas.Plugins
     public interface IPluginHost
     {
         /// <summary>
-        /// 写入普通日志。仅写入当前插件独立的日志文件（<c>PluginLogs/&lt;plugin-id&gt;/</c>），
+        /// 写入普通日志。仅写入当前插件独立的日志文件（<c>Logs/Plugins/&lt;plugin-id&gt;/</c>），
         /// 不落入宿主日志与主程序日志。
         /// </summary>
         /// <param name="message">日志消息。</param>

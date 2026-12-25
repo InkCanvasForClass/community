@@ -44,7 +44,6 @@ namespace Ink_Canvas.Helpers
             public IntPtr PrivateUsage;
         }
 
-        private const string FolderName = "Logs";
         private const double AutomaticDumpThresholdMb = 500;
         private static readonly TimeSpan AutomaticCheckInterval = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan AutomaticDumpInterval = TimeSpan.FromMinutes(1);
@@ -153,7 +152,7 @@ namespace Ink_Canvas.Helpers
             try
             {
                 var report = BuildReport();
-                var logsDir = Path.Combine(App.RootPath, FolderName);
+                var logsDir = AppPaths.GetDiagnosticLogsDirectory(App.RootPath);
                 if (!Directory.Exists(logsDir))
                 {
                     Directory.CreateDirectory(logsDir);

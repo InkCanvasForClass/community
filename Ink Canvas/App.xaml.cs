@@ -389,7 +389,7 @@ namespace Ink_Canvas
         // 新增：退出信号文件路径
         private static string watchdogExitSignalFile = Path.Combine(Path.GetTempPath(), "icc_watchdog_exit_" + Environment.ProcessId + ".flag");
         // 新增：崩溃日志文件路径
-        private static string CrashLogDirectory => Path.Combine(AppPaths.NormalizeDirectory(RootPath), "Crashes");
+        private static string CrashLogDirectory => AppPaths.GetCrashLogsDirectory(RootPath);
         // 新增：进程ID
         private static int currentProcessId = Environment.ProcessId;
         // 新增：应用启动时间
@@ -481,6 +481,15 @@ namespace Ink_Canvas
 
                 Environment.Exit(started ? 0 : 1);
                 return;
+            }
+
+            try
+            {
+                DataLayoutMigrator.EnsureMigrated(RootPath);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[App] data layout migration failed: {ex.Message}");
             }
 
             // 仅最终应用进程需要 WinForms 高 DPI 初始化；helper / watchdog 不创建 UI。

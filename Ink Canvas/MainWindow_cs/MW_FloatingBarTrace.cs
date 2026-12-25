@@ -1,3 +1,4 @@
+using Ink_Canvas.Helpers;
 using System;
 using System.IO;
 using System.Text;
@@ -51,7 +52,7 @@ namespace Ink_Canvas
                     if (!File.Exists(Path.Combine(App.RootPath, "toolbar_motion_trace.flag")))
                         return false;
 
-                    string logDir = Path.Combine(App.RootPath, "Logs");
+                    string logDir = AppPaths.GetDiagnosticLogsDirectory(App.RootPath);
                     Directory.CreateDirectory(logDir);
                     _floatingBarTracePath = Path.Combine(logDir,
                         $"BarTrace_{_floatingBarTraceStart:yyyy-MM-dd_HH-mm-ss}.log");

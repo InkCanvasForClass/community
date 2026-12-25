@@ -212,7 +212,7 @@
     <value>主题请前往浮动栏主题页面进行卸载。</value>
   </data>
   <data name="Storage_Logs_Desc" xml:space="preserve">
-    <value>位于 Logs / Crashes 目录下的 .txt 日志与崩溃报告，可清理</value>
+    <value>位于 Logs 目录下的应用日志、诊断日志、插件日志与崩溃报告，可清理</value>
   </data>
   <data name="Storage_Logs_Header" xml:space="preserve">
     <value>日志</value>
@@ -233,7 +233,7 @@
     <value>浏览</value>
   </data>
   <data name="Storage_Plugins_Desc" xml:space="preserve">
-    <value>位于 Plugins / PluginPackages / PluginConfigs 目录的 .icpx 插件包</value>
+    <value>位于 Plugins 目录下的已安装插件、配置、安装包与插件市场缓存</value>
   </data>
   <data name="Storage_Plugins_Header" xml:space="preserve">
     <value>插件</value>

@@ -8,7 +8,6 @@ namespace Ink_Canvas.Helpers
     class LogHelper
     {
         public static string LogFile = "Log.txt";
-        private static string LogsFolder = "Logs";
         private static string AppStartTime = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
         private static readonly long MaxLogsFolderSizeBytes = 5 * 1024 * 1024; // 5MB
         private static int _isWritingLog = 0;
@@ -109,8 +108,8 @@ namespace Ink_Canvas.Helpers
                 // 检查是否启用了日期保存功能
                 if (MainWindow.Settings != null && MainWindow.Settings.Advanced != null && MainWindow.Settings.Advanced.IsSaveLogByDate)
                 {
-                    // 确保Logs文件夹存在
-                    string logsPath = Path.Combine(App.RootPath, LogsFolder);
+                    // 确保应用日志目录存在
+                    string logsPath = AppPaths.GetAppLogsDirectory(App.RootPath);
                     if (!Directory.Exists(logsPath))
                     {
                         Directory.CreateDirectory(logsPath);
@@ -129,7 +128,7 @@ namespace Ink_Canvas.Helpers
                 }
                 else
                 {
-                    file = Path.Combine(App.RootPath, LogFile);
+                    file = Path.Combine(AppPaths.GetAppLogsDirectory(App.RootPath), LogFile);
                 }
 
                 if (!Directory.Exists(App.RootPath))

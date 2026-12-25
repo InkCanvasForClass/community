@@ -18,6 +18,16 @@ namespace Ink_Canvas.Helpers
         public const string VersionedAppDirectoryPrefix = "app-";
         public const string LegacyAppDirectoryName = "app";
         public const string UpdateDirectoryName = "Update";
+        public const string PluginsDirectoryName = "Plugins";
+        public const string InstalledPluginsDirectoryName = "Installed";
+        public const string PluginConfigsDirectoryName = "Configs";
+        public const string PluginPackagesDirectoryName = "Packages";
+        public const string PluginCacheDirectoryName = "Cache";
+        public const string LogsDirectoryName = "Logs";
+        public const string AppLogsDirectoryName = "App";
+        public const string CrashLogsDirectoryName = "Crashes";
+        public const string DiagnosticLogsDirectoryName = "Diagnostics";
+        public const string LogPluginsDirectoryName = "Plugins";
         public const string StateFileName = "state.json";
         public const string PendingTransactionFileName = "pending.json";
         public const string LauncherFileName = "InkCanvasForClass.exe";
@@ -146,6 +156,56 @@ namespace Ink_Canvas.Helpers
         public static string GetUpdateTrashDirectory(string dataRoot)
         {
             return Path.Combine(GetUpdateDirectory(dataRoot), "trash");
+        }
+
+        public static string GetPluginsDirectory(string dataRoot)
+        {
+            return Path.Combine(NormalizeDirectory(dataRoot), PluginsDirectoryName);
+        }
+
+        public static string GetInstalledPluginsDirectory(string dataRoot)
+        {
+            return Path.Combine(GetPluginsDirectory(dataRoot), InstalledPluginsDirectoryName);
+        }
+
+        public static string GetPluginConfigsDirectory(string dataRoot)
+        {
+            return Path.Combine(GetPluginsDirectory(dataRoot), PluginConfigsDirectoryName);
+        }
+
+        public static string GetPluginPackagesDirectory(string dataRoot)
+        {
+            return Path.Combine(GetPluginsDirectory(dataRoot), PluginPackagesDirectoryName);
+        }
+
+        public static string GetPluginCacheDirectory(string dataRoot)
+        {
+            return Path.Combine(GetPluginsDirectory(dataRoot), PluginCacheDirectoryName);
+        }
+
+        public static string GetLogsDirectory(string dataRoot)
+        {
+            return Path.Combine(NormalizeDirectory(dataRoot), LogsDirectoryName);
+        }
+
+        public static string GetAppLogsDirectory(string dataRoot)
+        {
+            return Path.Combine(GetLogsDirectory(dataRoot), AppLogsDirectoryName);
+        }
+
+        public static string GetCrashLogsDirectory(string dataRoot)
+        {
+            return Path.Combine(GetLogsDirectory(dataRoot), CrashLogsDirectoryName);
+        }
+
+        public static string GetDiagnosticLogsDirectory(string dataRoot)
+        {
+            return Path.Combine(GetLogsDirectory(dataRoot), DiagnosticLogsDirectoryName);
+        }
+
+        public static string GetPluginLogsDirectory(string dataRoot)
+        {
+            return Path.Combine(GetLogsDirectory(dataRoot), LogPluginsDirectoryName);
         }
 
         public static string GetVersionedAppDirectory(string installRoot, string version)

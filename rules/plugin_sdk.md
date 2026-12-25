@@ -65,7 +65,7 @@ host.Log("普通日志");
 host.LogError("出错了", ex);
 ```
 
-**插件日志路由到 `PluginLogs/<plugin-id>/<yyyy-MM-dd>.log`，不混入宿主日志 `PluginLogs/host/`，也不进入主程序日志。** 插件禁止自行写文件，也禁止往宿主日志目录写。
+**插件日志路由到 `Logs/Plugins/<plugin-id>/<yyyy-MM-dd>.log`，不混入宿主日志 `Logs/Plugins/host/`，也不进入主程序日志。** 插件禁止自行写文件，也禁止往宿主日志目录写。
 
 ### 服务注册 / 获取（DI）
 
@@ -322,11 +322,11 @@ formats.RegisterFormat("文档", new[] { "docx", "pdf" }, path => OpenDocument(p
 
 | 目录 | 用途 |
 |------|------|
-| `Plugins/` | 已安装插件 |
-| `PluginPackages/` | 插件安装包缓存 |
-| `PluginConfigs/` | 插件配置 |
-| `PluginMarketCache/` | 插件市场缓存 |
-| `PluginLogs/` | 日志：`<plugin-id>/` 每插件独立，`host/` 宿主 |
+| `Plugins/Installed/` | 已安装插件 |
+| `Plugins/Packages/` | 插件安装包缓存 |
+| `Plugins/Configs/` | 插件配置 |
+| `Plugins/Cache/` | 插件市场缓存 |
+| `Logs/Plugins/` | 日志：`<plugin-id>/` 每插件独立，`host/` 宿主 |
 
 以上目录全部走 `App.RootPath` 解析（单文件发布下不改用 BaseDirectory/ApplicationBase）。
 

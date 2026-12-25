@@ -19,6 +19,7 @@ namespace InkCanvas.Calibration.Tests
         public static void RunAll()
         {
             ResolveRootPathHandlesExplicitAndVersionedLayouts();
+            DataLayoutMigrationMovesLegacyDirectories();
             ManifestValidationRejectsUnsafeOrMismatchedPackages();
             BuildPlanOnlyDownloadsChangedFiles();
             ArchiveRangeExtractionMatchesZipEntry();
@@ -58,6 +59,88 @@ namespace InkCanvas.Calibration.Tests
                 AppPaths.NormalizeDirectory(installRoot),
                 AppPaths.ResolveInstallRoot(Array.Empty<string>(), versionDir),
                 "app-<version> runtime resolves install root");
+        }
+
+        private static void DataLayoutMigrationMovesLegacyDirectories()
+        {
+            string root = CreateCaseDirectory("data-layout");
+            WriteTestFile(Path.Combine(root, "Plugins", "Demo", "manifest.json"), "plugin");
+            WriteTestFile(Path.Combine(root, "Plugins", "Legacy.dll"), "legacy-dll");
+            WriteTestFile(Path.Combine(root, "PluginConfigs", "Demo", "config.json"), "config");
+            WriteTestFile(Path.Combine(root, "PluginPackages", "Demo.icpx"), "package");
+            WriteTestFile(Path.Combine(root, "PluginMarketCache", "index.json"), "cache");
+            WriteTestFile(Path.Combine(root, "PluginLogs", "Demo", "2026-01-01.log"), "plugin-log");
+            WriteTestFile(Path.Combine(root, "PluginLogs", "flat.log"), "flat-plugin-log");
+            WriteTestFile(Path.Combine(root, "Logs", "Log_old.txt"), "app-log");
+            WriteTestFile(Path.Combine(root, "Logs", "MemoryBreakdown_old.txt"), "diagnostic-log");
+            WriteTestFile(Path.Combine(root, "Logs", "BarTrace_old.log"), "bar-trace");
+            WriteTestFile(Path.Combine(root, "Log.txt"), "legacy-log");
+            WriteTestFile(Path.Combine(root, "Crashes", "Crash_old.txt"), "crash-log");
+
+            DataLayoutMigrator.EnsureMigrated(root);
+
+            AssertEqual("plugin",
+                File.ReadAllText(Path.Combine(root, "Plugins", "Installed", "Demo", "manifest.json")),
+                "installed plugin directory moved");
+            AssertEqual("legacy-dll",
+                File.ReadAllText(Path.Combine(root, "Plugins", "Installed", "Legacy.dll")),
+                "legacy root plugin DLL moved");
+            AssertEqual("config",
+                File.ReadAllText(Path.Combine(root, "Plugins", "Configs", "Demo", "config.json")),
+                "plugin config moved");
+            AssertEqual("package",
+                File.ReadAllText(Path.Combine(root, "Plugins", "Packages", "Demo.icpx")),
+                "plugin package moved");
+            AssertEqual("cache",
+                File.ReadAllText(Path.Combine(root, "Plugins", "Cache", "index.json")),
+                "plugin market cache moved");
+            AssertEqual("plugin-log",
+                File.ReadAllText(Path.Combine(root, "Logs", "Plugins", "Demo", "2026-01-01.log")),
+                "plugin log moved");
+            AssertEqual("flat-plugin-log",
+                File.ReadAllText(Path.Combine(root, "Logs", "Plugins", "flat", "flat.log")),
+                "legacy flat plugin log moved into its plugin directory");
+            AssertEqual("app-log",
+                File.ReadAllText(Path.Combine(root, "Logs", "App", "Log_old.txt")),
+                "app log moved");
+            AssertEqual("legacy-log",
+                File.ReadAllText(Path.Combine(root, "Logs", "App", "Log.txt")),
+                "root Log.txt moved");
+            AssertEqual("diagnostic-log",
+                File.ReadAllText(Path.Combine(root, "Logs", "Diagnostics", "MemoryBreakdown_old.txt")),
+                "memory report moved");
+            AssertEqual("bar-trace",
+                File.ReadAllText(Path.Combine(root, "Logs", "Diagnostics", "BarTrace_old.log")),
+                "bar trace moved");
+            AssertEqual("crash-log",
+                File.ReadAllText(Path.Combine(root, "Logs", "Crashes", "Crash_old.txt")),
+                "crash log moved");
+
+            foreach (string legacy in new[] { "PluginConfigs", "PluginPackages", "PluginMarketCache", "PluginLogs", "Crashes" })
+            {
+                Check(!Directory.Exists(Path.Combine(root, legacy)),
+                    $"legacy directory should be removed: {legacy}");
+            }
+
+            WriteTestFile(Path.Combine(root, "Plugins", "Configs", "Demo", "config.json"), "new-config");
+            WriteTestFile(Path.Combine(root, "PluginConfigs", "Demo", "config.json"), "old-config");
+            DataLayoutMigrator.EnsureMigrated(root);
+            DataLayoutMigrator.EnsureMigrated(root);
+
+            AssertEqual("new-config",
+                File.ReadAllText(Path.Combine(root, "Plugins", "Configs", "Demo", "config.json")),
+                "existing migrated config must not be overwritten");
+            string conflictsRoot = Path.Combine(root, "Update", "layout-migration-conflicts");
+            Check(Directory.Exists(conflictsRoot) &&
+                  Directory.GetFiles(conflictsRoot, "config.json", SearchOption.AllDirectories)
+                      .Any(path => File.ReadAllText(path) == "old-config"),
+                "conflicting legacy file should be preserved in the conflict directory");
+        }
+
+        private static void WriteTestFile(string path, string content)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, content);
         }
 
         private static void ManifestValidationRejectsUnsafeOrMismatchedPackages()
@@ -421,7 +504,7 @@ namespace InkCanvas.Calibration.Tests
                 {
                     string logs = string.Join(
                         Environment.NewLine,
-                        Directory.GetFiles(Path.Combine(dataRoot, "Logs"), "*.txt")
+                        Directory.GetFiles(AppPaths.GetAppLogsDirectory(dataRoot), "*.txt")
                             .Select(path =>
                             {
                                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);

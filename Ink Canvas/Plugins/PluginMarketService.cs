@@ -38,7 +38,7 @@ namespace Ink_Canvas.Plugins
         // 备用官方索引地址
         private const string OfficialIndexUrl = "https://github.com/InkCanvasForClass/PluginIndex/releases/download/latest/index.json";
 
-        private static string MarketCachePath => Path.Combine(App.RootPath, "PluginMarketCache");
+        private static string MarketCachePath => AppPaths.GetPluginCacheDirectory(App.RootPath);
         private static string IndexCachePath => Path.Combine(MarketCachePath, "index.json");
         private static string IndexMetaPath => Path.Combine(MarketCachePath, "meta.json");
 
@@ -272,13 +272,13 @@ namespace Ink_Canvas.Plugins
 
         /// <summary>
         /// 清理早于 <see cref="PartialFileMaxAge"/> 天的失败下载残留（.partial_/rolledaside_/tmp），
-        /// 避免 PluginPackages 目录被早期失败的下载堆满。正常 .icpx 包不受影响。
+        /// 避免 Plugins/Packages 目录被早期失败的下载堆满。正常 .icpx 包不受影响。
         /// </summary>
         private static void CleanupStalePartialFiles()
         {
             try
             {
-                var packagesDir = Path.Combine(App.RootPath, "PluginPackages");
+                var packagesDir = AppPaths.GetPluginPackagesDirectory(App.RootPath);
                 if (!Directory.Exists(packagesDir)) return;
                 var cutoff = DateTime.Now.AddDays(-PartialFileMaxAgeDays);
                 foreach (var path in Directory.GetFiles(packagesDir))
@@ -557,8 +557,8 @@ namespace Ink_Canvas.Plugins
                     }
                 }
 
-                // 移动到 PluginPackages 目录，随后热安装（新装/更新均尝试立即生效）
-                var packagesDir = Path.Combine(App.RootPath, "PluginPackages");
+                // 移动到 Plugins/Packages 目录，随后热安装（新装/更新均尝试立即生效）
+                var packagesDir = AppPaths.GetPluginPackagesDirectory(App.RootPath);
                 if (!Directory.Exists(packagesDir))
                     Directory.CreateDirectory(packagesDir);
 
@@ -580,7 +580,7 @@ namespace Ink_Canvas.Plugins
                 catch (Exception ex)
                 {
                     // 移动失败：保留 tempFile 改名以便下次重试恢复，**不**删除新下载的包。
-                    LogHelper.WriteLogToFile($"[Plugin] 插件包移动到 PluginPackages 失败，改为改名保留供下次重试: {id} -> {targetPath}, 原因: {ex.Message}", LogHelper.LogType.Info);
+                    LogHelper.WriteLogToFile($"[Plugin] 插件包移动到 Plugins/Packages 失败，改为改名保留供下次重试: {id} -> {targetPath}, 原因: {ex.Message}", LogHelper.LogType.Info);
                     try
                     {
                         if (File.Exists(tempFile))
@@ -601,7 +601,7 @@ namespace Ink_Canvas.Plugins
                 task.Progress = 100;
 
                 // 新装与更新统一走热安装：已加载插件会先卸载再覆盖。
-                // 仅当包仍残留在 PluginPackages/ 时才标记 RestartRequired。
+                // 仅当包仍残留在 Plugins/Packages/ 时才标记 RestartRequired。
                 try
                 {
                     PluginManager.Instance.InstallPendingPackages();

@@ -127,11 +127,11 @@ namespace Ink_Canvas.Plugins
         private PluginManager()
         {
             var basePath = App.RootPath;
-            _pluginsDirectory = Path.Combine(basePath, "Plugins");
-            _pluginPackagesDirectory = Path.Combine(basePath, "PluginPackages");
-            _pluginConfigsDirectory = Path.Combine(basePath, "PluginConfigs");
+            _pluginsDirectory = AppPaths.GetInstalledPluginsDirectory(basePath);
+            _pluginPackagesDirectory = AppPaths.GetPluginPackagesDirectory(basePath);
+            _pluginConfigsDirectory = AppPaths.GetPluginConfigsDirectory(basePath);
             _disabledPluginsFile = Path.Combine(basePath, "Configs", "disabled_plugins.json");
-            _pluginLogsDirectory = Path.Combine(basePath, "PluginLogs");
+            _pluginLogsDirectory = AppPaths.GetPluginLogsDirectory(basePath);
 
             EnsureDirectoryExists(_pluginsDirectory);
             EnsureDirectoryExists(_pluginPackagesDirectory);
@@ -315,10 +315,23 @@ namespace Ink_Canvas.Plugins
         {
             try
             {
-                var logFile = Path.Combine(_pluginLogsDirectory, pluginId + ".log");
-                var line = string.Format("[{0:yyyy-MM-dd HH:mm:ss}] [{1}] {2}{3}",
-                    DateTime.Now, level, message, Environment.NewLine);
-                File.AppendAllText(logFile, line);
+                var logger = GetLogger(pluginId);
+                switch ((level ?? string.Empty).Trim().ToUpperInvariant())
+                {
+                    case "ERROR":
+                        logger.Error("PluginManager", message);
+                        break;
+                    case "WARN":
+                    case "WARNING":
+                        logger.Warn("PluginManager", message);
+                        break;
+                    case "DEBUG":
+                        logger.Debug("PluginManager", message);
+                        break;
+                    default:
+                        logger.Info("PluginManager", message);
+                        break;
+                }
             }
             catch (Exception ex)
             {
@@ -331,7 +344,7 @@ namespace Ink_Canvas.Plugins
         /// </summary>
         public string GetPluginLogPath(string pluginId)
         {
-            return Path.Combine(_pluginLogsDirectory, pluginId + ".log");
+            return GetLogger(pluginId).GetCurrentLogFilePath();
         }
 
         #endregion
@@ -406,7 +419,7 @@ namespace Ink_Canvas.Plugins
         }
 
         /// <summary>
-        /// 安装 PluginPackages 中待安装的插件包并立即加载。可在运行时调用。
+        /// 安装 Plugins/Packages 中待安装的插件包并立即加载。可在运行时调用。
         /// 已加载插件若有待安装包，会先卸载再覆盖安装，实现热更新。
         /// </summary>
         /// <returns>本次成功安装（解压）的插件 ID 列表。</returns>
@@ -463,7 +476,7 @@ namespace Ink_Canvas.Plugins
         }
 
         /// <summary>
-        /// 返回 PluginPackages 目录中仍待安装的插件 ID（按 .icpx 文件名）。
+        /// 返回 Plugins/Packages 目录中仍待安装的插件 ID（按 .icpx 文件名）。
         /// </summary>
         public HashSet<string> GetPendingPackagePluginIds()
         {
@@ -541,7 +554,7 @@ namespace Ink_Canvas.Plugins
         #region Plugin Package Installation
 
         /// <summary>
-        /// 处理 PluginPackages 目录中的 .icpx 插件包，将其解压安装到 Plugins 目录。
+        /// 处理 Plugins/Packages 目录中的 .icpx 插件包，将其解压安装到 Plugins/Installed 目录。
         /// 若目标插件已加载，会先卸载并释放 ALC，再覆盖安装，以支持热更新。
         /// </summary>
         /// <returns>成功解压安装的插件 ID 列表。</returns>
@@ -1050,8 +1063,8 @@ namespace Ink_Canvas.Plugins
                 info.LoadStatus = PluginLoadStatus.Loaded;
                 _assemblyContexts[info.Id] = loadContext;
 
-                // 每个插件使用独立的宿主包装：Log/LogError 写入 PluginLogs/<plugin-id>/ 自己的文件夹，
-                // 不再混入宿主日志 PluginLogs/host/，也不进入主程序日志。
+                // 每个插件使用独立的宿主包装：Log/LogError 写入 Logs/Plugins/<plugin-id>/ 自己的文件夹，
+                // 不再混入宿主日志 Logs/Plugins/host/，也不进入主程序日志。
                 var pluginLogger = GetLogger(info.Id);
                 var pluginHost = new PluginHostProxy(this, pluginLogger, info.Id);
 
@@ -1450,7 +1463,7 @@ namespace Ink_Canvas.Plugins
         }
 
         /// <summary>
-        /// 清理插件目录之外的残留：<c>PluginConfigs/&lt;id&gt;/</c>、<c>PluginLogs/&lt;id&gt;/</c>、
+        /// 清理插件目录之外的残留：<c>Plugins/Configs/&lt;id&gt;/</c>、<c>Logs/Plugins/&lt;id&gt;/</c>、
         /// 错误恢复记录与禁用列表条目。仅在真正卸载（而非热重载）时调用。
         /// <para>
         /// 不清理会导致：重装后读到上一次的插件配置；被自动禁用过的插件重装后仍处于禁用态；
