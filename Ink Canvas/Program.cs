@@ -11,6 +11,11 @@ namespace Ink_Canvas
         {
             Helpers.Windows7CompatibilityBootstrap.SuppressWindowsLoaderDialogs();
 
+            // Versioned layout updates run headless: they must finish the handoff before
+            // WPF loads any assemblies from the newly activated version directory.
+            if (VersionedUpdateManager.TryHandleLayoutUpdateCommand(args, out int layoutUpdateExitCode))
+                return layoutUpdateExitCode;
+
             // RawInput helper runs headless. Dispatch it before constructing WPF Application
             // so the helper process neither loads presentation assemblies nor creates a dispatcher.
             if (RawInputHelperHost.IsHelperCommand(args))

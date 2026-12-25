@@ -76,7 +76,7 @@ namespace Ink_Canvas
             try
             {
                 // 创建pictures/icons文件夹结构（如果不存在）
-                string picturesFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "pictures");
+                string picturesFolder = Path.Combine(App.RootPath, "pictures");
                 string iconsFolder = Path.Combine(picturesFolder, "icons");
 
                 if (!Directory.Exists(picturesFolder))

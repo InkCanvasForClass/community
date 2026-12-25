@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Ink_Canvas.Helpers;
 
 namespace Ink_Canvas.PalmEraserPreview;
 
@@ -34,7 +35,7 @@ public static class Log
 
             string[] candidates =
             {
-                Path.Combine(AppContext.BaseDirectory, "logs"),
+                Path.Combine(!string.IsNullOrWhiteSpace(App.RootPath) ? App.RootPath : AppContext.BaseDirectory, "logs"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TouchSuite", "Calibrator", "logs"),
             };
 

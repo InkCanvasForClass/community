@@ -74,7 +74,7 @@ namespace Ink_Canvas.Helpers
                 }
 
                 object crashFile = TryGetLatestFile(
-                    Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Crashes"),
+                    Path.Combine(App.RootPath, "Crashes"),
                     "Crash_*.txt",
                     "崩溃日志");
 
@@ -82,7 +82,7 @@ namespace Ink_Canvas.Helpers
                 if (level == TelemetryUploadLevel.Extended)
                 {
                     runtimeLogFile = TryGetLatestFile(
-                        Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Logs"),
+                        Path.Combine(App.RootPath, "Logs"),
                         "Log_*.txt",
                         "运行日志",
                         true);

@@ -1,0 +1,899 @@
+using Newtonsoft.Json;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Ink_Canvas.Helpers
+{
+    internal sealed class UpdateDownloadCandidate
+    {
+        public string GroupName { get; set; }
+        public string PackageUrl { get; set; }
+        public string ManifestUrl { get; set; }
+    }
+
+    internal static class VersionedUpdateManager
+    {
+        private const int ManifestSchemaVersion = 1;
+        private const long MaxManifestBytes = 4 * 1024 * 1024;
+        private static readonly TimeSpan ManifestTimeout = TimeSpan.FromSeconds(20);
+        private static readonly TimeSpan RangeRequestTimeout = TimeSpan.FromMinutes(15);
+        private static readonly ConcurrentDictionary<string, string> ExpectedPackageHashes =
+            new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        [DllImport("Kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CreateHardLinkW(
+            string lpFileName,
+            string lpExistingFileName,
+            IntPtr lpSecurityAttributes);
+
+        internal static async Task<bool> TryDownloadIncrementalUpdateAsync(
+            string version,
+            IReadOnlyList<UpdateDownloadCandidate> candidates,
+            Action<double, string> progressCallback,
+            CancellationToken cancellationToken)
+        {
+            version = VersionedUpdateManifest.NormalizeVersion(version);
+            if (!AppPaths.IsSafeVersionName(version) || candidates == null || candidates.Count == 0)
+                return false;
+
+            string rootPath = AppPaths.NormalizeDirectory(App.RootPath);
+            string architecture = AutoUpdateHelper.IsX64UpdatePackageSelected() ? "x64" : "x86";
+            string runtime = AutoUpdateHelper.IsSelfContainedUpdatePackageSelected()
+                ? "self-contained"
+                : "framework-dependent";
+
+            using var handler = new HttpClientHandler
+            {
+                AutomaticDecompression = DecompressionMethods.None,
+                AllowAutoRedirect = true
+            };
+            using var client = new HttpClient(handler)
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("InkCanvasForClass-IncrementalUpdater/1.0");
+
+            foreach (var candidate in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (candidate == null) continue;
+                if (!IsHttpUrl(candidate.ManifestUrl) || !IsHttpUrl(candidate.PackageUrl))
+                    continue;
+
+                progressCallback?.Invoke(0, $"正在读取更新清单（{candidate.GroupName}）");
+                LogHelper.WriteLogToFile($"IncrementalUpdate | 尝试增量清单: {candidate.ManifestUrl}");
+
+                try
+                {
+                    VersionedUpdateManifest manifest = await FetchManifestAsync(
+                        client,
+                        candidate.ManifestUrl,
+                        cancellationToken).ConfigureAwait(false);
+                    if (manifest == null)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"IncrementalUpdate | {candidate.GroupName} 未提供更新清单，回退整包",
+                            LogHelper.LogType.Info);
+                        continue;
+                    }
+
+                    if (!manifest.TryValidate(
+                            version,
+                            "net10",
+                            architecture,
+                            runtime,
+                            out string validationError))
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"IncrementalUpdate | 拒绝不匹配的更新清单（{candidate.GroupName}）: {validationError}",
+                            LogHelper.LogType.Warning);
+                        continue;
+                    }
+
+                    ExpectedPackageHashes[version] = manifest.PackageSha256.ToLowerInvariant();
+
+                    bool staged = await StageVersionAsync(
+                        rootPath,
+                        version,
+                        manifest,
+                        client,
+                        candidate.PackageUrl,
+                        progressCallback,
+                        cancellationToken).ConfigureAwait(false);
+                    if (!staged)
+                        continue;
+
+                    progressCallback?.Invoke(100, "增量更新已准备完成");
+                    LogHelper.WriteLogToFile(
+                        $"IncrementalUpdate | 已从 {candidate.GroupName} 准备版本 {version}，无需下载未变化文件");
+                    return true;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (RangeNotSupportedException)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"IncrementalUpdate | {candidate.GroupName} 不支持 ZIP Range 下载，尝试下一条线路或整包",
+                        LogHelper.LogType.Warning);
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"IncrementalUpdate | {candidate.GroupName} 增量准备失败: {ex.Message}",
+                        LogHelper.LogType.Warning);
+                }
+            }
+
+            return false;
+        }
+
+        internal static bool TryGetExpectedPackageSha256(string version, out string sha256)
+        {
+            return ExpectedPackageHashes.TryGetValue(
+                VersionedUpdateManifest.NormalizeVersion(version),
+                out sha256);
+        }
+
+        internal static bool IsPreparedInstall(string version)
+        {
+            try
+            {
+                version = VersionedUpdateManifest.NormalizeVersion(version);
+                if (!AppPaths.IsSafeVersionName(version)) return false;
+                string rootPath = AppPaths.NormalizeDirectory(App.RootPath);
+                var pending = VersionedLayoutStore.ReadPending(rootPath);
+                if (pending == null ||
+                    !string.Equals(
+                        VersionedUpdateManifest.NormalizeVersion(pending.TargetVersion),
+                        version,
+                        StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                return File.Exists(AppPaths.GetVersionedEntryPoint(rootPath, version));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool TryLaunchPreparedInstall(string version, bool isSilence, out string error)
+        {
+            error = null;
+            try
+            {
+                version = VersionedUpdateManifest.NormalizeVersion(version);
+                if (!IsPreparedInstall(version))
+                {
+                    error = $"版本 {version} 尚未准备完成";
+                    return false;
+                }
+
+                string rootPath = AppPaths.NormalizeDirectory(App.RootPath);
+                string entryPoint = AppPaths.GetVersionedEntryPoint(rootPath, version);
+                var startInfo = new ProcessStartInfo(entryPoint)
+                {
+                    WorkingDirectory = rootPath,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                startInfo.ArgumentList.Add("--layout-update-mode");
+                startInfo.ArgumentList.Add($"{AppPaths.DataRootArgumentPrefix}{rootPath}");
+                startInfo.ArgumentList.Add($"--layout-root={rootPath}");
+                startInfo.ArgumentList.Add($"--target-version={version}");
+                startInfo.ArgumentList.Add($"--old-process-id={Environment.ProcessId}");
+                startInfo.ArgumentList.Add($"--is-silence={isSilence.ToString().ToLowerInvariant()}");
+
+                using Process process = Process.Start(startInfo);
+                if (process == null)
+                {
+                    error = "无法启动更新交接进程";
+                    return false;
+                }
+
+                for (int i = 0; i < 5; i++)
+                {
+                    if (process.HasExited)
+                    {
+                        error = $"更新交接进程提前退出（ExitCode={process.ExitCode}）";
+                        return false;
+                    }
+                    Thread.Sleep(100);
+                }
+
+                LogHelper.WriteLogToFile(
+                    $"IncrementalUpdate | 已启动版本 {version} 的更新交接进程 PID={process.Id}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                LogHelper.WriteLogToFile(
+                    $"IncrementalUpdate | 启动已准备版本失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+                return false;
+            }
+        }
+
+        internal static bool TryHandleLayoutUpdateCommand(string[] args, out int exitCode)
+        {
+            exitCode = 0;
+            if (args == null ||
+                !args.Any(a => string.Equals(a, "--layout-update-mode", StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            return RunLayoutUpdateCommand(args, out exitCode);
+        }
+
+        internal static void CleanupTemporaryUpdateData()
+        {
+            try
+            {
+                string rootPath = AppPaths.NormalizeDirectory(App.RootPath);
+                if (string.IsNullOrWhiteSpace(rootPath)) return;
+
+                // A pending transaction means the user downloaded an update but has not confirmed install yet.
+                if (File.Exists(AppPaths.GetPendingTransactionFilePath(rootPath))) return;
+
+                DeleteDirectoryIfExists(AppPaths.GetUpdateCacheDirectory(rootPath));
+                DeleteDirectoryIfExists(AppPaths.GetUpdateStagingDirectory(rootPath));
+                DeleteDirectoryIfExists(AppPaths.GetUpdateTrashDirectory(rootPath));
+                DeleteDirectoryIfExists(AppPaths.GetUpdatePayloadDirectory(rootPath));
+                DeleteDirectoryIfExists(Path.Combine(rootPath, "AutoUpdate"));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+        }
+
+        internal static async Task<bool> StageVersionAsync(
+            string rootPath,
+            string version,
+            VersionedUpdateManifest manifest,
+            HttpClient client,
+            string packageUrl,
+            Action<double, string> progressCallback,
+            CancellationToken cancellationToken,
+            string currentRuntimeDirectoryOverride = null)
+        {
+            string stagingRoot = Path.Combine(
+                AppPaths.GetUpdateStagingDirectory(rootPath),
+                $"{version}-{Guid.NewGuid():N}");
+            string stagingAppDirectory = Path.Combine(stagingRoot, AppPaths.AppDirectoryName);
+            string launcherStagingPath = Path.Combine(stagingRoot, "launcher.exe");
+            string targetAppDirectory = AppPaths.GetVersionedAppDirectory(rootPath, version);
+            string currentRuntimeDirectory = AppPaths.NormalizeDirectory(
+                currentRuntimeDirectoryOverride ?? AppContext.BaseDirectory);
+            string trashPath = null;
+            bool targetWasCreated = false;
+            bool committed = false;
+
+            try
+            {
+                Directory.CreateDirectory(stagingRoot);
+                var plan = VersionedUpdatePlan.Build(
+                    manifest,
+                    rootPath,
+                    currentRuntimeDirectory,
+                    stagingAppDirectory,
+                    launcherStagingPath);
+
+                long totalBytesToDownload = plan.Files
+                    .Where(f => f.Action == VersionedUpdateFileAction.Download)
+                    .Sum(f => Math.Max(0, f.Entry.Size));
+                long downloadedBytes = 0;
+                int actionFiles = plan.Files.Count(f => f.Action != VersionedUpdateFileAction.Unchanged);
+                LogHelper.WriteLogToFile(
+                    $"IncrementalUpdate | 清单 {manifest.Files.Count} 个文件，未变化 {manifest.Files.Count - actionFiles}，复用 {plan.ReusedCount}，需下载 {plan.DownloadCount}（压缩 {plan.DownloadBytes} 字节）");
+
+                foreach (var filePlan in plan.Files)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string displayName = filePlan.IsLauncher
+                        ? AppPaths.LauncherFileName
+                        : Path.GetFileName(filePlan.FinalPath);
+
+                    if (filePlan.Action == VersionedUpdateFileAction.Unchanged)
+                    {
+                        if (!filePlan.IsLauncher)
+                            LinkOrCopyExisting(filePlan.FinalPath, filePlan.StagingPath);
+                        continue;
+                    }
+
+                    EnsureParentDirectory(filePlan.StagingPath);
+                    if (filePlan.Action == VersionedUpdateFileAction.ReuseCurrentRuntime)
+                    {
+                        if (!VersionedUpdatePlan.FileMatchesSha256(filePlan.SourcePath, filePlan.Entry.Sha256))
+                            throw new InvalidDataException($"本地复用文件校验失败: {filePlan.SourcePath}");
+                        LinkOrCopyExisting(filePlan.SourcePath, filePlan.StagingPath);
+                        if (!VersionedUpdatePlan.FileMatchesSha256(filePlan.StagingPath, filePlan.Entry.Sha256))
+                            throw new InvalidDataException($"复用后的暂存文件校验失败: {displayName}");
+                        progressCallback?.Invoke(
+                            totalBytesToDownload <= 0 ? 100 : 0,
+                            $"复用本地文件: {displayName}");
+                        continue;
+                    }
+
+                    progressCallback?.Invoke(
+                        totalBytesToDownload <= 0 ? 0 : downloadedBytes * 100d / totalBytesToDownload,
+                        $"增量下载: {displayName}");
+
+                    await DownloadArchiveEntryAsync(
+                        client,
+                        packageUrl,
+                        filePlan.Entry,
+                        filePlan.StagingPath,
+                        bytes =>
+                        {
+                            long current = Interlocked.Add(ref downloadedBytes, bytes);
+                            if (totalBytesToDownload > 0)
+                            {
+                                double percent = Math.Min(100d, current * 100d / totalBytesToDownload);
+                                progressCallback?.Invoke(percent, $"增量下载: {displayName}");
+                            }
+                        },
+                        cancellationToken).ConfigureAwait(false);
+
+                    if (!VersionedUpdatePlan.FileMatchesSha256(filePlan.StagingPath, filePlan.Entry.Sha256))
+                        throw new InvalidDataException($"下载文件 SHA-256 校验失败: {displayName}");
+                }
+
+                bool needsAppSwap = plan.Files.Any(
+                    f => !f.IsLauncher && f.Action != VersionedUpdateFileAction.Unchanged);
+                bool targetExists = Directory.Exists(targetAppDirectory);
+                if (needsAppSwap && targetExists)
+                {
+                    string normalizedCurrent = AppPaths.NormalizeDirectory(currentRuntimeDirectory);
+                    if (string.Equals(
+                            normalizedCurrent,
+                            AppPaths.NormalizeDirectory(targetAppDirectory),
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new IOException("当前正在运行的版本目录不能原地替换");
+                    }
+
+                    string trashRoot = AppPaths.GetUpdateTrashDirectory(rootPath);
+                    Directory.CreateDirectory(trashRoot);
+                    trashPath = Path.Combine(trashRoot, $"{version}-{Guid.NewGuid():N}");
+                    Directory.Move(targetAppDirectory, trashPath);
+                }
+
+                if (needsAppSwap || !targetExists)
+                {
+                    if (!Directory.Exists(stagingAppDirectory))
+                        throw new InvalidDataException("更新暂存目录缺少程序文件");
+                    Directory.CreateDirectory(Path.GetDirectoryName(targetAppDirectory));
+                    try
+                    {
+                        Directory.Move(stagingAppDirectory, targetAppDirectory);
+                        targetWasCreated = true;
+                    }
+                    catch
+                    {
+                        if (!string.IsNullOrWhiteSpace(trashPath) &&
+                            Directory.Exists(trashPath) &&
+                            !Directory.Exists(targetAppDirectory))
+                        {
+                            Directory.Move(trashPath, targetAppDirectory);
+                        }
+                        throw;
+                    }
+                }
+
+                string launcherCandidateRelativePath = null;
+                var launcherPlan = plan.Files.FirstOrDefault(f => f.IsLauncher);
+                if (launcherPlan != null &&
+                    launcherPlan.Action == VersionedUpdateFileAction.Download)
+                {
+                    string payloadDirectory = Path.Combine(
+                        AppPaths.GetUpdatePayloadDirectory(rootPath),
+                        version);
+                    Directory.CreateDirectory(payloadDirectory);
+                    string destination = Path.Combine(payloadDirectory, "launcher.exe");
+                    File.Copy(launcherStagingPath, destination, overwrite: true);
+                    if (!VersionedUpdatePlan.FileMatchesSha256(destination, launcherPlan.Entry.Sha256))
+                        throw new InvalidDataException("启动器候选文件 SHA-256 校验失败");
+                    launcherCandidateRelativePath = Path.Combine(
+                        AppPaths.UpdateDirectoryName,
+                        "payload",
+                        version,
+                        "launcher.exe").Replace('\\', '/');
+                }
+
+                var pending = new VersionedPendingTransaction
+                {
+                    SchemaVersion = ManifestSchemaVersion,
+                    TargetVersion = version,
+                    TargetPath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
+                    LauncherCandidatePath = launcherCandidateRelativePath,
+                    LauncherSha256 = launcherPlan?.Entry.Sha256?.ToLowerInvariant(),
+                    CreatedAtUtc = DateTime.UtcNow
+                };
+                VersionedLayoutStore.WritePending(rootPath, pending);
+                committed = true;
+
+                if (!string.IsNullOrWhiteSpace(trashPath))
+                    DeleteDirectoryIfExists(trashPath);
+
+                LogHelper.WriteLogToFile(
+                    $"IncrementalUpdate | 暂存安装完成: {manifest.Files.Count} 个文件，下载 {plan.DownloadCount} 个，复用 {plan.ReusedCount} 个");
+                return true;
+            }
+            catch
+            {
+                if (!committed)
+                {
+                    if (targetWasCreated)
+                        DeleteDirectoryIfExists(targetAppDirectory);
+                    if (!string.IsNullOrWhiteSpace(trashPath) &&
+                        Directory.Exists(trashPath) &&
+                        !Directory.Exists(targetAppDirectory))
+                    {
+                        try
+                        {
+                            Directory.Move(trashPath, targetAppDirectory);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"IncrementalUpdate | 回滚版本目录失败: {ex.Message}",
+                                LogHelper.LogType.Error);
+                        }
+                    }
+                }
+                throw;
+            }
+            finally
+            {
+                DeleteDirectoryIfExists(stagingRoot);
+            }
+        }
+
+        private static async Task<VersionedUpdateManifest> FetchManifestAsync(
+            HttpClient client,
+            string manifestUrl,
+            CancellationToken cancellationToken)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(ManifestTimeout);
+            using var request = new HttpRequestMessage(HttpMethod.Get, manifestUrl);
+            using var response = await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                LogHelper.WriteLogToFile(
+                    $"IncrementalUpdate | 清单请求返回 HTTP {(int)response.StatusCode}: {manifestUrl}",
+                    LogHelper.LogType.Info);
+                return null;
+            }
+            if (response.Content.Headers.ContentLength.HasValue &&
+                response.Content.Headers.ContentLength.Value > MaxManifestBytes)
+            {
+                throw new InvalidDataException("更新清单过大");
+            }
+
+            using Stream networkStream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            string contentEncoding = string.Join(
+                ",",
+                response.Content.Headers.ContentEncoding ?? Enumerable.Empty<string>());
+            using Stream stream = contentEncoding.IndexOf("gzip", StringComparison.OrdinalIgnoreCase) >= 0
+                ? new GZipStream(networkStream, CompressionMode.Decompress, leaveOpen: false)
+                : contentEncoding.IndexOf("deflate", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? new DeflateStream(networkStream, CompressionMode.Decompress, leaveOpen: false)
+                    : networkStream;
+            using var memory = new MemoryStream();
+            byte[] buffer = new byte[16 * 1024];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
+            {
+                if (memory.Length + read > MaxManifestBytes)
+                    throw new InvalidDataException("更新清单过大");
+                memory.Write(buffer, 0, read);
+            }
+
+            string json = Encoding.UTF8.GetString(memory.ToArray());
+            return JsonConvert.DeserializeObject<VersionedUpdateManifest>(json);
+        }
+
+        internal static async Task DownloadArchiveEntryAsync(
+            HttpClient client,
+            string packageUrl,
+            VersionedUpdateFile entry,
+            string destinationPath,
+            Action<long> bytesDecoded,
+            CancellationToken cancellationToken)
+        {
+            EnsureParentDirectory(destinationPath);
+            if (entry.CompressedSize == 0)
+            {
+                using (File.Create(destinationPath)) { }
+                return;
+            }
+
+            long rangeStart = entry.DataOffset;
+            long rangeEnd = checked(entry.DataOffset + entry.CompressedSize - 1);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(RangeRequestTimeout);
+            using var request = new HttpRequestMessage(HttpMethod.Get, packageUrl);
+            request.Headers.Range = new RangeHeaderValue(rangeStart, rangeEnd);
+            using var response = await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                timeout.Token).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.OK)
+                throw new RangeNotSupportedException();
+            if (response.StatusCode != HttpStatusCode.PartialContent)
+            {
+                response.EnsureSuccessStatusCode();
+                throw new RangeNotSupportedException();
+            }
+
+            using Stream compressed = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            using Stream decoded = entry.CompressionMethod == 8
+                ? new DeflateStream(compressed, CompressionMode.Decompress, leaveOpen: false)
+                : compressed;
+            using var output = new FileStream(
+                destinationPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                64 * 1024,
+                useAsync: true);
+
+            byte[] buffer = new byte[64 * 1024];
+            long total = 0;
+            int read;
+            while ((read = await decoded.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > entry.Size)
+                    throw new InvalidDataException("ZIP 条目解压后大小超过清单声明");
+                await output.WriteAsync(buffer, 0, read, timeout.Token).ConfigureAwait(false);
+                bytesDecoded?.Invoke(read);
+            }
+
+            if (total != entry.Size)
+                throw new InvalidDataException($"ZIP 条目解压后大小不匹配: {total} != {entry.Size}");
+        }
+
+        private static bool RunLayoutUpdateCommand(string[] args, out int exitCode)
+        {
+            exitCode = 1;
+            string rootPath = null;
+            string version = null;
+            int oldProcessId = -1;
+            bool isSilence = true;
+            VersionedInstallState previousState = null;
+            bool stateChanged = false;
+            string launcherBackupPath = null;
+            bool launcherWritten = false;
+            bool launcherExistedBefore = false;
+            bool processStarted = false;
+
+            try
+            {
+                rootPath = AppPaths.FindArgumentValue(args, "--layout-root=");
+                version = VersionedUpdateManifest.NormalizeVersion(
+                    AppPaths.FindArgumentValue(args, "--target-version="));
+                int.TryParse(AppPaths.FindArgumentValue(args, "--old-process-id="), out oldProcessId);
+                bool.TryParse(AppPaths.FindArgumentValue(args, "--is-silence="), out isSilence);
+
+                if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
+                    throw new InvalidOperationException("更新事务缺少有效的安装根目录");
+                rootPath = AppPaths.NormalizeDirectory(rootPath);
+                App.RootPath = rootPath;
+
+                if (!AppPaths.IsSafeVersionName(version))
+                    throw new InvalidOperationException("更新事务版本号无效");
+
+                string targetEntryPoint = AppPaths.GetVersionedEntryPoint(rootPath, version);
+                if (!File.Exists(targetEntryPoint))
+                    throw new FileNotFoundException("待切换版本入口不存在", targetEntryPoint);
+
+                var pending = VersionedLayoutStore.ReadPending(rootPath);
+                if (pending != null &&
+                    !string.Equals(
+                        VersionedUpdateManifest.NormalizeVersion(pending.TargetVersion),
+                        version,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("待处理更新事务与目标版本不一致");
+                }
+
+                LogHelper.WriteLogToFile(
+                    $"LayoutUpdate | 开始切换版本 {version}，等待旧进程 {oldProcessId} 退出");
+                WaitForOldProcess(oldProcessId);
+
+                previousState = VersionedLayoutStore.ReadState(rootPath);
+                string previousVersion = previousState?.ActiveVersion;
+                if (string.Equals(previousVersion, version, StringComparison.OrdinalIgnoreCase))
+                    previousVersion = previousState?.PreviousVersion;
+
+                var newState = new VersionedInstallState
+                {
+                    SchemaVersion = ManifestSchemaVersion,
+                    ActiveVersion = version,
+                    ActivePath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
+                    PreviousVersion = previousVersion,
+                    UpdatedAtUtc = DateTime.UtcNow
+                };
+                VersionedLayoutStore.WriteState(rootPath, newState);
+                stateChanged = true;
+
+                string candidatePath = ResolveTransactionPath(rootPath, pending?.LauncherCandidatePath);
+                string expectedLauncherHash = pending?.LauncherSha256;
+                string currentLauncherPath = AppPaths.GetLauncherPath(rootPath);
+                launcherExistedBefore = File.Exists(currentLauncherPath);
+                if (candidatePath != null && File.Exists(candidatePath))
+                {
+                    if (!VersionedUpdateManifest.IsSha256(expectedLauncherHash) ||
+                        !VersionedUpdatePlan.FileMatchesSha256(candidatePath, expectedLauncherHash))
+                    {
+                        throw new InvalidDataException("启动器候选文件 SHA-256 校验失败");
+                    }
+
+                    if (!VersionedUpdatePlan.FileMatchesSha256(currentLauncherPath, expectedLauncherHash))
+                    {
+                        launcherBackupPath = ReplaceLauncherAtomically(
+                            rootPath,
+                            currentLauncherPath,
+                            candidatePath,
+                            expectedLauncherHash);
+                        launcherWritten = true;
+                    }
+                }
+                else if (VersionedUpdateManifest.IsSha256(expectedLauncherHash) &&
+                         !VersionedUpdatePlan.FileMatchesSha256(currentLauncherPath, expectedLauncherHash))
+                {
+                    LogHelper.WriteLogToFile(
+                        "LayoutUpdate | 根启动器与清单不一致，但本事务没有启动器候选；将直接启动版本入口",
+                        LogHelper.LogType.Warning);
+                }
+
+                string markerPath = Path.Combine(rootPath, "update_in_progress.tmp");
+                File.WriteAllText(markerPath, Environment.ProcessId.ToString(), Encoding.UTF8);
+
+                bool launchedViaLauncher = false;
+                if (File.Exists(currentLauncherPath))
+                {
+                    try
+                    {
+                        var launcherStartInfo = new ProcessStartInfo(currentLauncherPath)
+                        {
+                            WorkingDirectory = rootPath,
+                            UseShellExecute = false,
+                            CreateNoWindow = false
+                        };
+                        launcherStartInfo.ArgumentList.Add("--final-app");
+                        launcherStartInfo.ArgumentList.Add("--skip-mutex-check");
+                        Process.Start(launcherStartInfo);
+                        processStarted = true;
+                        launchedViaLauncher = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"LayoutUpdate | 通过根启动器重启失败，回退直接启动版本入口: {ex.Message}",
+                            LogHelper.LogType.Warning);
+                    }
+                }
+
+                if (!launchedViaLauncher)
+                {
+                    var appStartInfo = new ProcessStartInfo(targetEntryPoint)
+                    {
+                        WorkingDirectory = rootPath,
+                        UseShellExecute = false,
+                        CreateNoWindow = false
+                    };
+                    appStartInfo.ArgumentList.Add($"{AppPaths.DataRootArgumentPrefix}{rootPath}");
+                    appStartInfo.ArgumentList.Add("--final-app");
+                    appStartInfo.ArgumentList.Add("--skip-mutex-check");
+                    Process.Start(appStartInfo);
+                    processStarted = true;
+                }
+
+                VersionedLayoutStore.DeletePending(rootPath);
+                DeleteDownloadStatusFiles(rootPath);
+                LogHelper.WriteLogToFile(
+                    $"LayoutUpdate | 已切换到 {version}（launcher={launchedViaLauncher}，silent={isSilence}）");
+                exitCode = 0;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    LogHelper.WriteLogToFile(
+                        $"LayoutUpdate | 版本切换失败: {ex}",
+                        LogHelper.LogType.Error);
+                    if (!processStarted && stateChanged && previousState == null && !string.IsNullOrWhiteSpace(rootPath))
+                    {
+                        string statePath = AppPaths.GetStateFilePath(rootPath);
+                        if (File.Exists(statePath)) File.Delete(statePath);
+                    }
+                    else if (!processStarted && stateChanged && previousState != null && !string.IsNullOrWhiteSpace(rootPath))
+                    {
+                        VersionedLayoutStore.WriteState(rootPath, previousState);
+                    }
+                    if (!processStarted && launcherWritten && !string.IsNullOrWhiteSpace(rootPath))
+                    {
+                        string launcherPath = AppPaths.GetLauncherPath(rootPath);
+                        if (!string.IsNullOrWhiteSpace(launcherBackupPath) && File.Exists(launcherBackupPath))
+                        {
+                            File.Copy(launcherBackupPath, launcherPath, overwrite: true);
+                        }
+                        else if (!launcherExistedBefore && File.Exists(launcherPath))
+                        {
+                            File.Delete(launcherPath);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+                return true;
+            }
+        }
+
+        private static void WaitForOldProcess(int oldProcessId)
+        {
+            if (oldProcessId <= 0 || oldProcessId == Environment.ProcessId) return;
+            try
+            {
+                using Process process = Process.GetProcessById(oldProcessId);
+                if (process.WaitForExit(60000)) return;
+                LogHelper.WriteLogToFile(
+                    $"LayoutUpdate | 等待旧进程 {oldProcessId} 超时，尝试结束进程树",
+                    LogHelper.LogType.Warning);
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(5000);
+            }
+            catch (ArgumentException)
+            {
+            }
+        }
+
+        private static string ResolveTransactionPath(string rootPath, string relativeOrAbsolute)
+        {
+            if (string.IsNullOrWhiteSpace(relativeOrAbsolute)) return null;
+            string candidate = Path.IsPathRooted(relativeOrAbsolute)
+                ? Path.GetFullPath(relativeOrAbsolute)
+                : Path.GetFullPath(Path.Combine(rootPath, relativeOrAbsolute.Replace('/', Path.DirectorySeparatorChar)));
+            if (!AppPaths.IsPathWithin(AppPaths.GetUpdateDirectory(rootPath), candidate))
+                throw new InvalidDataException("更新事务引用了安装根目录之外的文件");
+            return candidate;
+        }
+
+        private static string ReplaceLauncherAtomically(
+            string rootPath,
+            string launcherPath,
+            string candidatePath,
+            string expectedSha256)
+        {
+            string updateDirectory = AppPaths.GetUpdateDirectory(rootPath);
+            Directory.CreateDirectory(updateDirectory);
+            string tempPath = Path.Combine(updateDirectory, $"launcher.{Guid.NewGuid():N}.new");
+            string backupPath = Path.Combine(updateDirectory, "launcher.previous.exe");
+            File.Copy(candidatePath, tempPath, overwrite: true);
+            try
+            {
+                if (File.Exists(backupPath)) File.Delete(backupPath);
+                if (File.Exists(launcherPath))
+                {
+                    try
+                    {
+                        File.Replace(tempPath, launcherPath, backupPath, ignoreMetadataErrors: true);
+                    }
+                    catch
+                    {
+                        File.Copy(tempPath, launcherPath, overwrite: true);
+                        File.Delete(tempPath);
+                        File.Copy(launcherPath, backupPath, overwrite: true);
+                    }
+                }
+                else
+                {
+                    File.Move(tempPath, launcherPath);
+                }
+
+                if (!VersionedUpdatePlan.FileMatchesSha256(launcherPath, expectedSha256))
+                    throw new InvalidDataException("替换后的根启动器 SHA-256 校验失败");
+                return backupPath;
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(tempPath)) File.Delete(tempPath);
+                }
+                catch
+                {
+                }
+                throw;
+            }
+        }
+
+        private static void LinkOrCopyExisting(string sourcePath, string destinationPath)
+        {
+            if (!File.Exists(sourcePath))
+                throw new FileNotFoundException("本地复用文件不存在", sourcePath);
+            EnsureParentDirectory(destinationPath);
+            if (File.Exists(destinationPath)) File.Delete(destinationPath);
+
+            try
+            {
+                if (CreateHardLinkW(destinationPath, sourcePath, IntPtr.Zero))
+                    return;
+            }
+            catch
+            {
+            }
+
+            File.Copy(sourcePath, destinationPath, overwrite: true);
+        }
+
+        private static void EnsureParentDirectory(string filePath)
+        {
+            string directory = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+        }
+
+        private static bool IsHttpUrl(string url)
+        {
+            return Uri.TryCreate(url, UriKind.Absolute, out Uri uri) &&
+                   (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        }
+
+        private static void DeleteDownloadStatusFiles(string rootPath)
+        {
+            try
+            {
+                string cacheDirectory = AppPaths.GetUpdateCacheDirectory(rootPath);
+                if (!Directory.Exists(cacheDirectory)) return;
+                foreach (string file in Directory.GetFiles(cacheDirectory, "DownloadV*Status.txt"))
+                {
+                    try { File.Delete(file); } catch { }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static void DeleteDirectoryIfExists(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+                    Directory.Delete(path, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+
+        private sealed class RangeNotSupportedException : Exception
+        {
+        }
+    }
+}

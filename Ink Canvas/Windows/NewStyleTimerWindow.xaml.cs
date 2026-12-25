@@ -293,8 +293,8 @@ namespace Ink_Canvas.Windows
         private readonly string[] _recentTimers = new string[] { "--:--", "--:--", "--:--", "--:--", "--:--", "--:--" };
 
         // JSON文件路径
-        private static readonly string ConfigsFolder = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Configs");
-        private static readonly string RecentTimersJsonPath = System.IO.Path.Combine(ConfigsFolder, "RecentTimers.json");
+        private static string ConfigsFolder => System.IO.Path.Combine(App.RootPath, "Configs");
+        private static string RecentTimersJsonPath => System.IO.Path.Combine(ConfigsFolder, "RecentTimers.json");
         private bool _isRecentTimersTabSelected;
 
         private void InitializeUI()

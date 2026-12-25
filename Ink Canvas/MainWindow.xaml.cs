@@ -3067,7 +3067,7 @@ namespace Ink_Canvas
 
                 if (needFix)
                 {
-                    string newPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Saves");
+                    string newPath = Path.Combine(App.RootPath, "Saves");
                     Settings.Automation.AutoSavedStrokesLocation = newPath;
                     if (!Directory.Exists(newPath))
                         Directory.CreateDirectory(newPath);

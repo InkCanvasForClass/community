@@ -77,7 +77,7 @@ namespace Ink_Canvas
             try
             {
                 // 创建pictures/picknamebackgrounds文件夹结构（如果不存在）
-                string picturesFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "pictures");
+                string picturesFolder = Path.Combine(App.RootPath, "pictures");
                 string backgroundsFolder = Path.Combine(picturesFolder, "picknamebackgrounds");
 
                 if (!Directory.Exists(picturesFolder))

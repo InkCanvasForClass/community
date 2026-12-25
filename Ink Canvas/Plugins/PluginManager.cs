@@ -126,7 +126,7 @@ namespace Ink_Canvas.Plugins
 
         private PluginManager()
         {
-            var basePath = AppDomain.CurrentDomain.BaseDirectory;
+            var basePath = App.RootPath;
             _pluginsDirectory = Path.Combine(basePath, "Plugins");
             _pluginPackagesDirectory = Path.Combine(basePath, "PluginPackages");
             _pluginConfigsDirectory = Path.Combine(basePath, "PluginConfigs");

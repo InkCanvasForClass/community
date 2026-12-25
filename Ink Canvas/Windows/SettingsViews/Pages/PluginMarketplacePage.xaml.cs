@@ -743,7 +743,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
         {
-            var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Plugins");
+            var path = Path.Combine(App.RootPath, "Plugins");
             if (!Directory.Exists(path)) Directory.CreateDirectory(path);
             Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
         }
@@ -778,7 +778,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     if (result != MessageBoxResult.Yes) return;
                 }
 
-                var packagesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PluginPackages");
+                var packagesDir = Path.Combine(App.RootPath, "PluginPackages");
                 if (!Directory.Exists(packagesDir)) Directory.CreateDirectory(packagesDir);
                 // 优先用 manifest/安全检查得到的插件 ID 命名，保证热安装与 Pending 状态一致。
                 var packageFileName = !string.IsNullOrWhiteSpace(verdict.PluginId)
@@ -819,7 +819,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 try
                 {
                     App.IsAppExitByUser = true;
-                    Process.Start(Process.GetCurrentProcess().MainModule.FileName);
+                    Process.Start(AppPaths.GetLaunchTargetPath());
                     Application.Current.Shutdown();
                 }
                 catch (Exception ex)

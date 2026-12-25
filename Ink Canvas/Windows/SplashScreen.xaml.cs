@@ -29,7 +29,7 @@ namespace Ink_Canvas.Windows
             if (!string.IsNullOrEmpty(CachedSettingsJson))
                 return JsonConvert.DeserializeObject(CachedSettingsJson);
 
-            var settingsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Configs", "Settings.json");
+            var settingsPath = Path.Combine(App.RootPath, "Configs", "Settings.json");
             if (File.Exists(settingsPath))
             {
                 var json = File.ReadAllText(settingsPath);

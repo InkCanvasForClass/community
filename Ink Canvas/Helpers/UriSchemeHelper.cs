@@ -13,7 +13,7 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                string exePath = AppPaths.GetLaunchTargetPath();
 
                 // 使用 CurrentUser\Software\Classes 代替 ClassesRoot，无需管理员权限
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + SchemeName))
@@ -94,7 +94,7 @@ namespace Ink_Canvas.Helpers
 
                         if (string.IsNullOrEmpty(registeredExePath)) return false;
 
-                        string currentExePath = Process.GetCurrentProcess().MainModule.FileName;
+                        string currentExePath = AppPaths.GetLaunchTargetPath();
 
                         try
                         {

@@ -28,7 +28,7 @@ namespace Ink_Canvas.Plugins
 
         public PluginLogger(string logsRoot, string pluginId)
         {
-            _logsRoot = logsRoot ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PluginLogs");
+            _logsRoot = logsRoot ?? Path.Combine(App.RootPath, "PluginLogs");
             _pluginId = SanitizeId(pluginId);
         }
 

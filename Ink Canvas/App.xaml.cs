@@ -177,7 +177,8 @@ namespace Ink_Canvas
 
         /// <summary>从文件关联双击打开的插件关联文件路径；插件加载完成后派发给注册该扩展名的插件。</summary>
         internal static string PendingPluginFilePath;
-        public static string RootPath = AppDomain.CurrentDomain.SetupInformation.ApplicationBase;
+        public static string RootPath = AppPaths.ResolveRootPath(
+            Environment.GetCommandLineArgs().Skip(1).ToArray());
 
         private static int _exitFuseArmed;
 
@@ -385,7 +386,7 @@ namespace Ink_Canvas
         // 新增：退出信号文件路径
         private static string watchdogExitSignalFile = Path.Combine(Path.GetTempPath(), "icc_watchdog_exit_" + Environment.ProcessId + ".flag");
         // 新增：崩溃日志文件路径
-        private static string crashLogFile = Path.Combine(AppDomain.CurrentDomain.SetupInformation.ApplicationBase, "Crashes");
+        private static string CrashLogDirectory => Path.Combine(AppPaths.NormalizeDirectory(RootPath), "Crashes");
         // 新增：进程ID
         private static int currentProcessId = Environment.ProcessId;
         // 新增：应用启动时间
@@ -703,9 +704,9 @@ namespace Ink_Canvas
             try
             {
                 // 确保崩溃日志目录存在
-                if (!Directory.Exists(crashLogFile))
+                if (!Directory.Exists(CrashLogDirectory))
                 {
-                    Directory.CreateDirectory(crashLogFile);
+                    Directory.CreateDirectory(CrashLogDirectory);
                 }
 
                 // 注册非UI线程未处理异常处理程序
@@ -1045,7 +1046,7 @@ namespace Ink_Canvas
                         ? appStartTime.ToString("yyyy-MM-dd_HH-mm-ss")
                         : DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
                     File.AppendAllText(
-                        Path.Combine(crashLogFile, $"Crash_{timeStr}.txt"),
+                        Path.Combine(CrashLogDirectory, $"Crash_{timeStr}.txt"),
                         $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 记录未处理异常时发生错误: {ex.Message}\r\n"
                     );
                 }
@@ -1254,15 +1255,15 @@ namespace Ink_Canvas
                 UpdateCpuUsageSnapshot();
 
                 // 确保目录存在
-                if (!Directory.Exists(crashLogFile))
+                if (!Directory.Exists(CrashLogDirectory))
                 {
-                    Directory.CreateDirectory(crashLogFile);
+                    Directory.CreateDirectory(CrashLogDirectory);
                 }
 
                 string appStartTimeStr = (appStartTime != default(DateTime) && appStartTime != DateTime.MinValue)
                     ? appStartTime.ToString("yyyy-MM-dd_HH-mm-ss")
                     : DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
-                string logFileName = Path.Combine(crashLogFile, $"Crash_{appStartTimeStr}.txt");
+                string logFileName = Path.Combine(CrashLogDirectory, $"Crash_{appStartTimeStr}.txt");
 
                 // 收集系统状态信息
                 string memoryUsage;
@@ -1299,7 +1300,7 @@ namespace Ink_Canvas
             try
             {
                 // 优先从 Settings.json 直接读取
-                var settingsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Configs", "Settings.json");
+                var settingsPath = Path.Combine(AppPaths.NormalizeDirectory(RootPath), "Configs", "Settings.json");
                 if (File.Exists(settingsPath))
                 {
                     var json = File.ReadAllText(settingsPath);
@@ -1441,6 +1442,7 @@ namespace Ink_Canvas
         async void App_Startup(object sender, StartupEventArgs e)
         {
             appStartTime = DateTime.Now;
+            RootPath = AppPaths.ResolveRootPath(e.Args);
             LogHelper.WriteLogToFile(
                 $"[Startup] App_Startup 开始，参数 {e.Args.Length} 个: {string.Join(" ", e.Args)}",
                 LogHelper.LogType.Info);
@@ -1473,8 +1475,6 @@ namespace Ink_Canvas
 
             // 第一阶段只读取 UIA 所需的少量配置；其余设置、主题和启动画面延后到交接判定之后。
             bool shouldUseUIAccess = TryGetUIAccessStartupOptions(parsedSettings, out bool useProcessToken);
-
-            RootPath = AppDomain.CurrentDomain.SetupInformation.ApplicationBase;
 
             var version = Assembly.GetExecutingAssembly().GetName().Version;
             var informationalVersion = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>();
@@ -2451,7 +2451,7 @@ namespace Ink_Canvas
             if (_cachedParsedSettings != null) return _cachedParsedSettings;
             try
             {
-                var settingsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Configs", "Settings.json");
+                var settingsPath = Path.Combine(AppPaths.NormalizeDirectory(RootPath), "Configs", "Settings.json");
                 if (File.Exists(settingsPath))
                 {
                     var json = File.ReadAllText(settingsPath);
@@ -2670,11 +2670,7 @@ namespace Ink_Canvas
                 // 重启前删除托盘图标，新实例会创建自己的图标；不删会残留旧图标
                 DisposeTrayIconSafely();
 
-                string exePath;
-                using (var currentProc = Process.GetCurrentProcess())
-                {
-                    exePath = currentProc.MainModule.FileName;
-                }
+                string exePath = AppPaths.GetLaunchTargetPath();
                 Process.Start(exePath);
             }
             catch (Exception ex)

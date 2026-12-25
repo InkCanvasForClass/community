@@ -1,0 +1,633 @@
+using Ink_Canvas;
+using Ink_Canvas.Helpers;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace InkCanvas.Calibration.Tests
+{
+    internal static class VersionedUpdateTests
+    {
+        public static void RunAll()
+        {
+            ResolveRootPathHandlesExplicitAndVersionedLayouts();
+            ManifestValidationRejectsUnsafeOrMismatchedPackages();
+            BuildPlanOnlyDownloadsChangedFiles();
+            ArchiveRangeExtractionMatchesZipEntry();
+            StageVersionOnlyRequestsChangedArchiveEntries();
+            PreparedInstallAndStateFilesRoundTrip();
+            LayoutUpdateCommandSwitchesStateAndLauncher();
+            ManifestUrlDerivesFromPackageAsset();
+        }
+
+        private static void ResolveRootPathHandlesExplicitAndVersionedLayouts()
+        {
+            string baseDir = CreateCaseDirectory("paths");
+            string installRoot = Path.Combine(baseDir, "install");
+            string versionDir = Path.Combine(installRoot, "app", "1.8.1.6");
+            string bootstrapDir = Path.Combine(
+                installRoot,
+                "runtimes",
+                "_icc_bootstrap",
+                "app",
+                "1.8.1.6");
+            Directory.CreateDirectory(versionDir);
+            Directory.CreateDirectory(bootstrapDir);
+
+            AssertEqual(
+                AppPaths.NormalizeDirectory(installRoot),
+                AppPaths.ResolveRootPath(new[] { "--data-root=" + installRoot }, versionDir),
+                "explicit --data-root must win");
+            AssertEqual(
+                AppPaths.NormalizeDirectory(installRoot),
+                AppPaths.ResolveRootPath(Array.Empty<string>(), versionDir),
+                "app/<version> runtime should resolve install root");
+            AssertEqual(
+                AppPaths.NormalizeDirectory(bootstrapDir),
+                AppPaths.ResolveRootPath(Array.Empty<string>(), bootstrapDir),
+                "bootstrap runtime must stay isolated until launcher migrates it");
+        }
+
+        private static void ManifestValidationRejectsUnsafeOrMismatchedPackages()
+        {
+            var manifest = CreateValidManifest("1.8.1.6");
+            AssertEqual(
+                true,
+                manifest.TryValidate("1.8.1.6", "net10", "x64", "self-contained", out _),
+                "valid manifest");
+
+            var wrongBranch = CreateValidManifest("1.8.1.6");
+            wrongBranch.Branch = "net6";
+            AssertEqual(
+                false,
+                wrongBranch.TryValidate("1.8.1.6", "net10", "x64", "self-contained", out string branchError),
+                "branch mismatch");
+            Check(branchError.Contains("分支"), "branch mismatch error should be descriptive");
+
+            var wrongRuntime = CreateValidManifest("1.8.1.6");
+            wrongRuntime.Runtime = "framework-dependent";
+            AssertEqual(
+                false,
+                wrongRuntime.TryValidate("1.8.1.6", "net10", "x64", "self-contained", out _),
+                "runtime mismatch");
+
+            var traversal = CreateValidManifest("1.8.1.6");
+            traversal.Files[1].Path = "app/1.8.1.6/../../Configs/Settings.json";
+            AssertEqual(
+                false,
+                traversal.TryValidate("1.8.1.6", "net10", "x64", "self-contained", out _),
+                "path traversal");
+
+            var sharedDataWrite = CreateValidManifest("1.8.1.6");
+            sharedDataWrite.Files[1].Path = "Configs/Settings.json";
+            AssertEqual(
+                false,
+                sharedDataWrite.TryValidate("1.8.1.6", "net10", "x64", "self-contained", out _),
+                "manifest must not write persistent data directories");
+
+            var missingLauncher = CreateValidManifest("1.8.1.6");
+            missingLauncher.Files.RemoveAll(f => f.Path == "InkCanvasForClass.exe");
+            AssertEqual(
+                false,
+                missingLauncher.TryValidate("1.8.1.6", "net10", "x64", "self-contained", out _),
+                "launcher is required");
+        }
+
+        private static void BuildPlanOnlyDownloadsChangedFiles()
+        {
+            string root = CreateCaseDirectory("plan");
+            string currentRuntime = Path.Combine(root, "app", "1.8.1.5");
+            Directory.CreateDirectory(currentRuntime);
+
+            string launcherPath = AppPaths.GetLauncherPath(root);
+            string stablePath = Path.Combine(currentRuntime, "Stable.dll");
+            string changedPath = Path.Combine(currentRuntime, "Changed.dll");
+            File.WriteAllText(launcherPath, "launcher");
+            File.WriteAllText(stablePath, "stable");
+            File.WriteAllText(changedPath, "changed-old");
+
+            var manifest = CreateValidManifest("1.8.1.6");
+            manifest.Files.Clear();
+            manifest.Files.Add(CreateFile("InkCanvasForClass.exe", "InkCanvasForClass.exe", launcherPath));
+            manifest.Files.Add(CreateFile(
+                "app/1.8.1.6/Stable.dll",
+                "runtimes/_icc_bootstrap/app/1.8.1.6/Stable.dll",
+                stablePath));
+            manifest.Files.Add(CreateFile(
+                "app/1.8.1.6/Changed.dll",
+                "runtimes/_icc_bootstrap/app/1.8.1.6/Changed.dll",
+                changedPath,
+                "changed-new"));
+            manifest.Files.Add(CreateFile(
+                "app/1.8.1.6/New.dll",
+                "runtimes/_icc_bootstrap/app/1.8.1.6/New.dll",
+                null,
+                "new"));
+
+            string stagingRoot = Path.Combine(root, "Update", "staging", "case");
+            var plan = VersionedUpdatePlan.Build(
+                manifest,
+                root,
+                currentRuntime,
+                Path.Combine(stagingRoot, "app"),
+                Path.Combine(stagingRoot, "launcher.exe"));
+
+            AssertEqual(
+                VersionedUpdateFileAction.Unchanged,
+                plan.Files.Single(f => f.Entry.Path == "InkCanvasForClass.exe").Action,
+                "unchanged launcher");
+            AssertEqual(
+                VersionedUpdateFileAction.ReuseCurrentRuntime,
+                plan.Files.Single(f => f.Entry.Path.EndsWith("Stable.dll")).Action,
+                "unchanged DLL reused locally");
+            AssertEqual(
+                VersionedUpdateFileAction.Download,
+                plan.Files.Single(f => f.Entry.Path.EndsWith("Changed.dll")).Action,
+                "changed DLL downloaded");
+            AssertEqual(
+                VersionedUpdateFileAction.Download,
+                plan.Files.Single(f => f.Entry.Path.EndsWith("New.dll")).Action,
+                "new DLL downloaded");
+            AssertEqual(2, plan.DownloadCount, "only two changed files need download");
+            AssertEqual(1, plan.ReusedCount, "one unchanged runtime file reused");
+        }
+
+        private static void ArchiveRangeExtractionMatchesZipEntry()
+        {
+            string root = CreateCaseDirectory("range");
+            string zipPath = Path.Combine(root, "package.zip");
+            string destination = Path.Combine(root, "extracted", "Payload.dll");
+            byte[] content = Enumerable.Range(0, 96 * 1024)
+                .Select(i => (byte)((i * 31 + (i >> 3)) & 0xff))
+                .ToArray();
+
+            using (var stream = new FileStream(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry(
+                    "runtimes/_icc_bootstrap/app/1.8.1.6/Payload.dll",
+                    CompressionLevel.Optimal);
+                using var output = entry.Open();
+                output.Write(content, 0, content.Length);
+            }
+
+            byte[] zipBytes = File.ReadAllBytes(zipPath);
+            ushort method = BitConverter.ToUInt16(zipBytes, 8);
+            ushort nameLength = BitConverter.ToUInt16(zipBytes, 26);
+            ushort extraLength = BitConverter.ToUInt16(zipBytes, 28);
+            long compressedSize = BitConverter.ToUInt32(zipBytes, 18);
+            long size = BitConverter.ToUInt32(zipBytes, 22);
+            long dataOffset = 30 + nameLength + extraLength;
+            AssertEqual(8, (int)method, "test package should use Deflate");
+            Check(compressedSize > 0 && compressedSize < size, "test entry should be compressed");
+
+            var handler = new RangeResponseHandler(zipBytes);
+            using var client = new HttpClient(handler);
+            var manifestFile = new VersionedUpdateFile
+            {
+                ArchivePath = "runtimes/_icc_bootstrap/app/1.8.1.6/Payload.dll",
+                Size = size,
+                CompressedSize = compressedSize,
+                CompressionMethod = method,
+                DataOffset = dataOffset,
+                Sha256 = ComputeSha256(content)
+            };
+
+            VersionedUpdateManager.DownloadArchiveEntryAsync(
+                client,
+                "https://example.test/package.zip",
+                manifestFile,
+                destination,
+                _ => { },
+                CancellationToken.None).GetAwaiter().GetResult();
+
+            Check(File.ReadAllBytes(destination).SequenceEqual(content), "decompressed bytes must match");
+            AssertEqual(
+                $"bytes={dataOffset}-{dataOffset + compressedSize - 1}",
+                handler.LastRangeHeader,
+                "updater must request only the ZIP entry byte range");
+        }
+
+        private static void PreparedInstallAndStateFilesRoundTrip()
+        {
+            string root = CreateCaseDirectory("state");
+            string previousRoot = App.RootPath;
+            try
+            {
+                App.RootPath = root;
+                string version = "1.8.1.6";
+                string entryPoint = AppPaths.GetVersionedEntryPoint(root, version);
+                Directory.CreateDirectory(Path.GetDirectoryName(entryPoint));
+                File.WriteAllBytes(entryPoint, Array.Empty<byte>());
+
+                var pending = new VersionedPendingTransaction
+                {
+                    TargetVersion = version,
+                    TargetPath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
+                    LauncherSha256 = new string('a', 64)
+                };
+                VersionedLayoutStore.WritePending(root, pending);
+                AssertEqual(true, VersionedUpdateManager.IsPreparedInstall(version), "prepared install detected");
+
+                var state = new VersionedInstallState
+                {
+                    ActiveVersion = version,
+                    ActivePath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
+                    PreviousVersion = "1.8.1.5"
+                };
+                VersionedLayoutStore.WriteState(root, state);
+                var readState = VersionedLayoutStore.ReadState(root);
+                AssertEqual(version, readState.ActiveVersion, "state version roundtrip");
+                AssertEqual("1.8.1.5", readState.PreviousVersion, "previous state version roundtrip");
+
+                File.Delete(entryPoint);
+                AssertEqual(false, VersionedUpdateManager.IsPreparedInstall(version), "missing entry is not prepared");
+            }
+            finally
+            {
+                App.RootPath = previousRoot;
+            }
+        }
+
+        private static void StageVersionOnlyRequestsChangedArchiveEntries()
+        {
+            string root = CreateCaseDirectory("stage");
+            string previousRoot = App.RootPath;
+            try
+            {
+                App.RootPath = root;
+                const string version = "1.8.1.6";
+                string currentRuntime = Path.Combine(root, "app", "1.8.1.5");
+                Directory.CreateDirectory(currentRuntime);
+
+                byte[] launcherData = System.Text.Encoding.UTF8.GetBytes("launcher-v2");
+                byte[] stableData = System.Text.Encoding.UTF8.GetBytes("stable-same");
+                byte[] changedData = System.Text.Encoding.UTF8.GetBytes("changed-new");
+                byte[] entryData = System.Text.Encoding.UTF8.GetBytes("entry-new");
+
+                File.WriteAllBytes(AppPaths.GetLauncherPath(root), launcherData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, "Stable.dll"), stableData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, "Changed.dll"), System.Text.Encoding.UTF8.GetBytes("changed-old"));
+
+                string zipPath = Path.Combine(root, "full-package.zip");
+                var archiveFiles = new Dictionary<string, byte[]>
+                {
+                    ["InkCanvasForClass.exe"] = launcherData,
+                    [$"{AppPaths.LegacyBootstrapRoot}/app/{version}/InkCanvasForClass.exe"] = entryData,
+                    [$"{AppPaths.LegacyBootstrapRoot}/app/{version}/Stable.dll"] = stableData,
+                    [$"{AppPaths.LegacyBootstrapRoot}/app/{version}/Changed.dll"] = changedData
+                };
+                using (var stream = new FileStream(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+                {
+                    foreach (var pair in archiveFiles.OrderBy(p => p.Key, StringComparer.Ordinal))
+                    {
+                        var entry = zip.CreateEntry(pair.Key, CompressionLevel.Optimal);
+                        using var output = entry.Open();
+                        output.Write(pair.Value, 0, pair.Value.Length);
+                    }
+                }
+
+                byte[] zipBytes = File.ReadAllBytes(zipPath);
+                var zipEntries = ReadZipEntries(zipBytes);
+                var manifest = new VersionedUpdateManifest
+                {
+                    SchemaVersion = 1,
+                    Version = version,
+                    Branch = "net10",
+                    Architecture = "x64",
+                    Runtime = "self-contained",
+                    PackageName = Path.GetFileName(zipPath),
+                    PackageSha256 = ComputeSha256(zipBytes),
+                    EntryPoint = $"app/{version}/InkCanvasForClass.exe",
+                    Launcher = "InkCanvasForClass.exe"
+                };
+                manifest.Files.Add(BuildManifestFile("InkCanvasForClass.exe", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app/{version}/InkCanvasForClass.exe", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app/{version}/Stable.dll", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app/{version}/Changed.dll", archiveFiles, zipEntries));
+
+                var handler = new RangeResponseHandler(zipBytes);
+                using var client = new HttpClient(handler);
+                bool staged = VersionedUpdateManager.StageVersionAsync(
+                    root,
+                    version,
+                    manifest,
+                    client,
+                    "https://example.test/full-package.zip",
+                    null,
+                    CancellationToken.None,
+                    currentRuntime).GetAwaiter().GetResult();
+
+                AssertEqual(true, staged, "staging should succeed");
+                AssertEqual(2, handler.Ranges.Count, "only entry assembly and changed DLL should be fetched");
+                Check(
+                    changedData.SequenceEqual(File.ReadAllBytes(Path.Combine(root, "app", version, "Changed.dll"))),
+                    "changed DLL staged");
+                Check(
+                    stableData.SequenceEqual(File.ReadAllBytes(Path.Combine(root, "app", version, "Stable.dll"))),
+                    "unchanged DLL reused locally");
+                AssertEqual(true, VersionedUpdateManager.IsPreparedInstall(version), "staged version is ready to install");
+            }
+            finally
+            {
+                App.RootPath = previousRoot;
+            }
+        }
+
+        private static void ManifestUrlDerivesFromPackageAsset()
+        {
+            AssertEqual(
+                "https://example.test/InkCanvasForClass.CE.1.8.1.6-x64-net10.manifest.json",
+                AutoUpdateHelper.BuildManifestUrlFromPackageUrl(
+                    "https://example.test/InkCanvasForClass.CE.1.8.1.6-x64-net10.zip?download=1"),
+                "manifest asset URL");
+            AssertEqual(
+                null,
+                AutoUpdateHelper.BuildManifestUrlFromPackageUrl("https://example.test/download/123"),
+                "non-zip URL has no manifest candidate");
+        }
+
+        private static void LayoutUpdateCommandSwitchesStateAndLauncher()
+        {
+            // Keep the executable path below Windows' legacy MAX_PATH limit: CreateProcess
+            // does not accept the same long paths that File.Move/File.Copy support.
+            string root = Path.Combine(App.RootPath, "lc-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(root);
+            string previousRoot = App.RootPath;
+            try
+            {
+                App.RootPath = root;
+                const string version = "1.8.1.6";
+                string entryPoint = AppPaths.GetVersionedEntryPoint(root, version);
+                Directory.CreateDirectory(Path.GetDirectoryName(entryPoint));
+                File.WriteAllText(entryPoint, "placeholder");
+
+                string candidateRelative = Path.Combine("Update", "payload", version, "launcher.exe");
+                string candidatePath = Path.Combine(root, candidateRelative);
+                Directory.CreateDirectory(Path.GetDirectoryName(candidatePath));
+                string harmlessExecutable = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.System),
+                    "where.exe");
+                File.Copy(harmlessExecutable, candidatePath, overwrite: true);
+                string candidateHash = VersionedUpdatePlan.ComputeFileSha256(candidatePath);
+
+                VersionedLayoutStore.WritePending(root, new VersionedPendingTransaction
+                {
+                    TargetVersion = version,
+                    TargetPath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
+                    LauncherCandidatePath = candidateRelative.Replace('\\', '/'),
+                    LauncherSha256 = candidateHash
+                });
+
+                bool handled = VersionedUpdateManager.TryHandleLayoutUpdateCommand(
+                    new[]
+                    {
+                        "--layout-update-mode",
+                        $"--layout-root={root}",
+                        $"--target-version={version}",
+                        "--old-process-id=-1",
+                        "--is-silence=true"
+                    },
+                    out int exitCode);
+
+                AssertEqual(true, handled, "layout update command handled");
+                if (exitCode != 0)
+                {
+                    string logs = string.Join(
+                        Environment.NewLine,
+                        Directory.GetFiles(Path.Combine(root, "Logs"), "*.txt")
+                            .Select(path =>
+                            {
+                                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                                using var reader = new StreamReader(stream);
+                                return reader.ReadToEnd();
+                            }));
+                    throw new InvalidOperationException("layout update command failed: " + logs);
+                }
+                AssertEqual(0, exitCode, "layout update transaction exit code");
+                AssertEqual(version, VersionedLayoutStore.ReadState(root)?.ActiveVersion, "state switched");
+                AssertEqual(null, VersionedLayoutStore.ReadPending(root), "pending transaction consumed");
+                AssertEqual(
+                    candidateHash,
+                    VersionedUpdatePlan.ComputeFileSha256(AppPaths.GetLauncherPath(root)),
+                    "root launcher switched");
+                Thread.Sleep(1000);
+            }
+            finally
+            {
+                App.RootPath = previousRoot;
+            }
+        }
+
+        private static VersionedUpdateManifest CreateValidManifest(string version)
+        {
+            return new VersionedUpdateManifest
+            {
+                SchemaVersion = 1,
+                Version = version,
+                Branch = "net10",
+                Architecture = "x64",
+                Runtime = "self-contained",
+                PackageName = $"InkCanvasForClass.CE.{version}-x64-selfcontained-net10.zip",
+                PackageSha256 = new string('a', 64),
+                EntryPoint = $"app/{version}/InkCanvasForClass.exe",
+                Launcher = "InkCanvasForClass.exe",
+                Files = new List<VersionedUpdateFile>
+                {
+                    CreateFile(
+                        "InkCanvasForClass.exe",
+                        "InkCanvasForClass.exe",
+                        null,
+                        "launcher-test"),
+                    CreateFile(
+                        $"app/{version}/InkCanvasForClass.exe",
+                        $"runtimes/_icc_bootstrap/app/{version}/InkCanvasForClass.exe",
+                        null,
+                        "app-test")
+                }
+            };
+        }
+
+        private static VersionedUpdateFile CreateFile(
+            string finalPath,
+            string archivePath,
+            string hashSourcePath,
+            string content = null)
+        {
+            string sha;
+            if (content != null)
+                sha = ComputeSha256(System.Text.Encoding.UTF8.GetBytes(content));
+            else if (hashSourcePath != null)
+                sha = VersionedUpdatePlan.ComputeFileSha256(hashSourcePath);
+            else
+                sha = ComputeSha256(Array.Empty<byte>());
+
+            return new VersionedUpdateFile
+            {
+                Path = finalPath,
+                ArchivePath = archivePath,
+                Sha256 = sha,
+                Size = 1,
+                CompressedSize = 1,
+                CompressionMethod = 8,
+                DataOffset = 0
+            };
+        }
+
+        private static string CreateCaseDirectory(string name)
+        {
+            string path = Path.Combine(App.RootPath, "versioned-update-tests", name, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(path);
+            return path;
+        }
+
+        private static string ComputeSha256(byte[] data)
+        {
+            using var sha = SHA256.Create();
+            return Convert.ToHexString(sha.ComputeHash(data)).ToLowerInvariant();
+        }
+
+        private static VersionedUpdateFile BuildManifestFile(
+            string finalPath,
+            Dictionary<string, byte[]> archiveFiles,
+            Dictionary<string, ZipEntrySlice> zipEntries)
+        {
+            string archivePath;
+            if (string.Equals(finalPath, "InkCanvasForClass.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                archivePath = finalPath;
+            }
+            else
+            {
+                string relative = finalPath.Substring("app/".Length);
+                archivePath = AppPaths.LegacyBootstrapRoot + "/app/" + relative;
+            }
+
+            byte[] data = archiveFiles[archivePath];
+            var slice = zipEntries[archivePath];
+            return new VersionedUpdateFile
+            {
+                Path = finalPath,
+                ArchivePath = archivePath,
+                Size = data.Length,
+                CompressedSize = slice.CompressedSize,
+                CompressionMethod = slice.CompressionMethod,
+                DataOffset = slice.DataOffset,
+                Crc32 = slice.Crc32,
+                Sha256 = ComputeSha256(data)
+            };
+        }
+
+        private static Dictionary<string, ZipEntrySlice> ReadZipEntries(byte[] zipBytes)
+        {
+            int eocd = -1;
+            for (int i = zipBytes.Length - 22; i >= 0; i--)
+            {
+                if (BitConverter.ToUInt32(zipBytes, i) == 0x06054b50)
+                {
+                    eocd = i;
+                    break;
+                }
+            }
+            if (eocd < 0) throw new InvalidDataException("test ZIP EOCD missing");
+            ushort count = BitConverter.ToUInt16(zipBytes, eocd + 10);
+            uint centralOffset = BitConverter.ToUInt32(zipBytes, eocd + 16);
+            var result = new Dictionary<string, ZipEntrySlice>(StringComparer.Ordinal);
+            int position = checked((int)centralOffset);
+            for (int i = 0; i < count; i++)
+            {
+                if (BitConverter.ToUInt32(zipBytes, position) != 0x02014b50)
+                    throw new InvalidDataException("test ZIP central header missing");
+                ushort method = BitConverter.ToUInt16(zipBytes, position + 10);
+                uint crc = BitConverter.ToUInt32(zipBytes, position + 16);
+                uint compressedSize = BitConverter.ToUInt32(zipBytes, position + 20);
+                ushort nameLength = BitConverter.ToUInt16(zipBytes, position + 28);
+                ushort extraLength = BitConverter.ToUInt16(zipBytes, position + 30);
+                ushort commentLength = BitConverter.ToUInt16(zipBytes, position + 32);
+                uint localOffset = BitConverter.ToUInt32(zipBytes, position + 42);
+                string name = System.Text.Encoding.UTF8.GetString(
+                    zipBytes,
+                    position + 46,
+                    nameLength);
+
+                int local = checked((int)localOffset);
+                ushort localNameLength = BitConverter.ToUInt16(zipBytes, local + 26);
+                ushort localExtraLength = BitConverter.ToUInt16(zipBytes, local + 28);
+                result[name] = new ZipEntrySlice
+                {
+                    CompressionMethod = method,
+                    Crc32 = crc,
+                    CompressedSize = compressedSize,
+                    DataOffset = local + 30 + localNameLength + localExtraLength
+                };
+                position += 46 + nameLength + extraLength + commentLength;
+            }
+            return result;
+        }
+
+        private static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+
+        private static void AssertEqual<T>(T expected, T actual, string message)
+        {
+            if (!EqualityComparer<T>.Default.Equals(expected, actual))
+                throw new InvalidOperationException($"{message}: expected '{expected}', actual '{actual}'");
+        }
+
+        private sealed class RangeResponseHandler : HttpMessageHandler
+        {
+            private readonly byte[] _data;
+            public string LastRangeHeader { get; private set; }
+            public List<string> Ranges { get; } = new List<string>();
+
+            public RangeResponseHandler(byte[] data)
+            {
+                _data = data;
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request,
+                CancellationToken cancellationToken)
+            {
+                var range = request.Headers.Range?.Ranges?.Single();
+                if (range?.From == null || range.To == null)
+                    throw new InvalidOperationException("Range header missing");
+
+                long start = range.From.Value;
+                long end = range.To.Value;
+                LastRangeHeader = $"bytes={start}-{end}";
+                Ranges.Add(LastRangeHeader);
+                int length = checked((int)(end - start + 1));
+                byte[] slice = new byte[length];
+                Buffer.BlockCopy(_data, checked((int)start), slice, 0, length);
+
+                var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                {
+                    Content = new ByteArrayContent(slice),
+                    RequestMessage = request
+                };
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(start, end, _data.Length);
+                return Task.FromResult(response);
+            }
+        }
+
+        private sealed class ZipEntrySlice
+        {
+            public ushort CompressionMethod { get; set; }
+            public uint Crc32 { get; set; }
+            public uint CompressedSize { get; set; }
+            public long DataOffset { get; set; }
+        }
+    }
+}

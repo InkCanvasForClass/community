@@ -44,7 +44,7 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                string exePath = AppPaths.GetLaunchTargetPath();
 
                 // 注册文件类型
                 using (RegistryKey fileTypeKey = Registry.ClassesRoot.CreateSubKey(FileTypeName))
@@ -148,7 +148,7 @@ namespace Ink_Canvas.Helpers
                             if (string.IsNullOrEmpty(command)) return false;
 
                             // 检查命令是否指向当前应用程序
-                            string currentExePath = Process.GetCurrentProcess().MainModule.FileName;
+                            string currentExePath = AppPaths.GetLaunchTargetPath();
                             return command.Contains(currentExePath);
                         }
                     }
@@ -212,7 +212,7 @@ namespace Ink_Canvas.Helpers
                 if (IsProtectedExtension(normalizedExtension)) return false;
 
                 string normalizedProgId = progId.Trim();
-                string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                string exePath = AppPaths.GetLaunchTargetPath();
                 string normalizedDescription = description ?? "";
 
                 // 注册文件类型
@@ -348,7 +348,7 @@ namespace Ink_Canvas.Helpers
                         if (string.IsNullOrEmpty(command)) return false;
 
                         // 检查命令是否指向当前应用程序
-                        string currentExePath = Process.GetCurrentProcess().MainModule.FileName;
+                        string currentExePath = AppPaths.GetLaunchTargetPath();
                         return command.Contains(currentExePath);
                     }
                 }

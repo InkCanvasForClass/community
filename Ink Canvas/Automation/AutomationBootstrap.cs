@@ -28,7 +28,7 @@ namespace Ink_Canvas.WorkflowAutomation
         /// 获取自动化服务实例
         /// </summary>
         public static AutomationService Service => _service ??= new AutomationService(
-            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Automations"),
+            Path.Combine(App.RootPath, "Automations"),
             _serviceProvider);
 
         /// <summary>

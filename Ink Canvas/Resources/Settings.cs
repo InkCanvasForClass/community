@@ -2071,7 +2071,9 @@ namespace Ink_Canvas
         public int MinimumAutomationStrokeNumber { get; set; }
 
         [JsonProperty("autoSavedStrokesLocation")]
-        public string AutoSavedStrokesLocation = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Saves");
+        public string AutoSavedStrokesLocation = Path.Combine(
+            !string.IsNullOrWhiteSpace(App.RootPath) ? App.RootPath : AppDomain.CurrentDomain.BaseDirectory,
+            "Saves");
 
         [JsonProperty("autoDelSavedFiles")]
         public bool AutoDelSavedFiles;

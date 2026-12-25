@@ -204,8 +204,8 @@ namespace Ink_Canvas
         private string externalCallerBtnText = Properties.RandomStrings.Random_RollCall_ExternalCall;
 
         // JSON文件路径
-        private static readonly string ConfigsFolder = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Configs");
-        private static readonly string RollCallHistoryJsonPath = System.IO.Path.Combine(ConfigsFolder, "RollCallHistory.json");
+        private static string ConfigsFolder => System.IO.Path.Combine(App.RootPath, "Configs");
+        private static string RollCallHistoryJsonPath => System.IO.Path.Combine(ConfigsFolder, "RollCallHistory.json");
         #endregion
 
         #region 初始化方法

@@ -32,7 +32,7 @@ namespace Ink_Canvas.Helpers
 
                 (Application.Current as App)?.ReleaseMutexForRestart();
 
-                string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                string exePath = AppPaths.GetLaunchTargetPath();
 
                 if (asAdmin)
                 {

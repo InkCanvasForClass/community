@@ -174,9 +174,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
                 var shell = new WshShell();
                 var shortcut = (IWshShortcut)shell.CreateShortcut(lnkPath);
-                shortcut.TargetPath = System.Windows.Forms.Application.ExecutablePath;
+                string targetPath = AppPaths.GetLaunchTargetPath();
+                shortcut.TargetPath = targetPath;
                 shortcut.Arguments = "icc://" + uri;
-                shortcut.WorkingDirectory = AppDomain.CurrentDomain.SetupInformation.ApplicationBase;
+                shortcut.WorkingDirectory = Path.GetDirectoryName(targetPath) ?? App.RootPath;
                 shortcut.IconLocation = iconPath + ",0";
                 shortcut.Description = "Ink Canvas " + label + " (icc://" + uri + ")";
                 shortcut.WindowStyle = 1;
@@ -198,7 +199,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         {
             try
             {
-                string dir = Path.Combine(AppDomain.CurrentDomain.SetupInformation.ApplicationBase, "ShortcutIcons");
+                string dir = Path.Combine(App.RootPath, "ShortcutIcons");
                 string path = Path.Combine(dir, feature + ".ico");
                 Directory.CreateDirectory(dir);
                 WriteIco(path, RenderBadgeToPng(feature, 256), 256);

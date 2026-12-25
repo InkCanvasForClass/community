@@ -237,7 +237,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         private static string GetCurrentExecutablePath()
         {
-            string executablePath = Environment.ProcessPath;
+            string executablePath = AppPaths.GetLaunchTargetPath();
 
             if (string.IsNullOrWhiteSpace(executablePath))
             {

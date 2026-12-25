@@ -6,6 +6,8 @@
     <AssemblyName>InkCanvasForClass</AssemblyName>
     <StartupObject>Ink_Canvas.Program</StartupObject>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <PublishSingleFile>false</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <DefineConstants Condition="'$(SelfContained)' == 'true'">$(DefineConstants);SELF_CONTAINED_BUILD</DefineConstants>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -143,9 +145,6 @@
                       LogicalName="InkCanvas.GpuInk.VS.sm4.typed.cso" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Costura.Fody" Version="6.2.0">
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
     <PackageReference Include="gong-wpf-dragdrop" Version="4.0.0" />
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.4.1" />
     <!-- HandyControls（ghost1372 fork，MIT）：应用窗口、设置页与弹窗统一使用。 -->

@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Ink_Canvas.Helpers;
 
 namespace Ink_Canvas.PalmEraserPreview;
 
@@ -72,7 +73,7 @@ public sealed class CalibrationResult
     /// <summary>默认保存到 exe 同级的 calibration.json；不可写则退回 %LOCALAPPDATA%。</summary>
     public static string DefaultPath()
     {
-        string dir = AppContext.BaseDirectory;
+        string dir = !string.IsNullOrWhiteSpace(App.RootPath) ? App.RootPath : AppContext.BaseDirectory;
         try
         {
             string probe = Path.Combine(dir, ".write_probe");

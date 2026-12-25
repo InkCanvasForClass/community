@@ -38,9 +38,9 @@ namespace Ink_Canvas.Plugins
         // 备用官方索引地址
         private const string OfficialIndexUrl = "https://github.com/InkCanvasForClass/PluginIndex/releases/download/latest/index.json";
 
-        private static readonly string MarketCachePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PluginMarketCache");
-        private static readonly string IndexCachePath = Path.Combine(MarketCachePath, "index.json");
-        private static readonly string IndexMetaPath = Path.Combine(MarketCachePath, "meta.json");
+        private static string MarketCachePath => Path.Combine(App.RootPath, "PluginMarketCache");
+        private static string IndexCachePath => Path.Combine(MarketCachePath, "index.json");
+        private static string IndexMetaPath => Path.Combine(MarketCachePath, "meta.json");
 
         // 缓存有效期：超过 3 天视为过期，需重新获取
         private static readonly TimeSpan IndexCacheTtl = TimeSpan.FromDays(3);
@@ -99,7 +99,7 @@ namespace Ink_Canvas.Plugins
             {
                 if (_sources == null)
                 {
-                    _sources = new PluginMarketSourcesService(AppDomain.CurrentDomain.BaseDirectory);
+                    _sources = new PluginMarketSourcesService(App.RootPath);
                     ActiveSource = _sources.GetActiveSource();
                 }
                 return _sources;
@@ -278,7 +278,7 @@ namespace Ink_Canvas.Plugins
         {
             try
             {
-                var packagesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PluginPackages");
+                var packagesDir = Path.Combine(App.RootPath, "PluginPackages");
                 if (!Directory.Exists(packagesDir)) return;
                 var cutoff = DateTime.Now.AddDays(-PartialFileMaxAgeDays);
                 foreach (var path in Directory.GetFiles(packagesDir))
@@ -558,7 +558,7 @@ namespace Ink_Canvas.Plugins
                 }
 
                 // 移动到 PluginPackages 目录，随后热安装（新装/更新均尝试立即生效）
-                var packagesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PluginPackages");
+                var packagesDir = Path.Combine(App.RootPath, "PluginPackages");
                 if (!Directory.Exists(packagesDir))
                     Directory.CreateDirectory(packagesDir);
 

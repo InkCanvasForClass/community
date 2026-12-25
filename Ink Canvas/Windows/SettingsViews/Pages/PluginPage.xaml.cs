@@ -151,7 +151,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             // 检查是否有更新
             MergedPluginInfo marketInfo = null;
-            var pendingPackage = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PluginPackages", pluginInfo.Id + ".icpx");
+            var pendingPackage = Path.Combine(App.RootPath, "PluginPackages", pluginInfo.Id + ".icpx");
             var hasPendingUpdate = File.Exists(pendingPackage);
 
             if (!hasPendingUpdate && _market.MergedPlugins != null)
@@ -435,7 +435,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             LoadPlugins();
 
             // 下载后热安装通常已消费包；若仍有残留包再提示可手动应用/重启
-            var pending = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PluginPackages", marketInfo.Id + ".icpx");
+            var pending = Path.Combine(App.RootPath, "PluginPackages", marketInfo.Id + ".icpx");
             if (File.Exists(pending))
             {
                 MessageBoxHelper.Show(this,
@@ -456,7 +456,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 PluginManager.Instance.InstallPendingPackages();
                 LoadPlugins();
 
-                var pending = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PluginPackages", pluginId + ".icpx");
+                var pending = Path.Combine(App.RootPath, "PluginPackages", pluginId + ".icpx");
                 if (File.Exists(pending))
                 {
                     var restart = MessageBoxHelper.Show(this,
@@ -553,7 +553,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 try
                 {
                     App.IsAppExitByUser = true;
-                    var exePath = Process.GetCurrentProcess().MainModule.FileName;
+                    var exePath = AppPaths.GetLaunchTargetPath();
                     Process.Start(exePath);
                     Application.Current.Shutdown();
                 }

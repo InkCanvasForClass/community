@@ -107,7 +107,7 @@ jobs:
           "rid=$rid" >> $env:GITHUB_OUTPUT
           "mode=$mode" >> $env:GITHUB_OUTPUT
           "self_contained=$($isSelfContained.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          "single_file=$($isSelfContained.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "single_file=false" >> $env:GITHUB_OUTPUT
           "setup_base_name=$setupBaseName" >> $env:GITHUB_OUTPUT
           "setup_name=$setupName" >> $env:GITHUB_OUTPUT
           "setup_path=$setupPath" >> $env:GITHUB_OUTPUT
@@ -124,19 +124,21 @@ jobs:
           RID: ${{ steps.vars.outputs.rid }}
           SELF_CONTAINED: ${{ steps.vars.outputs.self_contained }}
           SINGLE_FILE: ${{ steps.vars.outputs.single_file }}
-          PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}
+          VERSION: ${{ steps.vars.outputs.version }}
+          PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
         run: |
+          $appPublishDir = Join-Path $env:PACKAGE_DIR "runtimes/_icc_bootstrap/app/$env:VERSION"
           $publishArgs = @(
             "Ink Canvas/InkCanvasForClass.csproj",
             "--configuration", "Release",
             "--no-restore",
             "--self-contained", $env:SELF_CONTAINED,
-            "--output", $env:PUBLISH_DIR,
+            "--output", $appPublishDir,
             "-p:Platform=$env:PLATFORM",
             "-p:GitFlow=GitHub Action",
             "-p:PublishSingleFile=$env:SINGLE_FILE",
             "-p:PublishTrimmed=false",
-            "-p:IncludeNativeLibrariesForSelfExtract=$env:SELF_CONTAINED",
+            "-p:IncludeNativeLibrariesForSelfExtract=false",
             "-p:UseMultiToolTask=true",
             "-p:EnforceProcessCountAcrossBuilds=true",
             "-p:RunAnalyzers=false"
@@ -149,6 +151,34 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
+
+      - name: Publish root launcher
+        shell: pwsh
+        env:
+          PLATFORM: ${{ steps.vars.outputs.architecture }}
+          RID: ${{ steps.vars.outputs.rid }}
+          PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
+        run: |
+          $launcherOut = "artifacts/publish/$env:PLATFORM-${{ steps.vars.outputs.mode }}/launcher"
+          $launcherArgs = @(
+            "InkCanvas.Launcher/InkCanvas.Launcher.csproj",
+            "--configuration", "Release",
+            "--no-restore",
+            "--runtime", "win-$env:PLATFORM",
+            "--self-contained", "true",
+            "--output", $launcherOut,
+            "-p:PublishAot=true",
+            "-p:StripSymbols=true",
+            "-p:DebugType=None",
+            "-p:DebugSymbols=false"
+          )
+          dotnet publish @launcherArgs
+          $launcherExe = Join-Path $launcherOut "InkCanvasForClass.exe"
+          if (-not (Test-Path -LiteralPath $launcherExe)) {
+            throw "Root launcher was not published: $launcherExe"
+          }
+          New-Item -ItemType Directory -Force -Path $env:PACKAGE_DIR | Out-Null
+          Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $env:PACKAGE_DIR "InkCanvasForClass.exe") -Force
 
       - name: Install VSTO Runtime
         shell: pwsh
@@ -201,7 +231,8 @@ jobs:
       - name: Build and stage PowerPoint add-in
         shell: pwsh
         env:
-          PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}
+          VERSION: ${{ steps.vars.outputs.version }}
+          APP_PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package/runtimes/_icc_bootstrap/app/${{ steps.vars.outputs.version }}
         run: |
           msbuild "InkCanvas.PowerPointAddIn/InkCanvas.PowerPointAddIn.csproj" `
             /p:Configuration=Release `
@@ -214,7 +245,7 @@ jobs:
             exit $LASTEXITCODE
           }
 
-          $pptAgentDir = Join-Path $env:PUBLISH_DIR "ppt-agent"
+          $pptAgentDir = Join-Path $env:APP_PUBLISH_DIR "ppt-agent"
           $contractsPath = "InkCanvas.PPTAgent.Contracts/bin/Release/netstandard2.0/InkCanvas.PPTAgent.Contracts.dll"
           if (-not (Test-Path -LiteralPath $contractsPath)) {
             throw "Missing PPT agent contracts: $contractsPath"
@@ -234,27 +265,36 @@ jobs:
       - name: Verify published application
         shell: pwsh
         env:
-          PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}
+          VERSION: ${{ steps.vars.outputs.version }}
+          PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
         run: |
-          $exePath = Join-Path $env:PUBLISH_DIR "InkCanvasForClass.exe"
-          if (-not (Test-Path -LiteralPath $exePath)) {
-            throw "Published application is missing: $exePath"
+          $appExe = Join-Path $env:PACKAGE_DIR "runtimes/_icc_bootstrap/app/$env:VERSION/InkCanvasForClass.exe"
+          $launcherExe = Join-Path $env:PACKAGE_DIR "InkCanvasForClass.exe"
+          if (-not (Test-Path -LiteralPath $appExe)) {
+            throw "Published application is missing: $appExe"
+          }
+          if (-not (Test-Path -LiteralPath $launcherExe)) {
+            throw "Published launcher is missing: $launcherExe"
           }
 
-          $file = Get-Item -LiteralPath $exePath
+          $file = Get-Item -LiteralPath $appExe
+          $launcher = Get-Item -LiteralPath $launcherExe
           Write-Host "Published executable: $($file.FullName) ($($file.Length) bytes)"
+          Write-Host "Published launcher: $($launcher.FullName) ($($launcher.Length) bytes)"
 
       - name: Stage installer payload
         shell: pwsh
         env:
-          PUBLISH_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}
+          PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
+          VERSION: ${{ steps.vars.outputs.version }}
         run: |
           New-Item -ItemType Directory -Force -Path "release" | Out-Null
-          Copy-Item "$env:PUBLISH_DIR/*" "release/" -Recurse -Force
+          Copy-Item "$env:PACKAGE_DIR/*" "release/" -Recurse -Force
 
           $requiredFiles = @(
             "release/InkCanvasForClass.exe",
-            "release/ppt-agent/InkCanvas.PowerPointAddIn.dll"
+            "release/runtimes/_icc_bootstrap/app/$env:VERSION/InkCanvasForClass.exe",
+            "release/runtimes/_icc_bootstrap/app/$env:VERSION/ppt-agent/InkCanvas.PowerPointAddIn.dll"
           )
           foreach ($path in $requiredFiles) {
             if (-not (Test-Path -LiteralPath $path)) {

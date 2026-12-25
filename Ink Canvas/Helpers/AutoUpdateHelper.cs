@@ -25,7 +25,8 @@ namespace Ink_Canvas.Helpers
     {
         // 定义超时时间为10秒
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
-        private static readonly string updatesFolderPath = Path.Combine(AppContext.BaseDirectory, "AutoUpdate");
+        private static string UpdateCachePath => AppPaths.GetUpdateCacheDirectory(App.RootPath);
+        private static string UpdateStagingPath => AppPaths.GetUpdateStagingDirectory(App.RootPath);
         private static string statusFilePath;
         private static readonly HashSet<string> UpdateFilesToOverwrite = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -255,12 +256,12 @@ namespace Ink_Canvas.Helpers
             string arch = IsX64UpdatePackageSelected() ? "_x64" : "";
             string runtime = IsSelfContainedUpdatePackageSelected() ? "_selfcontained" : "";
             string name = $"DownloadV{v}{arch}{runtime}Status.txt";
-            return Path.Combine(updatesFolderPath, name);
+            return Path.Combine(UpdateCachePath, name);
         }
 
         public static string GetLocalUpdateZipFilePath(string version)
         {
-            return Path.Combine(updatesFolderPath, GetUpdateZipFileName(version));
+            return Path.Combine(UpdateCachePath, GetUpdateZipFileName(version));
         }
 
         private static bool ContainsRuntimeMarker(string text, string runtime, string displayVersion)
@@ -1541,6 +1542,123 @@ namespace Ink_Canvas.Helpers
             return null;
         }
 
+        internal static string BuildManifestUrlFromPackageUrl(string packageUrl)
+        {
+            if (string.IsNullOrWhiteSpace(packageUrl)) return null;
+            int queryIndex = packageUrl.IndexOf('?');
+            string pathPart = queryIndex >= 0 ? packageUrl.Substring(0, queryIndex) : packageUrl;
+            const string zipExtension = ".zip";
+            if (!pathPart.EndsWith(zipExtension, StringComparison.OrdinalIgnoreCase)) return null;
+            return pathPart.Substring(0, pathPart.Length - zipExtension.Length) + ".manifest.json";
+        }
+
+        private static List<UpdateDownloadCandidate> BuildIncrementalDownloadCandidates(
+            string version,
+            IEnumerable<UpdateLineGroup> groups)
+        {
+            var candidates = new List<UpdateDownloadCandidate>();
+            if (groups == null) return candidates;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var group in groups)
+            {
+                if (group == null || string.IsNullOrWhiteSpace(group.DownloadUrlFormat)) continue;
+                string packageUrl = group.DownloadUrlFormat.Contains("{0}")
+                    ? string.Format(group.DownloadUrlFormat, version)
+                    : group.DownloadUrlFormat;
+                if (!group.IsDirectDownloadUrl)
+                    packageUrl = AppendUpdatePackageSuffixBeforeZipExtension(packageUrl);
+
+                string manifestUrl = BuildManifestUrlFromPackageUrl(packageUrl);
+                AddCandidate(
+                    candidates,
+                    seen,
+                    group.GroupName ?? "未知线路",
+                    packageUrl,
+                    manifestUrl);
+
+                // Smart Update and GitHub API often return only the ZIP URL. Pair that exact
+                // package URL with the official release manifest (and common proxies) so range
+                // download can still use the primary CDN selected by smart update.
+                if (!group.IsDirectDownloadUrl && !string.IsNullOrWhiteSpace(manifestUrl))
+                    continue;
+
+                string packageName = Path.GetFileName(GetUpdateZipFileName(version));
+                string manifestName = packageName.Replace(".zip", ".manifest.json");
+                string repo = GetUpdateChannelForManifest() == UpdateChannel.Release
+                    ? "community"
+                    : "community-beta";
+                string releasePath = $"https://github.com/InkCanvasForClass/{repo}/releases/download/{version}/{manifestName}";
+                string releasePackagePath = $"https://github.com/InkCanvasForClass/{repo}/releases/download/{version}/{packageName}";
+                string[] manifestFallbacks =
+                {
+                    "https://gh-proxy.org/" + releasePath,
+                    "https://hk.gh-proxy.org/" + releasePath,
+                    releasePath
+                };
+                foreach (string fallbackManifest in manifestFallbacks)
+                {
+                    if (string.Equals(fallbackManifest, manifestUrl, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    AddCandidate(
+                        candidates,
+                        seen,
+                        (group.GroupName ?? "未知线路") + " (Release manifest)",
+                        packageUrl,
+                        fallbackManifest);
+                }
+
+                string[] packageFallbacks =
+                {
+                    "https://gh-proxy.org/" + releasePackagePath,
+                    "https://hk.gh-proxy.org/" + releasePackagePath,
+                    releasePackagePath
+                };
+                foreach (string fallbackPackage in packageFallbacks)
+                {
+                    string prefix = fallbackPackage.Substring(0, fallbackPackage.LastIndexOf('/') + 1);
+                    AddCandidate(
+                        candidates,
+                        seen,
+                        (group.GroupName ?? "未知线路") + " (Release package)",
+                        fallbackPackage,
+                        prefix + manifestName);
+                }
+            }
+
+            return candidates;
+        }
+
+        private static UpdateChannel GetUpdateChannelForManifest()
+        {
+            try
+            {
+                return MainWindow.Settings?.Startup?.UpdateChannel ?? UpdateChannel.Release;
+            }
+            catch
+            {
+                return UpdateChannel.Release;
+            }
+        }
+
+        private static void AddCandidate(
+            List<UpdateDownloadCandidate> candidates,
+            HashSet<string> seen,
+            string groupName,
+            string packageUrl,
+            string manifestUrl)
+        {
+            if (string.IsNullOrWhiteSpace(manifestUrl)) return;
+            string key = packageUrl + "\n" + manifestUrl;
+            if (!seen.Add(key)) return;
+            candidates.Add(new UpdateDownloadCandidate
+            {
+                GroupName = groupName,
+                PackageUrl = packageUrl,
+                ManifestUrl = manifestUrl
+            });
+        }
+
         // 使用多线路组下载新版（支持自动切换）
         public static async Task<bool> DownloadSetupFileWithFallback(string version, List<UpdateLineGroup> groups, Action<double, string> progressCallback = null)
         {
@@ -1550,6 +1668,15 @@ namespace Ink_Canvas.Helpers
             {
                 version = NormalizeVersionForUpdate(version);
                 statusFilePath = GetUpdateDownloadStatusFilePath(version);
+
+                if (VersionedUpdateManager.IsPreparedInstall(version))
+                {
+                    SaveDownloadStatus(true);
+                    SetDownloadFailure(DownloadFailureReason.None);
+                    LogHelper.WriteLogToFile($"AutoUpdate | 版本 {version} 的增量更新已准备完成");
+                    progressCallback?.Invoke(100, "增量更新已准备完成");
+                    return true;
+                }
 
                 // 状态文件说"已下载"但 zip 不存在（用户/杀软清理过 Updates 目录），
                 // 不能短路返回成功——必须重新下载，否则 InstallNewVersionApp 找不到文件。
@@ -1571,11 +1698,31 @@ namespace Ink_Canvas.Helpers
                     LogHelper.WriteLogToFile("AutoUpdate | 状态文件存在但 zip 缺失，重新下载", LogHelper.LogType.Warning);
                 }
 
-                // 确保更新目录存在
-                if (!Directory.Exists(updatesFolderPath))
+                if (GetUpdateBranch() == "net10")
                 {
-                    Directory.CreateDirectory(updatesFolderPath);
-                    LogHelper.WriteLogToFile($"AutoUpdate | 创建更新目录: {updatesFolderPath}");
+                    var incrementalCandidates = BuildIncrementalDownloadCandidates(version, groups);
+                    if (incrementalCandidates.Count > 0 &&
+                        await VersionedUpdateManager.TryDownloadIncrementalUpdateAsync(
+                            version,
+                            incrementalCandidates,
+                            progressCallback,
+                            session.Token))
+                    {
+                        SaveDownloadStatus(true);
+                        SetDownloadFailure(DownloadFailureReason.None);
+                        LogHelper.WriteLogToFile($"AutoUpdate | 版本 {version} 已通过哈希差分增量下载");
+                        return true;
+                    }
+                    LogHelper.WriteLogToFile(
+                        "AutoUpdate | 增量清单不可用或下载失败，回退到完整 ZIP 下载",
+                        LogHelper.LogType.Warning);
+                }
+
+                // 确保更新目录存在
+                if (!Directory.Exists(UpdateCachePath))
+                {
+                    Directory.CreateDirectory(UpdateCachePath);
+                    LogHelper.WriteLogToFile($"AutoUpdate | 创建更新目录: {UpdateCachePath}");
                 }
 
                 string zipFilePath = GetLocalUpdateZipFilePath(version);
@@ -1645,7 +1792,19 @@ namespace Ink_Canvas.Helpers
 
                     if (downloadSuccess)
                     {
+                        if (VersionedUpdateManager.TryGetExpectedPackageSha256(version, out string expectedHash) &&
+                            !VersionedUpdatePlan.FileMatchesSha256(zipFilePath, expectedHash))
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"AutoUpdate | 完整安装包 SHA-256 与更新清单不一致: {zipFilePath}",
+                                LogHelper.LogType.Error);
+                            try { File.Delete(zipFilePath); } catch { }
+                            SetDownloadFailure(DownloadFailureReason.IntegrityCheckFailed);
+                            continue;
+                        }
+
                         SaveDownloadStatus(true);
+                        SetDownloadFailure(DownloadFailureReason.None);
                         LogHelper.WriteLogToFile($"AutoUpdate | 从线路组 {group.GroupName} 下载成功");
                         progressCallback?.Invoke(100, "下载完成");
                         return true;
@@ -2249,6 +2408,25 @@ namespace Ink_Canvas.Helpers
                     LogHelper.WriteLogToFile($"更新前自动备份设置时出错: {ex.Message}", LogHelper.LogType.Error);
                 }
 
+                if (VersionedUpdateManager.IsPreparedInstall(version))
+                {
+                    if (VersionedUpdateManager.TryLaunchPreparedInstall(version, isInSilence, out string launchError))
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdate | 已启动版本 {version} 的版本化更新事务");
+                        App.IsAppExitByUser = true;
+                        Application.Current.Dispatcher.Invoke(() =>
+                        {
+                            Application.Current.Shutdown();
+                        });
+                        return;
+                    }
+
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 启动已准备的增量更新失败，将尝试沿用整包安装: {launchError}",
+                        LogHelper.LogType.Warning);
+                }
+
                 string zipFilePath = GetLocalUpdateZipFilePath(version);
                 LogHelper.WriteLogToFile($"AutoUpdate | 检查ZIP文件: {zipFilePath}");
 
@@ -2266,8 +2444,12 @@ namespace Ink_Canvas.Helpers
                 }
                 LogHelper.WriteLogToFile($"AutoUpdate | ZIP文件大小: {fileInfo.Length} 字节");
 
-                // 单文件发布时 AppContext.BaseDirectory 指向临时解压目录，需要用 ProcessPath 获取 exe 真实所在目录
-                string currentAppDir = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+                // Legacy/full-package updates always target the shared install root. The package's
+                // root launcher + runtimes/_icc_bootstrap payload can then bootstrap a versioned layout,
+                // while old flat installations see the same root path they used before.
+                string currentAppDir = !string.IsNullOrWhiteSpace(App.RootPath)
+                    ? AppPaths.NormalizeDirectory(App.RootPath)
+                    : Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
                 string appPath = Process.GetCurrentProcess().MainModule.FileName;
                 int currentProcessId = Process.GetCurrentProcess().Id;
 
@@ -2276,7 +2458,7 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile($"AutoUpdate | 静默更新模式: {isInSilence}");
 
                 // 创建解压目录
-                string extractPath = Path.Combine(updatesFolderPath, $"Extract_{version}");
+                string extractPath = Path.Combine(UpdateStagingPath, $"Extract_{version}");
                 if (Directory.Exists(extractPath))
                 {
                     try
@@ -2639,8 +2821,9 @@ namespace Ink_Canvas.Helpers
                     }
 
                     // 删除ZIP文件
-                    string zipFile = Path.Combine(updatesFolderPath, "InkCanvasForClass.CE.*.zip");
-                    string[] zipFiles = Directory.GetFiles(updatesFolderPath, "InkCanvasForClass.CE.*.zip");
+                    string[] zipFiles = Directory.Exists(UpdateCachePath)
+                        ? Directory.GetFiles(UpdateCachePath, "InkCanvasForClass.CE.*.zip")
+                        : Array.Empty<string>();
                     foreach (string zip in zipFiles)
                     {
                         try
@@ -3031,22 +3214,7 @@ namespace Ink_Canvas.Helpers
         // 删除更新文件夹
         public static void DeleteUpdatesFolder()
         {
-            try
-            {
-                if (Directory.Exists(updatesFolderPath))
-                {
-                    foreach (string file in Directory.GetFiles(updatesFolderPath, "*", SearchOption.AllDirectories))
-                    {
-                        try { File.Delete(file); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-                    }
-                    foreach (string dir in Directory.GetDirectories(updatesFolderPath))
-                    {
-                        try { Directory.Delete(dir, true); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-                    }
-                    try { Directory.Delete(updatesFolderPath, true); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-                }
-            }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            VersionedUpdateManager.CleanupTemporaryUpdateData();
         }
 
         // 版本修复方法，强制下载并安装指定通道的最新版本

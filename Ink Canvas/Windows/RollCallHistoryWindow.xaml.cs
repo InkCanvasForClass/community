@@ -29,7 +29,7 @@ namespace Ink_Canvas
         {
             try
             {
-                string configsFolder = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Configs");
+                string configsFolder = System.IO.Path.Combine(App.RootPath, "Configs");
                 string historyJsonPath = System.IO.Path.Combine(configsFolder, "RollCallHistory.json");
 
                 if (!File.Exists(historyJsonPath))
