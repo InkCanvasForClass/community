@@ -20,6 +20,8 @@ namespace Ink_Canvas
         private DispatcherTimer _boardTouchpadWheelTimer;
         private const int BoardWmMouseWheel = 0x020a;
         private const int BoardWmMouseHWheel = 0x020e;
+        private static readonly TimeSpan BoardWheelGestureIdleDelay =
+            TimeSpan.FromMilliseconds(900);
         private long _zoomDiagWheelSequence;
         private long _zoomDiagCurrentWheelSequence;
         private long _zoomDiagWheelBurstStartedTicks;
@@ -40,7 +42,8 @@ namespace Ink_Canvas
                     _boardTouchpad = new TouchpadManipulation(_boardTouchpadSource,
                         () => IsCanvasWheelNavigationAllowed && IsVisible
                             && IsBoardCanvasPoint(Mouse.GetPosition(this)),
-                        GetBoardTouchpadGestureOptions, ApplyNativeBoardTouchpadDelta, EndBoardTouchpadGesture);
+                        GetBoardTouchpadGestureOptions, ApplyNativeBoardTouchpadDelta,
+                        () => EndBoardTouchpadGestureFromEvent("native-touchpad"));
                 }
                 catch (Exception ex) when (ex is COMException || ex is UnauthorizedAccessException
                     || ex is System.ComponentModel.Win32Exception)
@@ -50,15 +53,24 @@ namespace Ink_Canvas
                 }
             };
             // Commit before another input changes ink, history, tool, or page.
-            PreviewMouseDown += (s, e) => EndBoardTouchpadGesture();
-            PreviewStylusDown += (s, e) => EndBoardTouchpadGesture();
-            PreviewTouchDown += (s, e) => EndBoardTouchpadGesture();
-            PreviewKeyDown += (s, e) => EndBoardTouchpadGesture();
-            Deactivated += (s, e) => EndBoardTouchpadGesture();
-            SizeChanged += (s, e) => EndBoardTouchpadGesture();
+            PreviewMouseDown += (s, e) =>
+            {
+                if (_isBoardWheelGesture && e.ChangedButton == MouseButton.Middle)
+                    return;
+                EndBoardTouchpadGestureFromEvent("mouse-down");
+            };
+            PreviewStylusDown += (s, e) => EndBoardTouchpadGestureFromEvent("stylus-down");
+            PreviewTouchDown += (s, e) => EndBoardTouchpadGestureFromEvent("touch-down");
+            PreviewKeyDown += (s, e) =>
+            {
+                if (!IsBoardWheelModifierKey(e.Key))
+                    EndBoardTouchpadGestureFromEvent("key-down");
+            };
+            Deactivated += (s, e) => EndBoardTouchpadGestureFromEvent("deactivated");
+            SizeChanged += (s, e) => EndBoardTouchpadGestureFromEvent("size-changed");
             Closed += (s, e) =>
             {
-                EndBoardTouchpadGesture();
+                EndBoardTouchpadGestureFromEvent("closed");
                 _boardTouchpad?.Dispose();
                 _boardTouchpad = null;
                 _boardTouchpadSource?.RemoveHook(BoardTouchpadWndProc);
@@ -76,6 +88,20 @@ namespace Ink_Canvas
                 hit = VisualTreeHelper.GetParent(hit);
             }
             return false;
+        }
+
+        private static bool IsBoardWheelModifierKey(Key key) =>
+            key is Key.LeftCtrl or Key.RightCtrl
+                or Key.LeftAlt or Key.RightAlt
+                or Key.LeftShift or Key.RightShift
+                or Key.LWin or Key.RWin;
+
+        private void EndBoardTouchpadGestureFromEvent(string trigger)
+        {
+            if (!_isBoardTouchpadGesture)
+                return;
+            _zoomDiagEndTrigger = trigger;
+            EndBoardTouchpadGesture();
         }
 
         private bool IsCanvasWheelNavigationAllowed =>
@@ -210,9 +236,9 @@ namespace Ink_Canvas
             if (!_isBoardTouchpadGesture) _isBoardWheelGesture = false;
             if (_isBoardTouchpadGesture)
             {
-                _boardTouchpadWheelTimer ??= new DispatcherTimer(DispatcherPriority.Input)
+                _boardTouchpadWheelTimer ??= new DispatcherTimer(DispatcherPriority.Background)
                 {
-                    Interval = TimeSpan.FromMilliseconds(250)
+                    Interval = BoardWheelGestureIdleDelay
                 };
                 _boardTouchpadWheelTimer.Stop();
                 _boardTouchpadWheelTimer.Tick -= BoardTouchpadWheelCompleted;

@@ -31,6 +31,7 @@ namespace Ink_Canvas.Ink.Gpu
             public long OtherFrames;
             public long LoadedTiles;
             public long UnloadedTiles;
+            public long CompactedTiles;
             public long PresentSkippedFrames;
             public long SceneBuildsAtStart;
             public int PeakResidentTiles;
@@ -100,6 +101,7 @@ namespace Ink_Canvas.Ink.Gpu
                 OtherFrames = 0;
                 LoadedTiles = 0;
                 UnloadedTiles = 0;
+                CompactedTiles = 0;
                 PresentSkippedFrames = 0;
                 SceneBuildsAtStart = 0;
                 PeakResidentTiles = 0;
@@ -941,6 +943,7 @@ namespace Ink_Canvas.Ink.Gpu
                 _zoomDiagSession.OtherFrames++;
             _zoomDiagSession.LoadedTiles += metrics.LoadedTiles;
             _zoomDiagSession.UnloadedTiles += metrics.UnloadedTiles;
+            _zoomDiagSession.CompactedTiles += metrics.CompactedTiles;
             if (metrics.PresentSkipped > 0)
                 _zoomDiagSession.PresentSkippedFrames++;
             if (metrics.ResidentAfter > _zoomDiagSession.PeakResidentTiles)
@@ -1098,6 +1101,8 @@ namespace Ink_Canvas.Ink.Gpu
                     $"compositeMs={GpuInkZoomDiagnostics.Number(metrics.CompositeMs)} " +
                     $"presentMs={GpuInkZoomDiagnostics.Number(metrics.PresentMs)} " +
                     $"loaded={metrics.LoadedTiles} unloaded={metrics.UnloadedTiles} " +
+                    $"compacted={metrics.CompactedTiles} " +
+                    $"compaction={metrics.CompactionActive} " +
                     $"presentSkipped={metrics.PresentSkipped} " +
                     $"resident={metrics.ResidentBefore}->{metrics.ResidentAfter} " +
                     $"textures={metrics.ResidentTextures} " +
@@ -1122,7 +1127,8 @@ namespace Ink_Canvas.Ink.Gpu
                     $"planMs={GpuInkZoomDiagnostics.Number(metrics.PlanMs)} " +
                     $"presentMs={GpuInkZoomDiagnostics.Number(metrics.PresentMs)} " +
                     $"loaded={metrics.LoadedTiles} resident={metrics.ResidentBefore}->{metrics.ResidentAfter} " +
-                    $"pending={metrics.PendingTiles}",
+                    $"compacted={metrics.CompactedTiles} " +
+                    $"compaction={metrics.CompactionActive} pending={metrics.PendingTiles}",
                     250);
             }
 
@@ -1192,6 +1198,7 @@ namespace Ink_Canvas.Ink.Gpu
                 $"levels={levelRange} " +
                 $"loaded={_zoomDiagSession.LoadedTiles} " +
                 $"unloaded={_zoomDiagSession.UnloadedTiles} " +
+                $"compacted={_zoomDiagSession.CompactedTiles} " +
                 $"presentSkipped={_zoomDiagSession.PresentSkippedFrames} " +
                 $"peakResident={_zoomDiagSession.PeakResidentTiles} " +
                 $"peakTextureMiB={GpuInkZoomDiagnostics.Number(_zoomDiagSession.PeakTextureBytes / 1048576.0, "F2")} " +

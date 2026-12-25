@@ -54,6 +54,12 @@ namespace Ink_Canvas
         private bool _canvasGestureDeferredActive;
         private bool _canvasGestureDeferredGpuOnly;
         private bool _canvasGestureCompactAffineHistory;
+        private bool _deferStrokeInitialHistoryForCompactAffine;
+        private HashSet<Stroke> _deferredStrokeInitialHistory =
+            new(ReferenceEqualityComparer.Instance);
+        private HashSet<Stroke> DeferredStrokeInitialHistory =>
+            _deferredStrokeInitialHistory ??=
+                new HashSet<Stroke>(ReferenceEqualityComparer.Instance);
         private CompactAffineGestureHistory _canvasGestureCommittedAffine;
         private long _zoomDiagDeferredSession;
         private long _zoomDiagDeferredUpdates;
@@ -248,8 +254,52 @@ namespace Ink_Canvas
             if (stroke?.DrawingAttributes == null) return;
             if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0) return;
             var da = stroke.DrawingAttributes;
-            da.Width = Math.Clamp(da.Width * scaleX, DrawingAttributes.MinWidth, DrawingAttributes.MaxWidth);
-            da.Height = Math.Clamp(da.Height * scaleY, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
+            var tip = da.StylusTipTransform;
+            double tipScaleX = Math.Sqrt(tip.M11 * tip.M11 + tip.M12 * tip.M12);
+            double tipScaleY = Math.Sqrt(tip.M21 * tip.M21 + tip.M22 * tip.M22);
+            if (!double.IsFinite(tipScaleX) || !double.IsFinite(tipScaleY)
+                || tipScaleX <= 1e-12 || tipScaleY <= 1e-12)
+            {
+                da.Width = Math.Clamp(
+                    da.Width * scaleX,
+                    DrawingAttributes.MinWidth,
+                    DrawingAttributes.MaxWidth);
+                da.Height = Math.Clamp(
+                    da.Height * scaleY,
+                    DrawingAttributes.MinHeight,
+                    DrawingAttributes.MaxHeight);
+                return;
+            }
+
+            double desiredWidth = da.Width * tipScaleX * scaleX;
+            double desiredHeight = da.Height * tipScaleY * scaleY;
+            double width = Math.Clamp(
+                desiredWidth,
+                DrawingAttributes.MinWidth,
+                DrawingAttributes.MaxWidth);
+            double height = Math.Clamp(
+                desiredHeight,
+                DrawingAttributes.MinHeight,
+                DrawingAttributes.MaxHeight);
+            double residualScaleX = desiredWidth / width;
+            double residualScaleY = desiredHeight / height;
+            if (!double.IsFinite(residualScaleX) || !double.IsFinite(residualScaleY)
+                || residualScaleX <= 1e-12 || residualScaleY <= 1e-12)
+                return;
+
+            double unitM11 = tip.M11 / tipScaleX;
+            double unitM12 = tip.M12 / tipScaleX;
+            double unitM21 = tip.M21 / tipScaleY;
+            double unitM22 = tip.M22 / tipScaleY;
+            da.Width = width;
+            da.Height = height;
+            da.StylusTipTransform = new Matrix(
+                unitM11 * residualScaleX,
+                unitM12 * residualScaleX,
+                unitM21 * residualScaleY,
+                unitM22 * residualScaleY,
+                tip.OffsetX,
+                tip.OffsetY);
         }
 
         internal static void RotateStrokeTipIfNeeded(Stroke stroke, double angleDeg)
@@ -517,6 +567,10 @@ namespace Ink_Canvas
 
             _isApplyingCanvasGesture = true;
             string diagOutcome = "ok";
+            double transformMs = 0;
+            double tipMs = 0;
+            double clearMs = 0;
+            double batchEndMs = 0;
             try
             {
                 if (changed && inkCanvas != null)
@@ -533,21 +587,47 @@ namespace Ink_Canvas
                     try
                     {
                         double angleDeg = Math.Atan2(matrix.M12, matrix.M11) * (180.0 / Math.PI);
-                        foreach (Stroke stroke in inkCanvas.Strokes)
-                            stroke.Transform(matrix, false);
+                        long transformStarted = GpuInkZoomDiagnostics.StartTiming();
+                        bool previousDefer =
+                            _deferStrokeInitialHistoryForCompactAffine;
+                        _deferStrokeInitialHistoryForCompactAffine =
+                            previousDefer || captureCompactAffine;
+                        try
+                        {
+                            inkCanvas.Strokes.Transform(matrix, false);
+                        }
+                        finally
+                        {
+                            _deferStrokeInitialHistoryForCompactAffine =
+                                previousDefer;
+                        }
+                        double rotateMs = 0;
                         // Commit final widths and nib rotation inside the same GPU batch so position,
                         // width, and highlighter angle update atomically before preview clears.
+                        long tipStarted = GpuInkZoomDiagnostics.StartTiming();
                         CommitGestureTipPreview();
+                        tipMs = GpuInkZoomDiagnostics.ElapsedMilliseconds(tipStarted);
                         if (Math.Abs(angleDeg) > 1e-4)
                         {
+                            long rotateStarted = GpuInkZoomDiagnostics.StartTiming();
                             foreach (Stroke stroke in inkCanvas.Strokes)
                                 RotateStrokeTipIfNeeded(stroke, angleDeg);
+                            rotateMs = GpuInkZoomDiagnostics.ElapsedMilliseconds(rotateStarted);
                         }
+                        transformMs =
+                            GpuInkZoomDiagnostics.ElapsedMilliseconds(transformStarted)
+                            - tipMs - rotateMs;
+                        tipMs += rotateMs;
+                        long clearStarted = GpuInkZoomDiagnostics.StartTiming();
                         _gpuInkHost?.ClearPreviewTransform();
+                        clearMs = GpuInkZoomDiagnostics.ElapsedMilliseconds(clearStarted);
                     }
                     finally
                     {
+                        long batchEndStarted = GpuInkZoomDiagnostics.StartTiming();
                         _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                        batchEndMs =
+                            GpuInkZoomDiagnostics.ElapsedMilliseconds(batchEndStarted);
                     }
                     if (!wasGpuOnly)
                         TransformCanvasImages(matrix);
@@ -596,6 +676,10 @@ namespace Ink_Canvas
                     $"outcome={diagOutcome} gpuOnly={wasGpuOnly} changed={changed} " +
                     $"strokes={diagStrokeCount} draws={diagDrawsBefore}->{drawsAfter} " +
                     $"sceneBuilds={diagBuildsBefore}->{buildsAfter} " +
+                    $"modelMs={GpuInkZoomDiagnostics.Milliseconds(transformMs)} " +
+                    $"tipMs={GpuInkZoomDiagnostics.Milliseconds(tipMs)} " +
+                    $"clearMs={GpuInkZoomDiagnostics.Milliseconds(clearMs)} " +
+                    $"batchEndMs={GpuInkZoomDiagnostics.Milliseconds(batchEndMs)} " +
                     $"matrix={GpuInkZoomDiagnostics.Matrix(matrix)} " +
                     $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
                     $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}";
@@ -878,7 +962,6 @@ namespace Ink_Canvas
             Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms)
         {
             if (movedStrokes == null || movedStrokes.Count == 0) return;
-            var presentStrokes = new HashSet<Stroke>(inkCanvas.Strokes, ReferenceEqualityComparer.Instance);
             bool affineChain = timeMachine.CanChainAffineManipulation(movedStrokes);
             var chainRootAfterPoints = affineChain
                 ? null
@@ -889,10 +972,17 @@ namespace Ink_Canvas
                     : null;
             foreach (var stroke in movedStrokes)
             {
-                if (!presentStrokes.Contains(stroke)) continue;
-                var afterPoints = stroke.StylusPoints.Clone();
-                StrokeInitialHistory[stroke] = afterPoints;
-                if (chainRootAfterPoints != null) chainRootAfterPoints[stroke] = afterPoints;
+                if (affineChain)
+                {
+                    StrokeInitialHistory.Remove(stroke);
+                    DeferredStrokeInitialHistory.Add(stroke);
+                }
+                else
+                {
+                    var afterPoints = stroke.StylusPoints.Clone();
+                    StrokeInitialHistory[stroke] = afterPoints;
+                    chainRootAfterPoints[stroke] = afterPoints;
+                }
                 if (beforeAttributes != null
                     && beforeAttributes.TryGetValue(stroke, out var before))
                 {
@@ -917,7 +1007,6 @@ namespace Ink_Canvas
             int diagSourceStrokes = _canvasGestureStrokePoints.Count;
             var compactAffine = _canvasGestureCommittedAffine;
             _canvasGestureCommittedAffine = null;
-            var presentStrokes = new HashSet<Stroke>(inkCanvas.Strokes, ReferenceEqualityComparer.Instance);
             var elements = new Dictionary<UIElement, Tuple<Transform, Transform>>();
             if (_canvasGestureElementTransforms != null)
                 foreach (var item in _canvasGestureElementTransforms)
@@ -946,6 +1035,7 @@ namespace Ink_Canvas
                 return;
             }
 
+            var presentStrokes = new HashSet<Stroke>(inkCanvas.Strokes, ReferenceEqualityComparer.Instance);
             var points = new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
             var attributes = new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
             foreach (var item in _canvasGestureStrokePoints)

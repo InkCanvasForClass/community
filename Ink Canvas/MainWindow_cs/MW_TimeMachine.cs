@@ -559,6 +559,7 @@ namespace Ink_Canvas
                 stroke.StylusPointsReplaced -= Stroke_StylusPointsReplaced;
                 stroke.DrawingAttributesChanged -= Stroke_DrawingAttributesChanged;
                 StrokeInitialHistory.Remove(stroke);
+                DeferredStrokeInitialHistory.Remove(stroke);
 
                 // 清理绘制属性历史记录中的已移除笔画，防止内存泄漏
                 DrawingAttributesHistory.Remove(stroke);
@@ -573,6 +574,7 @@ namespace Ink_Canvas
                 stroke.StylusPointsChanged += Stroke_StylusPointsChanged;
                 stroke.StylusPointsReplaced += Stroke_StylusPointsReplaced;
                 stroke.DrawingAttributesChanged += Stroke_DrawingAttributesChanged;
+                DeferredStrokeInitialHistory.Remove(stroke);
                 StrokeInitialHistory[stroke] = stroke.StylusPoints.Clone();
             }
 
@@ -699,6 +701,18 @@ namespace Ink_Canvas
         /// </remarks>
         private void Stroke_StylusPointsReplaced(object sender, StylusPointsReplacedEventArgs e)
         {
+            if (_deferStrokeInitialHistoryForCompactAffine
+                || _isCommittingBoardRoaming)
+                return;
+            if (sender is Stroke stroke
+                && DeferredStrokeInitialHistory.Remove(stroke))
+            {
+                StrokeInitialHistory[stroke] =
+                    _currentCommitType == CommitReason.CodeInput
+                        ? e.NewStylusPoints.Clone()
+                        : e.PreviousStylusPoints.Clone();
+                return;
+            }
             StrokeInitialHistory[sender as Stroke] = e.NewStylusPoints.Clone();
         }
 
@@ -718,6 +732,13 @@ namespace Ink_Canvas
         {
             // 漫游和原始双指手势在收尾时统一提交历史，不重复克隆点集。
             if (_isCommittingBoardRoaming || _isApplyingCanvasGesture) return;
+            if (sender is Stroke deferredStroke
+                && DeferredStrokeInitialHistory.Remove(deferredStroke))
+            {
+                StrokeInitialHistory[deferredStroke] =
+                    deferredStroke.StylusPoints.Clone();
+                return;
+            }
 
             if (IsCurrentPageFrozen && _currentCommitType != CommitReason.CodeInput)
             {

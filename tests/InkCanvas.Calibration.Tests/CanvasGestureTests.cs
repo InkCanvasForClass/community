@@ -65,6 +65,7 @@ namespace InkCanvas.Calibration.Tests
                     DcompBitmapGenerationsRefreshAfterScaleSettle,
                     GpuDcompZoomInUnloadsOldTileLevel,
                     GpuLongZoomRebasesPreviewBitmap,
+                    GpuExtremeWheelZoomRoundTripPreservesHighlighter,
                     GpuPurePanKeepsBitmapWithoutVectorRefresh,
                     GpuSmallSceneKeepsExactVectorPreview,
                     AnnotationGestureToMultiTouchWritingSettlesDryInk,
@@ -783,7 +784,7 @@ namespace InkCanvas.Calibration.Tests
                               || host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped > 0),
                         "Continuous Ctrl+wheel rebuilt vectors instead of resampling the same bitmap");
 
-                    PumpFor(TimeSpan.FromMilliseconds(320));
+                    PumpFor(TimeSpan.FromMilliseconds(1000));
                     Check(!Field<bool>(host, "_dcompTexturePreviewActive")
                           && Field<bool>(host, "_heldDcompTexturePreview")
                           && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement,
@@ -802,7 +803,7 @@ namespace InkCanvas.Calibration.Tests
                               || host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped > 0),
                         "A later Ctrl+wheel inside the hold window rebuilt vectors instead of resuming the bitmap");
 
-                    PumpFor(TimeSpan.FromMilliseconds(320));
+                    PumpFor(TimeSpan.FromMilliseconds(1000));
                     Check(!Field<bool>(host, "_dcompTexturePreviewActive")
                           && Field<bool>(host, "_heldDcompTexturePreview")
                           && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement,
@@ -1040,7 +1041,6 @@ namespace InkCanvas.Calibration.Tests
                           && host.Engine.ExactFullRenderGeneration == generation
                           && host.Engine.PreviewSceneSegmentCount == 0
                           && shrinkMetrics.Frame > 0
-                          && shrinkMetrics.LoadedTiles > 0
                           && shrinkMetrics.RequestedTiles > 0
                           && shrinkMetrics.PrepareMs >= shrinkMetrics.LoadMs
                           && shrinkMetrics.LoadMs >= shrinkMetrics.PlanMs,
@@ -1233,6 +1233,109 @@ namespace InkCanvas.Calibration.Tests
                           && boundedPixels != null
                           && boundedPixels.Length == boundedWidth * boundedHeight * 4,
                         "Large zoom multiplied bitmap dimensions instead of keeping the viewport pixel budget");
+                }
+                finally
+                {
+                    host?.Dispose();
+                    host = null;
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void GpuExtremeWheelZoomRoundTripPreservesHighlighter()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                using var fixture = new Fixture(TranslationSettings());
+                var highlighter = new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(120, 180, 0.5f),
+                        new StylusPoint(360, 180, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Yellow,
+                        Width = 24,
+                        Height = 8,
+                        StylusTip = StylusTip.Rectangle,
+                        IsHighlighter = true,
+                        IgnorePressure = true
+                    });
+                fixture.Canvas.Strokes.Add(highlighter);
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for extreme wheel zoom test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    byte[] before = host.ReadBackPixels();
+                    Point start = highlighter.StylusPoints[0].ToPoint();
+                    Point end = highlighter.StylusPoints[1].ToPoint();
+                    var center = new Point(240, 180);
+
+                    for (int i = 0; i < 120; i++)
+                    {
+                        Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel",
+                                  120, false, true, center),
+                            "Extreme zoom-in wheel was rejected");
+                    }
+                    Call(fixture.Window, "EndBoardTouchpadGesture");
+
+                    for (int i = 0; i < 120; i++)
+                    {
+                        Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel",
+                                  -120, false, true, center),
+                            "Extreme zoom-out wheel was rejected");
+                    }
+                    Call(fixture.Window, "EndBoardTouchpadGesture");
+                    host.SettleHeldPreviewNow();
+                    host.FlushNow();
+
+                    DrawingAttributes da = highlighter.DrawingAttributes;
+                    Matrix tip = da.StylusTipTransform;
+                    double effectiveWidth =
+                        da.Width * Math.Sqrt(tip.M11 * tip.M11 + tip.M12 * tip.M12);
+                    double effectiveHeight =
+                        da.Height * Math.Sqrt(tip.M21 * tip.M21 + tip.M22 * tip.M22);
+                    Near(highlighter.StylusPoints[0].ToPoint(), start,
+                        "Extreme wheel zoom corrupted highlighter start", 0.01);
+                    Near(highlighter.StylusPoints[1].ToPoint(), end,
+                        "Extreme wheel zoom corrupted highlighter end", 0.01);
+                    Check(Math.Abs(effectiveWidth - 24) < 1e-3
+                          && Math.Abs(effectiveHeight - 8) < 1e-3,
+                        "Extreme wheel zoom corrupted highlighter size: " +
+                        $"effective={effectiveWidth}x{effectiveHeight} " +
+                        $"width={da.Width} height={da.Height} " +
+                        $"tip=[{tip.M11:F6},{tip.M12:F6},{tip.M21:F6},{tip.M22:F6}]");
+                    GpuStrokeCacheEntry entry = GpuStrokeCacheEntry.Build(highlighter);
+                    Check(entry.Kind == GpuStrokeKind.RectNib
+                          && Math.Abs(entry.Points[0].R1 - 12) < 1e-3
+                          && Math.Abs(entry.Points[0].R2 - 4) < 1e-3,
+                        "Extreme wheel zoom corrupted highlighter GPU nib");
+
+                    byte[] after = host.ReadBackPixels();
+                    Check(before != null && after != null && before.Length == after.Length,
+                        "Extreme wheel zoom readback failed");
+                    int mismatches = 0;
+                    for (int i = 3; i < before.Length; i += 4)
+                        if (Math.Abs(before[i] - after[i]) > 12) mismatches++;
+                    Check(mismatches <= 32,
+                        $"Extreme wheel zoom left {mismatches} stale GPU alpha pixels");
                 }
                 finally
                 {

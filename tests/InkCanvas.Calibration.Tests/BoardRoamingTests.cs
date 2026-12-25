@@ -1646,7 +1646,8 @@ namespace InkCanvas.Calibration.Tests
             Call(window, "ApplyHistoryToCanvas", machine.Redo(), null, null);
             canvas.UpdateLayout();
             Check(stroke.StylusPoints[0].ToPoint() == new Point(300, 200) && stroke.DrawingAttributes.Width == 32,
-                "Redo did not restore the pinch");
+                $"Redo did not restore the pinch: point={stroke.StylusPoints[0].ToPoint()} " +
+                $"width={stroke.DrawingAttributes.Width}");
             Check((image.TransformToAncestor(canvas).Transform(new Point())
                 - new Point(before.X * 2 - 100, before.Y * 2 - 100)).Length < 0.001,
                 "Redo did not keep the image aligned");
@@ -1843,7 +1844,7 @@ namespace InkCanvas.Calibration.Tests
                 Check(host.HasPreviewTransform
                       && stroke.StylusPoints[0].ToPoint() == new Point(300, 220),
                     "Wheel pan did not keep the model intact while previewing");
-                PumpDispatcherFor(TimeSpan.FromMilliseconds(1200));
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(1800));
                 var movedStart = stroke.StylusPoints[0].ToPoint();
                 Check(movedStart.X == 300 && movedStart.Y > 220,
                     $"Wheel pan committed the wrong dry-ink position: {movedStart}");
@@ -1888,7 +1889,7 @@ namespace InkCanvas.Calibration.Tests
                         Set(dense.Window, "InkCanvasGridForInkReplay", new Grid());
                         Call(dense.Window, "HandleBoardTouchpadWheel",
                             120, false, true, new Point(400, 225));
-                        PumpDispatcherFor(TimeSpan.FromMilliseconds(1200));
+                        PumpDispatcherFor(TimeSpan.FromMilliseconds(1800));
                         byte[] beforePan = dense.Host.ReadBackPixels();
                         int denseWidth = dense.Host.Engine.PixelWidth;
                         int denseHeight = dense.Host.Engine.PixelHeight;
@@ -1898,7 +1899,7 @@ namespace InkCanvas.Calibration.Tests
 
                         Call(dense.Window, "HandleBoardTouchpadWheel",
                             120, false, false, new Point(400, 225));
-                        PumpDispatcherFor(TimeSpan.FromMilliseconds(1200));
+                        PumpDispatcherFor(TimeSpan.FromMilliseconds(1800));
                         byte[] afterPan = dense.Host.ReadBackPixels();
                         Check(!Field<bool>(dense.Host, "_heldWorldPreview")
                               && dense.Host.VisualTransform == null,

@@ -3356,9 +3356,9 @@ namespace Ink_Canvas
             var strokes = selection.Count > 0 ? selection : inkCanvas.Strokes;
             double angleDeg = Math.Atan2(matrix.M12, matrix.M11) * (180.0 / Math.PI);
             bool rotateTip = Math.Abs(angleDeg) > 1e-4;
+            strokes.Transform(matrix, false);
             foreach (var stroke in strokes)
             {
-                stroke.Transform(matrix, false);
                 if (rotateTip)
                 {
                     RotateStrokeTipIfNeeded(stroke, angleDeg);

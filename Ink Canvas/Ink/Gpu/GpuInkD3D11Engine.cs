@@ -50,6 +50,7 @@ namespace Ink_Canvas.Ink.Gpu
         private const int SceneLodCount = 6;
         private const int DcompTilePixelSize = 256;
         private const int DcompTileMaxResident = 512;
+        private const int DcompTileCompactionThreshold = 320;
         private const int DcompTileDefaultLoadBudget = 2;
         private const double DcompTileRefineTimeBudgetMs = 8.0;
         private const double DcompTileRasterRatio = 2.0;
@@ -174,6 +175,7 @@ namespace Ink_Canvas.Ink.Gpu
             public long ResidentTextureBytes;
             public int LoadedTiles;
             public int UnloadedTiles;
+            public int CompactedTiles;
             public int VisibleTiles;
             public int RequestedTiles;
             public int PendingTiles;
@@ -184,6 +186,7 @@ namespace Ink_Canvas.Ink.Gpu
             public int CoveredTileSkips;
             public int PresentSkipped;
             public bool CapacityReached;
+            public bool CompactionActive;
             public double PrepareMs;
             public double UnloadMs;
             public double RequestMs;
@@ -337,6 +340,7 @@ namespace Ink_Canvas.Ink.Gpu
         private readonly List<int> _dcompPlanChunkScratch = new(256);
         private readonly List<int> _dcompPlanSegmentScratch = new(1024);
         private int _dcompTileMinResidentLevel = int.MaxValue;
+        private int _dcompTileCompactionLevel = int.MinValue;
         private DcompSceneSegmentChunk[] _sceneExactSegmentChunks =
             Array.Empty<DcompSceneSegmentChunk>();
         private Dictionary<(int X, int Y), List<int>> _sceneChunkSpatialIndex = new();
@@ -348,6 +352,7 @@ namespace Ink_Canvas.Ink.Gpu
         private long _dcompTileUseClock;
         private long _dcompTileBuildCount;
         private long _dcompTileUnloadCount;
+        private long _dcompTileCompactedCount;
         private double _lastDcompTilePlanMilliseconds;
         private double _maxDcompTilePlanMilliseconds;
         private double _lastDcompSceneIndexMilliseconds;
@@ -434,6 +439,8 @@ namespace Ink_Canvas.Ink.Gpu
         internal int DirectCompositionTilePlanCount => _dcompTilePlans.Count;
         internal long DirectCompositionTileBuildCount => _dcompTileBuildCount;
         internal long DirectCompositionTileUnloadCount => _dcompTileUnloadCount;
+        internal long DirectCompositionCompactedTileCount =>
+            _dcompTileCompactedCount;
         internal double LastDirectCompositionTilePlanMilliseconds =>
             _lastDcompTilePlanMilliseconds;
         internal double MaxDirectCompositionTilePlanMilliseconds =>
@@ -3121,6 +3128,7 @@ namespace Ink_Canvas.Ink.Gpu
             _dcompTiles.Clear();
             _dcompTileCoverage.Clear();
             _dcompTileMinResidentLevel = int.MaxValue;
+            _dcompTileCompactionLevel = int.MinValue;
             ReleaseDirectCompositionTilePlans();
             _dcompTileSceneVersion = -1;
             _dcompTileDpiValid = false;
@@ -3192,13 +3200,20 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void RemoveDirectCompositionResidentTile(
             (int Level, int X, int Y) key,
-            out DcompTileEntry removed)
+            out DcompTileEntry removed,
+            bool recomputeMinimum = true)
         {
             if (!_dcompTiles.Remove(key, out removed))
                 return;
             UpdateDirectCompositionTileCoverage(removed, -1.0);
-            if (removed.Level != _dcompTileMinResidentLevel)
+            if (!recomputeMinimum
+                || removed.Level != _dcompTileMinResidentLevel)
                 return;
+            RecomputeDirectCompositionMinResidentLevel();
+        }
+
+        private void RecomputeDirectCompositionMinResidentLevel()
+        {
             int minimum = int.MaxValue;
             foreach (var pair in _dcompTiles)
             {
@@ -3206,6 +3221,55 @@ namespace Ink_Canvas.Ink.Gpu
                     minimum = pair.Value.Level;
             }
             _dcompTileMinResidentLevel = minimum;
+        }
+
+        private static bool RectangleContains(WpfRect outer, WpfRect inner)
+        {
+            const double tolerance = 1e-6;
+            return outer.Left <= inner.Left + tolerance
+                && outer.Top <= inner.Top + tolerance
+                && outer.Right + tolerance >= inner.Right
+                && outer.Bottom + tolerance >= inner.Bottom;
+        }
+
+        private int RemoveFinerDirectCompositionTilesContainedBy(
+            DcompTileEntry replacement,
+            ref DcompPreviewFrameMetrics metrics)
+        {
+            List<(int Level, int X, int Y)> stale = null;
+            foreach (var pair in _dcompTiles)
+            {
+                DcompTileEntry tile = pair.Value;
+                if (tile.Level <= replacement.Level
+                    || !RectangleContains(
+                        replacement.WorldBounds, tile.WorldBounds))
+                    continue;
+                stale ??= new List<(int Level, int X, int Y)>();
+                stale.Add(pair.Key);
+            }
+            if (stale == null)
+                return 0;
+
+            int removedCount = 0;
+            for (int i = 0; i < stale.Count; i++)
+            {
+                RemoveDirectCompositionResidentTile(
+                    stale[i], out DcompTileEntry removed, recomputeMinimum: false);
+                if (removed == null)
+                    continue;
+                _dcompTilePlans.Remove(stale[i]);
+                DisposeDirectCompositionTile(removed);
+                _dcompTileUnloadCount++;
+                metrics.UnloadedTiles++;
+                removedCount++;
+            }
+            if (removedCount > 0)
+            {
+                _dcompTileCompactedCount += removedCount;
+                metrics.CompactedTiles += removedCount;
+                RecomputeDirectCompositionMinResidentLevel();
+            }
+            return removedCount;
         }
 
         private static bool TryGetDcompTileRasterLevel(
@@ -3636,7 +3700,9 @@ namespace Ink_Canvas.Ink.Gpu
                 for (int i = 0; i < offscreen.Count; i++)
                 {
                     RemoveDirectCompositionResidentTile(
-                        offscreen[i], out DcompTileEntry removed);
+                        offscreen[i],
+                        out DcompTileEntry removed,
+                        recomputeMinimum: false);
                     if (removed == null)
                         continue;
                     _dcompTilePlans.Remove(offscreen[i]);
@@ -3644,9 +3710,41 @@ namespace Ink_Canvas.Ink.Gpu
                     _dcompTileUnloadCount++;
                     unloadedCount++;
                 }
+                if (unloadedCount > 0)
+                    RecomputeDirectCompositionMinResidentLevel();
             }
             metrics.UnloadedTiles = unloadedCount;
             metrics.UnloadMs = GpuInkZoomDiagnostics.ElapsedMilliseconds(unloadStarted);
+
+            bool hasFinerResidentTiles = false;
+            if (_dcompTiles.Count >= DcompTileCompactionThreshold)
+            {
+                foreach (var pair in _dcompTiles)
+                {
+                    if (pair.Value.Level > targetLevel)
+                    {
+                        hasFinerResidentTiles = true;
+                        break;
+                    }
+                }
+            }
+            // Nested LOD tiles are cheap while sparse. Above the threshold,
+            // replace contained fine tiles with target-level tiles so a deep
+            // zoom-out cannot keep stacking hundreds of equivalent draw calls.
+            bool compactVisibleTiles =
+                _dcompTileCompactionLevel == targetLevel;
+            if (!compactVisibleTiles
+                && _dcompTiles.Count >= DcompTileCompactionThreshold
+                && hasFinerResidentTiles)
+            {
+                _dcompTileCompactionLevel = targetLevel;
+                compactVisibleTiles = true;
+            }
+            else if (!compactVisibleTiles)
+            {
+                _dcompTileCompactionLevel = int.MinValue;
+            }
+            metrics.CompactionActive = compactVisibleTiles;
 
             long requestStarted = GpuInkZoomDiagnostics.StartTiming();
             Matrix inverse = modelTransform;
@@ -3734,38 +3832,41 @@ namespace Ink_Canvas.Ink.Gpu
                 }
                 if (blockedByCoarseTile)
                     continue;
-                _dcompTileCoverage.TryGetValue(
-                    (item.Level, item.X, item.Y), out double coveredFraction);
-                if (coveredFraction >= 0.999999)
-                    continue;
-                if (coveredFraction > 0
-                    && item.Depth < DcompTileMaxSubdivisionDepth
-                    && item.Level < 20)
+                if (!compactVisibleTiles)
                 {
-                    double halfWidth = item.Bounds.Width * 0.5;
-                    double halfHeight = item.Bounds.Height * 0.5;
-                    double midX = item.Bounds.Left + halfWidth;
-                    double midY = item.Bounds.Top + halfHeight;
-                    int childLevel = item.Level + 1;
-                    int childX = item.X * 2;
-                    int childY = item.Y * 2;
-                    work.Push(new DcompTileWorkItem(
-                        childLevel, childX + 1, childY + 1, item.Depth + 1,
-                        new WpfRect(midX, midY, halfWidth, halfHeight)));
-                    work.Push(new DcompTileWorkItem(
-                        childLevel, childX, childY + 1, item.Depth + 1,
-                        new WpfRect(item.Bounds.Left, midY, halfWidth, halfHeight)));
-                    work.Push(new DcompTileWorkItem(
-                        childLevel, childX + 1, childY, item.Depth + 1,
-                        new WpfRect(midX, item.Bounds.Top, halfWidth, halfHeight)));
-                    work.Push(new DcompTileWorkItem(
-                        childLevel, childX, childY, item.Depth + 1,
-                        new WpfRect(item.Bounds.Left, item.Bounds.Top,
-                            halfWidth, halfHeight)));
-                    continue;
+                    _dcompTileCoverage.TryGetValue(
+                        (item.Level, item.X, item.Y), out double coveredFraction);
+                    if (coveredFraction >= 0.999999)
+                        continue;
+                    if (coveredFraction > 0
+                        && item.Depth < DcompTileMaxSubdivisionDepth
+                        && item.Level < 20)
+                    {
+                        double halfWidth = item.Bounds.Width * 0.5;
+                        double halfHeight = item.Bounds.Height * 0.5;
+                        double midX = item.Bounds.Left + halfWidth;
+                        double midY = item.Bounds.Top + halfHeight;
+                        int childLevel = item.Level + 1;
+                        int childX = item.X * 2;
+                        int childY = item.Y * 2;
+                        work.Push(new DcompTileWorkItem(
+                            childLevel, childX + 1, childY + 1, item.Depth + 1,
+                            new WpfRect(midX, midY, halfWidth, halfHeight)));
+                        work.Push(new DcompTileWorkItem(
+                            childLevel, childX, childY + 1, item.Depth + 1,
+                            new WpfRect(item.Bounds.Left, midY, halfWidth, halfHeight)));
+                        work.Push(new DcompTileWorkItem(
+                            childLevel, childX + 1, childY, item.Depth + 1,
+                            new WpfRect(midX, item.Bounds.Top, halfWidth, halfHeight)));
+                        work.Push(new DcompTileWorkItem(
+                            childLevel, childX, childY, item.Depth + 1,
+                            new WpfRect(item.Bounds.Left, item.Bounds.Top,
+                                halfWidth, halfHeight)));
+                        continue;
+                    }
+                    if (coveredFraction > 0)
+                        continue;
                 }
-                if (coveredFraction > 0)
-                    continue;
 
                 var key = (item.Level, item.X, item.Y);
                 if (!requestKeys.Add(key))
@@ -3849,6 +3950,10 @@ namespace Ink_Canvas.Ink.Gpu
                         $"totalMs={GpuInkZoomDiagnostics.Milliseconds(tileTotalMs)} " +
                         $"segments={tilePlan.Segments.Count} runs={tilePlan.Runs.Count}");
                 }
+                if (compactVisibleTiles && !loaded.IsEmpty)
+                    RemoveFinerDirectCompositionTilesContainedBy(
+                        loaded,
+                        ref metrics);
                 AddDirectCompositionResidentTile(key, loaded);
                 budget--;
                 loadedThisFrame++;
@@ -3939,7 +4044,8 @@ namespace Ink_Canvas.Ink.Gpu
                     $"setupMs={GpuInkZoomDiagnostics.Milliseconds(metrics.TileSetupMs)} " +
                     $"finalizeMs={GpuInkZoomDiagnostics.Milliseconds(metrics.TileFinalizeMs)} " +
                     $"cleanupMs={GpuInkZoomDiagnostics.Milliseconds(metrics.TileCleanupMs)} " +
-                    $"unloaded={unloadedCount} " +
+                    $"unloaded={metrics.UnloadedTiles} " +
+                    $"compacted={metrics.CompactedTiles} " +
                     $"ms={GpuInkZoomDiagnostics.Milliseconds(loadElapsed)}";
                 GpuInkZoomDiagnostics.TraceThrottled(
                     "engine-dcomp-tile-load",

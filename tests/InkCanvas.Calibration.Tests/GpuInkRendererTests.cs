@@ -156,6 +156,7 @@ namespace InkCanvas.Calibration.Tests
             TestFilledGlyphStrokeFallback();
             TestHostAttachAppendEraseDetach();
             TestShrinkDrawZoomBackPreservesOriginalStrokeWidth();
+            TestExtremeStrokeWidthRoundTripPreservesHighlighter();
             TestDoubleBufferedAtomicBatchFlush();
             TestSingleStrokeTailAppendFlushesSynchronously();
             TestBatchedAddAndMutateUsesIncrementalSyncFlush();
@@ -486,6 +487,84 @@ namespace InkCanvas.Calibration.Tests
                 $"Round-tripped stroke thickness mismatch: orig={origLit}px vs ref={refLit}px");
 
             Console.WriteLine($"  [PASS] TestShrinkDrawZoomBackPreservesOriginalStrokeWidth (orig={origLit}px, ref={refLit}px, width={original.DrawingAttributes.Width:F4})");
+        }
+
+        private static void TestExtremeStrokeWidthRoundTripPreservesHighlighter()
+        {
+            const double zoom = 50_000.0;
+            var highlighter = new Stroke(
+                new StylusPointCollection
+                {
+                    new StylusPoint(100, 100, 0.5f),
+                    new StylusPoint(300, 100, 0.5f)
+                },
+                new DrawingAttributes
+                {
+                    Color = Colors.Yellow,
+                    Width = 24,
+                    Height = 8,
+                    StylusTip = StylusTip.Rectangle,
+                    IsHighlighter = true,
+                    IgnorePressure = true
+                });
+            var pen = new Stroke(
+                new StylusPointCollection
+                {
+                    new StylusPoint(100, 200, 0.5f),
+                    new StylusPoint(300, 200, 0.5f)
+                },
+                new DrawingAttributes
+                {
+                    Color = Colors.Blue,
+                    Width = 3,
+                    Height = 3,
+                    IgnorePressure = true
+                });
+
+            void Scale(Stroke stroke, double scale)
+            {
+                var matrix = Matrix.Identity;
+                matrix.ScaleAt(scale, scale, 100, 100);
+                stroke.Transform(matrix, false);
+                MainWindow.ScaleStrokeDrawingAttributes(stroke, scale, scale);
+            }
+
+            Scale(highlighter, zoom);
+            Scale(pen, zoom);
+            Check(highlighter.DrawingAttributes.Width <= DrawingAttributes.MaxWidth
+                  && highlighter.DrawingAttributes.Height <= DrawingAttributes.MaxHeight,
+                "Extreme zoom exceeded WPF DrawingAttributes limits");
+
+            Scale(highlighter, 1.0 / zoom);
+            Scale(pen, 1.0 / zoom);
+            Matrix highlighterTip = highlighter.DrawingAttributes.StylusTipTransform;
+            Matrix penTip = pen.DrawingAttributes.StylusTipTransform;
+            Check(Math.Abs(highlighter.DrawingAttributes.Width - 24) < 1e-5
+                  && Math.Abs(highlighter.DrawingAttributes.Height - 8) < 1e-5
+                  && Math.Abs(highlighterTip.M11 - 1) < 1e-5
+                  && Math.Abs(highlighterTip.M22 - 1) < 1e-5,
+                "Highlighter width did not round-trip after extreme zoom: " +
+                $"width={highlighter.DrawingAttributes.Width} height={highlighter.DrawingAttributes.Height} " +
+                $"tip=[{highlighterTip.M11:F6},{highlighterTip.M22:F6}]");
+            Check(Math.Abs(pen.DrawingAttributes.Width - 3) < 1e-5
+                  && Math.Abs(penTip.M11 - 1) < 1e-5
+                  && Math.Abs(penTip.M22 - 1) < 1e-5,
+                "Pen width did not round-trip after extreme zoom");
+            Point restoredEnd = highlighter.StylusPoints[1].ToPoint();
+            Check(Math.Abs(restoredEnd.X - 300) < 0.001
+                  && Math.Abs(restoredEnd.Y - 100) < 0.001,
+                "Highlighter geometry did not round-trip after extreme zoom");
+
+            GpuStrokeCacheEntry highlighterEntry =
+                GpuStrokeCacheEntry.Build(highlighter);
+            Check(highlighterEntry.Kind == GpuStrokeKind.RectNib
+                  && Math.Abs(highlighterEntry.Points[0].R1 - 12) < 1e-3
+                  && Math.Abs(highlighterEntry.Points[0].R2 - 4) < 1e-3,
+                "Highlighter nib dimensions were corrupted after extreme zoom: " +
+                $"kind={highlighterEntry.Kind} r=({highlighterEntry.Points[0].R1}," +
+                $"{highlighterEntry.Points[0].R2})");
+            Console.WriteLine(
+                "  [PASS] TestExtremeStrokeWidthRoundTripPreservesHighlighter");
         }
 
         private static void TestDoubleBufferedAtomicBatchFlush()
@@ -1522,16 +1601,24 @@ namespace InkCanvas.Calibration.Tests
                         host.Engine.GetDirectCompositionResidentTileKeys());
                     long deepShrinkBuilds =
                         host.Engine.DirectCompositionTileBuildCount;
+                    long deepCompacted =
+                        host.Engine.DirectCompositionCompactedTileCount;
+                    var deepMetrics =
+                        host.Engine.LastDirectCompositionPreviewMetrics;
                     Console.WriteLine(
                         $"  [BENCH] Real UInk deep tiles: residents={deepShrinkKeys.Count} " +
+                        $"visible={deepMetrics.VisibleTiles} compacted={deepCompacted} " +
+                        $"compaction={deepMetrics.CompactionActive} " +
                         $"capacity={host.Engine.DirectCompositionTileCapacityReached} " +
                         $"unloads={host.Engine.DirectCompositionTileUnloadCount - firstShrinkUnloads}");
                     Check(host.Engine.DirectCompositionPendingTileCount == 0
                           && !host.Engine.DirectCompositionTileCapacityReached
-                          && secondShrinkKeys.IsSubsetOf(deepShrinkKeys)
+                          && deepCompacted > 0
                           && host.Engine.DirectCompositionTileUnloadCount
-                              == firstShrinkUnloads,
-                        "Deep real UInk zoom-out hit the resident cap or recreated visible tiles");
+                              > firstShrinkUnloads
+                          && deepShrinkKeys.Count < secondShrinkKeys.Count,
+                        "Deep real UInk zoom-out hit the resident cap, skipped compaction, " +
+                        "or failed to reduce mixed-level tiles");
 
                     host.SetPreviewTransform(ZoomAtCenter(0.75));
                     host.FlushNow();
