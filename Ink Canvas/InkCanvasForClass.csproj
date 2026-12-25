@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="Platform">
   <PropertyGroup>
     <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
     <OutputType>WinExe</OutputType>
@@ -6,6 +6,7 @@
     <AssemblyName>InkCanvasForClass</AssemblyName>
     <StartupObject>Ink_Canvas.Program</StartupObject>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
     <PublishSingleFile>false</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <DefineConstants Condition="'$(SelfContained)' == 'true'">$(DefineConstants);SELF_CONTAINED_BUILD</DefineConstants>
@@ -33,7 +34,7 @@
     <EmbeddedOnlyCultures>en-US;zh-ME</EmbeddedOnlyCultures>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Configurations>Debug;Release</Configurations>
-    <Platforms>AnyCPU;x86;x64;ARM64;ARM64EC</Platforms>
+    <Platforms>x86;x64;ARM64</Platforms>
     <LangVersion>12</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CA1416;NU1701;MSB3270;CS8012;NETSDK1138;CS9269</NoWarn>
@@ -47,29 +48,16 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <CetCompat>false</CetCompat>
   </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
-    <DebugType>embedded</DebugType>
-    <OutputPath>bin\$(Configuration)\$(Platform)\</OutputPath>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <Prefer32Bit>false</Prefer32Bit>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
-    <DebugType>embedded</DebugType>
-    <OutputPath>bin\$(Configuration)\$(Platform)\</OutputPath>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <Prefer32Bit>false</Prefer32Bit>
-  </PropertyGroup>
+  <Import Project="..\build\InkCanvas.OutputLayout.props" />
   <PropertyGroup>
     <ApplicationIcon>Resources\icc.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x86'">
-    <OutputPath>bin\$(Configuration)\$(Platform)\</OutputPath>
     <DebugType>embedded</DebugType>
     <PlatformTarget>x86</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x86'">
-    <OutputPath>bin\$(Configuration)\$(Platform)\</OutputPath>
     <DebugType>embedded</DebugType>
     <PlatformTarget>x86</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
@@ -89,7 +77,6 @@
        冷启动时间比纯 JIT 快 30%+。ARM 设备一般不预装 .NET 6，
        单文件+自包含发布时这些属性同时生效。 -->
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|ARM64'">
-    <OutputPath>bin\$(Configuration)\$(Platform)\</OutputPath>
     <DebugType>full</DebugType>
     <PlatformTarget>ARM64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
@@ -97,7 +84,6 @@
     <TieredPGO>true</TieredPGO>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|ARM64'">
-    <OutputPath>bin\$(Configuration)\$(Platform)\</OutputPath>
     <DebugType>pdbonly</DebugType>
     <PlatformTarget>ARM64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
@@ -107,14 +93,12 @@
     <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'">
-    <OutputPath>bin\$(Configuration)\$(Platform)\</OutputPath>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'">
-    <OutputPath>bin\$(Configuration)\$(Platform)\</OutputPath>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <PlatformTarget>x64</PlatformTarget>
@@ -189,7 +173,9 @@
     <!-- 共享触摸输入栈：RawInput 报文解析 + 稳定触点跟踪。
          跨仓库直接引用源码，便于两边同步调试；稳定后可替换为 NuGet 包。 -->
     <ProjectReference Include="..\touchsuite\src\TouchSuite.RawInput\TouchSuite.RawInput.csproj" />
-    <ProjectReference Include="..\vendor\WPFMediaKit\Source\WPF MediaKit.csproj" />
+    <ProjectReference Include="..\vendor\WPFMediaKit\Source\WPF MediaKit.csproj">
+      <AdditionalProperties>Platform=$(Platform)</AdditionalProperties>
+    </ProjectReference>
     <ProjectReference Include="..\InkCanvas.PluginSdk\InkCanvas.PluginSdk.csproj" />
     <ProjectReference Include="..\InkCanvas.Controls\InkCanvas.Controls.csproj" />
     <ProjectReference Include="..\InkCanvas.PPTAgent.Contracts\InkCanvas.PPTAgent.Contracts.csproj" />
@@ -203,17 +189,22 @@
     </ProjectReference>
     <UpToDateCheckInput Include="..\InkCanvas.Controls\**\*.xaml" />
   </ItemGroup>
+  <PropertyGroup>
+    <_InkCanvasVstoOutputDirectory>$(MSBuildProjectDirectory)\..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\$(Platform)\framework-dependent\net472</_InkCanvasVstoOutputDirectory>
+    <_InkCanvasIACoreOutputDirectory>$(MSBuildProjectDirectory)\..\InkCanvas.IACoreHelper\bin\$(Configuration)\x86\framework-dependent\net472</_InkCanvasIACoreOutputDirectory>
+    <_InkCanvasMagHostOutputDirectory>$(MSBuildProjectDirectory)\..\InkCanvas.LiquidGlassMagHost\$(InkCanvasBuildOutputDirectory)</_InkCanvasMagHostOutputDirectory>
+  </PropertyGroup>
   <Target Name="CopyVstoAgent" AfterTargets="Build">
     <MakeDir Directories="$(OutputPath)ppt-agent" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\InkCanvas.PowerPointAddIn.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\InkCanvas.PowerPointAddIn.dll')" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\InkCanvas.PowerPointAddIn.vsto" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="false" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\InkCanvas.PowerPointAddIn.vsto')" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\InkCanvas.PowerPointAddIn.dll.manifest" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="false" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\InkCanvas.PowerPointAddIn.dll.manifest')" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.Office.Tools.Common.v4.0.Utilities.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.Office.Tools.Common.v4.0.Utilities.dll')" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.Office.Tools.Common.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.Office.Tools.Common.dll')" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.Office.Tools.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.Office.Tools.dll')" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.Office.Tools.v4.0.Framework.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.Office.Tools.v4.0.Framework.dll')" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.VisualStudio.Tools.Applications.Runtime.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\Microsoft.VisualStudio.Tools.Applications.Runtime.dll')" />
-    <Copy SourceFiles="..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\InkCanvas.PPTAgent.Contracts.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="false" Condition="Exists('..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\InkCanvas.PPTAgent.Contracts.dll')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\InkCanvas.PowerPointAddIn.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\InkCanvas.PowerPointAddIn.dll')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\InkCanvas.PowerPointAddIn.vsto" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="false" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\InkCanvas.PowerPointAddIn.vsto')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\InkCanvas.PowerPointAddIn.dll.manifest" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="false" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\InkCanvas.PowerPointAddIn.dll.manifest')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\Microsoft.Office.Tools.Common.v4.0.Utilities.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\Microsoft.Office.Tools.Common.v4.0.Utilities.dll')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\Microsoft.Office.Tools.Common.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\Microsoft.Office.Tools.Common.dll')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\Microsoft.Office.Tools.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\Microsoft.Office.Tools.dll')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\Microsoft.Office.Tools.v4.0.Framework.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\Microsoft.Office.Tools.v4.0.Framework.dll')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\Microsoft.VisualStudio.Tools.Applications.Runtime.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\Microsoft.VisualStudio.Tools.Applications.Runtime.dll')" />
+    <Copy SourceFiles="$(_InkCanvasVstoOutputDirectory)\InkCanvas.PPTAgent.Contracts.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="false" Condition="Exists('$(_InkCanvasVstoOutputDirectory)\InkCanvas.PPTAgent.Contracts.dll')" />
     <Copy SourceFiles="$(NuGetPackageRoot)newtonsoft.json\13.0.4\lib\net45\Newtonsoft.Json.dll" DestinationFolder="$(OutputPath)ppt-agent" SkipUnchangedFiles="true" Condition="Exists('$(NuGetPackageRoot)newtonsoft.json\13.0.4\lib\net45\Newtonsoft.Json.dll')" />
   </Target>
   <ItemGroup Condition="'$(MSBuildRuntimeType)' == 'Full'">
@@ -622,37 +613,30 @@
 
   <Target Name="CopyIACoreHelper" AfterTargets="Build" Condition="'$(PublishSingleFile)' != 'true'">
     <ItemGroup>
-      <IACoreHelperFiles Include="$(MSBuildProjectDirectory)\..\InkCanvas.IACoreHelper\bin\$(Configuration)\*.*" />
+      <IACoreHelperFiles Include="$(_InkCanvasIACoreOutputDirectory)\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(IACoreHelperFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(IACoreHelperFiles)' != ''" />
   </Target>
 
   <!-- InkCanvas.LiquidGlassMagHost：独立放大镜抓屏辅助进程。
-       MagHost 是 SDK 项目，SDK 会按平台给输出目录加前缀：x86/x64 平台输出到
-       bin\$(Platform)\$(Configuration)\$(TargetFramework)\，AnyCPU 输出到 bin\$(Configuration)\$(TargetFramework)\。
-       这里在 Build / Publish 后把 exe 复制到主程序输出目录，与 IACoreHelper 的 Copy target 模式一致，
-       CI 的 AnyCPU(=x64 产物)/x86 构建都能带上辅助 exe；单文件发布走 Publish 分支。 -->
+       与主程序共享同一套结构化 bin 输出布局，Build / Publish 后复制到主程序输出目录。 -->
   <Target Name="CopyLiquidGlassMagHost" AfterTargets="Build" Condition="'$(PublishSingleFile)' != 'true'">
     <ItemGroup>
-      <LiquidGlassMagHostFiles Include="$(MSBuildProjectDirectory)\..\InkCanvas.LiquidGlassMagHost\bin\$(Platform)\$(Configuration)\$(TargetFramework)\InkCanvas.LiquidGlassMagHost.*" Condition="'$(Platform)' != 'AnyCPU' And '$(RuntimeIdentifier)' == ''" />
-      <LiquidGlassMagHostFiles Include="$(MSBuildProjectDirectory)\..\InkCanvas.LiquidGlassMagHost\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.LiquidGlassMagHost.*" Condition="'$(Platform)' != 'AnyCPU' And '$(RuntimeIdentifier)' != ''" />
-      <LiquidGlassMagHostFiles Include="$(MSBuildProjectDirectory)\..\InkCanvas.LiquidGlassMagHost\bin\$(Configuration)\$(TargetFramework)\InkCanvas.LiquidGlassMagHost.*" Condition="'$(Platform)' == 'AnyCPU'" />
+      <LiquidGlassMagHostFiles Include="$(_InkCanvasMagHostOutputDirectory)\InkCanvas.LiquidGlassMagHost.*" />
     </ItemGroup>
     <Copy SourceFiles="@(LiquidGlassMagHostFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(LiquidGlassMagHostFiles)' != ''" />
   </Target>
 
   <Target Name="CopyLiquidGlassMagHostToPublishDirectory" AfterTargets="Publish">
     <ItemGroup>
-      <LiquidGlassMagHostPublishFiles Include="$(MSBuildProjectDirectory)\..\InkCanvas.LiquidGlassMagHost\bin\$(Platform)\$(Configuration)\$(TargetFramework)\InkCanvas.LiquidGlassMagHost.*" Condition="'$(Platform)' != 'AnyCPU' And '$(RuntimeIdentifier)' == ''" />
-      <LiquidGlassMagHostPublishFiles Include="$(MSBuildProjectDirectory)\..\InkCanvas.LiquidGlassMagHost\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.LiquidGlassMagHost.*" Condition="'$(Platform)' != 'AnyCPU' And '$(RuntimeIdentifier)' != ''" />
-      <LiquidGlassMagHostPublishFiles Include="$(MSBuildProjectDirectory)\..\InkCanvas.LiquidGlassMagHost\bin\$(Configuration)\$(TargetFramework)\InkCanvas.LiquidGlassMagHost.*" Condition="'$(Platform)' == 'AnyCPU'" />
+      <LiquidGlassMagHostPublishFiles Include="$(_InkCanvasMagHostOutputDirectory)\InkCanvas.LiquidGlassMagHost.*" />
     </ItemGroup>
     <Copy SourceFiles="@(LiquidGlassMagHostPublishFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="'@(LiquidGlassMagHostPublishFiles)' != ''" />
   </Target>
 
   <Target Name="CopyIACoreHelperToPublishDirectory" AfterTargets="Publish">
     <ItemGroup>
-      <IACoreHelperPublishFiles Include="$(MSBuildProjectDirectory)\..\InkCanvas.IACoreHelper\bin\$(Configuration)\*.*" />
+      <IACoreHelperPublishFiles Include="$(_InkCanvasIACoreOutputDirectory)\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(IACoreHelperPublishFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="'@(IACoreHelperPublishFiles)' != ''" />
   </Target>

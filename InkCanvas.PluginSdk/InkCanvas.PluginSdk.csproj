@@ -1,7 +1,9 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="Platform">
 
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <Platforms>x86;x64;ARM64</Platforms>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -9,6 +11,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
   </PropertyGroup>
+  <Import Project="..\build\InkCanvas.OutputLayout.props" />
 
   <!-- NuGet 打包元数据。包版本号由 Nerdbank.GitVersioning 依据 version.json 自动生成，无需手动维护。
        手动发版时可用 -p:NBGV_OverrideVersion=x.y.z 强制指定。 -->

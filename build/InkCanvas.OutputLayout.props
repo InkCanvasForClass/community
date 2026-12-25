@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <InkCanvasRuntimeDirectory Condition="'$(SelfContained)' == 'true'">self-contained</InkCanvasRuntimeDirectory>
+    <InkCanvasRuntimeDirectory Condition="'$(SelfContained)' != 'true'">framework-dependent</InkCanvasRuntimeDirectory>
+
+    <InkCanvasTargetFrameworkDirectory>$(TargetFramework)</InkCanvasTargetFrameworkDirectory>
+    <InkCanvasTargetFrameworkDirectory Condition="$([System.String]::Copy('$(TargetFramework)').StartsWith('net10'))">net10</InkCanvasTargetFrameworkDirectory>
+    <InkCanvasTargetFrameworkDirectory Condition="$([System.String]::Copy('$(TargetFramework)').StartsWith('net6'))">net6</InkCanvasTargetFrameworkDirectory>
+
+    <InkCanvasBuildOutputDirectory>bin\$(Configuration)\$(Platform)\$(InkCanvasRuntimeDirectory)\$(InkCanvasTargetFrameworkDirectory)\</InkCanvasBuildOutputDirectory>
+    <InkCanvasPublishOutputDirectory>bin\Publish\$(Platform)\$(InkCanvasRuntimeDirectory)\$(InkCanvasTargetFrameworkDirectory)\</InkCanvasPublishOutputDirectory>
+
+    <OutputPath>$(InkCanvasBuildOutputDirectory)</OutputPath>
+    <PublishDir>$(InkCanvasPublishOutputDirectory)</PublishDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+</Project>

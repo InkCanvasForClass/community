@@ -1,8 +1,10 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="Platform">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <Platforms>x86;x64;ARM64</Platforms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- 声明支持的全部 RID：CI include_runtime 分支用 dotnet publish -r win-x64/win-x86
          （带 no-restore）时，RID 会以全局属性传给 ProjectReference 的 MagHost。
@@ -21,14 +23,12 @@
     <DebugSymbols>false</DebugSymbols>
     <DebugType>none</DebugType>
     <CetCompat>false</CetCompat>
-    <!-- 输出到自己的 bin\$(Configuration)\$(TargetFramework)\，
-         由主项目 CopyLiquidGlassMagHost 在 Build/Publish 后复制到主程序输出目录。
-         与 IACoreHelper 的 Copy target 模式一致，AnyCPU(=x64 产物)/x86/x64 的 CI 构建都能带上 exe。 -->
+    <!-- 输出到统一的结构化 bin 目录，由主项目 CopyLiquidGlassMagHost 复制到主程序输出目录。 -->
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
   </PropertyGroup>
+  <Import Project="..\build\InkCanvas.OutputLayout.props" />
 
-  <!-- 主程序 AnyCPU 在 CI 里对应 x64 产物（见 prerelease.yml 的 -x64 后缀），
-       辅助进程位宽与主程序对齐：x86→x86、ARM64→ARM64、其余（AnyCPU/x64/空）→x64。 -->
+  <!-- 辅助进程位宽与主程序对齐：x86→x86、ARM64→ARM64、其余→x64。 -->
   <PropertyGroup Condition="'$(Platform)' == 'x86'">
     <PlatformTarget>x86</PlatformTarget>
   </PropertyGroup>

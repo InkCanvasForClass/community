@@ -46,13 +46,13 @@ dotnet build "InkCanvas.SettingsTreeView\InkCanvas.SettingsTreeView.csproj"
 
 | 项目 | csproj 路径 | 目标框架 | sln 平台映射 |
 | --- | --- | --- | --- |
-| InkCanvasForClass（主应用） | `Ink Canvas/InkCanvasForClass.csproj` | net6.0-windows10.0.19041.0 | `Debug\|x64` → `Debug\|x64`；`Release\|x64` → `Release\|Any CPU` |
-| InkCanvas.Controls | `InkCanvas.Controls/InkCanvas.Controls.csproj` | net6.0-windows10.0.19041.0 | 全部 Any CPU |
-| InkCanvas.PluginSdk | `InkCanvas.PluginSdk/InkCanvas.PluginSdk.csproj` | net6.0-windows10.0.19041.0 | 全部 Any CPU |
-| InkCanvas.SettingsTreeView | `InkCanvas.SettingsTreeView/InkCanvas.SettingsTreeView.csproj` | net6.0-windows10.0.19041.0 | 全部 Any CPU |
-| InkCanvas.PptAgent.Contracts | `InkCanvas.PPTAgent.Contracts/InkCanvas.PPTAgent.Contracts.csproj` | netstandard2.0 | 全部 Any CPU |
+| InkCanvasForClass（主应用） | `Ink Canvas/InkCanvasForClass.csproj` | net6.0-windows10.0.19041.0 | `x64` / `x86` / `ARM64` |
+| InkCanvas.Controls | `InkCanvas.Controls/InkCanvas.Controls.csproj` | net6.0-windows10.0.19041.0 | `x64` / `x86` / `ARM64` |
+| InkCanvas.PluginSdk | `InkCanvas.PluginSdk/InkCanvas.PluginSdk.csproj` | net6.0-windows10.0.19041.0 | `x64` / `x86` / `ARM64` |
+| InkCanvas.SettingsTreeView | `InkCanvas.SettingsTreeView/InkCanvas.SettingsTreeView.csproj` | net6.0-windows10.0.19041.0 | `x64` / `x86` / `ARM64` |
+| InkCanvas.PptAgent.Contracts | `InkCanvas.PPTAgent.Contracts/InkCanvas.PPTAgent.Contracts.csproj` | netstandard2.0 | `x64` / `x86` / `ARM64` |
 | InkCanvas.IACoreHelper | `InkCanvas.IACoreHelper/InkCanvas.IACoreHelper.csproj` | net472 | **所有配置一律映射到 x86** |
-| InkCanvas.LiquidGlassMagHost | `InkCanvas.LiquidGlassMagHost/InkCanvas.LiquidGlassMagHost.csproj` | net6.0-windows10.0.19041.0 | 真·多平台：AnyCPU/ARM→x64，ARM64→ARM64，x86→x86 |
+| InkCanvas.LiquidGlassMagHost | `InkCanvas.LiquidGlassMagHost/InkCanvas.LiquidGlassMagHost.csproj` | net6.0-windows10.0.19041.0 | `x64` / `x86` / `ARM64` |
 
 > 注意目录名与项目名不一致：`InkCanvas.PptAgent.Contracts` 位于 `InkCanvas.PPTAgent.Contracts/`。
 > `Ink Canvas/InkCanvasForClass_*_wpftmp.csproj`、`InkCanvas.Controls/*_wpftmp.csproj` 是 WPF 编译中间产物，**不是真实项目，不要改**。
@@ -101,11 +101,13 @@ dotnet run --project $project -c Debug -p:Platform=x64 -- --correction-only hand
 | `GenerateTelemetryToken` / `CleanTelemetryToken` | BeforeTargets=PrepareResources | 仅当环境变量 `DLASS_TELEMETRY_TOKEN` 非空时注入 |
 | `SetAssemblyInformationalVersion` | AfterTargets=GetBuildVersion | 配合 Nerdbank.GitVersioning 写版本号 |
 
-**Copy target 的平台陷阱**（csproj 内原注释）：
+**统一输出布局**：
 
-> MagHost 是 SDK 项目，SDK 会按平台给输出目录加前缀：x86/x64 平台输出到 `bin\$(Platform)\$(Configuration)\$(TargetFramework)\`，AnyCPU 输出到 `bin\$(Configuration)\$(TargetFramework)\`。这里在 Build / Publish 后把 exe 复制到主程序输出目录，与 IACoreHelper 的 Copy target 模式一致。
+```text
+bin\<Debug|Release|Publish>\<x64|x86|ARM64>\<framework-dependent|self-contained>\<net6|net10>\
+```
 
-所以：**不要用主项目的 `$(TargetDir)` 去拼 helper 输出路径**，必须按 `$(Platform)` 走带前缀的路径并保留无前缀 fallback。
+公共属性定义在 `build/InkCanvas.OutputLayout.props`。`Publish` 模式的输出固定位于 `bin\Publish\...`，Debug / Release 构建位于对应配置目录。Helper 的 Copy target 也按这套布局取源文件，不再保留无架构回退目录。
 
 ## 编译前检查
 
@@ -125,4 +127,4 @@ dotnet run --project $project -c Debug -p:Platform=x64 -- --correction-only hand
 | CS0102 重复定义 | resx Designer.cs 中重复添加属性 | 删除重复的属性声明 |
 | XAML 解析错误 | XML 格式错误 | 检查标签闭合、属性引号等 |
 | MSB3027 / MSB3021 无法复制，文件被占用 | 上次运行残留的 `InkCanvas.IACoreHelper.exe` / `InkCanvas.LiquidGlassMagHost.exe` 仍在跑，锁住了输出文件 | 先结束残留 helper 进程再重新编译 |
-| 找不到 MagHost / IACoreHelper exe | Copy target 按 `$(Platform)` 找目录，平台传错 | 确认用的是 `-p:Platform=x64`，并检查 `bin\$(Platform)\$(Configuration)\$(TargetFramework)\` 是否有产物 |
+| 找不到 MagHost / IACoreHelper exe | Copy target 按统一布局找目录，平台或运行时模式传错 | 确认 `-p:Platform`，并检查 `bin\$(Configuration)\$(Platform)\$(RuntimeMode)\<net6|net10>\` 是否有产物 |

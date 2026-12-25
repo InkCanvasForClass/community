@@ -155,13 +155,14 @@ jobs:
         run: |
           msbuild "InkCanvas.PowerPointAddIn/InkCanvas.PowerPointAddIn.csproj" `
             /p:Configuration=Debug `
+            /p:Platform=${{ matrix.architecture }} `
             /p:SignManifests=true `
             /p:ManifestCertificateThumbprint=$env:SIGN_THUMBPRINT `
             /verbosity:minimal -maxcpucount
-          $pptAgentDir = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\net10.0-windows10.0.19041.0\ppt-agent"
+          $pptAgentDir = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\framework-dependent\net10\ppt-agent"
           New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
-          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\*" $pptAgentDir -Recurse -Force
-          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
+          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\${{ matrix.architecture }}\framework-dependent\net472\*" $pptAgentDir -Recurse -Force
+          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\${{ matrix.architecture }}\framework-dependent\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
           Get-ChildItem $pptAgentDir | Select-Object Name
           if (-not (Test-Path "$pptAgentDir\Microsoft.Office.Tools.Common.v4.0.Utilities.dll")) {
             Write-Error "缺少 VSTO 依赖 DLL，artifact 不完整"
@@ -170,7 +171,7 @@ jobs:
 
       - name: Check VSTO DLL exists
         run: |
-          if (Test-Path "InkCanvas.PowerPointAddIn\bin\Debug\InkCanvas.PowerPointAddIn.dll") {
+          if (Test-Path "InkCanvas.PowerPointAddIn\bin\Debug\${{ matrix.architecture }}\framework-dependent\net472\InkCanvas.PowerPointAddIn.dll") {
             Write-Host "VSTO DLL OK"
           } else {
             Write-Error "VSTO DLL not found"
@@ -180,7 +181,7 @@ jobs:
       - name: Check if exe file is generated
         id: check-exe
         run: |
-          $exePath = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\net10.0-windows10.0.19041.0\InkCanvasForClass.exe"
+          $exePath = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\framework-dependent\net10\InkCanvasForClass.exe"
 
           if (Test-Path $exePath) {
             echo "build_success=true" >> $env:GITHUB_OUTPUT
@@ -205,7 +206,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: InkCanvasForClass.CE.debug.${{ matrix.architecture }}
-          path: "Ink Canvas/bin/Debug/${{ matrix.architecture }}/net10.0-windows10.0.19041.0/*"
+          path: "Ink Canvas/bin/Debug/${{ matrix.architecture }}/framework-dependent/net10/*"
 
       - name: Create Summary
         if: always()

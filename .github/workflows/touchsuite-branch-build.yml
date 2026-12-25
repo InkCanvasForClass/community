@@ -44,7 +44,7 @@ jobs:
         id: output
         shell: pwsh
         run: |
-          $outputPath = "Ink Canvas/bin/Debug/${{ matrix.architecture }}/net10.0-windows10.0.19041.0"
+          $outputPath = "Ink Canvas/bin/Debug/${{ matrix.architecture }}/framework-dependent/net10"
           $exePath = Join-Path $outputPath "InkCanvasForClass.exe"
           if (-not (Test-Path -LiteralPath $exePath)) {
             Write-Error "Build output missing: $exePath"

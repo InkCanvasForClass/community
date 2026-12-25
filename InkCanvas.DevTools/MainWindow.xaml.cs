@@ -12,6 +12,7 @@ namespace InkCanvas.DevTools
         private readonly BuildRunner _runner;
         private readonly CleanRunner _cleaner;
         private bool _isBuilding;
+        private bool _isInitializing;
 
         public MainWindow()
         {
@@ -21,18 +22,32 @@ namespace InkCanvas.DevTools
             _runner = new BuildRunner(repoRoot);
             _cleaner = new CleanRunner(repoRoot);
 
-            foreach (var project in BuildRunner.Projects)
-                ProjectComboBox.Items.Add(project);
-            ProjectComboBox.SelectedIndex = 0;
+            _isInitializing = true;
+            DevToolsSettings settings = DevToolsSettingsStore.Load();
 
+            foreach (ProjectDefinition project in BuildRunner.Projects)
+                ProjectComboBox.Items.Add(project);
+            SelectProject(settings.ProjectDirectory);
+            SelectComboByTag(ModeComboBox, settings.Mode);
+            SelectComboByTag(ArchitectureComboBox, settings.Architecture);
+            SelectComboByTag(RuntimeComboBox, settings.RuntimeMode);
+            SelectComboByTag(OutputLayoutComboBox, settings.OutputLayout);
+
+            AutoWrapCheckBox.IsChecked = settings.AutoWrap;
+            ApplyAutoWrap(settings.AutoWrap);
+            Closing += (_, _) => SaveSettings();
+
+            _isInitializing = false;
+            UpdateButtonStates();
+            UpdateOutputPathText();
+
+            ProjectDefinition selected = GetSelectedProject();
             AppendOutput($"仓库根目录：{repoRoot}\n");
-            AppendOutput($"当前项目：{GetSelectedProject()?.DisplayName}\n");
-            AppendOutput($"默认模式：{GetSelectedMode()}\n\n");
+            AppendOutput($"工具运行时：.NET {Environment.Version}  64位={Environment.Is64BitProcess}\n");
+            AppendOutput($"当前项目：{selected?.DisplayName}\n");
+            AppendOutput($"当前配置：{DescribeBuildOptions()}\n\n");
         }
 
-        /// <summary>
-        /// 从当前程序目录向上查找包含 "Ink Canvas.sln" 的目录。
-        /// </summary>
         private static string FindRepositoryRoot()
         {
             string dir = AppContext.BaseDirectory;
@@ -42,8 +57,38 @@ namespace InkCanvas.DevTools
                     return dir;
                 dir = Directory.GetParent(dir)?.FullName;
             }
-            // 兜底：使用工作目录
             return Directory.GetCurrentDirectory();
+        }
+
+        private void SelectProject(string projectKey)
+        {
+            string normalized = string.IsNullOrWhiteSpace(projectKey)
+                ? null
+                : projectKey.Replace('\\', '/');
+            ProjectDefinition project = BuildRunner.Projects.FirstOrDefault(item =>
+                string.Equals(item.Key, normalized, StringComparison.OrdinalIgnoreCase));
+            ProjectComboBox.SelectedItem = project ?? BuildRunner.Projects.FirstOrDefault();
+        }
+
+        private static void SelectComboByTag(ComboBox comboBox, string tag)
+        {
+            for (int i = 0; i < comboBox.Items.Count; i++)
+            {
+                if (comboBox.Items[i] is ComboBoxItem item &&
+                    string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    comboBox.SelectedIndex = i;
+                    return;
+                }
+            }
+
+            if (comboBox.Items.Count > 0)
+                comboBox.SelectedIndex = 0;
+        }
+
+        private static string GetSelectedTag(ComboBox comboBox, string fallback)
+        {
+            return (comboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? fallback;
         }
 
         private ProjectDefinition GetSelectedProject()
@@ -53,14 +98,47 @@ namespace InkCanvas.DevTools
 
         private BuildMode GetSelectedMode()
         {
-            var item = ModeComboBox.SelectedItem as ComboBoxItem;
-            string text = item?.Content?.ToString();
-            return text switch
-            {
-                "Release" => BuildMode.Release,
-                "Publish" => BuildMode.Publish,
-                _ => BuildMode.Debug
-            };
+            string mode = GetSelectedTag(ModeComboBox, nameof(BuildMode.Debug));
+            return Enum.TryParse(mode, true, out BuildMode parsed) ? parsed : BuildMode.Debug;
+        }
+
+        private BuildArchitecture GetSelectedArchitecture()
+        {
+            string architecture = GetSelectedTag(ArchitectureComboBox, nameof(BuildArchitecture.X64));
+            return Enum.TryParse(architecture, true, out BuildArchitecture parsed)
+                ? parsed
+                : BuildArchitecture.X64;
+        }
+
+        private RuntimeSelection GetSelectedRuntime()
+        {
+            string runtime = GetSelectedTag(RuntimeComboBox, nameof(RuntimeSelection.FrameworkDependent));
+            return Enum.TryParse(runtime, true, out RuntimeSelection parsed)
+                ? parsed
+                : RuntimeSelection.FrameworkDependent;
+        }
+
+        private OutputLayout GetSelectedOutputLayout()
+        {
+            ProjectDefinition project = GetSelectedProject();
+            if (project == null || !_runner.SupportsLauncherLayout(project))
+                return OutputLayout.Standard;
+
+            string layout = GetSelectedTag(OutputLayoutComboBox, nameof(OutputLayout.Standard));
+            return Enum.TryParse(layout, true, out OutputLayout parsed) ? parsed : OutputLayout.Standard;
+        }
+
+        private string DescribeBuildOptions()
+        {
+            ProjectDefinition project = GetSelectedProject();
+            BuildMode mode = GetSelectedMode();
+            BuildArchitecture architecture = GetSelectedArchitecture();
+            RuntimeSelection runtime = GetSelectedRuntime();
+            OutputLayout layout = GetSelectedOutputLayout();
+            string layoutName = layout == OutputLayout.LauncherLayout ? "带启动器目录布局" : "普通构建目录";
+            string runtimeName = runtime == RuntimeSelection.SelfContained ? "带运行时" : "不带运行时";
+            return $"{mode} / {BuildRunner.GetPlatformName(architecture)} / {runtimeName} / {layoutName}"
+                   + (project == null ? "" : $" / 目标框架 {_runner.GetTargetFrameworkDirectory(project)}");
         }
 
         private void AppendOutput(string text)
@@ -69,13 +147,32 @@ namespace InkCanvas.DevTools
             OutputTextBox.ScrollToEnd();
         }
 
-        /// <summary>
-        /// 根据当前项目是否为可执行项目刷新按钮可用状态。
-        /// 只输出 DLL 的项目仅保留“编译”按钮。
-        /// </summary>
+        private void UpdateOutputPathText()
+        {
+            ProjectDefinition project = GetSelectedProject();
+            if (project == null)
+            {
+                OutputPathText.Text = "";
+                return;
+            }
+
+            string path = _runner.GetOutputDirectory(
+                project,
+                GetSelectedMode(),
+                GetSelectedArchitecture(),
+                GetSelectedRuntime(),
+                GetSelectedOutputLayout());
+            OutputPathText.Text = $"输出目录：{path}";
+        }
+
         private void UpdateButtonStates()
         {
-            bool canRun = !_isBuilding && (GetSelectedProject()?.IsExecutable ?? false);
+            ProjectDefinition project = GetSelectedProject();
+            bool canRun = !_isBuilding && (project?.IsExecutable ?? false);
+            bool canUseLauncherLayout = !_isBuilding && project != null && _runner.SupportsLauncherLayout(project);
+
+            if (!canUseLauncherLayout && OutputLayoutComboBox.SelectedIndex != 0)
+                OutputLayoutComboBox.SelectedIndex = 0;
 
             BuildButton.IsEnabled = !_isBuilding;
             RunButton.IsEnabled = canRun;
@@ -83,6 +180,9 @@ namespace InkCanvas.DevTools
             KillButton.IsEnabled = canRun;
             CleanButton.IsEnabled = !_isBuilding;
             ModeComboBox.IsEnabled = !_isBuilding;
+            ArchitectureComboBox.IsEnabled = !_isBuilding;
+            RuntimeComboBox.IsEnabled = !_isBuilding;
+            OutputLayoutComboBox.IsEnabled = canUseLauncherLayout;
             ProjectComboBox.IsEnabled = !_isBuilding;
         }
 
@@ -92,21 +192,41 @@ namespace InkCanvas.DevTools
             UpdateButtonStates();
         }
 
+        private void SaveSettings()
+        {
+            if (_isInitializing) return;
+
+            DevToolsSettingsStore.Save(new DevToolsSettings
+            {
+                ProjectDirectory = GetSelectedProject()?.Key,
+                Mode = GetSelectedMode().ToString(),
+                Architecture = GetSelectedArchitecture().ToString(),
+                RuntimeMode = GetSelectedRuntime().ToString(),
+                OutputLayout = GetSelectedOutputLayout().ToString(),
+                AutoWrap = AutoWrapCheckBox.IsChecked == true
+            });
+        }
+
         private void ProjectComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateButtonStates();
+            UpdateOutputPathText();
+            if (_runner == null) return;
 
-            var project = GetSelectedProject();
-            if (project != null)
-            {
-                AppendOutput($"---- 已选择项目：{project.DisplayName}");
-                AppendOutput(project.IsExecutable ? "（可编译/运行）\n\n" : "（仅输出 DLL，只可编译）\n\n");
-            }
+            ProjectDefinition project = GetSelectedProject();
+            if (!_isInitializing && project != null)
+                AppendOutput($"---- 已选择项目：{project.DisplayName}\n");
+            SaveSettings();
         }
 
-        /// <summary>
-        /// 杀掉目标项目对应的进程并在日志中反馈。
-        /// </summary>
+        private void BuildOption_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_runner == null) return;
+            UpdateButtonStates();
+            UpdateOutputPathText();
+            SaveSettings();
+        }
+
         private void KillAndReport(ProjectDefinition project)
         {
             if (project == null || !project.IsExecutable)
@@ -125,7 +245,6 @@ namespace InkCanvas.DevTools
         private async void BuildButton_Click(object sender, RoutedEventArgs e)
         {
             if (_isBuilding) return;
-
             ProjectDefinition project = GetSelectedProject();
             if (project == null) return;
 
@@ -133,18 +252,21 @@ namespace InkCanvas.DevTools
             try
             {
                 BuildMode mode = GetSelectedMode();
-                AppendOutput($"========== 开始编译 {project.DisplayName}（{mode}）==========\n");
+                BuildArchitecture architecture = GetSelectedArchitecture();
+                RuntimeSelection runtime = GetSelectedRuntime();
+                OutputLayout layout = GetSelectedOutputLayout();
+                AppendOutput($"========== 开始构建 {project.DisplayName}（{DescribeBuildOptions()}）==========\n");
 
                 if (project.IsExecutable)
                     KillAndReport(project);
 
-                var progress = new Progress<string>(line => AppendOutput(line));
-                int exitCode = await _runner.RunDotnetAsync(project, mode, progress);
+                var progress = new Progress<string>(AppendOutput);
+                int exitCode = await _runner.RunDotnetAsync(
+                    project, mode, architecture, runtime, layout, progress);
 
-                if (exitCode == 0)
-                    AppendOutput($"\n[成功] {project.DisplayName} 编译完成。\n");
-                else
-                    AppendOutput($"\n[失败] {project.DisplayName} 编译返回码 {exitCode}。\n");
+                AppendOutput(exitCode == 0
+                    ? $"\n[成功] {project.DisplayName} 构建完成。\n"
+                    : $"\n[失败] {project.DisplayName} 构建返回码 {exitCode}。\n");
             }
             catch (Exception ex)
             {
@@ -153,6 +275,7 @@ namespace InkCanvas.DevTools
             finally
             {
                 SetBusy(false);
+                UpdateOutputPathText();
             }
         }
 
@@ -161,10 +284,14 @@ namespace InkCanvas.DevTools
             ProjectDefinition project = GetSelectedProject();
             if (project == null) return;
 
-            BuildMode mode = GetSelectedMode();
-            AppendOutput($"========== 运行 {project.DisplayName}（{mode}）==========\n");
-
-            if (_runner.TryLaunch(project, mode, out string message))
+            AppendOutput($"========== 运行 {project.DisplayName}（{DescribeBuildOptions()}）==========\n");
+            if (_runner.TryLaunch(
+                    project,
+                    GetSelectedMode(),
+                    GetSelectedArchitecture(),
+                    GetSelectedRuntime(),
+                    GetSelectedOutputLayout(),
+                    out string message))
                 AppendOutput($"[成功] {message}\n\n");
             else
                 AppendOutput($"[失败] {message}\n\n");
@@ -173,7 +300,6 @@ namespace InkCanvas.DevTools
         private async void BuildAndRunButton_Click(object sender, RoutedEventArgs e)
         {
             if (_isBuilding) return;
-
             ProjectDefinition project = GetSelectedProject();
             if (project == null) return;
 
@@ -181,23 +307,25 @@ namespace InkCanvas.DevTools
             try
             {
                 BuildMode mode = GetSelectedMode();
-                AppendOutput($"========== 编译并运行 {project.DisplayName}（{mode}）==========\n");
+                BuildArchitecture architecture = GetSelectedArchitecture();
+                RuntimeSelection runtime = GetSelectedRuntime();
+                OutputLayout layout = GetSelectedOutputLayout();
+                AppendOutput($"========== 构建并运行 {project.DisplayName}（{DescribeBuildOptions()}）==========\n");
 
                 if (project.IsExecutable)
                     KillAndReport(project);
 
-                var progress = new Progress<string>(line => AppendOutput(line));
-                int exitCode = await _runner.RunDotnetAsync(project, mode, progress);
-
+                var progress = new Progress<string>(AppendOutput);
+                int exitCode = await _runner.RunDotnetAsync(
+                    project, mode, architecture, runtime, layout, progress);
                 if (exitCode != 0)
                 {
-                    AppendOutput($"\n[失败] 编译返回码 {exitCode}，跳过运行。\n");
+                    AppendOutput($"\n[失败] 构建返回码 {exitCode}，跳过运行。\n");
                     return;
                 }
 
-                AppendOutput("\n[成功] 编译完成，正在启动...\n");
-
-                if (_runner.TryLaunch(project, mode, out string message))
+                AppendOutput("\n[成功] 构建完成，正在启动...\n");
+                if (_runner.TryLaunch(project, mode, architecture, runtime, layout, out string message))
                     AppendOutput($"[成功] {message}\n\n");
                 else
                     AppendOutput($"[失败] {message}\n\n");
@@ -209,6 +337,7 @@ namespace InkCanvas.DevTools
             finally
             {
                 SetBusy(false);
+                UpdateOutputPathText();
             }
         }
 
@@ -222,9 +351,6 @@ namespace InkCanvas.DevTools
             AppendOutput("\n");
         }
 
-        /// <summary>
-        /// 扫描并删除所有子项目的 bin / obj 目录，删除前弹窗确认。
-        /// </summary>
         private async void CleanButton_Click(object sender, RoutedEventArgs e)
         {
             if (_isBuilding) return;
@@ -234,7 +360,7 @@ namespace InkCanvas.DevTools
             {
                 AppendOutput("========== 清理所有 bin/obj ==========\n");
 
-                var progress = new Progress<string>(line => AppendOutput(line));
+                var progress = new Progress<string>(AppendOutput);
                 CleanScanResult scan = await Task.Run(() => _cleaner.Scan());
 
                 foreach (string skipped in scan.SkippedPaths)
@@ -292,15 +418,16 @@ namespace InkCanvas.DevTools
             }
         }
 
-        /// <summary>
-        /// 切换日志区域的自动换行。
-        /// </summary>
         private void AutoWrapCheckBox_Changed(object sender, RoutedEventArgs e)
         {
-            // 初始化阶段日志控件可能尚未创建
             if (OutputTextBox == null) return;
+            ApplyAutoWrap(AutoWrapCheckBox.IsChecked == true);
+            SaveSettings();
+        }
 
-            bool wrap = AutoWrapCheckBox.IsChecked == true;
+        private void ApplyAutoWrap(bool wrap)
+        {
+            if (OutputTextBox == null) return;
             OutputTextBox.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
             OutputTextBox.HorizontalScrollBarVisibility = wrap
                 ? ScrollBarVisibility.Disabled
