@@ -1,0 +1,56 @@
+name: Mirror net10 repair assets to beta
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to mirror"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-slim
+    steps:
+      - name: Get beta token
+        uses: octo-sts/action@main
+        id: beta-token
+        with:
+          scope: InkCanvasForClass/community-beta
+          identity: repo-sync
+
+      - name: Mirror repair ZIPs and update beta pointers
+        env:
+          GH_TOKEN: ${{ steps.beta-token.outputs.token }}
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+
+          for suffix in "-x64-net10.zip" "-net10.zip" "-x64-selfcontained-net10.zip" "-x86-selfcontained-net10.zip"; do
+            name="InkCanvasForClass.CE.${VERSION}${suffix}"
+            gh release download "$VERSION" \
+              --repo InkCanvasForClass/community \
+              --pattern "$name" \
+              --dir assets \
+              --clobber
+          done
+
+          gh release upload "$VERSION" assets/*.zip \
+            --repo InkCanvasForClass/community-beta \
+            --clobber
+
+          content=$(printf '%s' "$VERSION" | base64 -w0)
+          for branch in main net6; do
+            sha=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=${branch}" --jq '.sha')
+            gh api --method PUT \
+              /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
+              -f message="Update AutomaticUpdateVersionControl.txt" \
+              -f content="$content" \
+              -f branch="$branch" \
+              -f sha="$sha"
+          done
