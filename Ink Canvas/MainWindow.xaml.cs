@@ -2187,18 +2187,7 @@ namespace Ink_Canvas
             try
             {
                 var availableGroups = await AutoUpdateHelper.GetAvailableLineGroupsOrdered(channel);
-                var orderedGroups = new List<AutoUpdateHelper.UpdateLineGroup>();
-                if (primaryGroup != null)
-                    orderedGroups.Add(primaryGroup);
-
-                foreach (var group in availableGroups)
-                {
-                    if (orderedGroups.Any(existing =>
-                            string.Equals(existing.GroupName, group.GroupName, StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals(existing.DownloadUrlFormat, group.DownloadUrlFormat, StringComparison.OrdinalIgnoreCase)))
-                        continue;
-                    orderedGroups.Add(group);
-                }
+                var orderedGroups = AutoUpdateHelper.BuildDownloadGroupOrder(primaryGroup, availableGroups);
 
                 if (orderedGroups.Count == 0)
                 {

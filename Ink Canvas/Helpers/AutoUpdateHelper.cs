@@ -363,6 +363,8 @@ namespace Ink_Canvas.Helpers
             public string DownloadUrlFormat { get; set; } // 下载地址格式（带{0}占位符）
             public string LogUrl { get; set; } // 更新日志地址
             public bool IsDirectDownloadUrl { get; set; }
+            // 支持 ZIP Range 的源才进入哈希增量阶段，其他源只参与完整包回退。
+            public bool SupportsIncrementalDownload { get; set; }
         }
 
         // 通道-线路组映射
@@ -375,67 +377,58 @@ namespace Ink_Canvas.Helpers
                         GroupName = "GitHub主线",
                         VersionUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://github.com/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "bgithub备用",
-                        VersionUrl = "https://bgithub.xyz/InkCanvasForClass/community/raw/refs/heads/{stable}/AutomaticUpdateVersionControl.txt",
-                        DownloadUrlFormat = "https://bgithub.xyz/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "kkgithub线路",
-                        VersionUrl = "https://kkgithub.com/InkCanvasForClass/community/raw/refs/heads/{stable}/AutomaticUpdateVersionControl.txt",
-                        DownloadUrlFormat = "https://kkgithub.com/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://kkgithub.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "智教联盟",
                         DownloadUrlFormat = "https://get.smart-teach.cn/d/Ningbo-S3/shared/jiangling/community/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "inkeys",
                         DownloadUrlFormat = "https://iccce.inkeys.top/Release/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
                         DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Release/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "gh-proxy",
                         VersionUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/UpdateLog.md"
+                        LogUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "hk.gh-proxy",
                         VersionUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://hk.gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/UpdateLog.md"
+                        LogUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "cdn.gh-proxy",
                         VersionUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://cdn.gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/UpdateLog.md"
+                        LogUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "edgeone.gh-proxy",
                         VersionUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://edgeone.gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/UpdateLog.md"
+                        LogUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community/refs/heads/{stable}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     }
                 }
             },
@@ -446,67 +439,58 @@ namespace Ink_Canvas.Helpers
                         GroupName = "GitHub主线",
                         VersionUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "bgithub备用",
-                        VersionUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
-                        DownloadUrlFormat = "https://bgithub.xyz/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "kkgithub线路",
-                        VersionUrl = "https://kkgithub.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
-                        DownloadUrlFormat = "https://kkgithub.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://kkgithub.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "智教联盟",
                         DownloadUrlFormat = "https://get.smart-teach.cn/d/Ningbo-S3/shared/jiangling/community-beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "inkeys",
                         DownloadUrlFormat = "https://iccce.inkeys.top/Beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
                         DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "gh-proxy",
                         VersionUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://gh-proxy.org/https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "hk.gh-proxy",
                         VersionUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://hk.gh-proxy.org/https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "cdn.gh-proxy",
                         VersionUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://cdn.gh-proxy.org/https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "edgeone.gh-proxy",
                         VersionUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://edgeone.gh-proxy.org/https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     }
                 }
             },
@@ -517,67 +501,58 @@ namespace Ink_Canvas.Helpers
                         GroupName = "GitHub主线",
                         VersionUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "bgithub备用",
-                        VersionUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
-                        DownloadUrlFormat = "https://bgithub.xyz/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "kkgithub线路",
-                        VersionUrl = "https://kkgithub.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
-                        DownloadUrlFormat = "https://kkgithub.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://kkgithub.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "智教联盟",
                         DownloadUrlFormat = "https://get.smart-teach.cn/d/Ningbo-S3/shared/jiangling/community-beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "inkeys",
                         DownloadUrlFormat = "https://iccce.inkeys.top/Beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
                         DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://bgithub.xyz/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "gh-proxy",
                         VersionUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://gh-proxy.org/https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "hk.gh-proxy",
                         VersionUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://hk.gh-proxy.org/https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://hk.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "cdn.gh-proxy",
                         VersionUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://cdn.gh-proxy.org/https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
                         GroupName = "edgeone.gh-proxy",
                         VersionUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = "https://edgeone.gh-proxy.org/https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md"
+                        LogUrl = "https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/InkCanvasForClass/community-beta/refs/heads/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     }
                 }
             }
@@ -756,8 +731,35 @@ namespace Ink_Canvas.Helpers
                 VersionUrl = ApplyUpdateBranch(g.VersionUrl),
                 DownloadUrlFormat = ApplyUpdateBranch(g.DownloadUrlFormat),
                 LogUrl = ApplyUpdateBranch(g.LogUrl),
-                IsDirectDownloadUrl = g.IsDirectDownloadUrl
+                IsDirectDownloadUrl = g.IsDirectDownloadUrl,
+                SupportsIncrementalDownload = g.SupportsIncrementalDownload
             }).ToList();
+        }
+
+        internal static List<UpdateLineGroup> BuildDownloadGroupOrder(
+            UpdateLineGroup primaryGroup,
+            IEnumerable<UpdateLineGroup> availableGroups)
+        {
+            var orderedGroups = new List<UpdateLineGroup>();
+
+            void AddGroup(UpdateLineGroup group)
+            {
+                if (group == null) return;
+                if (orderedGroups.Any(existing =>
+                        string.Equals(existing.GroupName, group.GroupName, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(existing.DownloadUrlFormat, group.DownloadUrlFormat, StringComparison.OrdinalIgnoreCase)))
+                    return;
+                orderedGroups.Add(group);
+            }
+
+            AddGroup(primaryGroup);
+            if (availableGroups != null)
+            {
+                foreach (var group in availableGroups)
+                    AddGroup(group);
+            }
+
+            return orderedGroups;
         }
 
         private static string GetOrderedGroupsCacheKey(UpdateChannel channel)
@@ -1266,7 +1268,8 @@ namespace Ink_Canvas.Helpers
                 {
                     GroupName = StartupStrings.SmartUpdate,
                     VersionUrl = checkUrl,
-                    IsDirectDownloadUrl = true
+                    IsDirectDownloadUrl = true,
+                    SupportsIncrementalDownload = true
                 };
 
                 if (!IsUpdatePayloadCompatibleWithSelectedBranch(result.DownloadUrl, result.Title, result.ReleaseNotes))
@@ -1398,7 +1401,8 @@ namespace Ink_Canvas.Helpers
                                 GroupName = "GitHub Releases API",
                                 VersionUrl = apiDownloadUrl,
                                 DownloadUrlFormat = apiDownloadUrl,
-                                IsDirectDownloadUrl = true
+                                IsDirectDownloadUrl = true,
+                                SupportsIncrementalDownload = true
                             }
                             : (await GetAvailableLineGroupsOrdered(channel)).FirstOrDefault();
                         return (apiVersion, availableGroup, apiReleaseNotes);
@@ -1547,7 +1551,7 @@ namespace Ink_Canvas.Helpers
             return pathPart.Substring(0, pathPart.Length - zipExtension.Length) + ".manifest.json";
         }
 
-        private static List<UpdateDownloadCandidate> BuildIncrementalDownloadCandidates(
+        internal static List<UpdateDownloadCandidate> BuildIncrementalDownloadCandidates(
             string version,
             IEnumerable<UpdateLineGroup> groups)
         {
@@ -1558,6 +1562,7 @@ namespace Ink_Canvas.Helpers
             foreach (var group in groups)
             {
                 if (group == null || string.IsNullOrWhiteSpace(group.DownloadUrlFormat)) continue;
+                if (!group.SupportsIncrementalDownload) continue;
                 string packageUrl = group.DownloadUrlFormat.Contains("{0}")
                     ? string.Format(group.DownloadUrlFormat, version)
                     : group.DownloadUrlFormat;
@@ -1726,15 +1731,6 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile($"AutoUpdate | 目标文件路径: {zipFilePath}");
 
                 SaveDownloadStatus(false);
-
-                // 优先尝试"inkeys"线路组
-                var inkeysGroup = groups.FirstOrDefault(g => g.GroupName == "inkeys");
-                if (inkeysGroup != null)
-                {
-                    groups.Remove(inkeysGroup);
-                    groups.Insert(0, inkeysGroup);
-                    LogHelper.WriteLogToFile("AutoUpdate | 下载时优先尝试inkeys线路组");
-                }
 
                 // 依次尝试每个线路组
                 CancellationToken groupLoopToken = session.Token;
@@ -3232,21 +3228,18 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile($"AutoUpdate | 修复版本远程版本: {remoteVersion}");
 
                 var availableGroups = await GetAvailableLineGroupsOrdered(channel);
-                if (availableGroups.Count == 0)
+                var orderedGroups = BuildDownloadGroupOrder(preferredGroup, availableGroups);
+                if (orderedGroups.Count == 0)
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | 修复版本时无可用线路组", LogHelper.LogType.Error);
                     return false;
                 }
 
                 if (preferredGroup != null)
-                {
-                    availableGroups.RemoveAll(g => g.GroupName == preferredGroup.GroupName);
-                    availableGroups.Insert(0, preferredGroup);
                     LogHelper.WriteLogToFile($"AutoUpdate | 修复版本下载优先使用线路组: {preferredGroup.GroupName}");
-                }
 
                 // 无论版本是否为最新，都下载远程版本
-                bool downloadResult = await DownloadSetupFileWithFallback(remoteVersion, availableGroups);
+                bool downloadResult = await DownloadSetupFileWithFallback(remoteVersion, orderedGroups);
                 if (!downloadResult)
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | 修复版本时下载更新失败", LogHelper.LogType.Error);

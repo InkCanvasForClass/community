@@ -722,7 +722,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private async System.Threading.Tasks.Task<bool> DownloadWithProgressAsync()
         {
             _downloadCancelled = false;
-            var groups = await GetOrderedGroupsCachedAsync(SettingsManager.Settings.Startup.UpdateChannel);
+            var availableGroups = await GetOrderedGroupsCachedAsync(SettingsManager.Settings.Startup.UpdateChannel);
+            var groups = AutoUpdateHelper.BuildDownloadGroupOrder(_remoteLineGroup, availableGroups);
             if (groups == null || groups.Count == 0)
             {
                 LogHelper.WriteLogToFile("UpdatePage | 没有可用的下载线路组", LogHelper.LogType.Error);

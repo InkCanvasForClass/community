@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Ink_Canvas;
 using Ink_Canvas.Helpers;
@@ -15,6 +16,7 @@ namespace InkCanvas.Calibration.Tests
             try
             {
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+                IncrementalSourcesAndDeadMirrorsAreConfiguredCorrectly();
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("v1.8.1.5"), "net10 x64 framework-dependent file name");
                 AssertEqual(
@@ -115,6 +117,86 @@ namespace InkCanvas.Calibration.Tests
             {
                 SettingsManager.Settings = previousSettings;
             }
+        }
+
+        private static void IncrementalSourcesAndDeadMirrorsAreConfiguredCorrectly()
+        {
+            foreach (UpdateChannel channel in Enum.GetValues(typeof(UpdateChannel)))
+            {
+                var groups = AutoUpdateHelper.ChannelLineGroups[channel];
+                Check(groups.All(group =>
+                    !ContainsHost(group.VersionUrl, "bgithub.xyz") &&
+                    !ContainsHost(group.VersionUrl, "kkgithub.com") &&
+                    !ContainsHost(group.DownloadUrlFormat, "bgithub.xyz") &&
+                    !ContainsHost(group.DownloadUrlFormat, "kkgithub.com") &&
+                    !ContainsHost(group.LogUrl, "bgithub.xyz") &&
+                    !ContainsHost(group.LogUrl, "kkgithub.com")),
+                    $"{channel} channel still references a dead GitHub accelerator");
+
+                foreach (string name in new[]
+                         {
+                             "GitHub主线", "gh-proxy", "hk.gh-proxy", "cdn.gh-proxy", "edgeone.gh-proxy"
+                         })
+                {
+                    var group = groups.Single(g => g.GroupName == name);
+                    Check(group.SupportsIncrementalDownload,
+                        $"{channel}/{name} should opt into Range incremental downloads");
+                }
+
+                foreach (string name in new[] { "智教联盟", "inkeys", "cnb" })
+                {
+                    var group = groups.Single(g => g.GroupName == name);
+                    Check(!group.SupportsIncrementalDownload,
+                        $"{channel}/{name} must stay out of the incremental phase");
+                }
+            }
+
+            var groupsInLatencyOrder = new List<AutoUpdateHelper.UpdateLineGroup>
+            {
+                new AutoUpdateHelper.UpdateLineGroup
+                {
+                    GroupName = "cnb",
+                    DownloadUrlFormat = "https://cnb.cool/Release/InkCanvasForClass.CE.{0}.zip"
+                },
+                new AutoUpdateHelper.UpdateLineGroup
+                {
+                    GroupName = "gh-proxy",
+                    DownloadUrlFormat = "https://gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                    SupportsIncrementalDownload = true
+                }
+            };
+            var candidates = AutoUpdateHelper.BuildIncrementalDownloadCandidates("1.8.1.6", groupsInLatencyOrder);
+            AssertEqual(1, candidates.Count, "only the Range-capable group should produce incremental candidates");
+            AssertEqual("gh-proxy", candidates[0].GroupName, "non-incremental faster line must be skipped");
+            AssertEqual(
+                "https://gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-x64-net10.zip",
+                candidates[0].PackageUrl,
+                "incremental package URL");
+            AssertEqual(
+                "https://gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-x64-net10.manifest.json",
+                candidates[0].ManifestUrl,
+                "incremental manifest URL");
+
+            var primary = new AutoUpdateHelper.UpdateLineGroup
+            {
+                GroupName = "GitHub Releases API",
+                DownloadUrlFormat = "https://github.com/example/release.zip",
+                SupportsIncrementalDownload = true
+            };
+            var ordered = AutoUpdateHelper.BuildDownloadGroupOrder(primary, groupsInLatencyOrder);
+            Check(ReferenceEquals(primary, ordered[0]), "primary line must remain first for incremental and full downloads");
+            Check(ordered.Count == 3, "full fallback order should retain all other available groups");
+        }
+
+        private static bool ContainsHost(string url, string host)
+        {
+            return !string.IsNullOrEmpty(url) &&
+                   url.IndexOf(host, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
         }
 
         private static void Select(

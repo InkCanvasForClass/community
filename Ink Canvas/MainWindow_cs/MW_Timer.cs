@@ -1402,24 +1402,10 @@ namespace Ink_Canvas
 
                         try
                         {
-                            // 如果主要线路组可用，直接使用
-                            if (AvailableLatestLineGroup != null)
-                            {
-                                LogHelper.WriteLogToFile($"AutoUpdate | 使用主要线路组下载: {AvailableLatestLineGroup.GroupName}");
-                                isDownloadSuccessful = await AutoUpdateHelper.DownloadSetupFile(AvailableLatestVersion, AvailableLatestLineGroup);
-                            }
-
-                            // 如果主要线路组不可用或下载失败，获取所有可用线路组
-                            if (!isDownloadSuccessful)
-                            {
-                                LogHelper.WriteLogToFile("AutoUpdate | 主要线路组不可用或下载失败，获取所有可用线路组");
-                                var availableGroups = await AutoUpdateHelper.GetAvailableLineGroupsOrdered(Settings.Startup.UpdateChannel);
-                                if (availableGroups.Count > 0)
-                                {
-                                    LogHelper.WriteLogToFile($"AutoUpdate | 使用 {availableGroups.Count} 个可用线路组进行下载");
-                                    isDownloadSuccessful = await AutoUpdateHelper.DownloadSetupFileWithFallback(AvailableLatestVersion, availableGroups);
-                                }
-                            }
+                            isDownloadSuccessful = await DownloadUpdateWithFallback(
+                                AvailableLatestVersion,
+                                AvailableLatestLineGroup,
+                                Settings.Startup.UpdateChannel);
                         }
                         catch (Exception ex)
                         {
