@@ -11,76 +11,71 @@ namespace InkCanvas.Pack
 {
     internal static class Program
     {
+        private const string PrefixedAppDirectory = "app-";
+        private const string LauncherFileName = "InkCanvasForClass.exe";
+        private const string DataDirectoryName = "data";
+        private const string UpdateDirectoryName = "Update";
         private const string BootstrapRelativePath = "runtimes/_icc_bootstrap";
-        private const string RuntimeListFileName = "runtime-files.txt";
+        private const string RuntimeListFileName = "legacy-runtime-files.txt";
+        private const string PackageVersionFileName = "package-version.txt";
 
         private static int Main(string[] args)
         {
             try
             {
                 var options = ParseOptions(args);
-                string source = RequireOption(options, "source");
-                string archivePath = RequireOption(options, "archive");
-                string manifestPath = RequireOption(options, "manifest");
+                string source = Path.GetFullPath(RequireOption(options, "source"));
                 string version = NormalizeVersion(RequireOption(options, "version"));
-                string branch = RequireOption(options, "branch");
-                string architecture = RequireOption(options, "architecture");
-                string runtime = RequireOption(options, "runtime");
-                string launcher = NormalizeRelative(RequireOption(options, "launcher"));
-                string entryPoint = NormalizeRelative(
-                    RequireOption(options, "entry-point")
-                    ?? $"app/{version}/InkCanvasForClass.exe");
-
-                source = Path.GetFullPath(source);
-                archivePath = Path.GetFullPath(archivePath);
-                manifestPath = Path.GetFullPath(manifestPath);
                 if (!Directory.Exists(source))
                     throw new DirectoryNotFoundException($"Release source directory not found: {source}");
 
-                WriteRuntimeFileList(source);
-                string[] sourceFiles = Directory.GetFiles(source, "*", SearchOption.AllDirectories)
-                    .OrderBy(path => NormalizeRelative(Path.GetRelativePath(source, path)), StringComparer.Ordinal)
-                    .ToArray();
-                if (sourceFiles.Length == 0)
-                    throw new InvalidOperationException("Release source directory is empty");
+                string archiveLayout = options.TryGetValue("archive-layout", out string configuredLayout)
+                    ? configuredLayout.Trim().ToLowerInvariant()
+                    : "direct";
+                if (archiveLayout != "direct" && archiveLayout != "legacy")
+                    throw new ArgumentException("--archive-layout must be direct or legacy");
 
-                Directory.CreateDirectory(Path.GetDirectoryName(archivePath) ?? ".");
-                if (File.Exists(archivePath)) File.Delete(archivePath);
-                using (var archiveStream = new FileStream(archivePath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
-                using (var archive = new ZipArchive(archiveStream, ZipArchiveMode.Create))
+                string launcher = NormalizeRelative(
+                    options.TryGetValue("launcher", out string configuredLauncher)
+                        ? configuredLauncher
+                        : LauncherFileName);
+                string entryPoint = NormalizeRelative(
+                    options.TryGetValue("entry-point", out string configuredEntryPoint)
+                        ? configuredEntryPoint
+                        : $"{PrefixedAppDirectory}{version}/{LauncherFileName}");
+
+                string runtimeFilesContent = PrepareSource(source, version);
+                if (options.ContainsKey("prepare-only"))
                 {
-                    foreach (string file in sourceFiles)
-                    {
-                        string archiveName = NormalizeRelative(Path.GetRelativePath(source, file));
-                        var entry = archive.CreateEntry(archiveName, CompressionLevel.Optimal);
-                        entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
-                        using Stream input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        using Stream output = entry.Open();
-                        input.CopyTo(output);
-                    }
+                    Console.WriteLine($"Prepared direct layout metadata in: {source}");
+                    return 0;
                 }
 
-                var offsets = ReadArchiveEntries(archivePath);
-                var manifestFiles = new List<ManifestFile>();
-                foreach (string file in sourceFiles)
-                {
-                    string archiveName = NormalizeRelative(Path.GetRelativePath(source, file));
-                    if (string.Equals(
-                            archiveName,
-                            BootstrapRelativePath + "/" + RuntimeListFileName,
-                            StringComparison.OrdinalIgnoreCase))
-                        continue;
+                string archivePath = Path.GetFullPath(RequireOption(options, "archive"));
+                string manifestPath = Path.GetFullPath(RequireOption(options, "manifest"));
+                string branch = RequireOption(options, "branch");
+                string architecture = RequireOption(options, "architecture");
+                string runtime = RequireOption(options, "runtime");
 
-                    string finalPath = MapFinalPath(archiveName, version, launcher);
-                    if (!offsets.TryGetValue(archiveName, out var zipEntry))
-                        throw new InvalidDataException($"Archive entry missing after compression: {archiveName}");
+                ValidateDirectSource(source, version, launcher, entryPoint);
+                var archiveEntries = BuildArchiveEntryList(source, version, runtimeFilesContent, archiveLayout);
+                CreateArchive(archivePath, archiveEntries);
+                var offsets = ReadArchiveEntries(archivePath);
+
+                var manifestFiles = new List<ManifestFile>();
+                foreach (var archiveEntry in archiveEntries)
+                {
+                    string finalPath = MapFinalPath(archiveEntry.ArchivePath, version, archiveLayout);
+                    if (finalPath == null) continue;
+                    if (!offsets.TryGetValue(archiveEntry.ArchivePath, out var zipEntry))
+                        throw new InvalidDataException($"Archive entry missing after compression: {archiveEntry.ArchivePath}");
 
                     manifestFiles.Add(new ManifestFile
                     {
                         Path = finalPath,
-                        ArchivePath = archiveName,
-                        Size = new FileInfo(file).Length,
-                        Sha256 = ComputeSha256(file),
+                        ArchivePath = archiveEntry.ArchivePath,
+                        Size = archiveEntry.Data.Length,
+                        Sha256 = ComputeSha256(archiveEntry.Data),
                         CompressedSize = zipEntry.CompressedSize,
                         CompressionMethod = zipEntry.CompressionMethod,
                         DataOffset = zipEntry.DataOffset,
@@ -111,7 +106,7 @@ namespace InkCanvas.Pack
                 });
                 File.WriteAllText(manifestPath, json + Environment.NewLine, new UTF8Encoding(false));
                 Console.WriteLine(
-                    $"Packed {manifestFiles.Count} files: {archivePath} ({new FileInfo(archivePath).Length} bytes)");
+                    $"Packed {manifestFiles.Count} manifest files ({archiveEntries.Count} archive entries, {archiveLayout} layout): {archivePath}");
                 Console.WriteLine($"Manifest: {manifestPath} (package SHA256 {packageSha256})");
                 return 0;
             }
@@ -122,46 +117,154 @@ namespace InkCanvas.Pack
             }
         }
 
-        private static void WriteRuntimeFileList(string source)
+        private static string PrepareSource(string source, string version)
         {
-            string bootstrapRoot = Path.Combine(
-                source,
-                BootstrapRelativePath.Replace('/', Path.DirectorySeparatorChar));
-            string appRoot = Path.Combine(bootstrapRoot, "app");
-            if (!Directory.Exists(appRoot)) return;
+            string appDirectory = Path.Combine(source, PrefixedAppDirectory + version);
+            if (!Directory.Exists(appDirectory))
+                throw new DirectoryNotFoundException($"Direct app directory not found: {appDirectory}");
 
             var relativeFiles = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (string versionDirectory in Directory.GetDirectories(appRoot))
+            foreach (string file in Directory.GetFiles(appDirectory, "*", SearchOption.AllDirectories))
             {
-                foreach (string file in Directory.GetFiles(versionDirectory, "*", SearchOption.AllDirectories))
-                {
-                    string relative = NormalizeRelative(Path.GetRelativePath(versionDirectory, file));
-                    if (!string.Equals(relative, "InkCanvasForClass.exe", StringComparison.OrdinalIgnoreCase))
-                        relativeFiles.Add(relative);
-                }
+                string relative = NormalizeRelative(Path.GetRelativePath(appDirectory, file));
+                if (!string.Equals(relative, LauncherFileName, StringComparison.OrdinalIgnoreCase))
+                    relativeFiles.Add(relative);
             }
 
+            string updateDirectory = Path.Combine(source, DataDirectoryName, UpdateDirectoryName);
+            Directory.CreateDirectory(updateDirectory);
             File.WriteAllLines(
-                Path.Combine(bootstrapRoot, RuntimeListFileName),
+                Path.Combine(updateDirectory, RuntimeListFileName),
                 relativeFiles,
                 new UTF8Encoding(false));
+            File.WriteAllText(
+                Path.Combine(updateDirectory, PackageVersionFileName),
+                version,
+                new UTF8Encoding(false));
+            return string.Join("\n", relativeFiles) + (relativeFiles.Count > 0 ? "\n" : "");
         }
 
-        private static string MapFinalPath(string archiveName, string version, string launcher)
+        private static void ValidateDirectSource(
+            string source,
+            string version,
+            string launcher,
+            string entryPoint)
         {
-            if (string.Equals(archiveName, launcher, StringComparison.OrdinalIgnoreCase))
-                return launcher;
+            string launcherPath = Path.Combine(source, launcher.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(launcherPath))
+                throw new FileNotFoundException($"Launcher not found in release source: {launcherPath}");
+
+            string expectedEntry = $"{PrefixedAppDirectory}{version}/{LauncherFileName}";
+            if (!string.Equals(entryPoint, expectedEntry, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Entry point must be {expectedEntry}, got {entryPoint}");
+            string entryPath = Path.Combine(source, entryPoint.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(entryPath))
+                throw new FileNotFoundException($"App entry point not found in release source: {entryPath}");
+
+            string bootstrapPath = Path.Combine(
+                source,
+                BootstrapRelativePath.Replace('/', Path.DirectorySeparatorChar));
+            if (Directory.Exists(bootstrapPath))
+                throw new InvalidDataException(
+                    "Release source must use the direct launcher + app-<version> layout; bootstrap belongs only inside legacy archive layout.");
+        }
+
+        private static List<ArchiveSourceEntry> BuildArchiveEntryList(
+            string source,
+            string version,
+            string runtimeFilesContent,
+            string archiveLayout)
+        {
+            var entries = new List<ArchiveSourceEntry>();
+            foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories)
+                         .OrderBy(path => NormalizeRelative(Path.GetRelativePath(source, path)), StringComparer.Ordinal))
+            {
+                string relative = NormalizeRelative(Path.GetRelativePath(source, file));
+                string archivePath;
+                if (archiveLayout == "direct")
+                {
+                    archivePath = relative;
+                }
+                else
+                {
+                    if (relative.StartsWith(DataDirectoryName + "/", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (relative.StartsWith(PrefixedAppDirectory + version + "/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        archivePath = BootstrapRelativePath + "/" + relative;
+                    }
+                    else if (string.Equals(relative, LauncherFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        archivePath = LauncherFileName;
+                    }
+                    else
+                    {
+                        throw new InvalidDataException(
+                            $"Direct source contains an unsupported root file for legacy layout: {relative}");
+                    }
+                }
+
+                entries.Add(new ArchiveSourceEntry
+                {
+                    ArchivePath = archivePath,
+                    Data = File.ReadAllBytes(file)
+                });
+            }
+
+            if (archiveLayout == "legacy")
+            {
+                entries.Add(new ArchiveSourceEntry
+                {
+                    ArchivePath = BootstrapRelativePath + "/runtime-files.txt",
+                    Data = new UTF8Encoding(false).GetBytes(runtimeFilesContent)
+                });
+            }
+
+            return entries
+                .OrderBy(entry => entry.ArchivePath, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        private static void CreateArchive(string archivePath, List<ArchiveSourceEntry> entries)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(archivePath) ?? ".");
+            if (File.Exists(archivePath)) File.Delete(archivePath);
+            using var archiveStream = new FileStream(
+                archivePath,
+                FileMode.CreateNew,
+                FileAccess.ReadWrite,
+                FileShare.None);
+            using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Create);
+            foreach (var sourceEntry in entries)
+            {
+                var entry = archive.CreateEntry(sourceEntry.ArchivePath, CompressionLevel.Optimal);
+                entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                using Stream output = entry.Open();
+                output.Write(sourceEntry.Data, 0, sourceEntry.Data.Length);
+            }
+        }
+
+        private static string MapFinalPath(string archivePath, string version, string archiveLayout)
+        {
+            if (string.Equals(archivePath, LauncherFileName, StringComparison.OrdinalIgnoreCase))
+                return LauncherFileName;
+
+            if (archiveLayout == "direct")
+            {
+                return archivePath.StartsWith(PrefixedAppDirectory + version + "/", StringComparison.OrdinalIgnoreCase)
+                    ? archivePath
+                    : null;
+            }
 
             string prefix = BootstrapRelativePath + "/";
-            if (!archiveName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (!archivePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return null;
+            string finalPath = archivePath.Substring(prefix.Length);
+            if (string.Equals(finalPath, "runtime-files.txt", StringComparison.OrdinalIgnoreCase))
+                return null;
+            if (!finalPath.StartsWith(PrefixedAppDirectory + version + "/", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(
-                    $"Release package contains a file outside the launcher/bootstrap layout: {archiveName}");
-
-            string finalPath = archiveName.Substring(prefix.Length);
-            string appPrefix = $"app/{version}/";
-            if (!finalPath.StartsWith(appPrefix, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(
-                    $"Bootstrap payload is not under app/{version}/: {archiveName}");
+                    $"Bootstrap payload is not under app-{version}/: {archivePath}");
             return finalPath;
         }
 
@@ -191,11 +294,8 @@ namespace InkCanvas.Pack
             uint entryCount = reader.ReadUInt16();
             uint centralSize = reader.ReadUInt32();
             uint centralOffset = reader.ReadUInt32();
-
             if (entryCount == ushort.MaxValue || centralOffset == uint.MaxValue || centralSize == uint.MaxValue)
-            {
                 ReadZip64DirectoryInfo(stream, reader, eocdOffset, out entryCount, out centralOffset);
-            }
 
             stream.Position = centralOffset;
             var entries = new Dictionary<string, ArchiveEntryInfo>(StringComparer.Ordinal);
@@ -208,7 +308,6 @@ namespace InkCanvas.Pack
                 if (fixedHeader.Length != 42)
                     throw new EndOfStreamException("Unexpected end of ZIP central directory");
 
-                ushort flags = BitConverter.ToUInt16(fixedHeader, 4);
                 ushort method = BitConverter.ToUInt16(fixedHeader, 6);
                 uint crc = BitConverter.ToUInt32(fixedHeader, 12);
                 uint compressedSize = BitConverter.ToUInt32(fixedHeader, 16);
@@ -225,16 +324,10 @@ namespace InkCanvas.Pack
                                         uncompressedSize == uint.MaxValue ||
                                         localHeaderOffset == uint.MaxValue))
                 {
-                    ReadZip64EntryValues(
-                        extra,
-                        ref uncompressedSize,
-                        ref compressedSize,
-                        ref localHeaderOffset);
+                    ReadZip64EntryValues(extra, ref uncompressedSize, ref compressedSize, ref localHeaderOffset);
                 }
 
                 string name = Encoding.UTF8.GetString(nameBytes).Replace('\\', '/');
-                if (name.EndsWith("/", StringComparison.Ordinal)) continue;
-
                 long savedPosition = stream.Position;
                 stream.Position = localHeaderOffset;
                 if (reader.ReadUInt32() != 0x04034b50)
@@ -252,11 +345,9 @@ namespace InkCanvas.Pack
                     CompressionMethod = method,
                     Crc32 = crc,
                     CompressedSize = compressedSize,
-                    UncompressedSize = uncompressedSize,
                     DataOffset = dataOffset
                 });
             }
-
             return entries;
         }
 
@@ -267,8 +358,6 @@ namespace InkCanvas.Pack
             out uint entryCount,
             out uint centralOffset)
         {
-            if (eocdOffset < 20)
-                throw new InvalidDataException("Missing ZIP64 end-of-central-directory locator");
             stream.Position = eocdOffset - 20;
             if (reader.ReadUInt32() != 0x07064b50)
                 throw new InvalidDataException("Invalid ZIP64 locator");
@@ -287,9 +376,7 @@ namespace InkCanvas.Pack
             ulong count = reader.ReadUInt64();
             reader.ReadUInt64();
             ulong offset = reader.ReadUInt64();
-            if (count > int.MaxValue || offset > long.MaxValue)
-                throw new InvalidDataException("ZIP64 values are out of supported range");
-            entryCount = (uint)count;
+            entryCount = checked((uint)count);
             centralOffset = checked((uint)offset);
         }
 
@@ -321,9 +408,7 @@ namespace InkCanvas.Pack
                         valuePosition += 8;
                     }
                     if (localHeaderOffset == uint.MaxValue)
-                    {
                         localHeaderOffset = checked((uint)BitConverter.ToUInt64(extra, valuePosition));
-                    }
                     return;
                 }
                 position += size;
@@ -337,9 +422,17 @@ namespace InkCanvas.Pack
             for (int i = 0; i < args.Length; i++)
             {
                 string key = args[i];
-                if (!key.StartsWith("--", StringComparison.Ordinal) || i + 1 >= args.Length)
+                if (!key.StartsWith("--", StringComparison.Ordinal))
                     throw new ArgumentException($"Invalid argument: {key}");
-                options[key.Substring(2)] = args[++i];
+                string name = key.Substring(2);
+                if (string.Equals(name, "prepare-only", StringComparison.OrdinalIgnoreCase))
+                {
+                    options[name] = "true";
+                    continue;
+                }
+                if (i + 1 >= args.Length)
+                    throw new ArgumentException($"Missing value for argument: {key}");
+                options[name] = args[++i];
             }
             return options;
         }
@@ -354,10 +447,21 @@ namespace InkCanvas.Pack
         private static string NormalizeVersion(string version) => version.TrimStart('v', 'V');
         private static string NormalizeRelative(string path) => path.Replace('\\', '/').Trim('/');
 
+        private static string ComputeSha256(byte[] data)
+        {
+            return Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+        }
+
         private static string ComputeSha256(string path)
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        }
+
+        private sealed class ArchiveSourceEntry
+        {
+            public string ArchivePath { get; set; }
+            public byte[] Data { get; set; }
         }
 
         private sealed class ArchiveEntryInfo
@@ -365,7 +469,6 @@ namespace InkCanvas.Pack
             public ushort CompressionMethod { get; set; }
             public uint Crc32 { get; set; }
             public uint CompressedSize { get; set; }
-            public uint UncompressedSize { get; set; }
             public long DataOffset { get; set; }
         }
 

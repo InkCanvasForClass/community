@@ -49,7 +49,8 @@ namespace Ink_Canvas.Helpers
             if (!AppPaths.IsSafeVersionName(version) || candidates == null || candidates.Count == 0)
                 return false;
 
-            string rootPath = AppPaths.NormalizeDirectory(App.RootPath);
+            string installRoot = AppPaths.NormalizeDirectory(App.InstallRootPath);
+            string dataRoot = AppPaths.NormalizeDirectory(App.RootPath);
             string architecture = AutoUpdateHelper.IsX64UpdatePackageSelected() ? "x64" : "x86";
             string runtime = AutoUpdateHelper.IsSelfContainedUpdatePackageSelected()
                 ? "self-contained"
@@ -106,7 +107,8 @@ namespace Ink_Canvas.Helpers
                     ExpectedPackageHashes[version] = manifest.PackageSha256.ToLowerInvariant();
 
                     bool staged = await StageVersionAsync(
-                        rootPath,
+                        installRoot,
+                        dataRoot,
                         version,
                         manifest,
                         client,
@@ -155,8 +157,9 @@ namespace Ink_Canvas.Helpers
             {
                 version = VersionedUpdateManifest.NormalizeVersion(version);
                 if (!AppPaths.IsSafeVersionName(version)) return false;
-                string rootPath = AppPaths.NormalizeDirectory(App.RootPath);
-                var pending = VersionedLayoutStore.ReadPending(rootPath);
+                string installRoot = AppPaths.NormalizeDirectory(App.InstallRootPath);
+                string dataRoot = AppPaths.NormalizeDirectory(App.RootPath);
+                var pending = VersionedLayoutStore.ReadPending(dataRoot);
                 if (pending == null ||
                     !string.Equals(
                         VersionedUpdateManifest.NormalizeVersion(pending.TargetVersion),
@@ -164,7 +167,7 @@ namespace Ink_Canvas.Helpers
                         StringComparison.OrdinalIgnoreCase))
                     return false;
 
-                return File.Exists(AppPaths.GetVersionedEntryPoint(rootPath, version));
+                return File.Exists(AppPaths.GetVersionedEntryPoint(installRoot, version));
             }
             catch
             {
@@ -184,17 +187,19 @@ namespace Ink_Canvas.Helpers
                     return false;
                 }
 
-                string rootPath = AppPaths.NormalizeDirectory(App.RootPath);
-                string entryPoint = AppPaths.GetVersionedEntryPoint(rootPath, version);
+                string installRoot = AppPaths.NormalizeDirectory(App.InstallRootPath);
+                string dataRoot = AppPaths.NormalizeDirectory(App.RootPath);
+                string entryPoint = AppPaths.GetVersionedEntryPoint(installRoot, version);
                 var startInfo = new ProcessStartInfo(entryPoint)
                 {
-                    WorkingDirectory = rootPath,
+                    WorkingDirectory = installRoot,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
                 startInfo.ArgumentList.Add("--layout-update-mode");
-                startInfo.ArgumentList.Add($"{AppPaths.DataRootArgumentPrefix}{rootPath}");
-                startInfo.ArgumentList.Add($"--layout-root={rootPath}");
+                startInfo.ArgumentList.Add($"{AppPaths.DataRootArgumentPrefix}{dataRoot}");
+                startInfo.ArgumentList.Add($"{AppPaths.InstallRootArgumentPrefix}{installRoot}");
+                startInfo.ArgumentList.Add($"--layout-root={installRoot}");
                 startInfo.ArgumentList.Add($"--target-version={version}");
                 startInfo.ArgumentList.Add($"--old-process-id={Environment.ProcessId}");
                 startInfo.ArgumentList.Add($"--is-silence={isSilence.ToString().ToLowerInvariant()}");
@@ -244,17 +249,22 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                string rootPath = AppPaths.NormalizeDirectory(App.RootPath);
-                if (string.IsNullOrWhiteSpace(rootPath)) return;
+                string dataRoot = AppPaths.NormalizeDirectory(App.RootPath);
+                string installRoot = AppPaths.NormalizeDirectory(App.InstallRootPath);
+                if (string.IsNullOrWhiteSpace(dataRoot)) return;
 
                 // A pending transaction means the user downloaded an update but has not confirmed install yet.
-                if (File.Exists(AppPaths.GetPendingTransactionFilePath(rootPath))) return;
+                if (File.Exists(AppPaths.GetPendingTransactionFilePath(dataRoot))) return;
 
-                DeleteDirectoryIfExists(AppPaths.GetUpdateCacheDirectory(rootPath));
-                DeleteDirectoryIfExists(AppPaths.GetUpdateStagingDirectory(rootPath));
-                DeleteDirectoryIfExists(AppPaths.GetUpdateTrashDirectory(rootPath));
-                DeleteDirectoryIfExists(AppPaths.GetUpdatePayloadDirectory(rootPath));
-                DeleteDirectoryIfExists(Path.Combine(rootPath, "AutoUpdate"));
+                DeleteDirectoryIfExists(AppPaths.GetUpdateCacheDirectory(dataRoot));
+                DeleteDirectoryIfExists(AppPaths.GetUpdateStagingDirectory(dataRoot));
+                DeleteDirectoryIfExists(AppPaths.GetUpdateTrashDirectory(dataRoot));
+                DeleteDirectoryIfExists(AppPaths.GetUpdatePayloadDirectory(dataRoot));
+                if (!string.IsNullOrWhiteSpace(installRoot))
+                {
+                    DeleteDirectoryIfExists(Path.Combine(installRoot, "AutoUpdate"));
+                    DeleteDirectoryIfExists(Path.Combine(installRoot, AppPaths.UpdateDirectoryName));
+                }
             }
             catch (Exception ex)
             {
@@ -263,7 +273,8 @@ namespace Ink_Canvas.Helpers
         }
 
         internal static async Task<bool> StageVersionAsync(
-            string rootPath,
+            string installRoot,
+            string dataRoot,
             string version,
             VersionedUpdateManifest manifest,
             HttpClient client,
@@ -273,11 +284,11 @@ namespace Ink_Canvas.Helpers
             string currentRuntimeDirectoryOverride = null)
         {
             string stagingRoot = Path.Combine(
-                AppPaths.GetUpdateStagingDirectory(rootPath),
+                AppPaths.GetUpdateStagingDirectory(dataRoot),
                 $"{version}-{Guid.NewGuid():N}");
-            string stagingAppDirectory = Path.Combine(stagingRoot, AppPaths.AppDirectoryName);
+            string stagingAppDirectory = Path.Combine(stagingRoot, "payload");
             string launcherStagingPath = Path.Combine(stagingRoot, "launcher.exe");
-            string targetAppDirectory = AppPaths.GetVersionedAppDirectory(rootPath, version);
+            string targetAppDirectory = AppPaths.GetVersionedAppDirectory(installRoot, version);
             string currentRuntimeDirectory = AppPaths.NormalizeDirectory(
                 currentRuntimeDirectoryOverride ?? AppContext.BaseDirectory);
             string trashPath = null;
@@ -289,7 +300,7 @@ namespace Ink_Canvas.Helpers
                 Directory.CreateDirectory(stagingRoot);
                 var plan = VersionedUpdatePlan.Build(
                     manifest,
-                    rootPath,
+                    installRoot,
                     currentRuntimeDirectory,
                     stagingAppDirectory,
                     launcherStagingPath);
@@ -368,7 +379,7 @@ namespace Ink_Canvas.Helpers
                         throw new IOException("当前正在运行的版本目录不能原地替换");
                     }
 
-                    string trashRoot = AppPaths.GetUpdateTrashDirectory(rootPath);
+                    string trashRoot = AppPaths.GetUpdateTrashDirectory(dataRoot);
                     Directory.CreateDirectory(trashRoot);
                     trashPath = Path.Combine(trashRoot, $"{version}-{Guid.NewGuid():N}");
                     Directory.Move(targetAppDirectory, trashPath);
@@ -402,7 +413,7 @@ namespace Ink_Canvas.Helpers
                     launcherPlan.Action == VersionedUpdateFileAction.Download)
                 {
                     string payloadDirectory = Path.Combine(
-                        AppPaths.GetUpdatePayloadDirectory(rootPath),
+                        AppPaths.GetUpdatePayloadDirectory(dataRoot),
                         version);
                     Directory.CreateDirectory(payloadDirectory);
                     string destination = Path.Combine(payloadDirectory, "launcher.exe");
@@ -425,7 +436,7 @@ namespace Ink_Canvas.Helpers
                     LauncherSha256 = launcherPlan?.Entry.Sha256?.ToLowerInvariant(),
                     CreatedAtUtc = DateTime.UtcNow
                 };
-                VersionedLayoutStore.WritePending(rootPath, pending);
+                VersionedLayoutStore.WritePending(dataRoot, pending);
                 committed = true;
 
                 if (!string.IsNullOrWhiteSpace(trashPath))
@@ -578,6 +589,7 @@ namespace Ink_Canvas.Helpers
         {
             exitCode = 1;
             string rootPath = null;
+            string dataRootPath = null;
             string version = null;
             int oldProcessId = -1;
             bool isSilence = true;
@@ -599,7 +611,12 @@ namespace Ink_Canvas.Helpers
                 if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
                     throw new InvalidOperationException("更新事务缺少有效的安装根目录");
                 rootPath = AppPaths.NormalizeDirectory(rootPath);
-                App.RootPath = rootPath;
+                dataRootPath = AppPaths.FindArgumentValue(args, AppPaths.DataRootArgumentPrefix);
+                dataRootPath = string.IsNullOrWhiteSpace(dataRootPath)
+                    ? AppPaths.GetDataDirectory(rootPath)
+                    : AppPaths.NormalizeDirectory(dataRootPath);
+                App.InstallRootPath = rootPath;
+                App.RootPath = dataRootPath;
 
                 if (!AppPaths.IsSafeVersionName(version))
                     throw new InvalidOperationException("更新事务版本号无效");
@@ -608,7 +625,7 @@ namespace Ink_Canvas.Helpers
                 if (!File.Exists(targetEntryPoint))
                     throw new FileNotFoundException("待切换版本入口不存在", targetEntryPoint);
 
-                var pending = VersionedLayoutStore.ReadPending(rootPath);
+                var pending = VersionedLayoutStore.ReadPending(dataRootPath);
                 if (pending != null &&
                     !string.Equals(
                         VersionedUpdateManifest.NormalizeVersion(pending.TargetVersion),
@@ -622,7 +639,7 @@ namespace Ink_Canvas.Helpers
                     $"LayoutUpdate | 开始切换版本 {version}，等待旧进程 {oldProcessId} 退出");
                 WaitForOldProcess(oldProcessId);
 
-                previousState = VersionedLayoutStore.ReadState(rootPath);
+                previousState = VersionedLayoutStore.ReadState(dataRootPath);
                 string previousVersion = previousState?.ActiveVersion;
                 if (string.Equals(previousVersion, version, StringComparison.OrdinalIgnoreCase))
                     previousVersion = previousState?.PreviousVersion;
@@ -635,10 +652,10 @@ namespace Ink_Canvas.Helpers
                     PreviousVersion = previousVersion,
                     UpdatedAtUtc = DateTime.UtcNow
                 };
-                VersionedLayoutStore.WriteState(rootPath, newState);
+                VersionedLayoutStore.WriteState(dataRootPath, newState);
                 stateChanged = true;
 
-                string candidatePath = ResolveTransactionPath(rootPath, pending?.LauncherCandidatePath);
+                string candidatePath = ResolveTransactionPath(dataRootPath, pending?.LauncherCandidatePath);
                 string expectedLauncherHash = pending?.LauncherSha256;
                 string currentLauncherPath = AppPaths.GetLauncherPath(rootPath);
                 launcherExistedBefore = File.Exists(currentLauncherPath);
@@ -653,6 +670,7 @@ namespace Ink_Canvas.Helpers
                     if (!VersionedUpdatePlan.FileMatchesSha256(currentLauncherPath, expectedLauncherHash))
                     {
                         launcherBackupPath = ReplaceLauncherAtomically(
+                            dataRootPath,
                             rootPath,
                             currentLauncherPath,
                             candidatePath,
@@ -704,15 +722,16 @@ namespace Ink_Canvas.Helpers
                         UseShellExecute = false,
                         CreateNoWindow = false
                     };
-                    appStartInfo.ArgumentList.Add($"{AppPaths.DataRootArgumentPrefix}{rootPath}");
+                    appStartInfo.ArgumentList.Add($"{AppPaths.DataRootArgumentPrefix}{dataRootPath}");
+                    appStartInfo.ArgumentList.Add($"{AppPaths.InstallRootArgumentPrefix}{rootPath}");
                     appStartInfo.ArgumentList.Add("--final-app");
                     appStartInfo.ArgumentList.Add("--skip-mutex-check");
                     Process.Start(appStartInfo);
                     processStarted = true;
                 }
 
-                VersionedLayoutStore.DeletePending(rootPath);
-                DeleteDownloadStatusFiles(rootPath);
+                VersionedLayoutStore.DeletePending(dataRootPath);
+                DeleteDownloadStatusFiles(dataRootPath);
                 LogHelper.WriteLogToFile(
                     $"LayoutUpdate | 已切换到 {version}（launcher={launchedViaLauncher}，silent={isSilence}）");
                 exitCode = 0;
@@ -725,14 +744,14 @@ namespace Ink_Canvas.Helpers
                     LogHelper.WriteLogToFile(
                         $"LayoutUpdate | 版本切换失败: {ex}",
                         LogHelper.LogType.Error);
-                    if (!processStarted && stateChanged && previousState == null && !string.IsNullOrWhiteSpace(rootPath))
+                    if (!processStarted && stateChanged && previousState == null && !string.IsNullOrWhiteSpace(dataRootPath))
                     {
-                        string statePath = AppPaths.GetStateFilePath(rootPath);
+                        string statePath = AppPaths.GetStateFilePath(dataRootPath);
                         if (File.Exists(statePath)) File.Delete(statePath);
                     }
-                    else if (!processStarted && stateChanged && previousState != null && !string.IsNullOrWhiteSpace(rootPath))
+                    else if (!processStarted && stateChanged && previousState != null && !string.IsNullOrWhiteSpace(dataRootPath))
                     {
-                        VersionedLayoutStore.WriteState(rootPath, previousState);
+                        VersionedLayoutStore.WriteState(dataRootPath, previousState);
                     }
                     if (!processStarted && launcherWritten && !string.IsNullOrWhiteSpace(rootPath))
                     {
@@ -772,24 +791,25 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private static string ResolveTransactionPath(string rootPath, string relativeOrAbsolute)
+        private static string ResolveTransactionPath(string dataRootPath, string relativeOrAbsolute)
         {
             if (string.IsNullOrWhiteSpace(relativeOrAbsolute)) return null;
             string candidate = Path.IsPathRooted(relativeOrAbsolute)
                 ? Path.GetFullPath(relativeOrAbsolute)
-                : Path.GetFullPath(Path.Combine(rootPath, relativeOrAbsolute.Replace('/', Path.DirectorySeparatorChar)));
-            if (!AppPaths.IsPathWithin(AppPaths.GetUpdateDirectory(rootPath), candidate))
+                : Path.GetFullPath(Path.Combine(dataRootPath, relativeOrAbsolute.Replace('/', Path.DirectorySeparatorChar)));
+            if (!AppPaths.IsPathWithin(AppPaths.GetUpdateDirectory(dataRootPath), candidate))
                 throw new InvalidDataException("更新事务引用了安装根目录之外的文件");
             return candidate;
         }
 
         private static string ReplaceLauncherAtomically(
+            string dataRootPath,
             string rootPath,
             string launcherPath,
             string candidatePath,
             string expectedSha256)
         {
-            string updateDirectory = AppPaths.GetUpdateDirectory(rootPath);
+            string updateDirectory = AppPaths.GetUpdateDirectory(dataRootPath);
             Directory.CreateDirectory(updateDirectory);
             string tempPath = Path.Combine(updateDirectory, $"launcher.{Guid.NewGuid():N}.new");
             string backupPath = Path.Combine(updateDirectory, "launcher.previous.exe");

@@ -6,15 +6,17 @@ using System.Linq;
 namespace Ink_Canvas.Helpers
 {
     /// <summary>
-    /// Resolves the shared data/install root independently from the versioned runtime directory.
-    /// Persistent state lives under <see cref="RootPath"/>; assemblies and runtime files live under
-    /// <c>app/&lt;version&gt;</c> (or the legacy flat directory).
+    /// Resolves the installation root independently from the persistent data directory.
+    /// Layout: root/InkCanvasForClass.exe + root/app-&lt;version&gt;/ + root/data/.
     /// </summary>
     internal static class AppPaths
     {
         public const string DataRootArgumentPrefix = "--data-root=";
+        public const string InstallRootArgumentPrefix = "--install-root=";
         public const string DataRootEnvironmentVariable = "INKCANVAS_DATA_ROOT";
-        public const string AppDirectoryName = "app";
+        public const string DataDirectoryName = "data";
+        public const string VersionedAppDirectoryPrefix = "app-";
+        public const string LegacyAppDirectoryName = "app";
         public const string UpdateDirectoryName = "Update";
         public const string StateFileName = "state.json";
         public const string PendingTransactionFileName = "pending.json";
@@ -26,34 +28,61 @@ namespace Ink_Canvas.Helpers
             return ResolveRootPath(args, AppContext.BaseDirectory);
         }
 
+        /// <summary>
+        /// Returns the persistent data directory passed through --data-root, or root/data derived
+        /// from the versioned runtime directory.
+        /// </summary>
         internal static string ResolveRootPath(string[] args, string runtimeDirectory)
         {
-            string explicitRoot = FindArgumentValue(args, DataRootArgumentPrefix);
-            if (string.IsNullOrWhiteSpace(explicitRoot))
-                explicitRoot = Environment.GetEnvironmentVariable(DataRootEnvironmentVariable);
+            string explicitDataRoot = FindArgumentValue(args, DataRootArgumentPrefix);
+            if (string.IsNullOrWhiteSpace(explicitDataRoot))
+                explicitDataRoot = Environment.GetEnvironmentVariable(DataRootEnvironmentVariable);
+            if (!string.IsNullOrWhiteSpace(explicitDataRoot))
+                return NormalizeDirectory(explicitDataRoot);
 
-            if (!string.IsNullOrWhiteSpace(explicitRoot))
-                return NormalizeDirectory(explicitRoot);
+            string installRoot = ResolveInstallRoot(args, runtimeDirectory);
+            if (!string.IsNullOrWhiteSpace(installRoot))
+                return Path.Combine(installRoot, DataDirectoryName);
+
+            return NormalizeDirectory(runtimeDirectory);
+        }
+
+        internal static string ResolveInstallRoot(string[] args, string runtimeDirectory)
+        {
+            string explicitInstallRoot = FindArgumentValue(args, InstallRootArgumentPrefix);
+            if (!string.IsNullOrWhiteSpace(explicitInstallRoot))
+                return NormalizeDirectory(explicitInstallRoot);
 
             string normalizedRuntime = NormalizeDirectory(runtimeDirectory);
-            if (!string.IsNullOrWhiteSpace(normalizedRuntime))
+            if (string.IsNullOrWhiteSpace(normalizedRuntime)) return normalizedRuntime;
+
+            try
             {
-                try
+                var runtimeInfo = new DirectoryInfo(normalizedRuntime);
+                if (IsVersionedAppDirectoryName(runtimeInfo.Name) && runtimeInfo.Parent != null)
                 {
-                    var runtimeInfo = new DirectoryInfo(normalizedRuntime);
-                    var appInfo = runtimeInfo.Parent;
-                    var rootInfo = appInfo?.Parent;
-                    if (appInfo != null &&
-                        rootInfo != null &&
-                        string.Equals(appInfo.Name, AppDirectoryName, StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(rootInfo.Name, "_icc_bootstrap", StringComparison.OrdinalIgnoreCase))
+                    var parent = runtimeInfo.Parent;
+                    if (string.Equals(parent.Name, "_icc_bootstrap", StringComparison.OrdinalIgnoreCase) &&
+                        parent.Parent != null &&
+                        string.Equals(parent.Parent.Name, "runtimes", StringComparison.OrdinalIgnoreCase) &&
+                        parent.Parent.Parent != null)
                     {
-                        return NormalizeDirectory(rootInfo.FullName);
+                        return NormalizeDirectory(parent.Parent.Parent.FullName);
                     }
+
+                    return NormalizeDirectory(parent.FullName);
                 }
-                catch
+
+                // Compatibility with the short-lived root/app/<version> layout.
+                if (runtimeInfo.Parent != null &&
+                    string.Equals(runtimeInfo.Parent.Name, LegacyAppDirectoryName, StringComparison.OrdinalIgnoreCase) &&
+                    runtimeInfo.Parent.Parent != null)
                 {
+                    return NormalizeDirectory(runtimeInfo.Parent.Parent.FullName);
                 }
+            }
+            catch
+            {
             }
 
             return normalizedRuntime;
@@ -88,69 +117,94 @@ namespace Ink_Canvas.Helpers
             return null;
         }
 
-        public static string GetUpdateDirectory(string rootPath)
+        public static string GetDataDirectory(string installRoot)
         {
-            return Path.Combine(NormalizeDirectory(rootPath), UpdateDirectoryName);
+            return Path.Combine(NormalizeDirectory(installRoot), DataDirectoryName);
         }
 
-        public static string GetUpdateCacheDirectory(string rootPath)
+        /// <summary>Update state/cache lives under the persistent data directory.</summary>
+        public static string GetUpdateDirectory(string dataRoot)
         {
-            return Path.Combine(GetUpdateDirectory(rootPath), "cache");
+            return Path.Combine(NormalizeDirectory(dataRoot), UpdateDirectoryName);
         }
 
-        public static string GetUpdateStagingDirectory(string rootPath)
+        public static string GetUpdateCacheDirectory(string dataRoot)
         {
-            return Path.Combine(GetUpdateDirectory(rootPath), "staging");
+            return Path.Combine(GetUpdateDirectory(dataRoot), "cache");
         }
 
-        public static string GetUpdatePayloadDirectory(string rootPath)
+        public static string GetUpdateStagingDirectory(string dataRoot)
         {
-            return Path.Combine(GetUpdateDirectory(rootPath), "payload");
+            return Path.Combine(GetUpdateDirectory(dataRoot), "staging");
         }
 
-        public static string GetUpdateTrashDirectory(string rootPath)
+        public static string GetUpdatePayloadDirectory(string dataRoot)
         {
-            return Path.Combine(GetUpdateDirectory(rootPath), "trash");
+            return Path.Combine(GetUpdateDirectory(dataRoot), "payload");
         }
 
-        public static string GetVersionedAppDirectory(string rootPath, string version)
+        public static string GetUpdateTrashDirectory(string dataRoot)
         {
-            return Path.Combine(NormalizeDirectory(rootPath), AppDirectoryName, version);
+            return Path.Combine(GetUpdateDirectory(dataRoot), "trash");
         }
 
-        public static string GetVersionedEntryPoint(string rootPath, string version)
+        public static string GetVersionedAppDirectory(string installRoot, string version)
         {
-            return Path.Combine(GetVersionedAppDirectory(rootPath, version), LauncherFileName);
+            string normalizedVersion = VersionedUpdateManifest.NormalizeVersion(version);
+            return Path.Combine(
+                NormalizeDirectory(installRoot),
+                VersionedAppDirectoryPrefix + normalizedVersion);
         }
 
-        public static string GetLauncherPath(string rootPath)
+        public static string GetVersionedEntryPoint(string installRoot, string version)
         {
-            return Path.Combine(NormalizeDirectory(rootPath), LauncherFileName);
+            return Path.Combine(GetVersionedAppDirectory(installRoot, version), LauncherFileName);
         }
 
-        public static string GetStateFilePath(string rootPath)
+        public static string GetLauncherPath(string installRoot)
         {
-            return Path.Combine(GetUpdateDirectory(rootPath), StateFileName);
+            return Path.Combine(NormalizeDirectory(installRoot), LauncherFileName);
         }
 
-        public static string GetPendingTransactionFilePath(string rootPath)
+        public static string GetStateFilePath(string dataRoot)
         {
-            return Path.Combine(GetUpdateDirectory(rootPath), PendingTransactionFileName);
+            return Path.Combine(GetUpdateDirectory(dataRoot), StateFileName);
+        }
+
+        public static string GetPendingTransactionFilePath(string dataRoot)
+        {
+            return Path.Combine(GetUpdateDirectory(dataRoot), PendingTransactionFileName);
+        }
+
+        public static bool IsVersionedAppDirectoryName(string directoryName)
+        {
+            if (string.IsNullOrWhiteSpace(directoryName) ||
+                !directoryName.StartsWith(VersionedAppDirectoryPrefix, StringComparison.OrdinalIgnoreCase))
+                return false;
+            return IsSafeVersionName(directoryName.Substring(VersionedAppDirectoryPrefix.Length));
+        }
+
+        public static string GetVersionFromAppDirectoryName(string directoryName)
+        {
+            return IsVersionedAppDirectoryName(directoryName)
+                ? directoryName.Substring(VersionedAppDirectoryPrefix.Length)
+                : null;
         }
 
         /// <summary>
-        /// Returns the stable root executable used by shortcuts, file associations and auto-start.
-        /// Legacy flat installations keep using their current executable until the launcher exists.
+        /// Stable root executable used by shortcuts, file associations and auto-start.
         /// </summary>
         public static string GetLaunchTargetPath()
         {
             try
             {
-                string root = NormalizeDirectory(App.RootPath);
-                string launcher = GetLauncherPath(root);
-                string appDirectory = Path.Combine(root, AppDirectoryName);
-                if (Directory.Exists(appDirectory) && File.Exists(launcher))
-                    return launcher;
+                string installRoot = NormalizeDirectory(App.InstallRootPath);
+                if (!string.IsNullOrWhiteSpace(installRoot))
+                {
+                    string launcher = GetLauncherPath(installRoot);
+                    if (File.Exists(launcher))
+                        return launcher;
+                }
             }
             catch
             {

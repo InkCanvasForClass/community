@@ -13,11 +13,46 @@ namespace InkCanvas.Launcher
     internal static partial class Program
     {
         private const string LauncherFileName = "InkCanvasForClass.exe";
-        private const string AppDirectoryName = "app";
+        private const string DataDirectoryName = "data";
         private const string UpdateDirectoryName = "Update";
+        private const string VersionedAppDirectoryPrefix = "app-";
+        private const string LegacyAppDirectoryName = "app";
         private const string DataRootPrefix = "--data-root=";
+        private const string InstallRootPrefix = "--install-root=";
         private const string BootstrapRelativePath = "runtimes/_icc_bootstrap";
         private const uint MbIconError = 0x00000010;
+
+        private static readonly string[] LegacyPersistentDirectories =
+        {
+            "Configs",
+            "Plugins",
+            "PluginPackages",
+            "PluginConfigs",
+            "PluginMarketCache",
+            "PluginLogs",
+            "Logs",
+            "Crashes",
+            "Saves",
+            "Backups",
+            "FloatingBarThemes",
+            "Automations",
+            "Fonts",
+            "ShortcutIcons",
+            "pictures",
+            UpdateDirectoryName
+        };
+
+        private static readonly string[] LegacyPersistentFiles =
+        {
+            "Names.txt",
+            "Replace.txt",
+            "device_id.dat",
+            "usage_stats.enc",
+            "startup-count",
+            "toolbar_motion_trace.flag",
+            "calibration.json",
+            "StartupPathAcknowledgements.txt"
+        };
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
@@ -25,38 +60,49 @@ namespace InkCanvas.Launcher
         [STAThread]
         private static int Main(string[] args)
         {
-            string root = NormalizeDirectory(AppContext.BaseDirectory);
+            string installRoot = NormalizeDirectory(AppContext.BaseDirectory);
+            string dataRoot = Path.Combine(installRoot, DataDirectoryName);
             try
             {
                 bool updateMode = HasSwitch(args, "--update-mode");
-                string bootstrapRoot = Path.Combine(root, "runtimes", "_icc_bootstrap");
+                string bootstrapRoot = Path.Combine(installRoot, BootstrapRelativePath);
                 string migratedVersion = null;
+
                 if (!updateMode)
-                    migratedVersion = TryMigrateBootstrap(root, bootstrapRoot);
+                {
+                    Directory.CreateDirectory(dataRoot);
+                    migratedVersion = MigrateOneTimeLayouts(installRoot, dataRoot, bootstrapRoot);
+                }
+                string packageVersion = updateMode ? null : ReadPackageVersion(dataRoot);
 
                 string entryPoint = ResolveEntryPoint(
-                    root,
+                    installRoot,
+                    dataRoot,
                     bootstrapRoot,
                     updateMode,
-                    migratedVersion,
+                    IsSafeVersion(packageVersion) ? packageVersion : migratedVersion,
                     out string activeVersion);
                 if (string.IsNullOrWhiteSpace(entryPoint) || !File.Exists(entryPoint))
                     throw new FileNotFoundException(
-                        "未找到可启动的程序版本。请重新解压完整更新包。",
-                        Path.Combine(root, AppDirectoryName));
+                        "未找到可启动的程序版本。请确认根目录存在 app-<版本> 文件夹。",
+                        Path.Combine(installRoot, VersionedAppDirectoryPrefix));
 
                 if (!updateMode && !string.IsNullOrWhiteSpace(activeVersion))
-                    EnsureState(root, activeVersion);
+                    EnsureState(installRoot, dataRoot, activeVersion);
+                if (!updateMode)
+                    TryDeleteFile(Path.Combine(dataRoot, UpdateDirectoryName, "package-version.txt"));
 
                 var startInfo = new ProcessStartInfo(entryPoint)
                 {
-                    WorkingDirectory = root,
+                    WorkingDirectory = installRoot,
                     UseShellExecute = false,
                     CreateNoWindow = false
                 };
 
                 if (!HasPrefix(args, DataRootPrefix))
-                    startInfo.ArgumentList.Add(DataRootPrefix + root);
+                    startInfo.ArgumentList.Add(DataRootPrefix + dataRoot);
+                if (!HasPrefix(args, InstallRootPrefix))
+                    startInfo.ArgumentList.Add(InstallRootPrefix + installRoot);
                 foreach (string arg in args)
                     startInfo.ArgumentList.Add(arg);
 
@@ -65,14 +111,15 @@ namespace InkCanvas.Launcher
             }
             catch (Exception ex)
             {
-                TryWriteLog(root, ex);
+                TryWriteLog(dataRoot, ex);
                 MessageBoxW(IntPtr.Zero, ex.Message, "InkCanvasForClass", MbIconError);
                 return 1;
             }
         }
 
         private static string ResolveEntryPoint(
-            string root,
+            string installRoot,
+            string dataRoot,
             string bootstrapRoot,
             bool updateMode,
             string preferredVersion,
@@ -80,7 +127,7 @@ namespace InkCanvas.Launcher
         {
             activeVersion = null;
             string bootstrapEntry = FindNewestAppEntryPoint(
-                Path.Combine(bootstrapRoot, AppDirectoryName),
+                bootstrapRoot,
                 out string bootstrapVersion);
 
             if (updateMode)
@@ -91,11 +138,7 @@ namespace InkCanvas.Launcher
 
             if (IsSafeVersion(preferredVersion))
             {
-                string preferredEntry = Path.Combine(
-                    root,
-                    AppDirectoryName,
-                    preferredVersion,
-                    LauncherFileName);
+                string preferredEntry = GetAppEntryPoint(installRoot, preferredVersion);
                 if (File.Exists(preferredEntry))
                 {
                     activeVersion = preferredVersion;
@@ -103,14 +146,10 @@ namespace InkCanvas.Launcher
                 }
             }
 
-            string stateVersion = ReadStateActiveVersion(root);
+            string stateVersion = ReadStateActiveVersion(dataRoot);
             if (IsSafeVersion(stateVersion))
             {
-                string stateEntry = Path.Combine(
-                    root,
-                    AppDirectoryName,
-                    stateVersion,
-                    LauncherFileName);
+                string stateEntry = GetAppEntryPoint(installRoot, stateVersion);
                 if (File.Exists(stateEntry))
                 {
                     activeVersion = stateVersion;
@@ -118,9 +157,7 @@ namespace InkCanvas.Launcher
                 }
             }
 
-            string installedEntry = FindNewestAppEntryPoint(
-                Path.Combine(root, AppDirectoryName),
-                out string installedVersion);
+            string installedEntry = FindNewestAppEntryPoint(installRoot, out string installedVersion);
             if (!string.IsNullOrWhiteSpace(installedEntry))
             {
                 activeVersion = installedVersion;
@@ -131,102 +168,263 @@ namespace InkCanvas.Launcher
             return bootstrapEntry;
         }
 
-        private static string TryMigrateBootstrap(string root, string bootstrapRoot)
+        private static string MigrateOneTimeLayouts(
+            string installRoot,
+            string dataRoot,
+            string bootstrapRoot)
         {
             string migratedVersion = null;
             try
             {
-                string bootstrapAppRoot = Path.Combine(bootstrapRoot, AppDirectoryName);
-                if (!Directory.Exists(bootstrapAppRoot)) return null;
-
-                string appRoot = Path.Combine(root, AppDirectoryName);
-                Directory.CreateDirectory(appRoot);
-                foreach (string sourceDirectory in Directory.GetDirectories(bootstrapAppRoot))
-                {
-                    string version = Path.GetFileName(sourceDirectory);
-                    if (!IsSafeVersion(version)) continue;
-
-                    string targetDirectory = Path.Combine(appRoot, version);
-                    string sourceEntry = Path.Combine(sourceDirectory, LauncherFileName);
-                    if (!File.Exists(sourceEntry)) continue;
-
-                    if (Directory.Exists(targetDirectory))
-                    {
-                        if (File.Exists(Path.Combine(targetDirectory, LauncherFileName)))
-                        {
-                            TryDeleteDirectory(sourceDirectory);
-                            migratedVersion = PickHigherVersion(migratedVersion, version);
-                            continue;
-                        }
-                        TryDeleteDirectory(targetDirectory);
-                    }
-
-                    Directory.Move(sourceDirectory, targetDirectory);
-                    migratedVersion = PickHigherVersion(migratedVersion, version);
-                }
-
-                CleanupLegacyRootRuntimeFiles(root, bootstrapRoot);
+                migratedVersion = MoveBootstrapApps(installRoot, bootstrapRoot);
+                string legacyRootVersion = MoveLegacyRootAppDirectory(installRoot);
+                migratedVersion = PickHigherVersion(migratedVersion, legacyRootVersion);
+                CleanupLegacyRootRuntimeFiles(installRoot, dataRoot, bootstrapRoot);
+                MoveLegacyPersistentData(installRoot, dataRoot);
                 TryDeleteDirectory(bootstrapRoot);
-                TryDeleteIfEmpty(Path.Combine(root, "runtimes"));
+                TryDeleteIfEmpty(Path.Combine(installRoot, "runtimes"));
             }
             catch (Exception ex)
             {
-                TryWriteLog(root, ex);
+                TryWriteLog(dataRoot, ex);
             }
             return migratedVersion;
         }
 
-        private static string PickHigherVersion(string current, string candidate)
+        private static string MoveLegacyRootAppDirectory(string installRoot)
         {
-            if (string.IsNullOrWhiteSpace(current)) return candidate;
-            if (string.IsNullOrWhiteSpace(candidate)) return current;
-            Version currentVersion = ParseVersion(current);
-            Version candidateVersion = ParseVersion(candidate);
-            return candidateVersion > currentVersion ? candidate : current;
+            string legacyAppRoot = Path.Combine(installRoot, LegacyAppDirectoryName);
+            if (!Directory.Exists(legacyAppRoot)) return null;
+
+            string migratedVersion = null;
+            try
+            {
+                foreach (string versionDirectory in Directory.GetDirectories(legacyAppRoot))
+                {
+                    string version = Path.GetFileName(versionDirectory);
+                    if (!IsSafeVersion(version)) continue;
+                    if (MoveVersionDirectory(
+                            versionDirectory,
+                            installRoot,
+                            VersionedAppDirectoryPrefix + version))
+                    {
+                        migratedVersion = PickHigherVersion(migratedVersion, version);
+                    }
+                }
+                TryDeleteIfEmpty(legacyAppRoot);
+            }
+            catch (Exception ex)
+            {
+                TryWriteLog(Path.Combine(installRoot, DataDirectoryName), ex);
+            }
+            return migratedVersion;
         }
 
-        private static void CleanupLegacyRootRuntimeFiles(string root, string bootstrapRoot)
+        private static string MoveBootstrapApps(string installRoot, string bootstrapRoot)
         {
-            string listPath = Path.Combine(bootstrapRoot, "runtime-files.txt");
-            if (!File.Exists(listPath)) return;
+            if (!Directory.Exists(bootstrapRoot)) return null;
+            string migratedVersion = null;
 
-            foreach (string rawLine in File.ReadAllLines(listPath, Encoding.UTF8))
+            foreach (string sourceDirectory in Directory.GetDirectories(bootstrapRoot))
             {
-                string relative = rawLine?.Trim();
-                if (string.IsNullOrWhiteSpace(relative) ||
-                    string.Equals(relative, LauncherFileName, StringComparison.OrdinalIgnoreCase))
+                string directoryName = Path.GetFileName(sourceDirectory);
+                if (IsVersionedAppDirectoryName(directoryName))
+                {
+                    if (MoveVersionDirectory(sourceDirectory, installRoot, directoryName))
+                    {
+                        string version = directoryName.Substring(VersionedAppDirectoryPrefix.Length);
+                        migratedVersion = PickHigherVersion(migratedVersion, version);
+                    }
                     continue;
+                }
 
+                // Compatibility with the earlier bootstrap/app/<version>/ transport layout.
+                if (string.Equals(directoryName, LegacyAppDirectoryName, StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (string legacyVersionDirectory in Directory.GetDirectories(sourceDirectory))
+                    {
+                        string version = Path.GetFileName(legacyVersionDirectory);
+                        if (!IsSafeVersion(version)) continue;
+                        if (MoveVersionDirectory(
+                                legacyVersionDirectory,
+                                installRoot,
+                                VersionedAppDirectoryPrefix + version))
+                        {
+                            migratedVersion = PickHigherVersion(migratedVersion, version);
+                        }
+                    }
+                }
+            }
+
+            return migratedVersion;
+        }
+
+        private static bool MoveVersionDirectory(
+            string sourceDirectory,
+            string installRoot,
+            string destinationDirectoryName)
+        {
+            string sourceEntry = Path.Combine(sourceDirectory, LauncherFileName);
+            if (!File.Exists(sourceEntry)) return false;
+
+            string targetDirectory = Path.Combine(installRoot, destinationDirectoryName);
+            if (Directory.Exists(targetDirectory))
+            {
+                if (File.Exists(Path.Combine(targetDirectory, LauncherFileName)))
+                {
+                    TryDeleteDirectory(sourceDirectory);
+                    return true;
+                }
+                TryDeleteDirectory(targetDirectory);
+            }
+
+            Directory.Move(sourceDirectory, targetDirectory);
+            return true;
+        }
+
+        private static void CleanupLegacyRootRuntimeFiles(
+            string installRoot,
+            string dataRoot,
+            string bootstrapRoot)
+        {
+            var listPaths = new List<string>
+            {
+                Path.Combine(dataRoot, UpdateDirectoryName, "legacy-runtime-files.txt"),
+                Path.Combine(bootstrapRoot, "runtime-files.txt")
+            };
+            var existingListPaths = listPaths.Where(File.Exists).ToList();
+            if (existingListPaths.Count == 0) return;
+
+            var filesToDelete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string listPath in existingListPaths)
+            {
+                foreach (string rawLine in File.ReadAllLines(listPath, Encoding.UTF8))
+                {
+                    string relative = rawLine?.Trim();
+                    if (string.IsNullOrWhiteSpace(relative) ||
+                        string.Equals(relative, LauncherFileName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    filesToDelete.Add(relative);
+                }
+            }
+
+            foreach (string relative in filesToDelete)
+            {
                 string candidate = Path.GetFullPath(
-                    Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
-                if (!IsWithin(root, candidate) || !File.Exists(candidate)) continue;
+                    Path.Combine(installRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+                if (!IsWithin(installRoot, candidate) || !File.Exists(candidate)) continue;
                 try { File.Delete(candidate); } catch { }
 
                 string parent = Path.GetDirectoryName(candidate);
                 while (!string.IsNullOrWhiteSpace(parent) &&
-                       !string.Equals(parent, root, StringComparison.OrdinalIgnoreCase) &&
-                       IsWithin(root, parent))
+                       !string.Equals(parent, installRoot, StringComparison.OrdinalIgnoreCase) &&
+                       IsWithin(installRoot, parent))
                 {
                     if (!TryDeleteIfEmpty(parent)) break;
                     parent = Path.GetDirectoryName(parent);
                 }
             }
+
+            foreach (string listPath in existingListPaths)
+            {
+                try { File.Delete(listPath); } catch { }
+            }
         }
 
-        private static string FindNewestAppEntryPoint(string appRoot, out string version)
+        private static void MoveLegacyPersistentData(string installRoot, string dataRoot)
+        {
+            Directory.CreateDirectory(dataRoot);
+            foreach (string directoryName in LegacyPersistentDirectories)
+            {
+                string source = Path.Combine(installRoot, directoryName);
+                if (!Directory.Exists(source)) continue;
+                string destination = Path.Combine(dataRoot, directoryName);
+                if (!Directory.Exists(destination))
+                {
+                    Directory.Move(source, destination);
+                }
+                else
+                {
+                    MergeDirectory(source, destination, dataRoot, directoryName);
+                }
+            }
+
+            foreach (string fileName in LegacyPersistentFiles)
+            {
+                string source = Path.Combine(installRoot, fileName);
+                if (!File.Exists(source)) continue;
+                string destination = Path.Combine(dataRoot, fileName);
+                MoveOrPreserveConflict(source, destination, dataRoot, fileName);
+            }
+        }
+
+        private static void MergeDirectory(
+            string sourceDirectory,
+            string destinationDirectory,
+            string dataRoot,
+            string relativePath)
+        {
+            Directory.CreateDirectory(destinationDirectory);
+            foreach (string sourceFile in Directory.GetFiles(sourceDirectory))
+            {
+                string fileName = Path.GetFileName(sourceFile);
+                string destinationFile = Path.Combine(destinationDirectory, fileName);
+                string relativeFile = Path.Combine(relativePath, fileName);
+                MoveOrPreserveConflict(sourceFile, destinationFile, dataRoot, relativeFile);
+            }
+
+            foreach (string sourceSubDirectory in Directory.GetDirectories(sourceDirectory))
+            {
+                string directoryName = Path.GetFileName(sourceSubDirectory);
+                MergeDirectory(
+                    sourceSubDirectory,
+                    Path.Combine(destinationDirectory, directoryName),
+                    dataRoot,
+                    Path.Combine(relativePath, directoryName));
+            }
+
+            TryDeleteDirectory(sourceDirectory);
+        }
+
+        private static void MoveOrPreserveConflict(
+            string sourcePath,
+            string destinationPath,
+            string dataRoot,
+            string relativePath)
+        {
+            if (!File.Exists(destinationPath))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destinationPath));
+                File.Move(sourcePath, destinationPath);
+                return;
+            }
+
+            string conflictPath = Path.Combine(
+                dataRoot,
+                UpdateDirectoryName,
+                "legacy-conflicts",
+                DateTime.Now.ToString("yyyyMMdd-HHmmss"),
+                relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(conflictPath));
+            if (File.Exists(conflictPath)) File.Delete(conflictPath);
+            File.Move(sourcePath, conflictPath);
+        }
+
+        private static string FindNewestAppEntryPoint(string baseDirectory, out string version)
         {
             version = null;
             try
             {
-                if (!Directory.Exists(appRoot)) return null;
-                var candidates = Directory.GetDirectories(appRoot)
+                if (!Directory.Exists(baseDirectory)) return null;
+                var candidates = Directory.GetDirectories(baseDirectory)
+                    .Where(path => IsVersionedAppDirectoryName(Path.GetFileName(path)))
                     .Select(path => new
                     {
                         Path = path,
-                        Version = Path.GetFileName(path),
+                        Version = Path.GetFileName(path).Substring(VersionedAppDirectoryPrefix.Length),
                         EntryPoint = Path.Combine(path, LauncherFileName)
                     })
-                    .Where(item => IsSafeVersion(item.Version) && File.Exists(item.EntryPoint))
+                    .Where(item => File.Exists(item.EntryPoint))
                     .OrderByDescending(item => ParseVersion(item.Version))
                     .ThenByDescending(item => item.Version, StringComparer.OrdinalIgnoreCase)
                     .ToList();
@@ -240,11 +438,11 @@ namespace InkCanvas.Launcher
             }
         }
 
-        private static string ReadStateActiveVersion(string root)
+        private static string ReadStateActiveVersion(string dataRoot)
         {
             try
             {
-                string path = Path.Combine(root, UpdateDirectoryName, "state.json");
+                string path = Path.Combine(dataRoot, UpdateDirectoryName, "state.json");
                 if (!File.Exists(path)) return null;
                 using var document = JsonDocument.Parse(File.ReadAllText(path, Encoding.UTF8));
                 if (document.RootElement.TryGetProperty("activeVersion", out var activeVersion))
@@ -256,13 +454,26 @@ namespace InkCanvas.Launcher
             return null;
         }
 
-        private static void EnsureState(string root, string activeVersion)
+        private static string ReadPackageVersion(string dataRoot)
         {
             try
             {
-                string updateDirectory = Path.Combine(root, UpdateDirectoryName);
+                string path = Path.Combine(dataRoot, UpdateDirectoryName, "package-version.txt");
+                return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8).Trim() : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void EnsureState(string installRoot, string dataRoot, string activeVersion)
+        {
+            try
+            {
+                string updateDirectory = Path.Combine(dataRoot, UpdateDirectoryName);
                 string statePath = Path.Combine(updateDirectory, "state.json");
-                string existingVersion = ReadStateActiveVersion(root);
+                string existingVersion = ReadStateActiveVersion(dataRoot);
                 if (string.Equals(existingVersion, activeVersion, StringComparison.OrdinalIgnoreCase))
                     return;
 
@@ -271,7 +482,7 @@ namespace InkCanvas.Launcher
                 {
                     SchemaVersion = 1,
                     ActiveVersion = activeVersion,
-                    ActivePath = $"{AppDirectoryName}/{activeVersion}/{LauncherFileName}",
+                    ActivePath = $"{VersionedAppDirectoryPrefix}{activeVersion}/{LauncherFileName}",
                     PreviousVersion = IsSafeVersion(existingVersion) ? existingVersion : null,
                     UpdatedAtUtc = DateTime.UtcNow
                 };
@@ -296,8 +507,23 @@ namespace InkCanvas.Launcher
             }
             catch (Exception ex)
             {
-                TryWriteLog(root, ex);
+                TryWriteLog(dataRoot, ex);
             }
+        }
+
+        private static string GetAppEntryPoint(string installRoot, string version)
+        {
+            return Path.Combine(
+                installRoot,
+                VersionedAppDirectoryPrefix + version,
+                LauncherFileName);
+        }
+
+        private static string PickHigherVersion(string current, string candidate)
+        {
+            if (string.IsNullOrWhiteSpace(current)) return candidate;
+            if (string.IsNullOrWhiteSpace(candidate)) return current;
+            return ParseVersion(candidate) > ParseVersion(current) ? candidate : current;
         }
 
         private static Version ParseVersion(string value)
@@ -308,6 +534,14 @@ namespace InkCanvas.Launcher
             return Version.TryParse(normalized, out Version version)
                 ? version
                 : new Version(0, 0, 0, 0);
+        }
+
+        private static bool IsVersionedAppDirectoryName(string directoryName)
+        {
+            if (string.IsNullOrWhiteSpace(directoryName) ||
+                !directoryName.StartsWith(VersionedAppDirectoryPrefix, StringComparison.OrdinalIgnoreCase))
+                return false;
+            return IsSafeVersion(directoryName.Substring(VersionedAppDirectoryPrefix.Length));
         }
 
         private static bool IsSafeVersion(string version)
@@ -373,11 +607,22 @@ namespace InkCanvas.Launcher
             }
         }
 
-        private static void TryWriteLog(string root, Exception ex)
+        private static void TryDeleteFile(string path)
         {
             try
             {
-                string directory = Path.Combine(root, UpdateDirectoryName);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch
+            {
+            }
+        }
+
+        private static void TryWriteLog(string dataRoot, Exception ex)
+        {
+            try
+            {
+                string directory = Path.Combine(dataRoot, UpdateDirectoryName);
                 Directory.CreateDirectory(directory);
                 File.AppendAllText(
                     Path.Combine(directory, "launcher-errors.log"),

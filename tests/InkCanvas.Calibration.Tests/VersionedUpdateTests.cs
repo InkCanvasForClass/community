@@ -32,28 +32,32 @@ namespace InkCanvas.Calibration.Tests
         {
             string baseDir = CreateCaseDirectory("paths");
             string installRoot = Path.Combine(baseDir, "install");
-            string versionDir = Path.Combine(installRoot, "app", "1.8.1.6");
+            string explicitDataRoot = Path.Combine(baseDir, "explicit-data");
+            string versionDir = Path.Combine(installRoot, "app-1.8.1.6");
             string bootstrapDir = Path.Combine(
                 installRoot,
                 "runtimes",
                 "_icc_bootstrap",
-                "app",
-                "1.8.1.6");
+                "app-1.8.1.6");
             Directory.CreateDirectory(versionDir);
             Directory.CreateDirectory(bootstrapDir);
 
             AssertEqual(
-                AppPaths.NormalizeDirectory(installRoot),
-                AppPaths.ResolveRootPath(new[] { "--data-root=" + installRoot }, versionDir),
+                AppPaths.NormalizeDirectory(explicitDataRoot),
+                AppPaths.ResolveRootPath(new[] { "--data-root=" + explicitDataRoot }, versionDir),
                 "explicit --data-root must win");
             AssertEqual(
-                AppPaths.NormalizeDirectory(installRoot),
+                Path.Combine(AppPaths.NormalizeDirectory(installRoot), "data"),
                 AppPaths.ResolveRootPath(Array.Empty<string>(), versionDir),
-                "app/<version> runtime should resolve install root");
+                "app-<version> runtime should resolve root/data");
             AssertEqual(
-                AppPaths.NormalizeDirectory(bootstrapDir),
+                Path.Combine(AppPaths.NormalizeDirectory(installRoot), "data"),
                 AppPaths.ResolveRootPath(Array.Empty<string>(), bootstrapDir),
-                "bootstrap runtime must stay isolated until launcher migrates it");
+                "bootstrap runtime should also resolve root/data");
+            AssertEqual(
+                AppPaths.NormalizeDirectory(installRoot),
+                AppPaths.ResolveInstallRoot(Array.Empty<string>(), versionDir),
+                "app-<version> runtime resolves install root");
         }
 
         private static void ManifestValidationRejectsUnsafeOrMismatchedPackages()
@@ -80,7 +84,7 @@ namespace InkCanvas.Calibration.Tests
                 "runtime mismatch");
 
             var traversal = CreateValidManifest("1.8.1.6");
-            traversal.Files[1].Path = "app/1.8.1.6/../../Configs/Settings.json";
+            traversal.Files[1].Path = "app-1.8.1.6/../../Configs/Settings.json";
             AssertEqual(
                 false,
                 traversal.TryValidate("1.8.1.6", "net10", "x64", "self-contained", out _),
@@ -104,7 +108,7 @@ namespace InkCanvas.Calibration.Tests
         private static void BuildPlanOnlyDownloadsChangedFiles()
         {
             string root = CreateCaseDirectory("plan");
-            string currentRuntime = Path.Combine(root, "app", "1.8.1.5");
+            string currentRuntime = Path.Combine(root, "app-1.8.1.5");
             Directory.CreateDirectory(currentRuntime);
 
             string launcherPath = AppPaths.GetLauncherPath(root);
@@ -118,17 +122,17 @@ namespace InkCanvas.Calibration.Tests
             manifest.Files.Clear();
             manifest.Files.Add(CreateFile("InkCanvasForClass.exe", "InkCanvasForClass.exe", launcherPath));
             manifest.Files.Add(CreateFile(
-                "app/1.8.1.6/Stable.dll",
-                "runtimes/_icc_bootstrap/app/1.8.1.6/Stable.dll",
+                "app-1.8.1.6/Stable.dll",
+                "runtimes/_icc_bootstrap/app-1.8.1.6/Stable.dll",
                 stablePath));
             manifest.Files.Add(CreateFile(
-                "app/1.8.1.6/Changed.dll",
-                "runtimes/_icc_bootstrap/app/1.8.1.6/Changed.dll",
+                "app-1.8.1.6/Changed.dll",
+                "runtimes/_icc_bootstrap/app-1.8.1.6/Changed.dll",
                 changedPath,
                 "changed-new"));
             manifest.Files.Add(CreateFile(
-                "app/1.8.1.6/New.dll",
-                "runtimes/_icc_bootstrap/app/1.8.1.6/New.dll",
+                "app-1.8.1.6/New.dll",
+                "runtimes/_icc_bootstrap/app-1.8.1.6/New.dll",
                 null,
                 "new"));
 
@@ -173,7 +177,7 @@ namespace InkCanvas.Calibration.Tests
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
                 var entry = zip.CreateEntry(
-                    "runtimes/_icc_bootstrap/app/1.8.1.6/Payload.dll",
+                    "app-1.8.1.6/Payload.dll",
                     CompressionLevel.Optimal);
                 using var output = entry.Open();
                 output.Write(content, 0, content.Length);
@@ -193,7 +197,7 @@ namespace InkCanvas.Calibration.Tests
             using var client = new HttpClient(handler);
             var manifestFile = new VersionedUpdateFile
             {
-                ArchivePath = "runtimes/_icc_bootstrap/app/1.8.1.6/Payload.dll",
+                ArchivePath = "app-1.8.1.6/Payload.dll",
                 Size = size,
                 CompressedSize = compressedSize,
                 CompressionMethod = method,
@@ -219,10 +223,13 @@ namespace InkCanvas.Calibration.Tests
         private static void PreparedInstallAndStateFilesRoundTrip()
         {
             string root = CreateCaseDirectory("state");
+            string dataRoot = Path.Combine(root, "data");
             string previousRoot = App.RootPath;
+            string previousInstallRoot = App.InstallRootPath;
             try
             {
-                App.RootPath = root;
+                App.InstallRootPath = root;
+                App.RootPath = dataRoot;
                 string version = "1.8.1.6";
                 string entryPoint = AppPaths.GetVersionedEntryPoint(root, version);
                 Directory.CreateDirectory(Path.GetDirectoryName(entryPoint));
@@ -234,7 +241,7 @@ namespace InkCanvas.Calibration.Tests
                     TargetPath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
                     LauncherSha256 = new string('a', 64)
                 };
-                VersionedLayoutStore.WritePending(root, pending);
+                VersionedLayoutStore.WritePending(dataRoot, pending);
                 AssertEqual(true, VersionedUpdateManager.IsPreparedInstall(version), "prepared install detected");
 
                 var state = new VersionedInstallState
@@ -243,8 +250,8 @@ namespace InkCanvas.Calibration.Tests
                     ActivePath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
                     PreviousVersion = "1.8.1.5"
                 };
-                VersionedLayoutStore.WriteState(root, state);
-                var readState = VersionedLayoutStore.ReadState(root);
+                VersionedLayoutStore.WriteState(dataRoot, state);
+                var readState = VersionedLayoutStore.ReadState(dataRoot);
                 AssertEqual(version, readState.ActiveVersion, "state version roundtrip");
                 AssertEqual("1.8.1.5", readState.PreviousVersion, "previous state version roundtrip");
 
@@ -254,18 +261,22 @@ namespace InkCanvas.Calibration.Tests
             finally
             {
                 App.RootPath = previousRoot;
+                App.InstallRootPath = previousInstallRoot;
             }
         }
 
         private static void StageVersionOnlyRequestsChangedArchiveEntries()
         {
             string root = CreateCaseDirectory("stage");
+            string dataRoot = Path.Combine(root, "data");
             string previousRoot = App.RootPath;
+            string previousInstallRoot = App.InstallRootPath;
             try
             {
-                App.RootPath = root;
+                App.InstallRootPath = root;
+                App.RootPath = dataRoot;
                 const string version = "1.8.1.6";
-                string currentRuntime = Path.Combine(root, "app", "1.8.1.5");
+                string currentRuntime = Path.Combine(root, "app-1.8.1.5");
                 Directory.CreateDirectory(currentRuntime);
 
                 byte[] launcherData = System.Text.Encoding.UTF8.GetBytes("launcher-v2");
@@ -281,9 +292,9 @@ namespace InkCanvas.Calibration.Tests
                 var archiveFiles = new Dictionary<string, byte[]>
                 {
                     ["InkCanvasForClass.exe"] = launcherData,
-                    [$"{AppPaths.LegacyBootstrapRoot}/app/{version}/InkCanvasForClass.exe"] = entryData,
-                    [$"{AppPaths.LegacyBootstrapRoot}/app/{version}/Stable.dll"] = stableData,
-                    [$"{AppPaths.LegacyBootstrapRoot}/app/{version}/Changed.dll"] = changedData
+                    [$"app-{version}/InkCanvasForClass.exe"] = entryData,
+                    [$"app-{version}/Stable.dll"] = stableData,
+                    [$"app-{version}/Changed.dll"] = changedData
                 };
                 using (var stream = new FileStream(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
                 using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
@@ -307,18 +318,19 @@ namespace InkCanvas.Calibration.Tests
                     Runtime = "self-contained",
                     PackageName = Path.GetFileName(zipPath),
                     PackageSha256 = ComputeSha256(zipBytes),
-                    EntryPoint = $"app/{version}/InkCanvasForClass.exe",
+                    EntryPoint = $"app-{version}/InkCanvasForClass.exe",
                     Launcher = "InkCanvasForClass.exe"
                 };
                 manifest.Files.Add(BuildManifestFile("InkCanvasForClass.exe", archiveFiles, zipEntries));
-                manifest.Files.Add(BuildManifestFile($"app/{version}/InkCanvasForClass.exe", archiveFiles, zipEntries));
-                manifest.Files.Add(BuildManifestFile($"app/{version}/Stable.dll", archiveFiles, zipEntries));
-                manifest.Files.Add(BuildManifestFile($"app/{version}/Changed.dll", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.exe", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/Stable.dll", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/Changed.dll", archiveFiles, zipEntries));
 
                 var handler = new RangeResponseHandler(zipBytes);
                 using var client = new HttpClient(handler);
                 bool staged = VersionedUpdateManager.StageVersionAsync(
                     root,
+                    dataRoot,
                     version,
                     manifest,
                     client,
@@ -330,16 +342,17 @@ namespace InkCanvas.Calibration.Tests
                 AssertEqual(true, staged, "staging should succeed");
                 AssertEqual(2, handler.Ranges.Count, "only entry assembly and changed DLL should be fetched");
                 Check(
-                    changedData.SequenceEqual(File.ReadAllBytes(Path.Combine(root, "app", version, "Changed.dll"))),
+                    changedData.SequenceEqual(File.ReadAllBytes(Path.Combine(root, $"app-{version}", "Changed.dll"))),
                     "changed DLL staged");
                 Check(
-                    stableData.SequenceEqual(File.ReadAllBytes(Path.Combine(root, "app", version, "Stable.dll"))),
+                    stableData.SequenceEqual(File.ReadAllBytes(Path.Combine(root, $"app-{version}", "Stable.dll"))),
                     "unchanged DLL reused locally");
                 AssertEqual(true, VersionedUpdateManager.IsPreparedInstall(version), "staged version is ready to install");
             }
             finally
             {
                 App.RootPath = previousRoot;
+                App.InstallRootPath = previousInstallRoot;
             }
         }
 
@@ -360,19 +373,22 @@ namespace InkCanvas.Calibration.Tests
         {
             // Keep the executable path below Windows' legacy MAX_PATH limit: CreateProcess
             // does not accept the same long paths that File.Move/File.Copy support.
-            string root = Path.Combine(App.RootPath, "lc-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            string root = Path.Combine(App.InstallRootPath, "lc-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(root);
+            string dataRoot = Path.Combine(root, "data");
             string previousRoot = App.RootPath;
+            string previousInstallRoot = App.InstallRootPath;
             try
             {
-                App.RootPath = root;
+                App.InstallRootPath = root;
+                App.RootPath = dataRoot;
                 const string version = "1.8.1.6";
                 string entryPoint = AppPaths.GetVersionedEntryPoint(root, version);
                 Directory.CreateDirectory(Path.GetDirectoryName(entryPoint));
                 File.WriteAllText(entryPoint, "placeholder");
 
                 string candidateRelative = Path.Combine("Update", "payload", version, "launcher.exe");
-                string candidatePath = Path.Combine(root, candidateRelative);
+                string candidatePath = Path.Combine(dataRoot, candidateRelative);
                 Directory.CreateDirectory(Path.GetDirectoryName(candidatePath));
                 string harmlessExecutable = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.System),
@@ -380,7 +396,7 @@ namespace InkCanvas.Calibration.Tests
                 File.Copy(harmlessExecutable, candidatePath, overwrite: true);
                 string candidateHash = VersionedUpdatePlan.ComputeFileSha256(candidatePath);
 
-                VersionedLayoutStore.WritePending(root, new VersionedPendingTransaction
+                VersionedLayoutStore.WritePending(dataRoot, new VersionedPendingTransaction
                 {
                     TargetVersion = version,
                     TargetPath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
@@ -393,6 +409,7 @@ namespace InkCanvas.Calibration.Tests
                     {
                         "--layout-update-mode",
                         $"--layout-root={root}",
+                        $"--data-root={dataRoot}",
                         $"--target-version={version}",
                         "--old-process-id=-1",
                         "--is-silence=true"
@@ -404,7 +421,7 @@ namespace InkCanvas.Calibration.Tests
                 {
                     string logs = string.Join(
                         Environment.NewLine,
-                        Directory.GetFiles(Path.Combine(root, "Logs"), "*.txt")
+                        Directory.GetFiles(Path.Combine(dataRoot, "Logs"), "*.txt")
                             .Select(path =>
                             {
                                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -414,8 +431,8 @@ namespace InkCanvas.Calibration.Tests
                     throw new InvalidOperationException("layout update command failed: " + logs);
                 }
                 AssertEqual(0, exitCode, "layout update transaction exit code");
-                AssertEqual(version, VersionedLayoutStore.ReadState(root)?.ActiveVersion, "state switched");
-                AssertEqual(null, VersionedLayoutStore.ReadPending(root), "pending transaction consumed");
+                AssertEqual(version, VersionedLayoutStore.ReadState(dataRoot)?.ActiveVersion, "state switched");
+                AssertEqual(null, VersionedLayoutStore.ReadPending(dataRoot), "pending transaction consumed");
                 AssertEqual(
                     candidateHash,
                     VersionedUpdatePlan.ComputeFileSha256(AppPaths.GetLauncherPath(root)),
@@ -425,6 +442,7 @@ namespace InkCanvas.Calibration.Tests
             finally
             {
                 App.RootPath = previousRoot;
+                App.InstallRootPath = previousInstallRoot;
             }
         }
 
@@ -439,7 +457,7 @@ namespace InkCanvas.Calibration.Tests
                 Runtime = "self-contained",
                 PackageName = $"InkCanvasForClass.CE.{version}-x64-selfcontained-net10.zip",
                 PackageSha256 = new string('a', 64),
-                EntryPoint = $"app/{version}/InkCanvasForClass.exe",
+                EntryPoint = $"app-{version}/InkCanvasForClass.exe",
                 Launcher = "InkCanvasForClass.exe",
                 Files = new List<VersionedUpdateFile>
                 {
@@ -449,8 +467,8 @@ namespace InkCanvas.Calibration.Tests
                         null,
                         "launcher-test"),
                     CreateFile(
-                        $"app/{version}/InkCanvasForClass.exe",
-                        $"runtimes/_icc_bootstrap/app/{version}/InkCanvasForClass.exe",
+                        $"app-{version}/InkCanvasForClass.exe",
+                        $"app-{version}/InkCanvasForClass.exe",
                         null,
                         "app-test")
                 }
@@ -501,16 +519,7 @@ namespace InkCanvas.Calibration.Tests
             Dictionary<string, byte[]> archiveFiles,
             Dictionary<string, ZipEntrySlice> zipEntries)
         {
-            string archivePath;
-            if (string.Equals(finalPath, "InkCanvasForClass.exe", StringComparison.OrdinalIgnoreCase))
-            {
-                archivePath = finalPath;
-            }
-            else
-            {
-                string relative = finalPath.Substring("app/".Length);
-                archivePath = AppPaths.LegacyBootstrapRoot + "/app/" + relative;
-            }
+            string archivePath = finalPath;
 
             byte[] data = archiveFiles[archivePath];
             var slice = zipEntries[archivePath];

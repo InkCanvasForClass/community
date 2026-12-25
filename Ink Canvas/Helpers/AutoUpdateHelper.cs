@@ -2447,8 +2447,8 @@ namespace Ink_Canvas.Helpers
                 // Legacy/full-package updates always target the shared install root. The package's
                 // root launcher + runtimes/_icc_bootstrap payload can then bootstrap a versioned layout,
                 // while old flat installations see the same root path they used before.
-                string currentAppDir = !string.IsNullOrWhiteSpace(App.RootPath)
-                    ? AppPaths.NormalizeDirectory(App.RootPath)
+                string currentAppDir = !string.IsNullOrWhiteSpace(App.InstallRootPath)
+                    ? AppPaths.NormalizeDirectory(App.InstallRootPath)
                     : Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
                 string appPath = Process.GetCurrentProcess().MainModule.FileName;
                 int currentProcessId = Process.GetCurrentProcess().Id;

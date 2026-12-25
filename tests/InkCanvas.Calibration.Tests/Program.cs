@@ -58,7 +58,10 @@ namespace InkCanvas.Calibration.Tests
             app.Resources["MonoUIFontFamily"] = new FontFamily("Consolas");
             app.Resources["SecondaryTextBrush"] = Brushes.Gray;
             app.Resources["BorderBrush"] = Brushes.Gray;
-            string testRoot = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
+            string testInstallRoot = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
+            string testRoot = Path.Combine(testInstallRoot, "data");
+            Directory.CreateDirectory(testRoot);
+            App.InstallRootPath = testInstallRoot;
             App.RootPath = testRoot;
             SettingsManager.Settings = new Settings();
             if (UInk.UInkReaderTests.IsRequested(args)) return UInk.UInkReaderTests.Dispatch(args);
@@ -150,7 +153,7 @@ namespace InkCanvas.Calibration.Tests
                 try { test(); Console.WriteLine("PASS " + test.Method.Name); }
                 catch (Exception ex) { failed++; Console.WriteLine("FAIL " + test.Method.Name + ": " + ex.GetBaseException()); }
             }
-            DeleteDirectoryWithRetry(testRoot);
+            DeleteDirectoryWithRetry(testInstallRoot);
             Console.WriteLine($"Calibration UI: {failed} failures");
             return failed == 0 ? 0 : 1;
         }

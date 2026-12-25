@@ -177,6 +177,9 @@ namespace Ink_Canvas
 
         /// <summary>从文件关联双击打开的插件关联文件路径；插件加载完成后派发给注册该扩展名的插件。</summary>
         internal static string PendingPluginFilePath;
+        public static string InstallRootPath = AppPaths.ResolveInstallRoot(
+            Environment.GetCommandLineArgs().Skip(1).ToArray(),
+            AppContext.BaseDirectory);
         public static string RootPath = AppPaths.ResolveRootPath(
             Environment.GetCommandLineArgs().Skip(1).ToArray());
 
@@ -1442,7 +1445,8 @@ namespace Ink_Canvas
         async void App_Startup(object sender, StartupEventArgs e)
         {
             appStartTime = DateTime.Now;
-            RootPath = AppPaths.ResolveRootPath(e.Args);
+            InstallRootPath = AppPaths.ResolveInstallRoot(e.Args, AppContext.BaseDirectory);
+            RootPath = AppPaths.ResolveRootPath(e.Args, AppContext.BaseDirectory);
             LogHelper.WriteLogToFile(
                 $"[Startup] App_Startup 开始，参数 {e.Args.Length} 个: {string.Join(" ", e.Args)}",
                 LogHelper.LogType.Info);
@@ -1575,7 +1579,11 @@ namespace Ink_Canvas
             }
 
             // 检查是否存在更新标记文件
-            string updateMarkerFile = Path.Combine(RootPath, "update_in_progress.tmp");
+            string installUpdateMarker = Path.Combine(InstallRootPath, "update_in_progress.tmp");
+            string dataUpdateMarker = Path.Combine(RootPath, "update_in_progress.tmp");
+            string updateMarkerFile = File.Exists(installUpdateMarker)
+                ? installUpdateMarker
+                : File.Exists(dataUpdateMarker) ? dataUpdateMarker : installUpdateMarker;
             bool isUpdateInProgress = false;
 
             // 如果是最终应用启动：标记文件里记录了交接的更新进程 PID，

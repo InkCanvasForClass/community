@@ -68,7 +68,7 @@ namespace Ink_Canvas.Helpers
             if (Files == null || Files.Count == 0 || Files.Count > 10000)
                 return Fail("清单文件数量无效", out error);
 
-            string expectedEntryPoint = $"{AppPaths.AppDirectoryName}/{normalizedVersion}/{AppPaths.LauncherFileName}";
+            string expectedEntryPoint = $"{AppPaths.VersionedAppDirectoryPrefix}{normalizedVersion}/{AppPaths.LauncherFileName}";
             if (!SafeRelativePathEquals(EntryPoint, expectedEntryPoint))
                 return Fail($"清单入口路径无效: {EntryPoint}", out error);
             if (!SafeRelativePathEquals(Launcher, AppPaths.LauncherFileName))
@@ -92,7 +92,7 @@ namespace Ink_Canvas.Helpers
 
                 bool isLauncher = string.Equals(finalPath, AppPaths.LauncherFileName, StringComparison.OrdinalIgnoreCase);
                 bool isVersionedApp = finalPath.StartsWith(
-                    $"{AppPaths.AppDirectoryName}/{normalizedVersion}/",
+                    $"{AppPaths.VersionedAppDirectoryPrefix}{normalizedVersion}/",
                     StringComparison.OrdinalIgnoreCase);
                 if (!isLauncher && !isVersionedApp)
                     return Fail($"清单不允许写入共享数据目录: {finalPath}", out error);
@@ -224,7 +224,7 @@ namespace Ink_Canvas.Helpers
             string launcherStagingPath)
         {
             string version = VersionedUpdateManifest.NormalizeVersion(manifest.Version);
-            string appPrefix = $"{AppPaths.AppDirectoryName}/{version}/";
+            string appPrefix = $"{AppPaths.VersionedAppDirectoryPrefix}{version}/";
             string targetAppDirectory = AppPaths.GetVersionedAppDirectory(rootPath, version);
             string launcherPath = AppPaths.GetLauncherPath(rootPath);
             string normalizedCurrentRuntime = string.IsNullOrWhiteSpace(currentRuntimeDirectory)
@@ -398,7 +398,7 @@ namespace Ink_Canvas.Helpers
 
         internal static string NormalizeActiveRelativePath(string version)
         {
-            return $"{AppPaths.AppDirectoryName}/{VersionedUpdateManifest.NormalizeVersion(version)}/{AppPaths.LauncherFileName}";
+            return $"{AppPaths.VersionedAppDirectoryPrefix}{VersionedUpdateManifest.NormalizeVersion(version)}/{AppPaths.LauncherFileName}";
         }
 
         private static T ReadJson<T>(string path) where T : class
