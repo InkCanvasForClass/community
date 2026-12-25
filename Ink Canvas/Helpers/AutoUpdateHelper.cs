@@ -160,6 +160,26 @@ namespace Ink_Canvas.Helpers
 #endif
         }
 
+        private static bool IsRunningNet10Build()
+        {
+#if NET10_0_OR_GREATER
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        internal static bool IsRuntimeRepairRequiredFor(bool runningNet10Build, string selectedBranch)
+        {
+            return !runningNet10Build &&
+                   string.Equals(selectedBranch, "net10", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsRuntimeRepairRequired()
+        {
+            return IsRuntimeRepairRequiredFor(IsRunningNet10Build(), GetUpdateBranch());
+        }
+
         private static bool IsNet6UpdateBranchSelected()
         {
             return GetUpdateBranch() == "net6";
@@ -1329,7 +1349,14 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile($"AutoUpdate | 设备ID: {DeviceIdentifier.GetDeviceId()}");
                 LogHelper.WriteLogToFile($"AutoUpdate | 更新优先级: {DeviceIdentifier.GetUpdatePriority()}");
 
-                if (MainWindow.Settings?.Startup?.IsSmartUpdate == true)
+                bool runtimeRepairRequired = IsRuntimeRepairRequired();
+                if (runtimeRepairRequired)
+                {
+                    LogHelper.WriteLogToFile(
+                        "AutoUpdate | 检测到当前为 net6 构建但选择了 net10 更新分支，强制执行运行时修复");
+                }
+
+                if (!runtimeRepairRequired && MainWindow.Settings?.Startup?.IsSmartUpdate == true)
                 {
                     try
                     {
@@ -1353,12 +1380,15 @@ namespace Ink_Canvas.Helpers
                 {
                     Version local = new Version(localVersion);
                     Version remote = new Version(apiVersion.TrimStart('v', 'V'));
-                    if (remote > local || alwaysGetRemote)
+                    bool repairCurrentVersion = runtimeRepairRequired && remote == local;
+                    if (remote > local || alwaysGetRemote || repairCurrentVersion)
                     {
-                        LogHelper.WriteLogToFile($"AutoUpdate | 通过GitHub Releases API发现新版本: {apiVersion}");
+                        LogHelper.WriteLogToFile(repairCurrentVersion
+                            ? $"AutoUpdate | GitHub Releases API 找到同版本 net10 修复包: {apiVersion}"
+                            : $"AutoUpdate | 通过GitHub Releases API发现新版本: {apiVersion}");
 
                         // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                        if (!isVersionFix)
+                        if (!isVersionFix && !repairCurrentVersion)
                         {
                             DateTime releaseTime = apiReleaseTime ?? DateTime.Now;
 
@@ -1379,10 +1409,12 @@ namespace Ink_Canvas.Helpers
                         }
                         else
                         {
-                            LogHelper.WriteLogToFile("AutoUpdate | 版本修复模式，跳过分级策略检查");
+                            LogHelper.WriteLogToFile(repairCurrentVersion
+                                ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
+                                : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                         }
 
-                        LogHelper.WriteLogToFile($"AutoUpdate | 根据用户优先级，推送更新 {apiVersion}");
+                        LogHelper.WriteLogToFile($"AutoUpdate | 准备安装更新 {apiVersion}");
                         UpdateLineGroup availableGroup = !string.IsNullOrWhiteSpace(apiDownloadUrl)
                             ? new UpdateLineGroup
                             {
@@ -1418,12 +1450,15 @@ namespace Ink_Canvas.Helpers
                         LogHelper.WriteLogToFile($"AutoUpdate | 成功从线路组 {group.GroupName} 获取远程版本: {remoteVersion}");
                         Version local = new Version(localVersion);
                         Version remote = new Version(remoteVersion);
-                        if (remote > local || alwaysGetRemote)
+                        bool repairCurrentVersion = runtimeRepairRequired && remote == local;
+                        if (remote > local || alwaysGetRemote || repairCurrentVersion)
                         {
-                            LogHelper.WriteLogToFile($"AutoUpdate | 发现新版本或强制获取: {remoteVersion}");
+                            LogHelper.WriteLogToFile(repairCurrentVersion
+                                ? $"AutoUpdate | 线路组返回同版本 net10 修复包: {remoteVersion}"
+                                : $"AutoUpdate | 发现新版本或强制获取: {remoteVersion}");
 
                             // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                            if (!isVersionFix)
+                            if (!isVersionFix && !repairCurrentVersion)
                             {
                                 // 尝试获取当前版本的发布时间
                                 DateTime? currentVersionReleaseTime = await GetVersionReleaseTime(localVersion, channel);
@@ -1438,10 +1473,12 @@ namespace Ink_Canvas.Helpers
                             }
                             else
                             {
-                                LogHelper.WriteLogToFile("AutoUpdate | 版本修复模式，跳过分级策略检查");
+                                LogHelper.WriteLogToFile(repairCurrentVersion
+                                    ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
+                                    : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                             }
 
-                            LogHelper.WriteLogToFile($"AutoUpdate | 根据用户优先级，推送更新 {remoteVersion}");
+                            LogHelper.WriteLogToFile($"AutoUpdate | 准备安装更新 {remoteVersion}");
                             return (remoteVersion, group, null);
                         }
 

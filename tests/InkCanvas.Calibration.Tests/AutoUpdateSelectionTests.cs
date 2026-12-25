@@ -101,6 +101,15 @@ namespace InkCanvas.Calibration.Tests
                     "https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
                     "ICC CE 1.8.1.5 (.NET 6)", null),
                     "net6 must reject a -net10 download URL");
+
+                AssertEqual(true, AutoUpdateHelper.IsRuntimeRepairRequiredFor(false, "net10"),
+                    "net6 build with net10 selected requires automatic runtime repair");
+                AssertEqual(false, AutoUpdateHelper.IsRuntimeRepairRequiredFor(false, "net6"),
+                    "net6 build with net6 selected does not require repair");
+                AssertEqual(false, AutoUpdateHelper.IsRuntimeRepairRequiredFor(true, "net10"),
+                    "net10 build with net10 selected does not require repair");
+                AssertEqual(false, AutoUpdateHelper.IsRuntimeRepairRequiredFor(true, "net6"),
+                    "net10 build is not automatically downgraded");
             }
             finally
             {
