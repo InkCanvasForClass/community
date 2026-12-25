@@ -2190,7 +2190,9 @@ namespace Ink_Canvas
                 if (primaryGroup != null)
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | 使用主要线路组下载: {primaryGroup.GroupName}");
-                    return await AutoUpdateHelper.DownloadSetupFile(version, primaryGroup);
+                    if (await AutoUpdateHelper.DownloadSetupFile(version, primaryGroup))
+                        return true;
+                    LogHelper.WriteLogToFile("AutoUpdate | 主要线路组下载失败，尝试其他可用线路组", LogHelper.LogType.Warning);
                 }
 
                 // 如果主要线路组不可用，获取所有可用线路组
