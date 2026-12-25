@@ -160,6 +160,26 @@ namespace Ink_Canvas.Helpers
 #endif
         }
 
+        private static bool IsRunningNet10Build()
+        {
+#if NET10_0_OR_GREATER
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        internal static bool IsRuntimeRepairRequiredFor(bool runningNet10Build, string selectedBranch)
+        {
+            return !runningNet10Build &&
+                   string.Equals(selectedBranch, "net10", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsRuntimeRepairRequired()
+        {
+            return IsRuntimeRepairRequiredFor(IsRunningNet10Build(), GetUpdateBranch());
+        }
+
         private static bool IsNet6UpdateBranchSelected()
         {
             return GetUpdateBranch() == "net6";
@@ -168,6 +188,25 @@ namespace Ink_Canvas.Helpers
         private static string GetBetaUpdateBranch()
         {
             return IsNet6UpdateBranchSelected() ? "net6" : "main";
+        }
+
+        private static string GetUpdatePackageRuntimeSuffix()
+        {
+            return GetUpdateBranch() == "net10" ? "-net10" : "";
+        }
+
+        private static string GetUpdatePackageSuffix(bool isX64, bool isSelfContained, bool includeRuntimeSuffix = true)
+        {
+            string suffix = isSelfContained
+                ? (isX64 ? "-x64-selfcontained" : "-x86-selfcontained")
+                : (isX64 ? "-x64" : "");
+            return includeRuntimeSuffix ? suffix + GetUpdatePackageRuntimeSuffix() : suffix;
+        }
+
+        private static string BuildUpdateZipFileName(string version, bool isX64, bool isSelfContained, bool includeRuntimeSuffix)
+        {
+            var v = NormalizeVersionForUpdate(version);
+            return $"InkCanvasForClass.CE.{v}{GetUpdatePackageSuffix(isX64, isSelfContained, includeRuntimeSuffix)}.zip";
         }
 
         // 线路组模板里用 {stable}/{beta} 占位，按当前选择的 .NET 版本替换成实际分支
@@ -189,9 +228,7 @@ namespace Ink_Canvas.Helpers
 
             bool isX64 = IsX64UpdatePackageSelected();
             bool isSelfContained = IsSelfContainedUpdatePackageSelected();
-            string suffix = isSelfContained
-                ? (isX64 ? "-x64-selfcontained" : "-x86-selfcontained")
-                : (isX64 ? "-x64" : "");
+            string suffix = GetUpdatePackageSuffix(isX64, isSelfContained);
             if (suffix.Length == 0) return url;
 
             int query = url.IndexOf('?');
@@ -207,14 +244,9 @@ namespace Ink_Canvas.Helpers
 
         public static string GetUpdateZipFileName(string version)
         {
-            var v = NormalizeVersionForUpdate(version);
             bool isX64 = IsX64UpdatePackageSelected();
             bool isSelfContained = IsSelfContainedUpdatePackageSelected();
-
-            if (isSelfContained)
-                return isX64 ? $"InkCanvasForClass.CE.{v}-x64-selfcontained.zip" : $"InkCanvasForClass.CE.{v}-x86-selfcontained.zip";
-
-            return isX64 ? $"InkCanvasForClass.CE.{v}-x64.zip" : $"InkCanvasForClass.CE.{v}.zip";
+            return BuildUpdateZipFileName(version, isX64, isSelfContained, true);
         }
 
         public static string GetUpdateDownloadStatusFilePath(string version)
@@ -231,29 +263,95 @@ namespace Ink_Canvas.Helpers
             return Path.Combine(updatesFolderPath, GetUpdateZipFileName(version));
         }
 
-        private static string PickBrowserDownloadUrlFromAssets(JToken assets, string version)
+        private static bool ContainsRuntimeMarker(string text, string runtime, string displayVersion)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            return Regex.IsMatch(
+                text,
+                $@"(?i)(?:\.NET\s*{Regex.Escape(displayVersion)}(?![0-9])|(?:^|[-_./]){Regex.Escape(runtime)}(?:[-_.?/#]|$))");
+        }
+
+        internal static bool ReleaseTitleExplicitlyTargetsNet10(JToken release)
+        {
+            string title = release?["name"]?.ToString();
+            return ContainsRuntimeMarker(title, "net10", "10") &&
+                   !ContainsRuntimeMarker(title, "net6", "6");
+        }
+
+        private static bool HasNet10MarkedZipAsset(JToken assets)
+        {
+            if (assets == null || !assets.Any()) return false;
+            return assets.Any(a =>
+            {
+                string name = a["name"]?.ToString();
+                return !string.IsNullOrEmpty(name) &&
+                       Regex.IsMatch(name, @"-net10\.zip$", RegexOptions.IgnoreCase);
+            });
+        }
+
+        internal static string PickBrowserDownloadUrlFromRelease(JToken release)
+        {
+            if (release == null) return null;
+            string version = release["tag_name"]?.ToString();
+            if (string.IsNullOrWhiteSpace(version)) return null;
+
+            JToken assets = release["assets"];
+            bool hasNet10MarkedAsset = HasNet10MarkedZipAsset(assets);
+            bool titleTargetsNet10 = ReleaseTitleExplicitlyTargetsNet10(release);
+            bool allowLegacyUnmarkedAssets = GetUpdateBranch() == "net10"
+                ? !hasNet10MarkedAsset && titleTargetsNet10
+                : hasNet10MarkedAsset || !titleTargetsNet10;
+
+            return PickBrowserDownloadUrlFromAssets(assets, version, allowLegacyUnmarkedAssets);
+        }
+
+        internal static string PickBrowserDownloadUrlFromAssets(JToken assets, string version, bool allowLegacyUnmarkedAssets = false)
         {
             if (assets == null || !assets.Any()) return null;
 
-            var v = NormalizeVersionForUpdate(version);
-            string expectedName = GetUpdateZipFileName(version);
-            // 历史版本可能还没有自包含包，回退到同架构的框架依赖包
-            string fallbackName = IsX64UpdatePackageSelected()
-                ? $"InkCanvasForClass.CE.{v}-x64.zip"
-                : $"InkCanvasForClass.CE.{v}.zip";
+            bool isX64 = IsX64UpdatePackageSelected();
+            bool isSelfContained = IsSelfContainedUpdatePackageSelected();
+            bool isNet10 = GetUpdateBranch() == "net10";
+            string expectedName = BuildUpdateZipFileName(version, isX64, isSelfContained, true);
+            string branchFallbackName = isSelfContained
+                ? BuildUpdateZipFileName(version, isX64, false, true)
+                : null;
+            string legacyExpectedName = BuildUpdateZipFileName(version, isX64, isSelfContained, false);
+            string legacyFallbackName = isSelfContained
+                ? BuildUpdateZipFileName(version, isX64, false, false)
+                : null;
+
             string fallbackUrl = null;
-            string anyZip = null;
+            string legacyExpectedUrl = null;
+            string legacyFallbackUrl = null;
+            bool canUseCurrentNames = isNet10 || allowLegacyUnmarkedAssets;
             foreach (JToken a in assets)
             {
                 string name = a["name"]?.ToString();
                 string url = a["browser_download_url"]?.ToString();
                 if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(url)) continue;
                 if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-                if (string.Equals(name, expectedName, StringComparison.OrdinalIgnoreCase)) return url;
-                if (string.Equals(name, fallbackName, StringComparison.OrdinalIgnoreCase)) fallbackUrl = url;
-                if (anyZip == null) anyZip = url;
+
+                if (canUseCurrentNames)
+                {
+                    if (string.Equals(name, expectedName, StringComparison.OrdinalIgnoreCase)) return url;
+                    if (branchFallbackName != null &&
+                        string.Equals(name, branchFallbackName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallbackUrl = url;
+                    }
+                }
+
+                if (allowLegacyUnmarkedAssets)
+                {
+                    if (string.Equals(name, legacyExpectedName, StringComparison.OrdinalIgnoreCase))
+                        legacyExpectedUrl = url;
+                    if (legacyFallbackName != null &&
+                        string.Equals(name, legacyFallbackName, StringComparison.OrdinalIgnoreCase))
+                        legacyFallbackUrl = url;
+                }
             }
-            return fallbackUrl ?? anyZip;
+            return fallbackUrl ?? legacyExpectedUrl ?? legacyFallbackUrl;
         }
 
         // 线路组结构体（包含版本、下载、日志地址）
@@ -263,6 +361,7 @@ namespace Ink_Canvas.Helpers
             public string VersionUrl { get; set; } // 版本检测地址
             public string DownloadUrlFormat { get; set; } // 下载地址格式（带{0}占位符）
             public string LogUrl { get; set; } // 更新日志地址
+            public bool IsDirectDownloadUrl { get; set; }
         }
 
         // 通道-线路组映射
@@ -663,7 +762,8 @@ namespace Ink_Canvas.Helpers
                 GroupName = g.GroupName,
                 VersionUrl = ApplyUpdateBranch(g.VersionUrl),
                 DownloadUrlFormat = ApplyUpdateBranch(g.DownloadUrlFormat),
-                LogUrl = ApplyUpdateBranch(g.LogUrl)
+                LogUrl = ApplyUpdateBranch(g.LogUrl),
+                IsDirectDownloadUrl = g.IsDirectDownloadUrl
             }).ToList();
         }
 
@@ -932,7 +1032,7 @@ namespace Ink_Canvas.Helpers
                         if (version == targetVersion || version == $"v{targetVersion}" || version == $"V{targetVersion}")
                         {
                             string releaseNotes = release["body"]?.ToString();
-                            string downloadUrl = PickBrowserDownloadUrlFromAssets(release["assets"], version);
+                            string downloadUrl = PickBrowserDownloadUrlFromRelease(release);
 
                             // 解析发布时间
                             DateTime? releaseTime = null;
@@ -958,58 +1058,52 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                if (channel == UpdateChannel.Beta)
+                string repo = channel == UpdateChannel.Release ? "community" : "community-beta";
+                string apiUrl = $"https://api.github.com/repos/InkCanvasForClass/{repo}/releases?per_page=30";
+                using (var client = new HttpClient())
                 {
-                    string apiUrl = "https://api.github.com/repos/InkCanvasForClass/community-beta/releases";
-                    using (var client = new HttpClient())
+                    client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
+                    LogHelper.WriteLogToFile($"AutoUpdate | 使用GitHub API调用: {apiUrl}");
+                    var response = await client.GetStringAsync(apiUrl);
+                    var releases = JArray.Parse(response);
+
+                    string bestVersion = null;
+                    string bestDownloadUrl = null;
+                    string bestReleaseNotes = null;
+                    DateTime? bestReleaseTime = null;
+                    Version bestParsedVersion = null;
+
+                    foreach (JToken release in releases)
                     {
-                        client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
-                        LogHelper.WriteLogToFile("AutoUpdate | 使用GitHub API调用");
-                        var response = await client.GetStringAsync(apiUrl);
-                        var releases = JArray.Parse(response);
+                        if (release["draft"]?.Value<bool>() == true) continue;
+                        if (channel != UpdateChannel.Beta && release["prerelease"]?.Value<bool>() == true) continue;
 
-                        if (releases.Count > 0)
-                        {
-                            var latestRelease = releases[0];
-                            string version = latestRelease["tag_name"]?.ToString();
-                            string releaseNotes = latestRelease["body"]?.ToString();
-                            string downloadUrl = PickBrowserDownloadUrlFromAssets(latestRelease["assets"], version);
+                        string version = release["tag_name"]?.ToString();
+                        string downloadUrl = PickBrowserDownloadUrlFromRelease(release);
+                        if (string.IsNullOrWhiteSpace(version) || string.IsNullOrWhiteSpace(downloadUrl)) continue;
 
-                            DateTime? releaseTime = null;
-                            if (latestRelease["published_at"] != null && DateTime.TryParse(latestRelease["published_at"].ToString(), out DateTime parsedTime))
-                            {
-                                releaseTime = parsedTime;
-                            }
-
-                            if (!string.IsNullOrEmpty(version) && !string.IsNullOrEmpty(downloadUrl))
-                                return (version, downloadUrl, releaseNotes, releaseTime);
-                        }
-                    }
-                }
-                else
-                {
-                    string apiUrl = channel == UpdateChannel.Preview
-                        ? "https://api.github.com/repos/InkCanvasForClass/community-beta/releases/latest"
-                        : "https://api.github.com/repos/InkCanvasForClass/community/releases/latest";
-                    using (var client = new HttpClient())
-                    {
-                        client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
-                        LogHelper.WriteLogToFile("AutoUpdate | 使用GitHub API调用");
-                        var response = await client.GetStringAsync(apiUrl);
-                        var json = JObject.Parse(response);
-                        string version = json["tag_name"]?.ToString();
-                        string releaseNotes = json["body"]?.ToString();
-                        string downloadUrl = PickBrowserDownloadUrlFromAssets(json["assets"], version);
+                        Version parsedVersion;
+                        if (!Version.TryParse(version.TrimStart('v', 'V'), out parsedVersion)) continue;
 
                         DateTime? releaseTime = null;
-                        if (json["published_at"] != null && DateTime.TryParse(json["published_at"].ToString(), out DateTime parsedTime))
+                        if (release["published_at"] != null &&
+                            DateTime.TryParse(release["published_at"].ToString(), out DateTime parsedTime))
                         {
                             releaseTime = parsedTime;
                         }
 
-                        if (!string.IsNullOrEmpty(version) && !string.IsNullOrEmpty(downloadUrl))
-                            return (version, downloadUrl, releaseNotes, releaseTime);
+                        if (bestParsedVersion == null || parsedVersion > bestParsedVersion)
+                        {
+                            bestParsedVersion = parsedVersion;
+                            bestVersion = version;
+                            bestDownloadUrl = downloadUrl;
+                            bestReleaseNotes = release["body"]?.ToString();
+                            bestReleaseTime = releaseTime;
+                        }
                     }
+
+                    if (bestVersion != null)
+                        return (bestVersion, bestDownloadUrl, bestReleaseNotes, bestReleaseTime);
                 }
             }
             catch (Exception ex)
@@ -1025,6 +1119,7 @@ namespace Ink_Canvas.Helpers
             public string Version { get; set; }
             public string VersionId { get; set; }
             public string DownloadUrl { get; set; }
+            public string Title { get; set; }
             public string ReleaseNotes { get; set; }
             public DateTime? ReleaseTime { get; set; }
         }
@@ -1082,6 +1177,7 @@ namespace Ink_Canvas.Helpers
             string version = PickFirstString(json, "latest_version", "version", "version_name", "tag_name");
             string versionId = PickFirstString(json, "version_id", "id");
             string downloadUrl = PickFirstString(json, "download_url", "download", "url", "file_url");
+            string title = PickFirstString(json, "title", "release_title");
             return new SmartUpdateResult
             {
                 HasUpdate = PickFirstBool(json, "has_update", "update_available", "need_update", "available") ||
@@ -1090,9 +1186,43 @@ namespace Ink_Canvas.Helpers
                 Version = string.IsNullOrWhiteSpace(version) ? null : version.TrimStart('v', 'V'),
                 VersionId = versionId,
                 DownloadUrl = downloadUrl,
+                Title = title,
                 ReleaseNotes = PickFirstString(json, "release_notes", "changelog", "notes", "body", "description"),
                 ReleaseTime = releaseTime
             };
+        }
+
+        internal static bool IsUpdatePayloadCompatibleWithSelectedBranch(string downloadUrl, string title, string releaseNotes = null)
+        {
+            string branch = GetUpdateBranch();
+            bool urlTargetsNet10 = ContainsRuntimeMarker(downloadUrl, "net10", "10");
+            bool urlTargetsNet6 = ContainsRuntimeMarker(downloadUrl, "net6", "6");
+            if (urlTargetsNet10) return branch == "net10";
+            if (urlTargetsNet6) return branch == "net6";
+
+            bool titleTargetsNet10 = ContainsRuntimeMarker(title, "net10", "10");
+            bool titleTargetsNet6 = ContainsRuntimeMarker(title, "net6", "6");
+            if (titleTargetsNet10 || titleTargetsNet6)
+            {
+                return branch == "net10"
+                    ? titleTargetsNet10 && !titleTargetsNet6
+                    : !titleTargetsNet10 || titleTargetsNet6;
+            }
+
+            bool notesTargetNet10 = ContainsRuntimeMarker(releaseNotes, "net10", "10");
+            bool notesTargetNet6 = ContainsRuntimeMarker(releaseNotes, "net6", "6");
+            return branch == "net10"
+                ? notesTargetNet10 && !notesTargetNet6
+                : !notesTargetNet10 || notesTargetNet6;
+        }
+
+        private static bool IsResolvedDownloadUrlCompatibleWithSelectedBranch(string downloadUrl)
+        {
+            bool urlTargetsNet10 = ContainsRuntimeMarker(downloadUrl, "net10", "10");
+            bool urlTargetsNet6 = ContainsRuntimeMarker(downloadUrl, "net6", "6");
+            return GetUpdateBranch() == "net10"
+                ? urlTargetsNet10 && !urlTargetsNet6
+                : !urlTargetsNet10;
         }
 
         private static async Task<string> ResolveSmartDownloadUrl(string versionId)
@@ -1130,6 +1260,7 @@ namespace Ink_Canvas.Helpers
                               $"&os={Uri.EscapeDataString(GetSmartUpdateOs())}" +
                               $"&arch={Uri.EscapeDataString(arch)}" +
                               $"&channel={Uri.EscapeDataString(GetSmartUpdateChannel(channel))}" +
+                              $"&dotnet={Uri.EscapeDataString(GetUpdateBranch())}" +
                               $"&user_id={Uri.EscapeDataString(DeviceIdentifier.GetDeviceId())}";
 
             using (var client = new HttpClient())
@@ -1138,7 +1269,20 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile($"AutoUpdate | 使用智慧更新 API 检查: {checkUrl}");
                 string content = await client.GetStringAsync(checkUrl);
                 var result = ParseSmartUpdateResult(content);
-                var group = new UpdateLineGroup { GroupName = StartupStrings.SmartUpdate, VersionUrl = checkUrl };
+                var group = new UpdateLineGroup
+                {
+                    GroupName = StartupStrings.SmartUpdate,
+                    VersionUrl = checkUrl,
+                    IsDirectDownloadUrl = true
+                };
+
+                if (!IsUpdatePayloadCompatibleWithSelectedBranch(result.DownloadUrl, result.Title, result.ReleaseNotes))
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 智慧更新结果与当前 .NET 分支 {GetUpdateBranch()} 不匹配，回退到 GitHub Release 检测",
+                        LogHelper.LogType.Warning);
+                    return (false, null, null, null, null);
+                }
 
                 if (!result.HasUpdate)
                 {
@@ -1178,9 +1322,10 @@ namespace Ink_Canvas.Helpers
                     downloadUrl = await ResolveSmartDownloadUrl(result.VersionId);
                 }
 
-                if (string.IsNullOrWhiteSpace(downloadUrl))
+                if (string.IsNullOrWhiteSpace(downloadUrl) ||
+                    !IsResolvedDownloadUrlCompatibleWithSelectedBranch(downloadUrl))
                 {
-                    LogHelper.WriteLogToFile("AutoUpdate | 智慧更新 API 未返回可用下载链接，回退到旧逻辑", LogHelper.LogType.Warning);
+                    LogHelper.WriteLogToFile("AutoUpdate | 智慧更新 API 未返回匹配当前 .NET 分支的下载链接，回退到旧逻辑", LogHelper.LogType.Warning);
                     return (false, null, null, null, null);
                 }
 
@@ -1204,7 +1349,14 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile($"AutoUpdate | 设备ID: {DeviceIdentifier.GetDeviceId()}");
                 LogHelper.WriteLogToFile($"AutoUpdate | 更新优先级: {DeviceIdentifier.GetUpdatePriority()}");
 
-                if (MainWindow.Settings?.Startup?.IsSmartUpdate == true)
+                bool runtimeRepairRequired = IsRuntimeRepairRequired();
+                if (runtimeRepairRequired)
+                {
+                    LogHelper.WriteLogToFile(
+                        "AutoUpdate | 检测到当前为 net6 构建但选择了 net10 更新分支，强制执行运行时修复");
+                }
+
+                if (!runtimeRepairRequired && MainWindow.Settings?.Startup?.IsSmartUpdate == true)
                 {
                     try
                     {
@@ -1223,17 +1375,20 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile("AutoUpdate | 优先通过GitHub Releases API检测...");
 
                 // 1. 优先通过GitHub Releases API获取
-                var (apiVersion, _, apiReleaseNotes, apiReleaseTime) = await GetLatestGithubRelease(channel);
+                var (apiVersion, apiDownloadUrl, apiReleaseNotes, apiReleaseTime) = await GetLatestGithubRelease(channel);
                 if (!string.IsNullOrEmpty(apiVersion))
                 {
                     Version local = new Version(localVersion);
                     Version remote = new Version(apiVersion.TrimStart('v', 'V'));
-                    if (remote > local || alwaysGetRemote)
+                    bool repairCurrentVersion = runtimeRepairRequired && remote == local;
+                    if (remote > local || alwaysGetRemote || repairCurrentVersion)
                     {
-                        LogHelper.WriteLogToFile($"AutoUpdate | 通过GitHub Releases API发现新版本: {apiVersion}");
+                        LogHelper.WriteLogToFile(repairCurrentVersion
+                            ? $"AutoUpdate | GitHub Releases API 找到同版本 net10 修复包: {apiVersion}"
+                            : $"AutoUpdate | 通过GitHub Releases API发现新版本: {apiVersion}");
 
                         // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                        if (!isVersionFix)
+                        if (!isVersionFix && !repairCurrentVersion)
                         {
                             DateTime releaseTime = apiReleaseTime ?? DateTime.Now;
 
@@ -1254,12 +1409,21 @@ namespace Ink_Canvas.Helpers
                         }
                         else
                         {
-                            LogHelper.WriteLogToFile("AutoUpdate | 版本修复模式，跳过分级策略检查");
+                            LogHelper.WriteLogToFile(repairCurrentVersion
+                                ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
+                                : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                         }
 
-                        LogHelper.WriteLogToFile($"AutoUpdate | 根据用户优先级，推送更新 {apiVersion}");
-                        // 只返回版本号和日志，不返回直链
-                        var availableGroup = (await GetAvailableLineGroupsOrdered(channel)).FirstOrDefault();
+                        LogHelper.WriteLogToFile($"AutoUpdate | 准备安装更新 {apiVersion}");
+                        UpdateLineGroup availableGroup = !string.IsNullOrWhiteSpace(apiDownloadUrl)
+                            ? new UpdateLineGroup
+                            {
+                                GroupName = "GitHub Releases API",
+                                VersionUrl = apiDownloadUrl,
+                                DownloadUrlFormat = apiDownloadUrl,
+                                IsDirectDownloadUrl = true
+                            }
+                            : (await GetAvailableLineGroupsOrdered(channel)).FirstOrDefault();
                         return (apiVersion, availableGroup, apiReleaseNotes);
                     }
                     else
@@ -1286,12 +1450,15 @@ namespace Ink_Canvas.Helpers
                         LogHelper.WriteLogToFile($"AutoUpdate | 成功从线路组 {group.GroupName} 获取远程版本: {remoteVersion}");
                         Version local = new Version(localVersion);
                         Version remote = new Version(remoteVersion);
-                        if (remote > local || alwaysGetRemote)
+                        bool repairCurrentVersion = runtimeRepairRequired && remote == local;
+                        if (remote > local || alwaysGetRemote || repairCurrentVersion)
                         {
-                            LogHelper.WriteLogToFile($"AutoUpdate | 发现新版本或强制获取: {remoteVersion}");
+                            LogHelper.WriteLogToFile(repairCurrentVersion
+                                ? $"AutoUpdate | 线路组返回同版本 net10 修复包: {remoteVersion}"
+                                : $"AutoUpdate | 发现新版本或强制获取: {remoteVersion}");
 
                             // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                            if (!isVersionFix)
+                            if (!isVersionFix && !repairCurrentVersion)
                             {
                                 // 尝试获取当前版本的发布时间
                                 DateTime? currentVersionReleaseTime = await GetVersionReleaseTime(localVersion, channel);
@@ -1306,10 +1473,12 @@ namespace Ink_Canvas.Helpers
                             }
                             else
                             {
-                                LogHelper.WriteLogToFile("AutoUpdate | 版本修复模式，跳过分级策略检查");
+                                LogHelper.WriteLogToFile(repairCurrentVersion
+                                    ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
+                                    : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                             }
 
-                            LogHelper.WriteLogToFile($"AutoUpdate | 根据用户优先级，推送更新 {remoteVersion}");
+                            LogHelper.WriteLogToFile($"AutoUpdate | 准备安装更新 {remoteVersion}");
                             return (remoteVersion, group, null);
                         }
 
@@ -1441,7 +1610,7 @@ namespace Ink_Canvas.Helpers
                         LogHelper.WriteLogToFile($"AutoUpdate | 线路组 {group.GroupName} 缺少下载地址，跳过", LogHelper.LogType.Warning);
                         continue;
                     }
-                    if (group.GroupName != StartupStrings.SmartUpdate)
+                    if (!group.IsDirectDownloadUrl)
                     {
                         url = AppendUpdatePackageSuffixBeforeZipExtension(url);
                     }
@@ -2954,7 +3123,7 @@ namespace Ink_Canvas.Helpers
                     {
                         string version = item["tag_name"]?.ToString();
                         string releaseNotes = item["body"]?.ToString();
-                        string downloadUrl = PickBrowserDownloadUrlFromAssets(item["assets"], version);
+                        string downloadUrl = PickBrowserDownloadUrlFromRelease(item);
                         if (!string.IsNullOrEmpty(version) && !string.IsNullOrEmpty(downloadUrl))
                             result.Add((version, downloadUrl, releaseNotes));
                     }
