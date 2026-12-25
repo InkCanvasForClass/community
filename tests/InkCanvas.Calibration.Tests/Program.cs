@@ -84,7 +84,7 @@ namespace InkCanvas.Calibration.Tests
                 InkResourceCacheTests.RunAll, HotkeyRegistrationTests.RunAll, FloatingBarEdgeFlip,
                 StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, CameraPropertyPolicyTests.RunAll,
                 InkGeometrySemanticTests.RunAll,
-                GpuInkRendererTests.RunAll, DialogInfrastructureTests.RunAll };
+                GpuInkRendererTests.RunAll, DialogInfrastructureTests.RunAll, AutoUpdateSelectionTests.RunAll };
             if (Array.IndexOf(args, "--gpu-ink-only") >= 0) tests = new Action[] { GpuInkRendererTests.RunAll };
             if (Array.IndexOf(args, "--present-benchmark") >= 0)
                 tests = new Action[] { GpuInkRendererTests.RunPresentationBenchmark };
@@ -110,6 +110,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--geometry-only") >= 0) tests = new Action[] { InkGeometrySemanticTests.RunAll };
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, PptOpacityUpdateWaitsForDispatcher };
             if (Array.IndexOf(args, "--dialogs-only") >= 0) tests = new Action[] { DialogInfrastructureTests.RunAll };
+            if (Array.IndexOf(args, "--update-only") >= 0) tests = new Action[] { AutoUpdateSelectionTests.RunAll };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
             if (Array.IndexOf(args, "--blank-one-stroke") >= 0) tests = new Action[] { BoardRoamingTests.BlankOneStrokeRoamBenchmark };
