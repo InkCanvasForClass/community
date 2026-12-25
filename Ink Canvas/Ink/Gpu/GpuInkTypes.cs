@@ -43,12 +43,12 @@ namespace Ink_Canvas.Ink.Gpu
         public uint PackedColor;
         public uint Pad;
 
-        public GpuSceneSegment(uint i0, uint i1, uint packedColor)
+        public GpuSceneSegment(uint i0, uint i1, uint packedColor, uint pad = 0)
         {
             I0 = i0;
             I1 = i1;
             PackedColor = packedColor;
-            Pad = 0;
+            Pad = pad;
         }
     }
 

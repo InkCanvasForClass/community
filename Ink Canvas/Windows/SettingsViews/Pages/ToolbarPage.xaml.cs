@@ -1122,9 +1122,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 var items = ToolbarRegistry.Discover();
                 var item = items.FirstOrDefault(i => i.Id == id);
-                var key = item?.IconKey;
-                if (key == null) return null;
-                return key.Value.GetType().GetProperty("Glyph")?.GetValue(key.Value) as string;
+                return item?.IconGlyph;
             }
             return null;
         }
@@ -1143,7 +1141,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 var item = items.FirstOrDefault(i => i.Id == id);
                 var mode = parameter?.ToString();
                 if (mode == "fontIcon")
-                    return item?.IconKey != null ? Visibility.Visible : Visibility.Collapsed;
+                    return !string.IsNullOrEmpty(item?.IconGlyph) ? Visibility.Visible : Visibility.Collapsed;
                 return !string.IsNullOrEmpty(item?.IconGeometry) ? Visibility.Visible : Visibility.Collapsed;
             }
             return Visibility.Collapsed;

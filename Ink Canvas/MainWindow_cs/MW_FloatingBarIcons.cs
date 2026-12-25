@@ -5,7 +5,6 @@ using Ink_Canvas.Helpers;
 using Ink_Canvas.Helpers.Motion;
 using Ink_Canvas.Properties;
 using Ink_Canvas.WorkflowAutomation;
-using iNKORE.UI.WPF.Modern;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -24,7 +23,6 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Application = System.Windows.Application;
 using Button = System.Windows.Controls.Button;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using Panel = System.Windows.Controls.Panel;
@@ -745,7 +743,7 @@ namespace Ink_Canvas
         ///             隱藏白板模式下和浮動工具欄的"手勢"面板
         ///         </item>
         ///         <item>
-        ///             當<c>ToggleSwitchDrawShapeBorderAutoHide</c>開啟時，會自動隱藏白板模式下和浮動工具欄的"形狀"面板
+        ///             當<c>IsShapeBorderAutoHideEnabled</c>開啟時，會自動隱藏白板模式下和浮動工具欄的"形狀"面板
         ///         </item>
         ///         <item>
         ///             按需高亮指定的浮動工具欄和白板工具欄中的按鈕，通過param：<paramref name="mode"/> 來指定
@@ -1733,6 +1731,11 @@ namespace Ink_Canvas
                 }
 
                 BtnClear_Click(null, null);
+            }
+            if (inkCanvas.Strokes.Count == 0)
+            {
+                _gpuInkHost?.ReleaseEmptySurfaceNow();
+                ScheduleExplicitClearMemoryTrim();
             }
         }
 
@@ -5381,16 +5384,24 @@ namespace Ink_Canvas
             ClearSecAgentSceneElements();
 
             if (Settings.Canvas.ClearCanvasAndClearTimeMachine && !preserveClearHistory)
+            {
                 timeMachine.ClearStrokeHistory();
+                if (currentMode != 0) ReleaseWhiteboardPageMemory(CurrentWhiteboardIndex);
+            }
 
             CancelSingleFingerDragMode();
+            if (inkCanvas.Strokes.Count == 0)
+            {
+                _gpuInkHost?.ReleaseEmptySurfaceNow();
+                ScheduleExplicitClearMemoryTrim();
+            }
         }
 
         private bool lastIsInMultiTouchMode;
 
         private void CancelSingleFingerDragMode()
         {
-            if (ToggleSwitchDrawShapeBorderAutoHide.IsOn) CollapseBorderDrawShape();
+            if (IsShapeBorderAutoHideEnabled) CollapseBorderDrawShape();
 
             GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 
@@ -5801,6 +5812,11 @@ namespace Ink_Canvas
                         {
                             _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                         }
+                        if (inkCanvas.Strokes.Count == 0)
+                        {
+                            _gpuInkHost?.ReleaseEmptySurfaceNow();
+                            ScheduleExplicitClearMemoryTrim();
+                        }
                         if (inkCanvas.Strokes.Count > 0 && _wasAnnotationCanvasActiveBeforeBoard)
                         {
                             inkCanvas.Visibility = Visibility.Visible;
@@ -5862,6 +5878,8 @@ namespace Ink_Canvas
                         break;
                     case 1: //黑板或白板模式
                         currentMode = 1;
+                        // 展台直接退到桌面时不会重建工具栏；重新进入白板前必须切回白板配置。
+                        EnsureBoardToolbarMatchesCurrentMode();
                         // 仅在尚未记录时兜底记录（--board 启动、IPC 等不经过 ImageBlackboard_MouseUp 的路径）。
                         // 走白板按钮时 ImageBlackboard_MouseUp 已在展开之前记录过：
                         // 那里随后会调 UnFoldFloatingBar 把 isFloatingBarFolded 置为 false，
@@ -5885,7 +5903,7 @@ namespace Ink_Canvas
 
                             // 先初始化全局背景，RestoreStrokes 再恢复本页的颜色和图案。
                             if (Settings.Canvas.UsingWhiteboard && CustomBackgroundColor.HasValue)
-                                GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
+                                ApplyBackgroundPresentation(CustomBackgroundColor.Value, CustomBackgroundPattern);
                             RestoreStrokes();
                         }
                         finally

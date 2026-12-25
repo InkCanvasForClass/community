@@ -49,6 +49,8 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         /// The capture device filter
         /// </summary>
         private IBaseFilter m_captureDevice;
+        private IAMVideoProcAmp m_videoProcAmp;
+        private IAMCameraControl m_cameraControl;
 
         /// <summary>
         /// The name of the video capture source device
@@ -268,6 +270,105 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         }
 
         /// <summary>
+        /// Applies an IAMVideoProcAmp value to the capture filter owned by this running graph.
+        /// Some drivers keep ProcAmp state per filter instance, so writing through the graph
+        /// that is actually presenting frames is more reliable than a second idle source filter.
+        /// </summary>
+        public bool SetVideoProcAmp(
+            VideoProcAmpProperty property,
+            int value,
+            VideoProcAmpFlags flags)
+        {
+            VerifyAccess();
+            if (m_videoProcAmp != null)
+            {
+                try
+                {
+                    if (m_videoProcAmp.Set(property, value, flags) == 0)
+                        return true;
+                }
+                catch
+                {
+                    // Fall through to the filter/pin lookup below.
+                }
+            }
+            return WithCaptureInterface<IAMVideoProcAmp>(videoProcAmp =>
+            {
+                try
+                {
+                    return videoProcAmp.Set(property, value, flags) == 0;
+                }
+                catch
+                {
+                    return false;
+                }
+            });
+        }
+
+        /// <summary>
+        /// Applies an IAMCameraControl value to the capture filter owned by this running graph.
+        /// </summary>
+        public bool SetCameraControl(
+            CameraControlProperty property,
+            int value,
+            CameraControlFlags flags)
+        {
+            VerifyAccess();
+            if (m_cameraControl != null)
+            {
+                try
+                {
+                    if (m_cameraControl.Set(property, value, flags) == 0)
+                        return true;
+                }
+                catch
+                {
+                    // Fall through to the filter/pin lookup below.
+                }
+            }
+            return WithCaptureInterface<IAMCameraControl>(cameraControl =>
+            {
+                try
+                {
+                    return cameraControl.Set(property, value, flags) == 0;
+                }
+                catch
+                {
+                    return false;
+                }
+            });
+        }
+
+        private bool WithCaptureInterface<T>(Func<T, bool> action) where T : class
+        {
+            if (m_captureDevice == null || action == null) return false;
+
+            if (m_captureDevice is T direct)
+            {
+                return action(direct);
+            }
+
+            IPin capturePin = null;
+            try
+            {
+                capturePin = DsFindPin.ByCategory(m_captureDevice, PinCategory.Capture, 0);
+                return capturePin is T fromPin && action(fromPin);
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (capturePin != null)
+                {
+                    try { Marshal.ReleaseComObject(capturePin); }
+                    catch { }
+                }
+            }
+        }
+
+        /// <summary>
         /// Configures the DirectShow graph to play the selected video capture
         /// device with the selected parameters
         /// </summary>
@@ -319,6 +420,8 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                 /* If we have a null capture device, we have an issue */
                 if (m_captureDevice == null)
                     throw new WPFMediaKitException(string.Format("Capture device {0} not found or could not be created", VideoCaptureSource));
+
+                InitializeCaptureInterfaces(graphBuilder, m_captureDevice);
 
                 if (UseYuv && !EnableSampleGrabbing)
                 {
@@ -719,6 +822,51 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
         private Bitmap m_videoFrame;
 
+        private void InitializeCaptureInterfaces(
+            ICaptureGraphBuilder2 captureGraphBuilder,
+            IBaseFilter captureFilter)
+        {
+            try
+            {
+                int hr = captureGraphBuilder.FindInterface(
+                    PinCategory.Capture,
+                    MediaType.Video,
+                    captureFilter,
+                    typeof(IAMVideoProcAmp).GUID,
+                    out object videoProcAmp);
+                if (hr >= 0)
+                {
+                    m_videoProcAmp = videoProcAmp as IAMVideoProcAmp;
+                    if (m_videoProcAmp == null && videoProcAmp != null)
+                        Marshal.ReleaseComObject(videoProcAmp);
+                }
+            }
+            catch
+            {
+                m_videoProcAmp = null;
+            }
+
+            try
+            {
+                int hr = captureGraphBuilder.FindInterface(
+                    PinCategory.Capture,
+                    MediaType.Video,
+                    captureFilter,
+                    typeof(IAMCameraControl).GUID,
+                    out object cameraControl);
+                if (hr >= 0)
+                {
+                    m_cameraControl = cameraControl as IAMCameraControl;
+                    if (m_cameraControl == null && cameraControl != null)
+                        Marshal.ReleaseComObject(cameraControl);
+                }
+            }
+            catch
+            {
+                m_cameraControl = null;
+            }
+        }
+
         private void InitializeBitmapFrame(int width, int height)
         {
             if (m_videoFrame != null)
@@ -842,6 +990,22 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
             {
                 Marshal.FinalReleaseComObject(m_renderer);
                 m_renderer = null;
+            }
+            var videoProcAmp = m_videoProcAmp;
+            var cameraControl = m_cameraControl;
+            var captureDevice = m_captureDevice;
+            m_videoProcAmp = null;
+            m_cameraControl = null;
+            if (videoProcAmp != null)
+            {
+                if (!ReferenceEquals(videoProcAmp, captureDevice))
+                    Marshal.ReleaseComObject(videoProcAmp);
+            }
+            if (cameraControl != null)
+            {
+                if (!ReferenceEquals(cameraControl, captureDevice)
+                    && !ReferenceEquals(cameraControl, videoProcAmp))
+                    Marshal.ReleaseComObject(cameraControl);
             }
             if (m_captureDevice != null)
             {

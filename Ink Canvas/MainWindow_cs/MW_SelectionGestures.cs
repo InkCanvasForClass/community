@@ -376,8 +376,7 @@ namespace Ink_Canvas
 
                         if (isMatch)
                         {
-                            child.SetResourceReference(Control.BorderBrushProperty,
-                                iNKORE.UI.WPF.Modern.ThemeKeys.TextFillColorPrimaryBrushKey);
+                            child.SetResourceReference(Control.BorderBrushProperty, "PrimaryTextBrush");
                         }
                         else
                         {
@@ -615,6 +614,8 @@ namespace Ink_Canvas
                     isGridInkCanvasSelectionCoverMouseDown = true;
                     isStrokeDragging = true;
                     strokeDragStartPoint = clickPoint;
+                    PrepareCompositeTransformBaseline();
+                    BeginCompositeSelectionPreview();
                     GridInkCanvasSelectionCover.CaptureMouse();
                     GridInkCanvasSelectionCover.Cursor = Cursors.SizeAll;
                     e.Handled = true;
@@ -684,23 +685,7 @@ namespace Ink_Canvas
             {
                 var currentPoint = e.GetPosition(inkCanvas);
                 var delta = currentPoint - strokeDragStartPoint;
-
-                // 创建变换矩阵
-                var matrix = new Matrix();
-                matrix.Translate(delta.X, delta.Y);
-
-                // 对选中的墨迹应用变换
-                var selectedStrokes = inkCanvas.GetSelectedStrokes();
-                foreach (var stroke in selectedStrokes)
-                {
-                    stroke.Transform(matrix, false);
-                }
-
-                // 更新选中栏、选择框和旋转锚点位置
-                updateBorderStrokeSelectionControlLocation();
-                UpdateSelectionDisplay();
-
-                // 更新起始点
+                MoveCompositeSelection(delta);
                 strokeDragStartPoint = currentPoint;
             }
             else if (inkCanvas.GetSelectedStrokes().Count > 0)
@@ -741,7 +726,7 @@ namespace Ink_Canvas
             }
             else
             {
-                CommitPendingStrokeManipulationHistory();
+                CommitCompositeTransformHistory();
                 RefreshStrokeSelectionChrome();
             }
         }
@@ -882,12 +867,12 @@ namespace Ink_Canvas
         /// </remarks>
         private bool updateBorderStrokeSelectionControlLocation()
         {
-            var bounds = GetCompositeSelectionBounds();
-            if (_hasOrientedSelectionBox && _selectionBoxWidth > 0 && _selectionBoxHeight > 0)
-            {
-                var obbBounds = GetOrientedSelectionScreenBounds();
-                bounds = bounds.IsEmpty ? obbBounds : Rect.Union(bounds, obbBounds);
-            }
+            // Deferred GPU previews keep Stroke.StylusPoints at their pre-gesture positions
+            // while the oriented selection box tracks the cached visual transform. Never union
+            // that stale model bounds with the live box or the toolbar lands between the two.
+            var bounds = _hasOrientedSelectionBox && _selectionBoxWidth > 0 && _selectionBoxHeight > 0
+                ? GetOrientedSelectionScreenBounds()
+                : GetCompositeSelectionBounds();
             if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
             {
                 bounds = inkCanvas.GetSelectionBounds();
@@ -950,6 +935,11 @@ namespace Ink_Canvas
         private void GridInkCanvasSelectionCover_ManipulationStarting(object sender, ManipulationStartingEventArgs e)
         {
             e.Mode = ManipulationModes.All;
+            if (!_selectionPreviewSessionActive && inkCanvas?.GetSelectedStrokes().Count > 0)
+            {
+                PrepareCompositeTransformBaseline();
+                BeginCompositeSelectionPreview();
+            }
         }
 
         /// <summary>
@@ -963,7 +953,7 @@ namespace Ink_Canvas
         /// </remarks>
         private void GridInkCanvasSelectionCover_ManipulationCompleted(object sender, ManipulationCompletedEventArgs e)
         {
-            CommitPendingStrokeManipulationHistory();
+            CommitCompositeTransformHistory();
 
             if (DrawingAttributesHistory.Count > 0)
             {
@@ -1032,14 +1022,35 @@ namespace Ink_Canvas
                     else if (Settings.Gesture.IsEnableTwoFingerRotationOnSelection)
                         m.RotateAt(rotate, center.X, center.Y); // 旋转
 
-                    // 应用变换到选中的墨迹
-                    foreach (var stroke in strokes)
+                    bool deferred = HasDeferredSelectionPreview;
+                    if (deferred)
                     {
-                        stroke.Transform(m, false);
+                        _pendingCompositeStrokeMatrix = Matrix.Multiply(_pendingCompositeStrokeMatrix, m);
+                        UpdateDeferredSelectionPreview(_pendingCompositeStrokeMatrix);
+                        if (_hasOrientedSelectionBox)
+                        {
+                            _selectionBoxCenter = m.Transform(_selectionBoxCenter);
+                            if (!disableScale)
+                            {
+                                _selectionBoxWidth *= scale.X;
+                                _selectionBoxHeight *= scale.Y;
+                            }
+                            if (Settings.Gesture.IsEnableTwoFingerRotationOnSelection)
+                                _selectionBoxAngle = (_selectionBoxAngle + rotate) % 360.0;
+                        }
+                    }
+                    else
+                    {
+                        // 应用变换到选中的墨迹
+                        foreach (var stroke in strokes)
+                        {
+                            stroke.Transform(m, false);
+                        }
                     }
 
-                    updateBorderStrokeSelectionControlLocation();
-                    UpdateSelectionDisplay();
+                    if (!deferred)
+                        updateBorderStrokeSelectionControlLocation();
+                    UpdateCompositeSelectionOverlay(rebuildHighlight: false);
                 }
             }
             catch (Exception ex)
@@ -1070,6 +1081,11 @@ namespace Ink_Canvas
 
                 var touchPointInCanvas = e.GetTouchPoint(inkCanvas);
                 lastDragPointInCanvas = touchPointInCanvas.Position;
+                if (inkCanvas.GetSelectedStrokes().Count > 0)
+                {
+                    PrepareCompositeTransformBaseline();
+                    BeginCompositeSelectionPreview();
+                }
             }
         }
 
@@ -1095,11 +1111,12 @@ namespace Ink_Canvas
                 if (selectionBounds.Contains(touchPointInCanvas))
                 {
                     StrokesSelectionClone = new StrokeCollection();
-                    CommitPendingStrokeManipulationHistory();
+                    CancelSelectionGesturePreview();
                     RefreshStrokeSelectionChrome();
                     return;
                 }
 
+                CancelSelectionGesturePreview();
                 isProgramChangeStrokeSelection = true;
                 inkCanvas.Select(new StrokeCollection());
                 GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
@@ -1109,6 +1126,7 @@ namespace Ink_Canvas
             }
             else if (inkCanvas.GetSelectedStrokes().Count == 0)
             {
+                CancelSelectionGesturePreview();
                 GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                 StrokesSelectionClone = new StrokeCollection();
                 HideSelectionDisplay();
@@ -1116,7 +1134,7 @@ namespace Ink_Canvas
             else
             {
                 StrokesSelectionClone = new StrokeCollection();
-                CommitPendingStrokeManipulationHistory();
+                CommitCompositeTransformHistory();
                 RefreshStrokeSelectionChrome();
             }
         }
@@ -1145,20 +1163,7 @@ namespace Ink_Canvas
                     // 只有当移动距离足够大时才进行拖动（避免微小移动造成的抖动）
                     if (Math.Abs(delta.X) > 1 || Math.Abs(delta.Y) > 1)
                     {
-                        // 创建变换矩阵
-                        var matrix = new Matrix();
-                        matrix.Translate(delta.X, delta.Y);
-
-                        // 对选中的墨迹应用变换
-                        var selectedStrokes = inkCanvas.GetSelectedStrokes();
-                        foreach (var stroke in selectedStrokes)
-                        {
-                            stroke.Transform(matrix, false);
-                        }
-
-                        // 更新选中栏、选择框和旋转锚点位置
-                        updateBorderStrokeSelectionControlLocation();
-                        UpdateSelectionDisplay();
+                        MoveCompositeSelection(delta);
 
                         // 更新最后触摸点
                         lastDragPointInCanvas = currentTouchPoint;
@@ -1306,6 +1311,25 @@ namespace Ink_Canvas
             _selectionBoxAngle = 0;
         }
 
+        private void RefreshSelectionChromeAfterHistoryReplay()
+        {
+            if (inkCanvas == null) return;
+            var selectedStrokes = inkCanvas.GetSelectedStrokes();
+            if ((selectedStrokes == null || selectedStrokes.Count == 0)
+                && (_selectedElements == null || _selectedElements.Count == 0))
+                return;
+
+            CancelSelectionGesturePreview();
+            if (_strokeTransformInitialPoints != null
+                && _strokeTransformInitialAttributes != null
+                && _elementInitialStates != null)
+                ResetCompositeTransformBaseline();
+            ResetOrientedSelectionBox();
+            UpdateSelectedInkHighlight();
+            UpdateCompositeSelectionOverlay(rebuildHighlight: false);
+            _selectedInkHighlightBaselineMatrix = _selectedInkHighlightMatrix;
+        }
+
         private void EnsureOrientedSelectionBox(Rect fallbackBounds)
         {
             if (_hasOrientedSelectionBox && _selectionBoxWidth > 0 && _selectionBoxHeight > 0)
@@ -1356,7 +1380,9 @@ namespace Ink_Canvas
 
             GridInkCanvasSelectionCover.Visibility = Visibility.Visible;
             updateBorderStrokeSelectionControlLocation();
-            UpdateSelectionDisplay();
+            UpdateCompositeSelectionOverlay(
+                rebuildHighlight: _selectedInkHighlightVisual == null
+                    || SelectedInkHighlightLayer?.Visibility != Visibility.Visible);
         }
 
         /// <summary>
@@ -1570,6 +1596,7 @@ namespace Ink_Canvas
                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
 
                 // 4. 重置缓存
+                CancelSelectionGesturePreview();
                 ResetOrientedSelectionBox();
                 ClearSelectedInkHighlight();
                 StrokesSelectionClone?.Clear();
@@ -1584,6 +1611,98 @@ namespace Ink_Canvas
             {
                 LogHelper.WriteLogToFile($"[Selection] ClearAllSelection 异常: {ex.Message}", LogHelper.LogType.Error);
             }
+        }
+
+        /// <summary>
+        /// Starts a GPU-composited selection gesture when a render host is available.
+        /// The stroke points stay untouched until the gesture ends; every frame only updates
+        /// the transform of the cached selected-ink bitmap.
+        /// </summary>
+        private void BeginCompositeSelectionPreview()
+        {
+            _pendingCompositeStrokeMatrix = Matrix.Identity;
+            _pendingCompositeStrokeScaleX = 1;
+            _pendingCompositeStrokeScaleY = 1;
+            _pendingCompositeStrokeTipRotation = 0;
+            var selected = inkCanvas?.GetSelectedStrokes();
+            _selectionPreviewSessionActive = selected != null && selected.Count > 0
+                && _gpuInkHost?.BeginSelectionPreview(selected) == true;
+        }
+
+        private bool HasDeferredSelectionPreview =>
+            _selectionPreviewSessionActive && _gpuInkHost?.IsSelectionPreviewActive == true;
+
+        private void CancelSelectionGesturePreview()
+        {
+            if (!_selectionPreviewSessionActive) return;
+            _gpuInkHost?.CancelSelectionPreviewGesture();
+            _selectionPreviewSessionActive = false;
+            _pendingCompositeStrokeMatrix = Matrix.Identity;
+            _pendingCompositeStrokeScaleX = 1;
+            _pendingCompositeStrokeScaleY = 1;
+            _pendingCompositeStrokeTipRotation = 0;
+        }
+
+        private bool CommitDeferredSelectionPreview()
+        {
+            if (!_selectionPreviewSessionActive) return false;
+            var strokes = inkCanvas?.GetSelectedStrokes();
+            var matrix = _pendingCompositeStrokeMatrix;
+            double scaleX = _pendingCompositeStrokeScaleX;
+            double scaleY = _pendingCompositeStrokeScaleY;
+            double tipRotation = _pendingCompositeStrokeTipRotation;
+            bool changed = !matrix.IsIdentity
+                || Math.Abs(scaleX - 1) > 1e-6 || Math.Abs(scaleY - 1) > 1e-6
+                || Math.Abs(tipRotation) > 1e-4;
+
+            bool committed = false;
+            if (!changed)
+            {
+                _gpuInkHost?.CancelSelectionPreviewGesture();
+            }
+            else
+            {
+                void Apply()
+                {
+                    if (strokes == null) return;
+                    foreach (var stroke in strokes)
+                    {
+                        if (!matrix.IsIdentity)
+                            stroke.Transform(matrix, false);
+                        if (Math.Abs(scaleX - 1) > 1e-6 || Math.Abs(scaleY - 1) > 1e-6)
+                            ScaleStrokeDrawingAttributes(stroke, scaleX, scaleY);
+                        if (Math.Abs(tipRotation) > 1e-4)
+                            RotateStrokeTipIfNeeded(stroke, tipRotation);
+                    }
+                }
+
+                var previousApplying = _isApplyingCanvasGesture;
+                _isApplyingCanvasGesture = true;
+                try
+                {
+                    committed = _gpuInkHost?.CommitSelectionPreview(Apply) == true;
+                    if (!committed) Apply();
+                }
+                finally
+                {
+                    _isApplyingCanvasGesture = previousApplying;
+                }
+                if (committed && strokes != null && strokes.Count > 0)
+                    UpdateGestureCircleGeometry(strokes);
+            }
+
+            _selectionPreviewSessionActive = false;
+            _pendingCompositeStrokeMatrix = Matrix.Identity;
+            _pendingCompositeStrokeScaleX = 1;
+            _pendingCompositeStrokeScaleY = 1;
+            _pendingCompositeStrokeTipRotation = 0;
+            return committed;
+        }
+
+        private void UpdateDeferredSelectionPreview(Matrix pendingDelta)
+        {
+            if (!HasDeferredSelectionPreview) return;
+            _gpuInkHost.UpdateSelectionPreview(pendingDelta);
         }
 
         /// <summary>
@@ -1850,7 +1969,7 @@ namespace Ink_Canvas
         private void SelectionTwoFingerZoom_Toggled(object sender, RoutedEventArgs e)
         {
             if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
-            if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
+            if (sender is not Ink_Canvas.Controls.SettingsSwitch toggle) return;
             Settings.Gesture.IsEnableTwoFingerZoomOnSelection = toggle.IsOn;
             UpdateSelectionOverlayHandleVisibility();
             SaveSettingsToFile();
@@ -1859,7 +1978,7 @@ namespace Ink_Canvas
         private void SelectionTwoFingerRotation_Toggled(object sender, RoutedEventArgs e)
         {
             if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null) return;
-            if (sender is not iNKORE.UI.WPF.Modern.Controls.ToggleSwitch toggle) return;
+            if (sender is not Ink_Canvas.Controls.SettingsSwitch toggle) return;
             Settings.Gesture.IsEnableTwoFingerRotationOnSelection = toggle.IsOn;
             UpdateSelectionOverlayHandleVisibility();
             SaveSettingsToFile();
@@ -1923,7 +2042,11 @@ namespace Ink_Canvas
                 matrix.Translate(translation.X, translation.Y);
             if (matrix.IsIdentity) return;
 
-            EnsureOrientedSelectionBox(GetCompositeSelectionBounds());
+            bool deferred = HasDeferredSelectionPreview;
+            if (!deferred)
+                EnsureOrientedSelectionBox(GetCompositeSelectionBounds());
+            else
+                EnsureOrientedSelectionBox(_compositeTransformInitialBounds);
 
             var previousCommitType = _currentCommitType;
             var previousApplying = _isApplyingCanvasGesture;
@@ -1934,15 +2057,30 @@ namespace Ink_Canvas
             {
                 if (hasStrokes)
                 {
-                    foreach (var stroke in selectedStrokes)
+                    if (deferred)
                     {
-                        stroke.Transform(matrix, false);
+                        _pendingCompositeStrokeMatrix = Matrix.Multiply(_pendingCompositeStrokeMatrix, matrix);
                         if (applyScale)
-                            ScaleStrokeDrawingAttributes(stroke, scale, scale);
+                        {
+                            _pendingCompositeStrokeScaleX *= scale;
+                            _pendingCompositeStrokeScaleY *= scale;
+                        }
                         if (applyRotate)
-                            RotateStrokeTipIfNeeded(stroke, rotationDegrees);
+                            _pendingCompositeStrokeTipRotation += rotationDegrees;
+                        UpdateDeferredSelectionPreview(_pendingCompositeStrokeMatrix);
                     }
-                    UpdateGestureCircleGeometry(selectedStrokes);
+                    else
+                    {
+                        foreach (var stroke in selectedStrokes)
+                        {
+                            stroke.Transform(matrix, false);
+                            if (applyScale)
+                                ScaleStrokeDrawingAttributes(stroke, scale, scale);
+                            if (applyRotate)
+                                RotateStrokeTipIfNeeded(stroke, rotationDegrees);
+                        }
+                        UpdateGestureCircleGeometry(selectedStrokes);
+                    }
                 }
 
                 if (hasElements)
@@ -2055,6 +2193,7 @@ namespace Ink_Canvas
                     _isSelectionTwoFingerGestureActive = true;
                     _canvasGestureContacts.Clear();
                     PrepareCompositeTransformBaseline();
+                    BeginCompositeSelectionPreview();
                     foreach (var contact in _selectionCanvasTouchContacts)
                     {
                         if (_selectionCanvasTouchDevices.TryGetValue(contact.Key, out var contactDevice) && contactDevice != null)
@@ -2261,6 +2400,7 @@ namespace Ink_Canvas
 
                 var translateMatrix = Matrix.Identity;
                 translateMatrix.Translate(delta.X, delta.Y);
+                bool deferred = HasDeferredSelectionPreview;
 
                 var previousApplying = _isApplyingCanvasGesture;
                 _isApplyingCanvasGesture = true;
@@ -2270,9 +2410,16 @@ namespace Ink_Canvas
                     // 1. 增量平移墨迹（避免双指缩放抬起一指后用旧快照回弹）
                     if (hasStrokes)
                     {
-                        foreach (var stroke in strokes)
+                        if (deferred)
                         {
-                            stroke.Transform(translateMatrix, false);
+                            _pendingCompositeStrokeMatrix = Matrix.Multiply(
+                                _pendingCompositeStrokeMatrix, translateMatrix);
+                            UpdateDeferredSelectionPreview(_pendingCompositeStrokeMatrix);
+                        }
+                        else
+                        {
+                            foreach (var stroke in strokes)
+                                stroke.Transform(translateMatrix, false);
                         }
                     }
 
@@ -2302,7 +2449,10 @@ namespace Ink_Canvas
                     _isApplyingCanvasGesture = previousApplying;
                 }
 
-                EnsureOrientedSelectionBox(GetCompositeSelectionBounds());
+                if (!deferred)
+                    EnsureOrientedSelectionBox(GetCompositeSelectionBounds());
+                else
+                    EnsureOrientedSelectionBox(_compositeTransformInitialBounds);
                 if (_hasOrientedSelectionBox)
                 {
                     _selectionBoxCenter = new Point(_selectionBoxCenter.X + delta.X, _selectionBoxCenter.Y + delta.Y);
@@ -2338,6 +2488,7 @@ namespace Ink_Canvas
 
                 var matrix = new Matrix();
                 matrix.RotateAt(_accumulatedCompositeRotateAngle, center.X, center.Y);
+                bool deferred = HasDeferredSelectionPreview;
 
                 var previousApplying = _isApplyingCanvasGesture;
                 _isApplyingCanvasGesture = true;
@@ -2347,15 +2498,25 @@ namespace Ink_Canvas
                     // 1. 旋转墨迹
                     if (hasStrokes)
                     {
-                        foreach (var stroke in strokes)
+                        if (deferred)
                         {
-                            if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
+                            _pendingCompositeStrokeMatrix = matrix;
+                            UpdateDeferredSelectionPreview(matrix);
+                        }
+                        else
+                        {
+                            foreach (var stroke in strokes)
                             {
-                                var newPoints = new StylusPointCollection();
+                                if (!_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
+                                    continue;
+                                var newPoints = new StylusPointCollection(initialPoints.Description, initialPoints.Count);
                                 for (int i = 0; i < initialPoints.Count; i++)
                                 {
                                     var pt = matrix.Transform(new Point(initialPoints[i].X, initialPoints[i].Y));
-                                    newPoints.Add(new StylusPoint(pt.X, pt.Y, initialPoints[i].PressureFactor));
+                                    var sp = initialPoints[i];
+                                    sp.X = (float)pt.X;
+                                    sp.Y = (float)pt.Y;
+                                    newPoints.Add(sp);
                                 }
                                 stroke.StylusPoints = newPoints;
                             }
@@ -2532,6 +2693,7 @@ namespace Ink_Canvas
                 matrix.ScaleAt(scaleX, scaleY, pivotLocal.X, pivotLocal.Y);
                 matrix.Rotate(angle);
                 matrix.Translate(_initialSelectionBoxCenter.X, _initialSelectionBoxCenter.Y);
+                bool deferred = HasDeferredSelectionPreview;
 
                 var previousApplying = _isApplyingCanvasGesture;
                 _isApplyingCanvasGesture = true;
@@ -2541,15 +2703,25 @@ namespace Ink_Canvas
                     // 1. 缩放墨迹
                     if (hasStrokes)
                     {
-                        foreach (var stroke in strokes)
+                        if (deferred)
                         {
-                            if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
+                            _pendingCompositeStrokeMatrix = matrix;
+                            UpdateDeferredSelectionPreview(matrix);
+                        }
+                        else
+                        {
+                            foreach (var stroke in strokes)
                             {
-                                var newPoints = new StylusPointCollection();
+                                if (!_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
+                                    continue;
+                                var newPoints = new StylusPointCollection(initialPoints.Description, initialPoints.Count);
                                 for (int i = 0; i < initialPoints.Count; i++)
                                 {
                                     var pt = matrix.Transform(new Point(initialPoints[i].X, initialPoints[i].Y));
-                                    newPoints.Add(new StylusPoint(pt.X, pt.Y, initialPoints[i].PressureFactor));
+                                    var sp = initialPoints[i];
+                                    sp.X = (float)pt.X;
+                                    sp.Y = (float)pt.Y;
+                                    newPoints.Add(sp);
                                 }
                                 stroke.StylusPoints = newPoints;
                             }

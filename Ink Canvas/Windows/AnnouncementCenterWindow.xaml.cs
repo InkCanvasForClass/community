@@ -4,15 +4,16 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
+using MessageBox = HandyControl.Controls.MessageBox;
 
 namespace Ink_Canvas.Windows
 {
-    public partial class AnnouncementCenterWindow : Window
+    public partial class AnnouncementCenterWindow : HandyChromeWindow
     {
         public AnnouncementCenterWindow()
         {
             InitializeComponent();
+            ApplyChromeAppearance(MainWindow.Settings);
             LoadAnnouncements();
         }
 

@@ -1,5 +1,4 @@
 using Ink_Canvas.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using Microsoft.VisualBasic;
 using System;
 using System.Collections.Generic;
@@ -10,7 +9,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
+using MessageBox = HandyControl.Controls.MessageBox;
 
 namespace Ink_Canvas
 {
@@ -79,16 +78,37 @@ namespace Ink_Canvas
 
         private void ApplyTheme(Settings settings)
         {
-            ThemeHelper.ApplyTheme(this, settings, theme =>
+            bool isDark = HandyThemeHelper.ApplyToWindow(this, settings);
+            ApplyPalette(isDark);
+            if (settings.RandSettings.SelectedBackgroundIndex <= 0)
             {
-                if (settings.RandSettings.SelectedBackgroundIndex <= 0)
+                if (Resources["RandWindowBackground"] is SolidColorBrush backgroundBrush)
                 {
-                    if (Application.Current.FindResource("RandWindowBackground") is SolidColorBrush backgroundBrush)
-                    {
-                        MainBorder.Background = backgroundBrush;
-                    }
+                    MainBorder.Background = backgroundBrush;
                 }
-            });
+            }
+        }
+
+        private void ApplyPalette(bool isDark)
+        {
+            Resources["RandWindowBackground"] = CreateBrush(isDark ? "#1F1F1F" : "#F0F3F9");
+            Resources["RandWindowBorderBrush"] = CreateBrush("#0066BF");
+            Resources["RandWindowTextForeground"] = CreateBrush(isDark ? "#FFFFFF" : "#000000");
+            Resources["RandWindowButtonBackground"] = CreateBrush(isDark ? "#3F3F46" : "#FBFBFD");
+            Resources["RandWindowButtonForeground"] = CreateBrush(isDark ? "#FFFFFF" : "#000000");
+            Resources["RandWindowPrimaryButtonBackground"] = CreateBrush("#0066BF");
+            Resources["RandWindowPrimaryButtonForeground"] = CreateBrush("#FFFFFF");
+            Resources["RandWindowSecondaryButtonBackground"] = CreateBrush("#00B894");
+            Resources["RandWindowSecondaryButtonForeground"] = CreateBrush("#FFFFFF");
+            Resources["RandWindowCloseButtonBackground"] = CreateBrush("#E32A34");
+            Resources["RandWindowCloseButtonForeground"] = CreateBrush("#FFFFFF");
+        }
+
+        private static SolidColorBrush CreateBrush(string color)
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+            brush.Freeze();
+            return brush;
         }
 
         public RandWindow(Settings settings, bool IsAutoClose)
@@ -141,7 +161,7 @@ namespace Ink_Canvas
             if (RandMaxPeopleOneTime != -1 && TotalCount >= RandMaxPeopleOneTime) return;
             TotalCount++;
             LabelNumberCount.Text = TotalCount.ToString();
-            FontIconStart.Icon = SegoeFluentIcons.People;
+            FontIconStart.Text = FluentGlyphs.People;
             BorderBtnAdd.Opacity = 1;
             BorderBtnMinus.Opacity = 1;
         }
@@ -153,7 +173,7 @@ namespace Ink_Canvas
             LabelNumberCount.Text = TotalCount.ToString();
             if (TotalCount == 1)
             {
-                FontIconStart.Icon = SegoeFluentIcons.Contact;
+                FontIconStart.Text = FluentGlyphs.Contact;
             }
         }
 
@@ -204,11 +224,11 @@ namespace Ink_Canvas
                     {
                         if (Names.Count != 0)
                         {
-                            LabelOutput.Content = Names[selectedNumber - 1];
+                            LabelOutput.Text = Names[selectedNumber - 1];
                         }
                         else
                         {
-                            LabelOutput.Content = selectedNumber.ToString();
+                            LabelOutput.Text = selectedNumber.ToString();
                         }
                     });
 
@@ -248,7 +268,7 @@ namespace Ink_Canvas
                     }
                     if (TotalCount <= 5)
                     {
-                        LabelOutput.Content = outputString.Trim();
+                        LabelOutput.Text = outputString.Trim();
                     }
                     else if (TotalCount <= 10)
                     {
@@ -258,13 +278,13 @@ namespace Ink_Canvas
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput.Content = outputString.Trim();
+                        LabelOutput.Text = outputString.Trim();
                         outputString = "";
                         for (int i = (outputs.Count + 1) / 2; i < outputs.Count; i++)
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput2.Content = outputString.Trim();
+                        LabelOutput2.Text = outputString.Trim();
                     }
                     else
                     {
@@ -275,19 +295,19 @@ namespace Ink_Canvas
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput.Content = outputString.Trim();
+                        LabelOutput.Text = outputString.Trim();
                         outputString = "";
                         for (int i = (outputs.Count + 1) / 3; i < (outputs.Count + 1) * 2 / 3; i++)
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput2.Content = outputString.Trim();
+                        LabelOutput2.Text = outputString.Trim();
                         outputString = "";
                         for (int i = (outputs.Count + 1) * 2 / 3; i < outputs.Count; i++)
                         {
                             outputString += outputs[i] + Environment.NewLine;
                         }
-                        LabelOutput3.Content = outputString.Trim();
+                        LabelOutput3.Text = outputString.Trim();
                     }
 
                     if (isAutoClose)

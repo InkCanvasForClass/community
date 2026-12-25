@@ -27,7 +27,7 @@ namespace Ink_Canvas.Windows
     /// <summary>
     /// 新计时器UI风格的倒计时器窗口
     /// </summary>
-    public partial class NewStyleTimerWindow : Window
+    public partial class NewStyleTimerWindow : HandyChromeWindow
     {
         public NewStyleTimerWindow()
         {
@@ -332,13 +332,10 @@ namespace Ink_Canvas.Windows
 
         private void ApplyTheme(Settings settings)
         {
-            ThemeHelper.ApplyTheme(this, settings, theme =>
-            {
-                RefreshModernBorder();
-                WindowBackdropHelper.Apply(this, settings);
-                // 复用当前状态下的显示逻辑，避免把暂停/超时/运行中的读数重置为初始设定时间。
-                RefreshDigitDisplayForCurrentState();
-            });
+            ApplyChromeAppearance(settings);
+            RefreshModernBorder();
+            // 复用当前状态下的显示逻辑，避免把暂停/超时/运行中的读数重置为初始设定时间。
+            RefreshDigitDisplayForCurrentState();
         }
 
         /// <summary>
@@ -1215,7 +1212,7 @@ namespace Ink_Canvas.Windows
             {
                 if (MainBorder != null)
                 {
-                    MainBorder.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+                    MainBorder.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
                 }
             }
             catch (Exception ex)

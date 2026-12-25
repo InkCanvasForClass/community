@@ -1216,6 +1216,8 @@ namespace Ink_Canvas.Properties
             dict["Theme_WindowBackdrop_Acrylic10"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic10");
             dict["Theme_WindowBackdrop_Acrylic11"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic11");
             dict["Theme_WindowBackdrop_Description"] = ("ThemeStrings", "Theme_WindowBackdrop_Description");
+            dict["Theme_WindowBackdrop_Opacity"] = ("ThemeStrings", "Theme_WindowBackdrop_Opacity");
+            dict["Theme_WindowBackdrop_Opacity_Description"] = ("ThemeStrings", "Theme_WindowBackdrop_Opacity_Description");
             dict["Theme_WindowBackdrop_GroupLegacy"] = ("ThemeStrings", "Theme_WindowBackdrop_GroupLegacy");
             dict["Theme_WindowBackdrop_GroupModern"] = ("ThemeStrings", "Theme_WindowBackdrop_GroupModern");
             dict["Theme_WindowBackdrop_LegacyTip"] = ("ThemeStrings", "Theme_WindowBackdrop_LegacyTip");

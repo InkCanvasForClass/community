@@ -985,7 +985,7 @@ namespace Ink_Canvas
         {
             if (!isLoaded || _isApplyingGestureToggles) return;
 
-            var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
+            var toggle = (Ink_Canvas.Controls.SettingsSwitch)sender;
             bool isOn = toggle.IsOn;
 
             SetGestureTwoFingerZoomEnabledForCurrentContext(isOn);
@@ -1007,7 +1007,7 @@ namespace Ink_Canvas
         private void ToggleSwitchEnableMultiTouchMode_Toggled(object sender, RoutedEventArgs e)
         {
             if (!isLoaded || _isApplyingGestureToggles) return;
-            var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
+            var toggle = (Ink_Canvas.Controls.SettingsSwitch)sender;
             bool isOn = toggle.IsOn;
 
             SetGestureMultiTouchEnabledForCurrentContext(isOn);
@@ -1036,6 +1036,8 @@ namespace Ink_Canvas
         private void ApplyMultiTouchModeRuntime(bool enable)
         {
             if (inkCanvas == null || isInMultiTouchMode == enable) return;
+            if (enable)
+                _gpuInkHost?.SettleHeldPreviewNow();
 
             var currentEditingMode = inkCanvas.EditingMode;
             int currentDrawingShapeMode = drawingShapeMode;
@@ -1108,7 +1110,7 @@ namespace Ink_Canvas
         {
             if (!isLoaded || _isApplyingGestureToggles) return;
 
-            var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
+            var toggle = (Ink_Canvas.Controls.SettingsSwitch)sender;
             bool isOn = toggle.IsOn;
 
             SetGestureTwoFingerTranslateEnabledForCurrentContext(isOn);
@@ -1130,7 +1132,7 @@ namespace Ink_Canvas
         {
             if (!isLoaded || _isApplyingGestureToggles) return;
 
-            var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
+            var toggle = (Ink_Canvas.Controls.SettingsSwitch)sender;
             bool isOn = toggle.IsOn;
 
             SetGestureTwoFingerRotationEnabledForCurrentContext(isOn);

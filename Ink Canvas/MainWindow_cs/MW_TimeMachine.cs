@@ -135,7 +135,12 @@ namespace Ink_Canvas
                 if (applyCanvas == null) ApplyPluginUndoState(item.PluginId, PluginStateAtHistoryEntry(item));
             }
             // 撤销重做后回到用户输入，避免保留 ShapeDrawing 等状态而跳过后续笔画入栈。
-            finally { _currentCommitType = CommitReason.UserInput; }
+            finally
+            {
+                _currentCommitType = CommitReason.UserInput;
+                if (applyCanvas == null)
+                    RefreshSelectionChromeAfterHistoryReplay();
+            }
         }
 
         // 旧版只在临时画布重插后补齐位置，并给普通控件初始化变换。

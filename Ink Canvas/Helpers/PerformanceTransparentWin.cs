@@ -1,5 +1,4 @@
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -177,8 +176,9 @@ namespace Ink_Canvas.Helpers
                 return IntPtr.Zero;
             }
 
-            if (msg == (int)WindowMessage.NcHitTest && _transparentHitThrough
-                && ContentDialog.GetOpenDialog(this) == null)
+            // Dialogs now live in their own HWNDs, so this in-window hit-test path only
+            // needs to decide whether the overlay itself is click-through.
+            if (msg == (int)WindowMessage.NcHitTest && _transparentHitThrough)
             {
                 var point = PointFromScreen(GetPointFromLParam(lParam));
                 if (!ShouldHandleWindowChromeHitTest(point))

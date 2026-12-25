@@ -3,7 +3,6 @@ using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Controls;
 using Microsoft.Win32;
 using Newtonsoft.Json;
 using System;
@@ -2580,8 +2579,9 @@ namespace Ink_Canvas
                 else
                     try
                     {
-                        ScrollViewerEx SenderScrollViewer = (ScrollViewerEx)sender;
-                        SenderScrollViewer.ScrollToVerticalOffset(SenderScrollViewer.VerticalOffset - e.Delta * 10 * SystemInformation.MouseWheelScrollLines / (double)120);
+                        var senderScrollViewer = sender as System.Windows.Controls.ScrollViewer;
+                        if (senderScrollViewer == null) return;
+                        senderScrollViewer.ScrollToVerticalOffset(senderScrollViewer.VerticalOffset - e.Delta * 10 * SystemInformation.MouseWheelScrollLines / (double)120);
                         e.Handled = true;
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }

@@ -93,7 +93,7 @@ namespace Ink_Canvas
             EndBoardRoaming();
             ApplyFreezeStateToCurrentStrokes();
             var uinkSlot = isBackupMain ? null : GetUInkSlot(CurrentWhiteboardIndex);
-            if (uinkSlot != null && _boardResources != null)
+            if (uinkSlot != null)
                 uinkSlot.Background = CurrentUInkBackground(uinkSlot);
 
             // 确保画布上的所有UI元素都被保存到时间机器历史记录中
@@ -263,6 +263,8 @@ namespace Ink_Canvas
                 finally
                 {
                     _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    _gpuInkHost?.SettleHeldPreviewNow();
+                    _gpuInkHost?.WarmPreviewCache();
                 }
             }
             catch when (!throwOnError)
@@ -731,8 +733,10 @@ namespace Ink_Canvas
             var removedPluginPage = RemovePluginWhiteboardPageId(pageIndex, oldPluginPageCount);
 
             // 页面身份、尚未访问的原始页和背景随槽位一起移动。
+            var removedUInkSlot = _uinkBoard[pageIndex];
             Array.Copy(_uinkBoard, pageIndex + 1, _uinkBoard, pageIndex, WhiteboardTotalCount - pageIndex);
             _uinkBoard[WhiteboardTotalCount] = null;
+            ReleaseWhiteboardPageSlotAfterDelete(removedUInkSlot);
             if (pageIndex == CurrentWhiteboardIndex)
             {
                 PauseAllCanvasMediaPlayback();
@@ -757,6 +761,7 @@ namespace Ink_Canvas
                 TimeMachineHistories[oldTotal] = null;
                 WhiteboardTotalCount--;
                 RestoreStrokes();
+                if (inkCanvas.Strokes.Count == 0) _gpuInkHost?.ReleaseEmptySurfaceNow();
                 RestoreCurrentPluginPageStates();
             }
             else if (pageIndex < CurrentWhiteboardIndex)
@@ -797,6 +802,7 @@ namespace Ink_Canvas
                 });
             }
             NotifyPluginWhiteboardPageRemoved(removedPluginPage);
+            ScheduleExplicitClearMemoryTrim();
 
             UpdateIndexInfoDisplay();
             if (WhiteboardTotalCount < 99) BtnWhiteBoardAdd.IsEnabled = true;

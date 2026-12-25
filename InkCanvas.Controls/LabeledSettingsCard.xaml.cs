@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -8,11 +7,10 @@ namespace Ink_Canvas.Controls
 {
     /// <summary>
     /// 设置卡片（纯 WPF，无第三方依赖）：图标 + 标题/说明 + 右侧开关。
-    /// 属性与旧 iNKORE 版本保持兼容，页面迁移期间可原样使用。
     /// </summary>
     public partial class LabeledSettingsCard : UserControl
     {
-        /// <summary>内部开关（替代旧的 iNKORE ToggleSwitch 属性）。</summary>
+        /// <summary>内部开关。</summary>
         public SettingsSwitch ToggleSwitchControl => ToggleSwitch;
 
         public static readonly DependencyProperty HeaderProperty = DependencyProperty.Register(
@@ -43,7 +41,7 @@ namespace Ink_Canvas.Controls
             }
         }
 
-        /// <summary>字形或任意图标内容：字符串按 Segoe 字形显示，UIElement 直接显示；也接受旧 iNKORE FontIconData（按 Glyph 反射）。</summary>
+        /// <summary>字形字符串或 UIElement 图标内容。</summary>
         public static readonly DependencyProperty IconProperty = DependencyProperty.Register(
             nameof(Icon), typeof(object), typeof(LabeledSettingsCard), new PropertyMetadata(null, OnIconChanged));
 
@@ -123,29 +121,12 @@ namespace Ink_Canvas.Controls
             IconHost.Visibility = hasIcon ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        /// <summary>字符串直接当字形；其它对象（如旧 iNKORE FontIconData）反射取 Glyph 属性。</summary>
+        /// <summary>字符串直接作为字形显示。</summary>
         private static bool TryResolveGlyph(object value, out string glyph)
         {
             glyph = null;
-            if (value == null) return false;
-            if (value is string text)
-            {
-                if (string.IsNullOrEmpty(text)) return false;
-                glyph = text;
-                return true;
-            }
-
-            var property = value.GetType().GetProperty("Glyph", BindingFlags.Public | BindingFlags.Instance);
-            if (property == null) return false;
-            var raw = property.GetValue(value);
-            if (raw is char ch)
-            {
-                glyph = ch.ToString();
-                return true;
-            }
-            var str = raw as string;
-            if (string.IsNullOrEmpty(str)) return false;
-            glyph = str;
+            if (!(value is string text) || string.IsNullOrEmpty(text)) return false;
+            glyph = text;
             return true;
         }
 

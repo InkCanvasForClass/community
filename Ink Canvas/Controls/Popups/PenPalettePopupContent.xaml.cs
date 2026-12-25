@@ -1,5 +1,4 @@
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Modern.Controls;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -25,9 +24,9 @@ namespace Ink_Canvas.Controls
         public FrameworkElement HighlighterPenColorsPanel { get; }
         public FrameworkElement LaserPenColorsPanel { get; }
 
-        public ToggleSwitch PenStyleToggle => ToggleSwitchPenStyle;
-        public ToggleSwitch NibModeToggle => ToggleSwitchEnableNibMode;
-        public ToggleSwitch InkToShapeToggle => FloatingBarToggleSwitchEnableInkToShape;
+        public SettingsSwitch PenStyleToggle => ToggleSwitchPenStyle;
+        public SettingsSwitch NibModeToggle => ToggleSwitchEnableNibMode;
+        public SettingsSwitch InkToShapeToggle => FloatingBarToggleSwitchEnableInkToShape;
         public Slider PenWidthSlider { get; }
         public Slider PenAlphaSlider { get; }
         public Slider LaserPenFadeTimeSlider { get; }
@@ -36,7 +35,7 @@ namespace Ink_Canvas.Controls
         public TextBlock PenAlphaText { get; }
         public TextBlock LaserPenFadeTimeText { get; }
         public TextBlock LaserPenFadeSpeedText { get; }
-        public ToggleSwitch HighlighterOverlapToggle => ToggleSwitchHighlighterOverlap;
+        public SettingsSwitch HighlighterOverlapToggle => ToggleSwitchHighlighterOverlap;
 
         public Border ColorThemeSwitch { get; }
         public Image ColorThemeSwitchIcon { get; }

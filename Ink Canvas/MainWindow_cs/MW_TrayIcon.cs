@@ -1,7 +1,6 @@
 ﻿using H.NotifyIcon;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Controls;
 using System;
 using System.Diagnostics;
 using System.Linq;
@@ -177,7 +176,7 @@ namespace Ink_Canvas
 
             var FoldFloatingBarTrayIconMenuItemIconEyeOff = (Image)((Grid)((MenuItem)s.Items[s.Items.Count - 5]).Icon).Children[0];
             var FoldFloatingBarTrayIconMenuItemIconEyeOn = (Image)((Grid)((MenuItem)s.Items[s.Items.Count - 5]).Icon).Children[1];
-            var FoldFloatingBarTrayIconMenuItemHeaderText = (TextBlock)((SimpleStackPanel)((MenuItem)s.Items[s.Items.Count - 5]).Header).Children[0];
+            var FoldFloatingBarTrayIconMenuItemHeaderText = (TextBlock)((Ink_Canvas.Controls.SpacingStackPanel)((MenuItem)s.Items[s.Items.Count - 5]).Header).Children[0];
             var ResetFloatingBarPositionTrayIconMenuItem = (MenuItem)s.Items[s.Items.Count - 4];
             var HideICCMainWindowTrayIconMenuItem = s.Items.OfType<MenuItem>()
                 .FirstOrDefault(mi => mi.Name == "HideICCMainWindowTrayIconMenuItem");
@@ -708,7 +707,7 @@ namespace Ink_Canvas
 
         private static void UpdateDisableAllHotkeysMenuText(MenuItem menuItem)
         {
-            if (menuItem?.Header is not SimpleStackPanel headerPanel || headerPanel.Children.Count == 0
+            if (menuItem?.Header is not Ink_Canvas.Controls.SpacingStackPanel headerPanel || headerPanel.Children.Count == 0
                 || headerPanel.Children[0] is not TextBlock textBlock)
                 return;
 

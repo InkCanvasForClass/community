@@ -1,7 +1,5 @@
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Controls;
-using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.Linq;
 using System.Security.Cryptography;
@@ -11,7 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
+using SpacingStackPanel = Ink_Canvas.Controls.SpacingStackPanel;
 
 namespace Ink_Canvas.Helpers
 {
@@ -149,7 +147,7 @@ namespace Ink_Canvas.Helpers
                 SecondaryButtonText = CommonStrings.Common_Cancel
             };
 
-            var panel = new SimpleStackPanel
+            var panel = new SpacingStackPanel
             {
                 Spacing = 12,
                 Margin = new Thickness(0, 10, 0, 0)
@@ -266,7 +264,7 @@ namespace Ink_Canvas.Helpers
                 SecondaryButtonText = CommonStrings.Common_Cancel
             };
 
-            var panel = new SimpleStackPanel
+            var panel = new SpacingStackPanel
             {
                 Spacing = 12,
                 Margin = new Thickness(0, 10, 0, 0)
@@ -385,7 +383,7 @@ namespace Ink_Canvas.Helpers
                 SecondaryButtonText = CommonStrings.Common_Cancel
             };
 
-            var panel = new SimpleStackPanel
+            var panel = new SpacingStackPanel
             {
                 Spacing = 12,
                 Margin = new Thickness(0, 10, 0, 0)
@@ -438,12 +436,12 @@ namespace Ink_Canvas.Helpers
 
                 if (string.IsNullOrWhiteSpace(pwd) || pwd.Length < 4)
                 {
-                    MessageBox.Show(MainWindowStrings.Main_Security_PasswordTooShort, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBoxHelper.Show(owner, MainWindowStrings.Main_Security_PasswordTooShort, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return null;
                 }
                 if (!string.Equals(pwd, confirm, StringComparison.Ordinal))
                 {
-                    MessageBox.Show(MainWindowStrings.Main_Security_PasswordMismatch, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBoxHelper.Show(owner, MainWindowStrings.Main_Security_PasswordMismatch, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return null;
                 }
 
@@ -480,7 +478,7 @@ namespace Ink_Canvas.Helpers
                 SecondaryButtonText = CommonStrings.Common_Cancel
             };
 
-            var panel = new SimpleStackPanel
+            var panel = new SpacingStackPanel
             {
                 Spacing = 12,
                 Margin = new Thickness(0, 10, 0, 0)
@@ -533,18 +531,18 @@ namespace Ink_Canvas.Helpers
 
                 if (!VerifyPassword(settings, current))
                 {
-                    MessageBox.Show(MainWindowStrings.Main_Security_CurrentPasswordWrong, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBoxHelper.Show(owner, MainWindowStrings.Main_Security_CurrentPasswordWrong, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return null;
                 }
 
                 if (string.IsNullOrWhiteSpace(newPwd) || newPwd.Length < 4)
                 {
-                    MessageBox.Show(MainWindowStrings.Main_Security_NewPasswordTooShort, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBoxHelper.Show(owner, MainWindowStrings.Main_Security_NewPasswordTooShort, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return null;
                 }
                 if (!string.Equals(newPwd, confirm, StringComparison.Ordinal))
                 {
-                    MessageBox.Show(MainWindowStrings.Main_Security_NewPasswordMismatch, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBoxHelper.Show(owner, MainWindowStrings.Main_Security_NewPasswordMismatch, MainWindowStrings.Main_Security_Tip, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return null;
                 }
 

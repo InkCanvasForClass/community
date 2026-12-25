@@ -2543,7 +2543,8 @@ namespace Ink_Canvas.Helpers.Motion
         private static bool DetectVertical(Panel rootPanel)
         {
             if (rootPanel is StackPanel sp) return sp.Orientation == Orientation.Vertical;
-            if (rootPanel is iNKORE.UI.WPF.Controls.SimpleStackPanel ssp) return ssp.Orientation == Orientation.Vertical;
+            if (rootPanel is Ink_Canvas.Controls.SpacingStackPanel spacingPanel)
+                return spacingPanel.Orientation == Orientation.Vertical;
             return false;
         }
 

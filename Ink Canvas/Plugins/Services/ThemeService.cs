@@ -23,10 +23,9 @@ namespace Ink_Canvas.Plugins
             try
             {
                 var settings = MainWindow.Settings;
-                var theme = settings == null
-                    ? Ink_Canvas.Helpers.ThemeHelper.IsSystemThemeLight() ? iNKORE.UI.WPF.Modern.ElementTheme.Light : iNKORE.UI.WPF.Modern.ElementTheme.Dark
-                    : Ink_Canvas.Helpers.ThemeHelper.GetEffectiveTheme(settings);
-                return theme == iNKORE.UI.WPF.Modern.ElementTheme.Dark ? PluginTheme.Dark : PluginTheme.Light;
+                return Ink_Canvas.Helpers.HandyThemeHelper.ResolveIsDark(settings)
+                    ? PluginTheme.Dark
+                    : PluginTheme.Light;
             }
             catch (Exception ex)
             {
@@ -40,7 +39,8 @@ namespace Ink_Canvas.Plugins
             try
             {
                 var settings = MainWindow.Settings;
-                if (settings != null) Ink_Canvas.Helpers.ThemeHelper.ApplyTheme(element, settings);
+                if (settings != null)
+                    Ink_Canvas.Helpers.HandyThemeHelper.ApplyToWindow(element, settings);
             }
             catch (Exception ex)
             {

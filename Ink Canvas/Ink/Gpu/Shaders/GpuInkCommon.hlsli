@@ -9,7 +9,7 @@ cbuffer InkDrawConstants : register(b0)
 {
     float screenWidth;
     float screenHeight;
-    uint mode;          // 0=RoundCapsule, 1=RectNibSweep, 2=ClearCoverageRect, 3=ResolveCoverageToL2, 4=ClearL2Rect, 5=BatchedOpaqueRoundCapsule
+    uint mode;          // 0=RoundCapsule, 1=RectNibSweep, 2=ClearCoverageRect, 3=ResolveCoverageToL2, 4=ClearL2Rect, 5=BatchedSceneSegment
     uint bufferOffset;
 
     float4 color;          // straight RGBA
@@ -30,7 +30,7 @@ struct SceneSeg
     uint i0;
     uint i1;
     uint packedColor; // R=bits 0..7, G=8..15, B=16..23, A=24..31
-    uint pad;
+    uint pad; // Scene segment metadata: bit31=rect nib, bits0..15=quantized nib angle
 };
 
 #ifdef USE_TYPED_BUFFERS
@@ -76,6 +76,7 @@ struct PS_INPUT
 {
     float4 pos : SV_POSITION;
     float2 pixPos : TEXCOORD0;
+    nointerpolation float4 inkColor : TEXCOORD1;
 
     nointerpolation float2 p1 : VAL_START;
     nointerpolation float2 p2 : VAL_END;
@@ -84,4 +85,5 @@ struct PS_INPUT
     nointerpolation float4 aux0 : VAL_AUX0;
     nointerpolation float2 aux1 : VAL_AUX1;
     nointerpolation uint mode : VAL_MODE;
+    nointerpolation uint batched : TEXCOORD2;
 };

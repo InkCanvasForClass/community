@@ -106,8 +106,8 @@
                           Width="32" Height="32" Stretch="Uniform"
                           Fill="{DynamicResource PrimaryTextBrush}"
                           Visibility="{Binding IconGeometry, Converter={StaticResource NullToVisibilityConverter}}"/>
-                    <handy:Icon GlyphSource="{Binding IconKey}" FontSize="28"
-                                 Visibility="{Binding IconKey, Converter={StaticResource NullToVisibilityConverter}}"/>
+                    <handy:Icon Glyph="{Binding IconGlyph}" FontSize="28"
+                                 Visibility="{Binding IconGlyph, Converter={StaticResource NullToVisibilityConverter}}"/>
                 </Grid>
 
                 <!-- 两个文本作为整体置顶 -->

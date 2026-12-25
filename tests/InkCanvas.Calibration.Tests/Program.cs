@@ -21,6 +21,7 @@ using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
 using Ink_Canvas.SettingsHost;
+using Ink_Canvas.Windows;
 using Ink_Canvas.Windows.SettingsViews;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Ink_Canvas.Windows.SettingsViews.Pages;
@@ -38,9 +39,14 @@ namespace InkCanvas.Calibration.Tests
         private static int Main(string[] args)
         {
             var app = new Application();
-            app.Resources.MergedDictionaries.Add(new iNKORE.UI.WPF.Modern.ThemeResources());
-            app.Resources.MergedDictionaries.Add(new iNKORE.UI.WPF.Modern.Controls.XamlControlsResources());
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
+            app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri(
+                    "pack://application:,,,/InkCanvas.Controls;component/Themes/SettingsSwitch.xaml",
+                    UriKind.Absolute)
+            });
             app.Resources.MergedDictionaries.Add(new ResourceDictionary
             {
                 Source = new Uri(
@@ -66,15 +72,19 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationPreservesOtherSettings, AutoStartMigrationKeepsExplicitValues,
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
-                AutoStartMigrationHandlesMissingStartup, BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
+                AutoStartMigrationHandlesMissingStartup, BackgroundPatternSettingRoundTrips,
+                BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
                 ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat,
                 HandyWindowChromeKeepsNativeAnimationStyles, InstallationPathGuardRejectsTransferFolders,
+                HandyChromeWindowDefaults, HandyChromeSurfaceCoverage,
+                WindowBackdropOpacityBehavior,
                 InkResourceCacheTests.RunAll, HotkeyRegistrationTests.RunAll, FloatingBarEdgeFlip,
-                StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, InkGeometrySemanticTests.RunAll,
-                GpuInkRendererTests.RunAll };
+                StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, CameraPropertyPolicyTests.RunAll,
+                InkGeometrySemanticTests.RunAll,
+                GpuInkRendererTests.RunAll, DialogInfrastructureTests.RunAll };
             if (Array.IndexOf(args, "--gpu-ink-only") >= 0) tests = new Action[] { GpuInkRendererTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
@@ -94,16 +104,27 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--calibration-only") >= 0) tests = new Action[] { TouchCalibrationTests.RunAll };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory };
             if (Array.IndexOf(args, "--camera-provider-only") >= 0) tests = new Action[] { CameraProviderRegistryTests.RunAll };
+            if (Array.IndexOf(args, "--camera-property-only") >= 0) tests = new Action[] { CameraPropertyPolicyTests.RunAll };
             if (Array.IndexOf(args, "--geometry-only") >= 0) tests = new Action[] { InkGeometrySemanticTests.RunAll };
             if (Array.IndexOf(args, "--ppt-only") >= 0) tests = new Action[] { PptEndUsesManagedSnapshot, PptEndRequestDoesNotBlockCaller, PptOpacityUpdateWaitsForDispatcher };
+            if (Array.IndexOf(args, "--dialogs-only") >= 0) tests = new Action[] { DialogInfrastructureTests.RunAll };
             if (Array.IndexOf(args, "--roaming-only") >= 0) tests = new Action[] { BoardRoamingTests.RunAll };
             if (Array.IndexOf(args, "--roaming-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.Benchmark };
+            if (Array.IndexOf(args, "--blank-one-stroke") >= 0) tests = new Action[] { BoardRoamingTests.BlankOneStrokeRoamBenchmark };
             if (Array.IndexOf(args, "--uink-benchmark") >= 0) tests = new Action[] { BoardRoamingTests.UInkBenchmark };
+            if (Array.IndexOf(args, "--uink-one-stroke") >= 0) tests = new Action[] { BoardRoamingTests.UInkOneStrokeRoamBenchmark };
+            if (Array.IndexOf(args, "--uink-selection") >= 0) tests = new Action[] { BoardRoamingTests.UInkSelectionTransformBenchmark };
+            if (Array.IndexOf(args, "--uink-memory") >= 0) tests = new Action[] { BoardRoamingTests.UInkMemoryAudit };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--hotkey-only") >= 0) tests = new Action[] { HotkeyRegistrationTests.RunAll };
             if (Array.IndexOf(args, "--window-chrome-only") >= 0)
-                tests = new Action[] { HandyWindowChromeKeepsNativeAnimationStyles };
+                tests = new Action[] {
+                    HandyWindowChromeKeepsNativeAnimationStyles,
+                    HandyChromeWindowDefaults,
+                    HandyChromeSurfaceCoverage,
+                    WindowBackdropOpacityBehavior
+                };
             if (Array.IndexOf(args, "--path-guard-only") >= 0)
                 tests = new Action[] { InstallationPathGuardRejectsTransferFolders };
             if (Array.IndexOf(args, "--winrt-ink-only") >= 0) tests = new Action[] { WinRTInkHostTests.StartSystemPresenter };
@@ -523,8 +544,38 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void BackgroundPatternSettingRoundTrips()
+        {
+            var settings = new Settings();
+            settings.Canvas.CustomBackgroundPattern = 1;
+            string json = JsonConvert.SerializeObject(settings);
+            var raw = ParseRawSettings(json);
+            Check(raw["canvas"]?["customBackgroundPattern"]?.Value<int>() == 1,
+                "Background pattern was not saved under customBackgroundPattern");
+            var restored = JsonConvert.DeserializeObject<Settings>(json);
+            Check(restored?.Canvas?.CustomBackgroundPattern == 1,
+                "Background pattern did not round-trip through settings JSON");
+        }
+
         private static void PageConstruction()
         {
+            foreach (var controlType in new[]
+                     {
+                         typeof(Button),
+                         typeof(TextBox),
+                         typeof(ComboBox),
+                         typeof(CheckBox),
+                         typeof(RadioButton),
+                         typeof(ToggleButton),
+                         typeof(Slider),
+                         typeof(ScrollViewer),
+                         typeof(TabControl)
+                     })
+            {
+                Check(Application.Current.TryFindResource(controlType) is Style,
+                    $"{controlType.Name} did not resolve an App-level HandyControls implicit style");
+            }
+
             _ = new TouchCalibrationPage();
             var canvasPage = new CanvasPage();
             var cursorCombo = (System.Windows.Controls.ComboBox)canvasPage.FindName("ComboBoxMouseCursorType");
@@ -1589,7 +1640,7 @@ namespace InkCanvas.Calibration.Tests
                 Check(new[] { "highlight", "laser-pen" }
                       .All(name => !string.IsNullOrEmpty(ToolbarSvgIcons.Current(name))),
                     "Original icon style must provide the highlighter and laser-pen icons");
-                Check(ToolbarSvgIcons.GetOriginalFontIcon("video-booth") == null
+                Check(string.IsNullOrEmpty(ToolbarSvgIcons.GetOriginalGlyph("video-booth"))
                       && !string.IsNullOrEmpty(ToolbarSvgIcons.Current("video-booth")),
                     "Original icon style must keep the video booth icon on centered vector geometry");
             }
@@ -2496,12 +2547,358 @@ namespace InkCanvas.Calibration.Tests
                 int style = GetWindowLong(hwnd, GWL_STYLE);
                 Check((style & WS_CAPTION) != 0, "native caption style was removed");
                 Check((style & WS_MINIMIZEBOX) != 0, "native minimize style was removed");
-                Check((style & WS_SYSMENU) != 0, "native system-menu style was removed");
+                Check((style & WS_SYSMENU) == 0,
+                    "native system-menu style must be stripped to avoid duplicate caption buttons");
             }
             finally
             {
                 window.Close();
             }
+        }
+
+        private static void HandyChromeWindowDefaults()
+        {
+            var window = new ChromeDefaultsWindow();
+            window.InitializeChromeForTest(new Settings());
+
+            Check(window.ShowNonClientArea,
+                "HandyChromeWindow defaults must keep the custom title bar enabled");
+            Check(Math.Abs(window.NonClientAreaHeight - 48.0) < 0.01,
+                $"HandyChromeWindow default title bar height was {window.NonClientAreaHeight}");
+            Check(Math.Abs(window.TitleMargin.Left - 10.0) < 0.01,
+                $"HandyChromeWindow default title margin was {window.TitleMargin}");
+            Check(window.UseLayoutRounding && window.SnapsToDevicePixels,
+                "HandyChromeWindow defaults must keep DPI pixel snapping enabled");
+            Check(window.Style != null &&
+                  ReferenceEquals(window.Style, window.TryFindResource("WindowWin10")),
+                "HandyChromeWindow did not apply the shared WindowWin10 title bar style");
+            Check(window.HasChromeAppearance && window.HasChromeBackdrop &&
+                  window.ChromeBackdropName == "None" && !window.ChromeBackdropActive,
+                "HandyChromeWindow shared appearance state was not initialized");
+        }
+
+        private sealed class ChromeDefaultsWindow : HandyChromeWindow
+        {
+            public ChromeDefaultsWindow()
+            {
+                Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
+            }
+
+            public void InitializeChromeForTest(Settings settings)
+            {
+                InitializeChromeForTest(settings, "None");
+            }
+
+            public void InitializeChromeForTest(Settings settings, string backdropName)
+            {
+                ApplyChromeAppearance(settings, backdropName);
+            }
+
+            public void RefreshBackdropForTest(double? opacity = null) =>
+                RefreshChromeBackdrop(opacity);
+        }
+
+        private static void HandyChromeSurfaceCoverage()
+        {
+            var settings = SettingsManager.Settings;
+            string previousBackdrop = settings.Appearance.WindowBackdrop;
+            int previousTheme = settings.Appearance.Theme;
+            bool previousSurfaceDark = HandyChromeSurfaceResources.CurrentIsDark;
+            bool previousSurfaceTranslucent = HandyChromeSurfaceResources.CurrentTranslucent;
+            var windows = new List<Window>();
+
+            T Track<T>(T window) where T : Window
+            {
+                windows.Add(window);
+                return window;
+            }
+
+            try
+            {
+                settings.Appearance.WindowBackdrop = "Acrylic10";
+                settings.Appearance.Theme = 0;
+
+                var names = Track(new NamesInputWindow());
+                AssertChromeSurface(names, "NamesInputWindow");
+                CheckEffectPreservingBrush(
+                    ((Grid)names.FindName("MainContentSurface")).Background,
+                    "NamesInputWindow content surface");
+                CheckEffectPreservingBrush(
+                    ((TextBox)names.FindName("TextBoxNames")).Background,
+                    "NamesInputWindow text surface");
+
+                var history = Track(new RollCallHistoryWindow());
+                AssertChromeSurface(history, "RollCallHistoryWindow");
+                CheckEffectPreservingBrush(
+                    ((Grid)history.FindName("MainContentSurface")).Background,
+                    "RollCallHistoryWindow content surface");
+                CheckEffectPreservingBrush(
+                    ((TextBox)history.FindName("TextBoxHistory")).Background,
+                    "RollCallHistoryWindow text surface");
+
+                var guide = Track(new OperatingGuideWindow());
+                AssertChromeSurface(guide, "OperatingGuideWindow");
+                CheckEffectPreservingBrush(
+                    ((Grid)guide.FindName("ContentSurface")).Background,
+                    "OperatingGuideWindow content surface");
+
+                var booth = Track(new Ink_Canvas.Controls.Booth.BoothExportWindow(
+                    Array.Empty<Ink_Canvas.Models.CapturedImage>()));
+                AssertChromeSurface(booth, "BoothExportWindow");
+                CheckEffectPreservingBrush(
+                    ((Border)booth.FindName("PhotoListSurface")).Background,
+                    "BoothExportWindow photo list surface");
+                CheckEffectPreservingBrush(
+                    ((TextBox)booth.FindName("FolderTextBox")).Background,
+                    "BoothExportWindow folder text surface");
+
+                var feedback = Track(new Ink_Canvas.Windows.FeedbackPages.FeedbackWindow());
+                AssertChromeSurface(feedback, "FeedbackWindow");
+                foreach (var page in new FrameworkElement[]
+                         {
+                             new Ink_Canvas.Windows.FeedbackPages.FeedbackPage1(),
+                             new Ink_Canvas.Windows.FeedbackPages.FeedbackPage2(),
+                             new Ink_Canvas.Windows.FeedbackPages.FeedbackPage3()
+                         })
+                {
+                    CheckResolvedTranslucentResource(
+                        page,
+                        "RegionBrush",
+                        $"FeedbackPage {page.GetType().Name} surface");
+                    CheckResolvedTranslucentResource(
+                        page,
+                        "SecondaryRegionBrush",
+                        $"FeedbackPage {page.GetType().Name} secondary surface");
+                }
+
+                var privacy = Track(new PrivacyAgreementWindow());
+                AssertChromeSurface(privacy, "PrivacyAgreementWindow");
+                var strokeFile = Track(new StrokeFileOpenWindow("sample.icstk"));
+                AssertChromeSurface(strokeFile, "StrokeFileOpenWindow");
+                var crash = Track(new CrashWindow());
+                AssertChromeSurface(crash, "CrashWindow");
+                var announcement = Track(new AnnouncementCenterWindow());
+                AssertChromeSurface(announcement, "AnnouncementCenterWindow");
+                var timer = Track(new NewStyleTimerWindow());
+                AssertChromeSurface(timer, "NewStyleTimerWindow");
+                var rollCall = Track(new NewStyleRollCallWindow(settings));
+                AssertChromeSurface(rollCall, "NewStyleRollCallWindow");
+                var preset = Track(new OobePresetWindow());
+                AssertChromeSurface(preset, "OobePresetWindow");
+                var rosterPrompt = Track(new RosterNamePromptWindow("Title", "Prompt", "Default"));
+                AssertChromeSurface(rosterPrompt, "RosterNamePromptWindow");
+                var messageBox = Track(new AppMessageBoxWindow(
+                    null,
+                    "Message",
+                    "Title",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    MessageBoxResult.OK));
+                AssertChromeSurface(messageBox, "AppMessageBoxWindow");
+
+                var appResources = Application.Current.Resources;
+                bool hadIconForeground = appResources.Contains("IconForeground");
+                bool hadFloatingBarAccent = appResources.Contains("FloatingBarAccentBrush");
+                object oldIconForeground = hadIconForeground ? appResources["IconForeground"] : null;
+                object oldFloatingBarAccent = hadFloatingBarAccent
+                    ? appResources["FloatingBarAccentBrush"]
+                    : null;
+                try
+                {
+                    appResources["IconForeground"] = Brushes.White;
+                    appResources["FloatingBarAccentBrush"] = Brushes.RoyalBlue;
+
+                    var miniWhiteboard = Track(new MiniWhiteboardWindow());
+                    typeof(MiniWhiteboardWindow)
+                        .GetMethod("ApplyWindowBackdrop", Members)
+                        ?.Invoke(miniWhiteboard, null);
+                    CheckEffectPreservingBrush(
+                        miniWhiteboard.Background,
+                        "MiniWhiteboardWindow window background");
+                    CheckEffectPreservingBrush(
+                        ((Grid)miniWhiteboard.FindName("RootGrid")).Background,
+                        "MiniWhiteboardWindow root surface");
+                    CheckEffectPreservingBrush(
+                        ((System.Windows.Controls.InkCanvas)
+                            miniWhiteboard.FindName("MiniInkCanvas")).Background,
+                        "MiniWhiteboardWindow ink surface");
+                }
+                finally
+                {
+                    if (hadIconForeground) appResources["IconForeground"] = oldIconForeground;
+                    else appResources.Remove("IconForeground");
+                    if (hadFloatingBarAccent) appResources["FloatingBarAccentBrush"] = oldFloatingBarAccent;
+                    else appResources.Remove("FloatingBarAccentBrush");
+                }
+            }
+            finally
+            {
+                foreach (var window in windows)
+                {
+                    try { window.Close(); } catch { }
+                }
+                settings.Appearance.WindowBackdrop = previousBackdrop;
+                settings.Appearance.Theme = previousTheme;
+                HandyChromeSurfaceResources.ReapplyAll(
+                    previousSurfaceDark,
+                    previousSurfaceTranslucent);
+            }
+        }
+
+        private static void WindowBackdropOpacityBehavior()
+        {
+            var defaults = new Settings();
+            Check(Math.Abs(defaults.Appearance.WindowBackdropOpacity - 0.8) < 0.0001,
+                "Window backdrop opacity default was not 0.8");
+
+            defaults.Appearance.WindowBackdropOpacity = 0.35;
+            string json = JsonConvert.SerializeObject(defaults);
+            var raw = ParseRawSettings(json);
+            double? savedOpacity = raw["appearance"]?["windowBackdropOpacity"]?.Value<double>();
+            Check(savedOpacity.HasValue && Math.Abs(savedOpacity.Value - 0.35) < 0.0001,
+                "Window backdrop opacity was not saved under windowBackdropOpacity");
+            var restored = JsonConvert.DeserializeObject<Settings>(json);
+            Check(restored != null &&
+                  Math.Abs(restored.Appearance.WindowBackdropOpacity - 0.35) < 0.0001,
+                "Window backdrop opacity did not round-trip through settings JSON");
+
+            Check(Math.Abs(WindowBackdropHelper.NormalizeBackdropOpacity(double.NaN) - 0.8) < 0.0001,
+                "Non-finite window backdrop opacity did not fall back to the default");
+            Check(WindowBackdropHelper.NormalizeBackdropOpacity(-1) == 0 &&
+                  WindowBackdropHelper.NormalizeBackdropOpacity(2) == 1,
+                "Window backdrop opacity was not clamped to the 0..1 range");
+
+            var lightTint = WindowBackdropHelper.GetLegacyAcrylicTint(false, 0.8);
+            Check(lightTint.R == 0xFF && lightTint.G == 0xFF && lightTint.B == 0xFF,
+                "Light legacy acrylic tint must be pure white instead of neutral gray");
+            Check(Math.Abs(lightTint.A - 0xCC) <= 1,
+                $"Light legacy acrylic alpha was {lightTint.A}, expected about 204");
+            var legacyHalfTint = WindowBackdropHelper.GetLegacyAcrylicTint(false, 0.5);
+            Check(Math.Abs(legacyHalfTint.A - 0x80) <= 1,
+                $"50% legacy acrylic alpha was {legacyHalfTint.A}, expected about 128");
+            Check(WindowBackdropHelper.GetLegacyAcrylicTint(false, 0).A >= 1,
+                "Legacy acrylic must keep a non-zero alpha at 0% opacity");
+            var darkTint = WindowBackdropHelper.GetLegacyAcrylicTint(true, 0.8);
+            Check(darkTint.R == 0x1C && darkTint.G == 0x1C && darkTint.B == 0x1C &&
+                  Math.Abs(darkTint.A - 0xCC) <= 1,
+                "Dark legacy acrylic tint did not use the 80% standard alpha");
+
+            var nativeBrush = WindowBackdropHelper.GetBackdropSurfaceBrush(
+                null,
+                "Mica",
+                false,
+                0.25,
+                new WindowBackdropHelper.WindowBackdropResult(true, false)) as SolidColorBrush;
+            Check(nativeBrush != null &&
+                  nativeBrush.Color.R == 0xFF &&
+                  nativeBrush.Color.G == 0xFF &&
+                  nativeBrush.Color.B == 0xFF &&
+                  Math.Abs(nativeBrush.Color.A - 64) <= 1,
+                "Native backdrop tint brush did not follow the configured light opacity");
+
+            var legacyBrush = WindowBackdropHelper.GetBackdropSurfaceBrush(
+                null,
+                "Acrylic10",
+                false,
+                0.5,
+                new WindowBackdropHelper.WindowBackdropResult(true, true));
+            Check(legacyBrush is SolidColorBrush legacySolid && legacySolid.Color.A == 0,
+                "Legacy AccentPolicy acrylic should tint through GradientColor instead of a WPF overlay");
+
+            var blurBrush = WindowBackdropHelper.GetBackdropSurfaceBrush(
+                null,
+                "Blur",
+                false,
+                0.25,
+                new WindowBackdropHelper.WindowBackdropResult(true, true)) as SolidColorBrush;
+            Check(blurBrush != null &&
+                  blurBrush.Color.R == 0xFF &&
+                  Math.Abs(blurBrush.Color.A - 64) <= 1,
+                "Legacy blur tint brush did not follow the configured light opacity");
+
+            var previousSettings = SettingsManager.Settings;
+            bool previousSurfaceDark = HandyChromeSurfaceResources.CurrentIsDark;
+            bool previousSurfaceTranslucent = HandyChromeSurfaceResources.CurrentTranslucent;
+            ChromeDefaultsWindow window = null;
+            try
+            {
+                var settings = new Settings();
+                settings.Appearance.Theme = 0;
+                settings.Appearance.WindowBackdrop = "Blur";
+                settings.Appearance.WindowBackdropOpacity = 0.25;
+                SettingsManager.Settings = settings;
+
+                window = new ChromeDefaultsWindow();
+                window.InitializeChromeForTest(settings, "Blur");
+                Check(window.ChromeBackdropActive,
+                    "Opacity test window did not activate the blur backdrop");
+                var initialBrush = window.Background as SolidColorBrush;
+                Check(initialBrush != null &&
+                      initialBrush.Color.R == 0xFF &&
+                      Math.Abs(initialBrush.Color.A - 64) <= 1,
+                    "Window background did not use the initial 25% light tint");
+                Check(window.NonClientAreaBackground is SolidColorBrush titleBrush &&
+                      titleBrush.Color.A == 0,
+                    "Active backdrop title bar must stay transparent to avoid double tinting");
+
+                settings.Appearance.WindowBackdropOpacity = 0.75;
+                window.RefreshBackdropForTest();
+                var updatedBrush = window.Background as SolidColorBrush;
+                Check(updatedBrush != null &&
+                      updatedBrush.Color.R == 0xFF &&
+                      Math.Abs(updatedBrush.Color.A - 191) <= 1,
+                    "Refreshing window backdrop opacity did not update the active tint");
+            }
+            finally
+            {
+                try { window?.Close(); } catch { }
+                SettingsManager.Settings = previousSettings;
+                if (previousSettings != null) HandyThemeHelper.Apply(previousSettings);
+                HandyChromeSurfaceResources.ReapplyAll(
+                    previousSurfaceDark,
+                    previousSurfaceTranslucent);
+            }
+        }
+
+        private static void AssertChromeSurface(HandyChromeWindow window, string label)
+        {
+            window.ApplyTemplate();
+            CheckEffectPreservingBrush(window.Background, $"{label} window background");
+            CheckResolvedTranslucentResource(window, "RegionBrush", $"{label} RegionBrush");
+            CheckResolvedTranslucentResource(
+                window,
+                "SecondaryRegionBrush",
+                $"{label} SecondaryRegionBrush");
+            Check(window.ChromeBackdropActive,
+                $"{label} did not activate the configured Acrylic10 backdrop");
+        }
+
+        private static void CheckResolvedTranslucentResource(
+            FrameworkElement scope,
+            string key,
+            string label)
+        {
+            var value = scope.TryFindResource(key);
+            Check(value is Brush,
+                $"{label} did not resolve a brush from window resources");
+            CheckEffectPreservingBrush(value, label);
+        }
+
+        private static void CheckEffectPreservingBrush(object value, string label)
+        {
+            if (value == null) return;
+            if (value is not Brush brush)
+                throw new InvalidOperationException($"{label} is not a Brush: {value.GetType().Name}");
+            if (brush.Opacity < 0.999) return;
+            if (brush is SolidColorBrush solid && solid.Color.A < 255) return;
+            if (brush is GradientBrush gradient &&
+                gradient.GradientStops.Any(stop => stop.Color.A < 255))
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"{label} is opaque and hides the window backdrop: {brush}");
         }
 
         private static void InstallationPathGuardRejectsTransferFolders()

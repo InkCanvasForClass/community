@@ -3,7 +3,6 @@ using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -479,8 +478,8 @@ namespace Ink_Canvas.Controls.Toolbar
             _definition.FloatingLabelKey ?? _definition.LocalizationKey;
         public override string Description => _definition.Description;
         public override string Category => _definition.Category;
-        public override FontIconData? IconKey =>
-            ToolbarSvgIcons.GetOriginalFontIcon(_definition.FloatingIconName ?? _definition.IconName);
+        public override string IconGlyph =>
+            ToolbarSvgIcons.GetOriginalGlyph(_definition.FloatingIconName ?? _definition.IconName);
         public override string IconGeometry =>
             ToolbarSvgIcons.Current(_definition.FloatingIconName ?? _definition.IconName);
         public override bool DefaultShowSeparateBorder => _definition.FloatingShowSeparateBorder;
@@ -565,8 +564,8 @@ namespace Ink_Canvas.Controls.Toolbar
                 : _definition.BoardLabelKey ?? _definition.LocalizationKey;
         public override string Description => _definition.Description;
         public override string Category => _definition.Category;
-        public override FontIconData? IconKey =>
-            ToolbarSvgIcons.GetOriginalFontIcon(_videoBooth
+        public override string IconGlyph =>
+            ToolbarSvgIcons.GetOriginalGlyph(_videoBooth
                 ? _definition.VideoBoothIconName ?? _definition.BoardIconName ?? _definition.IconName
                 : _definition.BoardIconName ?? _definition.IconName);
         public override string IconGeometry =>

@@ -36,8 +36,8 @@ namespace Ink_Canvas
         private bool _lastClickWasIdle;
         /// <summary>提示是否正在显示。</summary>
         private bool _annotationDotHintVisible;
-        /// <summary>当前显示中的「批注中」提示弹窗（iNKORE MessageBox，非模态），用于重复触发时判断与外部关闭。</summary>
-        private iNKORE.UI.WPF.Modern.Controls.MessageBox _annotationDotHintBox;
+        /// <summary>当前显示中的「批注中」提示弹窗（非模态），用于重复触发时判断与外部关闭。</summary>
+        private AppMessageBoxWindow _annotationDotHintBox;
 
         /// <summary>
         /// 在 <see cref="ProcessCommittedStroke"/> 后调用，检测短墨迹（点击）并判断是否需要显示提示。
@@ -249,7 +249,7 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 显示「批注中」提示弹框：使用 iNKORE MessageBox（非模态、不抢焦点、自动关闭）替代原 Popup。
+        /// 显示「批注中」提示弹框：使用非模态、不抢焦点、自动关闭的应用消息窗口替代原 Popup。
         /// 定位策略与原 Popup 版本一致：先在画布坐标系内按锚点所在半屏对齐并钳制到画布内，
         /// 再通过 <see cref="MessageBoxHelper.TranslateToScreen"/> 换算为屏幕 DIP 坐标传给弹窗。
         /// </summary>

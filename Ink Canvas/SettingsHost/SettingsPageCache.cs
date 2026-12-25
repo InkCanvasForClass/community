@@ -45,7 +45,6 @@ namespace Ink_Canvas.SettingsHost
             if (string.IsNullOrEmpty(tag)) throw new ArgumentException("tag 不能为空", nameof(tag));
             if (pageType == null) throw new ArgumentNullException(nameof(pageType));
 
-            List<object> evicted = null;
             object result;
             lock (_pages)
             {
@@ -57,10 +56,9 @@ namespace Ink_Canvas.SettingsHost
                 }
 
                 result = Activator.CreateInstance(pageType);
-                evicted = InsertLocked(tag, result);
+                InsertLocked(tag, result);
             }
 
-            DetachEvicted(evicted);
             return result;
         }
 
@@ -69,12 +67,10 @@ namespace Ink_Canvas.SettingsHost
         {
             if (string.IsNullOrEmpty(tag)) throw new ArgumentException("tag 不能为空", nameof(tag));
 
-            List<object> evicted;
             lock (_pages)
             {
-                evicted = InsertLocked(tag, page);
+                InsertLocked(tag, page);
             }
-            DetachEvicted(evicted);
         }
 
         public static bool Contains(string tag)
@@ -91,17 +87,14 @@ namespace Ink_Canvas.SettingsHost
         {
             if (string.IsNullOrEmpty(tag)) return;
 
-            object removed = null;
             lock (_pages)
             {
                 if (_pages.TryGetValue(tag, out var node))
                 {
                     _pages.Remove(tag);
                     _lru.Remove(node);
-                    removed = node.Value.Page;
                 }
             }
-            DetachPage(removed);
         }
 
         /// <summary>已缓存页面的 tag 快照。</summary>
@@ -119,31 +112,19 @@ namespace Ink_Canvas.SettingsHost
         /// <summary>清空缓存（设置窗口关闭时调用，与旧行为一致）。</summary>
         public static void Clear()
         {
-            List<object> removed;
             lock (_pages)
             {
-                removed = new List<object>(_pages.Count);
-                foreach (var node in _lru)
-                    removed.Add(node.Page);
                 _pages.Clear();
                 _lru.Clear();
             }
-            DetachEvicted(removed);
         }
 
-        private static List<object> InsertLocked(string tag, object page)
+        private static void InsertLocked(string tag, object page)
         {
-            List<object> evicted = null;
             if (_pages.TryGetValue(tag, out var existing))
             {
-                var oldPage = existing.Value.Page;
                 _lru.Remove(existing);
                 _pages.Remove(tag);
-                if (!ReferenceEquals(oldPage, page) && oldPage != null)
-                {
-                    evicted ??= new List<object>();
-                    evicted.Add(oldPage);
-                }
             }
 
             var node = _lru.AddFirst((tag, page));
@@ -154,26 +135,7 @@ namespace Ink_Canvas.SettingsHost
                 var tail = _lru.Last;
                 _lru.RemoveLast();
                 _pages.Remove(tail.Value.Tag);
-                if (tail.Value.Page != null)
-                {
-                    evicted ??= new List<object>();
-                    evicted.Add(tail.Value.Page);
-                }
             }
-            return evicted;
-        }
-
-        private static void DetachEvicted(List<object> evicted)
-        {
-            if (evicted == null) return;
-            foreach (var page in evicted)
-                DetachPage(page);
-        }
-
-        private static void DetachPage(object page)
-        {
-            if (page is Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage settingsPage)
-                settingsPage.DetachSharedTheme();
         }
     }
 }

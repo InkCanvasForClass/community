@@ -1,3 +1,4 @@
+using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows.SettingsViews.Handy;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
@@ -21,15 +22,12 @@ namespace Ink_Canvas.Windows
 
         public OobePresetWindow()
         {
-            var isDark = OobeWindowChrome.ResolveIsDark();
-            OobeWindowChrome.ApplyApplicationTheme();
+            var settings = SettingsManager.Settings;
+            HandyThemeHelper.Apply(settings);
             InitializeComponent();
             _designMinWidth = MinWidth;
             _designMinHeight = MinHeight;
-            Resources.MergedDictionaries.Add(SettingsSurfaceResources.Create(isDark, false));
-            OobeWindowChrome.Apply(this);
-            OobeWindowChrome.ApplyBackdrop(
-                this, SettingsManager.Settings?.Appearance?.WindowBackdrop ?? "None");
+            ApplyChromeAppearance(settings);
         }
 
         #region 高DPI/多屏自适应窗口控制

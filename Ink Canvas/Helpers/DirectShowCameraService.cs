@@ -11,6 +11,26 @@ using System.Windows.Threading;
 
 namespace Ink_Canvas.Helpers
 {
+    internal readonly struct CameraHardwareWrite
+    {
+        public CameraHardwareWrite(
+            bool isVideoProcAmp,
+            int nativeProperty,
+            int hardwareValue,
+            bool useAuto)
+        {
+            IsVideoProcAmp = isVideoProcAmp;
+            NativeProperty = nativeProperty;
+            HardwareValue = hardwareValue;
+            UseAuto = useAuto;
+        }
+
+        public bool IsVideoProcAmp { get; }
+        public int NativeProperty { get; }
+        public int HardwareValue { get; }
+        public bool UseAuto { get; }
+    }
+
     /// <summary>
     /// 基于 DirectShow (DirectShowLib) FilterGraph + SampleGrabber 的摄像头服务实现。
     /// 纯 DirectShow + GDI+，兼容 Win7 SP1+。
@@ -40,10 +60,21 @@ namespace Ink_Canvas.Helpers
         // 与 EnumerateResolutionsAsync 同构（不调用 Run()，不连接 capture pin），可与 VideoCaptureElement 流式预览共存。
         private readonly Dictionary<BoothCameraProperty, CameraPropState> _cameraPropStates =
             new Dictionary<BoothCameraProperty, CameraPropState>();
+        // 用户/设置层希望在下次探测或重新打开预览时应用的目标值。
+        // 不能直接依赖 CameraPropState.NormalizedValue：切换摄像头前 Probe 会把 Supported
+        // 清掉并重建范围，旧实现也随之把已保存的用户设置归零。
+        private readonly Dictionary<BoothCameraProperty, int> _desiredCameraPropertyValues =
+            new Dictionary<BoothCameraProperty, int>();
         private IFilterGraph2 _propGraph;
         private IBaseFilter _propSourceFilter;
         private IAMVideoProcAmp _propVideoProcAmp;
         private IAMCameraControl _propCameraControl;
+
+        /// <summary>
+        /// 展台全屏预览由 WPFMediaKit 的另一条 FilterGraph 持有时，宿主可把硬件写入
+        /// 转发给那条正在预览的采集 Filter。写入函数可跨线程调用，返回 true 表示已入队。
+        /// </summary>
+        internal Func<BoothCameraProperty, CameraHardwareWrite, bool> ActivePreviewPropertyWriter { get; set; }
 
         /// <summary>每个属性到 DirectShow 接口类别 + 原生 property 枚举的映射表。</summary>
         private static readonly (BoothCameraProperty prop, bool isVideoProcAmp, object nativeProp)[] PropSpecs =
@@ -137,10 +168,12 @@ namespace Ink_Canvas.Helpers
         /// <inheritdoc/>
         public void SetCameraPropertyValue(BoothCameraProperty prop, int value)
         {
-            if (!_cameraPropStates.TryGetValue(prop, out var s) || !s.Supported) return;
             int v = Math.Max(-100, Math.Min(100, value));
-            if (v == s.NormalizedValue) return;
+            _desiredCameraPropertyValues[prop] = v;
+            if (!_cameraPropStates.TryGetValue(prop, out var s) || !s.Supported) return;
+            bool changed = s.NormalizedValue != v;
             s.NormalizedValue = v;
+            if (!changed) return;
             // 异步应用到硬件，不阻塞 UI 线程（slider 拖动响应灵敏）
             _ = ApplyCameraPropertyAsync(prop);
         }
@@ -249,7 +282,9 @@ namespace Ink_Canvas.Helpers
                                     _cameraPropStates[spec.prop] = state;
                                 }
                                 state.Supported = false;
-                                state.NormalizedValue = 0;
+                                state.NormalizedValue = _desiredCameraPropertyValues.TryGetValue(spec.prop, out int desiredValue)
+                                    ? desiredValue
+                                    : 0;
                                 state.SupportsAuto = false;
 
                                 if (spec.isVideoProcAmp)
@@ -351,59 +386,115 @@ namespace Ink_Canvas.Helpers
             return Task.Run(() => ApplyCameraPropertyInternal(prop));
         }
 
+        internal static bool PropertyUsesAutoAtDefault(BoothCameraProperty prop)
+        {
+            // 参考 EasiCamera / WPFMediaKit：
+            // - 曝光、对焦（IAMCameraControl）默认回到 Auto；
+            // - 增益、白平衡这类曝光/色彩控制项支持 Auto 时也回到 Auto；
+            // - 亮度/对比度/饱和度是纯图像属性，默认应写
+            //   Manual + GetRange().DefaultValue，而不是 Auto。
+            //
+            // 部分驱动对 VideoProcAmp.Brightness 也声明 Auto，但切到 Auto 后会自行
+            // 动态拉高/压低画面，表现为某些摄像头固定偏亮、另一些固定偏暗。
+            return prop == BoothCameraProperty.Exposure
+                || prop == BoothCameraProperty.Focus
+                || prop == BoothCameraProperty.Gain
+                || prop == BoothCameraProperty.WhiteBalance;
+        }
+
+        internal static bool TryBuildCameraHardwareWrite(
+            BoothCameraProperty prop,
+            CameraPropState state,
+            out CameraHardwareWrite write)
+        {
+            write = default;
+            if (state == null || !state.Supported) return false;
+
+            bool isVideoProcAmp = false;
+            object nativeProp = null;
+            foreach (var spec in PropSpecs)
+            {
+                if (spec.prop == prop)
+                {
+                    isVideoProcAmp = spec.isVideoProcAmp;
+                    nativeProp = spec.nativeProp;
+                    break;
+                }
+            }
+            if (nativeProp == null) return false;
+
+            bool useAuto = state.NormalizedValue == 0
+                && state.SupportsAuto
+                && PropertyUsesAutoAtDefault(prop);
+
+            // 归一化 -100..100 映射到硬件 [min,max]：
+            //   0 = 驱动默认值；value>0: def → max；value<0: min → def。
+            int hwValue;
+            if (state.NormalizedValue == 0)
+            {
+                hwValue = state.HwDefault;
+            }
+            else if (state.NormalizedValue > 0)
+            {
+                hwValue = state.HwDefault
+                    + (int)Math.Round((state.NormalizedValue / 100.0) * (state.HwMax - state.HwDefault));
+            }
+            else
+            {
+                hwValue = state.HwDefault
+                    + (int)Math.Round((state.NormalizedValue / 100.0) * (state.HwDefault - state.HwMin));
+            }
+            hwValue = Math.Max(state.HwMin, Math.Min(state.HwMax, hwValue));
+
+            write = new CameraHardwareWrite(
+                isVideoProcAmp,
+                Convert.ToInt32(nativeProp),
+                hwValue,
+                useAuto);
+            return true;
+        }
+
         private bool ApplyCameraPropertyInternal(BoothCameraProperty prop)
         {
-            if (!_cameraPropStates.TryGetValue(prop, out var state) || !state.Supported) return false;
+            if (!_cameraPropStates.TryGetValue(prop, out var state)
+                || !TryBuildCameraHardwareWrite(prop, state, out var write))
+                return false;
             try
             {
-                // 归一化 -100..100 映射到硬件 [min,max]：
-                //   0 = 默认（Auto）：写 Auto 标志让摄像头回到自动控制（驱动不支持 Auto 时退化为 Manual + 默认值）；
-                //   value>0: def → max 插值；value<0: min → def 插值
-                bool useAuto = state.NormalizedValue == 0 && state.SupportsAuto;
-                int hwValue;
-                if (state.NormalizedValue == 0)
+                // 展台全屏预览期间优先写给正在出图的那条 FilterGraph。
+                // 某些驱动不会把另一条 source filter 上的 ProcAmp 写入反映到当前预览。
+                var activeWriter = ActivePreviewPropertyWriter;
+                if (activeWriter != null)
                 {
-                    hwValue = state.HwDefault;
-                }
-                else if (state.NormalizedValue > 0)
-                {
-                    hwValue = state.HwDefault
-                        + (int)Math.Round((state.NormalizedValue / 100.0) * (state.HwMax - state.HwDefault));
-                }
-                else
-                {
-                    hwValue = state.HwDefault
-                        + (int)Math.Round((state.NormalizedValue / 100.0) * (state.HwDefault - state.HwMin));
-                }
-                hwValue = Math.Max(state.HwMin, Math.Min(state.HwMax, hwValue));
-
-                // 查规格表，拿到接口与原生 property 枚举
-                bool isVideoProcAmp = false;
-                object nativeProp = null;
-                foreach (var spec in PropSpecs)
-                {
-                    if (spec.prop == prop)
+                    try
                     {
-                        isVideoProcAmp = spec.isVideoProcAmp;
-                        nativeProp = spec.nativeProp;
-                        break;
+                        if (activeWriter(prop, write)) return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"[DirectShow] 写入活动预览属性失败({prop}): {ex.Message}",
+                            LogHelper.LogType.Warning);
                     }
                 }
-                if (nativeProp == null) return false;
 
                 int hr;
-                if (isVideoProcAmp)
+                if (write.IsVideoProcAmp)
                 {
-                    if (_propVideoProcAmp == null) return false;
-                    // 0（默认）写 Auto 让摄像头回到自动控制；非 0 写 Manual（色温/焦距/快门等需切到手动模式）
-                    var flags = useAuto ? VideoProcAmpFlags.Auto : VideoProcAmpFlags.Manual;
-                    hr = _propVideoProcAmp.Set((VideoProcAmpProperty)nativeProp, hwValue, flags);
+                    // 自有采集图正在运行时也优先写当前 source filter；否则退回探测图。
+                    IAMVideoProcAmp target = _isCapturing ? _sourceFilter as IAMVideoProcAmp : null;
+                    target ??= _propVideoProcAmp;
+                    if (target == null) return false;
+                    var flags = write.UseAuto ? VideoProcAmpFlags.Auto : VideoProcAmpFlags.Manual;
+                    hr = target.Set((VideoProcAmpProperty)write.NativeProperty, write.HardwareValue, flags);
                 }
                 else
                 {
-                    if (_propCameraControl == null) return false;
-                    var flags = useAuto ? CameraControlFlags.Auto : CameraControlFlags.Manual;
-                    hr = _propCameraControl.Set((CameraControlProperty)nativeProp, hwValue, flags);
+                    IAMCameraControl target = _isCapturing ? _sourceFilter as IAMCameraControl : null;
+                    target ??= _propCameraControl;
+                    if (target == null) return false;
+                    var flags = write.UseAuto ? CameraControlFlags.Auto : CameraControlFlags.Manual;
+                    hr = target.Set((CameraControlProperty)write.NativeProperty, write.HardwareValue, flags);
                 }
                 if (hr != 0)
                 {

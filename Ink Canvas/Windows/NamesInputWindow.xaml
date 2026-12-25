@@ -1,73 +1,30 @@
-<Window xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.NamesInputWindow"
+<windows:HandyChromeWindow xmlns:props="clr-namespace:Ink_Canvas.Properties" x:Class="Ink_Canvas.NamesInputWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Ink_Canvas"
-        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-        xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+        xmlns:hc="https://handyorg.github.io/handycontrol"
+        xmlns:windows="clr-namespace:Ink_Canvas.Windows"
         mc:Ignorable="d"
         WindowStartupLocation="CenterScreen"
         Topmost="True"
         Title="{x:Static props:RandomStrings.Random_NamesInput_WindowTitle}" Height="500" Width="400"
-        Loaded="Window_Loaded" Closing="Window_Closing"
-        ui:ThemeManager.IsThemeAware="True"
-        ui:TitleBar.ExtendViewIntoTitleBar="True"
-        ui:WindowHelper.SystemBackdropType="None"
-        ui:WindowHelper.UseModernWindowStyle="True"
-        ui:TitleBar.Height="48">
-    <Window.Resources>
-        <!-- 主题资源 -->
-        <SolidColorBrush x:Key="NamesInputWindowBackground" Color="White"/>
-        <SolidColorBrush x:Key="NamesInputWindowForeground" Color="Black"/>
-        <SolidColorBrush x:Key="NamesInputWindowButtonBackground" Color="#F4F4F5"/>
-        <SolidColorBrush x:Key="NamesInputWindowButtonForeground" Color="Black"/>
-        <SolidColorBrush x:Key="NamesInputWindowBorderBrush" Color="#E4E4E7"/>
-    </Window.Resources>
+        Loaded="Window_Loaded" Closing="Window_Closing">
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        
-        <!-- 自定义标题栏 -->
-        <Border x:Name="Border_TitleBarRoot"
-                Height="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=Window}, Path=(ui:TitleBar.Height)}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <TextBlock Text="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=Window}, Path=Title}" 
-                           VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" FontWeight="SemiBold"/>
-
-                <!--Right Inset-->
-                <Rectangle Width="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=Window}, Path=(ui:TitleBar.SystemOverlayRightInset)}"
-                    Grid.Column="2"/>
-
-                <!--Right Buttons-->
-                <ikw:SimpleStackPanel x:Name="StackPanel_RightButtons"
-                    Orientation="Horizontal" Grid.Column="1" Spacing="5">
-                </ikw:SimpleStackPanel>
-            </Grid>
-        </Border>
-        
         <!-- 主内容区 -->
-        <Grid Grid.Row="1" Background="{DynamicResource NamesInputWindowBackground}" Margin="10,10,10,10">
-            <Label Content="{x:Static props:RandomStrings.Random_NamesInput_Hint}" 
-                   Margin="10" 
-                   Foreground="{DynamicResource NamesInputWindowForeground}"
-                  />
+        <Grid x:Name="MainContentSurface" Background="Transparent" Margin="10,10,10,10">
+            <TextBlock Text="{x:Static props:RandomStrings.Random_NamesInput_Hint}"
+                       Margin="10"
+                       Foreground="{DynamicResource PrimaryTextBrush}" />
             <TextBox Name="TextBoxNames" 
                      
                      VerticalScrollBarVisibility="Auto" 
                      AcceptsReturn="True" 
                      Margin="10,40,10,50"
-                     Background="{DynamicResource NamesInputWindowBackground}"
-                     Foreground="{DynamicResource NamesInputWindowForeground}"
-                     BorderBrush="{DynamicResource NamesInputWindowBorderBrush}"/>
+                     Background="{DynamicResource SecondaryRegionBrush}"
+                     Foreground="{DynamicResource PrimaryTextBrush}"
+                     BorderBrush="{DynamicResource BorderBrush}"/>
             <Button Margin="10" 
                     VerticalAlignment="Bottom" 
                     HorizontalAlignment="Right"
@@ -75,9 +32,9 @@
                    
                     Width="100" 
                     Click="Button_Click"
-                    Background="{DynamicResource NamesInputWindowButtonBackground}"
-                    Foreground="{DynamicResource NamesInputWindowButtonForeground}"
-                    BorderBrush="{DynamicResource NamesInputWindowBorderBrush}"/>
+                    Background="{DynamicResource SecondaryRegionBrush}"
+                    Foreground="{DynamicResource PrimaryTextBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"/>
         </Grid>
     </Grid>
-</Window>
+</windows:HandyChromeWindow>

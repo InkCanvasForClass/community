@@ -185,8 +185,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
                 Topmost = owner != null && owner.Topmost
             };
             if (owner != null) _window.Owner = owner;
-            _window.Resources.MergedDictionaries.Add(new ThemeResources());
-            _window.Resources.MergedDictionaries.Add(new Theme());
             ApplyTheme(_window);
             _window.Closed += (s, e) => { _closed = true; _window = null; };
             _window.KeyDown += Window_KeyDown;

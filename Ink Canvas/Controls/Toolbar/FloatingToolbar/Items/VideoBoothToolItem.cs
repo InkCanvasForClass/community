@@ -1,6 +1,5 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System.Windows.Input;
 
 namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
@@ -13,7 +12,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
         public override ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AlwaysShow().WithHideOnCollapsed();
         public override string Description => Strings.GetString("Board_VideoBooth") ?? "视频展台";
         public override string IconGeometry => ToolbarSvgIcons.Current("video-booth");
-        public override FontIconData? IconKey => ToolbarSvgIcons.GetOriginalFontIcon("video-booth");
+        public override string IconGlyph => ToolbarSvgIcons.GetOriginalGlyph("video-booth");
 
         // 点击要打开白板 + 视频展台侧栏：等工具栏动画落定再执行。
         protected override bool OpensUiOnClick => true;

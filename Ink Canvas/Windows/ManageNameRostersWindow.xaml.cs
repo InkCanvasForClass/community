@@ -1,16 +1,13 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
-using iNKORE.UI.WPF.Modern.Common;
-using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using ContentDialog = iNKORE.UI.WPF.Modern.Controls.ContentDialog;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
 
 namespace Ink_Canvas
 {
@@ -137,7 +134,8 @@ namespace Ink_Canvas
                         LogHelper.LogType.Info);
                 }
 
-                MessageBox.Show(string.Format(RandomStrings.Random_Roster_OperationFailedFormat, ex.Message),
+                MessageBoxHelper.Show(Window.GetWindow(this),
+                    string.Format(RandomStrings.Random_Roster_OperationFailedFormat, ex.Message),
                     RandomStrings.Random_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -157,7 +155,7 @@ namespace Ink_Canvas
 
             if (string.IsNullOrEmpty(newName))
             {
-                MessageBox.Show(RandomStrings.Random_Roster_EmptyName,
+                MessageBoxHelper.Show(owner, RandomStrings.Random_Roster_EmptyName,
                     RandomStrings.Random_Roster_RenameTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -172,7 +170,8 @@ namespace Ink_Canvas
                 settings.NameRosters.Any(r => !string.Equals(r.Guid, item.Guid, StringComparison.OrdinalIgnoreCase)
                                               && string.Equals(r.Name, newName, StringComparison.Ordinal)))
             {
-                MessageBox.Show(string.Format(RandomStrings.Random_Roster_DuplicateNameFormat, newName),
+                MessageBoxHelper.Show(owner,
+                    string.Format(RandomStrings.Random_Roster_DuplicateNameFormat, newName),
                     RandomStrings.Random_Roster_RenameTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -184,7 +183,8 @@ namespace Ink_Canvas
             }
             catch (Exception ex)
             {
-                MessageBox.Show(string.Format(RandomStrings.Random_Roster_OperationFailedFormat, ex.Message),
+                MessageBoxHelper.Show(owner,
+                    string.Format(RandomStrings.Random_Roster_OperationFailedFormat, ex.Message),
                     RandomStrings.Random_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -193,7 +193,8 @@ namespace Ink_Canvas
         {
             if (!(sender is Button button) || !(button.Tag is RosterDisplayItem item)) return;
 
-            if (MessageBox.Show(string.Format(RandomStrings.Random_Roster_DeleteConfirmFormat, item.Name),
+            if (MessageBoxHelper.Show(Window.GetWindow(this),
+                    string.Format(RandomStrings.Random_Roster_DeleteConfirmFormat, item.Name),
                     RandomStrings.Random_Roster_DeleteConfirmTitle,
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
 
@@ -204,7 +205,8 @@ namespace Ink_Canvas
             }
             catch (Exception ex)
             {
-                MessageBox.Show(string.Format(RandomStrings.Random_Roster_DeleteFailedFormat, ex.Message),
+                MessageBoxHelper.Show(Window.GetWindow(this),
+                    string.Format(RandomStrings.Random_Roster_DeleteFailedFormat, ex.Message),
                     RandomStrings.Random_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -221,7 +223,8 @@ namespace Ink_Canvas
             }
             catch (Exception ex)
             {
-                MessageBox.Show(string.Format(RandomStrings.Random_Roster_OperationFailedFormat, ex.Message),
+                MessageBoxHelper.Show(owner,
+                    string.Format(RandomStrings.Random_Roster_OperationFailedFormat, ex.Message),
                     RandomStrings.Random_Error, MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -244,7 +247,7 @@ namespace Ink_Canvas
 
             if (string.IsNullOrEmpty(name))
             {
-                MessageBox.Show(RandomStrings.Random_Roster_EmptyName,
+                MessageBoxHelper.Show(owner, RandomStrings.Random_Roster_EmptyName,
                     RandomStrings.Random_Roster_AddTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return null;
             }
@@ -253,7 +256,8 @@ namespace Ink_Canvas
             if (settings?.NameRosters != null &&
                 settings.NameRosters.Any(r => string.Equals(r.Name, name, StringComparison.Ordinal)))
             {
-                MessageBox.Show(string.Format(RandomStrings.Random_Roster_DuplicateNameFormat, name),
+                MessageBoxHelper.Show(owner,
+                    string.Format(RandomStrings.Random_Roster_DuplicateNameFormat, name),
                     RandomStrings.Random_Roster_AddTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return null;
             }
@@ -262,169 +266,21 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 使用 iNKORE ContentDialog 输入方案名称。
-        /// 若当前 Owner 上已有 ContentDialog（如管理列表），则在该对话框内就地切换内容，避免“同时只能打开一个 ContentDialog”的限制。
+        /// 使用独立的 HandyControls 输入窗口获取方案名称。
         /// 返回 trim 后的名称；用户取消返回 null。
         /// </summary>
-        public static async Task<string> PromptRosterNameAsync(
+        public static Task<string> PromptRosterNameAsync(
             Window owner, string title, string prompt, string defaultValue)
         {
-            var nameBox = new TextBox
-            {
-                Text = defaultValue ?? "",
-                MinWidth = 320,
-                Margin = new Thickness(0, 8, 0, 0)
-            };
-            var panel = new StackPanel { MinWidth = 320 };
-            panel.Children.Add(new TextBlock
-            {
-                Text = prompt,
-                TextWrapping = TextWrapping.Wrap
-            });
-            panel.Children.Add(nameBox);
-
-            void FocusNameBox()
-            {
-                nameBox.Focus();
-                nameBox.SelectAll();
-            }
-            nameBox.Loaded += (s, e) => FocusNameBox();
-
-            ContentDialog existing = null;
+            var dialog = new RosterNamePromptWindow(title, prompt, defaultValue);
             if (owner != null)
             {
-                try { existing = ContentDialog.GetOpenDialog(owner); }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLogToFile(
-                        $"[Random] 随机点名档案重命名时获取已打开对话框失败: {ex.Message}",
-                        LogHelper.LogType.Info);
-                    existing = null;
-                }
+                dialog.Owner = owner;
+                dialog.Topmost = owner.Topmost;
             }
 
-            if (existing != null)
-            {
-                return await PromptOnExistingDialogAsync(existing, title, panel, nameBox);
-            }
-
-            var dialog = new ContentDialog
-            {
-                Title = title,
-                Content = panel,
-                PrimaryButtonText = CommonStrings.Common_OK,
-                CloseButtonText = CommonStrings.Common_Cancel,
-                Owner = owner,
-                DefaultButton = ContentDialogButton.Primary
-            };
-
-            string acceptedName = null;
-            dialog.PrimaryButtonClick += (s, args) =>
-            {
-                var name = (nameBox.Text ?? "").Trim();
-                if (string.IsNullOrEmpty(name))
-                {
-                    args.Cancel = true;
-                    MessageBox.Show(RandomStrings.Random_Roster_EmptyName, title,
-                        MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                acceptedName = name;
-            };
-
-            // 等布局完成后再聚焦
-            dialog.Opened += (s, e) => FocusNameBox();
-
-            var result = await dialog.ShowAsync();
-            return result == ContentDialogResult.Primary ? acceptedName : null;
-        }
-
-        /// <summary>
-        /// 在已打开的 ContentDialog 上临时切换为名称输入界面，完成后恢复原内容。
-        /// </summary>
-        private static Task<string> PromptOnExistingDialogAsync(
-            ContentDialog existing, string title, StackPanel panel, TextBox nameBox)
-        {
-            var tcs = new TaskCompletionSource<string>();
-
-            object oldContent = existing.Content;
-            object oldTitle = existing.Title;
-            string oldPrimary = existing.PrimaryButtonText;
-            string oldSecondary = existing.SecondaryButtonText;
-            string oldClose = existing.CloseButtonText;
-            ContentDialogButton oldDefault = existing.DefaultButton;
-            bool oldPrimaryEnabled = existing.IsPrimaryButtonEnabled;
-            bool oldSecondaryEnabled = existing.IsSecondaryButtonEnabled;
-
-            TypedEventHandler<ContentDialog, ContentDialogButtonClickEventArgs> primaryHandler = null;
-            TypedEventHandler<ContentDialog, ContentDialogButtonClickEventArgs> closeHandler = null;
-            TypedEventHandler<ContentDialog, ContentDialogButtonClickEventArgs> secondaryHandler = null;
-
-            void Restore()
-            {
-                if (primaryHandler != null) existing.PrimaryButtonClick -= primaryHandler;
-                if (closeHandler != null) existing.CloseButtonClick -= closeHandler;
-                if (secondaryHandler != null) existing.SecondaryButtonClick -= secondaryHandler;
-
-                existing.Content = oldContent;
-                existing.Title = oldTitle;
-                existing.PrimaryButtonText = oldPrimary;
-                existing.SecondaryButtonText = oldSecondary;
-                existing.CloseButtonText = oldClose;
-                existing.DefaultButton = oldDefault;
-                existing.IsPrimaryButtonEnabled = oldPrimaryEnabled;
-                existing.IsSecondaryButtonEnabled = oldSecondaryEnabled;
-            }
-
-            primaryHandler = (s, args) =>
-            {
-                // 始终取消，避免关闭外层“管理”对话框
-                args.Cancel = true;
-                var name = (nameBox.Text ?? "").Trim();
-                if (string.IsNullOrEmpty(name))
-                {
-                    MessageBox.Show(RandomStrings.Random_Roster_EmptyName, title,
-                        MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                Restore();
-                tcs.TrySetResult(name);
-            };
-
-            closeHandler = (s, args) =>
-            {
-                args.Cancel = true;
-                Restore();
-                tcs.TrySetResult(null);
-            };
-
-            secondaryHandler = (s, args) =>
-            {
-                args.Cancel = true;
-                Restore();
-                tcs.TrySetResult(null);
-            };
-
-            existing.Title = title;
-            existing.Content = panel;
-            existing.PrimaryButtonText = CommonStrings.Common_OK;
-            existing.CloseButtonText = CommonStrings.Common_Cancel;
-            existing.SecondaryButtonText = null;
-            existing.DefaultButton = ContentDialogButton.Primary;
-            existing.IsPrimaryButtonEnabled = true;
-
-            existing.PrimaryButtonClick += primaryHandler;
-            existing.CloseButtonClick += closeHandler;
-            existing.SecondaryButtonClick += secondaryHandler;
-
-            // 下一帧聚焦
-            panel.Dispatcher.BeginInvoke(new Action(() =>
-            {
-                nameBox.Focus();
-                nameBox.SelectAll();
-            }), System.Windows.Threading.DispatcherPriority.Input);
-
-            return tcs.Task;
+            bool accepted = dialog.ShowDialog() == true;
+            return Task.FromResult(accepted ? dialog.ResultName : null);
         }
     }
 

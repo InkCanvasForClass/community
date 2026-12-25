@@ -1,24 +1,23 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows;
 using Newtonsoft.Json;
 using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
-using System.Windows.Media;
 
 namespace Ink_Canvas
 {
     /// <summary>
     /// Interaction logic for RollCallHistoryWindow.xaml
     /// </summary>
-    public partial class RollCallHistoryWindow : Window
+    public partial class RollCallHistoryWindow : HandyChromeWindow
     {
         public RollCallHistoryWindow()
         {
             InitializeComponent();
-            WindowBackdropHelper.Apply(this);
+            ApplyChromeAppearance(MainWindow.Settings);
             AnimationsHelper.ShowWithSlideFromBottomAndFade(this, 0.25);
-            ApplyTheme();
         }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -127,57 +126,6 @@ namespace Ink_Canvas
         private void Button_Click(object sender, RoutedEventArgs e)
         {
             Close();
-        }
-
-        private void ApplyTheme()
-        {
-            try
-            {
-                if (MainWindow.Settings != null)
-                {
-                    ApplyTheme(MainWindow.Settings);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"应用历史记录窗口主题出错: {ex.Message}", LogHelper.LogType.Error);
-            }
-        }
-
-        private void ApplyTheme(Settings settings)
-        {
-            ThemeHelper.ApplyTheme(this, settings, ApplyThemeResources);
-        }
-
-        private void ApplyThemeResources(string theme)
-        {
-            try
-            {
-                var resources = this.Resources;
-
-                if (theme == "Light")
-                {
-                    // 应用浅色主题资源
-                    resources["RollCallHistoryWindowBackground"] = new SolidColorBrush(Color.FromRgb(255, 255, 255));
-                    resources["RollCallHistoryWindowForeground"] = new SolidColorBrush(Color.FromRgb(24, 24, 27));
-                    resources["RollCallHistoryWindowButtonBackground"] = new SolidColorBrush(Color.FromRgb(244, 244, 245));
-                    resources["RollCallHistoryWindowButtonForeground"] = new SolidColorBrush(Color.FromRgb(24, 24, 27));
-                    resources["RollCallHistoryWindowBorderBrush"] = new SolidColorBrush(Color.FromRgb(228, 228, 231));
-                }
-                else
-                {
-                    // 应用深色主题资源
-                    resources["RollCallHistoryWindowBackground"] = new SolidColorBrush(Color.FromRgb(31, 31, 31)); // #1f1f1f
-                    resources["RollCallHistoryWindowForeground"] = new SolidColorBrush(Colors.White);
-                    resources["RollCallHistoryWindowButtonBackground"] = new SolidColorBrush(Color.FromRgb(42, 42, 42)); // #2a2a2a
-                    resources["RollCallHistoryWindowButtonForeground"] = new SolidColorBrush(Colors.White);
-                    resources["RollCallHistoryWindowBorderBrush"] = new SolidColorBrush(Color.FromRgb(224, 224, 224)); // #E0E0E0
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"应用历史记录窗口主题资源出错: {ex.Message}", LogHelper.LogType.Error);
-            }
         }
 
     }

@@ -1,6 +1,4 @@
 using Ink_Canvas.Helpers;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
-using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,7 +9,6 @@ using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
 using Point = System.Windows.Point;
 
 namespace Ink_Canvas
@@ -459,12 +456,10 @@ namespace Ink_Canvas
         {
             if (lastBorderMouseDownObject != sender) return;
 
-            ToggleSwitchDrawShapeBorderAutoHide.IsOn = !ToggleSwitchDrawShapeBorderAutoHide.IsOn;
+            IsShapeBorderAutoHideEnabled = !IsShapeBorderAutoHideEnabled;
 
-            if (ToggleSwitchDrawShapeBorderAutoHide.IsOn)
-                ((FontIcon)sender).Icon = SegoeFluentIcons.Pin;
-            else
-                ((FontIcon)sender).Icon = SegoeFluentIcons.Unpin;
+            if (sender is TextBlock glyph)
+                glyph.Text = IsShapeBorderAutoHideEnabled ? FluentGlyphs.Pin : FluentGlyphs.Unpin;
         }
 
         /// <summary>
@@ -646,7 +641,7 @@ namespace Ink_Canvas
             lastMouseDownSender = null;
             if (isLongPressSelected)
             {
-                if (ToggleSwitchDrawShapeBorderAutoHide.IsOn) CollapseBorderDrawShape();
+                if (IsShapeBorderAutoHideEnabled) CollapseBorderDrawShape();
                 if (sender is UIElement ui)
                 {
                     var dA = new DoubleAnimation(1, 1, new Duration(TimeSpan.FromMilliseconds(0)));
@@ -688,7 +683,7 @@ namespace Ink_Canvas
             lastMouseDownSender = null;
             if (isLongPressSelected)
             {
-                if (ToggleSwitchDrawShapeBorderAutoHide.IsOn) CollapseBorderDrawShape();
+                if (IsShapeBorderAutoHideEnabled) CollapseBorderDrawShape();
                 if (sender is UIElement ui)
                 {
                     var dA = new DoubleAnimation(1, 1, new Duration(TimeSpan.FromMilliseconds(0)));
@@ -730,7 +725,7 @@ namespace Ink_Canvas
             lastMouseDownSender = null;
             if (isLongPressSelected)
             {
-                if (ToggleSwitchDrawShapeBorderAutoHide.IsOn) CollapseBorderDrawShape();
+                if (IsShapeBorderAutoHideEnabled) CollapseBorderDrawShape();
                 if (sender is UIElement ui)
                 {
                     var dA = new DoubleAnimation(1, 1, new Duration(TimeSpan.FromMilliseconds(0)));
@@ -772,7 +767,7 @@ namespace Ink_Canvas
             lastMouseDownSender = null;
             if (isLongPressSelected)
             {
-                if (ToggleSwitchDrawShapeBorderAutoHide.IsOn) CollapseBorderDrawShape();
+                if (IsShapeBorderAutoHideEnabled) CollapseBorderDrawShape();
                 if (sender is UIElement ui)
                 {
                     var dA = new DoubleAnimation(1, 1, new Duration(TimeSpan.FromMilliseconds(0)));
@@ -814,7 +809,7 @@ namespace Ink_Canvas
             lastMouseDownSender = null;
             if (isLongPressSelected)
             {
-                if (ToggleSwitchDrawShapeBorderAutoHide.IsOn) CollapseBorderDrawShape();
+                if (IsShapeBorderAutoHideEnabled) CollapseBorderDrawShape();
                 if (sender is UIElement ui)
                 {
                     var dA = new DoubleAnimation(1, 1, new Duration(TimeSpan.FromMilliseconds(0)));

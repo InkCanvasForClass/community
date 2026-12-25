@@ -1,0 +1,186 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:hc="https://handyorg.github.io/handycontrol">
+    <!--
+        HandyControls 的隐式 Label 样式是带底色、边框、内边距和固定高度的盒子控件；
+        本项目中的 WPF Label 都是普通文字标签，因此在 hc:Theme 之后恢复为无边框文本呈现。
+    -->
+    <Style TargetType="{x:Type Label}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Label}">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter RecognizesAccessKey="True"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          ContentStringFormat="{TemplateBinding ContentStringFormat}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--
+        HandyControls 的原生 ButtonBase 隐式样式把所有按钮固定成 28px 高并强制居中。
+        本项目有大量随内容/Grid 拉伸的按钮；保留 HCS 模板、颜色和交互，
+        但恢复 WPF 的自然尺寸与对齐，避免内容较高的按钮被压扁、裁切。
+    -->
+    <Style TargetType="{x:Type Button}"
+           BasedOn="{StaticResource ButtonDefault}">
+        <Setter Property="Height" Value="Auto" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+    </Style>
+
+    <Style TargetType="{x:Type ToggleButton}"
+           BasedOn="{StaticResource ToggleButtonDefault}">
+        <Setter Property="Height" Value="Auto" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+    </Style>
+
+    <Style TargetType="{x:Type RepeatButton}"
+           BasedOn="{StaticResource RepeatButtonDefault}">
+        <Setter Property="Height" Value="Auto" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+    </Style>
+
+    <!-- HCS 默认把 RadioButton 居中，会破坏设置页和弹层里原本的左对齐/拉伸布局。 -->
+    <Style TargetType="{x:Type RadioButton}"
+           BasedOn="{StaticResource RadioButtonBaseStyle}">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+    </Style>
+
+    <!--
+        HCS 原生 ContextMenu/MenuItem 模板把图标硬编码为 16x16、整项 MinWidth=240，
+        并写死 26/*/30/Auto/20 五列。托盘菜单使用 24/28px 图标和自适应标题+快捷键，
+        会因此被压缩、裁切。这里仍沿用 HCS 的配色、圆角和悬停态，只把列宽改成内容自适应。
+    -->
+    <Style TargetType="{x:Type MenuItem}"
+           BasedOn="{StaticResource MenuItemBaseStyle}">
+        <Setter Property="Height" Value="Auto" />
+        <Setter Property="Padding" Value="6,2" />
+        <Setter Property="Margin" Value="0,0,0,2" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type MenuItem}">
+                    <Border x:Name="Bd"
+                            MinHeight="30"
+                            Padding="{TemplateBinding Padding}"
+                            CornerRadius="{Binding Path=(hc:BorderElement.CornerRadius), RelativeSource={RelativeSource TemplatedParent}}"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <ContentPresenter x:Name="Icon"
+                                              Grid.Column="0"
+                                              Margin="0,0,8,0"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              ContentSource="Icon"
+                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+
+                            <ContentPresenter x:Name="HeaderHost"
+                                              Grid.Column="1"
+                                              HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Center"
+                                              ContentSource="Header"
+                                              ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                              ContentStringFormat="{TemplateBinding HeaderStringFormat}"
+                                              RecognizesAccessKey="True"
+                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+
+                            <TextBlock x:Name="InputGestureText"
+                                       Grid.Column="2"
+                                       Margin="16,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Text="{TemplateBinding InputGestureText}" />
+
+                            <Path x:Name="SubmenuArrow"
+                                  Grid.Column="3"
+                                  Width="10"
+                                  Height="10"
+                                  Margin="12,0,0,0"
+                                  VerticalAlignment="Center"
+                                  Data="{StaticResource RightGeometry}"
+                                  Fill="{TemplateBinding Foreground}"
+                                  Stretch="Uniform"
+                                  Visibility="Collapsed" />
+
+                            <Border x:Name="GlyphPanel"
+                                    Grid.Column="4"
+                                    Width="16"
+                                    Height="16"
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource PrimaryBrush}"
+                                    CornerRadius="2"
+                                    Visibility="Collapsed">
+                                <Path Width="12"
+                                      Height="12"
+                                      Data="{StaticResource CheckedGeometry}"
+                                      Stroke="{DynamicResource TextIconBrush}"
+                                      StrokeThickness="2"
+                                      Stretch="Uniform"
+                                      UseLayoutRounding="True" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Icon" Value="{x:Null}">
+                            <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="InputGestureText" Value="">
+                            <Setter TargetName="InputGestureText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="InputGestureText" Value="{x:Null}">
+                            <Setter TargetName="InputGestureText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="GlyphPanel" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="HasItems" Value="True">
+                            <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SecondaryRegionBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

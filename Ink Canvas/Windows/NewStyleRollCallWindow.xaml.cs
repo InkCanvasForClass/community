@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -9,7 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
+using MessageBox = HandyControl.Controls.MessageBox;
 
 namespace Ink_Canvas
 {
@@ -36,7 +37,7 @@ namespace Ink_Canvas
     /// <summary>
     /// 新点名UI风格的窗口
     /// </summary>
-    public partial class NewStyleRollCallWindow : Window
+    public partial class NewStyleRollCallWindow : HandyChromeWindow
     {
         public NewStyleRollCallWindow()
         {
@@ -331,12 +332,9 @@ namespace Ink_Canvas
 
         private void ApplyTheme(Settings settings)
         {
-            ThemeHelper.ApplyTheme(this, settings, theme =>
-            {
-                ApplyThemeResources(theme);
-                WindowBackdropHelper.Apply(this, settings);
-                UpdateRollCallModeTabSelection();
-            });
+            ApplyChromeAppearance(settings);
+            ApplyThemeResources(HandyThemeHelper.ResolveIsDark(settings) ? "Dark" : "Light");
+            UpdateRollCallModeTabSelection();
         }
 
         /// <summary>

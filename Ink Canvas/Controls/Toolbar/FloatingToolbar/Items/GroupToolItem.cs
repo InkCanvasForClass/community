@@ -1,5 +1,4 @@
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -12,7 +11,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
         public string DisplayName => FloatingBarStrings.ToolbarItem_Name_Group;
         public string Description => FloatingBarStrings.ToolbarItem_Desc_Group;
         public string IconGeometry => ToolbarSvgIcons.Current("group");
-        public FontIconData? IconKey => null;
+        public string IconGlyph => null;
         public ToolbarRuleset DefaultHidingRuleset => ToolbarRuleset.AlwaysShow().WithHideOnCollapsed();
         public bool DefaultShowSeparateBorder => false;
         public bool DefaultPreventHideOnDragClick => false;

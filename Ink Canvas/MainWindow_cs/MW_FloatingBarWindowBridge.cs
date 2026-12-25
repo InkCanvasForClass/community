@@ -57,7 +57,7 @@ namespace Ink_Canvas
 
         internal Grid GridFloatingBarContainer => _floatingToolbarWindow?.GridFloatingBarContainer;
 
-        internal iNKORE.UI.WPF.Controls.SimpleStackPanel StackPanelFloatingBarRoot => _floatingToolbarWindow?.StackPanelFloatingBarRoot;
+        internal Ink_Canvas.Controls.SpacingStackPanel StackPanelFloatingBarRoot => _floatingToolbarWindow?.StackPanelFloatingBarRoot;
 
         internal Border BorderFloatingBarMoveControls => _floatingToolbarWindow?.BorderFloatingBarMoveControls;
 

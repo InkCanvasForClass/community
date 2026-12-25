@@ -5,12 +5,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
              mc:Ignorable="d">
 
     <Border x:Name="RootBorder"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource RegionBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1" CornerRadius="6" Padding="4"
             MinWidth="120">
         <Border.Effect>
@@ -24,7 +23,7 @@
                     <Style TargetType="Border">
                         <Style.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
+                                <Setter Property="Background" Value="{DynamicResource SecondaryRegionBrush}"/>
                             </Trigger>
                         </Style.Triggers>
                     </Style>
@@ -36,7 +35,7 @@
                            Margin="0,0,8,0" VerticalAlignment="Center"/>
                     <TextBlock Text="{x:Static fb:FloatingBarStrings.FloatingBar_Whiteboard}"
                                FontSize="12"
-                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                               Foreground="{DynamicResource PrimaryTextBrush}"
                                VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
@@ -48,7 +47,7 @@
                     <Style TargetType="Border">
                         <Style.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
+                                <Setter Property="Background" Value="{DynamicResource SecondaryRegionBrush}"/>
                             </Trigger>
                         </Style.Triggers>
                     </Style>
@@ -60,7 +59,7 @@
                            Margin="0,0,8,0" VerticalAlignment="Center"/>
                     <TextBlock Text="{x:Static fb:FloatingBarStrings.FloatingBar_MiniWhiteboard}"
                                FontSize="12"
-                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                               Foreground="{DynamicResource PrimaryTextBrush}"
                                VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>

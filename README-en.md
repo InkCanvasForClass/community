@@ -8,7 +8,6 @@ The final stance of stubbornness based on the `InkCanvas` control...
 
 ![GitHub License](https://img.shields.io/github/license/InkCanvasForClass/community)
 ![GitHub top language](https://img.shields.io/github/languages/top/InkCanvasForClass/community)
-[![Using iNKORE.UI.WPF.Modern](https://github.com/iNKORE-NET/UI.WPF.Modern/blob/main/assets/images/badges/UI.WPF.Modern_Main_Shield.svg?raw=true)](https://github.com/iNKORE-NET/UI.WPF.Modern)
 ![GitHub Repo stars](https://img.shields.io/github/stars/InkCanvasForClass/community)
 ![GitHub forks](https://img.shields.io/github/forks/InkCanvasForClass/community)
 [![All Contributors](https://img.shields.io/github/all-contributors/InkCanvasForClass/community?color=ee8449)](#贡献者)
@@ -174,9 +173,7 @@ This project consumes the following third-party components as NuGet packages, wh
 | **[Vortice.Direct2D1 / DXGI / Direct3D11 / DirectComposition](https://github.com/amerkoleci/Vortice.Windows)** | MIT | DirectX / composition interop |
 | **[WebDav.Client](https://github.com/skazantsev/WebDavClient)** | See upstream LICENSE | WebDAV client |
 | **[gong-wpf-dragdrop](https://github.com/punker76/gong-wpf-dragdrop)** | See upstream LICENSE | Drag and drop |
-| **[iNKORE.UI.WPF.Modern](https://github.com/iNKORE-NET/UI.WPF.Modern)** (via the derived build, see below) | iNKORE.UI.WPF.Modern Software License (custom, not OSI-approved) | Fluent-style UI controls |
-| **[iNKORE.UI.WPF](https://github.com/iNKORE-NET/UI.WPF)** | LGPL-2.1-or-later | UI infrastructure |
-| **[Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)** (distributed with iNKORE.UI.WPF.Modern) | MIT | Icon font |
+| **[HandyControls](https://github.com/ghost1372/HandyControls)** | MIT | WPF controls and themes |
 | **Microsoft.Office.Interop.PowerPoint / MicrosoftOfficeCore** | Distributed with the Office PIAs; rights belong to Microsoft | PowerPoint interop |
 | **Microsoft.Windows.CsWin32 / Nerdbank.GitVersioning / Microsoft.SourceLink.GitHub / Microsoft.NETFramework.ReferenceAssemblies** | MIT | Build-time only, not redistributed |
 
@@ -184,23 +181,9 @@ This project consumes the following third-party components as NuGet packages, wh
 
 Our use of these components does not constitute any claim of ownership over their projects. Where the terms of this project conflict with or differ from a third-party component's license, the terms of that component's license govern the use, copying, modification and distribution of that component.
 
-### iNKORE.UI.WPF.Modern
+### HandyControls
 
-- **Project Name**: iNKORE.UI.WPF.Modern
-- **Authors**: iNKORE Studios and all iNKORE.UI.WPF.Modern contributors
-- **Repository**: <https://github.com/iNKORE-NET/UI.WPF.Modern>
-- **License**: [iNKORE.UI.WPF.Modern Software License](https://github.com/iNKORE-NET/UI.WPF.Modern/blob/main/LICENSE.md) (a custom license, not OSI-approved)
-
-This project consumes it through the organization-maintained unofficial build **InkCanvasForClass.UI.WPF.Modern** (the assembly and namespaces remain `iNKORE.UI.WPF.Modern`, so no code changes are needed). That build is produced and published by the organization at <https://github.com/InkCanvasForClass/UI.WPF.Modern>, retains the upstream `LICENSE.md`, copyright notices and attribution, does not modify the license terms, and does not represent iNKORE Studios or imply its endorsement.
-
-### iNKORE.UI.WPF
-
-- **License**: LGPL-2.1-or-later
-- **Repository**: <https://github.com/iNKORE-NET/UI.WPF>
-
-### Fluent System Icons (distributed with iNKORE.UI.WPF.Modern)
-
-- **Copyright**: Copyright (c) 2020 Microsoft Corporation
+- **Repository**: <https://github.com/ghost1372/HandyControls>
 - **License**: MIT
 
 ### Microsoft Tablet PC Ink Analysis

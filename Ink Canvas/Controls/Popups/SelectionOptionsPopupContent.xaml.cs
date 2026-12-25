@@ -1,4 +1,3 @@
-using iNKORE.UI.WPF.Modern.Controls;
 using System.Windows.Controls;
 
 namespace Ink_Canvas.Controls
@@ -7,8 +6,8 @@ namespace Ink_Canvas.Controls
     {
         public Button CloseButtonControl => Shell?.CloseButtonControl;
         public Button SelectAllButton => SelectAllStrokesButton;
-        public ToggleSwitch TwoFingerZoomToggle => ToggleSwitchSelectionTwoFingerZoom;
-        public ToggleSwitch TwoFingerRotationToggle => ToggleSwitchSelectionTwoFingerRotation;
+        public SettingsSwitch TwoFingerZoomToggle => ToggleSwitchSelectionTwoFingerZoom;
+        public SettingsSwitch TwoFingerRotationToggle => ToggleSwitchSelectionTwoFingerRotation;
 
         public SelectionOptionsPopupContent()
         {

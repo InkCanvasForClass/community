@@ -166,12 +166,12 @@ float4 main(PS_INPUT input) : SV_TARGET
     if (alpha <= 0.0)
         discard;
 
-    if (input.mode == 5)
+    if (input.batched != 0)
     {
-        float outAlpha = input.aux0.a * alpha;
+        float outAlpha = input.inkColor.a * alpha;
         if (outAlpha <= 0.0)
             discard;
-        return float4(input.aux0.rgb * outAlpha, outAlpha);
+        return float4(input.inkColor.rgb * outAlpha, outAlpha);
     }
 
     return float4(alpha, alpha, alpha, alpha);

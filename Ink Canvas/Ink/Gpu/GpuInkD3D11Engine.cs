@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Reflection;
@@ -45,6 +46,9 @@ namespace Ink_Canvas.Ink.Gpu
         private const int MaxPointCapacity = 65536; // 1 MB StructuredBuffer<GpuInkPoint>
         private const int MaxTextureDimension = 8192;
         private const int LodSegmentThreshold = 40_000;
+        private const int PreviewSegmentBudget = 48_000;
+        private const int SceneLodCount = 6;
+        private static readonly float[] PreviewLodTolerances = { 0.5f, 1f, 2f, 4f, 8f };
         private const int ProbePatchSize = 16;
         private const int ProbePatchCount = 4;
         private const int ProbeAlphaThreshold = 8;
@@ -58,12 +62,21 @@ namespace Ink_Canvas.Ink.Gpu
         {
             public bool IsBatched;
             public int StrokeIndex;
-            public int Lod0Offset;
-            public int Lod0Count;
-            public int Lod1Offset;
-            public int Lod1Count;
-            public int Lod2Offset;
-            public int Lod2Count;
+            public readonly int[] LodOffsets;
+            public readonly int[] LodCounts;
+
+            public SceneRun(int lodCount)
+            {
+                IsBatched = false;
+                StrokeIndex = -1;
+                LodOffsets = new int[lodCount];
+                LodCounts = new int[lodCount];
+            }
+        }
+
+        private sealed class SnapshotD3DImage : D3DImage
+        {
+            internal BitmapSource CaptureBackBufferSnapshot() => CopyBackBuffer();
         }
 
         private static readonly FeatureLevel[] SupportedFeatureLevels =
@@ -125,6 +138,8 @@ namespace Ink_Canvas.Ink.Gpu
         internal bool IsD3D9BridgeFailed => _d3d9BridgeFailed;
         internal bool DeviceLostRecovered => _deviceLostRecoveryAttempted && IsHealthy;
         internal int SceneSegmentCount => _sceneTotalSegmentsLod0;
+        internal int SceneSourceSegmentCount => _sceneSourceSegments;
+        internal int PreviewSceneSegmentCount => _sceneSegCounts[SceneLodCount - 1];
 
         internal bool ConsumeNeedsFullRedraw()
         {
@@ -137,14 +152,17 @@ namespace Ink_Canvas.Ink.Gpu
         private long _cachedSceneVersion = -1;
         private ID3D11Buffer _scenePointBuffer;
         private ID3D11ShaderResourceView _scenePointSrv;
-        private ID3D11Buffer _sceneSegBufferLod0;
-        private ID3D11ShaderResourceView _sceneSegSrvLod0;
-        private ID3D11Buffer _sceneSegBufferLod1;
-        private ID3D11ShaderResourceView _sceneSegSrvLod1;
-        private ID3D11Buffer _sceneSegBufferLod2;
-        private ID3D11ShaderResourceView _sceneSegSrvLod2;
+        private readonly ID3D11Buffer[] _sceneSegBuffers = new ID3D11Buffer[SceneLodCount];
+        private readonly ID3D11ShaderResourceView[] _sceneSegSrvs = new ID3D11ShaderResourceView[SceneLodCount];
+        private readonly int[] _sceneSegCounts = new int[SceneLodCount];
         private List<SceneRun> _sceneRuns;
+        private List<SceneRun> _previewRuns;
         private int _sceneTotalSegmentsLod0;
+        private int _sceneSourceSegments;
+        private long _sceneCacheBuildCount;
+        private long _zoomDiagRenderSequence;
+        private long _zoomDiagPreviewRenderSequence;
+        internal long SceneCacheBuildCount => _sceneCacheBuildCount;
 
         // Double-buffered L2 target:
         // _l2WorkTexture is the private offscreen target where all clears/draws happen.
@@ -459,7 +477,7 @@ namespace Ink_Canvas.Ink.Gpu
                 _d3d9Bridge = D3D9ExSharedSurfaceBridge.TryCreate();
                 if (_d3d9Bridge != null)
                 {
-                    _d3dImage ??= new D3DImage();
+                    _d3dImage ??= new SnapshotD3DImage();
                     _usingD3DImage = true;
                 }
             }
@@ -749,22 +767,74 @@ namespace Ink_Canvas.Ink.Gpu
             Vector4 viewTransform,
             Vector4 viewTransform2,
             long sceneVersion = -1,
-            bool isPreview = false,
-            float previewScale = 1f)
+            bool isPreview = false)
         {
-            if (!CanRender) return;
+            if (!CanRender)
+            {
+                if (isPreview)
+                {
+                    GpuInkZoomDiagnostics.WarningThrottled("engine-preview-unrenderable",
+                        "engine-render-rejected",
+                        $"kind=preview reason=can-render-false healthy={IsHealthy} " +
+                        $"size={_pixelWidth}x{_pixelHeight} devicesLost={IsDeviceLost()} " +
+                        $"items={items?.Count ?? -1} v1={GpuInkZoomDiagnostics.Vector4(viewTransform)} " +
+                        $"v2={GpuInkZoomDiagnostics.Vector4(viewTransform2)}",
+                        250);
+                }
+                return;
+            }
+            long diagStarted = GpuInkZoomDiagnostics.StartTiming();
+            long diagBuildsBefore = _sceneCacheBuildCount;
+            long diagRenderId = Interlocked.Increment(ref _zoomDiagRenderSequence);
+            long diagPreviewId = isPreview
+                ? Interlocked.Increment(ref _zoomDiagPreviewRenderSequence)
+                : 0;
+
+            void TraceRender(string outcome, bool? batchedOverride = null)
+            {
+                double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
+                long buildsDelta = _sceneCacheBuildCount - diagBuildsBefore;
+                bool sampledPreview = isPreview
+                    && GpuInkZoomDiagnostics.ShouldTraceSample(diagPreviewId, 6, 8);
+                bool slow = elapsed >= 12 || buildsDelta > 0;
+                if (!sampledPreview && !slow) return;
+                string details =
+                    $"render={diagRenderId} previewRender={diagPreviewId} " +
+                    $"kind={(isPreview ? "preview" : "exact")} outcome={outcome} " +
+                    $"items={items.Count} batched={batchedOverride?.ToString() ?? "n/a"} " +
+                    $"v1={GpuInkZoomDiagnostics.Vector4(viewTransform)} " +
+                    $"v2={GpuInkZoomDiagnostics.Vector4(viewTransform2)} " +
+                    $"builds={diagBuildsBefore}->{_sceneCacheBuildCount} buildsDelta={buildsDelta} " +
+                    $"sceneSourceSegments={_sceneSourceSegments} size={_pixelWidth}x{_pixelHeight} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
+                    $"targets={_l2WorkTexture?.Description.Width ?? 0}x{_l2WorkTexture?.Description.Height ?? 0} " +
+                    $"presenting={(_usingD3DImage ? "d3dimage" : "writeableBitmap")}";
+                GpuInkZoomDiagnostics.Trace("engine-render", details);
+                if (elapsed >= 40)
+                    GpuInkZoomDiagnostics.Warning("engine-render-slow", details);
+            }
+
             try
             {
-                if (IsDeviceLost() && !HandleDeviceFailure()) return;
+                if (IsDeviceLost() && !HandleDeviceFailure())
+                {
+                    TraceRender("device-lost");
+                    return;
+                }
                 if (!CanRender)
                 {
                     _isHealthy = false;
+                    TraceRender("unrenderable-after-recovery");
                     return;
                 }
 
-                bool batched = RenderFullCore(items, viewTransform, viewTransform2, sceneVersion, isPreview, previewScale, !_batchingDisabled);
+                bool batched = RenderFullCore(items, viewTransform, viewTransform2, sceneVersion, isPreview, !_batchingDisabled);
                 bool alreadyVerified = batched ? _batchedPathVerified : _singleStrokePathVerified;
-                if (items.Count == 0 || !ShouldVerifyRenderedInk(isPreview, previewScale) || alreadyVerified) return;
+                if (items.Count == 0 || !ShouldVerifyRenderedInk(isPreview) || alreadyVerified)
+                {
+                    TraceRender(items.Count == 0 ? "empty" : "verified-cached", batched);
+                    return;
+                }
                 if (VerifyRenderedInk(items, viewTransform, viewTransform2, out string detail, out bool sampled))
                 {
                     if (sampled)
@@ -772,43 +842,62 @@ namespace Ink_Canvas.Ink.Gpu
                         if (batched) _batchedPathVerified = true;
                         else _singleStrokePathVerified = true;
                     }
+                    TraceRender(sampled ? "verified" : "verified-sampled-skip", batched);
                     return;
                 }
 
                 if (IsDeviceLost())
                 {
                     LogHelper.WriteLogToFile($"[GpuInk] 渲染后 D3D11 设备已丢失（{detail}），尝试恢复后重绘", LogHelper.LogType.Warning);
-                    if (HandleDeviceFailure() && TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview, previewScale))
+                    if (HandleDeviceFailure() && TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview))
+                    {
+                        TraceRender("device-recovered", false);
                         return;
+                    }
                 }
                 else if (batched)
                 {
                     _batchingDisabled = true;
                     LogHelper.WriteLogToFile($"[GpuInk] 批量绘制路径没有输出墨迹（{detail}），改为逐笔绘制重绘", LogHelper.LogType.Warning);
-                    if (TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview, previewScale))
+                    if (TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview))
+                    {
+                        TraceRender("unbatched-retry", false);
                         return;
+                    }
                 }
 
                 LogHelper.WriteLogToFile($"[GpuInk] GPU 墨迹渲染校验失败（{detail}），回退到 WPF InkPresenter", LogHelper.LogType.Warning);
+                TraceRender("verify-failed", batched);
                 _lastFailureReason = "渲染校验失败";
                 _isHealthy = false;
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[GpuInk] RenderFull 失败: {ex.Message}", LogHelper.LogType.Warning);
+                GpuInkZoomDiagnostics.Warning("engine-render-exception",
+                    $"render={diagRenderId} previewRender={diagPreviewId} " +
+                    $"kind={(isPreview ? "preview" : "exact")} items={items.Count} " +
+                    $"exception={ex.GetType().Name}:{ex.Message} " +
+                    $"size={_pixelWidth}x{_pixelHeight}");
                 _lastFailureReason = "设备异常";
                 if (!HandleDeviceFailure() || !CanRender)
                 {
                     _lastFailureReason = "设备恢复失败";
                     _isHealthy = false;
+                    TraceRender("exception-recovery-failed");
                     return;
                 }
                 try
                 {
-                    if (!TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview, previewScale))
+                    if (!TryRedrawWithoutBatching(items, viewTransform, viewTransform2, isPreview))
                     {
                         _lastFailureReason = "渲染校验失败";
                         _isHealthy = false;
+                        TraceRender("exception-redraw-failed", false);
+                    }
+                    else
+                    {
+                        TraceRender("exception-recovered", false);
                     }
                 }
                 catch (Exception retryEx)
@@ -816,6 +905,7 @@ namespace Ink_Canvas.Ink.Gpu
                     LogHelper.WriteLogToFile($"[GpuInk] 恢复后重绘失败: {retryEx.Message}", LogHelper.LogType.Warning);
                     _lastFailureReason = "设备恢复失败";
                     _isHealthy = false;
+                    TraceRender("exception-redraw-exception", false);
                 }
             }
         }
@@ -829,7 +919,6 @@ namespace Ink_Canvas.Ink.Gpu
             Vector4 viewTransform2,
             long sceneVersion,
             bool isPreview,
-            float previewScale,
             bool allowBatching)
         {
             bool batchedUsed = false;
@@ -843,29 +932,21 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 ReleaseSceneCache();
             }
-            else if (allowBatching && sceneVersion >= 0 && EnsureSceneCache(items, sceneVersion))
+            else if (allowBatching && sceneVersion >= 0
+                     && EnsureSceneCache(items, sceneVersion, includePreviewLods: isPreview))
             {
-                    int lod = 0;
-                    if (isPreview && _sceneTotalSegmentsLod0 > LodSegmentThreshold)
-                    {
-                        if (previewScale < 0.35f && _sceneSegSrvLod2 != null) lod = 2;
-                        else if (previewScale < 0.65f && _sceneSegSrvLod1 != null) lod = 1;
-                    }
-                    ID3D11ShaderResourceView activeSegSrv = lod switch
-                    {
-                        2 => _sceneSegSrvLod2,
-                        1 => _sceneSegSrvLod1,
-                        _ => _sceneSegSrvLod0
-                    };
+                    int lod = SelectPreviewLod(isPreview);
+                    ID3D11ShaderResourceView activeSegSrv = _sceneSegSrvs[lod];
+                    var runs = isPreview && lod > 0 && _previewRuns != null ? _previewRuns : _sceneRuns;
 
                     bool sceneBound = false;
-                    for (int i = 0; i < _sceneRuns.Count; i++)
+                    for (int i = 0; i < runs.Count; i++)
                     {
-                        SceneRun run = _sceneRuns[i];
+                        SceneRun run = runs[i];
                         if (run.IsBatched)
                         {
-                            int segOffset = lod switch { 2 => run.Lod2Offset, 1 => run.Lod1Offset, _ => run.Lod0Offset };
-                            int segCount = lod switch { 2 => run.Lod2Count, 1 => run.Lod1Count, _ => run.Lod0Count };
+                            int segOffset = run.LodOffsets[lod];
+                            int segCount = run.LodCounts[lod];
                             if (segCount <= 0 || activeSegSrv == null) continue;
 
                             if (d2dDirty)
@@ -935,15 +1016,14 @@ namespace Ink_Canvas.Ink.Gpu
             IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
             Vector4 viewTransform,
             Vector4 viewTransform2,
-            bool isPreview,
-            float previewScale)
+            bool isPreview)
         {
             if (!CanRender)
             {
                 _isHealthy = false;
                 return false;
             }
-            RenderFullCore(items, viewTransform, viewTransform2, -1, isPreview, previewScale, allowBatching: false);
+            RenderFullCore(items, viewTransform, viewTransform2, -1, isPreview, allowBatching: false);
             if (!VerifyRenderedInk(items, viewTransform, viewTransform2, out _, out bool sampled))
                 return false;
             if (sampled)
@@ -966,11 +1046,27 @@ namespace Ink_Canvas.Ink.Gpu
             }
         }
 
-        private bool ShouldVerifyRenderedInk(bool isPreview, float previewScale)
+        private bool ShouldVerifyRenderedInk(bool isPreview)
         {
             if (!isPreview) return true;
-            // 预览缩放很小时会走 LOD 抽稀，采样点不一定落在实际绘制的线段上，跳过校验。
-            return !(_sceneTotalSegmentsLod0 > LodSegmentThreshold && previewScale < 0.65f);
+            // 密集页面预览走自适应抽稀，采样点不一定落在实际绘制的线段上，跳过校验。
+            return _sceneTotalSegmentsLod0 <= LodSegmentThreshold;
+        }
+
+        private int SelectPreviewLod(bool isPreview)
+        {
+            if (!isPreview || _previewRuns == null)
+            {
+                return 0;
+            }
+            int selected = 0;
+            for (int lod = 1; lod < SceneLodCount; lod++)
+            {
+                if (_sceneSegCounts[lod] <= 0 || _sceneSegSrvs[lod] == null) break;
+                selected = lod;
+                if (_sceneSegCounts[lod] <= PreviewSegmentBudget) break;
+            }
+            return selected;
         }
 
         private void EnsureProbeTexture()
@@ -1155,122 +1251,224 @@ namespace Ink_Canvas.Ink.Gpu
             }
         }
 
-        private bool EnsureSceneCache(IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items, long sceneVersion)
+        private bool EnsureSceneCache(
+            IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
+            long sceneVersion,
+            bool includePreviewLods)
         {
             if (_cachedSceneVersion == sceneVersion && _sceneRuns != null)
-                return true;
+            {
+                bool previewLodsReady = !includePreviewLods
+                    || _previewRuns != null
+                    || _sceneSourceSegments <= LodSegmentThreshold;
+                if (previewLodsReady) return true;
+            }
 
+            long diagStarted = GpuInkZoomDiagnostics.StartTiming();
             ReleaseSceneCache();
+            long diagBuild = ++_sceneCacheBuildCount;
 
-            int totalPoints = 0;
-            int totalSegsLod0 = 0;
+            int totalPreviewPoints = 0;
+            int totalPreviewSegments = 0;
+            int totalExactSegments = 0;
+            int maxPoints = 0;
             for (int i = 0; i < items.Count; i++)
             {
                 var entry = items[i].Entry;
+                if (entry?.Points != null && entry.Points.Length > maxPoints)
+                    maxPoints = entry.Points.Length;
                 if (IsBatchableOpaqueCapsule(entry))
+                    totalExactSegments += entry.Points.Length - 1;
+                if (IsPreviewBatchable(entry))
                 {
-                    totalPoints += entry.Points.Length;
-                    totalSegsLod0 += entry.Points.Length - 1;
+                    totalPreviewPoints += entry.Points.Length;
+                    totalPreviewSegments += entry.Points.Length - 1;
                 }
             }
 
-            if (totalSegsLod0 == 0)
+            void TraceSceneBuild(string outcome, bool lodBuilt = false)
+            {
+                double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
+                string details =
+                    $"build={diagBuild} outcome={outcome} sceneVersion={sceneVersion} " +
+                    $"items={items.Count} previewPoints={totalPreviewPoints} " +
+                    $"previewSegments={totalPreviewSegments} exactSegments={totalExactSegments} " +
+                    $"maxPoints={maxPoints} previewLodsRequested={includePreviewLods} lodBuilt={lodBuilt} " +
+                    $"sceneSegments0={_sceneTotalSegmentsLod0} sourceSegments={_sceneSourceSegments} " +
+                    $"runs={_sceneRuns?.Count ?? -1} previewRuns={_previewRuns?.Count ?? -1} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)}";
+                GpuInkZoomDiagnostics.Trace("engine-scene-build", details);
+                if (elapsed >= 30)
+                    GpuInkZoomDiagnostics.Warning("engine-scene-build-slow", details);
+            }
+
+            if (totalPreviewSegments == 0)
             {
                 _sceneRuns = new List<SceneRun>(items.Count);
                 for (int i = 0; i < items.Count; i++)
-                    _sceneRuns.Add(new SceneRun { IsBatched = false, StrokeIndex = i });
+                    _sceneRuns.Add(new SceneRun(SceneLodCount) { IsBatched = false, StrokeIndex = i });
                 _sceneTotalSegmentsLod0 = 0;
                 _cachedSceneVersion = sceneVersion;
+                TraceSceneBuild("no-batchable-segments");
                 return true;
             }
 
-            bool buildLod = totalSegsLod0 > LodSegmentThreshold;
-            var allPoints = new List<GpuInkPoint>(totalPoints);
-            var segsLod0 = new List<GpuSceneSegment>(totalSegsLod0);
-            var segsLod1 = buildLod ? new List<GpuSceneSegment>(totalSegsLod0 / 2 + items.Count) : null;
-            var segsLod2 = buildLod ? new List<GpuSceneSegment>(totalSegsLod0 / 4 + items.Count) : null;
-            var runs = new List<SceneRun>();
+            bool buildLod = includePreviewLods && totalPreviewSegments > LodSegmentThreshold;
+            var allPoints = new List<GpuInkPoint>(totalPreviewPoints);
+            var segs = new List<GpuSceneSegment>[SceneLodCount];
+            segs[0] = new List<GpuSceneSegment>(totalExactSegments);
+            for (int lod = 1; lod < SceneLodCount; lod++)
+                segs[lod] = buildLod
+                    ? new List<GpuSceneSegment>(totalExactSegments / (1 << lod) + items.Count)
+                    : null;
+            var itemPointBase = buildLod ? new int[items.Count] : null;
+            if (itemPointBase != null) Array.Fill(itemPointBase, -1);
 
-            int runStart0 = 0, runStart1 = 0, runStart2 = 0;
-            bool inBatchRun = false;
+            var exactRuns = new List<SceneRun>();
+            bool inExactRun = false;
+            int exactRunStart = 0;
 
             for (int i = 0; i < items.Count; i++)
             {
                 var entry = items[i].Entry;
+                int pointBase = -1;
+                if (IsPreviewBatchable(entry))
+                {
+                    pointBase = allPoints.Count;
+                    var points = entry.Points;
+                    for (int p = 0; p < points.Length; p++) allPoints.Add(points[p]);
+                    if (itemPointBase != null) itemPointBase[i] = pointBase;
+                }
+
                 if (!IsBatchableOpaqueCapsule(entry))
                 {
-                    if (inBatchRun)
+                    if (inExactRun)
                     {
-                        runs.Add(new SceneRun
-                        {
-                            IsBatched = true,
-                            Lod0Offset = runStart0,
-                            Lod0Count = segsLod0.Count - runStart0,
-                            Lod1Offset = runStart1,
-                            Lod1Count = buildLod ? segsLod1.Count - runStart1 : 0,
-                            Lod2Offset = runStart2,
-                            Lod2Count = buildLod ? segsLod2.Count - runStart2 : 0
-                        });
-                        inBatchRun = false;
+                        var completed = new SceneRun(SceneLodCount) { IsBatched = true };
+                        completed.LodOffsets[0] = exactRunStart;
+                        completed.LodCounts[0] = segs[0].Count - exactRunStart;
+                        exactRuns.Add(completed);
+                        inExactRun = false;
                     }
-                    runs.Add(new SceneRun { IsBatched = false, StrokeIndex = i });
+                    exactRuns.Add(new SceneRun(SceneLodCount) { IsBatched = false, StrokeIndex = i });
                     continue;
                 }
 
-                if (!inBatchRun)
+                if (!inExactRun)
                 {
-                    runStart0 = segsLod0.Count;
-                    runStart1 = buildLod ? segsLod1.Count : 0;
-                    runStart2 = buildLod ? segsLod2.Count : 0;
-                    inBatchRun = true;
+                    exactRunStart = segs[0].Count;
+                    inExactRun = true;
                 }
-
-                uint basePt = (uint)allPoints.Count;
-                GpuInkPoint[] pts = entry.Points;
-                for (int p = 0; p < pts.Length; p++)
-                    allPoints.Add(pts[p]);
-
                 uint packedColor = PackColorRgba(entry.Color, entry.Opacity);
-                int ptCount = pts.Length;
-                for (int p = 0; p < ptCount - 1; p++)
-                    segsLod0.Add(new GpuSceneSegment(basePt + (uint)p, basePt + (uint)(p + 1), packedColor));
+                int count = entry.Points.Length;
+                for (int p = 0; p < count - 1; p++)
+                    segs[0].Add(new GpuSceneSegment((uint)pointBase + (uint)p,
+                        (uint)pointBase + (uint)(p + 1), packedColor));
+            }
+            if (inExactRun)
+            {
+                var completed = new SceneRun(SceneLodCount) { IsBatched = true };
+                completed.LodOffsets[0] = exactRunStart;
+                completed.LodCounts[0] = segs[0].Count - exactRunStart;
+                exactRuns.Add(completed);
+            }
 
-                if (buildLod)
+            List<SceneRun> previewRuns = null;
+            if (buildLod)
+            {
+                bool[] keep = new bool[maxPoints];
+                var splitStack = new Stack<(int Start, int End)>();
+                previewRuns = new List<SceneRun>(items.Count);
+                var runStart = new int[SceneLodCount];
+                bool inPreviewRun = false;
+
+                void AddPreviewRun(bool batched, int strokeIndex)
                 {
-                    AppendStridedSegments(segsLod1, basePt, ptCount, 2, packedColor);
-                    AppendStridedSegments(segsLod2, basePt, ptCount, 4, packedColor);
+                    var run = new SceneRun(SceneLodCount) { IsBatched = batched, StrokeIndex = strokeIndex };
+                    if (batched)
+                    {
+                        for (int lod = 1; lod < SceneLodCount; lod++)
+                        {
+                            run.LodOffsets[lod] = runStart[lod];
+                            run.LodCounts[lod] = segs[lod].Count - runStart[lod];
+                        }
+                    }
+                    previewRuns.Add(run);
+                }
+
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var entry = items[i].Entry;
+                    // Direct scene-segment batching uses source-over blending. Only opaque
+                    // capsules can overlap safely that way; translucent ink and rectangular
+                    // highlighters must keep the per-stroke MAX-coverage resolve pass or every
+                    // segment inside the same stroke accumulates alpha again.
+                    if (!IsPreviewBatchable(entry) || !IsBatchableOpaqueCapsule(entry))
+                    {
+                        if (inPreviewRun) { AddPreviewRun(true, -1); inPreviewRun = false; }
+                        AddPreviewRun(false, i);
+                        continue;
+                    }
+                    if (!inPreviewRun)
+                    {
+                        for (int lod = 1; lod < SceneLodCount; lod++)
+                            runStart[lod] = segs[lod].Count;
+                        inPreviewRun = true;
+                    }
+                    uint basePt = (uint)itemPointBase[i];
+                    uint packedColor = PackColorRgba(entry.Color, entry.Opacity);
+                    uint pad = PreviewSegmentPad(entry);
+                    for (int lod = 1; lod < SceneLodCount; lod++)
+                        AppendSimplifiedSegments(segs[lod], basePt, entry.Points, PreviewLodTolerances[lod - 1],
+                            packedColor, pad, keep, splitStack);
+                }
+                if (inPreviewRun) AddPreviewRun(true, -1);
+            }
+
+            (_scenePointBuffer, _scenePointSrv) = CreateImmutableShaderBuffer(
+                CollectionsMarshal.AsSpan(allPoints), Format.R32G32B32A32_Float);
+            if (segs[0].Count > 0)
+            {
+                (_sceneSegBuffers[0], _sceneSegSrvs[0]) = CreateImmutableShaderBuffer(
+                    CollectionsMarshal.AsSpan(segs[0]), Format.R32G32B32A32_UInt);
+                _sceneSegCounts[0] = segs[0].Count;
+            }
+            if (buildLod)
+            {
+                for (int lod = 1; lod < SceneLodCount; lod++)
+                {
+                    if (segs[lod].Count == 0) continue;
+                    (_sceneSegBuffers[lod], _sceneSegSrvs[lod]) =
+                        CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(segs[lod]), Format.R32G32B32A32_UInt);
+                    _sceneSegCounts[lod] = segs[lod].Count;
                 }
             }
 
-            if (inBatchRun)
-            {
-                runs.Add(new SceneRun
-                {
-                    IsBatched = true,
-                    Lod0Offset = runStart0,
-                    Lod0Count = segsLod0.Count - runStart0,
-                    Lod1Offset = runStart1,
-                    Lod1Count = buildLod ? segsLod1.Count - runStart1 : 0,
-                    Lod2Offset = runStart2,
-                    Lod2Count = buildLod ? segsLod2.Count - runStart2 : 0
-                });
-            }
-
-            (_scenePointBuffer, _scenePointSrv) = CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(allPoints), Format.R32G32B32A32_Float);
-            (_sceneSegBufferLod0, _sceneSegSrvLod0) = CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(segsLod0), Format.R32G32B32A32_UInt);
-            if (buildLod && segsLod1.Count > 0)
-                (_sceneSegBufferLod1, _sceneSegSrvLod1) = CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(segsLod1), Format.R32G32B32A32_UInt);
-            if (buildLod && segsLod2.Count > 0)
-                (_sceneSegBufferLod2, _sceneSegSrvLod2) = CreateImmutableShaderBuffer(CollectionsMarshal.AsSpan(segsLod2), Format.R32G32B32A32_UInt);
-
-            _sceneRuns = runs;
-            _sceneTotalSegmentsLod0 = segsLod0.Count;
+            _sceneRuns = exactRuns;
+            _previewRuns = previewRuns;
+            _sceneTotalSegmentsLod0 = totalExactSegments;
+            _sceneSourceSegments = totalPreviewSegments;
             _cachedSceneVersion = sceneVersion;
+            TraceSceneBuild("ready", buildLod);
             return true;
         }
 
         private static bool IsBatchableOpaqueCapsule(GpuStrokeCacheEntry entry)
             => entry != null && !entry.IsEmpty && entry.Kind == GpuStrokeKind.RoundCapsule && entry.Opacity >= 0.999f;
+
+        private static bool IsPreviewBatchable(GpuStrokeCacheEntry entry)
+            => entry != null && !entry.IsEmpty && entry.Kind != GpuStrokeKind.D2DFallback
+                && entry.Points != null && entry.Points.Length >= 2;
+
+        private static uint PreviewSegmentPad(GpuStrokeCacheEntry entry)
+        {
+            if (entry.Kind != GpuStrokeKind.RectNib) return 0;
+            double angle = entry.HasLocalNibRotation
+                ? Math.Atan2(entry.LocalNibSin, entry.LocalNibCos)
+                : 0;
+            short quantized = (short)Math.Round(angle / Math.PI * short.MaxValue);
+            return 0x80000000u | (ushort)quantized;
+        }
 
         private static uint PackColorRgba(System.Windows.Media.Color color, float opacity)
         {
@@ -1278,17 +1476,72 @@ namespace Ink_Canvas.Ink.Gpu
             return color.R | ((uint)color.G << 8) | ((uint)color.B << 16) | (a << 24);
         }
 
-        private static void AppendStridedSegments(List<GpuSceneSegment> dst, uint basePt, int ptCount, int stride, uint packedColor)
+        private static void AppendSimplifiedSegments(
+            List<GpuSceneSegment> dst,
+            uint basePt,
+            GpuInkPoint[] points,
+            float tolerance,
+            uint packedColor,
+            uint pad,
+            bool[] keep,
+            Stack<(int Start, int End)> stack)
         {
-            int last = ptCount - 1;
-            int prev = 0;
-            for (int idx = stride; idx < last; idx += stride)
+            int count = points.Length;
+            if (count < 2) return;
+            MarkSimplifiedMask(points, count, tolerance, keep, stack);
+
+            int previous = 0;
+            for (int i = 1; i < count; i++)
             {
-                dst.Add(new GpuSceneSegment(basePt + (uint)prev, basePt + (uint)idx, packedColor));
-                prev = idx;
+                if (!keep[i]) continue;
+                dst.Add(new GpuSceneSegment(basePt + (uint)previous, basePt + (uint)i, packedColor, pad));
+                previous = i;
             }
-            if (prev < last)
-                dst.Add(new GpuSceneSegment(basePt + (uint)prev, basePt + (uint)last, packedColor));
+        }
+
+        private static void MarkSimplifiedMask(
+            GpuInkPoint[] points,
+            int count,
+            float tolerance,
+            bool[] keep,
+            Stack<(int Start, int End)> stack)
+        {
+            Array.Clear(keep, 0, count);
+            keep[0] = true;
+            keep[count - 1] = true;
+            stack.Clear();
+            stack.Push((0, count - 1));
+            while (stack.Count > 0)
+            {
+                var (start, end) = stack.Pop();
+                if (end - start <= 1) continue;
+                GpuInkPoint a = points[start], b = points[end];
+                double dx = b.X - a.X, dy = b.Y - a.Y;
+                double lenSq = dx * dx + dy * dy;
+                double maxError = 0;
+                int split = -1;
+                for (int i = start + 1; i < end; i++)
+                {
+                    GpuInkPoint p = points[i];
+                    double t = lenSq > 1e-12
+                        ? Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1)
+                        : 0;
+                    double px = a.X + dx * t, py = a.Y + dy * t;
+                    double dist = Math.Sqrt((p.X - px) * (p.X - px) + (p.Y - py) * (p.Y - py));
+                    double r1 = a.R1 + (b.R1 - a.R1) * t;
+                    double r2 = a.R2 + (b.R2 - a.R2) * t;
+                    double error = Math.Max(dist, Math.Max(Math.Abs(p.R1 - r1), Math.Abs(p.R2 - r2)));
+                    if (error > maxError)
+                    {
+                        maxError = error;
+                        split = i;
+                    }
+                }
+                if (split < 0 || maxError <= tolerance) continue;
+                keep[split] = true;
+                stack.Push((start, split));
+                stack.Push((split, end));
+            }
         }
 
         private unsafe (ID3D11Buffer Buffer, ID3D11ShaderResourceView Srv) CreateImmutableShaderBuffer<T>(Span<T> data, Format typedFormat) where T : unmanaged
@@ -1324,26 +1577,34 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void ReleaseSceneCache()
         {
-            _sceneSegSrvLod2?.Dispose();
-            _sceneSegSrvLod2 = null;
-            _sceneSegBufferLod2?.Dispose();
-            _sceneSegBufferLod2 = null;
-            _sceneSegSrvLod1?.Dispose();
-            _sceneSegSrvLod1 = null;
-            _sceneSegBufferLod1?.Dispose();
-            _sceneSegBufferLod1 = null;
-            _sceneSegSrvLod0?.Dispose();
-            _sceneSegSrvLod0 = null;
-            _sceneSegBufferLod0?.Dispose();
-            _sceneSegBufferLod0 = null;
+            try
+            {
+                // Keep the per-stroke point SRV bound; only scene buffers are being replaced.
+                // Clearing slot 0 here breaks the next DrawSingleStroke before it can rebind.
+                _context?.VSSetShaderResource(0, _pointSrv);
+                _context?.VSSetShaderResource(2, null);
+            }
+            catch { }
+            for (int lod = 0; lod < SceneLodCount; lod++)
+            {
+                _sceneSegSrvs[lod]?.Dispose();
+                _sceneSegSrvs[lod] = null;
+                _sceneSegBuffers[lod]?.Dispose();
+                _sceneSegBuffers[lod] = null;
+                _sceneSegCounts[lod] = 0;
+            }
             _scenePointSrv?.Dispose();
             _scenePointSrv = null;
             _scenePointBuffer?.Dispose();
             _scenePointBuffer = null;
             _sceneRuns = null;
+            _previewRuns = null;
             _sceneTotalSegmentsLod0 = 0;
+            _sceneSourceSegments = 0;
             _cachedSceneVersion = -1;
         }
+
+        internal void InvalidateSceneCache() => ReleaseSceneCache();
 
         public void RenderIncrementalAppend(IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> newItems, float dpiX, float dpiY)
         {
@@ -1567,6 +1828,245 @@ namespace Ink_Canvas.Ink.Gpu
             }
             finally
             {
+                try
+                {
+                    _context?.OMSetRenderTargets((ID3D11RenderTargetView)null);
+                    _context?.VSSetShaderResource(0, null);
+                    _context?.VSSetShaderResource(2, null);
+                    _context?.PSSetShaderResource(1, null);
+                    _context?.Flush();
+                }
+                catch { }
+                if (!ReferenceEquals(_d2dL2Target, savedD2d))
+                    _d2dL2Target?.Dispose();
+                _d2dL2Target = savedD2d;
+                _coverageTexture = savedCovTex;
+                _coverageRtv = savedCovRtv;
+                _coverageSrv = savedCovSrv;
+                offscreenStaging?.Dispose();
+                offscreenCovSrv?.Dispose();
+                offscreenCovRtv?.Dispose();
+                offscreenCovTex?.Dispose();
+                offscreenRtv?.Dispose();
+                offscreenTex?.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Renders the whole scene bounds into one low-resolution bitmap for gesture-time
+        /// compositing. Preview runs use the adaptive scene LOD and cached preview entries,
+        /// so dense imported pages do not re-rasterize every raw segment on each touch frame.
+        /// </summary>
+        public BitmapSource RenderScenePreviewToBitmap(
+            IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
+            WpfRect worldBounds,
+            int maxDimension,
+            long sceneVersion,
+            float preferredScale = 1f)
+        {
+            if (!IsHealthy || items == null || items.Count == 0 || worldBounds.IsEmpty
+                || worldBounds.Width <= 0 || worldBounds.Height <= 0)
+                return null;
+
+            maxDimension = Math.Clamp(maxDimension, 64, MaxTextureDimension);
+            if (!(preferredScale > 0f) || !float.IsFinite(preferredScale)) preferredScale = 1f;
+            double scale = Math.Min(preferredScale,
+                maxDimension / Math.Max(worldBounds.Width, worldBounds.Height));
+            int pixelWidth = Math.Clamp((int)Math.Ceiling(worldBounds.Width * scale), 1, MaxTextureDimension);
+            int pixelHeight = Math.Clamp((int)Math.Ceiling(worldBounds.Height * scale), 1, MaxTextureDimension);
+            float scaleX = pixelWidth / (float)worldBounds.Width;
+            float scaleY = pixelHeight / (float)worldBounds.Height;
+            float offsetX = (float)(-worldBounds.Left * scaleX);
+            float offsetY = (float)(-worldBounds.Top * scaleY);
+            var viewTransform = new Vector4(scaleX, scaleY, offsetX, offsetY);
+            long diagStarted = GpuInkZoomDiagnostics.StartTiming();
+            long diagBuildsBefore = _sceneCacheBuildCount;
+            bool sceneCacheUsed = false;
+            GpuInkZoomDiagnostics.Trace("engine-world-preview-begin",
+                $"items={items.Count} bounds={GpuInkZoomDiagnostics.Rect(worldBounds)} " +
+                $"maxDimension={maxDimension} preferredScale={preferredScale.ToString("F4", CultureInfo.InvariantCulture)} " +
+                $"scale={scale.ToString("F5", CultureInfo.InvariantCulture)} " +
+                $"pixels={pixelWidth}x{pixelHeight} sceneVersion={sceneVersion} " +
+                $"viewTransform={GpuInkZoomDiagnostics.Vector4(viewTransform)} " +
+                $"sceneBuilds={_sceneCacheBuildCount}");
+
+            ID3D11Texture2D offscreenTex = null;
+            ID3D11RenderTargetView offscreenRtv = null;
+            ID3D11Texture2D offscreenCovTex = null;
+            ID3D11RenderTargetView offscreenCovRtv = null;
+            ID3D11ShaderResourceView offscreenCovSrv = null;
+            ID3D11Texture2D offscreenStaging = null;
+            var savedCovTex = _coverageTexture;
+            var savedCovRtv = _coverageRtv;
+            var savedCovSrv = _coverageSrv;
+            var savedD2d = _d2dL2Target;
+
+            try
+            {
+                offscreenTex = _device.CreateTexture2D(new Texture2DDescription
+                {
+                    Width = (uint)pixelWidth,
+                    Height = (uint)pixelHeight,
+                    MipLevels = 1,
+                    ArraySize = 1,
+                    Format = Format.B8G8R8A8_UNorm,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Default,
+                    BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource
+                });
+                offscreenRtv = _device.CreateRenderTargetView(offscreenTex);
+
+                if (_coverageTexture == null
+                    || _coverageTexture.Description.Width < pixelWidth
+                    || _coverageTexture.Description.Height < pixelHeight)
+                {
+                    offscreenCovTex = _device.CreateTexture2D(new Texture2DDescription
+                    {
+                        Width = (uint)pixelWidth,
+                        Height = (uint)pixelHeight,
+                        MipLevels = 1,
+                        ArraySize = 1,
+                        Format = Format.R8_UNorm,
+                        SampleDescription = new SampleDescription(1, 0),
+                        Usage = ResourceUsage.Default,
+                        BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource
+                    });
+                    offscreenCovRtv = _device.CreateRenderTargetView(offscreenCovTex);
+                    offscreenCovSrv = _device.CreateShaderResourceView(offscreenCovTex);
+                    _coverageTexture = offscreenCovTex;
+                    _coverageRtv = offscreenCovRtv;
+                    _coverageSrv = offscreenCovSrv;
+                }
+
+                _d2dL2Target = null;
+                _context.ClearRenderTargetView(offscreenRtv, new Color4(0f, 0f, 0f, 0f));
+                BindBasePipelineState(pixelWidth, pixelHeight);
+
+                var fullClip = new RawRect(0, 0, pixelWidth, pixelHeight);
+                bool d2dDirty = false;
+                if (EnsureSceneCache(items, sceneVersion, includePreviewLods: false))
+                {
+                    sceneCacheUsed = true;
+                    // This bitmap is later compared against the exact settled surface. Simplified
+                    // gesture LOD here becomes a visible position jump when the user zooms far in.
+                    const int lod = 0;
+                    var previewRuns = _sceneRuns;
+                    bool sceneBound = false;
+                    for (int i = 0; i < previewRuns.Count; i++)
+                    {
+                        SceneRun run = previewRuns[i];
+                        if (run.IsBatched)
+                        {
+                            int segOffset = run.LodOffsets[lod];
+                            int segCount = run.LodCounts[lod];
+                            if (segCount <= 0 || _sceneSegSrvs[lod] == null) continue;
+                            if (d2dDirty)
+                            {
+                                BindBasePipelineState(pixelWidth, pixelHeight);
+                                d2dDirty = false;
+                                sceneBound = false;
+                            }
+                            if (!sceneBound)
+                            {
+                                _context.VSSetShaderResource(0, _scenePointSrv);
+                                _context.VSSetShaderResource(2, _sceneSegSrvs[lod]);
+                                sceneBound = true;
+                            }
+                            _context.PSSetShaderResource(1, null);
+                            _context.OMSetRenderTargets(offscreenRtv);
+                            _context.OMSetBlendState(_premultipliedOverBlendState);
+                            _context.RSSetScissorRect(0, 0, pixelWidth, pixelHeight);
+                            UpdateConstantBuffer(new GpuInkDrawConstants
+                            {
+                                ScreenWidth = pixelWidth,
+                                ScreenHeight = pixelHeight,
+                                Mode = 5,
+                                BufferOffset = (uint)segOffset,
+                                ViewTransform = viewTransform,
+                                ViewTransform2 = Vector4.Zero
+                            });
+                            _context.Draw((uint)segCount * 6u, 0);
+                        }
+                        else
+                        {
+                            if (sceneBound)
+                            {
+                                _context.VSSetShaderResource(0, _pointSrv);
+                                _context.VSSetShaderResource(2, null);
+                                sceneBound = false;
+                            }
+                            var item = items[run.StrokeIndex];
+                            DrawSingleStroke(item.Entry, item.Stroke, viewTransform, Vector4.Zero, fullClip,
+                                offscreenRtv, offscreenTex, pixelWidth, pixelHeight, ref d2dDirty);
+                        }
+                    }
+                    if (sceneBound)
+                    {
+                        _context.VSSetShaderResource(0, _pointSrv);
+                        _context.VSSetShaderResource(2, null);
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        var item = items[i];
+                        DrawSingleStroke(item.Entry, item.Stroke, viewTransform, Vector4.Zero, fullClip,
+                            offscreenRtv, offscreenTex, pixelWidth, pixelHeight, ref d2dDirty);
+                    }
+                }
+
+                offscreenStaging = _device.CreateTexture2D(new Texture2DDescription
+                {
+                    Width = (uint)pixelWidth,
+                    Height = (uint)pixelHeight,
+                    MipLevels = 1,
+                    ArraySize = 1,
+                    Format = Format.B8G8R8A8_UNorm,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Staging,
+                    BindFlags = BindFlags.None,
+                    CPUAccessFlags = CpuAccessFlags.Read
+                });
+                _context.CopyResource(offscreenStaging, offscreenTex);
+                var wb = new WriteableBitmap(pixelWidth, pixelHeight, 96, 96, PixelFormats.Pbgra32, null);
+                CopyStagingToWriteableBitmap(offscreenStaging, wb, fullClip);
+                wb.Freeze();
+                double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
+                long buildsDelta = _sceneCacheBuildCount - diagBuildsBefore;
+                string details =
+                    $"outcome=ready items={items.Count} bounds={GpuInkZoomDiagnostics.Rect(worldBounds)} " +
+                    $"bitmap={GpuInkZoomDiagnostics.Bitmap(wb)} pixels={pixelWidth}x{pixelHeight} " +
+                    $"sceneCacheUsed={sceneCacheUsed} builds={diagBuildsBefore}->{_sceneCacheBuildCount} " +
+                    $"buildsDelta={buildsDelta} sceneVersion={sceneVersion} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)}";
+                GpuInkZoomDiagnostics.Trace("engine-world-preview", details);
+                if (elapsed >= 40)
+                    GpuInkZoomDiagnostics.Warning("engine-world-preview-slow", details);
+                return wb;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[GpuInk] 预览场景渲染失败: {ex.Message}", LogHelper.LogType.Warning);
+                GpuInkZoomDiagnostics.Warning("engine-world-preview-failed",
+                    $"items={items.Count} bounds={GpuInkZoomDiagnostics.Rect(worldBounds)} " +
+                    $"pixels={pixelWidth}x{pixelHeight} sceneVersion={sceneVersion} " +
+                    $"buildsDelta={_sceneCacheBuildCount - diagBuildsBefore} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted))} " +
+                    $"exception={ex.GetType().Name}:{ex.Message}");
+                return null;
+            }
+            finally
+            {
+                try
+                {
+                    _context?.OMSetRenderTargets((ID3D11RenderTargetView)null);
+                    _context?.VSSetShaderResource(0, null);
+                    _context?.VSSetShaderResource(2, null);
+                    _context?.PSSetShaderResource(1, null);
+                    _context?.Flush();
+                }
+                catch { }
                 if (!ReferenceEquals(_d2dL2Target, savedD2d))
                     _d2dL2Target?.Dispose();
                 _d2dL2Target = savedD2d;
@@ -1617,6 +2117,102 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 _context.Unmap(tempStaging, 0);
             }
+        }
+
+        internal BitmapSource CaptureL2Bitmap()
+        {
+            if (!IsHealthy || _l2WorkTexture == null || _pixelWidth <= 0 || _pixelHeight <= 0)
+                return null;
+            long started = GpuInkZoomDiagnostics.StartTiming();
+            ID3D11Texture2D staging = null;
+            try
+            {
+                staging = _device.CreateTexture2D(new Texture2DDescription
+                {
+                    Width = (uint)_pixelWidth,
+                    Height = (uint)_pixelHeight,
+                    MipLevels = 1,
+                    ArraySize = 1,
+                    Format = Format.B8G8R8A8_UNorm,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Staging,
+                    BindFlags = BindFlags.None,
+                    CPUAccessFlags = CpuAccessFlags.Read
+                });
+                _context.CopyResource(staging, _l2WorkTexture);
+                var bitmap = new WriteableBitmap(
+                    _pixelWidth, _pixelHeight, 96, 96, PixelFormats.Pbgra32, null);
+                CopyStagingToWriteableBitmap(
+                    staging, bitmap, new RawRect(0, 0, _pixelWidth, _pixelHeight));
+                bitmap.Freeze();
+                GpuInkZoomDiagnostics.Trace("engine-capture",
+                    $"source=staging-l2 result={GpuInkZoomDiagnostics.Bitmap(bitmap)} " +
+                    $"target={_pixelWidth}x{_pixelHeight} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))}");
+                return bitmap;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[GpuInk] 抓取视口预览失败: {ex.Message}", LogHelper.LogType.Warning);
+                GpuInkZoomDiagnostics.Warning("engine-capture-failed",
+                    $"source=staging-l2 target={_pixelWidth}x{_pixelHeight} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))} " +
+                    $"exception={ex.GetType().Name}:{ex.Message}");
+                return null;
+            }
+            finally
+            {
+                staging?.Dispose();
+            }
+        }
+
+        internal BitmapSource CaptureOutputBitmap()
+        {
+            long started = GpuInkZoomDiagnostics.StartTiming();
+            string fallbackReason = null;
+            if (_d3dImage is SnapshotD3DImage snapshot)
+            {
+                try
+                {
+                    var bitmap = snapshot.CaptureBackBufferSnapshot();
+                    if (bitmap != null)
+                    {
+                        GpuInkZoomDiagnostics.Trace("engine-capture",
+                            $"source=d3dimage result={GpuInkZoomDiagnostics.Bitmap(bitmap)} " +
+                            $"target={_pixelWidth}x{_pixelHeight} " +
+                            $"frontAvailable={_d3dImage.IsFrontBufferAvailable} " +
+                            $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))}");
+                        return bitmap;
+                    }
+                    fallbackReason = "snapshot-returned-null";
+                }
+                catch (Exception ex)
+                {
+                    fallbackReason = $"snapshot-exception:{ex.GetType().Name}";
+                    LogHelper.WriteLogToFile(
+                        $"[GpuInk] 复制 D3DImage 快照失败: {ex.Message}", LogHelper.LogType.Warning);
+                }
+            }
+            else
+            {
+                fallbackReason = _d3dImage == null
+                    ? "d3dimage-null"
+                    : $"d3dimage-type:{_d3dImage.GetType().Name}";
+            }
+
+            var fallback = CaptureL2Bitmap();
+            string details =
+                $"source=staging-fallback reason={fallbackReason} " +
+                $"result={GpuInkZoomDiagnostics.Bitmap(fallback)} target={_pixelWidth}x{_pixelHeight} " +
+                $"d3dImage={_d3dImage != null} frontAvailable={_d3dImage?.IsFrontBufferAvailable} " +
+                $"ms={GpuInkZoomDiagnostics.Milliseconds(GpuInkZoomDiagnostics.ElapsedMilliseconds(started))}";
+            if (_d3dImage != null)
+                GpuInkZoomDiagnostics.WarningThrottled("capture-fallback-staging",
+                    "engine-capture-fallback", details, 250);
+            else
+                GpuInkZoomDiagnostics.Trace("engine-capture", details);
+            return fallback;
         }
 
         private void BindBasePipelineState(int targetWidth, int targetHeight)
@@ -1934,6 +2530,16 @@ namespace Ink_Canvas.Ink.Gpu
                         LogHelper.WriteLogToFile("[GpuInk] D3D9Ex 共享表面已不可用，永久改用 WriteableBitmap 呈现", LogHelper.LogType.Warning);
                         _d3d9BridgeFailed = true;
                     }
+                    string details =
+                        $"permanent={permanentFailure} d3dImage={_d3dImage != null} " +
+                        $"frontAvailable={_d3dImage?.IsFrontBufferAvailable} " +
+                        $"presentTexture={_l2PresentTexture != null} bridge={_d3d9Bridge != null} " +
+                        $"bridgeFailed={_d3d9BridgeFailed} pixelSize={_pixelWidth}x{_pixelHeight}";
+                    if (permanentFailure)
+                        GpuInkZoomDiagnostics.Warning("engine-present-fallback", details);
+                    else
+                        GpuInkZoomDiagnostics.WarningThrottled("present-frontbuffer-fallback",
+                            "engine-present-fallback", details, 250);
                     FallbackToWriteableBitmap();
                 }
                 else
@@ -2026,26 +2632,54 @@ namespace Ink_Canvas.Ink.Gpu
         {
             if (_eventQuery == null)
             {
+                long flushStarted = GpuInkZoomDiagnostics.StartTiming();
                 _context.Flush();
+                double flushMs = GpuInkZoomDiagnostics.ElapsedMilliseconds(flushStarted);
+                if (flushMs >= 10)
+                {
+                    GpuInkZoomDiagnostics.TraceThrottled("present-flush-slow-no-query",
+                        "engine-present-wait",
+                        $"outcome=flush-no-query ms={GpuInkZoomDiagnostics.Milliseconds(flushMs)} " +
+                        $"size={_pixelWidth}x{_pixelHeight}",
+                        100);
+                }
                 return;
             }
+            long started = GpuInkZoomDiagnostics.StartTiming();
             _context.End(_eventQuery);
             _context.Flush();
 
             long startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-            long maxWaitTicks = System.Diagnostics.Stopwatch.Frequency / 10; // 100ms
-            unsafe
+            // 墨迹铺满 4K 屏幕时，精确帧的 GPU 栅格化可能明显超过 100ms。
+            // 超时后立刻撤掉预览会把尚未写完的 D3DImage 表面亮出来，表现为闪动和残影；
+            // 这里等到真正的 Event Query 完成，并仅用 1s 作为设备挂死保护。
+            long maxWaitTicks = System.Diagnostics.Stopwatch.Frequency; // 1000ms
+            bool completed = false;
+            int spins = 0;
+            while (true)
             {
-                int done = 0;
-                while (true)
+                if (_context.GetData(_eventQuery, AsyncGetDataFlags.None, out int done) && done != 0)
                 {
-                    Result hr = _context.GetData(_eventQuery, (IntPtr)(&done), sizeof(int), AsyncGetDataFlags.None);
-                    if (hr == Result.Ok && done != 0)
-                        break;
-                    if (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks >= maxWaitTicks)
-                        break;
-                    Thread.SpinWait(64);
+                    completed = true;
+                    break;
                 }
+                if (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks >= maxWaitTicks)
+                    break;
+                if (spins < 256) Thread.SpinWait(64);
+                else Thread.Sleep(1);
+                spins++;
+            }
+            double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(started);
+            if (elapsed >= 10 || !completed)
+            {
+                string details =
+                    $"outcome={(completed ? "completed" : "timeout")} " +
+                    $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} spins={spins} " +
+                    $"size={_pixelWidth}x{_pixelHeight} d3dImage={_usingD3DImage}";
+                GpuInkZoomDiagnostics.TraceThrottled("present-wait-slow", "engine-present-wait", details, 100);
+                if (!completed || elapsed >= 25)
+                    GpuInkZoomDiagnostics.WarningThrottled("present-wait-warning",
+                        "engine-present-wait-warning", details, 250);
             }
         }
 
@@ -2144,6 +2778,20 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void ReleaseSizeDependentResources()
         {
+            try
+            {
+                if (_context != null)
+                {
+                    _context.OMSetRenderTargets((ID3D11RenderTargetView)null);
+                    _context.PSSetShaderResource(1, null);
+                    _context.VSSetShaderResource(0, null);
+                    _context.VSSetShaderResource(2, null);
+                    WaitForGpuCompletionBounded();
+                    _context.ClearState();
+                    _context.Flush();
+                }
+            }
+            catch { }
             DetachD3DImageBackBuffer();
             _usingD3DImage = false;
             _presentNeedsFullBlit = true;
@@ -2167,6 +2815,12 @@ namespace Ink_Canvas.Ink.Gpu
             _l2WorkTexture = null;
             _pixelWidth = 0;
             _pixelHeight = 0;
+            try
+            {
+                using var dxgiDevice = _device?.QueryInterface<IDXGIDevice3>();
+                dxgiDevice?.Trim();
+            }
+            catch { }
         }
 
         private void ReleaseAllResources()

@@ -1,6 +1,6 @@
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,7 +34,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
         protected virtual string IconBrushResourceKey => null;
         protected virtual string LabelBrushResourceKey => null;
         public virtual string IconGeometry => null;
-        public virtual FontIconData? IconKey => null;
+        public virtual string IconGlyph => null;
 
         /// <summary>
         /// 点击后是否要打开菜单/窗口（UI 线程上的重活）。
@@ -63,12 +63,11 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
                 Tag = "ToolbarRegistryInjected"
             };
 
-            var iconKey = IconKey;
-            if (iconKey != null)
+            var iconGlyph = IconGlyph;
+            if (!string.IsNullOrEmpty(iconGlyph))
             {
-                // FontIcon 模式：在 Loaded 后替换 Image 为 FontIcon
                 btn.Loaded += (s, e) => btn.Dispatcher.BeginInvoke(
-                    new Action(() => ReplaceImageWithFontIcon(btn, iconKey.Value)));
+                    new Action(() => ReplaceImageWithGlyph(btn, iconGlyph)));
             }
             else if (!string.IsNullOrEmpty(IconGeometry))
             {
@@ -104,7 +103,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
             host.Window.RunToolbarUiAction(Id, () => OnClick(host, sender, e));
         }
 
-        private void ReplaceImageWithFontIcon(ToolbarImageButton btn, FontIconData icon)
+        private void ReplaceImageWithGlyph(ToolbarImageButton btn, string glyph)
         {
             var buttonContent = FindChildByName<Grid>(btn, "ButtonContent");
             if (buttonContent == null || buttonContent.Children.Count == 0) return;
@@ -112,21 +111,12 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar.Items
             var oldIcon = buttonContent.Children.OfType<Image>().FirstOrDefault();
             if (oldIcon == null) return;
 
-            var fontIcon = new iNKORE.UI.WPF.Modern.Controls.FontIcon
-            {
-                Icon = icon,
-                Width = 24,
-                Height = 24,
-                VerticalAlignment = VerticalAlignment.Top,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                FontSize = 24,
-                Margin = new Thickness(0, 1, 0, 0)
-            };
+            var glyphElement = ToolbarGlyphVisual.Create(glyph, 24, new Thickness(0, 1, 0, 0));
 
             int index = buttonContent.Children.IndexOf(oldIcon);
             if (index < 0) return;
             buttonContent.Children.RemoveAt(index);
-            buttonContent.Children.Insert(index, fontIcon);
+            buttonContent.Children.Insert(index, glyphElement);
         }
 
         private static T FindChildByName<T>(DependencyObject parent, string name) where T : FrameworkElement

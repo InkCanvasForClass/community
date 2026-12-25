@@ -3,7 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
              mc:Ignorable="d"
              Width="460"
              HorizontalAlignment="Center"
@@ -67,9 +66,10 @@
                              Margin="0,-7.5,0,0"
                              HorizontalAlignment="Center"
                              VerticalAlignment="Center" />
-                    <ui:FontIcon x:Name="IconGlyph"
-                                 FontSize="1"
-                                 Visibility="Hidden" />
+                    <TextBlock x:Name="IconGlyph"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="1"
+                               Visibility="Hidden" />
                 </Grid>
             </Border>
 

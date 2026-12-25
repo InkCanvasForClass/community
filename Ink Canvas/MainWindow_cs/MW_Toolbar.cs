@@ -41,8 +41,7 @@ namespace Ink_Canvas
                 return selectionBG == null || selectionBG.Visibility != Visibility.Visible;
             }
         }
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchDrawShapeBorderAutoHide { get; } =
-            new iNKORE.UI.WPF.Modern.Controls.ToggleSwitch { IsOn = true };
+        internal bool IsShapeBorderAutoHideEnabled { get; set; } = true;
 
         internal GeometryButton ImageDrawLine => ShapeDrawPopupContent?.DrawLineBtn;
         internal GeometryButton ImageDrawDashedLine => ShapeDrawPopupContent?.DrawDashedLineBtn;
@@ -197,12 +196,12 @@ namespace Ink_Canvas
         }
 
         #region PenPalette property mappings
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchPenStyle => PenPalettePopupContent?.PenStyleToggle ?? BoardPenPalettePopupContent?.PenStyleToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchPenStyle => BoardPenPalettePopupContent?.PenStyleToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchEnableNibMode => PenPalettePopupContent?.NibModeToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchEnableNibMode => BoardPenPalettePopupContent?.NibModeToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch FloatingBarToggleSwitchEnableInkToShape => PenPalettePopupContent?.InkToShapeToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchEnableInkToShape => BoardPenPalettePopupContent?.InkToShapeToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch ToggleSwitchPenStyle => PenPalettePopupContent?.PenStyleToggle ?? BoardPenPalettePopupContent?.PenStyleToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch BoardToggleSwitchPenStyle => BoardPenPalettePopupContent?.PenStyleToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch ToggleSwitchEnableNibMode => PenPalettePopupContent?.NibModeToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch BoardToggleSwitchEnableNibMode => BoardPenPalettePopupContent?.NibModeToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch FloatingBarToggleSwitchEnableInkToShape => PenPalettePopupContent?.InkToShapeToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch BoardToggleSwitchEnableInkToShape => BoardPenPalettePopupContent?.InkToShapeToggle;
         internal Slider PenWidthSlider => PenPalettePopupContent?.PenWidthSlider;
         internal Slider BoardPenWidthSlider => BoardPenPalettePopupContent?.PenWidthSlider;
         internal Slider PenAlphaSlider => PenPalettePopupContent?.PenAlphaSlider;
@@ -219,8 +218,8 @@ namespace Ink_Canvas
         internal TextBlock BoardLaserPenFadeTimeText => BoardPenPalettePopupContent?.LaserPenFadeTimeText;
         internal TextBlock LaserPenFadeSpeedText => PenPalettePopupContent?.LaserPenFadeSpeedText ?? BoardPenPalettePopupContent?.LaserPenFadeSpeedText;
         internal TextBlock BoardLaserPenFadeSpeedText => BoardPenPalettePopupContent?.LaserPenFadeSpeedText;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch HighlighterOverlapToggle => PenPalettePopupContent?.HighlighterOverlapToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardHighlighterOverlapToggle => BoardPenPalettePopupContent?.HighlighterOverlapToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch HighlighterOverlapToggle => PenPalettePopupContent?.HighlighterOverlapToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch BoardHighlighterOverlapToggle => BoardPenPalettePopupContent?.HighlighterOverlapToggle;
 
         internal PopupTabTitleBar PenTabTitleBar => PenPalettePopupContent?.TabBar ?? BoardPenPalettePopupContent?.TabBar;
         internal PopupTabTitleBar BoardPenTabTitleBar => BoardPenPalettePopupContent?.TabBar;
@@ -346,14 +345,14 @@ namespace Ink_Canvas
         #endregion
 
         #region Gesture property mappings
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchEnableMultiTouchMode => FloatingBarGesturePopupContent?.MultiTouchToggle ?? BoardGesturePopupContent?.MultiTouchToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchEnableMultiTouchMode => BoardGesturePopupContent?.MultiTouchToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchEnableTwoFingerTranslate => FloatingBarGesturePopupContent?.TwoFingerTranslateToggle ?? BoardGesturePopupContent?.TwoFingerTranslateToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchEnableTwoFingerTranslate => BoardGesturePopupContent?.TwoFingerTranslateToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchEnableTwoFingerZoom => FloatingBarGesturePopupContent?.TwoFingerZoomToggle ?? BoardGesturePopupContent?.TwoFingerZoomToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchEnableTwoFingerZoom => BoardGesturePopupContent?.TwoFingerZoomToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchEnableTwoFingerRotation => FloatingBarGesturePopupContent?.TwoFingerRotationToggle ?? BoardGesturePopupContent?.TwoFingerRotationToggle;
-        internal iNKORE.UI.WPF.Modern.Controls.ToggleSwitch BoardToggleSwitchEnableTwoFingerRotation => BoardGesturePopupContent?.TwoFingerRotationToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch ToggleSwitchEnableMultiTouchMode => FloatingBarGesturePopupContent?.MultiTouchToggle ?? BoardGesturePopupContent?.MultiTouchToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch BoardToggleSwitchEnableMultiTouchMode => BoardGesturePopupContent?.MultiTouchToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch ToggleSwitchEnableTwoFingerTranslate => FloatingBarGesturePopupContent?.TwoFingerTranslateToggle ?? BoardGesturePopupContent?.TwoFingerTranslateToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch BoardToggleSwitchEnableTwoFingerTranslate => BoardGesturePopupContent?.TwoFingerTranslateToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch ToggleSwitchEnableTwoFingerZoom => FloatingBarGesturePopupContent?.TwoFingerZoomToggle ?? BoardGesturePopupContent?.TwoFingerZoomToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch BoardToggleSwitchEnableTwoFingerZoom => BoardGesturePopupContent?.TwoFingerZoomToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch ToggleSwitchEnableTwoFingerRotation => FloatingBarGesturePopupContent?.TwoFingerRotationToggle ?? BoardGesturePopupContent?.TwoFingerRotationToggle;
+        internal Ink_Canvas.Controls.SettingsSwitch BoardToggleSwitchEnableTwoFingerRotation => BoardGesturePopupContent?.TwoFingerRotationToggle;
         internal FrameworkElement TwoFingerGestureSimpleStackPanel => FloatingBarGesturePopupContent?.TwoFingerGestureSimpleStackPanel;
         #endregion
 

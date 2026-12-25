@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Reflection;
+using System.Threading;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using WPFMediaKit.DirectShow.Controls;
@@ -21,6 +22,74 @@ namespace Ink_Canvas.Helpers
     /// </remarks>
     public class CapturableVideoCaptureElement : VideoCaptureElement
     {
+        private int _videoFrameGeneration;
+        private int _firstFramePending;
+        private int _videoFrameReady;
+
+        /// <summary>
+        /// Raised once per opened capture graph after VMR9 reports its first real frame.
+        /// MediaOpened fires while the graph is being constructed; camera ProcAmp defaults
+        /// must be reapplied after this event because several drivers reset them on stream start.
+        /// </summary>
+        public event EventHandler FirstFramePresented;
+
+        /// <summary>Whether the current capture graph has presented at least one frame.</summary>
+        public bool IsVideoFrameReady => Volatile.Read(ref _videoFrameReady) != 0;
+
+        /// <summary>
+        /// Invalidates the previous graph's readiness before switching device/resolution so
+        /// property writes cannot be queued against a preview that is about to be torn down.
+        /// </summary>
+        public void ResetVideoFrameTracking()
+        {
+            Interlocked.Increment(ref _videoFrameGeneration);
+            Interlocked.Exchange(ref _firstFramePending, 0);
+            Interlocked.Exchange(ref _videoFrameReady, 0);
+        }
+
+        public override void Stop()
+        {
+            // Stop() is queued onto the player thread; invalidate readiness synchronously so
+            // property writes are not sent to the graph during the teardown window.
+            ResetVideoFrameTracking();
+            base.Stop();
+        }
+
+        protected override void OnMediaPlayerOpened()
+        {
+            Interlocked.Increment(ref _videoFrameGeneration);
+            Interlocked.Exchange(ref _firstFramePending, 1);
+            Interlocked.Exchange(ref _videoFrameReady, 0);
+            base.OnMediaPlayerOpened();
+        }
+
+        protected override void OnMediaPlayerNewAllocatorFrame()
+        {
+            base.OnMediaPlayerNewAllocatorFrame();
+            if (Interlocked.Exchange(ref _firstFramePending, 0) != 1) return;
+
+            int generation = Volatile.Read(ref _videoFrameGeneration);
+            Interlocked.Exchange(ref _videoFrameReady, 1);
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (Volatile.Read(ref _videoFrameGeneration) != generation || !IsVideoFrameReady) return;
+                    FirstFramePresented?.Invoke(this, EventArgs.Empty);
+                }));
+            }
+            catch
+            {
+                // Window/dispatcher may already be shutting down.
+            }
+        }
+
+        protected override void OnMediaPlayerClosed()
+        {
+            ResetVideoFrameTracking();
+            base.OnMediaPlayerClosed();
+        }
+
         /// <summary>
         /// 从当前 D3DImage 拷贝一帧为 BitmapSource（线程安全，可跨线程使用）。
         /// 返回 null 表示当前没有可用帧（如设备未打开/前端缓冲未就绪）。

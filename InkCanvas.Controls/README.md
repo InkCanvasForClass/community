@@ -20,8 +20,7 @@ dotnet add package InkCanvas.Controls
 
 ## 依赖
 
-- [`iNKORE.UI.WPF.Modern`](https://github.com/iNKORE-NET/UI.WPF.Modern) 0.10.2.1
-- [`iNKORE.UI.WPF`](https://github.com/iNKORE-NET/UI.WPF) 1.2.8
+无第三方 UI 依赖，仅使用 .NET 与 WPF。
 
 ## 相关包
 

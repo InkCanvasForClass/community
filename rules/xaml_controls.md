@@ -1,130 +1,255 @@
 # XAML 控件使用规范
 
+## 依赖边界
+
+- 新代码和迁移代码不得引用 `iNKORE.UI.WPF.Modern`、`iNKORE.UI.WPF`，也不要写模仿其命名空间或控件 API 的兼容层。
+- UI 由 `HandyControls` 和仓库内纯 WPF 控件组成。缺少对应控件时，按当前需求实现最小、明确的 WPF 控件，不要复制旧库的整套 API。
+- 实际 `HandyControls` 控件使用 `xmlns:hc="https://handyorg.github.io/handycontrol"`。
+- 设置窗口内的仓库自有组件使用 `xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"`。
+- 通用控件使用 `xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"`。
+- 工具栏字形统一从 `ToolbarOriginalIcons`、`ToolbarSvgIcons` 或 `FluentGlyphs` 获取，不再使用 `FontIconData`、`FontIcon` 兼容实现。
+
+## 原生 WPF 控件与 HandyControls 样式
+
+`App.xaml` 固定合并 `hc:ThemeResources` 与 `hc:Theme`，原生 `Button`、`TextBox`、`ComboBox`、`CheckBox`、`RadioButton`、`ToggleButton`、`Slider`、`ScrollViewer`、`TabControl`、`ListBox`、`ListView`、`Expander`、`Menu`、`ToolTip`、`ProgressBar` 等直接使用 HandyControls 的全局隐式样式，不需要逐页重复合并 `<hc:Theme />`。
+
+- 优先使用标准 WPF 控件，由 `App.xaml` 的全局隐式样式统一外观。
+- 需要 HandyControls 特有属性或模板时才改用对应 `hc:` 控件，例如 `hc:ComboBox`、`hc:TextBox`、`hc:ScrollViewer`、`hc:TabControl`。
+- 局部显式 `Style`/`Template` 会覆盖全局隐式样式；除特殊工具栏、穿透层和自绘控件外，不要复制整套 HandyControls 模板。
+- 普通标题、说明、数值和按钮文字统一用 `TextBlock`；只有确实需要 `Target`、访问键等 `Label` 语义时才使用 `Label`。HandyControls 默认把 `Label` 当作带边框的盒子控件，`Resources/HandyControlOverrides.xaml` 会在全局 `hc:Theme` 之后把它兜底覆盖为无边框文本。
+- HandyControls 的原生 `Button`/`ToggleButton`/`RepeatButton` 默认写死 `Height=28` 并居中，`MenuItem` 默认写死 `MinWidth=240` 和 `16×16` 图标槽。`Resources/HandyControlOverrides.xaml` 会保留 HCS 模板和配色，但恢复自然高度、WPF 默认拉伸对齐以及自适应菜单列；不要再把这些固定尺寸加回来。
+- 需要固定按钮尺寸时直接写在具体控件上（局部值优先于样式）；全局按钮兜底不会再添加 `MinHeight`，避免破坏倒计时箭头等明确指定小高度的控件。
+- `BooleanToVisibilityConverter` 由 `App.xaml` 提供，设置页直接使用该资源即可，不再在各页重复声明。
+- 不要再在各窗口或弹层里单独合并 `<hc:Theme />`，否则会绕开 App 级样式覆盖。
+
+## 自定义窗口 chrome
+
+所有基于 HandyControls 的独立窗口统一继承 `Ink_Canvas.Windows.HandyChromeWindow`，包括设置、OOBE、反馈、弹窗和工具窗口。
+
+基类统一负责：
+
+- `WindowWin10` 自定义标题栏样式
+- 默认 48px 非客户区高度、10px 标题边距、DPI 对齐
+- `WindowStyle.SingleBorderWindow` 与原生标题栏按钮屏蔽
+- 深浅色 `ThemeManager` 同步
+- Mica / 亚克力应用、状态切换后的重应用与 DWM 深色标志
+- 窗口级 `HandyChromeSurfaceResources` 半透明表面字典；背景生效时 `RegionBrush`、`SecondaryRegionBrush` 等自动换成低透明度画刷，无背景时回退主题不透明画刷
+- 最大化时钳制到工作区、Windows 11 Snap Layout 命中测试
+
+XAML 根节点不要再重复声明 `ShowNonClientArea="True"`、`NonClientAreaHeight="48"`、`TitleMargin="10,0,0,0"`、`UseLayoutRounding="True"` 和 `SnapsToDevicePixels="True"`。只有确实需要不同尺寸的窗口才单独覆盖对应属性。
+
+窗口构造函数完成 `InitializeComponent()` 并加载自身资源后，调用基类的 `ApplyChromeAppearance(settings)`；主题变化调用 `ApplyChromeTheme`，背景切换调用 `ApplyChromeBackdrop`。不要在每个窗口里重复实现 `WindowWin10` 查找、DWM 背景应用、状态恢复或 chrome hook。
+
+窗口需要额外处理表面画刷时，只重写 `OnChromeThemeChanged`、`OnChromeBackdropChanged` 或 `OnChromeStateChanged`，不要复制整个主题/背景流程。
+
+窗口内容最外层不要再铺整页不透明底色；需要内容承载面时统一使用 `RegionBrush` 或 `SecondaryRegionBrush`，需要完全透出窗口背景时用 `Transparent`。不要在窗口 XAML 或代码后置里另建 `...WindowBackground` 一类硬编码纯色画刷，它会盖住系统背景效果。
+
+独立 `UserControl` 页面如果自己合并了 `<hc:Theme />`，必须在加载完成后调用 `HandyChromeSurfaceResources.Attach(Resources)`，让页面级半透明画刷排在 `hc:Theme` 之后；只依赖窗口资源会被页面自己的主题字典遮住。
+
 ## ComboBox 不设置宽度
 
-所有 `<ComboBox>` 控件不得设置 `Width`、`MinWidth` 或 `MaxWidth` 属性，应让 ComboBox 根据内容自适应宽度。如果发现 ComboBox 上有这些宽度属性，应当删除。
+设置页中的 `<ComboBox>` 不得设置 `Width`、`MinWidth` 或 `MaxWidth`，应由布局和内容决定宽度。
 
-## ComboBox / 弹出控件的触摸点击（踩坑记录）
+独立弹窗或特殊工具栏面板如果因布局约束确实需要宽度，优先限制父容器，不要给 ComboBox 本身写死宽度。
 
-**症状**：触摸屏上点 ComboBox 第一下没反应、要点两下；或者下拉刚展开就收起；拖完 Slider 后点其他控件第一下也没反应。
+## ComboBox 与弹出控件的触摸点击
+
+**症状**：触摸屏上点 ComboBox 第一下没反应、需要点两下；或者下拉刚展开就收起；拖完 Slider 后点其他控件第一下也没反应。
 
 **已确认的根因和修法：**
 
 1. **不要在 TouchUp / StylusUp 上设 `e.Handled = true`**
    - WPF 触摸栈要靠这次抬起完成触摸设备与“触控转鼠标”状态复位；隧道阶段吞掉抬起，下一次触摸会沿用本次抬起点，表现为首击不中。
-   - 相关：`Ink Canvas/Helpers/SliderTouchHelper.cs`（Slider 抬起不再标记 Handled）。
+   - 相关：`Ink Canvas/Helpers/SliderTouchHelper.cs`。
 
 2. **拖动结束要释放 Thumb / 子树残留捕获**
-   - 触摸拖 Slider 时捕获通常落在 `Thumb` 上，只释放 Slider 自身不够；残留捕获会抢走下一次点击。
+   - 触摸拖 Slider 时捕获通常落在 `Thumb` 上，只释放 Slider 自身不够。
    - 相关：`SliderTouchHelper.ReleaseResidualPointerCaptures`、`GlobalTouchInput` 的新接触清理。
 
 3. **弹层内要禁用 WPF PressAndHold / Flicks 等触摸反馈**
    - 否则弹层内首下点击会被系统手势拖延或吞掉。
    - 相关：`InkCanvas.Controls/Helpers/TapClickHelper.cs` 的 `DisableStylusGestures` / `TapClickHelper`。
 
-4. **菜单/弹层在外部按下时就收起，不要等抬起**
-   - 相关：`MainWindow.DismissSubPanelsOnOutsidePress`，主窗口、浮动工具栏、chrome 窗的 `PreviewMouseDown / PreviewTouchDown / PreviewStylusDown` 都要挂。
+4. **菜单和弹层在外部按下时就收起，不要等抬起**
+   - 相关：`MainWindow.DismissSubPanelsOnOutsidePress`，主窗口、浮动工具栏和 chrome 窗的 `PreviewMouseDown / PreviewTouchDown / PreviewStylusDown` 都要挂。
 
 5. **独立调试窗里的二选一优先用 RadioButton**
-   - 这类窗口不受设置页“互斥项必须用 ComboBox”的约束；两个 `RadioButton` 不进 Popup，能直接绕开 ComboBox 的弹出层触摸问题。
-   - 相关：`Ink Canvas/Windows/RawSizeOverrideWindow.xaml`（DIP / raw 切换）。
+   - 这类窗口不受设置页“互斥项必须用 ComboBox”的约束；两个 `RadioButton` 不进 Popup，能避开 ComboBox 弹出层的触摸问题。
+   - 相关：`Ink Canvas/Windows/RawSizeOverrideWindow.xaml`。
 
-**注意**：设置页内的互斥选项仍按下面的规范使用 `ComboBox`；改 ComboBox 本身不是解法，必须保证上述触摸修复仍然生效。
+## 设置页基础结构
 
-## controls:LabeledSettingsCard — 带开关的设置卡片
+设置页根元素使用：
 
-所有需要展示 ToggleSwitch 开关的设置项，**必须**使用 `controls:LabeledSettingsCard` 控件，而不要手动用 `ui:SettingsCard` 内嵌 `ui:ToggleSwitch`。
+```xml
+<handy:SettingsPage
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
+    Title="页面标题">
+    <handy:SimpleStackPanel MaxWidth="1000"
+                            HorizontalAlignment="Stretch"
+                            Spacing="4">
+        <!-- 设置卡片 -->
+    </handy:SimpleStackPanel>
+</handy:SettingsPage>
+```
 
-**属性说明：**
+- 不再继承或引用旧 `ui:Page`。
+- 页面标题、描述和滚动容器由 `handy:SettingsPage` 统一处理，不要在页面内重复套 `ScrollViewer`。
+- 普通设置项按纵向使用 `handy:SimpleStackPanel Spacing="4"` 排布。
+- 非设置页的通用间距容器使用 `controls:SpacingStackPanel`。
+
+## controls:LabeledSettingsCard
+
+单个独立开关设置项统一使用 `controls:LabeledSettingsCard`。它由仓库内纯 WPF 控件组成，标题、说明和右侧开关一次完成。
 
 | 属性 | 类型 | 说明 |
-|------|------|------|
-| `Header` | string | 设置项标题 |
-| `Description` | string | 设置项描述（可选） |
-| `Icon` | FontIconData? | 标题图标，使用 `SegoeFluentIcons` 枚举值（可选） |
-| `IconSource` | ImageSource | 自定义图片图标（可选，优先级高于 Icon） |
-| `HeaderIcon` | object | 自定义 HeaderIcon 内容（可选，优先级最高） |
-| `IsOn` | bool | 开关状态，默认 false |
-| `SwitchName` | string | 内部 ToggleSwitch 的 Name（可选） |
-| `ShowWhen` | bool | 控制卡片可见性，为 false 时卡片折叠（可选，默认 true） |
-| `Toggled` | RoutedEventHandler | 开关状态变更事件（可选） |
+| --- | --- | --- |
+| `Header` | `string` | 设置项标题 |
+| `Description` | `string` | 设置项描述，可选 |
+| `Icon` | `object` | 字形字符串或图标元素，推荐传 `handy:SettingsIcons` 常量 |
+| `IconSource` | `ImageSource` | 图片图标，优先级高于 `Icon` |
+| `HeaderIcon` | `object` | 自定义图标元素，优先级最高 |
+| `IsOn` | `bool` | 开关状态，默认 `false` |
+| `SwitchName` | `string` | 内部 `SettingsSwitch` 的 Name |
+| `ShowWhen` | `bool` | 为 `false` 时折叠卡片 |
+| `ShowSwitchState` | `bool` | 在开关旁显示状态文字 |
+| `Toggled` | `RoutedEventHandler` | 开关变化事件 |
 
-**用法示例：**
+最简单且推荐的声明式写法：
 
 ```xml
-<!-- 最简用法 -->
-<controls:LabeledSettingsCard x:Name="CardShowCursor"
-    Header="显示画笔光标"
-    Description="绘制时显示光标位置。"
-    Icon="{x:Static ui:SegoeFluentIcons.TouchPointer}"
-    SwitchName="ToggleSwitchShowCursor" />
+<controls:LabeledSettingsCard
+    Header="{x:Static props:CanvasStrings.Canvas_HideInkOnExit}"
+    Description="{x:Static props:CanvasStrings.Canvas_HideStrokeWhenSelectingHint}"
+    Icon="{x:Static handy:SettingsIcons.Hide}"
+    SwitchName="ToggleSwitchHideStrokeWhenSelecting"
+    helpers:SettingsBinder.PropertyPath="Canvas.HideStrokeWhenSelecting" />
+```
 
-<!-- 绑定开关状态 + 事件 -->
-<controls:LabeledSettingsCard x:Name="CardAutoUpdate"
-    Header="自动检查更新"
-    Description="允许后台检查更新并下载新版本。"
-    Icon="{x:Static ui:SegoeFluentIcons.Sync}"
-    IsOn="True"
+需要联动其他控件或立即执行副作用时，再使用事件：
+
+```xml
+<controls:LabeledSettingsCard x:Name="CardEnableUpdate"
+    Header="{x:Static props:UpdateStrings.Update_AutoCheck}"
+    Icon="{x:Static handy:SettingsIcons.Sync}"
     SwitchName="ToggleSwitchAutoUpdate"
-    Toggled="CardAutoUpdate_Toggled" />
-
-<!-- 条件显示 -->
-<controls:LabeledSettingsCard x:Name="CardSomeOption"
-    Header="某选项"
-    ShowWhen="{Binding IsOn, ElementName=CardParentOption}" />
+    Toggled="CardEnableUpdate_Toggled" />
 ```
 
-## ui:SettingsCard — 通用设置卡片
+## handy:SettingsCard
 
-用于非开关类型的设置项，右侧内容区域可放置 ComboBox、Slider、Button 等任意控件。
-
-**常见用法：**
+非独立开关类设置项使用 `handy:SettingsCard`。右侧内容可以放 `ComboBox`、`Slider`、`Button` 或一个水平布局容器。
 
 ```xml
-<!-- 右侧放 ComboBox -->
-<ui:SettingsCard Header="{i18n:I18n Key=Theme_WindowBackdrop}"
-                 Description="{i18n:I18n Key=Theme_WindowBackdrop_Description}">
-    <ui:SettingsCard.HeaderIcon>
-        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.FullScreen}" />
-    </ui:SettingsCard.HeaderIcon>
-    <ComboBox x:Name="ComboBoxWindowBackdrop"
-              SelectionChanged="ComboBoxWindowBackdrop_SelectionChanged">
-        <!-- ComboBoxItem ... -->
+<handy:SettingsCard
+    Header="{x:Static props:CanvasStrings.Canvas_EraserSize}"
+    Description="{x:Static props:CanvasStrings.Canvas_EraserSizeHint}">
+    <handy:SettingsCard.HeaderIcon>
+        <handy:Icon Glyph="{x:Static handy:SettingsIcons.EraseTool}" />
+    </handy:SettingsCard.HeaderIcon>
+    <ComboBox x:Name="ComboBoxEraserSize">
+        <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_Small}" />
+        <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_Medium}" />
     </ComboBox>
-</ui:SettingsCard>
-
-<!-- 右侧放 Slider + TextBlock（显示当前值） -->
-<ui:SettingsCard Header="{i18n:I18n Key=Advanced_NibModeBoundsWidthHeader}">
-    <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-        <TextBlock x:Name="SomeSliderText" VerticalAlignment="Center" FontFamily="Consolas" TextAlignment="Right"/>
-        <Slider x:Name="SomeSlider" Width="200" Minimum="1" Maximum="50"
-                IsSnapToTickEnabled="True" TickFrequency="1" Value="5"
-                TickPlacement="None"
-                ValueChanged="SomeSlider_ValueChanged" />
-    </ikw:SimpleStackPanel>
-</ui:SettingsCard>
-
-<!-- 跳转式设置卡片（点击后导航到其他页面或打开窗口） -->
-<ui:SettingsCard Header="工具栏按钮管理"
-                 Description="请前往「工具栏」设置页面管理浮动工具栏的组件显示与排序。"
-                 IsClickEnabled="True"
-                 Click="CardFloatingBarButtons_Click">
-    <ui:SettingsCard.HeaderIcon>
-        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.ViewAll}" />
-    </ui:SettingsCard.HeaderIcon>
-</ui:SettingsCard>
+</handy:SettingsCard>
 ```
 
-**跳转式设置卡片要点：**
-- 设置 `IsClickEnabled="True"` 使卡片可点击（显示右箭头指示）
-- 通过 `Click` 事件处理导航逻辑
-- 不要在右侧内容区域放置控件
+右侧放多个控件时使用 `handy:SimpleStackPanel`：
 
-**Slider + TextBlock 后端实现：**
+```xml
+<handy:SettingsCard Header="{x:Static props:AdvancedStrings.NibModeBoundsWidthHeader}">
+    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock x:Name="SomeSliderText"
+                   VerticalAlignment="Center"
+                   FontFamily="Consolas" />
+        <Slider x:Name="SomeSlider"
+                MinWidth="180"
+                Minimum="1"
+                Maximum="50"
+                IsSnapToTickEnabled="True"
+                TickFrequency="1"
+                TickPlacement="None" />
+    </handy:SimpleStackPanel>
+</handy:SettingsCard>
+```
 
-Slider 旁的 TextBlock 用于实时显示当前值，需要在后端实现 `UpdateSliderText` 辅助方法和 `ValueChanged` 事件处理。
+需要整张卡片响应点击时使用：
 
-1. 在页面代码中添加辅助方法（每个设置页面都需要此方法）：
+```xml
+<handy:SettingsCard Header="工具栏按钮管理"
+                    Description="前往工具栏设置页面管理组件显示与排序。"
+                    IsClickEnabled="True"
+                    Click="CardFloatingBarButtons_Click">
+    <handy:SettingsCard.HeaderIcon>
+        <handy:Icon Glyph="{x:Static handy:SettingsIcons.ViewAll}" />
+    </handy:SettingsCard.HeaderIcon>
+</handy:SettingsCard>
+```
+
+## handy:SettingsExpander
+
+相关设置折叠为一组时使用 `handy:SettingsExpander`。
+
+- 组总开关直接放在 `SettingsExpander` 的内容区，使用 `handy:Switch`。
+- 带总开关的分组把 `IsExpanded` 单向绑定到总开关的 `IsOn`。
+- 子项放到 `handy:SettingsExpander.Items`，并统一使用 `handy:SettingsCard`。
+- `SettingsExpander.Items` 内不得放 `controls:LabeledSettingsCard`。
+- 没有总开关、需要默认展开的分组直接设置 `IsExpanded="True"`。
+
+```xml
+<handy:SettingsExpander
+    Header="{x:Static props:CanvasStrings.Canvas_LongPressUndoClear}"
+    Description="{x:Static props:CanvasStrings.Canvas_LongPressUndoClearHint}"
+    IsExpanded="{Binding IsOn, ElementName=ToggleSwitchLongPressUndoClear, Mode=OneWay}">
+    <handy:SettingsExpander.HeaderIcon>
+        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Undo}" />
+    </handy:SettingsExpander.HeaderIcon>
+    <handy:Switch x:Name="ToggleSwitchLongPressUndoClear"
+                  helpers:SettingsBinder.PropertyPath="Canvas.EnableLongPressUndoClear" />
+    <handy:SettingsExpander.Items>
+        <handy:SettingsCard
+            Header="{x:Static props:CanvasStrings.Canvas_LongPressUndoClearNotify}"
+            Description="{x:Static props:CanvasStrings.Canvas_LongPressUndoClearNotifyHint}"
+            IsEnabled="{Binding IsOn, ElementName=ToggleSwitchLongPressUndoClear}">
+            <handy:Switch
+                helpers:SettingsBinder.PropertyPath="Canvas.NotifyAfterLongPressUndoClear" />
+        </handy:SettingsCard>
+    </handy:SettingsExpander.Items>
+</handy:SettingsExpander>
+```
+
+## 开关控件
+
+- 设置页中的开关使用 `handy:Switch`，它继承自 WPF `ToggleButton`。
+- `controls:LabeledSettingsCard` 内部使用仓库自有的 `SettingsSwitch`。
+- 弹出面板或非设置页中的独立开关可继续使用现有 WPF `ToggleButton` 或带 `SettingsSwitchStyle` 的控件，不要为了统一外观引入新的第三方开关。
+- 不再使用 `ui:ToggleSwitch` 或任何 iNKORE 开关。
+
+## 互斥选项
+
+同一设置项存在多个互斥选项时，使用 `handy:SettingsCard` + `ComboBox`。
+
+```xml
+<handy:SettingsCard Header="{x:Static props:ThemeStrings.Theme_Label}">
+    <handy:SettingsCard.HeaderIcon>
+        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Personalize}" />
+    </handy:SettingsCard.HeaderIcon>
+    <ComboBox x:Name="ComboBoxTheme"
+              SelectionChanged="ComboBoxTheme_SelectionChanged">
+        <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Light}" />
+        <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_Dark}" />
+        <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_System}" />
+    </ComboBox>
+</handy:SettingsCard>
+```
+
+不要用两个或多个独立 `LabeledSettingsCard`、`CheckBox` 表示互斥选项。
+
+## Slider 数值显示
+
+Slider 旁显示实时数值时，在 `LoadSettings()` 设置初始值后显式刷新一次文本；在 `_isLoaded` 守卫之前更新文本，避免加载阶段漏刷。
 
 ```csharp
 private void UpdateSliderText(Slider slider, TextBlock textBlock, string format)
@@ -132,207 +257,30 @@ private void UpdateSliderText(Slider slider, TextBlock textBlock, string format)
     if (slider == null || textBlock == null) return;
     textBlock.Text = string.Format(format, slider.Value);
 }
-```
 
-2. 实现 Slider 的 `ValueChanged` 事件：
-
-```csharp
 private void SomeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
 {
     UpdateSliderText(SomeSlider, SomeSliderText, "{0:0}");
     if (!_isLoaded) return;
-    SettingsManager.Settings.SomeSection.SomeProperty = (int)e.NewValue;
+
+    SettingsManager.Settings.SomeSection.SomeValue = (int)e.NewValue;
     SettingsManager.SaveSettingsToFile();
 }
 ```
 
-**要点：**
-- `UpdateSliderText` 必须在 `if (!_isLoaded) return;` 之前调用，确保页面加载时 TextBlock 就显示初始值
-- `_isLoaded` 守卫防止页面初始化期间重复保存设置
-- 格式字符串常用值：`"{0:0}"` 整数、`"{0:F2}"` 两位小数、`"{0:0} ms"` 带单位
-- 对于浮点数 Slider，需要额外用 `Math.Round` 处理精度：
-
-```csharp
-private void SomeFloatSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-{
-    UpdateSliderText(SomeFloatSlider, SomeFloatSliderText, "{0:F2}");
-    if (!_isLoaded) return;
-    var val = Math.Round(SomeFloatSlider.Value, 2);
-    SomeFloatSlider.Value = val;
-    SettingsManager.Settings.SomeSection.SomeProperty = val;
-    SettingsManager.SaveSettingsToFile();
-}
-```
-
-3. 在 `LoadSettings()` 中设置 Slider 初始值时，`UpdateSliderText` 会自动通过 `ValueChanged` 被调用，无需手动设置 TextBlock 文本。
-
-## ui:SettingsExpander — 可展开设置组
-
-用于将多个相关设置项折叠为一组，点击可展开/收起。
-
-**结构说明：**
-
-```xml
-<ui:SettingsExpander Header="组标题"
-                     Description="组描述（可选）"
-                     IsExpanded="True">
-    <ui:SettingsExpander.HeaderIcon>
-        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.SomeIcon}" />
-    </ui:SettingsExpander.HeaderIcon>
-
-    <!-- 右侧内容区域（展开前可见），可放 ToggleSwitch 等 -->
-    <ui:ToggleSwitch x:Name="ToggleSwitchSomeOption"
-                     OnContent="{DynamicResource Common_On}"
-                     OffContent="{DynamicResource Common_Off}"
-                     Toggled="ToggleSwitchSomeOption_Toggled" />
-
-    <!-- 展开后的子项列表 -->
-    <ui:SettingsExpander.Items>
-        <ui:SettingsCard Header="子项1">
-            <!-- 子项内容 -->
-        </ui:SettingsCard>
-        <ui:SettingsCard Header="子项2">
-            <!-- 子项内容 -->
-        </ui:SettingsCard>
-    </ui:SettingsExpander.Items>
-</ui:SettingsExpander>
-```
-
-**关键规则：**
-
-1. **`ui:SettingsExpander.Items` 内的子卡片必须使用 `ui:SettingsCard`，不得使用 `controls:LabeledSettingsCard`。** 因为 `LabeledSettingsCard` 是 `UserControl`，无法作为 `SettingsExpander` 的子项正确渲染。
-2. **子项开关样式由「整组子项类型」决定（重要）**：
-   - **子项全部都是开/关**时：子项统一用左对齐的 `CheckBox`，文字写在 `CheckBox.Content` 内（不要额外用 `TextBlock`）。
-   - **子项不全是开/关**（同组还含 `ComboBox`、`Slider`、`TextBox` 等）时：开/关子项**不要用 `CheckBox`**，改用 `ui:SettingsCard Header="..."` + `ui:ToggleSwitch`（标题在左、开关在右），与同组其它子项保持一致。
-3. `SettingsExpander` 的直接内容区域（非 Items）放置 `ui:ToggleSwitch` 作为该组的总开关（居右）。
-
-**IsExpanded 属性规则：**
-
-4. **有开关的 SettingsExpander**：`IsExpanded` 必须绑定到开关的 `IsOn` 属性，实现"开则展开，关则折叠"。同时，直接内容区域的 `ui:ToggleSwitch`（非 `SettingsExpander.Items` 内的）必须加上 `d:IsOn="True"`，确保在 Visual Studio 设计器预览中处于展开状态：
-
-```xml
-<ui:SettingsExpander Header="托盘图标"
-                     IsExpanded="{Binding IsOn, ElementName=ToggleSwitchTrayIcon, Mode=OneWay}">
-    <ui:ToggleSwitch x:Name="ToggleSwitchTrayIcon" d:IsOn="True" ... />
-    <ui:SettingsExpander.Items>
-        <!-- 子项 -->
-    </ui:SettingsExpander.Items>
-</ui:SettingsExpander>
-```
-
-> 注：`d:IsOn` 属于设计时命名空间（`xmlns:d="http://schemas.microsoft.com/expression/blend/2008"`，需配合 `mc:Ignorable="d"`），仅影响设计器预览，不影响运行时行为。
-
-5. **无开关的 SettingsExpander**：`IsExpanded` 必须设为 `True`，默认展开：
-
-```xml
-<ui:SettingsExpander Header="核心文件" IsExpanded="True">
-    <ui:SettingsExpander.Items>
-        <!-- 子项 -->
-    </ui:SettingsExpander.Items>
-</ui:SettingsExpander>
-```
-
-**子项开关的正确写法（按整组子项类型二选一）：**
-
-```xml
-<!-- ✅ 情况一：整组子项全是开/关 → 主项 ToggleSwitch（居右），子项用左对齐的 CheckBox -->
-<ui:SettingsExpander Header="组标题"
-                     IsExpanded="{Binding IsOn, ElementName=ToggleSwitchGroup, Mode=OneWay}">
-    <ui:ToggleSwitch x:Name="ToggleSwitchGroup" d:IsOn="True"
-                     Toggled="ToggleSwitchGroup_Toggled" />
-    <ui:SettingsExpander.Items>
-        <ui:SettingsCard ContentAlignment="Left">
-            <CheckBox x:Name="CheckboxOption1" IsChecked="True"
-                      Content="选项1"
-                      Checked="CheckboxOption1_Changed"
-                      Unchecked="CheckboxOption1_Changed" />
-        </ui:SettingsCard>
-    </ui:SettingsExpander.Items>
-</ui:SettingsExpander>
-
-<!-- ✅ 情况二：整组子项不全是开/关（含下拉框/滑块等）→ 开关子项用 Header + ToggleSwitch -->
-<ui:SettingsExpander.Items>
-    <ui:SettingsCard Header="下拉框子项">
-        <ComboBox x:Name="ComboBoxOption1" />
-    </ui:SettingsCard>
-    <ui:SettingsCard Header="开关子项">
-        <ui:ToggleSwitch x:Name="ToggleSwitchOption1"
-                         Toggled="ToggleSwitchOption1_Toggled" />
-    </ui:SettingsCard>
-</ui:SettingsExpander.Items>
-
-<!-- ❌ 错误：不要在 CheckBox 外额外添加 TextBlock 显示标签 -->
-<ui:SettingsExpander.Items>
-    <ui:SettingsCard ContentAlignment="Left">
-        <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="选项1" VerticalAlignment="Center" />
-            <CheckBox x:Name="CheckboxOption1" IsChecked="True" />
-        </ikw:SimpleStackPanel>
-    </ui:SettingsCard>
-</ui:SettingsExpander.Items>
-
-<!-- ❌ 错误：整组子项全是开/关时不得混用 ui:ToggleSwitch（应统一为左对齐的 CheckBox） -->
-<ui:SettingsExpander.Items>
-    <ui:SettingsCard ContentAlignment="Left">
-        <CheckBox x:Name="CheckboxOption1" IsChecked="True" />
-    </ui:SettingsCard>
-    <ui:SettingsCard Header="选项2">
-        <ui:ToggleSwitch x:Name="ToggleSwitchOption2" />
-    </ui:SettingsCard>
-</ui:SettingsExpander.Items>
-
-<!-- ❌ 错误：子项中不得使用 controls:LabeledSettingsCard -->
-<ui:SettingsExpander.Items>
-    <controls:LabeledSettingsCard Header="选项1" />
-</ui:SettingsExpander.Items>
-```
-
-## 互斥选项使用 ComboBox
-
-当设置项存在两个或多个互斥选项时，**必须**使用 `ui:SettingsCard` + `ComboBox`，而不要使用多个 `controls:LabeledSettingsCard` 或多个 `CheckBox`。
-
-**互斥选项**是指同一时间只能选择一个的选项，例如"模式A / 模式B"、"启用 / 禁用 / 跟随系统"等。
-
-```xml
-<!-- ✅ 正确：互斥选项使用 ComboBox -->
-<ui:SettingsCard Header="应用主题">
-    <ui:SettingsCard.HeaderIcon>
-        <ui:FontIcon Icon="{x:Static ui:SegoeFluentIcons.Personalize}" />
-    </ui:SettingsCard.HeaderIcon>
-    <ComboBox x:Name="ComboBoxTheme"
-              SelectionChanged="ComboBoxTheme_SelectionChanged">
-        <ComboBoxItem Content="浅色" />
-        <ComboBoxItem Content="深色" />
-        <ComboBoxItem Content="跟随系统" />
-    </ComboBox>
-</ui:SettingsCard>
-
-<!-- ❌ 错误：不要用两个 ToggleSwitch 表示互斥选项 -->
-<controls:LabeledSettingsCard Header="浅色模式" ... />
-<controls:LabeledSettingsCard Header="深色模式" ... />
-
-<!-- ❌ 错误：不要用两个 CheckBox 表示互斥选项 -->
-<ui:SettingsCard ContentAlignment="Left">
-    <CheckBox Content="选项A" />
-</ui:SettingsCard>
-<ui:SettingsCard ContentAlignment="Left">
-    <CheckBox Content="选项B" />
-</ui:SettingsCard>
-```
-
-**判断标准：**
-- 选项之间互斥（选了A就不能选B）→ 用 `ComboBox`
-- 选项之间独立（A和B可以同时开/关）→ 用 `controls:LabeledSettingsCard` 或 `CheckBox`
+需要限制小数精度时，在保存前对值执行 `Math.Round`，再写回设置模型。
 
 ## 控件选择速查
 
 | 场景 | 使用控件 |
-|------|---------|
-| 带开关的设置项（独立） | `controls:LabeledSettingsCard` |
-| 互斥选项（二选一或多选一） | `ui:SettingsCard` + `ComboBox` |
-| 右侧放 Slider/Button 等 | `ui:SettingsCard` |
-| 点击后导航/跳转 | `ui:SettingsCard` + `IsClickEnabled="True"` |
-| 多个相关设置折叠为一组 | `ui:SettingsExpander` |
-| Expander 子项**全是**开/关 | `ui:SettingsCard ContentAlignment="Left"` + `CheckBox`（文字写在 `Content`） |
-| Expander 子项**混有**下拉框/滑块等 | 开关子项用 `ui:SettingsCard Header` + `ui:ToggleSwitch` |
-| Expander 子项放其他控件 | `ui:SettingsCard` |
+| --- | --- |
+| 独立开关设置项 | `controls:LabeledSettingsCard` |
+| 右侧放 ComboBox、Slider、Button | `handy:SettingsCard` |
+| 整张卡片可点击跳转 | `handy:SettingsCard IsClickEnabled="True"` |
+| 多个相关设置折叠 | `handy:SettingsExpander` |
+| 分组总开关 | `handy:Switch` |
+| 分组子项 | `handy:SettingsCard` + 对应内容控件 |
+| 互斥选项 | `handy:SettingsCard` + `ComboBox` |
+| 通用设置页根容器 | `handy:SettingsPage` |
+| 设置页纵向排布 | `handy:SimpleStackPanel` |
+| 通用弹层纵向排布 | `controls:SpacingStackPanel` |

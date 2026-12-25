@@ -657,6 +657,9 @@ namespace Ink_Canvas
         public bool UsingWhiteboard { get; set; }
         [JsonProperty("customBackgroundColor")]
         public string CustomBackgroundColor { get; set; } = "#162924";
+        /// <summary>背景样式：0=纯色，1=点阵，2=网格（对应 UInk background.pattern）。</summary>
+        [JsonProperty("customBackgroundPattern")]
+        public int CustomBackgroundPattern { get; set; } = 0;
         [JsonProperty("hyperbolaAsymptoteOption")]
         public OptionalOperation HyperbolaAsymptoteOption { get; set; } = OptionalOperation.Ask;
         [JsonProperty("isCompressPicturesUploaded")]
@@ -834,7 +837,7 @@ namespace Ink_Canvas
 
         /// <summary>
         /// 视频展台亮度（曝光度）归一化值，范围 -100..100，0 为摄像头默认。
-        /// 通过 DirectShow IAMVideoProcAmp.Brightness 写入摄像头硬件；摄像头不支持时 UI 自动禁用滑块。
+        /// 默认通过 Manual + DefaultValue 写入 IAMVideoProcAmp.Brightness；摄像头不支持时 UI 自动禁用滑块。
         /// </summary>
         [JsonProperty("videoPresenterBrightness")]
         public int VideoPresenterBrightness { get; set; } = 0;
@@ -847,7 +850,7 @@ namespace Ink_Canvas
         [JsonProperty("videoPresenterSaturation")]
         public int VideoPresenterSaturation { get; set; } = 0;
 
-        /// <summary>色温（白平衡），-100..100，0=默认。IAMVideoProcAmp.WhiteBalance，写入时切到 Manual。</summary>
+        /// <summary>色温（白平衡），-100..100，0=默认 Auto，非 0 写入 IAMVideoProcAmp.WhiteBalance Manual。</summary>
         [JsonProperty("videoPresenterWhiteBalance")]
         public int VideoPresenterWhiteBalance { get; set; } = 0;
 
@@ -1290,6 +1293,13 @@ namespace Ink_Canvas
         public int Theme { get; set; } = 2;
         [JsonProperty("windowBackdrop")]
         public string WindowBackdrop { get; set; } = "Mica";
+
+        /// <summary>
+        /// 窗口材质主题着色层的透明度。0 为完全透出系统材质，1 为完全覆盖为不透明主题色；
+        /// 默认 0.8 对齐 Fluent 亚克力的 TintOpacity。
+        /// </summary>
+        [JsonProperty("windowBackdropOpacity")]
+        public double WindowBackdropOpacity { get; set; } = 0.8;
 
         /// <summary>
         /// 拖动/缩放窗口时是否保持亚克力/模糊实时渲染。

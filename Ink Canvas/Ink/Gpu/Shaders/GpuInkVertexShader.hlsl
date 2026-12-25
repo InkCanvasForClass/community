@@ -57,6 +57,7 @@ PS_INPUT main(uint id : SV_VertexID)
     float2 templatePos = kQuadUVs[vertexIndex];
 
     output.mode = mode;
+    output.batched = 0;
 
     // Modes 2, 3, 4: single screen-space quad covering rectBounds.
     if (mode == 2 || mode == 3 || mode == 4)
@@ -74,17 +75,46 @@ PS_INPUT main(uint id : SV_VertexID)
 
     InkPoint data1;
     InkPoint data2;
+    float4 vt = viewTransform;
+    float4 vt2 = viewTransform2;
+    bool batched = false;
+    bool batchedRect = false;
     if (mode == 5)
     {
         SceneSeg seg = LoadSceneSeg(bufferOffset + itemIndex);
         data1 = LoadInkPoint(seg.i0);
         data2 = LoadInkPoint(seg.i1);
         uint c = seg.packedColor;
-        output.aux0 = float4(
+        output.inkColor = float4(
             (c & 0xFFu) / 255.0,
             ((c >> 8) & 0xFFu) / 255.0,
             ((c >> 16) & 0xFFu) / 255.0,
             ((c >> 24) & 0xFFu) / 255.0);
+        output.batched = 1;
+        batched = true;
+        batchedRect = (seg.pad & 0x80000000u) != 0;
+        if (batchedRect)
+        {
+            int nibAngle = (int)((seg.pad & 0xFFFFu) << 16) >> 16;
+            float angle = (float)nibAngle * (3.14159265358979323846 / 32767.0);
+            float cosA = cos(angle);
+            float sinA = sin(angle);
+            float a = viewTransform.x;
+            float b = viewTransform2.x;
+            float cc = viewTransform2.y;
+            float d = viewTransform.y;
+            vt = float4(
+                a * cosA + b * sinA,
+                -cc * sinA + d * cosA,
+                viewTransform.z,
+                viewTransform.w);
+            vt2 = float4(
+                -a * sinA + b * cosA,
+                cc * cosA + d * sinA,
+                viewTransform2.z,
+                viewTransform2.w);
+            output.mode = 1;
+        }
     }
     else
     {
@@ -94,17 +124,17 @@ PS_INPUT main(uint id : SV_VertexID)
     }
 
     float2 p1 = float2(
-        data1.pos.x * viewTransform.x + data1.pos.y * viewTransform2.x + viewTransform.z,
-        data1.pos.x * viewTransform2.y + data1.pos.y * viewTransform.y + viewTransform.w);
+        data1.pos.x * vt.x + data1.pos.y * vt2.x + vt.z,
+        data1.pos.x * vt2.y + data1.pos.y * vt.y + vt.w);
     float2 p2 = float2(
-        data2.pos.x * viewTransform.x + data2.pos.y * viewTransform2.x + viewTransform.z,
-        data2.pos.x * viewTransform2.y + data2.pos.y * viewTransform.y + viewTransform.w);
+        data2.pos.x * vt.x + data2.pos.y * vt2.x + vt.z,
+        data2.pos.x * vt2.y + data2.pos.y * vt.y + vt.w);
 
     // Mode 1: Swept rectangular nib rotated with the view transform (constant highlighter or variable rect nib).
-    if (mode == 1)
+    if (mode == 1 || batchedRect)
     {
-        float2 axX = float2(viewTransform.x, viewTransform2.y);
-        float2 axY = float2(viewTransform2.x, viewTransform.y);
+        float2 axX = float2(vt.x, vt2.y);
+        float2 axY = float2(vt2.x, vt.y);
         float lenX = length(axX);
         float lenY = length(axY);
         float2 u = lenX > 1e-5 ? axX / lenX : float2(1.0, 0.0);
@@ -173,13 +203,13 @@ PS_INPUT main(uint id : SV_VertexID)
 
     // Mode 0 / Mode 5: Variable-width uneven capsule (RoundCapsule).
     // Ported from Inkeys inkVertexShader.hlsl lines 364-446.
-    float det = viewTransform.x * viewTransform.y - viewTransform2.x * viewTransform2.y;
+    float det = vt.x * vt.y - vt2.x * vt2.y;
     float radiusScale = sqrt(abs(det));
     float r1 = data1.r1 * radiusScale;
     float r2 = data2.r1 * radiusScale;
 
     float maxRadius = max(r1, r2);
-    if (mode == 5)
+    if (batched)
     {
         float pad = maxRadius + 2.0;
         if (max(p1.x, p2.x) + pad < 0.0 ||

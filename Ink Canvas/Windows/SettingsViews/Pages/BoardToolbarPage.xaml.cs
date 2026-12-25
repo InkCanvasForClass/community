@@ -925,9 +925,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     return settingsGlyph;
 
                 var item = BoardToolbarRegistry.FindItem(id, VideoBooth);
-                var key = item?.IconKey;
-                if (key == null) return null;
-                return key.Value.GetType().GetProperty("Glyph")?.GetValue(key.Value) as string;
+                return item?.IconGlyph;
             }
             return null;
         }
@@ -965,7 +963,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 var mode = parameter?.ToString();
                 if (mode == "fontIcon")
                 {
-                    return !string.IsNullOrEmpty(BoardIdToIconKeyConverter.GetStableSettingsGlyph(id)) || item?.IconKey != null
+                    return !string.IsNullOrEmpty(BoardIdToIconKeyConverter.GetStableSettingsGlyph(id))
+                           || !string.IsNullOrEmpty(item?.IconGlyph)
                         ? Visibility.Visible
                         : Visibility.Collapsed;
                 }

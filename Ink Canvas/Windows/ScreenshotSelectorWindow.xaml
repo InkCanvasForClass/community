@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:props="clr-namespace:Ink_Canvas.Properties"
-        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-        xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+        xmlns:hc="https://handyorg.github.io/handycontrol"
+        xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
         Title="{x:Static props:MainWindowStrings.Main_Screenshot_WindowTitle}"
         WindowStyle="None" 
         AllowsTransparency="True" 
@@ -18,6 +18,7 @@
         MouseMove="Window_MouseMove"
         MouseLeftButtonUp="Window_MouseLeftButtonUp">
     <Window.Resources>
+        <ResourceDictionary>
         <SolidColorBrush x:Key="ScreenshotBarBackgroundBrush" Color="#F21F1F1F" />
         <SolidColorBrush x:Key="ScreenshotBarPrimaryBrush" Color="#0F9F7A" />
         <SolidColorBrush x:Key="ScreenshotBarPrimaryHoverBrush" Color="#10B981" />
@@ -36,29 +37,79 @@
                           Opacity="0.35"
                           Color="#000000" />
 
-        <Style x:Key="ScreenshotBarModeButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Static ui:ThemeKeys.DefaultButtonStyleKey}}">
+        <Style x:Key="ScreenshotBarModeButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#2D2D2D" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Height" Value="36" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="Padding" Value="14,0" />
             <Setter Property="FontSize" Value="14" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.86" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.72" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
-        <Style x:Key="ScreenshotBarActionButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Static ui:ThemeKeys.DefaultButtonStyleKey}}">
+        <Style x:Key="ScreenshotBarActionButtonStyle" TargetType="Button">
             <Setter Property="Height" Value="36" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="Padding" Value="16,0" />
             <Setter Property="FontSize" Value="14" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
-            <Style.Resources>
-                <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonForegroundKey}" Color="White" />
-                <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonForegroundPointerOverKey}" Color="White" />
-                <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonForegroundPressedKey}" Color="White" />
-            </Style.Resources>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.86" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.72" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Grid Name="MainGrid">
@@ -142,7 +193,7 @@
 
         <!-- 底部工具栏 -->
         <Border Background="{StaticResource ScreenshotBarBackgroundBrush}"
-                BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
+                BorderBrush="#33FFFFFF"
                 BorderThickness="1"
                 CornerRadius="12"
                 Padding="10"
@@ -150,11 +201,10 @@
                 VerticalAlignment="Bottom"
                 Margin="0,0,0,80"
                 Effect="{StaticResource ScreenshotBarShadow}"
-                Panel.ZIndex="1000"
-                ui:ThemeManager.RequestedTheme="Dark">
-            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="10">
+                Panel.ZIndex="1000">
+            <controls:SpacingStackPanel Orientation="Horizontal" Spacing="10">
                 <!-- 模式切换按钮 -->
-                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                <controls:SpacingStackPanel Orientation="Horizontal" Spacing="8">
                     <Button Name="RectangleModeButton"
                             Style="{StaticResource ScreenshotBarModeButtonStyle}"
                             Content="{x:Static props:MainWindowStrings.Main_Screenshot_RectangleMode}"
@@ -171,11 +221,11 @@
                             Style="{StaticResource ScreenshotBarModeButtonStyle}"
                             Content="{x:Static props:MainWindowStrings.Main_Screenshot_CameraCaptureMode}"
                             Click="CameraModeButton_Click" />
-                </ikw:SimpleStackPanel>
+                </controls:SpacingStackPanel>
 
                 <Rectangle Width="1"
                            Height="32"
-                           Fill="{DynamicResource {x:Static ui:ThemeKeys.DividerStrokeColorDefaultBrushKey}}"
+                           Fill="#33FFFFFF"
                            Margin="4,0" />
 
                 <!-- 操作按钮 -->
@@ -191,42 +241,27 @@
                 <Rectangle Name="ToolbarDividerRectangle"
                            Width="1"
                            Height="32"
-                           Fill="{DynamicResource {x:Static ui:ThemeKeys.DividerStrokeColorDefaultBrushKey}}"
+                           Fill="#33FFFFFF"
                            Margin="4,0" />
                 <Button Name="ConfirmButton"
                         Style="{StaticResource ScreenshotBarActionButtonStyle}"
                         Content="{x:Static props:MainWindowStrings.Main_Screenshot_ConfirmCapture}"
                         Background="{StaticResource ScreenshotBarPrimaryBrush}"
                         BorderBrush="{StaticResource ScreenshotBarPrimaryBrush}"
-                        Click="ConfirmButton_Click">
-                    <Button.Resources>
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPointerOverKey}" Color="#10B981" />
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPressedKey}" Color="#047857" />
-                    </Button.Resources>
-                </Button>
+                        Click="ConfirmButton_Click" />
                 <Button Name="AddToWhiteboardButton"
                         Style="{StaticResource ScreenshotBarActionButtonStyle}"
                         Content="{x:Static props:MainWindowStrings.Main_Screenshot_AddToWhiteboard}"
                         Background="{StaticResource ScreenshotBarAccentBrush}"
                         BorderBrush="{StaticResource ScreenshotBarAccentBrush}"
-                        Click="AddToWhiteboardButton_Click">
-                    <Button.Resources>
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPointerOverKey}" Color="#3B82F6" />
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPressedKey}" Color="#1D4ED8" />
-                    </Button.Resources>
-                </Button>
+                        Click="AddToWhiteboardButton_Click" />
                 <Button Name="CancelButton"
                         Style="{StaticResource ScreenshotBarActionButtonStyle}"
                         Content="{x:Static props:CommonStrings.Common_Cancel}"
                         Background="{StaticResource ScreenshotBarDangerBrush}"
                         BorderBrush="{StaticResource ScreenshotBarDangerBrush}"
-                        Click="CancelButton_Click">
-                    <Button.Resources>
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPointerOverKey}" Color="#EF4444" />
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPressedKey}" Color="#B91C1C" />
-                    </Button.Resources>
-                </Button>
-            </ikw:SimpleStackPanel>
+                        Click="CancelButton_Click" />
+            </controls:SpacingStackPanel>
         </Border>
 
         <!-- 摄像头预览区域 -->

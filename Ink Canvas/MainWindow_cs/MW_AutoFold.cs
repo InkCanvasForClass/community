@@ -1,5 +1,4 @@
 ﻿using Ink_Canvas.Helpers;
-using iNKORE.UI.WPF.Modern;
 using System;
 using System.Collections.Generic;
 using System.Threading;

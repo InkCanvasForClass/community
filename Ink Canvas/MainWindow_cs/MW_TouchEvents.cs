@@ -1,6 +1,7 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
+using Ink_Canvas.Ink.Gpu;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -2520,6 +2521,7 @@ namespace Ink_Canvas
             {
                 try
                 {
+                    _gpuInkHost?.SettleHeldPreviewNow();
                     inkCanvas.EditingMode = InkCanvasEditingMode.None;
                     var touchId = e.TouchDevice.Id;
                     var p = e.GetTouchPoint(inkCanvas).Position;
@@ -3268,7 +3270,7 @@ namespace Ink_Canvas
             if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint)
                 return;
 
-            if (isInMultiTouchMode || (!CanUseCanvasTwoFingerGesture() && !IsBoardRoamingMode)) return;
+            if (MultiTouchWritingEnabled || (!CanUseCanvasTwoFingerGesture() && !IsBoardRoamingMode)) return;
             if (IsPendingPalmGroupGestureContest()) return;
 
             bool hasMultipleManipulators = e.Manipulators.Count() >= 2;
@@ -3314,6 +3316,7 @@ namespace Ink_Canvas
                     m.ScaleAt(scale.X, scale.Y, center.X, center.Y); // 缩放
                 }
 
+                _canvasGestureDiagSource = "wpf-manipulation";
                 ApplyCanvasGestureTransformation(m, md.Scale, enableZoom);
             }
         }
@@ -3330,6 +3333,17 @@ namespace Ink_Canvas
             }
             if (_canvasGestureDeferredActive)
                 CommitDeferredCanvasGesturePreview();
+            if (selection.Count == 0)
+            {
+                GpuInkZoomDiagnostics.WarningThrottled("gesture-direct-transform-fallback",
+                    "gesture-direct-transform-fallback",
+                    $"source={_canvasGestureDiagSource} currentMode={currentMode} " +
+                    $"deferredActive={_canvasGestureDeferredActive} gpuActive={IsGpuInkActive} " +
+                    $"matrix={GpuInkZoomDiagnostics.Matrix(matrix)} " +
+                    $"scale={GpuInkZoomDiagnostics.Vector(scale)} " +
+                    $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}",
+                    300);
+            }
 
             var strokes = selection.Count > 0 ? selection : inkCanvas.Strokes;
             double angleDeg = Math.Atan2(matrix.M12, matrix.M11) * (180.0 / Math.PI);

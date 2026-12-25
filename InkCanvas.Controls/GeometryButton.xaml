@@ -15,8 +15,8 @@
         <Image x:Name="ButtonImage"
                RenderOptions.BitmapScalingMode="HighQuality"
                Margin="0,6,0,0" Height="36" Width="36" />
-        <Label x:Name="LabelControl" d:Background="Red"
-               FontSize="12" d:Height="12" d:Width="48"
-               HorizontalAlignment="Center" />
+        <TextBlock x:Name="LabelControl" d:Background="Red"
+                   FontSize="12" d:Height="12" d:Width="48"
+                   HorizontalAlignment="Center" />
     </local:SpacingStackPanel>
 </UserControl>

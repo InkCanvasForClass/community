@@ -15,8 +15,10 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Ink_Canvas;
 using Ink_Canvas.Controls;
+using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
+using Ink_Canvas.Ink.Gpu;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Newtonsoft.Json;
 using TouchSuite.RawInput;
@@ -53,7 +55,14 @@ namespace InkCanvas.Calibration.Tests
             try
             {
                 foreach (var test in new Action[] { TranslationWithAllPenStyles, TranslationWithoutManipulation,
-                    TranslationWithMultiTouchWriting, TranslationInEditingModes, IndependentSceneSwitches,
+                    PenGestureMenuSelectsMultiTouchWritingOrTwoFingerGesture, TranslationInEditingModes,
+                    IndependentSceneSwitches, GestureMenuPoliciesAgreeAcrossInputStacks,
+                    GpuPenModeHonorsGestureMenuWithoutRebuildingScene,
+                    GpuZoomSettlesCrispSurfaceAndKeepsPreviewWarm,
+                    GpuSmallSceneKeepsExactVectorPreview,
+                    AnnotationGestureToMultiTouchWritingSettlesDryInk,
+                    GpuUndoThenMultiTouchWritingUsesUndoSurface,
+                    SelectionToolbarTracksDeferredGpuPreview,
                     PinchUsesFingerCenter, RotationUsesFingerCenter, SelectedInkDoesNotMoveOtherContent,
                     GestureDiscardsTemporaryInk, RemainingFingerDoesNotResumeWriting,
                     LateManipulationDoesNotTransformAgain, CaptureLossAllowsNextGesture,
@@ -98,6 +107,7 @@ namespace InkCanvas.Calibration.Tests
                     StylusScrollPanningRules,
                     LegacyCursorAndOriginalIconMigrations,
                     MultiTouchPalmEraseAndWriteRaw,
+                    RawPenGestureMenuSelectsMultiTouchWritingOrTwoFingerGesture,
                     DesktopGestureDefersStrokeMutationUntilRelease,
                     BoothZoomDefersInkMutationUntilRelease,
                     BoothRoamingTouchDoesNotBecomeWpfInk,
@@ -112,7 +122,8 @@ namespace InkCanvas.Calibration.Tests
                     LineErasePreviewRemainsVisibleAcrossGestures,
                     LineEraseRecoversPreviewWhenOverlayWasDisabled,
                     WhiteboardExitAfterLassoPreservesDesktopAnnotationRoutingAndVisibility,
-                    VideoBoothExitAfterLassoAndEraserRestoresCleanWhiteboardAndDesktopState })
+                    VideoBoothExitAfterLassoAndEraserRestoresCleanWhiteboardAndDesktopState,
+                    EnteringWhiteboardAfterBoothDesktopExitRestoresBoardToolbar })
                 {
                     try { test(); Console.WriteLine("PASS Gesture " + test.Method.Name); }
                     catch (Exception ex)
@@ -254,18 +265,598 @@ namespace InkCanvas.Calibration.Tests
                 "Raw two-finger input depended on IsManipulationEnabled");
         }
 
-        private static void TranslationWithMultiTouchWriting()
+        private static void PenGestureMenuSelectsMultiTouchWritingOrTwoFingerGesture()
         {
             foreach (bool runtimeMultiTouch in new[] { false, true })
             {
                 var settings = TranslationSettings();
                 settings.Gesture.IsEnableMultiTouchModeBoard = true;
+                settings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+                settings.Gesture.IsEnableTwoFingerZoomBoard = true;
+                settings.Gesture.IsEnableTwoFingerRotationBoard = true;
                 using var fixture = new Fixture(settings);
                 Set(fixture.Window, "isInMultiTouchMode", runtimeMultiTouch);
+                Check(!(bool)Call(fixture.Window, "CanUseCanvasTwoFingerGesture"),
+                    $"Multi-touch writing menu must suppress two-finger gestures (runtime={runtimeMultiTouch})");
+                var before = fixture.Ink.StylusPoints[0].ToPoint();
+                fixture.Begin(new Point(300, 220), new Point(500, 220));
+                fixture.MovePair(new Point(320, 230), new Point(520, 230));
+                Check(fixture.Canvas.Strokes.Count == 1 && !Field<bool>(fixture.Window, "_canvasGestureOwnsTouchInput"),
+                    "Multi-touch writing must not enter the canvas gesture state");
+                Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 2,
+                    $"Multi-touch writing must keep both touch strokes active (runtime={runtimeMultiTouch})");
+                fixture.End();
+                Near(fixture.Ink.StylusPoints[0].ToPoint(), before,
+                    "Multi-touch writing unexpectedly transformed existing ink");
+                Check(fixture.Canvas.Strokes.Count == 3,
+                    $"Multi-touch writing must commit two independent strokes, got {fixture.Canvas.Strokes.Count - 1}");
+            }
+
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchModeBoard = false;
+                settings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+                settings.Gesture.IsEnableTwoFingerZoomBoard = false;
+                settings.Gesture.IsEnableTwoFingerRotationBoard = false;
+                using var fixture = new Fixture(settings);
+                Check((bool)Call(fixture.Window, "CanUseCanvasTwoFingerGesture"),
+                    "Two-finger gesture menu must remain available in pen mode");
                 fixture.Translate();
                 Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(240, 170),
-                    $"Multi-touch writing blocked an enabled gesture (runtime={runtimeMultiTouch})");
-                Check(fixture.Canvas.Strokes.Count == 1, "Two-finger gesture committed handwriting strokes");
+                    "Two-finger gesture menu did not transform existing ink");
+                Check(fixture.Canvas.Strokes.Count == 1,
+                    "Two-finger gesture committed temporary handwriting strokes");
+            }
+        }
+
+        private static void GestureMenuPoliciesAgreeAcrossInputStacks()
+        {
+            var settings = new Settings();
+            settings.Gesture.IsEnableMultiTouchModeBoard = false;
+            settings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+            settings.Gesture.IsEnableTwoFingerZoomBoard = false;
+            settings.Gesture.IsEnableTwoFingerRotationBoard = false;
+            settings.Gesture.IsEnableTwoFingerTranslate = false;
+            settings.Gesture.IsEnableTwoFingerZoom = false;
+            settings.Gesture.IsEnableTwoFingerRotation = false;
+            using var fixture = new Fixture(settings);
+
+            Check((bool)Call(fixture.Window, "CanUseCanvasTwoFingerGesture")
+                  && (bool)Call(fixture.Window, "ResolveTwoFingerGestureAllowed"),
+                "WPF and WinRT must both allow the selected board two-finger gesture in pen mode");
+
+            settings.Gesture.IsEnableMultiTouchModeBoard = true;
+            Check(!(bool)Call(fixture.Window, "CanUseCanvasTwoFingerGesture")
+                  && !(bool)Call(fixture.Window, "ResolveTwoFingerGestureAllowed"),
+                "WPF and WinRT must both suppress two-finger gestures on the multi-touch writing tab");
+
+            settings.Gesture.IsEnableMultiTouchModeBoard = false;
+            settings.Gesture.IsEnableTwoFingerTranslateBoard = false;
+            settings.Gesture.IsEnableTwoFingerTranslate = true;
+            Check(!(bool)Call(fixture.Window, "CanUseCanvasTwoFingerGesture")
+                  && !(bool)Call(fixture.Window, "ResolveTwoFingerGestureAllowed"),
+                "Desktop two-finger switches must not leak into board pen mode");
+
+            settings.Gesture.IsEnableTwoFingerTranslate = false;
+            settings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+            Set(fixture.Window, "isInMultiTouchMode", true);
+            Check(!(bool)Call(fixture.Window, "CanUseCanvasTwoFingerGesture")
+                  && !(bool)Call(fixture.Window, "ResolveTwoFingerGestureAllowed"),
+                "Runtime multi-touch state must suppress two-finger gestures even before settings sync");
+        }
+
+        private static void GpuPenModeHonorsGestureMenuWithoutRebuildingScene()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var gestureSettings = TranslationSettings();
+                gestureSettings.Gesture.IsEnableMultiTouchModeBoard = false;
+                gestureSettings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+                gestureSettings.Gesture.IsEnableTwoFingerZoomBoard = true;
+                gestureSettings.Gesture.IsEnableTwoFingerRotationBoard = false;
+                using (var fixture = new Fixture(gestureSettings))
+                {
+                    var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                    Check(host != null && host.IsActive, "GPU host attach failed for pen gesture test");
+                    Set(fixture.Window, "_gpuInkHost", host);
+                    try
+                    {
+                        host.FlushNow();
+                        host.WarmPreviewCache();
+                        long sceneBuilds = host.Engine.SceneCacheBuildCount;
+                        var original = fixture.Ink.StylusPoints[0].ToPoint();
+                        fixture.Begin(new Point(300, 220), new Point(500, 220));
+                        Check(Field<bool>(fixture.Window, "_canvasGestureOwnsTouchInput"),
+                            "Pen mode two-finger menu did not enter the canvas gesture");
+                        for (int i = 1; i <= 8; i++)
+                        {
+                            fixture.MovePair(new Point(300 + i * 10, 220 + i * 5),
+                                new Point(500 + i * 10, 220 + i * 5));
+                            host.FlushPendingIfNotBatched();
+                        }
+                        Check(host.HasPreviewTransform,
+                            "Pen mode two-finger gesture did not use the GPU preview transform");
+                        Check(host.Engine.SceneCacheBuildCount == sceneBuilds,
+                            "Pen mode two-finger gesture frames rebuilt the GPU scene cache");
+                        Near(fixture.Ink.StylusPoints[0].ToPoint(), original,
+                            "Pen mode gesture mutated stroke points before release");
+                        fixture.End();
+                        host.FlushPendingIfNotBatched();
+                        Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(280, 190),
+                            "Pen mode two-finger gesture did not commit its transform");
+                        Check(!host.HasPreviewTransform,
+                            "Pen mode gesture left the GPU preview transform active after release");
+                    }
+                    finally
+                    {
+                        host?.Dispose();
+                    }
+                }
+
+                var multiSettings = TranslationSettings();
+                multiSettings.Gesture.IsEnableMultiTouchModeBoard = true;
+                multiSettings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+                multiSettings.Gesture.IsEnableTwoFingerZoomBoard = true;
+                using (var fixture = new Fixture(multiSettings))
+                {
+                    var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                    Check(host != null && host.IsActive, "GPU host attach failed for multi-touch writing test");
+                    Set(fixture.Window, "_gpuInkHost", host);
+                    try
+                    {
+                        host.FlushNow();
+                        host.WarmPreviewCache();
+                        fixture.Begin(new Point(300, 220), new Point(500, 220));
+                        fixture.MovePair(new Point(320, 230), new Point(520, 230));
+                        Check(!Field<bool>(fixture.Window, "_canvasGestureOwnsTouchInput")
+                              && !host.HasPreviewTransform,
+                            "Multi-touch writing tab incorrectly started a canvas gesture preview");
+                        Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 2,
+                            "Multi-touch writing tab did not keep two independent GPU writing strokes");
+                        fixture.End();
+                        Check(fixture.Canvas.Strokes.Count == 3,
+                            "Multi-touch writing tab did not commit both strokes on the GPU path");
+                    }
+                    finally
+                    {
+                        host?.Dispose();
+                    }
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
+        private static void GpuZoomSettlesCrispSurfaceAndKeepsPreviewWarm()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchModeBoard = false;
+                settings.Gesture.IsEnableTwoFingerTranslateBoard = false;
+                settings.Gesture.IsEnableTwoFingerZoomBoard = true;
+                settings.Gesture.IsEnableTwoFingerRotationBoard = false;
+                using var fixture = new Fixture(settings);
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "GPU host attach failed for crisp zoom test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+                    long sceneBuildsBefore = host.Engine.SceneCacheBuildCount;
+
+                    fixture.Begin(new Point(300, 220), new Point(500, 220));
+                    fixture.MovePair(new Point(280, 220), new Point(520, 220));
+                    host.FlushPendingIfNotBatched();
+                    Check(host.HasPreviewTransform
+                          && (Field<bool>(host, "_showingWorldPreview")
+                              || Field<bool>(host, "_showingViewportPreview")),
+                        "Zoom gesture did not use a cached visual preview");
+                    Check(host.Engine.SceneCacheBuildCount == sceneBuildsBefore,
+                        "Zoom gesture frames rebuilt the exact GPU scene");
+
+                    fixture.End();
+                    Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(160, 136),
+                        "Zoom gesture did not commit scaled stroke coordinates");
+                    Check(Field<bool>(host, "_heldWorldPreview")
+                          && (Field<bool>(host, "_showingWorldPreview")
+                              || Field<bool>(host, "_showingViewportPreview")),
+                        "Zoom release should briefly hold the warm preview to avoid a frame hitch");
+
+                    PumpFor(TimeSpan.FromMilliseconds(720));
+                    Check(!Field<bool>(host, "_heldWorldPreview")
+                          && !Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview"),
+                        "Idle settlement left dry ink on the upscaled preview bitmap");
+                    var firstViewportBitmap =
+                        Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap");
+                    Check(firstViewportBitmap != null
+                          && !Field<bool>(host, "_worldPreviewValid")
+                          && Field<Matrix>(host, "_worldPreviewBaseMatrix").IsIdentity,
+                        "Idle settlement retained a stale whole-scene bitmap instead of the current viewport snapshot");
+                    Check(host.VisualTransform == null,
+                        "Exact dry-ink surface remained transformed after settlement");
+                    Check(host.Engine.SceneCacheBuildCount > sceneBuildsBefore,
+                        "Idle settlement did not render the exact full-resolution surface");
+                    Check(host.LastSettleKeptHeldPreview,
+                        "Idle settlement cleared the held preview before swapping in the exact surface");
+
+                    long buildsAfterSettle = host.Engine.SceneCacheBuildCount;
+                    fixture.Begin(new Point(300, 220), new Point(500, 220));
+                    fixture.MovePair(new Point(290, 225), new Point(530, 225));
+                    host.FlushPendingIfNotBatched();
+                    Check(host.HasPreviewTransform
+                          && (Field<bool>(host, "_showingWorldPreview")
+                              || Field<bool>(host, "_showingViewportPreview"))
+                          && host.Engine.SceneCacheBuildCount == buildsAfterSettle,
+                        "The next gesture did not reuse the warm preview without rebuilding the scene: " +
+                        $"transform={host.HasPreviewTransform} " +
+                        $"showingWorld={Field<bool>(host, "_showingWorldPreview")} " +
+                        $"showingViewport={Field<bool>(host, "_showingViewportPreview")} " +
+                        $"valid={Field<bool>(host, "_worldPreviewValid")} " +
+                        $"builds={host.Engine.SceneCacheBuildCount}/{buildsAfterSettle} " +
+                        $"full={Field<bool>(host, "_fullRedrawNeeded")} " +
+                        $"dirty={Field<HashSet<Stroke>>(host, "_dirtyStrokes").Count} " +
+                        $"owns={Field<bool>(fixture.Window, "_canvasGestureOwnsTouchInput")} " +
+                        $"contacts={Field<Dictionary<int, TouchDevice>>(fixture.Window, "_canvasGestureContacts").Count} " +
+                        $"dec={Field<System.Collections.ICollection>(fixture.Window, "dec").Count} " +
+                        $"mode={fixture.Canvas.EditingMode} " +
+                        $"can={Call(fixture.Window, "CanUseCanvasTwoFingerGesture")}");
+                    fixture.End();
+                    PumpFor(TimeSpan.FromMilliseconds(720));
+                    var refreshedViewportBitmap =
+                        Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap");
+                    Check(refreshedViewportBitmap != null
+                          && !ReferenceEquals(firstViewportBitmap, refreshedViewportBitmap),
+                        "Settlement reused the previous zoom generation's viewport bitmap");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
+        private static void GpuSmallSceneKeepsExactVectorPreview()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchModeBoard = false;
+                settings.Gesture.IsEnableTwoFingerTranslateBoard = false;
+                settings.Gesture.IsEnableTwoFingerZoomBoard = true;
+                settings.Gesture.IsEnableTwoFingerRotationBoard = false;
+                using var fixture = new Fixture(settings);
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "GPU host attach failed for small-scene zoom test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+                    Check(Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") == null
+                          && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap") == null,
+                        "A small ink scene allocated bitmap preview caches");
+                    long sceneBuildsBefore = host.Engine.SceneCacheBuildCount;
+
+                    fixture.Begin(new Point(300, 220), new Point(500, 220));
+                    fixture.MovePair(new Point(280, 220), new Point(520, 220));
+                    host.FlushPendingIfNotBatched();
+                    Check(host.HasPreviewTransform
+                          && !Field<bool>(host, "_visualPreviewActive")
+                          && host.VisualTransform == null,
+                        "Small ink zoom did not stay on the exact vector GPU preview path");
+                    Check(Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") == null
+                          && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap") == null,
+                        "Small ink zoom switched to a low-resolution bitmap");
+                    Check(host.Engine.SceneCacheBuildCount == sceneBuildsBefore,
+                        "Small ink exact preview rebuilt the GPU scene cache");
+
+                    fixture.End();
+                    host.FlushNow();
+                    Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(160, 136),
+                        "Small ink exact preview did not commit scaled stroke coordinates");
+                    Check(Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") == null
+                          && Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap") == null,
+                        "Small ink settlement retained bitmap preview caches");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
+        private static void AnnotationGestureToMultiTouchWritingSettlesDryInk()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchMode = false;
+                settings.Gesture.IsEnableTwoFingerTranslate = false;
+                settings.Gesture.IsEnableTwoFingerZoom = true;
+                settings.Gesture.IsEnableTwoFingerRotation = false;
+                using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
+                Set(fixture.Window, "_currentMode", 0);
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "GPU host attach failed for annotation mode test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+
+                    fixture.Begin(new Point(300, 220), new Point(500, 220));
+                    fixture.MovePair(new Point(280, 220), new Point(520, 220));
+                    fixture.End();
+                    Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(160, 136),
+                        "Annotation two-finger zoom did not commit");
+                    Check(Field<bool>(host, "_heldWorldPreview")
+                          && (Field<bool>(host, "_showingWorldPreview")
+                              || Field<bool>(host, "_showingViewportPreview")),
+                        "Annotation zoom should hold its preview until the next input mode starts");
+
+                    settings.Gesture.IsEnableMultiTouchMode = true;
+                    Call(fixture.Window, "ApplyMultiTouchModeRuntime", true);
+                    Check(!Field<bool>(host, "_heldWorldPreview")
+                          && !Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview")
+                          && host.VisualTransform == null,
+                        "Switching to multi-touch writing left annotation dry ink on the gesture preview");
+
+                    long exactBuilds = host.Engine.SceneCacheBuildCount;
+                    var dryPoint = fixture.Ink.StylusPoints[0].ToPoint();
+                    fixture.Begin(new Point(300, 220), new Point(500, 220));
+                    fixture.MovePair(new Point(320, 230), new Point(520, 230));
+                    Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 2,
+                        "Multi-touch writing did not start two independent wet strokes");
+                    Check(!Field<bool>(host, "_heldWorldPreview")
+                          && !Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview")
+                          && host.VisualTransform == null,
+                        "Multi-touch writing re-entered the old gesture preview while drawing");
+                    Check(host.Engine.SceneCacheBuildCount == exactBuilds,
+                        "Live wet strokes triggered unnecessary dry-ink GPU scene rebuilds");
+                    Near(fixture.Ink.StylusPoints[0].ToPoint(), dryPoint,
+                        "Live wet strokes moved existing annotation dry ink");
+
+                    fixture.End();
+                    Check(fixture.Canvas.Strokes.Count == 3,
+                        "Multi-touch writing after annotation gesture did not commit both strokes");
+                    Check(!Field<bool>(host, "_heldWorldPreview")
+                          && !Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview")
+                          && host.VisualTransform == null,
+                        "Committed annotation strokes re-enabled the stale gesture preview");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
+        private static void GpuUndoThenMultiTouchWritingUsesUndoSurface()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchModeBoard = true;
+                using var fixture = new Fixture(settings);
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "GPU host attach failed for undo/write test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+                    Call(fixture.Window, "BeginExternalCanvasGestureHistory");
+                    var transform = Matrix.Identity;
+                    transform.RotateAt(25, 220, 160);
+                    transform.Translate(140, 90);
+                    Call(fixture.Window, "ApplyCanvasGestureTransformation",
+                        transform, new Vector(1, 1), false, null);
+                    Call(fixture.Window, "CommitExternalCanvasGestureHistory");
+                    var transformedPoint = fixture.Ink.StylusPoints[0].ToPoint();
+                    host.FlushNow();
+
+                    var undo = Field<TimeMachine>(fixture.Window, "timeMachine").Undo();
+                    fixture.Window.ApplyHistoryToCanvas(undo);
+                    Pump();
+                    host.FlushNow();
+
+                    Call(fixture.Window, "ApplyMultiTouchModeRuntime", true);
+                    fixture.Begin(new Point(300, 250), new Point(500, 250));
+                    fixture.MovePair(new Point(340, 260), new Point(540, 260));
+                    Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 2,
+                        "Undo/write test did not activate two manual touch strokes");
+                    Check(!Field<bool>(host, "_showingWorldPreview")
+                          && !Field<bool>(host, "_showingViewportPreview")
+                          && !Field<bool>(host, "_heldWorldPreview"),
+                        "Multi-touch writing after undo re-entered the stale gesture preview");
+                    fixture.End();
+                    host.FlushNow();
+
+                    byte[] pixels = host.ReadBackPixels();
+                    int width = host.Engine.PixelWidth;
+                    int height = host.Engine.PixelHeight;
+                    double scaleX = width / Math.Max(1.0, fixture.Canvas.ActualWidth);
+                    double scaleY = height / Math.Max(1.0, fixture.Canvas.ActualHeight);
+                    byte AlphaAt(Point p)
+                    {
+                        int x = Math.Clamp((int)Math.Round(p.X * scaleX), 0, width - 1);
+                        int y = Math.Clamp((int)Math.Round(p.Y * scaleY), 0, height - 1);
+                        return pixels[(y * width + x) * 4 + 3];
+                    }
+                    Check(AlphaAt(transformedPoint) == 0,
+                        $"Undo/write left rotated ink at {transformedPoint}");
+                    Check(AlphaAt(new Point(220, 160)) > 0,
+                        "Undo/write did not restore the original dry ink");
+                    Check(AlphaAt(new Point(320, 255)) > 0,
+                        "Manual multi-touch writing after undo did not commit visible ink");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
+        private static void SelectionToolbarTracksDeferredGpuPreview()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableTwoFingerZoomOnSelection = true;
+                settings.Gesture.IsEnableTwoFingerRotationOnSelection = true;
+                using var fixture = new Fixture(settings, InkCanvasEditingMode.Select, "select");
+                var overlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+                var highlight = new VisualCanvas { Visibility = Visibility.Collapsed };
+                var toolbar = new Border { Width = 290, Height = 48, Visibility = Visibility.Collapsed };
+                Set(fixture.Window, "ImageSelectionOverlay", overlay);
+                Set(fixture.Window, "SelectedInkHighlightLayer", highlight);
+                Set(fixture.Window, "BorderStrokeSelectionControl", toolbar);
+                Set(fixture.Window, "_selectedElements", new HashSet<FrameworkElement>());
+                Set(fixture.Window, "_strokeTransformInitialPoints", new Dictionary<Stroke, StylusPointCollection>());
+                Set(fixture.Window, "_strokeTransformInitialAttributes", new Dictionary<Stroke, DrawingAttributes>());
+                Set(fixture.Window, "_elementInitialStates",
+                    new Dictionary<FrameworkElement, MainWindow.ElementTransformSnapshot>());
+
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for selection toolbar tracking test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    fixture.Canvas.Select(new StrokeCollection { fixture.Ink });
+                    fixture.Window.UpdateCompositeSelectionOverlay();
+
+                    void CheckToolbarAligned(string stage)
+                    {
+                        var bounds = (Rect)Call(fixture.Window, "GetOrientedSelectionScreenBounds");
+                        Check(!bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0,
+                            $"{stage}: oriented selection bounds are empty");
+                        double expectedLeft = (bounds.Left + bounds.Right - 290.0) * 0.5;
+                        double expectedTop = bounds.Bottom + 10.0;
+                        expectedLeft = Math.Clamp(expectedLeft, 0, fixture.Window.Width - 290.0);
+                        expectedTop = Math.Clamp(expectedTop, 0, fixture.Window.Height - 48.0);
+                        var margin = toolbar.Margin;
+                        Check(Math.Abs(margin.Left - expectedLeft) < 0.25
+                              && Math.Abs(margin.Top - expectedTop) < 0.25,
+                            $"{stage}: toolbar margin=({margin.Left:F1},{margin.Top:F1}) " +
+                            $"expected=({expectedLeft:F1},{expectedTop:F1}), obb={bounds}");
+                    }
+
+                    CheckToolbarAligned("initial selection");
+
+                    Call(fixture.Window, "PrepareCompositeTransformBaseline");
+                    Call(fixture.Window, "BeginCompositeSelectionPreview");
+                    Check(Field<bool>(fixture.Window, "_selectionPreviewSessionActive")
+                          && host.IsSelectionPreviewActive,
+                        "Selection drag did not activate the deferred GPU preview");
+                    fixture.Window.MoveCompositeSelection(new Vector(60, -35));
+                    CheckToolbarAligned("first deferred drag");
+
+                    Call(fixture.Window, "CommitCompositeTransformHistory");
+                    Call(fixture.Window, "RefreshStrokeSelectionChrome");
+                    CheckToolbarAligned("first drag commit");
+
+                    Call(fixture.Window, "PrepareCompositeTransformBaseline");
+                    Call(fixture.Window, "BeginCompositeSelectionPreview");
+                    fixture.Window.MoveCompositeSelection(new Vector(20, 15));
+                    CheckToolbarAligned("repeated deferred drag");
+                    Call(fixture.Window, "CommitCompositeTransformHistory");
+                    Call(fixture.Window, "RefreshStrokeSelectionChrome");
+                    CheckToolbarAligned("repeated drag commit");
+
+                    Call(fixture.Window, "PrepareCompositeTransformBaseline");
+                    Call(fixture.Window, "BeginCompositeSelectionPreview");
+                    var center = Field<Point>(fixture.Window, "_selectionBoxCenter");
+                    fixture.Window.ApplySelectionTwoFingerTransform(
+                        new Vector(10, 5), 1.3, 25.0, center);
+                    CheckToolbarAligned("deferred rotate and scale");
+
+                    Call(fixture.Window, "CommitCompositeTransformHistory");
+                    Call(fixture.Window, "RefreshStrokeSelectionChrome");
+                    CheckToolbarAligned("rotate and scale commit");
+                    var warmSelectionBitmap =
+                        Field<System.Windows.Media.Imaging.BitmapSource>(host, "_selectionPreviewBitmap");
+                    long buildsBeforeSettle = host.Engine.SceneCacheBuildCount;
+                    PumpFor(TimeSpan.FromMilliseconds(720));
+                    Check(!host.IsSelectionPreviewHeld
+                          && !Field<bool>(host, "_selectionPreviewDisplayed")
+                          && host.VisualTransform == null,
+                        "Selection transform stayed on the scaled preview bitmap while idle");
+                    Check(ReferenceEquals(
+                              Field<System.Windows.Media.Imaging.BitmapSource>(host, "_selectionPreviewBitmap"),
+                              warmSelectionBitmap),
+                        "Selection idle settlement discarded the warm bitmap");
+                    Check(host.Engine.SceneCacheBuildCount > buildsBeforeSettle,
+                        "Selection idle settlement did not refresh the exact surface");
+
+                    Call(fixture.Window, "PrepareCompositeTransformBaseline");
+                    Call(fixture.Window, "BeginCompositeSelectionPreview");
+                    Check(host.IsSelectionPreviewActive
+                          && !host.IsSelectionPreviewHeld
+                          && Field<bool>(host, "_selectionPreviewDisplayed")
+                          && ReferenceEquals(
+                              Field<System.Windows.Media.Imaging.BitmapSource>(host, "_selectionPreviewBitmap"),
+                              warmSelectionBitmap),
+                        "A selection gesture after idle settlement did not reuse the warm bitmap");
+                    Call(fixture.Window, "CancelSelectionGesturePreview");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
             }
         }
 
@@ -1489,6 +2080,84 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void RawPenGestureMenuSelectsMultiTouchWritingOrTwoFingerGesture()
+        {
+            foreach (bool runtimeMultiTouch in new[] { false, true })
+            {
+                var settings = TranslationSettings();
+                settings.Input.UseRawInputStack = true;
+                settings.Input.RawInputRealtimeSmoothing = false;
+                settings.Input.ContinuousCanvasInput = true;
+                settings.Gesture.IsEnableMultiTouchModeBoard = true;
+                settings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+                settings.Gesture.IsEnableTwoFingerZoomBoard = true;
+                settings.Gesture.IsEnableTwoFingerRotationBoard = true;
+                using var fixture = new Fixture(settings);
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+                Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                Set(fixture.Window, "_rawInputInitialized", true);
+                Set(fixture.Window, "isInMultiTouchMode", runtimeMultiTouch);
+
+                var beforePoint = fixture.Ink.StylusPoints[0].ToPoint();
+                var beforeCount = fixture.Canvas.Strokes.Count;
+                Check(!(bool)Call(fixture.Window, "CanStartRawCanvasGesture"),
+                    $"RawInput pen mode must suppress two-finger gestures on the multi-touch writing tab (runtime={runtimeMultiTouch})");
+                Call(fixture.Window, "HandleRawContactDown", RawContactEvent(901, "Down", 300, 220), 0L);
+                Call(fixture.Window, "HandleRawContactDown", RawContactEvent(902, "Down", 500, 220), 0L);
+                Call(fixture.Window, "HandleRawContactMove", RawContactEvent(901, "Move", 320, 230), 0L);
+                Call(fixture.Window, "HandleRawContactMove", RawContactEvent(902, "Move", 520, 230), 0L);
+                Check(!Field<bool>(fixture.Window, "_rawGestureActive")
+                      && Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 2,
+                    $"RawInput multi-touch writing did not keep both strokes active (runtime={runtimeMultiTouch})");
+                Near(fixture.Ink.StylusPoints[0].ToPoint(), beforePoint,
+                    "RawInput multi-touch writing transformed existing ink");
+                Call(fixture.Window, "HandleRawContactUp", RawContactEvent(901, "Up", 320, 230));
+                Call(fixture.Window, "HandleRawContactUp", RawContactEvent(902, "Up", 520, 230));
+                Pump();
+                Near(fixture.Ink.StylusPoints[0].ToPoint(), beforePoint,
+                    "RawInput multi-touch writing moved existing ink after release");
+                Check(fixture.Canvas.Strokes.Count == beforeCount + 2,
+                    $"RawInput multi-touch writing committed the wrong stroke count (runtime={runtimeMultiTouch})");
+            }
+
+            {
+                var settings = TranslationSettings();
+                settings.Input.UseRawInputStack = true;
+                settings.Input.RawInputRealtimeSmoothing = false;
+                settings.Input.ContinuousCanvasInput = true;
+                settings.Gesture.IsEnableMultiTouchModeBoard = false;
+                settings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+                settings.Gesture.IsEnableTwoFingerZoomBoard = false;
+                settings.Gesture.IsEnableTwoFingerRotationBoard = false;
+                using var fixture = new Fixture(settings);
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+                Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                Set(fixture.Window, "_rawInputInitialized", true);
+
+                var beforeCount = fixture.Canvas.Strokes.Count;
+                Call(fixture.Window, "HandleRawContactDown", RawContactEvent(911, "Down", 300, 220), 0L);
+                Call(fixture.Window, "HandleRawContactDown", RawContactEvent(912, "Down", 500, 220), 0L);
+                Check(Field<bool>(fixture.Window, "_rawGestureActive"),
+                    "RawInput two-finger gesture menu did not enter the gesture state in pen mode");
+                Call(fixture.Window, "HandleRawContactMove", RawContactEvent(911, "Move", 300, 220), 0L);
+                Call(fixture.Window, "HandleRawContactMove", RawContactEvent(912, "Move", 500, 220), 0L);
+                for (int i = 1; i <= 4; i++)
+                {
+                    Call(fixture.Window, "HandleRawContactMove",
+                        RawContactEvent(911, "Move", 300 + i * 10, 220 + i * 5), 0L);
+                    Call(fixture.Window, "HandleRawContactMove",
+                        RawContactEvent(912, "Move", 500 + i * 10, 220 + i * 5), 0L);
+                }
+                Call(fixture.Window, "HandleRawContactUp", RawContactEvent(911, "Up", 340, 240));
+                Call(fixture.Window, "HandleRawContactUp", RawContactEvent(912, "Up", 540, 240));
+                Pump();
+                Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(240, 170),
+                    "RawInput two-finger gesture menu did not transform existing ink");
+                Check(fixture.Canvas.Strokes.Count == beforeCount,
+                    "RawInput two-finger gesture committed temporary handwriting strokes");
+            }
+        }
+
         private static void AbortRawContactsAllowsNextStroke()
         {
             var settings = TranslationSettings();
@@ -1936,8 +2605,7 @@ namespace InkCanvas.Calibration.Tests
             Set(fixture.Window, "GridTransparencyFakeBackground",
                 new Grid { Background = Brushes.Transparent });
             Set(fixture.Window, "GridBackgroundCoverHolder", new Grid());
-            Set(fixture.Window, "<ToggleSwitchDrawShapeBorderAutoHide>k__BackingField",
-                new iNKORE.UI.WPF.Modern.Controls.ToggleSwitch { IsOn = false });
+            Set(fixture.Window, "<IsShapeBorderAutoHideEnabled>k__BackingField", false);
             Set(fixture.Window, "PenPalettePopupContent",
                 new Ink_Canvas.Controls.PenPalettePopupContent());
             Set(fixture.Window, "BoardPenPalettePopupContent",
@@ -2177,10 +2845,21 @@ namespace InkCanvas.Calibration.Tests
             var move = typeof(MainWindow).GetMethod("HandleRawContactMove", Members);
             var up = typeof(MainWindow).GetMethod("HandleRawContactUp", Members);
             int before = fixture.Canvas.Strokes.Count;
+            long sampleTicks = Stopwatch.Frequency;
+            long sampleStep = Math.Max(1L, Stopwatch.Frequency / 20_000);
 
-            downPen.Invoke(fixture.Window, new[] { RawContactEvent(71, "Down", 300, 220, 0.72f), 0L, true });
-            move.Invoke(fixture.Window, new[] { RawContactEvent(71, "Move", 330, 232, 0.91f), 0L });
-            move.Invoke(fixture.Window, new[] { RawContactEvent(71, "Move", 360, 245, 0.64f), 0L });
+            downPen.Invoke(fixture.Window, new[]
+            {
+                RawContactEvent(71, "Down", 300, 220, 0.72f), sampleTicks, true
+            });
+            move.Invoke(fixture.Window, new[]
+            {
+                RawContactEvent(71, "Move", 330, 232, 0.91f), sampleTicks + sampleStep
+            });
+            move.Invoke(fixture.Window, new[]
+            {
+                RawContactEvent(71, "Move", 360, 245, 0.64f), sampleTicks + sampleStep * 2
+            });
 
             var contacts = Field<System.Collections.IDictionary>(fixture.Window, "_rawContacts");
             var panState = contacts[71];
@@ -3268,9 +3947,9 @@ namespace InkCanvas.Calibration.Tests
             Set(fixture.Window, "_liveStrokesSnapshot", new StrokeCollection());
             var pageListField = typeof(MainWindow).GetField("blackBoardSidePageListViewObservableCollection", Members);
             pageListField.SetValue(fixture.Window, Activator.CreateInstance(pageListField.FieldType));
-            Set(fixture.Window, "BlackboardLeftSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
-            Set(fixture.Window, "BlackboardCenterSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
-            Set(fixture.Window, "BlackboardRightSidePanel", new iNKORE.UI.WPF.Controls.SimpleStackPanel());
+            Set(fixture.Window, "BlackboardLeftSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            Set(fixture.Window, "BlackboardCenterSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            Set(fixture.Window, "BlackboardRightSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
 
             var boardCover = Field<Grid>(fixture.Window, "GridBackgroundCover");
             var fakeBg = Field<Grid>(fixture.Window, "GridTransparencyFakeBackground");
@@ -3428,6 +4107,51 @@ namespace InkCanvas.Calibration.Tests
             Call(fixture.Window, "SetCurrentToolMode", InkCanvasEditingMode.EraseByPoint, null);
             Check(!Field<bool>(fixture.Window, "_rawSavedEditingModeValid"),
                 "SetCurrentToolMode must clear stale _rawSavedEditingModeValid");
+        }
+
+        private static void EnteringWhiteboardAfterBoothDesktopExitRestoresBoardToolbar()
+        {
+            var settings = new Settings();
+            settings.Canvas.UsingWhiteboard = true;
+            using var fixture = new Fixture(settings);
+            InitializeToolbarState(fixture);
+
+            Set(fixture.Window, "BlackboardLeftSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            Set(fixture.Window, "BlackboardCenterSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            Set(fixture.Window, "BlackboardRightSidePanel", new Ink_Canvas.Controls.SpacingStackPanel());
+            var pageListField = typeof(MainWindow).GetField("blackBoardSidePageListViewObservableCollection", Members);
+            pageListField.SetValue(fixture.Window, Activator.CreateInstance(pageListField.FieldType));
+
+            var previousRoot = App.RootPath;
+            var previousBoardConfigName = SettingsManager.Settings.BoardToolbarConfigName;
+            var previousRenderInBoothMode = BoardToolbarRegistry.RenderInBoothMode;
+            App.RootPath = Path.Combine(previousRoot, "booth-desktop-exit-toolbar", Guid.NewGuid().ToString("N"));
+            try
+            {
+                SettingsManager.Settings.BoardToolbarConfigName = "default";
+                BoardToolbarRegistry.SaveConfigFile("default", BoardToolbarLayoutSettings.CreateDefault());
+                BoardToolbarRegistry.SaveConfigFile("default", BoardToolbarLayoutSettings.CreateDefaultVideoBooth(), true);
+
+                // Repro: exiting the booth directly to desktop leaves the last render in Booth mode.
+                BoardToolbarRegistry.RenderInBoothMode = true;
+                Set(fixture.Window, "_isVideoPresenterSpecialMode", false);
+
+                Call(fixture.Window, "EnsureBoardToolbarMatchesCurrentMode");
+
+                Check(!BoardToolbarRegistry.RenderInBoothMode,
+                    "Entering Whiteboard must finish resetting the toolbar out of Booth mode");
+                var views = Field<Dictionary<string, FrameworkElement>>(fixture.Window, "_boardToolbarViews");
+                Check(views.ContainsKey("board.pen") && views.ContainsKey("board.videoBooth"),
+                    "Entering Whiteboard after a Booth desktop exit must rebuild normal whiteboard controls");
+                Check(!views.ContainsKey("board.boothCapture") && !views.ContainsKey("board.boothRotate"),
+                    "Stale Video Booth-only controls remained after re-entering Whiteboard");
+            }
+            finally
+            {
+                BoardToolbarRegistry.RenderInBoothMode = previousRenderInBoothMode;
+                SettingsManager.Settings.BoardToolbarConfigName = previousBoardConfigName;
+                App.RootPath = previousRoot;
+            }
         }
 
         // Initialize the WPF base only, without starting the app's hardware, plugins or background services.
@@ -3588,6 +4312,15 @@ namespace InkCanvas.Calibration.Tests
         {
             var frame = new DispatcherFrame();
             var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(20) };
+            timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+        }
+
+        private static void PumpFor(TimeSpan duration)
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = duration };
             timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
             timer.Start();
             Dispatcher.PushFrame(frame);

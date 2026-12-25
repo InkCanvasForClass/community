@@ -19,7 +19,7 @@ namespace Ink_Canvas.Controls
         {
             var button = (ToolMenuButton)d;
             if (button.LabelControl != null)
-                button.LabelControl.Content = (string)e.NewValue;
+                button.LabelControl.Text = (string)e.NewValue;
         }
 
         public string Label

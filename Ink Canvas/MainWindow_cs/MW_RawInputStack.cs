@@ -1710,6 +1710,7 @@ namespace Ink_Canvas
             // 多指书写：每个画布触点独立成笔。
             if (MultiTouchWritingEnabled)
             {
+                _gpuInkHost?.SettleHeldPreviewNow();
                 BeginRawStroke(ev.StableId, state, point, ev.Pressure01, ticks);
                 return;
             }
@@ -2299,6 +2300,7 @@ namespace Ink_Canvas
                 _isApplyingCanvasGesture = true;
                 try
                 {
+                    _canvasGestureDiagSource = "raw-touch";
                     ApplyCanvasGestureTransformation(matrix,
                         enableZoom ? new Vector(scale, scale) : new Vector(1, 1), enableZoom);
                 }

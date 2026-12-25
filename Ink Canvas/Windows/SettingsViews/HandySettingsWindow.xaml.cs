@@ -8,13 +8,9 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
-using System.Windows.Interop;
 using System.Windows.Navigation;
 using System.Windows.Threading;
-using System.Runtime.InteropServices;
 using HandyControl.Controls;
-using HandyControl.Data;
-using HandyControl.Themes;
 using Ink_Canvas.Helpers;
 using AnnouncementService = Ink_Canvas.Helpers.AnnouncementService;
 using Ink_Canvas.Plugins;
@@ -51,13 +47,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         private List<SettingsSearchEntry> _searchIndex;
         private string _pendingHighlightKey;
         private bool _updateBadgeDismissed;
-        private bool _backdropActive;
-        private bool _backdropUsesLegacyAccent;
-        private string _backdropName;
-        private WindowState _lastWindowState = WindowState.Normal;
-
         // 记录上一次应用的背景，用于区分“用户主动切换”和构造/状态变化时的重应用。
-        private bool _backdropAppliedOnce;
         private string _lastBackdropName;
 
         // 覆盖整个窗口（含标题栏）的过渡层，主题/背景切换时盖住中间帧再淡出。
@@ -65,12 +55,6 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         // 背景切换等到过渡层渲染后再执行，避免 DWM 先合成一帧新背景。
         private EventHandler _pendingBackdropApply;
-
-        // 当前实际生效的深浅色；换肤时用来判断要不要播过渡动画。
-        private bool _isDarkTheme = true;
-
-        // 窗口级（标题栏、导航区）的低透明度表面覆盖字典，页面各自有一份。
-        private ResourceDictionary _windowSurfaceOverrides;
 
         // 插件设置页由 PluginSettingsNavigationRegistry 在运行期发现：tag -> 页面类型 / 插件实例。
         private readonly Dictionary<string, Type> _dynamicPageTypes =
@@ -84,17 +68,12 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         public HandySettingsWindow()
         {
-            ApplyApplicationTheme();
+            HandyThemeHelper.Apply(SettingsManager.Settings);
             InitializeComponent();
             RootFrame.Navigated += RootFrame_Navigated;
-            ApplyHandyWindowStyle();
-            ApplySkin();
-            SourceInitialized += (_, __) => EnsureWindowHooksApplied();
-            ApplyWindowBackdrop(SettingsManager.Settings?.Appearance?.WindowBackdrop);
-
-            // 传统亚克力在构造阶段就会 EnsureHandle 创建句柄，SourceInitialized 已经过去了，
-            // 上面的订阅收不到，这里按已存在的句柄再补一次。
-            EnsureWindowHooksApplied();
+            var backdropName = SettingsManager.Settings?.Appearance?.WindowBackdrop ?? "None";
+            ApplyChromeAppearance(SettingsManager.Settings, backdropName);
+            _lastBackdropName = ChromeBackdropName;
 
             BuildNavigation();
 
@@ -106,52 +85,12 @@ namespace Ink_Canvas.Windows.SettingsViews
             Closed += OnClosed;
             PreviewKeyDown += OnPreviewKeyDown;
 
-            // 系统标题样式保留给 DWM 做任务栏动画，可见标题/边框仍全部由 hc 模板自绘。
-            // 同时接管最大化尺寸：没有 WS_CAPTION 的窗口默认会铺满整屏，连任务栏一起盖住。
-            StateChanged += OnWindowStateChanged;
-
             // 深浅色热重载：外观页切换主题、以及跟随系统主题变化时实时刷新本窗口。
             SettingsActionHub.ThemeChangeRequested += OnThemeChangeRequested;
             Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnSystemUserPreferenceChanged;
         }
 
         #region ISettingsPageHost
-
-        /// <summary>
-        /// 窗口状态变化时补回 DWM 侧背景效果，并还原 hc 的最大化补偿。
-        /// hc 的 Padding / 标题栏 +8 是按“最大化矩形比屏幕外扩一圈”设计的；
-        /// 本窗口的最大化矩形已收敛到工作区，必须还原这些补偿，否则四周会留出一圈空白。
-        /// </summary>
-        private void OnWindowStateChanged(object sender, EventArgs e)
-        {
-            bool fromMinimized = _lastWindowState == WindowState.Minimized;
-            _lastWindowState = WindowState;
-
-            if (WindowState == WindowState.Minimized) return;
-
-            SyncWindowBackdropSurface();
-            ApplyWindowFrameAppearance(_isDarkTheme, _backdropActive);
-            if (!_backdropActive) return;
-
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (WindowState != WindowState.Minimized && _backdropActive)
-                {
-                    if (_backdropUsesLegacyAccent)
-                    {
-                        Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyLegacyEffect(
-                            this, _backdropName, _isDarkTheme, forceReset: fromMinimized);
-                        EnsureWindowChromeCaption();
-                        SyncWindowBackdropSurface();
-                    }
-                    else
-                    {
-                        Ink_Canvas.Helpers.WindowBackdropHelper.ReapplyNativeEffect(this, _backdropName);
-                        ApplyDwmDarkMode(_isDarkTheme);
-                    }
-                }
-            }), DispatcherPriority.ContextIdle);
-        }
 
         public Window HostWindow => this;
 
@@ -495,25 +434,19 @@ namespace Ink_Canvas.Windows.SettingsViews
             // 亚克力（自动）在 Win11 实际就是原生亚克力（= 亚克力 11），在 Win10 实际是传统亚克力
             // （= 亚克力 10）。底层效果完全一样时只同步选项名，不重铺过渡层、不重建 WindowChrome，
             // 否则每次切换都会闪一下黑帧。
-            if (_backdropAppliedOnce &&
-                !string.IsNullOrEmpty(_backdropName) &&
-                string.Equals(
-                    Ink_Canvas.Helpers.WindowBackdropHelper.GetEffectiveBackdropKey(_backdropName, _isDarkTheme),
-                    Ink_Canvas.Helpers.WindowBackdropHelper.GetEffectiveBackdropKey(normalizedName, _isDarkTheme),
-                    StringComparison.Ordinal))
+            if (HasChromeBackdrop && UpdateChromeBackdropNameIfEquivalent(normalizedName))
             {
-                _backdropName = normalizedName;
                 _lastBackdropName = normalizedName;
                 return;
             }
 
             // 背景样式涉及 DWM 背景、窗口底色、页面表面画刷三层同时变化，不同步时会出现硬切。
             // 只有用户主动切换样式时才铺一层旧底色淡出；构造、状态变化的重应用不做动画。
-            if (_backdropAppliedOnce &&
+            if (HasChromeBackdrop &&
                 !string.Equals(_lastBackdropName, normalizedName, StringComparison.OrdinalIgnoreCase))
             {
                 _lastBackdropName = normalizedName;
-                ShowWindowTransition(GetThemeTransitionTint(_isDarkTheme));
+                ShowWindowTransition(GetThemeTransitionTint(ChromeIsDark));
 
                 // 等过渡层真正渲染上屏后再切换背景，切换完立刻开始淡出：
                 // Rendering 在渲染前触发，再排一个低于渲染优先级的任务，保证执行时层已可见。
@@ -528,7 +461,7 @@ namespace Ink_Canvas.Windows.SettingsViews
                     _pendingBackdropApply = null;
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        ApplyWindowBackdropCore(normalizedName);
+                        ApplyChromeBackdrop(normalizedName);
                         FadeWindowTransition();
                     }), DispatcherPriority.Loaded);
                 };
@@ -536,115 +469,8 @@ namespace Ink_Canvas.Windows.SettingsViews
                 return;
             }
 
-            _backdropAppliedOnce = true;
             _lastBackdropName = normalizedName;
-            ApplyWindowBackdropCore(normalizedName);
-        }
-
-        private void ApplyWindowBackdropCore(string backdropName)
-        {
-            try
-            {
-                // 与 OOBE 共用同一套名称映射：亚克力（自动）优先原生，亚克力 10/模糊强制传统。
-                // 只有效果真正生效时才把窗口背景设为透明，否则半透明表面会直接透出 DWM 白底。
-                var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(
-                    this, backdropName, _isDarkTheme);
-                _backdropName = backdropName;
-                _backdropActive = result.Applied;
-                _backdropUsesLegacyAccent = result.UsesLegacyAccent;
-                EnsureWindowChromeCaption();
-                if (!_backdropActive)
-                {
-                    SetResourceReference(BackgroundProperty, "RegionBrush");
-                }
-                else
-                {
-                    Background = Brushes.Transparent;
-                }
-
-                HandyWindowChromeHelper.Attach(this);
-                UpdateNavigationBackdrop();
-                // 无背景时必须让表面画刷回退到 hc 主题的不透明色，
-                // 否则深色主题会叠在半透明层上，窗口颜色发灰。
-                SettingsSurfaceResources.ReapplyAll(_isDarkTheme, _backdropActive);
-                SyncWindowBackdropSurface();
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 应用窗口背景失败: {ex.Message}", LogHelper.LogType.Info);
-            }
-        }
-
-        /// <summary>
-        /// The backdrop material owns its own tint. Never layer RegionBrush under an
-        /// active Blur/Acrylic/Mica backdrop, otherwise normal and maximized windows
-        /// show different base colors.
-        /// </summary>
-        private void SyncWindowBackdropSurface()
-        {
-            if (_backdropActive)
-            {
-                Background = Brushes.Transparent;
-            }
-            else
-            {
-                SetResourceReference(BackgroundProperty, "RegionBrush");
-            }
-        }
-
-        /// <summary>
-        /// hc:Window 的默认样式来自 WindowWin10，而它依赖窗口级 hc:Theme；
-        /// XAML 解析时 Style 先于 Window.Resources 求值，静态构造阶段也可能拿不到资源。
-        /// 这里在资源加载完成后显式套用一次，避免退回系统标题栏。
-        /// </summary>
-        private void ApplyHandyWindowStyle()
-        {
-            if (Style != null) return;
-            if (TryFindResource("WindowWin10") is Style windowStyle)
-            {
-                Style = windowStyle;
-                EnsureWindowChromeCaption();
-                LogHelper.WriteLogToFile("[Settings/Handy] 已应用 WindowWin10 自定义窗口样式", LogHelper.LogType.Info);
-            }
-            else
-            {
-                LogHelper.WriteLogToFile("[Settings/Handy] 未找到 WindowWin10 样式，窗口将使用系统标题栏", LogHelper.LogType.Info);
-            }
-        }
-
-        /// <summary>
-        /// 同步 HandyChromeWindow 的玻璃框模式、边框外观与非客户区背景画刷。
-        /// </summary>
-        private void EnsureWindowChromeCaption()
-        {
-            if (Style == null) return;
-            var glassMode = HandyWindowChromeHelper.GetChromeGlassMode(
-                _backdropActive, _backdropUsesLegacyAccent);
-            SetChromeGlassMode(glassMode);
-            ApplyWindowFrameAppearance(_isDarkTheme, _backdropActive);
-            if (_backdropActive)
-            {
-                NonClientAreaBackground = Brushes.Transparent;
-            }
-            else
-            {
-                SetResourceReference(NonClientAreaBackgroundProperty, "RegionBrush");
-            }
-        }
-
-        /// <summary>
-        /// 让 DWM 的深色标志跟着当前主题走。
-        /// </summary>
-        private void ApplyDwmDarkMode(bool isDark)
-        {
-            try
-            {
-                Ink_Canvas.Helpers.WindowBackdropHelper.ApplyImmersiveDarkMode(this, isDark);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 设置 DWM 深色标志异常: {ex.Message}", LogHelper.LogType.Info);
-            }
+            ApplyChromeBackdrop(normalizedName);
         }
 
         private static SolidColorBrush FreezeBrush(Color color)
@@ -652,20 +478,6 @@ namespace Ink_Canvas.Windows.SettingsViews
             var brush = new SolidColorBrush(color);
             brush.Freeze();
             return brush;
-        }
-
-        /// <summary>
-        /// 取主题画刷的颜色、替换 alpha，用于让标题栏/导航区域半透明透出 Mica。
-        /// </summary>
-        private Brush CreateTranslucentBrush(string key, byte alpha)
-        {
-            if (TryFindResource(key) is SolidColorBrush brush)
-            {
-                var c = brush.Color;
-                return FreezeBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
-            }
-
-            return Brushes.Transparent;
         }
 
         /// <summary>
@@ -689,27 +501,16 @@ namespace Ink_Canvas.Windows.SettingsViews
                 : FreezeBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
         }
 
-        #region DWM 窗口属性
-
-        private bool _windowHooksApplied;
-
-        /// <summary>
-        /// 句柄就绪后接入 HandyControls 的 WindowChrome 策略，并保留 DWM
-        /// 最小化/还原动画所需的原生窗口样式。
-        /// 不依赖 SourceInitialized：传统亚克力在构造函数里就会 EnsureHandle，事件早已过去。
-        /// </summary>
-        private void EnsureWindowHooksApplied()
+        protected override void OnChromeThemeChanged(bool isDark)
         {
-            if (_windowHooksApplied) return;
-
-            var hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return;
-
-            _windowHooksApplied = true;
-            HandyWindowChromeHelper.Attach(this);
+            UpdateSurfaceBrushes(isDark);
+            UpdateNavigationBackdrop();
         }
 
-        #endregion
+        protected override void OnChromeBackdropChanged()
+        {
+            UpdateNavigationBackdrop();
+        }
 
         /// <summary>
         /// 窗口完成首次渲染后再应用一次 DWM 背景。构造阶段（窗口尚未显示）
@@ -717,7 +518,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         /// </summary>
         private void ReapplyWindowBackdrop()
         {
-            if (!_backdropActive) return;
+            if (!ChromeBackdropActive) return;
 
             Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -725,12 +526,7 @@ namespace Ink_Canvas.Windows.SettingsViews
 
                 try
                 {
-                    var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(
-                        this, _backdropName, _isDarkTheme);
-                    _backdropActive = result.Applied;
-                    _backdropUsesLegacyAccent = result.UsesLegacyAccent;
-                    ApplyDwmDarkMode(_isDarkTheme);
-                    EnsureWindowChromeCaption();
+                    ApplyChromeBackdrop(ChromeBackdropName);
                 }
                 catch (Exception ex)
                 {
@@ -822,8 +618,6 @@ namespace Ink_Canvas.Windows.SettingsViews
 
             if (RootFrame != null)
             {
-                if (RootFrame.Content is Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage currentPage)
-                    currentPage.DetachSharedTheme();
                 RootFrame.Content = null;
                 while (RootFrame.CanGoBack)
                     RootFrame.RemoveBackEntry();
@@ -837,7 +631,6 @@ namespace Ink_Canvas.Windows.SettingsViews
             _pluginPageInfos.Clear();
             _entryOrder.Clear();
             SettingsPageCache.Clear();
-            Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage.ReleaseSharedTheme();
         }
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -1421,7 +1214,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         /// <summary>
         /// 导航栏始终与窗口背景同色（透明），页面区始终使用次级表面色：
         /// 有系统背景时该色为半透明覆盖（透出 Mica/亚克力），无背景时回退为主题不透明色。
-        /// 具体色值由 SettingsSurfaceResources 按深浅色/背景状态统一切换。
+        /// 具体色值由 HandyChromeSurfaceResources 按深浅色/背景状态统一切换。
         /// </summary>
         private void UpdateNavigationBackdrop()
         {
@@ -1435,83 +1228,9 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         #region 主题
 
-        private static bool ResolveIsDark()
-        {
-            var theme = SettingsManager.Settings?.Appearance?.Theme ?? 2;
-            if (theme == 0) return false;
-            if (theme == 1) return true;
-            return !IsSystemThemeLight();
-        }
-
-        private static void ApplyApplicationTheme()
-        {
-            ThemeManager.Current.ApplicationTheme = ResolveIsDark()
-                ? HandyControl.Themes.ApplicationTheme.Dark
-                : HandyControl.Themes.ApplicationTheme.Light;
-        }
-
         private void ApplySkin()
         {
-            try
-            {
-                bool isDark = ResolveIsDark();
-                _isDarkTheme = isDark;
-
-                // 窗口级也要有一份低透明度表面（标题栏里的按钮、导航项、搜索框），
-                // 页面各自在 OnInitialized 里合并一份，换肤时统一原地换值。
-                if (_windowSurfaceOverrides == null)
-                {
-                    _windowSurfaceOverrides = SettingsSurfaceResources.Create(isDark);
-                    Resources.MergedDictionaries.Add(_windowSurfaceOverrides);
-                }
-
-                // 最大化期间传统亚克力会被 DWM 丢掉，表面必须保持不透明主题色。
-                SettingsSurfaceResources.ReapplyAll(isDark, _backdropActive);
-
-                // 页面在 Frame 里拿不到窗口级 hc:Theme 的隐式控件样式，
-                // 会退回 App 级 iNKORE 样式（浅色下按钮白字、输入框白底）。把窗口解析到的
-                // hc 隐式样式交给 SettingsPage，页面初始化时放进自己的 Resources。
-                SettingsPage.CaptureControlStyles(this);
-
-                // HandyControls 3.7.0 没有 Skin 概念：走 WinUI 式的 RequestedTheme。
-                // App 级已合并 <hc:ThemeResources/>，改 ApplicationTheme 会让页面里的
-                // DynamicResource 画刷跟着切；窗口级再设一次保证 hc:Window 自身模板同步。
-                ThemeManager.Current.ApplicationTheme = isDark
-                    ? HandyControl.Themes.ApplicationTheme.Dark
-                    : HandyControl.Themes.ApplicationTheme.Light;
-                ThemeManager.SetRequestedTheme(this, isDark ? ElementTheme.Dark : ElementTheme.Light);
-                UpdateSurfaceBrushes(isDark);
-                if (_backdropActive)
-                {
-                    // 传统亚克力的着色取当前主题色，换肤后必须重新应用。
-                    var result = Ink_Canvas.Helpers.WindowBackdropHelper.ApplyBackdrop(this, _backdropName, isDark);
-                    _backdropActive = result.Applied;
-                    _backdropUsesLegacyAccent = result.UsesLegacyAccent;
-                }
-                UpdateNavigationBackdrop();
-                EnsureWindowChromeCaption();
-                ApplyDwmDarkMode(isDark);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"[Settings/Handy] 应用主题失败: {ex.Message}", LogHelper.LogType.Info);
-            }
-        }
-
-        private static bool IsSystemThemeLight()
-        {
-            try
-            {
-                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
-                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-                if (key?.GetValue("AppsUseLightTheme") is int value) return value > 0;
-            }
-            catch
-            {
-                // 读不到就按浅色处理。
-            }
-
-            return true;
+            ApplyChromeTheme(SettingsManager.Settings);
         }
 
         #region 主题热重载
@@ -1552,7 +1271,7 @@ namespace Ink_Canvas.Windows.SettingsViews
         /// </summary>
         public void RefreshThemeWithAnimation()
         {
-            bool wasDark = _isDarkTheme;
+            bool wasDark = ChromeIsDark;
             PlayThemeTransition(wasDark);
             ApplySkin();
         }

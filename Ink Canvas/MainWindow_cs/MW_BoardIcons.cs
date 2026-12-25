@@ -35,7 +35,7 @@ namespace Ink_Canvas
             else
             {
                 HideSubPanels();
-                LoadCustomBackgroundColor();
+                LoadCustomBackgroundColor(applyToCanvas: false);
                 UpdateBackgroundButtonsState();
                 AnimationsHelper.ShowPopupWithSlideAndFade(BackgroundPalette);
                 _popupManager?.BringToFront(BackgroundPalette);
@@ -53,11 +53,15 @@ namespace Ink_Canvas
 
             if (currentMode == 1)
             {
-                GridBackgroundCover.Background = new SolidColorBrush(defaultWhiteboardColor);
-                UpdateRGBSliders(defaultWhiteboardColor);
                 CustomBackgroundColor = defaultWhiteboardColor;
+                CustomBackgroundPattern = 0;
                 string colorHex = $"#{defaultWhiteboardColor.R:X2}{defaultWhiteboardColor.G:X2}{defaultWhiteboardColor.B:X2}";
                 Settings.Canvas.CustomBackgroundColor = colorHex;
+                Settings.Canvas.CustomBackgroundPattern = 0;
+                ApplyBackgroundPresentation(defaultWhiteboardColor, 0);
+                UpdateRGBSliders(defaultWhiteboardColor);
+                UpdateBackgroundPatternButtonsState();
+                UpdateColorPreviewFromSliders();
                 SaveSettingsToFile();
             }
 
@@ -78,11 +82,15 @@ namespace Ink_Canvas
 
             if (currentMode == 1)
             {
-                GridBackgroundCover.Background = new SolidColorBrush(defaultBlackboardColor);
-                UpdateRGBSliders(defaultBlackboardColor);
                 CustomBackgroundColor = defaultBlackboardColor;
+                CustomBackgroundPattern = 0;
                 string colorHex = $"#{defaultBlackboardColor.R:X2}{defaultBlackboardColor.G:X2}{defaultBlackboardColor.B:X2}";
                 Settings.Canvas.CustomBackgroundColor = colorHex;
+                Settings.Canvas.CustomBackgroundPattern = 0;
+                ApplyBackgroundPresentation(defaultBlackboardColor, 0);
+                UpdateRGBSliders(defaultBlackboardColor);
+                UpdateBackgroundPatternButtonsState();
+                UpdateColorPreviewFromSliders();
                 SaveSettingsToFile();
             }
 
@@ -103,11 +111,15 @@ namespace Ink_Canvas
 
             if (currentMode == 1)
             {
-                GridBackgroundCover.Background = new SolidColorBrush(darkModeColor);
-                UpdateRGBSliders(darkModeColor);
                 CustomBackgroundColor = darkModeColor;
+                CustomBackgroundPattern = 0;
                 string colorHex = $"#{darkModeColor.R:X2}{darkModeColor.G:X2}{darkModeColor.B:X2}";
                 Settings.Canvas.CustomBackgroundColor = colorHex;
+                Settings.Canvas.CustomBackgroundPattern = 0;
+                ApplyBackgroundPresentation(darkModeColor, 0);
+                UpdateRGBSliders(darkModeColor);
+                UpdateBackgroundPatternButtonsState();
+                UpdateColorPreviewFromSliders();
                 SaveSettingsToFile();
             }
 
@@ -154,16 +166,54 @@ namespace Ink_Canvas
             ApplyCustomBackgroundColor(selectedColor);
         }
 
-        private void UpdateColorPreviewFromSliders()
+        private void BackgroundPatternBtn_Click(object sender, RoutedEventArgs e)
         {
-            if (BackgroundColorPreview != null)
+            if (sender is not FrameworkElement { Tag: string tag }
+                || !int.TryParse(tag, out int pattern))
+                return;
+            CustomBackgroundPattern = NormalizeBackgroundPattern(pattern);
+            if (TryGetBackgroundPreviewColor(out var previewColor))
+                ApplyCustomBackgroundColor(previewColor, showNotification: false);
+            else
             {
-                Color previewColor = Color.FromRgb(
+                UpdateBackgroundPatternButtonsState();
+                UpdateColorPreviewFromSliders();
+            }
+        }
+
+        private void BackgroundColorPresetBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: string tag }
+                && BackgroundPatternVisual.TryParseHexRgb(tag, out var color))
+                ApplyCustomBackgroundColor(color, showNotification: false);
+        }
+
+        private bool TryGetBackgroundPreviewColor(out Color color)
+        {
+            if (BackgroundRSlider != null
+                && BackgroundGSlider != null
+                && BackgroundBSlider != null)
+            {
+                color = Color.FromRgb(
                     (byte)BackgroundRSlider.Value,
                     (byte)BackgroundGSlider.Value,
-                    (byte)BackgroundBSlider.Value
-                );
-                BackgroundColorPreview.Background = new SolidColorBrush(previewColor);
+                    (byte)BackgroundBSlider.Value);
+                return true;
+            }
+            color = default;
+            return false;
+        }
+
+        private void UpdateColorPreviewFromSliders()
+        {
+            if (TryGetBackgroundPreviewColor(out var previewColor))
+            {
+                if (BackgroundPalettePopupContent != null)
+                    BackgroundPalettePopupContent.SetPreviewAppearance(
+                        previewColor, CustomBackgroundPattern);
+                else if (BackgroundColorPreview != null)
+                    BackgroundColorPreview.Background =
+                        CreateBackgroundBrush(previewColor, CustomBackgroundPattern);
             }
         }
 
@@ -225,6 +275,9 @@ namespace Ink_Canvas
         /// </summary>
         private Color? CustomBackgroundColor { get; set; }
 
+        /// <summary>当前背景样式：0=纯色，1=点阵，2=网格。</summary>
+        private int CustomBackgroundPattern { get; set; }
+
         /// <summary>
         /// 更新颜色预览框的颜色
         /// </summary>
@@ -235,26 +288,28 @@ namespace Ink_Canvas
                 (byte)gSlider.Value,
                 (byte)bSlider.Value
             );
-            colorPreview.Background = new SolidColorBrush(previewColor);
+            colorPreview.Background = CreateBackgroundBrush(previewColor, CustomBackgroundPattern);
         }
 
         /// <summary>
         /// 应用自定义背景颜色
         /// </summary>
-        private void ApplyCustomBackgroundColor(Color color)
+        private void ApplyCustomBackgroundColor(Color color, bool showNotification = true)
         {
             // 保存当前选择的颜色
             CustomBackgroundColor = color;
+            CustomBackgroundPattern = NormalizeBackgroundPattern(CustomBackgroundPattern);
 
             // 将颜色转换为十六进制字符串并保存到设置中
             string colorHex = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
             Settings.Canvas.CustomBackgroundColor = colorHex;
+            Settings.Canvas.CustomBackgroundPattern = CustomBackgroundPattern;
 
             // 只在白板或黑板模式下应用自定义背景色
             if (currentMode == 1) // 白板或黑板模式
             {
                 // 设置白板/黑板模式下的背景
-                GridBackgroundCover.Background = new SolidColorBrush(color);
+                ApplyBackgroundPresentation(color, CustomBackgroundPattern);
                 // 背景亮度变化后同步调整时间和一言的文字颜色，避免同色看不清
                 UpdateWatermarkForegroundByBackground();
             }
@@ -263,21 +318,22 @@ namespace Ink_Canvas
             SaveSettingsToFile();
 
             // 立即更新界面
-            if (BackgroundPalette != null)
-            {
-                UpdateBackgroundButtonsState();
-                UpdateRGBSliders(color); // 更新RGB滑块的值
-            }
+            UpdateBackgroundButtonsState();
+            UpdateRGBSliders(color);
+            UpdateBackgroundPatternButtonsState();
+            UpdateColorPreviewFromSliders();
 
             // 显示提示信息
-            ShowNotification(string.Format(MainWindowStrings.Main_Board_CustomBgApplied, colorHex));
+            if (showNotification)
+                ShowNotification(string.Format(MainWindowStrings.Main_Board_CustomBgApplied, colorHex));
         }
 
         /// <summary>
         /// 从设置中加载自定义背景色
         /// </summary>
-        private void LoadCustomBackgroundColor()
+        private void LoadCustomBackgroundColor(bool applyToCanvas = true)
         {
+            CustomBackgroundPattern = NormalizeBackgroundPattern(Settings.Canvas.CustomBackgroundPattern);
             if (!string.IsNullOrEmpty(Settings.Canvas.CustomBackgroundColor))
             {
                 try
@@ -327,18 +383,31 @@ namespace Ink_Canvas
                 }
             }
 
+            // 当前页可能来自 UInk，颜色/图案体现在实际画布 brush 上；
+            // 打开菜单或模式切换时不能拿全局设置把它覆盖回纯色。
+            if (currentMode == 1 && _activeBackgroundColor.HasValue
+                && GridBackgroundCover.Background is SolidColorBrush or DrawingBrush)
+            {
+                CustomBackgroundColor = _activeBackgroundColor.Value;
+                CustomBackgroundPattern = NormalizeBackgroundPattern(_activeBackgroundPattern);
+            }
+
             // 只在白板或黑板模式下应用自定义背景色
-            if (currentMode == 1 && CustomBackgroundColor.HasValue) // 白板或黑板模式
+            if (applyToCanvas && currentMode == 1 && CustomBackgroundColor.HasValue) // 白板或黑板模式
             {
                 // 设置白板/黑板模式下的背景
-                GridBackgroundCover.Background = new SolidColorBrush(CustomBackgroundColor.Value);
-
-                // 更新RGB滑块的值（如果调色板已经创建）
-                if (BackgroundPalette != null && BackgroundPalette.Visibility == Visibility.Visible)
-                {
-                    UpdateRGBSliders(CustomBackgroundColor.Value);
-                }
+                ApplyBackgroundPresentation(CustomBackgroundColor.Value, CustomBackgroundPattern);
             }
+
+            UpdateBackgroundPatternButtonsState();
+            if (CustomBackgroundColor.HasValue)
+                UpdateRGBSliders(CustomBackgroundColor.Value);
+            UpdateColorPreviewFromSliders();
+        }
+
+        private void UpdateBackgroundPatternButtonsState()
+        {
+            BackgroundPalettePopupContent?.SetBackgroundPattern(CustomBackgroundPattern);
         }
 
         /// <summary>
@@ -410,15 +479,8 @@ namespace Ink_Canvas
                 inkCanvas.Children.Clear();
                 ClearAllSelection();
             }
-            else
-            {
-                // 保存非笔画元素（如图片）
-                var preservedElements = PreserveNonStrokeElements();
-                inkCanvas.Children.Clear();
-                // 恢复非笔画元素
-                RestoreNonStrokeElements(preservedElements);
-                ClearSecAgentSceneElements();
-            }
+            if (inkCanvas.Strokes.Count == 0)
+                _gpuInkHost?.ReleaseEmptySurfaceNow();
         }
         /// <summary>
         /// 处理删除墨迹和历史记录图标点击事件，清空画布内容和时间机器历史
@@ -438,7 +500,8 @@ namespace Ink_Canvas
             if (TryBlockFrozenPageMutation("清除冻结页面内容")) return;
             PenIcon_Click(null, null);
             SymbolIconDelete_MouseUp(null, null);
-            if (!Settings.Canvas.ClearCanvasAndClearTimeMachine) timeMachine.ClearStrokeHistory();
+            timeMachine.ClearStrokeHistory();
+            if (currentMode != 0) ReleaseWhiteboardPageMemory(CurrentWhiteboardIndex);
 
             // Editable SecAgent rows/lines are children rather than InkCanvas strokes.
             ClearSecAgentSceneElements();
@@ -451,14 +514,10 @@ namespace Ink_Canvas
                 inkCanvas.Children.Clear();
                 ClearAllSelection();
             }
-            else
+            if (inkCanvas.Strokes.Count == 0)
             {
-                // 保存非笔画元素（如图片）
-                var preservedElements = PreserveNonStrokeElements();
-                inkCanvas.Children.Clear();
-                // 恢复非笔画元素
-                RestoreNonStrokeElements(preservedElements);
-                ClearSecAgentSceneElements();
+                _gpuInkHost?.ReleaseEmptySurfaceNow();
+                ScheduleExplicitClearMemoryTrim();
             }
         }
 
@@ -502,6 +561,9 @@ namespace Ink_Canvas
             if (BackgroundRSlider != null) BackgroundRSlider.Value = color.R;
             if (BackgroundGSlider != null) BackgroundGSlider.Value = color.G;
             if (BackgroundBSlider != null) BackgroundBSlider.Value = color.B;
+            if (BackgroundRValue != null) BackgroundRValue.Text = color.R.ToString();
+            if (BackgroundGValue != null) BackgroundGValue.Text = color.G.ToString();
+            if (BackgroundBValue != null) BackgroundBValue.Text = color.B.ToString();
         }
     }
 }

@@ -49,7 +49,7 @@ namespace Ink_Canvas.Windows
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            ThemeHelper.ApplyTheme(this, SettingsManager.Settings);
+            HandyThemeHelper.ApplyToWindow(this, SettingsManager.Settings);
 
             Left = Math.Max(SystemParameters.WorkArea.Left + 16,
                 SystemParameters.WorkArea.Right - ActualWidth - 24);

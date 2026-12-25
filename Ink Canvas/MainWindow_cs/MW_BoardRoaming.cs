@@ -1068,7 +1068,7 @@ namespace Ink_Canvas
         private void BoardRoamingTwoFingerZoom_Toggled(object sender, RoutedEventArgs e)
         {
             if (_isSyncingBoardRoamingToggles) return;
-            var toggle = sender as iNKORE.UI.WPF.Modern.Controls.ToggleSwitch;
+            var toggle = sender as Ink_Canvas.Controls.SettingsSwitch;
             if (toggle == null) return;
             Settings.Gesture.IsEnableTwoFingerZoomRoaming = toggle.IsOn;
             SaveSettingsToFile();
@@ -1077,7 +1077,7 @@ namespace Ink_Canvas
         private void BoardRoamingTwoFingerRotation_Toggled(object sender, RoutedEventArgs e)
         {
             if (_isSyncingBoardRoamingToggles) return;
-            var toggle = sender as iNKORE.UI.WPF.Modern.Controls.ToggleSwitch;
+            var toggle = sender as Ink_Canvas.Controls.SettingsSwitch;
             if (toggle == null) return;
             Settings.Gesture.IsEnableTwoFingerRotationRoaming = toggle.IsOn;
             SaveSettingsToFile();

@@ -1,3 +1,4 @@
+using Ink_Canvas.Helpers;
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -10,7 +11,8 @@ using System.Windows.Threading;
 namespace Ink_Canvas.Windows
 {
     /// <summary>
-    /// Base class for custom-chrome HandyControls windows (Settings, OOBE, OOBE Preset).
+    /// Shared custom-chrome base for HandyControls windows.
+    /// Owns the WindowWin10 title bar style, theme/backdrop synchronization, and native chrome hooks.
     /// Prevents HandyControl.Controls.Window from inflating maximized Padding / NonClientAreaHeight,
     /// keeps a single managed WindowChrome instance, strips WS_SYSMENU so native caption buttons
     /// never duplicate the custom WPF buttons, clamps maximized bounds to rcWork, and fixes
@@ -50,6 +52,12 @@ namespace Ink_Canvas.Windows
         private Button _maxButton;
         private Button _restoreButton;
         private Button _hoveredSnapButton;
+        private ResourceDictionary _chromeSurfaceResources;
+        private Brush _chromeBackdropSurfaceBrush = Brushes.Transparent;
+        private bool _chromeAppearanceInitialized;
+        private bool _chromeBackdropReapplyQueued;
+        private bool _chromeBackdropReapplyFromMinimized;
+        private WindowState _chromeLastWindowState = WindowState.Normal;
 
         static HandyChromeWindow()
         {
@@ -73,9 +81,355 @@ namespace Ink_Canvas.Windows
         public HandyChromeWindow()
         {
             WindowStyle = WindowStyle.SingleBorderWindow;
+            ShowNonClientArea = true;
+            NonClientAreaHeight = 48.0;
+            TitleMargin = new Thickness(10.0, 0.0, 0.0, 0.0);
+            UseLayoutRounding = true;
+            SnapsToDevicePixels = true;
             EnsureManagedChrome();
             CoerceValue(PaddingProperty);
             CoerceValue(BorderThicknessProperty);
+        }
+
+        /// <summary>当前窗口是否按深色主题渲染。</summary>
+        public bool ChromeIsDark { get; private set; } = true;
+
+        /// <summary>当前窗口是否成功应用了系统背景或传统亚克力。</summary>
+        public bool ChromeBackdropActive { get; private set; }
+
+        /// <summary>当前背景是否使用传统 AccentPolicy 路径。</summary>
+        public bool ChromeBackdropUsesLegacyAccent { get; private set; }
+
+        /// <summary>当前窗口记录的背景名称。</summary>
+        public string ChromeBackdropName { get; private set; } = "None";
+
+        /// <summary>窗口是否已经完成首次外观初始化。</summary>
+        public bool HasChromeAppearance => _chromeAppearanceInitialized;
+
+        /// <summary>窗口是否已经应用过至少一次背景。</summary>
+        public bool HasChromeBackdrop { get; private set; }
+
+        /// <summary>
+        /// 应用窗口外观。首次调用负责主题、WindowWin10 样式和背景初始化，
+        /// 后续调用按当前设置刷新主题与背景。
+        /// </summary>
+        protected bool ApplyChromeAppearance(Ink_Canvas.Settings settings)
+        {
+            return ApplyChromeAppearance(
+                settings,
+                settings?.Appearance?.WindowBackdrop ?? "None");
+        }
+
+        /// <summary>应用窗口外观，并指定本次要应用的背景名称。</summary>
+        protected bool ApplyChromeAppearance(
+            Ink_Canvas.Settings settings,
+            string backdropName)
+        {
+            _chromeAppearanceInitialized = true;
+            ApplyChromeThemeCore(settings, reapplyBackdrop: false);
+            ApplyChromeBackdropCore(
+                backdropName,
+                WindowBackdropHelper.ResolveConfiguredBackdropOpacity(settings));
+            return ChromeIsDark;
+        }
+
+        /// <summary>重新解析并应用主题，同时刷新当前背景。</summary>
+        protected bool ApplyChromeTheme(Ink_Canvas.Settings settings)
+        {
+            return ApplyChromeThemeCore(settings, reapplyBackdrop: _chromeAppearanceInitialized);
+        }
+
+        /// <summary>
+        /// 应用指定背景。只在窗口外观已初始化后调用；返回本次 DWM 应用结果。
+        /// </summary>
+        internal WindowBackdropHelper.WindowBackdropResult ApplyChromeBackdrop(string backdropName)
+        {
+            return ApplyChromeBackdropCore(backdropName);
+        }
+
+        /// <summary>
+        /// 只刷新当前背景的着色透明度；原生材质无需重设 DWM 属性，
+        /// 传统 AccentPolicy 也只更新 GradientColor，避免拖动设置滑杆时闪黑帧。
+        /// </summary>
+        internal void RefreshChromeBackdrop(double? opacity = null)
+        {
+            if (!_chromeAppearanceInitialized || !HasChromeBackdrop) return;
+
+            var resolvedOpacity = WindowBackdropHelper.NormalizeBackdropOpacity(
+                opacity ?? WindowBackdropHelper.ResolveConfiguredBackdropOpacity());
+            if (!ChromeBackdropActive)
+            {
+                SyncChromeSurface();
+                return;
+            }
+
+            if (!ChromeBackdropUsesLegacyAccent)
+            {
+                _chromeBackdropSurfaceBrush = WindowBackdropHelper.GetBackdropSurfaceBrush(
+                    this,
+                    ChromeBackdropName,
+                    ChromeIsDark,
+                    resolvedOpacity,
+                    new WindowBackdropHelper.WindowBackdropResult(true, false));
+                SyncChromeSurface();
+                return;
+            }
+
+            var wasActive = ChromeBackdropActive;
+            var applied = WindowBackdropHelper.ReapplyLegacyEffect(
+                this,
+                ChromeBackdropName,
+                ChromeIsDark,
+                resolvedOpacity,
+                forceReset: false);
+            ChromeBackdropActive = applied;
+            ChromeBackdropUsesLegacyAccent = applied;
+            _chromeBackdropSurfaceBrush = applied
+                ? WindowBackdropHelper.GetBackdropSurfaceBrush(
+                    this,
+                    ChromeBackdropName,
+                    ChromeIsDark,
+                    resolvedOpacity,
+                    new WindowBackdropHelper.WindowBackdropResult(true, true))
+                : Brushes.Transparent;
+
+            if (wasActive != applied)
+            {
+                EnsureChromeSurfaceResources(ChromeIsDark);
+                SetChromeGlassMode(HandyWindowChromeHelper.GetChromeGlassMode(applied, applied));
+                ApplyWindowFrameAppearance(ChromeIsDark, applied);
+            }
+
+            SyncChromeSurface();
+        }
+
+        /// <summary>
+        /// 两种背景名称在当前系统/主题下对应同一底层效果时，只更新记录的名称，
+        /// 不重建 WindowChrome，也不重设 DWM 属性。
+        /// </summary>
+        public bool UpdateChromeBackdropNameIfEquivalent(string backdropName)
+        {
+            var normalizedName = NormalizeBackdropName(backdropName);
+            if (!string.Equals(
+                    WindowBackdropHelper.GetEffectiveBackdropKey(ChromeBackdropName, ChromeIsDark),
+                    WindowBackdropHelper.GetEffectiveBackdropKey(normalizedName, ChromeIsDark),
+                    StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            ChromeBackdropName = normalizedName;
+            return true;
+        }
+
+        /// <summary>派生窗口在当前主题变化后更新自身表面资源。</summary>
+        protected virtual void OnChromeThemeChanged(bool isDark)
+        {
+        }
+
+        /// <summary>派生窗口在当前背景变化后更新自身表面资源。</summary>
+        protected virtual void OnChromeBackdropChanged()
+        {
+        }
+
+        /// <summary>派生窗口在还原/最大化状态变化后执行自己的尺寸处理。</summary>
+        protected virtual void OnChromeStateChanged(bool fromMinimized)
+        {
+        }
+
+        private static string NormalizeBackdropName(string backdropName)
+        {
+            return string.IsNullOrWhiteSpace(backdropName) ? "None" : backdropName.Trim();
+        }
+
+        private bool ApplyChromeThemeCore(
+            Ink_Canvas.Settings settings,
+            bool reapplyBackdrop)
+        {
+            ChromeIsDark = HandyThemeHelper.ApplyToWindow(this, settings);
+            EnsureHandyWindowStyle();
+            EnsureChromeSurfaceResources(ChromeIsDark);
+            OnChromeThemeChanged(ChromeIsDark);
+
+            if (reapplyBackdrop && HasChromeBackdrop)
+            {
+                ApplyChromeBackdropCore(
+                    ChromeBackdropName,
+                    WindowBackdropHelper.ResolveConfiguredBackdropOpacity(settings));
+            }
+            else
+            {
+                SyncChromeSurface();
+                ApplyWindowFrameAppearance(ChromeIsDark, ChromeBackdropActive);
+                ApplyImmersiveDarkMode();
+            }
+
+            return ChromeIsDark;
+        }
+
+        private WindowBackdropHelper.WindowBackdropResult ApplyChromeBackdropCore(
+            string backdropName,
+            double? opacity = null)
+        {
+            var normalizedName = NormalizeBackdropName(backdropName);
+            var resolvedOpacity = WindowBackdropHelper.NormalizeBackdropOpacity(
+                opacity ?? WindowBackdropHelper.ResolveConfiguredBackdropOpacity());
+            ChromeBackdropName = normalizedName;
+            HasChromeBackdrop = true;
+
+            WindowBackdropHelper.WindowBackdropResult result;
+            try
+            {
+                result = WindowBackdropHelper.ApplyBackdrop(
+                    this,
+                    normalizedName,
+                    ChromeIsDark,
+                    resolvedOpacity);
+            }
+            catch (Exception ex)
+            {
+                result = new WindowBackdropHelper.WindowBackdropResult(false, false);
+                LogHelper.WriteLogToFile(
+                    $"[HandyChrome] 应用背景失败 ({normalizedName}): {ex.Message}",
+                    LogHelper.LogType.Info);
+            }
+
+            ChromeBackdropActive = result.Applied;
+            ChromeBackdropUsesLegacyAccent = result.UsesLegacyAccent;
+            EnsureHandyWindowStyle();
+            EnsureChromeSurfaceResources(ChromeIsDark);
+            _chromeBackdropSurfaceBrush = WindowBackdropHelper.GetBackdropSurfaceBrush(
+                this,
+                normalizedName,
+                ChromeIsDark,
+                resolvedOpacity,
+                result);
+
+            var glassMode = HandyWindowChromeHelper.GetChromeGlassMode(
+                ChromeBackdropActive,
+                ChromeBackdropUsesLegacyAccent);
+            SetChromeGlassMode(glassMode);
+            ApplyWindowFrameAppearance(ChromeIsDark, ChromeBackdropActive);
+            SyncChromeSurface();
+            ApplyImmersiveDarkMode();
+            HandyWindowChromeHelper.Attach(this);
+            OnChromeBackdropChanged();
+            return result;
+        }
+
+        private void EnsureChromeSurfaceResources(bool isDark)
+        {
+            if (!_chromeAppearanceInitialized) return;
+
+            if (_chromeSurfaceResources == null)
+            {
+                _chromeSurfaceResources = HandyChromeSurfaceResources.Create(
+                    isDark,
+                    ChromeBackdropActive);
+                Resources.MergedDictionaries.Add(_chromeSurfaceResources);
+            }
+
+            HandyChromeSurfaceResources.ReapplyAll(isDark, ChromeBackdropActive);
+        }
+
+        private void EnsureHandyWindowStyle()
+        {
+            if (TryFindResource("WindowWin10") is Style windowStyle &&
+                !ReferenceEquals(Style, windowStyle))
+            {
+                Style = windowStyle;
+            }
+        }
+
+        private void SyncChromeSurface()
+        {
+            if (ChromeBackdropActive)
+            {
+                var surfaceBrush = _chromeBackdropSurfaceBrush ?? Brushes.Transparent;
+                Background = surfaceBrush;
+                // 根 Border 已在整窗铺过主题着色层，标题栏再铺一次会叠成双层透明度。
+                NonClientAreaBackground = Brushes.Transparent;
+                return;
+            }
+
+            SetResourceReference(BackgroundProperty, "RegionBrush");
+            SetResourceReference(NonClientAreaBackgroundProperty, "RegionBrush");
+        }
+
+        private void ApplyImmersiveDarkMode()
+        {
+            try
+            {
+                WindowBackdropHelper.ApplyImmersiveDarkMode(this, ChromeIsDark);
+            }
+            catch
+            {
+                // Older Windows versions do not support immersive dark mode.
+            }
+        }
+
+        private void QueueChromeBackdropStateReapply(bool fromMinimized)
+        {
+            if (!HasChromeBackdrop || !ChromeBackdropActive ||
+                WindowState == WindowState.Minimized || !IsLoaded)
+            {
+                return;
+            }
+
+            _chromeBackdropReapplyFromMinimized |= fromMinimized;
+            if (_chromeBackdropReapplyQueued) return;
+            _chromeBackdropReapplyQueued = true;
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _chromeBackdropReapplyQueued = false;
+                var wasMinimized = _chromeBackdropReapplyFromMinimized;
+                _chromeBackdropReapplyFromMinimized = false;
+
+                if (!HasChromeBackdrop || !ChromeBackdropActive ||
+                    WindowState == WindowState.Minimized)
+                {
+                    return;
+                }
+
+                if (ChromeBackdropUsesLegacyAccent)
+                {
+                    var opacity = WindowBackdropHelper.ResolveConfiguredBackdropOpacity();
+                    var applied = WindowBackdropHelper.ReapplyLegacyEffect(
+                        this,
+                        ChromeBackdropName,
+                        ChromeIsDark,
+                        opacity,
+                        forceReset: wasMinimized);
+                    ChromeBackdropActive = applied;
+                    ChromeBackdropUsesLegacyAccent = applied;
+                    EnsureChromeSurfaceResources(ChromeIsDark);
+                    _chromeBackdropSurfaceBrush = applied
+                        ? WindowBackdropHelper.GetBackdropSurfaceBrush(
+                            this,
+                            ChromeBackdropName,
+                            ChromeIsDark,
+                            opacity,
+                            new WindowBackdropHelper.WindowBackdropResult(true, true))
+                        : Brushes.Transparent;
+                    SetChromeGlassMode(HandyWindowChromeHelper.GetChromeGlassMode(
+                        applied,
+                        applied));
+                    ApplyWindowFrameAppearance(ChromeIsDark, applied);
+                    SyncChromeSurface();
+                    return;
+                }
+
+                WindowBackdropHelper.ReapplyNativeEffect(this, ChromeBackdropName);
+                _chromeBackdropSurfaceBrush = WindowBackdropHelper.GetBackdropSurfaceBrush(
+                    this,
+                    ChromeBackdropName,
+                    ChromeIsDark,
+                    WindowBackdropHelper.ResolveConfiguredBackdropOpacity(),
+                    new WindowBackdropHelper.WindowBackdropResult(true, false));
+                SyncChromeSurface();
+                ApplyImmersiveDarkMode();
+            }), DispatcherPriority.ContextIdle);
         }
 
         private static Brush CreateFrozenBrush(byte a, byte r, byte g, byte b)
@@ -258,6 +612,7 @@ namespace Ink_Canvas.Windows
             // Let HandyControl.Controls.Window attach its hook first, then attach ours
             // so WPF's LIFO HwndSource hook dispatch calls ChromeWndProc first.
             base.OnSourceInitialized(e);
+            EnsureHandyWindowStyle();
 
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
@@ -278,6 +633,8 @@ namespace Ink_Canvas.Windows
 
         protected override void OnStateChanged(EventArgs e)
         {
+            var fromMinimized = _chromeLastWindowState == WindowState.Minimized;
+            _chromeLastWindowState = WindowState;
             ClearSnapButtonHover();
 
             double savedNonClientHeight = _baseNonClientAreaHeight;
@@ -306,6 +663,15 @@ namespace Ink_Canvas.Windows
                     hwnd, ResizeMode, triggerFrameChanged: false);
                 ScheduleClearRegionIfNeeded(hwnd);
             }
+
+            if (_chromeAppearanceInitialized)
+            {
+                SyncChromeSurface();
+                ApplyWindowFrameAppearance(ChromeIsDark, ChromeBackdropActive);
+                QueueChromeBackdropStateReapply(fromMinimized);
+            }
+
+            OnChromeStateChanged(fromMinimized);
         }
 
         protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)

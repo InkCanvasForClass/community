@@ -13,6 +13,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -58,6 +59,8 @@ namespace Ink_Canvas
         private bool _isBoothCameraComboBoxUpdating;
         // 亮度滑块程序化赋值保护，避免回写设置/触发硬件写入的反馈循环
         private bool _isBoothBrightnessSliderUpdating;
+        // 首帧落属性/切换设备期间作废旧属性应用，避免旧请求落到新采集图。
+        private int _boothCameraPropertyRefreshGeneration;
         // 摄像头属性设置保存防抖：拖动滑块时 ValueChanged 高频触发，
         // SaveSettingsToFile 是同步序列化+写盘的阻塞操作，每次都写会卡 UI。
         // 用 DispatcherTimer debounce：拖动停止后 400ms 才写一次。
@@ -895,6 +898,8 @@ namespace Ink_Canvas
                 }
 
                 // 停止 VideoCaptureElement 预览，释放 DirectShow 图
+                Interlocked.Increment(ref _boothCameraPropertyRefreshGeneration);
+                VideoPresenterFullCanvasImage?.ResetVideoFrameTracking();
                 try { VideoPresenterFullCanvasImage?.Stop(); }
                 catch (Exception ex)
                 {
@@ -1615,6 +1620,10 @@ namespace Ink_Canvas
             _cameraService = CameraServiceFactory.Create();
             _cameraService.FrameReceived += CameraService_FrameReceived;
             _cameraService.ErrorOccurred += CameraService_ErrorOccurred;
+            if (_cameraService is DirectShowCameraService directShowCamera)
+            {
+                directShowCamera.ActivePreviewPropertyWriter = TryWriteBoothCameraPropertyToActivePreview;
+            }
             // 恢复上次退出时保存的展台旋转角度（0..3），使预览/拍照方向与应用保持一致
             _cameraService.RotationAngle = NormalizeBoothRotationAngle(Settings?.Canvas?.VideoPresenterRotationAngle ?? 0);
             SyncBoothResolutionToCameraService();
@@ -1810,6 +1819,40 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[Booth] MediaOpened 处理失败（隐藏占位文字/启用拍照按钮）: {ex.Message}", LogHelper.LogType.Info);
+            }
+        }
+
+        /// <summary>
+        /// 首个真实采集帧到达后，再把当前属性写入正在出图的采集 Filter。
+        /// 部分摄像头驱动会在 Start() 时重置 IAMVideoProcAmp / IAMCameraControl，
+        /// 因此仅依赖预览启动前的独立探测图会留下驱动自己的偏亮/偏暗默认状态。
+        /// </summary>
+        private async void VideoPresenterFullCanvasImage_FirstFramePresented(object sender, EventArgs e)
+        {
+            var service = _cameraService;
+            if (!_isVideoPresenterSpecialMode
+                || _boothProviderCameraActive
+                || service == null
+                || sender != VideoPresenterFullCanvasImage)
+                return;
+
+            int generation = Interlocked.Increment(ref _boothCameraPropertyRefreshGeneration);
+            try
+            {
+                foreach (var binding in BoothPropBindings)
+                {
+                    if (generation != Volatile.Read(ref _boothCameraPropertyRefreshGeneration)
+                        || !_isVideoPresenterSpecialMode
+                        || service != _cameraService)
+                        return;
+                    if (!service.IsCameraPropertySupported(binding.prop)) continue;
+                    await service.ApplyCameraPropertyAsync(binding.prop);
+                }
+                LogHelper.WriteLogToFile("[Booth] 首帧后已重新应用摄像头属性", LogHelper.LogType.Info);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[Booth] 首帧后重应用摄像头属性失败: {ex.Message}", LogHelper.LogType.Warning);
             }
         }
 
@@ -3152,6 +3195,8 @@ namespace Ink_Canvas
                 }
 
                 // 1) 停掉 DirectShow 预览（若正在播放），避免两路画面叠加
+                Interlocked.Increment(ref _boothCameraPropertyRefreshGeneration);
+                VideoPresenterFullCanvasImage?.ResetVideoFrameTracking();
                 try { VideoPresenterFullCanvasImage?.Stop(); }
                 catch (Exception ex)
                 {
@@ -3499,6 +3544,9 @@ namespace Ink_Canvas
                     LogHelper.LogType.Warning);
                 return Task.FromResult(false);
             }
+
+            VideoPresenterFullCanvasImage.ResetVideoFrameTracking();
+            Interlocked.Increment(ref _boothCameraPropertyRefreshGeneration);
 
             // 确保 VideoCaptureElement 可见：
             // InsertPhotoToCanvas 拍照后会把 VideoCaptureElement.Visibility 设为 Collapsed（替换为冻结照片）。
@@ -4699,6 +4747,46 @@ namespace Ink_Canvas
         }
 
         /// <summary>
+        /// 展台全屏预览由另一条 FilterGraph 出图时，把属性写入转发给正在预览的采集 Filter。
+        /// 写入请求来自后台任务，因此先切回 UI 线程再访问 WPFMediaKit 控件。
+        /// </summary>
+        private bool TryWriteBoothCameraPropertyToActivePreview(
+            BoothCameraProperty property,
+            CameraHardwareWrite write)
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                try
+                {
+                    return (bool)Dispatcher.Invoke(
+                        new Func<bool>(() => TryWriteBoothCameraPropertyToActivePreview(property, write)));
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            if (!_isVideoPresenterSpecialMode
+                || _boothProviderCameraActive
+                || VideoPresenterFullCanvasImage?.IsVideoFrameReady != true)
+                return false;
+
+            if (write.IsVideoProcAmp)
+            {
+                return VideoPresenterFullCanvasImage.QueueVideoProcAmp(
+                    (VideoProcAmpProperty)write.NativeProperty,
+                    write.HardwareValue,
+                    write.UseAuto ? VideoProcAmpFlags.Auto : VideoProcAmpFlags.Manual);
+            }
+
+            return VideoPresenterFullCanvasImage.QueueCameraControl(
+                (CameraControlProperty)write.NativeProperty,
+                write.HardwareValue,
+                write.UseAuto ? CameraControlFlags.Auto : CameraControlFlags.Manual);
+        }
+
+        /// <summary>
         /// 探测当前摄像头支持的属性，把保存的属性值应用到硬件，并刷新滑块启用状态。
         /// 在摄像头枚举/切换后调用。FilterGraphNoThread 不抢占设备，可与 VideoCaptureElement 流式预览共存。
         /// </summary>
@@ -4707,17 +4795,20 @@ namespace Ink_Canvas
             if (_cameraService == null) return;
             try
             {
-                // 把保存的属性值同步到 service（探测成功后 setter 会触发应用；这里也显式 Apply 一次）
+                Interlocked.Increment(ref _boothCameraPropertyRefreshGeneration);
+                VideoPresenterFullCanvasImage?.ResetVideoFrameTracking();
+
+                // 先探测新设备的能力与范围，再把保存值写进去。反过来做会在切换摄像头时
+                // 先把新设置打到旧设备的属性图上，随后 Probe 又释放旧图，形成无意义的竞争。
+                await _cameraService.ProbeCameraPropertiesAsync();
+
                 foreach (var b in BoothPropBindings)
                 {
                     int saved = GetBoothPropFromSettings(b.prop);
                     _cameraService.SetCameraPropertyValue(b.prop, saved);
                 }
 
-                await _cameraService.ProbeCameraPropertiesAsync();
-
-                // 探测完成后 ProbeCameraPropertiesAsync 内部已应用所有已支持属性一次；
-                // 这里对每个支持的属性再做一次幂等应用，确保切换摄像头后值落地
+                // 探测后统一落一次当前值，确保驱动范围变化后仍使用当前设置。
                 foreach (var b in BoothPropBindings)
                 {
                     if (_cameraService.IsCameraPropertySupported(b.prop))

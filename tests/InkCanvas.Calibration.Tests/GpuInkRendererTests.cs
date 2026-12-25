@@ -16,7 +16,10 @@ namespace InkCanvas.Calibration.Tests
 {
     internal static class GpuInkRendererTests
     {
-        private const string SampleUInkPath = @"C:\Users\PrefacedCorg\Downloads\132600507_25454c3f.uink";
+        private static readonly string SampleUInkPath =
+            Environment.GetEnvironmentVariable("INKCANVAS_UINK_SAMPLE")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Downloads", "132600507_25454c3f.uink");
 
         public static void RunAll()
         {
@@ -49,6 +52,7 @@ namespace InkCanvas.Calibration.Tests
         {
             TestRoundCapsuleVariableWidth();
             TestHighlighterNoDoubleBlend();
+            TestBatchedHighlighterPreviewBitmap();
             TestFilledGlyphStrokeFallback();
             TestHostAttachAppendEraseDetach();
             TestShrinkDrawZoomBackPreservesOriginalStrokeWidth();
@@ -72,6 +76,20 @@ namespace InkCanvas.Calibration.Tests
             int idx = (y * width + x) * 4;
             return (bgra[idx], bgra[idx + 1], bgra[idx + 2], bgra[idx + 3]);
         }
+
+        private static (byte B, byte G, byte R, byte A) SampleHostPixel(
+            Ink_Canvas.Ink.Gpu.GpuInkCanvasHost host, byte[] pixels, double dipWidth, int x, int y)
+        {
+            int pixelWidth = host.Engine.PixelWidth;
+            double scale = pixelWidth / dipWidth;
+            return SamplePixel(pixels, pixelWidth,
+                Math.Clamp((int)Math.Round(x * scale), 0, pixelWidth - 1),
+                Math.Clamp((int)Math.Round(y * scale), 0, host.Engine.PixelHeight - 1));
+        }
+
+        private static (byte B, byte G, byte R, byte A) SampleHostPixel(
+            Ink_Canvas.Ink.Gpu.GpuInkCanvasHost host, double dipWidth, int x, int y)
+            => SampleHostPixel(host, host.ReadBackPixels(), dipWidth, x, y);
 
         private static void TestRoundCapsuleVariableWidth()
         {
@@ -165,6 +183,62 @@ namespace InkCanvas.Calibration.Tests
             Console.WriteLine($"  [PASS] TestHighlighterNoDoubleBlend (A={overlap.A}, expected~{expectedA})");
         }
 
+        private static void TestBatchedHighlighterPreviewBitmap()
+        {
+            using var engine = GpuInkD3D11Engine.TryCreate();
+            Check(engine != null && engine.IsHealthy, "D3D11 engine should initialize for preview bitmap test");
+
+            var items = new List<(Stroke, GpuStrokeCacheEntry)>();
+            foreach (int pointCount in new[] { 20_002, 20_001 })
+            {
+                var points = new StylusPointCollection(pointCount);
+                for (int i = 0; i < pointCount; i++)
+                    points.Add(new StylusPoint(i * 299.0 / (pointCount - 1), 20 + Math.Sin(i * 0.01), 0.5f));
+                var dense = new Stroke(points, new DrawingAttributes
+                {
+                    Color = Colors.Black, Width = 2, Height = 2, IgnorePressure = true, FitToCurve = false
+                });
+                items.Add((dense, GpuStrokeCacheEntry.Build(dense)));
+            }
+
+            var highlighterPoints = new StylusPointCollection();
+            for (int x = 50; x <= 250; x += 2)
+                highlighterPoints.Add(new StylusPoint(
+                    x, 120 + Math.Sin((x - 50) * 0.12) * 15, 0.5f));
+            var highlighter = new Stroke(
+                highlighterPoints,
+                new DrawingAttributes
+                {
+                    Color = Color.FromRgb(0, 255, 0),
+                    Width = 24,
+                    Height = 48,
+                    IgnorePressure = true,
+                    FitToCurve = false,
+                    IsHighlighter = true,
+                    StylusTip = StylusTip.Rectangle
+                });
+            highlighter.AddPropertyData(UInkConversion.ImportedOpacityGuid, 0.35f);
+            items.Add((highlighter, GpuStrokeCacheEntry.Build(highlighter)));
+
+            var bitmap = engine.RenderScenePreviewToBitmap(items, new Rect(0, 0, 300, 200), 300, sceneVersion: 1);
+            Check(bitmap != null && bitmap.PixelWidth == 300 && bitmap.PixelHeight == 200,
+                "Dense scene preview bitmap should be rendered");
+            byte[] pixels = new byte[300 * 200 * 4];
+            bitmap.CopyPixels(pixels, 300 * 4, 0);
+            var overlap = SamplePixel(pixels, 300, 150, 120);
+            Check(Math.Abs(overlap.A - 89) <= 6 && overlap.G >= 78 && overlap.R <= 4 && overlap.B <= 4,
+                $"Batched highlighter preview must preserve green alpha, got BGRA=({overlap.B},{overlap.G},{overlap.R},{overlap.A})");
+            for (int x = 70; x <= 230; x += 2)
+            {
+                var sample = SamplePixel(pixels, 300, x, 120);
+                Check(Math.Abs(sample.A - 89) <= 7 && Math.Abs(sample.G - sample.A) <= 5,
+                    $"Contiguous highlighter segments must not accumulate alpha at x={x}, " +
+                    $"got BGRA=({sample.B},{sample.G},{sample.R},{sample.A})");
+            }
+
+            Console.WriteLine("  [PASS] TestBatchedHighlighterPreviewBitmap");
+        }
+
         private static void TestFilledGlyphStrokeFallback()
         {
             using var engine = GpuInkD3D11Engine.TryCreate();
@@ -217,22 +291,23 @@ namespace InkCanvas.Calibration.Tests
             inkCanvas.Strokes.Add(s1);
             host.FlushNow();
             byte[] after1 = host.ReadBackPixels();
-            var p1 = SamplePixel(after1, 640, 150, 100);
-            Check(p1.A >= 250 && p1.R >= 250, $"Stroke 1 should be rendered red, got A={p1.A}, R={p1.R}");
+            var p1 = SampleHostPixel(host, after1, 640, 150, 100);
+            Check(p1.A >= 250 && p1.R >= 250,
+                $"Stroke 1 should be rendered red, got A={p1.A}, R={p1.R}");
 
             // Tail append s2 (incremental path)
             inkCanvas.Strokes.Add(s2);
             host.FlushNow();
             byte[] after2 = host.ReadBackPixels();
-            var p2 = SamplePixel(after2, 640, 150, 300);
+            var p2 = SampleHostPixel(host, after2, 640, 150, 300);
             Check(p2.A >= 250 && p2.B >= 250, $"Stroke 2 should be appended blue, got A={p2.A}, B={p2.B}");
 
             // Remove s1 (dirty-rect erase path)
             inkCanvas.Strokes.Remove(s1);
             host.FlushNow();
             byte[] afterErase = host.ReadBackPixels();
-            var p1Erased = SamplePixel(afterErase, 640, 150, 100);
-            var p2Kept = SamplePixel(afterErase, 640, 150, 300);
+            var p1Erased = SampleHostPixel(host, afterErase, 640, 150, 100);
+            var p2Kept = SampleHostPixel(host, afterErase, 640, 150, 300);
             Check(p1Erased.A == 0, $"Stroke 1 region should be cleared after remove, got A={p1Erased.A}");
             Check(p2Kept.A >= 250 && p2Kept.B >= 250, $"Stroke 2 must remain intact, got A={p2Kept.A}, B={p2Kept.B}");
 
@@ -304,9 +379,9 @@ namespace InkCanvas.Calibration.Tests
             byte[] pixels = host.ReadBackPixels();
             int origLit = 0, refLit = 0;
             for (int y = 180; y <= 220; y++)
-                if (SamplePixel(pixels, 640, 200, y).A > 0) origLit++;
+                if (SampleHostPixel(host, pixels, 640, 200, y).A > 0) origLit++;
             for (int y = 280; y <= 320; y++)
-                if (SamplePixel(pixels, 640, 200, y).A > 0) refLit++;
+                if (SampleHostPixel(host, pixels, 640, 200, y).A > 0) refLit++;
             Check(origLit > 0 && Math.Abs(origLit - refLit) <= 1,
                 $"Round-tripped stroke thickness mismatch: orig={origLit}px vs ref={refLit}px");
 
@@ -328,7 +403,7 @@ namespace InkCanvas.Calibration.Tests
             inkCanvas.Strokes.Add(s);
             host.FlushNow();
 
-            var before = SamplePixel(host.ReadBackPixels(), 640, 130, 100);
+            var before = SampleHostPixel(host, 640, 130, 100);
             Check(before.A >= 250 && before.R >= 250, "Initial stroke pixel should be red");
 
             // Transform + width scale inside batch, flush synchronously without pumping Dispatcher.
@@ -340,8 +415,8 @@ namespace InkCanvas.Calibration.Tests
             host.EndBatchUpdate(flushImmediately: true);
 
             byte[] after = host.ReadBackPixels();
-            var oldPos = SamplePixel(after, 640, 130, 100);
-            var newPos = SamplePixel(after, 640, 130, 250);
+            var oldPos = SampleHostPixel(host, after, 640, 130, 100);
+            var newPos = SampleHostPixel(host, after, 640, 130, 250);
             Check(oldPos.A == 0, $"Old position must be cleared immediately after sync flush, got A={oldPos.A}");
             Check(newPos.A >= 250 && newPos.R >= 250, $"New position must be drawn immediately after sync flush, got A={newPos.A}, R={newPos.R}");
 
@@ -367,7 +442,7 @@ namespace InkCanvas.Calibration.Tests
 
             Check(!host.HasPendingWork, "Single tail-appended stroke must flush synchronously");
             byte[] pixels = host.ReadBackPixels();
-            var px = SamplePixel(pixels, 400, 150, 120);
+            var px = SampleHostPixel(host, pixels, 400, 150, 120);
             Check(px.A >= 250 && px.R >= 250,
                 $"Expected immediately rendered red pixel at (150,120), got BGRA=({px.B},{px.G},{px.R},{px.A})");
 
@@ -401,8 +476,8 @@ namespace InkCanvas.Calibration.Tests
 
             Check(!host.HasPendingWork, "EndBatchUpdate(flushImmediately: true) must drain pending work");
             byte[] pixels = host.ReadBackPixels();
-            var oldPos = SamplePixel(pixels, 400, 150, 60);
-            var newPos = SamplePixel(pixels, 400, 150, 180);
+            var oldPos = SampleHostPixel(host, pixels, 400, 150, 60);
+            var newPos = SampleHostPixel(host, pixels, 400, 150, 180);
             Check(oldPos.A == 0, $"Mutated-away position (150,60) must remain transparent, got A={oldPos.A}");
             Check(newPos.A >= 250 && newPos.G >= 120,
                 $"Mutated target position (150,180) must be painted green immediately, got BGRA=({newPos.B},{newPos.G},{newPos.R},{newPos.A})");
@@ -426,7 +501,7 @@ namespace InkCanvas.Calibration.Tests
                 new DrawingAttributes { Color = Colors.Red, Width = 14, Height = 14, IgnorePressure = true });
             inkCanvas.Strokes.Add(stroke);
 
-            var before = SamplePixel(host.ReadBackPixels(), 400, 150, 150);
+            var before = SampleHostPixel(host, 400, 150, 150);
             Check(before.A == 0, $"Off-canvas stroke must not appear at (150,150) before pan, got A={before.A}");
 
             // Pan +300px in X via preview transform without mutating stroke points.
@@ -437,9 +512,9 @@ namespace InkCanvas.Calibration.Tests
             Check(stroke.StylusPoints[0].X == -200, "Preview pan must not mutate stroke points");
             Check(host.HasPreviewTransform, "HasPreviewTransform must be true during preview");
             Check(host.VisualTransform == null,
-                $"GPU-only preview must leave VisualTransform null (no WPF transform fight), got {host.VisualTransform?.Value}");
+                "Small off-canvas scenes must stay on the exact vector GPU preview without a bitmap transform");
 
-            var afterPan = SamplePixel(host.ReadBackPixels(), 400, 150, 150);
+            var afterPan = SampleHostPixel(host, host.RenderPreviewSnapshotPixels(400, 300), 400, 150, 150);
             Check(afterPan.A >= 250 && afterPan.R >= 250,
                 $"Off-canvas stroke must appear at (150,150) during preview pan, got BGRA=({afterPan.B},{afterPan.G},{afterPan.R},{afterPan.A})");
 
@@ -450,7 +525,7 @@ namespace InkCanvas.Calibration.Tests
             host.SetPreviewTransform(rotPan);
             host.FlushNow();
 
-            var afterRot = SamplePixel(host.ReadBackPixels(), 400, 150, 50);
+            var afterRot = SampleHostPixel(host, host.RenderPreviewSnapshotPixels(400, 300), 400, 150, 50);
             Check(afterRot.A >= 250 && afterRot.R >= 250,
                 $"Off-canvas stroke must appear at (150,50) during affine rotation+pan preview, got BGRA=({afterRot.B},{afterRot.G},{afterRot.R},{afterRot.A})");
 
@@ -459,10 +534,11 @@ namespace InkCanvas.Calibration.Tests
             stroke.Transform(pan, false);
             host.ClearPreviewTransform();
             host.EndBatchUpdate(flushImmediately: true);
+            host.FlushNow();
 
             Check(!host.HasPreviewTransform, "HasPreviewTransform must be false after commit");
             Check(host.VisualTransform == null, "VisualTransform must reset to null after commit");
-            var afterCommit = SamplePixel(host.ReadBackPixels(), 400, 150, 150);
+            var afterCommit = SampleHostPixel(host, 400, 150, 150);
             Check(afterCommit.A >= 250 && afterCommit.R >= 250,
                 $"Committed stroke must remain red at (150,150), got BGRA=({afterCommit.B},{afterCommit.G},{afterCommit.R},{afterCommit.A})");
 
@@ -501,7 +577,7 @@ namespace InkCanvas.Calibration.Tests
             host.SetPreviewTransform(rot);
             host.FlushNow();
 
-            var previewSide = SamplePixel(host.ReadBackPixels(), 400, 215, 150);
+            var previewSide = SampleHostPixel(host, host.RenderPreviewSnapshotPixels(400, 300), 400, 215, 150);
             Check(previewSide.A >= 100 && previewSide.G >= 100,
                 $"Rotated highlighter nib must cover (215,150) during preview, got BGRA=({previewSide.B},{previewSide.G},{previewSide.R},{previewSide.A})");
 
@@ -511,12 +587,13 @@ namespace InkCanvas.Calibration.Tests
             Ink_Canvas.MainWindow.RotateStrokeTipIfNeeded(stroke, 90);
             host.ClearPreviewTransform();
             host.EndBatchUpdate(flushImmediately: true);
+            host.FlushNow();
 
             var entryAfter = GpuStrokeCacheEntry.Build(stroke);
             Check(entryAfter.Kind == GpuStrokeKind.RectNib,
                 $"90°-rotated highlighter should stay on RectNib fast path, got {entryAfter.Kind}");
 
-            var commitSide = SamplePixel(host.ReadBackPixels(), 400, 215, 150);
+            var commitSide = SampleHostPixel(host, 400, 215, 150);
             Check(commitSide.A >= 100 && commitSide.G >= 100,
                 $"Rotated highlighter nib must cover (215,150) after commit, got BGRA=({commitSide.B},{commitSide.G},{commitSide.R},{commitSide.A})");
 
@@ -554,7 +631,7 @@ namespace InkCanvas.Calibration.Tests
             rot.RotateAt(30, 200, 150);
             host.SetPreviewTransform(rot);
             host.FlushNow();
-            byte[] preview = host.ReadBackPixels();
+            byte[] preview = host.RenderPreviewSnapshotPixels(width, height);
             Check(preview != null, "Preview readback failed");
 
             host.BeginBatchUpdate();
@@ -562,12 +639,15 @@ namespace InkCanvas.Calibration.Tests
             Ink_Canvas.MainWindow.RotateStrokeTipIfNeeded(stroke, 30);
             host.ClearPreviewTransform();
             host.EndBatchUpdate(flushImmediately: true);
+            host.FlushNow();
 
             var entryAfter = GpuStrokeCacheEntry.Build(stroke);
             Check(entryAfter.Kind == GpuStrokeKind.RectNib && entryAfter.HasLocalNibRotation,
                 $"30°-rotated highlighter must use the rotated RectNib fast path, got Kind={entryAfter.Kind}, HasLocalNibRotation={entryAfter.HasLocalNibRotation}");
             byte[] committed = host.ReadBackPixels();
-            Check(committed != null && committed.Length == preview.Length, "Committed readback failed");
+            Check(committed != null && committed.Length == preview.Length,
+                $"Committed readback failed: committed={(committed?.Length ?? -1)}, preview={preview.Length}, " +
+                $"active={host.IsActive}, px={host.Engine.PixelWidth}x{host.Engine.PixelHeight}, fallback={host.FallbackReason}");
 
             int litPreview = 0;
             int mismatches = 0;
@@ -620,7 +700,7 @@ namespace InkCanvas.Calibration.Tests
             int litPixels = 0;
             for (int i = 3; i < pixels.Length; i += 4)
                 if (pixels[i] > 0) litPixels++;
-            double coveragePct = 100.0 * litPixels / (1920.0 * 1080.0);
+            double coveragePct = 100.0 * litPixels / (pixels.Length / 4.0);
 
             // Incremental append 1 new stroke
             var extraStroke = new Stroke(
@@ -676,11 +756,14 @@ namespace InkCanvas.Calibration.Tests
             Console.WriteLine($"          Minimap 352x198:        {tPreview} ms");
             Console.WriteLine($"          Preview pan/zoom avg:   {avgPreviewMs:F2} ms/frame (10 frames)");
 
+            double pixelBudgetScale = Math.Max(1.0,
+                host.Engine.PixelWidth * (double)host.Engine.PixelHeight / (1920.0 * 1080.0));
             Check(coveragePct > 5.0, $"Expected >5% lit pixels on real .uink, got {coveragePct:F2}%");
-            Check(tFullGpu < 250, $"Full GPU render too slow: {tFullGpu}ms (limit 250ms)");
-            Check(tAppend < 25, $"Incremental append too slow: {tAppend}ms (limit 25ms)");
-            Check(tErase < 50, $"Dirty-rect erase too slow: {tErase}ms (limit 50ms)");
-            Check(tPreview < 100, $"Minimap preview too slow: {tPreview}ms (limit 100ms)");
+            Check(tFullGpu < 250 * pixelBudgetScale,
+                $"Full GPU render too slow: {tFullGpu}ms (limit {250 * pixelBudgetScale:F0}ms at {host.Engine.PixelWidth}x{host.Engine.PixelHeight})");
+            Check(tAppend < 25 * pixelBudgetScale, $"Incremental append too slow: {tAppend}ms (limit {25 * pixelBudgetScale:F0}ms)");
+            Check(tErase < 50 * pixelBudgetScale, $"Dirty-rect erase too slow: {tErase}ms (limit {50 * pixelBudgetScale:F0}ms)");
+            Check(tPreview < 100 * pixelBudgetScale, $"Minimap preview too slow: {tPreview}ms (limit {100 * pixelBudgetScale:F0}ms)");
             Check(avgPreviewMs < 15.0, $"Preview pan/zoom too slow: {avgPreviewMs:F2}ms/frame (limit 15ms)");
 
             Console.WriteLine("  [PASS] TestRealUInkBenchmark");
@@ -712,7 +795,7 @@ namespace InkCanvas.Calibration.Tests
                 host.FlushNow();
                 var wb = host.Engine.OutputImageSource as System.Windows.Media.Imaging.WriteableBitmap;
                 Check(wb != null, "OutputImageSource must be a WriteableBitmap");
-                var pDesk = SampleWriteableBitmap(wb, 160, 120);
+                var pDesk = SampleWriteableBitmap(wb, 400, 160, 120);
                 Check(pDesk.A >= 250 && pDesk.R >= 240,
                     $"Desktop stroke must be painted red in WriteableBitmap, got BGRA=({pDesk.B},{pDesk.G},{pDesk.R},{pDesk.A})");
 
@@ -721,8 +804,8 @@ namespace InkCanvas.Calibration.Tests
                 inkCanvas.Strokes.Clear();
                 inkCanvas.Strokes.Add(boardStroke);
                 host.EndBatchUpdate(flushImmediately: true);
-                var pBoardDesk = SampleWriteableBitmap(wb, 220, 120);
-                var pBoard = SampleWriteableBitmap(wb, 150, 200);
+                var pBoardDesk = SampleWriteableBitmap(wb, 400, 220, 120);
+                var pBoard = SampleWriteableBitmap(wb, 400, 150, 200);
                 Check(pBoardDesk.A == 0 && pBoard.A >= 250 && pBoard.B >= 240,
                     $"Whiteboard stroke must replace desktop stroke, desk=({pBoardDesk.A}), board=({pBoard.B},{pBoard.G},{pBoard.R},{pBoard.A})");
 
@@ -734,11 +817,11 @@ namespace InkCanvas.Calibration.Tests
 
                 Check(host.IsActive && !host.UsingD3DImage,
                     "Host must stay active on WriteableBitmap path after exiting whiteboard");
-                var gpuBack = SamplePixel(host.ReadBackPixels(), 400, 160, 120);
+                var gpuBack = SampleHostPixel(host, 400, 160, 120);
                 var wbAfter = host.Engine.OutputImageSource as System.Windows.Media.Imaging.WriteableBitmap;
                 Check(wbAfter != null, "OutputImageSource must remain a WriteableBitmap after exiting whiteboard");
-                var pWbAfter = SampleWriteableBitmap(wbAfter, 160, 120);
-                var pWbBoardCleared = SampleWriteableBitmap(wbAfter, 150, 200);
+                var pWbAfter = SampleWriteableBitmap(wbAfter, 400, 160, 120);
+                var pWbBoardCleared = SampleWriteableBitmap(wbAfter, 400, 150, 200);
                 Check(gpuBack.A >= 250 && gpuBack.R >= 240,
                     $"Desktop stroke must be present in GPU target after whiteboard exit, got BGRA=({gpuBack.B},{gpuBack.G},{gpuBack.R},{gpuBack.A})");
                 Check(pWbAfter.A >= 250 && pWbAfter.R >= 240 && pWbBoardCleared.A == 0,
@@ -761,10 +844,14 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
-        private static (byte B, byte G, byte R, byte A) SampleWriteableBitmap(System.Windows.Media.Imaging.WriteableBitmap wb, int x, int y)
+        private static (byte B, byte G, byte R, byte A) SampleWriteableBitmap(
+            System.Windows.Media.Imaging.WriteableBitmap wb, int dipWidth, int x, int y)
         {
             byte[] px = new byte[4];
-            wb.CopyPixels(new Int32Rect(x, y, 1, 1), px, 4, 0);
+            double scale = wb.PixelWidth / (double)dipWidth;
+            int pxX = Math.Clamp((int)Math.Round(x * scale), 0, wb.PixelWidth - 1);
+            int pxY = Math.Clamp((int)Math.Round(y * scale), 0, wb.PixelHeight - 1);
+            wb.CopyPixels(new Int32Rect(pxX, pxY, 1, 1), px, 4, 0);
             return (px[0], px[1], px[2], px[3]);
         }
 

@@ -3,7 +3,6 @@ using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
-using iNKORE.UI.WPF.Controls;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,7 +13,6 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
-using SegoeFluentIcons = iNKORE.UI.WPF.Modern.Common.IconKeys.SegoeFluentIcons;
 
 namespace Ink_Canvas
 {
@@ -399,6 +397,12 @@ namespace Ink_Canvas
             }
         }
 
+        internal void EnsureBoardToolbarMatchesCurrentMode()
+        {
+            if (BoardToolbarRegistry.RenderInBoothMode == _isVideoPresenterSpecialMode) return;
+            RebuildBoardToolbar();
+        }
+
         private void BindPopupPlacementTargets()
         {
             SetPopupPlacementTarget(BoardTwoFingerGestureBorder, "board.gesture");
@@ -707,7 +711,7 @@ namespace Ink_Canvas
                 Name = (listViewId + ".dragIndicator").Replace(".", "_"),
                 Height = 3,
                 CornerRadius = new CornerRadius(1.5),
-                Background = Application.Current.TryFindResource("AccentFillColorDefaultBrush") as Brush
+                Background = Application.Current.TryFindResource("PrimaryBrush") as Brush
                              ?? SystemColors.HighlightBrush,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Top,
@@ -759,8 +763,8 @@ namespace Ink_Canvas
         {
             var template = new DataTemplate();
 
-            var outerStackFactory = new FrameworkElementFactory(typeof(SimpleStackPanel));
-            outerStackFactory.SetValue(SimpleStackPanel.OrientationProperty, Orientation.Vertical);
+            var outerStackFactory = new FrameworkElementFactory(typeof(SpacingStackPanel));
+            outerStackFactory.SetValue(SpacingStackPanel.OrientationProperty, Orientation.Vertical);
             outerStackFactory.AddHandler(Mouse.MouseUpEvent, mouseUpHandler);
 
             var itemBorderFactory = new FrameworkElementFactory(typeof(Border));
@@ -889,10 +893,15 @@ namespace Ink_Canvas
             deleteBtnFactory.SetBinding(UIElement.VisibilityProperty,
                 new System.Windows.Data.Binding("ShowDeleteButton") { Converter = boolToVis });
 
-            var fontIconFactory = new FrameworkElementFactory(typeof(iNKORE.UI.WPF.Modern.Controls.FontIcon));
-            fontIconFactory.SetValue(iNKORE.UI.WPF.Modern.Controls.FontIcon.IconProperty,
-                SegoeFluentIcons.Delete);
-            deleteBtnFactory.AppendChild(fontIconFactory);
+            var glyphFactory = new FrameworkElementFactory(typeof(TextBlock));
+            glyphFactory.SetValue(TextBlock.TextProperty, FluentGlyphs.Delete);
+            glyphFactory.SetValue(TextBlock.FontFamilyProperty,
+                new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"));
+            glyphFactory.SetValue(TextBlock.FontSizeProperty, 14.0);
+            glyphFactory.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            glyphFactory.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+            glyphFactory.SetValue(TextBlock.ForegroundProperty, Brushes.White);
+            deleteBtnFactory.AppendChild(glyphFactory);
 
             // 选中小蓝条：朝向屏幕中央——左侧控件弹出的列表条在右，右侧控件弹出的条在左
             var selectionBarFactory = new FrameworkElementFactory(typeof(Border));
@@ -904,7 +913,7 @@ namespace Ink_Canvas
             selectionBarFactory.SetValue(Border.MarginProperty,
                 selectionBarOnLeft ? new Thickness(3, 8, 0, 8) : new Thickness(0, 8, 3, 8));
             selectionBarFactory.SetValue(Border.BackgroundProperty,
-                Application.Current.TryFindResource("AccentFillColorDefaultBrush") as Brush
+                Application.Current.TryFindResource("PrimaryBrush") as Brush
                 ?? SystemColors.HighlightBrush);
             selectionBarFactory.SetValue(Border.IsHitTestVisibleProperty, false);
             selectionBarFactory.SetBinding(UIElement.VisibilityProperty, new Binding("IsSelected") { Converter = boolToVis });

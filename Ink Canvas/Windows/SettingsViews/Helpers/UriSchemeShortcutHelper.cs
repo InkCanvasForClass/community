@@ -1,4 +1,3 @@
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Properties;
 using IWshRuntimeLibrary;
@@ -9,7 +8,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using FontIcon = iNKORE.UI.WPF.Modern.Controls.FontIcon;
 
 namespace Ink_Canvas.Windows.SettingsViews.Helpers
 {
@@ -39,7 +37,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         private static readonly Color BadgeFillColorOnCard = Color.FromArgb(0x2E, 0x80, 0x80, 0x80);
         private static readonly Color BadgeBorderColorOnCard = Color.FromArgb(0x47, 0x80, 0x80, 0x80);
 
-        private const string ThemeForegroundBrushKey = "SystemControlForegroundBaseHighBrush";
+        private const string ThemeForegroundBrushKey = "PrimaryTextBrush";
 
         /// <summary>获取功能对应的 icc:// 命令路径（不含协议头）。</summary>
         public static string GetFeatureUri(string feature)
@@ -69,17 +67,17 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             }
         }
 
-        /// <summary>获取功能在程序内使用的图标：几何路径字符串或 FontIconData 字形。</summary>
-        private static object GetFeatureIcon(string feature)
+        /// <summary>获取功能在程序内使用的图标：矢量路径或 Segoe Fluent Icons 字形。</summary>
+        private static (string Geometry, string Glyph) GetFeatureIcon(string feature)
         {
             switch (feature)
             {
-                case FeatureBoard: return ToolbarSvgIcons.WhiteboardFloatingBarBtnIcon;
-                case FeatureBooth: return FluentSystemIcons.Video_24_Regular;
-                case FeatureRandom: return ToolbarSvgIcons.RandomDrawIconGeometry;
-                case FeatureSettings: return SegoeFluentIcons.Settings;
-                case FeatureAnnotate: return ToolbarSvgIcons.Current("pen");
-                default: return null;
+                case FeatureBoard: return (ToolbarSvgIcons.WhiteboardFloatingBarBtnIcon, null);
+                case FeatureBooth: return (null, FluentGlyphs.Video);
+                case FeatureRandom: return (ToolbarSvgIcons.RandomDrawIconGeometry, null);
+                case FeatureSettings: return (null, FluentGlyphs.Settings);
+                case FeatureAnnotate: return (ToolbarSvgIcons.Current("pen"), null);
+                default: return (null, null);
             }
         }
 
@@ -120,28 +118,35 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             return grid;
         }
 
-        /// <summary>构建图标元素：字形类使用程序内 FontIcon，几何类使用 Stretch=Uniform 的 Path。</summary>
+        /// <summary>构建图标元素：字形类使用 Segoe Fluent Icons 文本，几何类使用 Stretch=Uniform 的 Path。</summary>
         private static FrameworkElement CreateIconElement(string feature, double iconSize)
         {
-            object icon = GetFeatureIcon(feature);
-            if (icon == null) return null;
+            var icon = GetFeatureIcon(feature);
 
-            if (icon is FontIconData fontIconData)
+            if (!string.IsNullOrEmpty(icon.Glyph))
             {
-                var fontIcon = new FontIcon
+                var glyph = new TextBlock
                 {
-                    Icon = fontIconData,
+                    Text = icon.Glyph,
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
                     FontSize = iconSize,
+                    Width = iconSize,
+                    Height = iconSize,
+                    TextAlignment = TextAlignment.Center,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
+                    LineHeight = iconSize,
+                    LineStackingStrategy = LineStackingStrategy.BlockLineHeight
                 };
-                fontIcon.SetResourceReference(FontIcon.ForegroundProperty, ThemeForegroundBrushKey);
-                return fontIcon;
+                glyph.SetResourceReference(TextBlock.ForegroundProperty, ThemeForegroundBrushKey);
+                return glyph;
             }
+
+            if (string.IsNullOrEmpty(icon.Geometry)) return null;
 
             var path = new System.Windows.Shapes.Path
             {
-                Data = Geometry.Parse((string)icon),
+                Data = Geometry.Parse(icon.Geometry),
                 Stretch = Stretch.Uniform,
                 Width = iconSize,
                 Height = iconSize,
@@ -238,21 +243,26 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
         /// <summary>在 DrawingVisual 上绘制居中的程序内图标（字形或几何路径）。</summary>
         private static void DrawIcon(DrawingContext dc, string feature, double size, double fitBox)
         {
-            object icon = GetFeatureIcon(feature);
-            if (icon == null) return;
+            var icon = GetFeatureIcon(feature);
             var brush = new SolidColorBrush(BadgeIconColor);
             var center = new Point(size / 2, size / 2);
 
-            if (icon is FontIconData fontIconData)
+            if (!string.IsNullOrEmpty(icon.Glyph))
             {
-                var typeface = new Typeface(fontIconData.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-                var text = new FormattedText(fontIconData.Glyph, CultureInfo.InvariantCulture,
+                var typeface = new Typeface(
+                    new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontStyles.Normal,
+                    FontWeights.Normal,
+                    FontStretches.Normal);
+                var text = new FormattedText(icon.Glyph, CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, typeface, fitBox, brush, 1.0);
                 dc.DrawText(text, new Point(center.X - text.Width / 2, center.Y - text.Height / 2));
                 return;
             }
 
-            var geometry = Geometry.Parse((string)icon);
+            if (string.IsNullOrEmpty(icon.Geometry)) return;
+
+            var geometry = Geometry.Parse(icon.Geometry);
             Rect bounds = geometry.Bounds;
             if (bounds.Width <= 0 || bounds.Height <= 0) return;
 

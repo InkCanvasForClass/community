@@ -5,7 +5,7 @@ using System.Windows.Media;
 namespace Ink_Canvas.Windows.SettingsViews.Handy
 {
     /// <summary>
-    /// Segoe Fluent Icons 字形显示控件，替代 iNKORE 的 <c>ui:FontIcon</c>。
+    /// Segoe Fluent Icons 字形显示控件。
     /// 只依赖系统字体，无第三方依赖；字形常量见 <see cref="SettingsIcons"/>。
     /// </summary>
     public class Icon : TextBlock
@@ -21,33 +21,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Handy
             FontSize = 16;
             VerticalAlignment = VerticalAlignment.Center;
             TextWrapping = TextWrapping.NoWrap;
-        }
-
-        public static readonly DependencyProperty GlyphSourceProperty = DependencyProperty.Register(nameof(GlyphSource), typeof(object), typeof(Icon), new PropertyMetadata(null, OnGlyphSourceChanged));
-
-        /// <summary>任意对象形式的图标数据（如 iNKORE FontIconData），自动反射取出 Glyph 字形。</summary>
-        public object GlyphSource
-        {
-            get => GetValue(GlyphSourceProperty);
-            set => SetValue(GlyphSourceProperty, value);
-        }
-
-        private static void OnGlyphSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-        {
-            if (d is not Icon icon) return;
-            var value = e.NewValue;
-            if (value == null)
-            {
-                icon.Glyph = null;
-                return;
-            }
-            if (value is string s)
-            {
-                icon.Glyph = s;
-                return;
-            }
-            var prop = value.GetType().GetProperty("Glyph");
-            icon.Glyph = prop?.GetValue(value) as string;
         }
 
         public string Glyph

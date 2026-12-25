@@ -7,8 +7,7 @@ using Ink_Canvas.Windows;
 using Ink_Canvas.Windows.SettingsViews;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Ink_Canvas.WorkflowAutomation;
-using iNKORE.UI.WPF.Modern;
-using iNKORE.UI.WPF.Modern.Controls;
+using HandyControl.Themes;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -35,7 +34,6 @@ using Cursors = System.Windows.Input.Cursors;
 using DpiChangedEventArgs = System.Windows.DpiChangedEventArgs;
 using File = System.IO.File;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
-using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
 using Point = System.Windows.Point;
 using VerticalAlignment = System.Windows.VerticalAlignment;
 
@@ -255,6 +253,11 @@ namespace Ink_Canvas
             content.RSlider.ValueChanged += BackgroundRSlider_ValueChanged;
             content.GSlider.ValueChanged += BackgroundGSlider_ValueChanged;
             content.BSlider.ValueChanged += BackgroundBSlider_ValueChanged;
+            foreach (var preset in content.PresetButtons)
+                preset.Click += BackgroundColorPresetBtn_Click;
+            content.SolidPatternBtn.Click += BackgroundPatternBtn_Click;
+            content.DotsPatternBtn.Click += BackgroundPatternBtn_Click;
+            content.GridPatternBtn.Click += BackgroundPatternBtn_Click;
             content.ApplyBtn.Click += ApplyBackgroundColorBtn_Click;
             content.CloseButtonControl.Click += CloseBordertools_Click;
         }
@@ -1119,7 +1122,7 @@ namespace Ink_Canvas
         private void HighlighterOverlapToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (!isLoaded) return;
-            var toggle = (iNKORE.UI.WPF.Modern.Controls.ToggleSwitch)sender;
+            var toggle = (Ink_Canvas.Controls.SettingsSwitch)sender;
             Settings.Canvas.HighlighterOverlapEnabled = toggle.IsOn;
             if (penType == 1)
             {
@@ -3295,7 +3298,7 @@ namespace Ink_Canvas
         {
             try
             {
-                var toggle = sender as ToggleSwitch;
+                var toggle = sender as SettingsSwitch;
                 if (toggle == null) return;
 
                 if (sender == FloatingBarToggleSwitchEnableInkToShape)
@@ -3316,7 +3319,7 @@ namespace Ink_Canvas
         {
             try
             {
-                var toggle = sender as ToggleSwitch;
+                var toggle = sender as SettingsSwitch;
                 if (toggle == null) return;
                 Settings.Canvas.ShowCircleCenter = toggle.IsOn;
                 SaveSettingsToFile();
@@ -3360,7 +3363,7 @@ namespace Ink_Canvas
             try
             {
                 if (!isLoaded) return;
-                var toggle = sender as ToggleSwitch;
+                var toggle = sender as SettingsSwitch;
                 Settings.PowerPointSettings.EnablePPTTimeCapsule = toggle != null && toggle.IsOn;
                 SaveSettingsToFile();
 
@@ -3913,14 +3916,15 @@ namespace Ink_Canvas
             try
             {
                 // 强制刷新通知框的背景和前景色
-                var border = GridNotifications.Children.OfType<Border>().FirstOrDefault();
+                var border = NotificationInfoBar
+                             ?? GridNotifications.Children.OfType<Border>().FirstOrDefault();
                 if (border != null)
                 {
-                    border.Background = (Brush)Application.Current.FindResource("SettingsPageBackground");
-                    border.BorderBrush = new SolidColorBrush(Color.FromRgb(185, 28, 28)); // 保持红色边框
+                    border.SetResourceReference(Border.BackgroundProperty, "SecondaryRegionBrush");
+                    border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
                 }
 
-                TextBlockNotice.Foreground = (Brush)Application.Current.FindResource("SettingsPageForeground");
+                TextBlockNotice.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryTextBrush");
             }
             catch (Exception ex)
             {

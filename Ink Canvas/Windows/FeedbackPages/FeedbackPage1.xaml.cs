@@ -11,6 +11,7 @@ namespace Ink_Canvas.Windows.FeedbackPages
         public FeedbackPage1()
         {
             InitializeComponent();
+            HandyChromeSurfaceResources.Attach(Resources);
         }
     }
 }

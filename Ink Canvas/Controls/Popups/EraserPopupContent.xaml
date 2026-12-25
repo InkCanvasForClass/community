@@ -3,26 +3,58 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
-             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+             xmlns:hc="https://handyorg.github.io/handycontrol"
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
              xmlns:icons="clr-namespace:Ink_Canvas"
              xmlns:c="clr-namespace:Ink_Canvas.Converter"
              mc:Ignorable="d">
     <UserControl.Resources>
-        <c:StringToGeometryConverter x:Key="StringToGeometryConverter" />
+        <ResourceDictionary>
+            <c:StringToGeometryConverter x:Key="StringToGeometryConverter" />
+            <Style x:Key="ClearInkButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#b91c1c" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="10,5" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Root"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="4"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Root" Property="Background" Value="#b91c1c" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Root" Property="Background" Value="#991b1b" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.45" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
         <controls:PopupTabShellContent x:Name="Shell" d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
-            <ikw:SimpleStackPanel Margin="10" Spacing="3">
-                <ikw:SimpleStackPanel x:Name="_AreaSettingsPanel" Spacing="3">
-                    <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="2"
-                                         VerticalAlignment="Center"
-                                         HorizontalAlignment="Center">
-                        <Label Content="{x:Static props:FloatingBarStrings.Board_Size}" FontWeight="Bold"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}" FontSize="16"
-                               VerticalAlignment="Center" />
+            <controls:SpacingStackPanel Margin="10" Spacing="3">
+                <controls:SpacingStackPanel x:Name="_AreaSettingsPanel" Spacing="3">
+                    <controls:SpacingStackPanel Orientation="Horizontal" Spacing="2"
+                                                VerticalAlignment="Center"
+                                                HorizontalAlignment="Center">
+                        <TextBlock Text="{x:Static props:FloatingBarStrings.Board_Size}" FontWeight="Bold"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}" FontSize="16"
+                                   VerticalAlignment="Center" />
                         <ComboBox x:Name="ComboBoxEraserSize"
                                       SelectedIndex="2">
                             <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_VerySmall}" />
@@ -31,9 +63,9 @@
                             <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_Large}" />
                             <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_EraserSize_VeryLarge}" />
                         </ComboBox>
-                    </ikw:SimpleStackPanel>
+                    </controls:SpacingStackPanel>
                     <TabControl x:Name="EraserTypeTabControl"
-                                Style="{StaticResource {x:Static ui:ThemeKeys.TabControlPivotStyleKey}}"
+                                Style="{DynamicResource TabControlPivotStyle}"
                                 SelectedIndex="1">
                         <TabControl.Resources>
                             <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="PivotHeaderItemFontSize">16</sys:Double>
@@ -47,16 +79,11 @@
                         <TabItem Header="{x:Static props:FloatingBarStrings.Board_EraserShape_Circle}" />
                         <TabItem Header="{x:Static props:FloatingBarStrings.Board_EraserShape_Blackboard}" />
                     </TabControl>
-                </ikw:SimpleStackPanel>
-                <Button x:Name="ClearInkButton" Foreground="White"
+                </controls:SpacingStackPanel>
+                <Button x:Name="ClearInkButton" Style="{StaticResource ClearInkButtonStyle}"
                         HorizontalAlignment="Center">
-                    <Button.Resources>
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundKey}" Color="#b91c1c" />
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPointerOverKey}" Color="#b91c1c" />
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPressedKey}" Color="#991b1b" />
-                    </Button.Resources>
                     <Button.Content>
-                        <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="2">
+                        <controls:SpacingStackPanel Orientation="Horizontal" Spacing="2">
                             <Image RenderOptions.BitmapScalingMode="HighQuality" Height="18">
                                 <Image.Source>
                                     <DrawingImage>
@@ -72,18 +99,13 @@
                             <TextBlock VerticalAlignment="Center"
                                        Foreground="White" FontWeight="Bold"
                                        Text="{x:Static props:FloatingBarStrings.Board_ClearInk}" />
-                        </ikw:SimpleStackPanel>
+                        </controls:SpacingStackPanel>
                     </Button.Content>
                 </Button>
-                <Button x:Name="ClearInkAndHistoryButton" Foreground="White"
+                <Button x:Name="ClearInkAndHistoryButton" Style="{StaticResource ClearInkButtonStyle}"
                         HorizontalAlignment="Center">
-                    <Button.Resources>
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundKey}" Color="#b91c1c" />
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPointerOverKey}" Color="#b91c1c" />
-                        <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPressedKey}" Color="#991b1b" />
-                    </Button.Resources>
                     <Button.Content>
-                        <ikw:SimpleStackPanel Orientation="Horizontal">
+                        <controls:SpacingStackPanel Orientation="Horizontal">
                             <Image RenderOptions.BitmapScalingMode="HighQuality" Height="18">
                                 <Image.Source>
                                     <DrawingImage>
@@ -99,10 +121,10 @@
                             <TextBlock VerticalAlignment="Center"
                                        Foreground="White" FontWeight="Bold"
                                        Text="{x:Static props:FloatingBarStrings.Board_ClearInkAndHistory}" />
-                        </ikw:SimpleStackPanel>
+                        </controls:SpacingStackPanel>
                     </Button.Content>
                 </Button>
-            </ikw:SimpleStackPanel>
+            </controls:SpacingStackPanel>
         </ContentControl>
     </Grid>
 </UserControl>

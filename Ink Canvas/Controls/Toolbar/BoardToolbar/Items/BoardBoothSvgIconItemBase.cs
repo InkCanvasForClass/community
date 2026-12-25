@@ -1,7 +1,4 @@
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
-using iNKORE.UI.WPF.Modern.Controls;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
@@ -15,7 +12,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
         protected abstract string IconName { get; }
 
         public override string IconGeometry => ToolbarSvgIcons.Current(IconName);
-        public override FontIconData? IconKey => ToolbarSvgIcons.GetOriginalFontIcon(IconName);
+        public override string IconGlyph => ToolbarSvgIcons.GetOriginalGlyph(IconName);
 
         /// <summary>
         /// 开关类组件的选中外观：背景用与「漫游/笔/橡皮」等选中组件相同的
@@ -33,16 +30,6 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
             view.Background = active ? accent : Brushes.Transparent;
             view.IconBrush = active ? Brushes.White : normal;
             view.Foreground = active ? Brushes.White : normal;
-
-            // 原版视频展台图标是 Fluent FontIcon，需要同步前景色。
-            if (view.ButtonBorderControl?.Child is Grid grid)
-            {
-                foreach (var child in grid.Children)
-                {
-                    if (child is FontIcon fontIcon)
-                        fontIcon.Foreground = active ? Brushes.White : normal;
-                }
-            }
         }
     }
 }

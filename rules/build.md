@@ -121,7 +121,7 @@ dotnet run --project $project -c Debug -p:Platform=x64 -- --correction-only hand
 | 错误 | 原因 | 修复方法 |
 | --- | --- | --- |
 | CS0246 找不到类型 | 缺少 using 指令 | 添加 `using Ink_Canvas.Properties;` 等 |
-| CS0103 找不到名称 | 未引用正确命名空间 | 检查是否需要 `using iNKORE.UI.WPF.Modern.Controls;` |
+| CS0103 找不到名称 | 未引用正确命名空间 | 检查是否需要 `HandyControl.Controls` 或 `Ink_Canvas.Controls` |
 | CS0102 重复定义 | resx Designer.cs 中重复添加属性 | 删除重复的属性声明 |
 | XAML 解析错误 | XML 格式错误 | 检查标签闭合、属性引号等 |
 | MSB3027 / MSB3021 无法复制，文件被占用 | 上次运行残留的 `InkCanvas.IACoreHelper.exe` / `InkCanvas.LiquidGlassMagHost.exe` 仍在跑，锁住了输出文件 | 先结束残留 helper 进程再重新编译 |

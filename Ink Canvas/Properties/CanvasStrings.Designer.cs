@@ -308,7 +308,19 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_BackgroundColor => ResourceManager.GetString(nameof(Canvas_BackgroundColor), _resourceCulture);
 
+        public static string Canvas_BackgroundCustom => ResourceManager.GetString(nameof(Canvas_BackgroundCustom), _resourceCulture);
+
         public static string Canvas_ApplyColor => ResourceManager.GetString(nameof(Canvas_ApplyColor), _resourceCulture);
+
+        public static string Canvas_ApplyBackground => ResourceManager.GetString(nameof(Canvas_ApplyBackground), _resourceCulture);
+
+        public static string Canvas_BackgroundStyle => ResourceManager.GetString(nameof(Canvas_BackgroundStyle), _resourceCulture);
+
+        public static string Canvas_BackgroundSolid => ResourceManager.GetString(nameof(Canvas_BackgroundSolid), _resourceCulture);
+
+        public static string Canvas_BackgroundDots => ResourceManager.GetString(nameof(Canvas_BackgroundDots), _resourceCulture);
+
+        public static string Canvas_BackgroundGrid => ResourceManager.GetString(nameof(Canvas_BackgroundGrid), _resourceCulture);
 
         public static string Canvas_DarkMode => ResourceManager.GetString(nameof(Canvas_DarkMode), _resourceCulture);
 
