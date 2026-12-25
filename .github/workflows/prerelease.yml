@@ -31,6 +31,11 @@ on:
         required: false
         default: ""
         type: string
+      mirror_version:
+        description: "Optional version whose net10 ZIPs should be mirrored from community to community-beta"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
@@ -38,6 +43,7 @@ concurrency:
 
 jobs:
   prepare:
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == ''
     runs-on: windows-latest
     outputs:
       tag_name: ${{ steps.get_tag.outputs.tag_name }}
@@ -213,7 +219,7 @@ jobs:
 
   build:
     needs: prepare
-    if: success()
+    if: success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -551,7 +557,7 @@ jobs:
 
   sign:
     needs: [prepare, build]
-    if: success()
+    if: success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -597,7 +603,7 @@ jobs:
 
   release:
     needs: [prepare, build, sign]
-    if: success()
+    if: success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
     runs-on: ubuntu-slim
     permissions:
       contents: write
@@ -702,7 +708,7 @@ jobs:
 
   post_release:
     needs: [prepare, release]
-    if: success() && github.event.inputs.draft != 'true'
+    if: success() && github.event.inputs.draft != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
     runs-on: ubuntu-slim
     permissions:
       id-token: write
@@ -824,3 +830,54 @@ jobs:
             git commit -m "Add $VERSION Release"
           fi
           git push origin main
+
+  mirror_repair:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.mirror_version != ''
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Get beta token
+        uses: octo-sts/action@main
+        id: beta-token
+        with:
+          scope: InkCanvasForClass/community-beta
+          identity: repo-sync
+
+      - name: Download repair assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.inputs.mirror_version }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          for suffix in "-x64-net10.zip" "-net10.zip" "-x64-selfcontained-net10.zip" "-x86-selfcontained-net10.zip"; do
+            name="InkCanvasForClass.CE.${VERSION}${suffix}"
+            gh release download "$VERSION" \
+              --repo InkCanvasForClass/community \
+              --pattern "$name" \
+              --dir assets \
+              --clobber
+          done
+
+      - name: Upload to beta and update pointers
+        env:
+          GH_TOKEN: ${{ steps.beta-token.outputs.token }}
+          VERSION: ${{ github.event.inputs.mirror_version }}
+        run: |
+          set -euo pipefail
+          gh release upload "$VERSION" assets/*.zip \
+            --repo InkCanvasForClass/community-beta \
+            --clobber
+
+          content=$(printf '%s' "$VERSION" | base64 -w0)
+          for branch in main net6; do
+            sha=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=${branch}" --jq '.sha')
+            gh api --method PUT \
+              /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
+              -f message="Update AutomaticUpdateVersionControl.txt" \
+              -f content="$content" \
+              -f branch="$branch" \
+              -f sha="$sha"
+          done
