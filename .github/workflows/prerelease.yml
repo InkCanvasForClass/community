@@ -26,6 +26,11 @@ on:
         required: true
         default: false
         type: boolean
+      release_version:
+        description: "Optional exact version override (skip automatic bump)"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
@@ -67,6 +72,8 @@ jobs:
       # ========== 处理版本号和标签名 ==========
       - name: Get tag name and version
         id: get_tag
+        env:
+          RELEASE_VERSION_OVERRIDE: ${{ github.event.inputs.release_version }}
         run: |
           if ("${{ github.event_name }}" -eq "push") {
             # 从 push tag 事件获取原始标签名
@@ -77,62 +84,76 @@ jobs:
             echo "version=$cleanVersion" >> $env:GITHUB_OUTPUT
             echo "Using pushed tag: $tagName, version: $cleanVersion"
           } else {
-            # 从 workflow_dispatch 计算新版本（4位格式）
-            $currentVersion = "${{ steps.get_version.outputs.current_version }}"
-            $versionParts = $currentVersion.Split('.')
+            $overrideVersion = "$env:RELEASE_VERSION_OVERRIDE".Trim()
+            if ($overrideVersion) {
+              if ($overrideVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+                Write-Error "Invalid release_version '$overrideVersion'. Expected format: x.y.z.w"
+                exit 1
+              }
+              $newVersion = $overrideVersion
+              $tagName = $newVersion
 
-            # 确保版本号格式正确（至少4部分）
-            if ($versionParts.Length -ge 4) {
-              $major = [int]$versionParts[0]
-              $minor = [int]$versionParts[1]
-              $patch = [int]$versionParts[2]
-              $build = [int]$versionParts[3]
+              echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
+              echo "version=$newVersion" >> $env:GITHUB_OUTPUT
+              echo "Using exact release version: $newVersion"
             } else {
-              # 如果版本号格式不正确，补充为4位
-              if ($versionParts.Length -ge 3) {
+              # 从 workflow_dispatch 计算新版本（4位格式）
+              $currentVersion = "${{ steps.get_version.outputs.current_version }}"
+              $versionParts = $currentVersion.Split('.')
+
+              # 确保版本号格式正确（至少4部分）
+              if ($versionParts.Length -ge 4) {
                 $major = [int]$versionParts[0]
                 $minor = [int]$versionParts[1]
                 $patch = [int]$versionParts[2]
-                $build = 0
+                $build = [int]$versionParts[3]
               } else {
-                # 如果版本号格式不正确，抛出错误
-                echo "Error: Invalid version format. Expected format: x.y.z.w (e.g., 1.7.18.0)"
-                exit 1
+                # 如果版本号格式不正确，补充为4位
+                if ($versionParts.Length -ge 3) {
+                  $major = [int]$versionParts[0]
+                  $minor = [int]$versionParts[1]
+                  $patch = [int]$versionParts[2]
+                  $build = 0
+                } else {
+                  # 如果版本号格式不正确，抛出错误
+                  echo "Error: Invalid version format. Expected format: x.y.z.w (e.g., 1.7.18.0)"
+                  exit 1
+                }
               }
+
+              $versionType = "${{ github.event.inputs.version_type }}"
+              $isPrerelease = "${{ github.event.inputs.prerelease }}" -eq "true"
+
+              switch ($versionType) {
+                "major" {
+                  $major++
+                  $minor = 0
+                  $patch = 0
+                  $build = 0
+                }
+                "minor" {
+                  $minor++
+                  $patch = 0
+                  $build = 0
+                }
+                "patch" {
+                  $patch++
+                  $build = 0
+                }
+                "build" {
+                  $build++
+                }
+              }
+
+              # 生成新版本号（4位格式，如1.7.18.0）
+              $newVersion = "$major.$minor.$patch.$build"
+
+              $tagName = $newVersion
+
+              echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
+              echo "version=$newVersion" >> $env:GITHUB_OUTPUT
+              echo "New tag: $tagName, version: $newVersion"
             }
-
-            $versionType = "${{ github.event.inputs.version_type }}"
-            $isPrerelease = "${{ github.event.inputs.prerelease }}" -eq "true"
-
-            switch ($versionType) {
-              "major" {
-                $major++
-                $minor = 0
-                $patch = 0
-                $build = 0
-              }
-              "minor" {
-                $minor++
-                $patch = 0
-                $build = 0
-              }
-              "patch" {
-                $patch++
-                $build = 0
-              }
-              "build" {
-                $build++
-              }
-            }
-
-            # 生成新版本号（4位格式，如1.7.18.0）
-            $newVersion = "$major.$minor.$patch.$build"
-
-            $tagName = $newVersion
-
-            echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
-            echo "version=$newVersion" >> $env:GITHUB_OUTPUT
-            echo "New tag: $tagName, version: $newVersion"
           }
 
       - name: Determine release type
