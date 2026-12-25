@@ -2186,26 +2186,29 @@ namespace Ink_Canvas
         {
             try
             {
-                // 如果主要线路组可用，直接使用
+                var availableGroups = await AutoUpdateHelper.GetAvailableLineGroupsOrdered(channel);
+                var orderedGroups = new List<AutoUpdateHelper.UpdateLineGroup>();
                 if (primaryGroup != null)
+                    orderedGroups.Add(primaryGroup);
+
+                foreach (var group in availableGroups)
                 {
-                    LogHelper.WriteLogToFile($"AutoUpdate | 使用主要线路组下载: {primaryGroup.GroupName}");
-                    if (await AutoUpdateHelper.DownloadSetupFile(version, primaryGroup))
-                        return true;
-                    LogHelper.WriteLogToFile("AutoUpdate | 主要线路组下载失败，尝试其他可用线路组", LogHelper.LogType.Warning);
+                    if (orderedGroups.Any(existing =>
+                            string.Equals(existing.GroupName, group.GroupName, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(existing.DownloadUrlFormat, group.DownloadUrlFormat, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    orderedGroups.Add(group);
                 }
 
-                // 如果主要线路组不可用，获取所有可用线路组
-                LogHelper.WriteLogToFile("AutoUpdate | 主要线路组不可用，获取所有可用线路组");
-                var availableGroups = await AutoUpdateHelper.GetAvailableLineGroupsOrdered(channel);
-                if (availableGroups.Count == 0)
+                if (orderedGroups.Count == 0)
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | 没有可用的线路组", LogHelper.LogType.Error);
                     return false;
                 }
 
-                LogHelper.WriteLogToFile($"AutoUpdate | 使用 {availableGroups.Count} 个可用线路组进行下载");
-                return await AutoUpdateHelper.DownloadSetupFileWithFallback(version, availableGroups);
+                LogHelper.WriteLogToFile(
+                    $"AutoUpdate | 使用 {orderedGroups.Count} 个线路组进行增量与整包下载，优先: {orderedGroups[0].GroupName}");
+                return await AutoUpdateHelper.DownloadSetupFileWithFallback(version, orderedGroups);
             }
             catch (Exception ex)
             {
