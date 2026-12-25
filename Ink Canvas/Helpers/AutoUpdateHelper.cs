@@ -697,14 +697,6 @@ namespace Ink_Canvas.Helpers
                 .Select(x => x.group)
                 .ToList();
 
-            var inkeysGroup = orderedGroups.FirstOrDefault(g => g.GroupName == "inkeys");
-            if (inkeysGroup != null)
-            {
-                orderedGroups.Remove(inkeysGroup);
-                orderedGroups.Insert(0, inkeysGroup);
-                LogHelper.WriteLogToFile("AutoUpdate | inkeys线路组已默认优先");
-            }
-
             if (orderedGroups.Count > 0)
             {
                 LogHelper.WriteLogToFile($"AutoUpdate | 找到 {orderedGroups.Count} 个可用线路组，按延迟排序:");
@@ -1357,22 +1349,6 @@ namespace Ink_Canvas.Helpers
                         "AutoUpdate | 检测到当前为 net6 构建但选择了 net10 更新分支，强制执行运行时修复");
                 }
 
-                if (!runtimeRepairRequired && MainWindow.Settings?.Startup?.IsSmartUpdate == true)
-                {
-                    try
-                    {
-                        var smart = await CheckSmartUpdate(channel, alwaysGetRemote, isVersionFix);
-                        if (smart.handled)
-                        {
-                            return (smart.remoteVersion, smart.lineGroup, smart.releaseNotes);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"AutoUpdate | 智慧更新 API 检查失败，回退到旧逻辑: {ex.Message}", LogHelper.LogType.Warning);
-                    }
-                }
-
                 LogHelper.WriteLogToFile("AutoUpdate | 优先通过GitHub Releases API检测...");
 
                 // 1. 优先通过GitHub Releases API获取
@@ -1434,7 +1410,26 @@ namespace Ink_Canvas.Helpers
                         return (null, availableGroup, apiReleaseNotes);
                     }
                 }
-                // 2. 回退到原有txt方案
+
+                // 2. GitHub 不可用时，再回退到智慧更新/国内镜像。
+                if (!runtimeRepairRequired && MainWindow.Settings?.Startup?.IsSmartUpdate == true)
+                {
+                    try
+                    {
+                        var smart = await CheckSmartUpdate(channel, alwaysGetRemote, isVersionFix);
+                        if (smart.handled)
+                        {
+                            LogHelper.WriteLogToFile("AutoUpdate | GitHub 不可用，已回退到智慧更新 API");
+                            return (smart.remoteVersion, smart.lineGroup, smart.releaseNotes);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"AutoUpdate | 智慧更新 API 检查失败，继续回退线路组: {ex.Message}", LogHelper.LogType.Warning);
+                    }
+                }
+
+                // 3. 回退到原有 txt 线路组方案。
                 LogHelper.WriteLogToFile("AutoUpdate | GitHub Releases API获取失败，回退到txt方案...");
                 var availableGroups = await GetAvailableLineGroupsOrdered(channel);
                 if (availableGroups.Count == 0)
@@ -1592,9 +1587,10 @@ namespace Ink_Canvas.Helpers
                 string releasePackagePath = $"https://github.com/InkCanvasForClass/{repo}/releases/download/{version}/{packageName}";
                 string[] manifestFallbacks =
                 {
-                    "https://gh-proxy.org/" + releasePath,
+                    releasePath,
+                    "https://edgeone.gh-proxy.org/" + releasePath,
                     "https://hk.gh-proxy.org/" + releasePath,
-                    releasePath
+                    "https://gh-proxy.org/" + releasePath
                 };
                 foreach (string fallbackManifest in manifestFallbacks)
                 {
@@ -1610,9 +1606,10 @@ namespace Ink_Canvas.Helpers
 
                 string[] packageFallbacks =
                 {
-                    "https://gh-proxy.org/" + releasePackagePath,
+                    releasePackagePath,
+                    "https://edgeone.gh-proxy.org/" + releasePackagePath,
                     "https://hk.gh-proxy.org/" + releasePackagePath,
-                    releasePackagePath
+                    "https://gh-proxy.org/" + releasePackagePath
                 };
                 foreach (string fallbackPackage in packageFallbacks)
                 {
