@@ -2997,7 +2997,13 @@ namespace Ink_Canvas
         private void EnsureImageOverlayHooks()
         {
             if (_imageOverlayHooked || ImageSelectionOverlay == null) return;
-            ImageSelectionOverlay.CoordinateSource = inkCanvas;
+            ImageSelectionOverlay.CoordinateSource =
+                _screenChromeWindow != null
+                && ReferenceEquals(
+                    ImageSelectionOverlay.Parent,
+                    _screenChromeWindow.SelectionChromeHost)
+                    ? _screenChromeWindow.SelectionChromeHost
+                    : (IInputElement)inkCanvas;
             ImageSelectionOverlay.ResizeDelta += ImageSelectionOverlay_ResizeDelta;
             ImageSelectionOverlay.MoveDelta += ImageSelectionOverlay_MoveDelta;
             ImageSelectionOverlay.RotateDelta += ImageSelectionOverlay_RotateDelta;

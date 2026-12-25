@@ -39,5 +39,16 @@ namespace Ink_Canvas.Properties
         {
             return ResourceManager.GetString(key, _resourceCulture);
         }
+
+        public static string SelectionOptions_Title =>
+            GetString(nameof(SelectionOptions_Title));
+        public static string SelectionOptions_SelectAll =>
+            GetString(nameof(SelectionOptions_SelectAll));
+        public static string SelectionOptions_ModeLabel =>
+            GetString(nameof(SelectionOptions_ModeLabel));
+        public static string SelectionOptions_Lasso =>
+            GetString(nameof(SelectionOptions_Lasso));
+        public static string SelectionOptions_Rectangle =>
+            GetString(nameof(SelectionOptions_Rectangle));
     }
 }

@@ -1565,24 +1565,9 @@ namespace Ink_Canvas
         {
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return;
 
-            // 模式切换期间仍要记账，但整次接触都不进入画布；Up 到来时按抑制状态移除。
+            // 模式切换期间的接触整次丢弃：Move/Up 找不到触点状态自然不会起笔或提交。
             if (_modeTransitionInputGuardActive)
             {
-                if (!_rawContacts.TryGetValue(ev.StableId, out var shieldedState))
-                {
-                    shieldedState = new RawContactState();
-                    _rawContacts[ev.StableId] = shieldedState;
-                }
-                shieldedState.IsPen = isPen;
-                shieldedState.SuppressedByUi = true;
-                shieldedState.LastSeenTick = Environment.TickCount64;
-                shieldedState.LastX = ev.X;
-                shieldedState.LastY = ev.Y;
-                shieldedState.LastW = ev.W;
-                shieldedState.LastH = ev.H;
-                shieldedState.LastPressure = ev.Pressure01;
-                shieldedState.LastRawW = ev.RawW;
-                shieldedState.LastRawH = ev.RawH;
                 return;
             }
 
@@ -1598,12 +1583,28 @@ namespace Ink_Canvas
 
             var point = new Point(ev.X, ev.Y);
 
+            // 画布持续输入：不再判断输入是否落在画布上（含被其他应用窗口盖住的区域），一律进入画布书写。
+            if (Settings?.Input?.ContinuousCanvasInput != true
+                && !CanBeginRawInputAtScreenPoint(screenX, screenY, point, out string blockReason))
+            {
+                // UI 触点不属于画布 raw 会话，不写入 _rawContacts。否则窗口失活或手势清理
+                // 会把它当成活动画布触点一起 Abort，导致工具栏按钮在触摸抬起前被取消。
+                RawDiag($"按下抑制：id={ev.StableId} screen=({screenX},{screenY}) reason={blockReason}");
+                return;
+            }
+
+            // 物理笔拥有本轮 RawInput 时，旁路落下的手指/手掌不参与双指手势或手掌擦，
+            // 直到它抬起；避免休息的手掌取消正在写的笔迹。
+            if (!isPen && HasActiveRawPenContact())
+                return;
+
             if (!_rawContacts.TryGetValue(ev.StableId, out var state))
             {
                 state = new RawContactState();
                 _rawContacts[ev.StableId] = state;
             }
             state.IsPen = isPen;
+            state.SuppressedByUi = false;
             state.LastSeenTick = Environment.TickCount64;
             state.LastX = ev.X;
             state.LastY = ev.Y;
@@ -1612,31 +1613,12 @@ namespace Ink_Canvas
             state.LastPressure = ev.Pressure01;
             state.LastRawW = ev.RawW;
             state.LastRawH = ev.RawH;
-
-            // 画布持续输入：不再判断输入是否落在画布上（含被其他应用窗口盖住的区域），一律进入画布书写。
-            if (Settings?.Input?.ContinuousCanvasInput != true
-                && !CanBeginRawInputAtScreenPoint(screenX, screenY, point, out string blockReason))
-            {
-                state.SuppressedByUi = true;
-                RawDiag($"按下抑制：id={ev.StableId} screen=({screenX},{screenY}) reason={blockReason}");
-                return;
-            }
-
-            state.SuppressedByUi = false;
             MarkCanvasPointerSource(isMouse: false, isPen: isPen);
 
             if (isPen)
             {
                 PrepareRawCanvasForPen(ev.StableId);
                 BeginRawStroke(ev.StableId, state, point, ev.Pressure01, ticks);
-                return;
-            }
-
-            // 物理笔拥有本轮 RawInput 时，旁路落下的手指/手掌不参与双指手势或手掌擦，
-            // 直到它抬起；避免休息的手掌取消正在写的笔迹。
-            if (HasActiveRawPenContact())
-            {
-                state.SuppressedByUi = true;
                 return;
             }
 
@@ -2283,14 +2265,15 @@ namespace Ink_Canvas
                 return;
             }
 
-            // 先旋转/缩放、后平移：缩放中心用当前两指中点，
-            // 若先平移，ScaleAt 的中心会落在已平移的坐标系里，表现为画布缩放漂移。
+            // WPF Matrix 方法按调用顺序追加。先把上一帧指心平移到当前指心，
+            // 再围绕当前指心缩放/旋转；否则先缩放后平移会用错支点，在双指平移时
+            // 把逐触点上报的微小间距变化累积成明显的旋转、缩放和上下抖动。
             var matrix = Matrix.Identity;
+            if (enableTranslate) matrix.Translate(deltaX, deltaY);
             if (enableRotate && Math.Abs(degrees) > 0.01)
                 matrix.RotateAt(degrees, centerX, centerY);
             if (enableZoom && Math.Abs(scale - 1) > 0.0001)
                 matrix.ScaleAt(scale, scale, centerX, centerY);
-            if (enableTranslate) matrix.Translate(deltaX, deltaY);
 
             bool changed = (enableTranslate && (Math.Abs(deltaX) > 0.01 || Math.Abs(deltaY) > 0.01))
                 || (enableRotate && Math.Abs(degrees) > 0.01)
@@ -2811,8 +2794,9 @@ namespace Ink_Canvas
                     RawDiag($"WPF 未拦截：坐标换算失败 id={id}");
                     return;
                 }
-                IntPtr wpfTop = RawGetAncestor(
-                    RawWindowFromPoint(new RawPOINT { X = screenX, Y = screenY }), GA_ROOT);
+                IntPtr wpfHit = RawWindowFromPoint(
+                    new RawPOINT { X = screenX, Y = screenY });
+                IntPtr wpfTop = RawGetAncestor(wpfHit, GA_ROOT);
                 if (wpfTop != _rawMainWindowHandle)
                 {
                     RawDiag($"WPF 未拦截：顶层窗口不符 id={id} top=0x{wpfTop.ToInt64():X} " +

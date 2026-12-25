@@ -17,8 +17,9 @@
         SnapsToDevicePixels="True"
         Title="ScreenChrome">
     <!--
-        屏幕边缘 chrome 的独立宿主窗口，只承载「主窗口穿透态下仍可能可见」的搬运元素
-        （PPT 翻页条/时间胶囊/快捷面板、通知、快抽悬浮按钮等，见 AdoptPassThroughChromeElements）。
+        主窗口上方的独立透明宿主窗口，承载「主窗口穿透态下仍可能可见」以及
+        「需要盖在 DComp 墨迹上方且保留半透明合成」的搬运元素：PPT 翻页条/时间胶囊/
+        快捷面板、通知、快抽按钮、白板/展台工具栏、选择工具栏等，见 AdoptPassThroughChromeElements。
 
         侧边栏把手与快捷面板已拆到 SidePanelChromeWindow：那是左右两条窄带小窗，
         动画不再随本窗口的整屏面积付出合成成本。
@@ -27,5 +28,19 @@
         本窗口是 AllowsTransparency 分层窗，空白像素 alpha=0 由系统逐像素穿透，
         搬进来的控件像素第一下就能命中。
     -->
-    <Grid x:Name="RootGrid" Background="{x:Null}" />
+    <Grid x:Name="RootGrid" Background="{x:Null}">
+        <!--
+            DComp 墨迹直接呈现在主窗口 HWND 的最上层，因此任何需要显示在墨迹上方、
+            且允许半透明穿透到墨迹的 WPF chrome 都必须位于独立窗口，而不是靠主窗口
+            里的矩形挖洞。下面两层承载原主窗口中的选择工具栏、白板/展台工具栏；
+            与主窗口逐像素对齐，所以原有 Margin/对齐/动画坐标都保持有效。
+        -->
+        <Grid x:Name="SelectionChromeLayer" Background="{x:Null}" />
+        <Grid x:Name="BoardToolbarOverlayLayer"
+              Background="{x:Null}"
+              Visibility="Collapsed"
+              IsHitTestVisible="False">
+            <Grid x:Name="BoardToolbarOverlayContentLayer" Background="{x:Null}" />
+        </Grid>
+    </Grid>
 </helpers:PerformanceTransparentWin>

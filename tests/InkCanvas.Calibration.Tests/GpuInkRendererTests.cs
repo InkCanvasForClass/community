@@ -3,11 +3,17 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Ink_Canvas;
+using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink.Gpu;
 using Ink_Canvas.UInk;
@@ -43,9 +49,103 @@ namespace InkCanvas.Calibration.Tests
                 GpuInkD3D11Engine.ForceTypedBuffers = false;
                 GpuInkD3D11Engine.FeatureLevelsOverride = null;
             }
+            TestPresentationPolicy();
+            TestDirectCompositionHostPresent();
             TestD3D11MultiMouseCursorOverlay();
             TestWin32LayeredMultiMouseCursorOverlay();
             TestRealUInkBenchmark();
+        }
+
+        public static void RunPresentationBenchmark()
+        {
+            string mode = Environment.GetEnvironmentVariable("INKCANVAS_GPU_INK_PRESENT");
+            GpuInkD3D11Engine.PreferDirectCompositionPresent =
+                GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(
+                    Environment.OSVersion.Version, mode);
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent =
+                GpuInkD3D11Engine.ResolvePreferWriteableBitmapPresentFor(
+                    Environment.OSVersion.Version, mode);
+
+            Window window = null;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                var canvas = new System.Windows.Controls.InkCanvas
+                {
+                    Width = 960,
+                    Height = 540,
+                    Background = Brushes.Transparent
+                };
+                window = new PerformanceTransparentWin
+                {
+                    Width = 980,
+                    Height = 560,
+                    Content = canvas,
+                    ResizeMode = ResizeMode.NoResize,
+                    ShowInTaskbar = false,
+                    Topmost = true,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = 30,
+                    Top = 30
+                };
+                window.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(100));
+
+                canvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(240, 260, 0.5f),
+                        new StylusPoint(720, 260, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Red,
+                        Width = 14,
+                        Height = 14,
+                        IgnorePressure = true
+                    }));
+                host = GpuInkCanvasHost.TryAttach(canvas);
+                Check(host != null && host.IsActive, "Presentation benchmark host attach failed");
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(100));
+
+                const int frames = 180;
+                var sw = Stopwatch.StartNew();
+                var frameTimes = new double[frames];
+                for (int i = 0; i < frames; i++)
+                {
+                    long frameStart = Stopwatch.GetTimestamp();
+                    double phase = i / (double)frames * Math.PI * 2;
+                    var transform = Matrix.Identity;
+                    double scale = 0.82 + 0.18 * Math.Sin(phase);
+                    transform.ScaleAt(scale, scale, 480, 270);
+                    transform.RotateAt(12 * Math.Sin(phase * 0.5), 480, 270);
+                    transform.Translate(26 * Math.Cos(phase), 14 * Math.Sin(phase));
+                    host.SetPreviewTransform(transform);
+                    host.FlushNow();
+                    window.Dispatcher.Invoke(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.Render);
+                    frameTimes[i] = (Stopwatch.GetTimestamp() - frameStart)
+                        * 1000.0 / Stopwatch.Frequency;
+                    System.Threading.Thread.Sleep(10);
+                }
+                double elapsed = sw.Elapsed.TotalMilliseconds;
+                host.ClearPreviewTransform(flushIfNeeded: true);
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+
+                Array.Sort(frameTimes);
+                Console.WriteLine(
+                    $"PRESENT-BENCH mode={(host.UsingDirectComposition ? "dcomp" : host.UsingD3DImage ? "d3dimage" : "bitmap")} " +
+                    $"frames={frames} wall={elapsed:F0}ms p50={frameTimes[frames / 2]:F2}ms " +
+                    $"p95={frameTimes[(int)(frames * 0.95)]:F2}ms max={frameTimes[^1]:F2}ms " +
+                    $"presents={host.Engine.DirectCompositionPresentCount}");
+            }
+            finally
+            {
+                host?.Dispose();
+                try { window?.Close(); } catch { }
+            }
         }
 
         private static void RunEngineTests()
@@ -768,6 +868,847 @@ namespace InkCanvas.Calibration.Tests
 
             Console.WriteLine("  [PASS] TestRealUInkBenchmark");
         }
+
+        private static void TestDirectCompositionHostPresent()
+        {
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            Window window = null;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                var inkCanvas = new System.Windows.Controls.InkCanvas
+                {
+                    Width = 480,
+                    Height = 320,
+                    Background = Brushes.Transparent,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                var chromeOverlay = new Border
+                {
+                    Width = 90,
+                    Height = 70,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(135, 85, 0, 0),
+                    Background = Brushes.Lime,
+                    Visibility = Visibility.Collapsed
+                };
+                var root = new Grid();
+                root.Children.Add(inkCanvas);
+                root.Children.Add(chromeOverlay);
+                window = new PerformanceTransparentWin
+                {
+                    Width = 520,
+                    Height = 360,
+                    Content = root,
+                    ResizeMode = ResizeMode.NoResize,
+                    ShowInTaskbar = false,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Topmost = true,
+                    Left = 40,
+                    Top = 40
+                };
+                window.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Point firstScreenPoint = inkCanvas.PointToScreen(new Point(180, 120));
+                bool verifyDesktopCompositing = ProbeDesktopCapture(window, firstScreenPoint);
+
+                var first = new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(80, 120, 0.5f),
+                        new StylusPoint(280, 120, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Red,
+                        Width = 12,
+                        Height = 12,
+                        IgnorePressure = true
+                    });
+                inkCanvas.Strokes.Add(first);
+                host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive, "DComp host attach failed");
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+
+                Check(host.UsingDirectComposition,
+                    $"Host did not activate DirectComposition (fallback={host.FallbackReason}, engine={host.Engine.LastFailureReason})");
+                IntPtr mainWindowHandle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                Check(mainWindowHandle != IntPtr.Zero
+                      && host.Engine.DirectCompositionTargetHandle == mainWindowHandle,
+                    "DComp must present directly on the real application HWND");
+                Check(FindWindow("InkCanvasForClass.GpuInkDCompOverlay.v1", null) == IntPtr.Zero,
+                    "DComp presentation must not create a separate top-level overlay window");
+                Check(host.Engine.DirectCompositionPresentCount >= 1,
+                    "DComp path must call Present1 for the initial frame");
+                Check(host.Engine.DirectCompositionTileCount == 1,
+                    $"DComp without exclusions must stay on one full-screen tile, got {host.Engine.DirectCompositionTileCount}");
+                Check(host.Engine.IsDirectCompositionVisible,
+                    "DComp composition root must become visible after the first presented frame");
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                IntPtr hitWindow = WindowFromPoint(new NativePoint
+                {
+                    X = (int)Math.Round(firstScreenPoint.X),
+                    Y = (int)Math.Round(firstScreenPoint.Y)
+                });
+                Check(GetAncestor(hitWindow, GaRoot) == mainWindowHandle,
+                    "DComp ink must hit-test as the real application HWND, not a synthetic overlay");
+                if (verifyDesktopCompositing)
+                {
+                    var firstScreen = SampleDesktopPixel(firstScreenPoint);
+                    Check(firstScreen.R > 180 && firstScreen.R > firstScreen.G + 100
+                          && firstScreen.R > firstScreen.B + 100,
+                        $"DComp dry ink was not visible on the composited desktop at {firstScreenPoint}: " +
+                        $"RGB=({firstScreen.R},{firstScreen.G},{firstScreen.B})");
+                }
+                chromeOverlay.Visibility = Visibility.Visible;
+                root.UpdateLayout();
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+                Point chromePoint = chromeOverlay.PointToScreen(new Point(45, 35));
+                IntPtr chromeHitWindow = WindowFromPoint(new NativePoint
+                {
+                    X = (int)Math.Round(chromePoint.X),
+                    Y = (int)Math.Round(chromePoint.Y)
+                });
+                Check(GetAncestor(chromeHitWindow, GaRoot) == mainWindowHandle,
+                    "DComp must not intercept toolbar/chrome hit testing with another HWND");
+                host.SetOverlayExclusionProvider(() =>
+                {
+                    Point p0 = chromeOverlay.PointToScreen(new Point(0, 0));
+                    Point p1 = chromeOverlay.PointToScreen(
+                        new Point(chromeOverlay.ActualWidth, chromeOverlay.ActualHeight));
+                    return new[]
+                    {
+                        new Int32Rect(
+                            (int)Math.Round(p0.X),
+                            (int)Math.Round(p0.Y),
+                            Math.Max(1, (int)Math.Round(p1.X - p0.X)),
+                            Math.Max(1, (int)Math.Round(p1.Y - p0.Y)))
+                    };
+                });
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Check(host.Engine.DirectCompositionTileCount > 1,
+                    "DComp exclusions should split the surface into clipped tiles");
+                if (verifyDesktopCompositing)
+                {
+                    var chromePixel = SampleDesktopPixel(firstScreenPoint);
+                    Check(chromePixel.G > 180 && chromePixel.R < 80,
+                        $"WPF chrome exclusion was not punched through the DComp tile clips: " +
+                        $"RGB=({chromePixel.R},{chromePixel.G},{chromePixel.B})");
+                }
+                chromeOverlay.Visibility = Visibility.Collapsed;
+                host.SetOverlayExclusionProvider(null);
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Check(host.Engine.DirectCompositionTileCount == 1,
+                    "Removing DComp exclusions must restore a single full-screen tile");
+                if (verifyDesktopCompositing)
+                {
+                    var restoredInk = SampleDesktopPixel(firstScreenPoint);
+                    Check(restoredInk.R > 180 && restoredInk.R > restoredInk.G + 100,
+                        "Removing the DComp tile exclusion did not restore ink visibility");
+                }
+                var smallPreview = Matrix.Identity;
+                smallPreview.RotateAt(11, 180, 120);
+                smallPreview.ScaleAt(1.12, 1.12, 180, 120);
+                smallPreview.Translate(28, -16);
+                host.SetPreviewTransform(smallPreview);
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Point movedSmall = smallPreview.Transform(new Point(180, 120));
+                if (verifyDesktopCompositing)
+                {
+                    var smallAfter = SampleDesktopPixel(inkCanvas.PointToScreen(movedSmall));
+                    var smallOld = SampleDesktopPixel(firstScreenPoint);
+                    Check(smallAfter.R > 180 && smallAfter.R > smallAfter.G + 100,
+                        $"Single-stroke dirty DComp preview did not paint the moved ink: " +
+                        $"RGB=({smallAfter.R},{smallAfter.G},{smallAfter.B})");
+                    bool oldStillRed = smallOld.R > 180
+                        && smallOld.R > smallOld.G + 100
+                        && smallOld.R > smallOld.B + 100;
+                    Check(!oldStillRed,
+                        $"Single-stroke dirty DComp preview left a trail at the old position: " +
+                        $"RGB=({smallOld.R},{smallOld.G},{smallOld.B})");
+                }
+                host.ClearPreviewTransform(flushIfNeeded: true);
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                if (verifyDesktopCompositing)
+                {
+                    var restoredSmall = SampleDesktopPixel(firstScreenPoint);
+                    Check(restoredSmall.R > 180 && restoredSmall.R > restoredSmall.G + 100,
+                        "Clearing the single-stroke DComp preview did not restore the exact stroke position");
+                    var topWindow = new Window
+                    {
+                        Owner = window,
+                        Width = 90,
+                        Height = 70,
+                        Left = firstScreenPoint.X / VisualTreeHelper.GetDpi(window).DpiScaleX - 45,
+                        Top = firstScreenPoint.Y / VisualTreeHelper.GetDpi(window).DpiScaleY - 35,
+                        WindowStyle = WindowStyle.None,
+                        ResizeMode = ResizeMode.NoResize,
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                        Topmost = true,
+                        Background = Brushes.Lime
+                    };
+                    topWindow.Show();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                    var topPixel = SampleDesktopPixel(firstScreenPoint);
+                    Check(topPixel.G > 180 && topPixel.R < 80,
+                        $"A later owned topmost window must stay above the DComp overlay: " +
+                        $"RGB=({topPixel.R},{topPixel.G},{topPixel.B})");
+                    topWindow.Close();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                }
+
+                var liveStroke = new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(300, 250, 0.5f),
+                        new StylusPoint(400, 250, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Blue,
+                        Width = 12,
+                        Height = 12,
+                        IgnorePressure = true
+                    });
+                Check(host.UpdateDirectCompositionLiveStrokes(new[] { liveStroke })
+                      && Field<bool>(host, "_dcompLiveOverlayActive"),
+                    "DComp live-stroke overlay failed to activate");
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                if (verifyDesktopCompositing)
+                {
+                    var livePixel = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(new Point(350, 250)));
+                    Check(livePixel.B > 180 && livePixel.R < 80,
+                        $"DComp live stroke was not composited: " +
+                        $"RGB=({livePixel.R},{livePixel.G},{livePixel.B})");
+                }
+                liveStroke.StylusPoints = new StylusPointCollection
+                {
+                    new StylusPoint(300, 285, 0.5f),
+                    new StylusPoint(400, 285, 0.5f)
+                };
+                Check(host.UpdateDirectCompositionLiveStrokes(new[] { liveStroke }),
+                    "DComp live-stroke update failed");
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                if (verifyDesktopCompositing)
+                {
+                    var liveOld = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(new Point(350, 250)));
+                    var liveMoved = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(new Point(350, 285)));
+                    bool liveOldStillBlue = liveOld.B > 180 && liveOld.R < 80;
+                    Check(!liveOldStillBlue && liveMoved.B > 180 && liveMoved.R < 80,
+                        $"DComp live update left a trail or missed the new point: " +
+                        $"old=({liveOld.R},{liveOld.G},{liveOld.B}) " +
+                        $"new=({liveMoved.R},{liveMoved.G},{liveMoved.B})");
+                }
+                host.ClearDirectCompositionLiveOverlay();
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Check(!Field<bool>(host, "_dcompLiveOverlayActive"),
+                    "DComp live overlay did not clear");
+                if (verifyDesktopCompositing)
+                {
+                    var liveCleared = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(new Point(350, 285)));
+                    bool stillBlue = liveCleared.B > 180 && liveCleared.R < 80;
+                    Check(!stillBlue, "Cleared DComp live stroke remained visible");
+                }
+
+                // Dense scenes use the DComp visual matrix for gesture previews instead
+                // of allocating a WPF bitmap cache or re-presenting every frame.
+                host.BeginBatchUpdate();
+                for (int i = 0; i < 70; i++)
+                {
+                    inkCanvas.Strokes.Add(new Stroke(
+                        new StylusPointCollection
+                        {
+                            new StylusPoint(40 + (i % 10) * 12, 180 + (i / 10) * 12, 0.5f),
+                            new StylusPoint(55 + (i % 10) * 12, 180 + (i / 10) * 12, 0.5f)
+                        },
+                        new DrawingAttributes
+                        {
+                            Color = Colors.Black,
+                            Width = 2,
+                            Height = 2,
+                            IgnorePressure = true
+                        }));
+                }
+                host.EndBatchUpdate(flushImmediately: true);
+                host.WarmPreviewCache();
+                Check(Field<System.Windows.Media.Imaging.BitmapSource>(host, "_worldPreviewBitmap") == null,
+                    "DComp preview must not allocate the WPF world bitmap cache");
+
+                long presentsBeforePreview = host.Engine.DirectCompositionPresentCount;
+                var pan = Matrix.Identity;
+                pan.Translate(36, -18);
+                host.SetPreviewTransform(pan);
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Check(host.HasPreviewTransform
+                      && Field<bool>(host, "_dcompTexturePreviewActive")
+                      && !Field<bool>(host, "_dcompVisualPreviewActive")
+                      && host.VisualTransform == null
+                      && host.Engine.DirectCompositionVisualTransform == System.Numerics.Matrix3x2.Identity,
+                    "Dense DComp gesture must resample on the app GPU without a composition-visual transform");
+                Check(host.Engine.DirectCompositionPresentCount > presentsBeforePreview,
+                    "Dense DComp gesture must present GPU-resampled preview frames");
+                if (verifyDesktopCompositing)
+                {
+                    var movedScreen = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(new Point(180 + 36, 120 - 18)));
+                    Check(movedScreen.R > 180 && movedScreen.R > movedScreen.G + 100,
+                        $"DComp visual pan was not composited at the moved position: " +
+                        $"RGB=({movedScreen.R},{movedScreen.G},{movedScreen.B})");
+                }
+
+                host.BeginBatchUpdate();
+                foreach (Stroke stroke in inkCanvas.Strokes)
+                    stroke.Transform(pan, false);
+                host.ClearPreviewTransform();
+                host.EndBatchUpdate(flushImmediately: true);
+                Check(!Field<bool>(host, "_dcompTexturePreviewActive")
+                      && !Field<bool>(host, "_dcompVisualPreviewActive")
+                      && host.Engine.DirectCompositionPresentCount > presentsBeforePreview,
+                    "DComp gesture settlement must replace the GPU preview with an exact frame");
+                if (verifyDesktopCompositing)
+                {
+                    bool sawPreRoamFrame = false;
+                    for (int sample = 0; sample < 40; sample++)
+                    {
+                        var stale = SampleDesktopPixel(firstScreenPoint);
+                        if (stale.R > 180 && stale.R > stale.G + 100 && stale.R > stale.B + 100)
+                        {
+                            sawPreRoamFrame = true;
+                            break;
+                        }
+                        System.Threading.Thread.Sleep(1);
+                    }
+                    Check(!sawPreRoamFrame,
+                        "DComp roam settlement displayed the pre-roam frame at identity during handoff");
+                    var exactAfterHandoff = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(new Point(180 + 36, 120 - 18)));
+                    Check(exactAfterHandoff.R > 180 && exactAfterHandoff.R > exactAfterHandoff.G + 100,
+                        $"DComp settle handoff did not show the exact moved frame: " +
+                        $"RGB=({exactAfterHandoff.R},{exactAfterHandoff.G},{exactAfterHandoff.B})");
+                }
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+
+                var offscreenStroke = new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(-180, 100, 0.5f),
+                        new StylusPoint(-100, 100, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Blue,
+                        Width = 16,
+                        Height = 16,
+                        IgnorePressure = true
+                    });
+                inkCanvas.Strokes.Add(offscreenStroke);
+                host.FlushNow();
+
+                var zoomIn = Matrix.Identity;
+                zoomIn.ScaleAt(1.1, 1.1, 240, 160);
+                host.SetPreviewTransform(zoomIn);
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+                Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                      && !Field<bool>(host, "_dcompTexturePreviewUsesWorld"),
+                    "Dense zoom-in replaced the full-resolution viewport raster with a low-resolution world texture " +
+                    $"or dropped DComp: active={Field<bool>(host, "_dcompTexturePreviewActive")} " +
+                    $"world={Field<bool>(host, "_dcompTexturePreviewUsesWorld")} " +
+                    $"dcomp={host.UsingDirectComposition} " +
+                    $"reason={host.Engine.LastDirectCompositionFailure}");
+
+                long buildsBeforeWorld = host.Engine.SceneCacheBuildCount;
+                long worldBuildsBefore = host.Engine.DirectCompositionWorldPreviewBuildCount;
+                byte[] viewportBitmapBeforeWorld = host.ReadBackPixels();
+                var shrinkToReveal = Matrix.Identity;
+                shrinkToReveal.ScaleAt(0.5, 0.5, 240, 160);
+                host.SetPreviewTransform(shrinkToReveal);
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(260));
+                Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                      && !Field<bool>(host, "_dcompTexturePreviewUsesWorld")
+                      && !Field<bool>(host, "_dcompExactPreviewActive"),
+                    "Dense DComp zoom-out fell back to per-frame exact or world rendering: " +
+                    $"texture={Field<bool>(host, "_dcompTexturePreviewActive")} " +
+                    $"world={Field<bool>(host, "_dcompTexturePreviewUsesWorld")} " +
+                    $"exact={Field<bool>(host, "_dcompExactPreviewActive")} " +
+                    $"dcomp={host.UsingDirectComposition} " +
+                    $"presentSkipped={host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped} " +
+                    $"reason={host.Engine.LastDirectCompositionFailure}");
+                Check(host.Engine.SceneCacheBuildCount == buildsBeforeWorld
+                      && host.Engine.PreviewSceneSegmentCount == 0
+                      && host.Engine.DirectCompositionWorldPreviewBuildCount == worldBuildsBefore
+                      && host.Engine.DirectCompositionCoveredTileSkipCount > 0
+                      && host.Engine.DirectCompositionResidentTileCount > 0,
+                    "Dense DComp zoom-out did not stay on cached LOD0 plus exterior tiles");
+                byte[] viewportBitmapAfterWorld = host.ReadBackPixels();
+                Check(viewportBitmapBeforeWorld != null
+                      && viewportBitmapAfterWorld != null
+                      && viewportBitmapBeforeWorld.AsSpan().SequenceEqual(viewportBitmapAfterWorld),
+                    "DComp exterior tile loading overwrote the current viewport bitmap generation");
+                Point revealedPoint = shrinkToReveal.Transform(new Point(-140, 100));
+                byte[] tilePixels = host.Engine.ReadBackDirectCompositionTilePixelsAt(
+                    new Point(-140, 100), out Rect tileBounds);
+                Check(tilePixels != null && !tileBounds.IsEmpty
+                      && host.Engine.DirectCompositionResidentTileCount > 0,
+                    "Dense zoom-out did not load the visible GPU tile containing off-screen ink");
+                int tileSize = host.Engine.DirectCompositionTilePixelSize;
+                float tileScale = tileSize / (float)tileBounds.Width;
+                int tileX = (int)Math.Round((-140f - (float)tileBounds.Left) * tileScale);
+                int tileY = (int)Math.Round((100f - (float)tileBounds.Top) * tileScale);
+                var tilePixel = SamplePixel(tilePixels, tileSize, tileX, tileY);
+                int tileAlphaPixels = 0;
+                int tileMinX = tileSize, tileMinY = tileSize, tileMaxX = -1, tileMaxY = -1;
+                for (int py = 0; py < tileSize; py++)
+                {
+                    for (int px = 0; px < tileSize; px++)
+                    {
+                        if (tilePixels[(py * tileSize + px) * 4 + 3] == 0) continue;
+                        tileAlphaPixels++;
+                        tileMinX = Math.Min(tileMinX, px);
+                        tileMaxX = Math.Max(tileMaxX, px);
+                        tileMinY = Math.Min(tileMinY, py);
+                        tileMaxY = Math.Max(tileMaxY, py);
+                    }
+                }
+                Check(tilePixel.A >= 200
+                      && tilePixel.B >= 180
+                      && tilePixel.B > tilePixel.R + 100,
+                    "Loaded DComp GPU tile omitted off-screen ink: " +
+                    $"local=({tileX},{tileY}) BGRA=({tilePixel.B},{tilePixel.G},{tilePixel.R},{tilePixel.A}) " +
+                    $"alphaPixels={tileAlphaPixels} box=({tileMinX},{tileMinY})-({tileMaxX},{tileMaxY})");
+                if (verifyDesktopCompositing)
+                {
+                    var revealedPixel = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(revealedPoint));
+                    Check(revealedPixel.B >= 180
+                          && revealedPixel.B > revealedPixel.R + 100,
+                        "Zoom-out preview hid off-screen ink until pointer release: " +
+                        $"at={revealedPoint} RGB=({revealedPixel.R},{revealedPixel.G},{revealedPixel.B})");
+                }
+                host.ClearPreviewTransform(flushIfNeeded: true);
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+
+                var selection = new StrokeCollection { inkCanvas.Strokes[0], inkCanvas.Strokes[2] };
+                Check(host.BeginSelectionPreview(selection),
+                    "DComp host should prepare the existing selection preview bitmaps");
+                Check(Field<bool>(host, "_dcompSelectionPreviewActive")
+                      && host.Engine.IsDirectCompositionVisible
+                      && host.VisualTransform == null,
+                    "DComp selection preview must use temporary composition surfaces without hiding ink");
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                if (verifyDesktopCompositing)
+                {
+                    var selectionBefore = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(new Point(180 + 36, 120 - 18)));
+                    Check(selectionBefore.R > 180 && selectionBefore.R > selectionBefore.G + 100,
+                        $"DComp selection preview did not keep the selected stroke visible before dragging: " +
+                        $"RGB=({selectionBefore.R},{selectionBefore.G},{selectionBefore.B})");
+                }
+                long presentsBeforeSelectionMove = host.Engine.DirectCompositionPresentCount;
+                var selectionDelta = Matrix.Identity;
+                selectionDelta.RotateAt(15, 240, 160);
+                selectionDelta.ScaleAt(1.08, 1.08, 240, 160);
+                selectionDelta.Translate(24, -12);
+                host.UpdateSelectionPreview(selectionDelta);
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Check(Field<bool>(host, "_dcompSelectionPreviewActive")
+                      && host.Engine.DirectCompositionPresentCount > presentsBeforeSelectionMove
+                      && host.Engine.DirectCompositionVisualTransform == System.Numerics.Matrix3x2.Identity
+                      && host.Engine.DirectCompositionSelectionPreviewActive
+                      && host.VisualTransform == null,
+                    "DComp selection move/scale/rotate must resample on the app GPU without a DWM transform");
+                Point movedSelection = new Point(180 + 36, 120 - 18);
+                movedSelection = selectionDelta.Transform(movedSelection);
+                if (verifyDesktopCompositing)
+                {
+                    var selectionAfter = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(movedSelection));
+                    Check(selectionAfter.R > 180 && selectionAfter.R > selectionAfter.G + 100,
+                        $"DComp selection transform was not composited at {movedSelection}: " +
+                        $"RGB=({selectionAfter.R},{selectionAfter.G},{selectionAfter.B})");
+                }
+                Check(host.CommitSelectionPreview(() =>
+                {
+                    foreach (Stroke selectedStroke in selection)
+                        selectedStroke.Transform(selectionDelta, false);
+                }), "DComp selection commit was rejected");
+                long handoffsBeforeSelectionSettle = host.Engine.DirectCompositionHandoffCount;
+                PumpDispatcher(TimeSpan.FromMilliseconds(760));
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Check(host.Engine.IsDirectCompositionVisible
+                      && !Field<bool>(host, "_dcompSelectionPreviewActive")
+                      && !host.IsSelectionPreviewHeld,
+                    "Selection settlement must atomically restore the exact DComp swap chain");
+                Check(host.Engine.DirectCompositionHandoffCount > handoffsBeforeSelectionSettle,
+                    "Selection settlement must hand off to a fresh swap chain atomically");
+                if (verifyDesktopCompositing)
+                {
+                    var settledSelection = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(movedSelection));
+                    Check(settledSelection.R > 180 && settledSelection.R > settledSelection.G + 100,
+                        "Committed selection stroke was not visible after DComp settlement");
+                }
+
+                Check(host.BeginSelectionPreview(new StrokeCollection { inkCanvas.Strokes[0] }),
+                    "Second DComp selection preview failed to start");
+                host.CancelSelectionPreview(restoreEngineVisual: true);
+                Check(host.Engine.IsDirectCompositionVisible
+                      && !Field<bool>(host, "_dcompSelectionPreviewActive"),
+                    "Canceling selection preview must restore the main DComp swap chain");
+
+                long oldPresenterInstance = host.Engine.DirectCompositionPresenterInstance;
+                inkCanvas.Strokes.Clear();
+                host.FlushNow();
+                host.ReleaseEmptySurfaceNow();
+                Check(!host.UsingDirectComposition
+                      && host.Engine.DirectCompositionTargetHandle == IntPtr.Zero
+                      && host.Engine.PixelWidth == 0,
+                    "Clearing ink must release the DComp swap chain and composition target");
+
+                inkCanvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(60, 60, 0.5f),
+                        new StylusPoint(180, 60, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Blue,
+                        Width = 10,
+                        Height = 10,
+                        IgnorePressure = true
+                    }));
+                host.FlushNow();
+                Check(host.UsingDirectComposition
+                      && host.Engine.DirectCompositionTargetHandle == mainWindowHandle
+                      && host.Engine.DirectCompositionPresenterInstance != oldPresenterInstance,
+                    "Drawing after clear must lazily recreate the DComp presenter");
+
+                if (File.Exists(SampleUInkPath))
+                {
+                    var read = UInkReader.Read(SampleUInkPath,
+                        new UInkReadOptions { MaterializeContent = false });
+                    var proj = UInkPageProjection.Build(read, 1.0, 1.0, null, UInkConversion.BlockToStroke);
+                    var page = proj.Pages[proj.CurrentPageDisplayIndex];
+                    page.EnsureMaterialized();
+                    window.Width = 1536;
+                    window.Height = 864;
+                    window.Left = 0;
+                    window.Top = 0;
+                    inkCanvas.Width = 1536;
+                    inkCanvas.Height = 864;
+                    PumpDispatcher(TimeSpan.FromMilliseconds(120));
+                    inkCanvas.Strokes.Clear();
+                    host.FlushNow();
+                    inkCanvas.Strokes.Add(page.FinalStrokes);
+                    host.FlushNow();
+                    var warm = Matrix.Identity;
+                    warm.Translate(0.01, 0.01);
+                    host.SetPreviewTransform(warm);
+                    host.FlushNow();
+                    host.ClearPreviewTransform(flushIfNeeded: true);
+                    PumpDispatcher(TimeSpan.FromMilliseconds(80));
+
+                    double[] MeasurePreviewFrames(int count)
+                    {
+                        var times = new double[count];
+                        for (int i = 0; i < count; i++)
+                        {
+                            var m = Matrix.Identity;
+                            m.ScaleAt(
+                                0.8 + i * 0.01,
+                                0.8 + i * 0.01,
+                                768,
+                                432);
+                            m.RotateAt(i * 0.5, 768, 432);
+                            m.Translate(i * 2, -i);
+                            long frameStart = Stopwatch.GetTimestamp();
+                            host.SetPreviewTransform(m);
+                            host.FlushNow();
+                            times[i] = (Stopwatch.GetTimestamp() - frameStart)
+                                * 1000.0 / Stopwatch.Frequency;
+                        }
+                        Array.Sort(times);
+                        return times;
+                    }
+
+                    var previewTimes = MeasurePreviewFrames(20);
+                    Console.WriteLine(
+                        $"  [BENCH] DComp texture preview 4K: size={host.Engine.PixelWidth}x{host.Engine.PixelHeight} " +
+                        $"p50={previewTimes[10]:F2}ms p95={previewTimes[19]:F2}ms " +
+                        $"present={host.Engine.DirectCompositionPresentCount} " +
+                        $"maxTilePlan={host.Engine.MaxDirectCompositionTilePlanMilliseconds:F2}ms " +
+                        $"sceneIndex={host.Engine.LastDirectCompositionSceneIndexMilliseconds:F2}ms " +
+                        $"textureActive={Field<bool>(host, "_dcompTexturePreviewActive")} " +
+                        $"exactActive={Field<bool>(host, "_dcompExactPreviewActive")} " +
+                        $"dcomp={host.UsingDirectComposition} lastFail={host.Engine.LastFailureReason} " +
+                        $"device={host.Engine.DeviceSummary}");
+                    host.ClearPreviewTransform(flushIfNeeded: true);
+                    host.SettleHeldPreviewNow();
+                    host.FlushNow();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(100));
+
+                    void PumpUntilTilesDrained()
+                    {
+                        for (int attempt = 0; attempt < 400; attempt++)
+                        {
+                            if (host.Engine.DirectCompositionPendingTileCount == 0)
+                                break;
+                            PumpDispatcher(TimeSpan.FromMilliseconds(40));
+                        }
+                    }
+
+                    Matrix ZoomAtCenter(double scale)
+                    {
+                        var matrix = Matrix.Identity;
+                        matrix.ScaleAt(scale, scale, 768, 432);
+                        return matrix;
+                    }
+
+                    host.SetPreviewTransform(ZoomAtCenter(0.5));
+                    host.FlushNow();
+                    PumpUntilTilesDrained();
+                    var firstShrinkKeys = new HashSet<(int Level, int X, int Y)>(
+                        host.Engine.GetDirectCompositionResidentTileKeys());
+                    long firstShrinkBuilds = host.Engine.DirectCompositionTileBuildCount;
+                    long firstShrinkUnloads = host.Engine.DirectCompositionTileUnloadCount;
+                    Check(firstShrinkKeys.Count > 0
+                          && host.Engine.DirectCompositionPendingTileCount == 0
+                          && host.Engine.DirectCompositionTilePlanCount
+                              == host.Engine.DirectCompositionResidentTileCount,
+                        "Real UInk zoom-out did not finish its initial visible tile set");
+
+                    host.SetPreviewTransform(ZoomAtCenter(0.3));
+                    host.FlushNow();
+                    PumpUntilTilesDrained();
+                    var secondShrinkKeys = new HashSet<(int Level, int X, int Y)>(
+                        host.Engine.GetDirectCompositionResidentTileKeys());
+                    long secondShrinkBuilds = host.Engine.DirectCompositionTileBuildCount;
+                    Console.WriteLine(
+                        $"  [BENCH] Real UInk DComp tiles: first={firstShrinkKeys.Count} " +
+                        $"second={secondShrinkKeys.Count} maxPlan=" +
+                        $"{host.Engine.MaxDirectCompositionTilePlanMilliseconds:F2}ms " +
+                        $"sceneIndex={host.Engine.LastDirectCompositionSceneIndexMilliseconds:F2}ms " +
+                        $"chunks={host.Engine.DirectCompositionSceneChunkCount} " +
+                        $"chunkCells={host.Engine.DirectCompositionSceneChunkIndexCellCount} " +
+                        $"chunkOverflow={host.Engine.DirectCompositionSceneChunkIndexOverflowCount}");
+                    Check(host.Engine.DirectCompositionPendingTileCount == 0
+                          && firstShrinkKeys.IsSubsetOf(secondShrinkKeys)
+                          && host.Engine.DirectCompositionTileUnloadCount
+                              == firstShrinkUnloads
+                          && secondShrinkBuilds - firstShrinkBuilds
+                              <= secondShrinkKeys.Count - firstShrinkKeys.Count,
+                        "Real UInk continuous zoom-out recreated already-visible tiles");
+
+                    host.SetPreviewTransform(ZoomAtCenter(0.15));
+                    host.FlushNow();
+                    PumpUntilTilesDrained();
+                    var deepShrinkKeys = new HashSet<(int Level, int X, int Y)>(
+                        host.Engine.GetDirectCompositionResidentTileKeys());
+                    long deepShrinkBuilds =
+                        host.Engine.DirectCompositionTileBuildCount;
+                    Console.WriteLine(
+                        $"  [BENCH] Real UInk deep tiles: residents={deepShrinkKeys.Count} " +
+                        $"capacity={host.Engine.DirectCompositionTileCapacityReached} " +
+                        $"unloads={host.Engine.DirectCompositionTileUnloadCount - firstShrinkUnloads}");
+                    Check(host.Engine.DirectCompositionPendingTileCount == 0
+                          && !host.Engine.DirectCompositionTileCapacityReached
+                          && secondShrinkKeys.IsSubsetOf(deepShrinkKeys)
+                          && host.Engine.DirectCompositionTileUnloadCount
+                              == firstShrinkUnloads,
+                        "Deep real UInk zoom-out hit the resident cap or recreated visible tiles");
+
+                    host.SetPreviewTransform(ZoomAtCenter(0.75));
+                    host.FlushNow();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                    Check(host.Engine.DirectCompositionTileUnloadCount
+                              > firstShrinkUnloads
+                          && host.Engine.DirectCompositionTileBuildCount
+                              == deepShrinkBuilds
+                          && host.Engine.DirectCompositionResidentTileCount > 0,
+                        "Real UInk zoom-in did not unload only the overflowed tiles");
+                    host.ClearPreviewTransform(flushIfNeeded: true);
+                    Console.WriteLine(
+                        "  [BENCH] " +
+                        host.FormatZoomDiagSessionSummary("real-uin-zoom"));
+                    PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                }
+
+                Console.WriteLine("  [PASS] TestDirectCompositionHostPresent");
+            }
+            finally
+            {
+                host?.Dispose();
+                try { window?.Close(); } catch { }
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void TestPresentationPolicy()
+        {
+            var win7 = new Version(6, 1);
+            foreach (string mode in new[] { null, "dcomp", "d3dimage", "bitmap" })
+            {
+                Check(GpuInkD3D11Engine.ResolvePreferWriteableBitmapPresentFor(win7, mode),
+                    $"Windows 7 must always use WriteableBitmap (mode={mode ?? "auto"})");
+                Check(!GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win7, mode),
+                    $"Windows 7 must never enable DirectComposition (mode={mode ?? "auto"})");
+            }
+
+            var win8Plus = new Version(10, 0);
+            Check(GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win8Plus, null),
+                "Windows 8+ should default to DirectComposition");
+            Check(!GpuInkD3D11Engine.ResolvePreferWriteableBitmapPresentFor(win8Plus, null),
+                "Windows 8+ auto mode should not bypass GPU presentation");
+            Check(!GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win8Plus, "d3dimage"),
+                "Explicit d3dimage mode must disable DirectComposition");
+            Check(!GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win8Plus, "bitmap"),
+                "Explicit bitmap mode must disable DirectComposition");
+            Console.WriteLine("  [PASS] TestPresentationPolicy");
+        }
+
+        private static T Field<T>(object target, string name) =>
+            (T)target.GetType()
+                .GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .GetValue(target);
+
+        private static void PumpDispatcher(TimeSpan duration)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var timer = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Background)
+            {
+                Interval = duration
+            };
+            timer.Tick += (_, __) =>
+            {
+                timer.Stop();
+                frame.Continue = false;
+            };
+            timer.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+
+        private static (byte R, byte G, byte B) SampleDesktopPixel(Point screenPoint)
+        {
+            IntPtr hdc = GetDC(IntPtr.Zero);
+            if (hdc == IntPtr.Zero)
+                throw new InvalidOperationException("GetDC(NULL) failed while sampling DComp output");
+            try
+            {
+                uint color = GetPixel(hdc, (int)Math.Round(screenPoint.X), (int)Math.Round(screenPoint.Y));
+                if (color == 0xFFFFFFFF)
+                    throw new InvalidOperationException("GetPixel failed while sampling DComp output");
+                return (
+                    (byte)(color & 0xFF),
+                    (byte)((color >> 8) & 0xFF),
+                    (byte)((color >> 16) & 0xFF));
+            }
+            finally
+            {
+                ReleaseDC(IntPtr.Zero, hdc);
+            }
+        }
+
+        private static bool ProbeDesktopCapture(Window owner, Point screenPoint)
+        {
+            if (owner == null)
+                return false;
+            Window probe = null;
+            try
+            {
+                var dpi = VisualTreeHelper.GetDpi(owner);
+                probe = new Window
+                {
+                    Owner = owner,
+                    Width = 36,
+                    Height = 36,
+                    Left = screenPoint.X / dpi.DpiScaleX - 18,
+                    Top = screenPoint.Y / dpi.DpiScaleY - 18,
+                    WindowStyle = WindowStyle.None,
+                    ResizeMode = ResizeMode.NoResize,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                    Topmost = true,
+                    Background = Brushes.Lime
+                };
+                probe.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(60));
+                var sample = SampleDesktopPixel(screenPoint);
+                return sample.G > 180 && sample.R < 80;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                try { probe?.Close(); } catch { }
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+            }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        private static extern uint GetPixel(IntPtr hdc, int nXPos, int nYPos);
+
+        private const uint GaRoot = 2;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+        private const uint GwHwndPrev = 3;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint command);
+
+        private static bool IsWindowAbove(IntPtr upper, IntPtr lower)
+        {
+            IntPtr current = lower;
+            for (int i = 0; i < 4096; i++)
+            {
+                current = GetWindow(current, GwHwndPrev);
+                if (current == IntPtr.Zero)
+                    return false;
+                if (current == upper)
+                    return true;
+            }
+            return false;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(NativePoint point);
 
         private static void TestClearAndRestoreInWriteableBitmapModeForcesVisualRedrawAndPixels()
         {

@@ -304,16 +304,10 @@ namespace Ink_Canvas
                 return true;
 
             // 浮动工具栏、侧边栏把手/快捷面板、PPT 翻页条/胶囊/快捷面板、通知、
-            // 快抽悬浮按钮都已迁到独立窗口（FloatingToolbarWindow / ScreenChromeWindow），
-            // 不再参与主窗口命中；这里只剩与画布坐标强耦合的批注/白板/选择 UI。
-            return ContainsPoint(ViewboxBlackboardLeftSide, windowPoint)
-                   || ContainsPoint(BlackboardCenterSide, windowPoint)
-                   || ContainsPoint(ViewboxBlackboardRightSide, windowPoint)
-                   || ContainsPoint(BorderStrokeSelectionControl, windowPoint)
-                   || ContainsPoint(BorderStrokeSelectionPropertiesFlyout, windowPoint)
-                   || ContainsPoint(BorderImageSelectionControl, windowPoint)
-                   || ContainsPoint(BorderPdfPageSidebar, windowPoint)
-                   || ContainsPoint(ImageSelectionOverlay, windowPoint)
+            // 快抽悬浮按钮、白板/展台工具栏和选择工具栏都已迁到独立分层窗口
+            // （FloatingToolbarWindow / ScreenChromeWindow），由各自窗口逐像素命中。
+            // 主窗口只剩与画布坐标强耦合的选择框和回放工具条。
+            return ContainsPoint(ImageSelectionOverlay, windowPoint)
                    || ContainsPoint(BorderInkReplayToolBox, windowPoint);
         }
 
@@ -378,13 +372,6 @@ namespace Ink_Canvas
             Matrix dipToPixel = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice
                 ?? Matrix.Identity;
 
-            AddChromeHitTestRect(ViewboxBlackboardLeftSide, dipToPixel);
-            AddChromeHitTestRect(BlackboardCenterSide, dipToPixel);
-            AddChromeHitTestRect(ViewboxBlackboardRightSide, dipToPixel);
-            AddChromeHitTestRect(BorderStrokeSelectionControl, dipToPixel);
-            AddChromeHitTestRect(BorderStrokeSelectionPropertiesFlyout, dipToPixel);
-            AddChromeHitTestRect(BorderImageSelectionControl, dipToPixel);
-            AddChromeHitTestRect(BorderPdfPageSidebar, dipToPixel);
             AddChromeHitTestRect(ImageSelectionOverlay, dipToPixel);
             AddChromeHitTestRect(BorderInkReplayToolBox, dipToPixel);
         }

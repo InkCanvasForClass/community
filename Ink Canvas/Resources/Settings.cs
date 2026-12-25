@@ -990,6 +990,8 @@ namespace Ink_Canvas
         public bool IsEnableTwoFingerZoomOnSelection { get; set; } = true;
         [JsonProperty("isEnableTwoFingerRotationOnSelection")]
         public bool IsEnableTwoFingerRotationOnSelection { get; set; }
+        [JsonProperty("useRectangleSelection")]
+        public bool UseRectangleSelection { get; set; }
 
         [JsonProperty("isEnableMultiTouchModeBoard")]
         public bool IsEnableMultiTouchModeBoard { get; set; } = false;

@@ -38,7 +38,7 @@ namespace Ink_Canvas
                 try
                 {
                     _boardTouchpad = new TouchpadManipulation(_boardTouchpadSource,
-                        () => currentMode == 1 && IsVisible && !_isVideoPresenterSpecialMode
+                        () => IsCanvasWheelNavigationAllowed && IsVisible
                             && IsBoardCanvasPoint(Mouse.GetPosition(this)),
                         GetBoardTouchpadGestureOptions, ApplyNativeBoardTouchpadDelta, EndBoardTouchpadGesture);
                 }
@@ -71,15 +71,20 @@ namespace Ink_Canvas
             while (hit is Visual)
             {
                 if (ReferenceEquals(hit, inkCanvas) || ReferenceEquals(hit, eraserOverlayCanvas)
+                    || ReferenceEquals(hit, RectangleSelectionInputLayer)
                     || ReferenceEquals(hit, GridInkCanvasSelectionCover)) return true;
                 hit = VisualTreeHelper.GetParent(hit);
             }
             return false;
         }
 
+        private bool IsCanvasWheelNavigationAllowed =>
+            !_isVideoPresenterSpecialMode
+            && (currentMode == 1 || (currentMode == 0 && IsAnnotating));
+
         private IntPtr BoardTouchpadWndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (currentMode != 1 || _isVideoPresenterSpecialMode
+            if (!IsCanvasWheelNavigationAllowed
                 || (message != BoardWmMouseWheel && message != BoardWmMouseHWheel)) return IntPtr.Zero;
             var packed = lParam.ToInt64();
             var screenPoint = new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
@@ -131,9 +136,18 @@ namespace Ink_Canvas
             return (delta, message == BoardWmMouseHWheel || shift, control, alt, shift);
         }
 
-        private (bool Translate, bool Zoom) GetBoardTouchpadGestureOptions() =>
-            (IsBoardRoamingMode || Settings.Gesture.IsEnableTwoFingerTranslateBoard,
-                Settings.Gesture.IsEnableTwoFingerZoomBoard);
+        private (bool Translate, bool Zoom) GetBoardTouchpadGestureOptions()
+        {
+            bool desktopAnnotation = currentMode == 0 && IsAnnotating;
+            return (
+                IsBoardRoamingMode
+                    || (desktopAnnotation
+                        ? Settings.Gesture.IsEnableTwoFingerTranslate
+                        : Settings.Gesture.IsEnableTwoFingerTranslateBoard),
+                desktopAnnotation
+                    ? Settings.Gesture.IsEnableTwoFingerZoom
+                    : Settings.Gesture.IsEnableTwoFingerZoomBoard);
+        }
 
         private bool HandleBoardTouchpadWheel(int delta, bool horizontal, bool control, Point center)
             => HandleBoardTouchpadWheel(delta, horizontal, control, false, center);
@@ -145,10 +159,11 @@ namespace Ink_Canvas
             long started = GpuInkZoomDiagnostics.StartTiming();
             long sequence = _zoomDiagCurrentWheelSequence;
             if (sequence == 0) sequence = ++_zoomDiagWheelSequence;
-            if (currentMode != 1 || _isVideoPresenterSpecialMode)
+            if (!IsCanvasWheelNavigationAllowed)
             {
                 GpuInkZoomDiagnostics.Trace("wheel-rejected",
-                    $"seq={sequence} reason=mode currentMode={currentMode} videoPresenter={_isVideoPresenterSpecialMode}");
+                    $"seq={sequence} reason=mode currentMode={currentMode} " +
+                    $"annotating={IsAnnotating} videoPresenter={_isVideoPresenterSpecialMode}");
                 return false;
             }
             if (delta == 0 || IsCurrentPageFrozen)
@@ -285,7 +300,7 @@ namespace Ink_Canvas
             string source = _zoomDiagBoardApplySource;
             long attempt = ++_zoomDiagBoardApplyFrames;
             string rejectReason = null;
-            if (currentMode != 1) rejectReason = "mode";
+            if (!IsCanvasWheelNavigationAllowed) rejectReason = "mode";
             else if (IsCurrentPageFrozen) rejectReason = "frozen-page";
             else if (delta.IsIdentity) rejectReason = "identity";
             else if (!IsFiniteCanvasGestureMatrix(delta)) rejectReason = "non-finite";

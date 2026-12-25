@@ -3698,6 +3698,7 @@ namespace Ink_Canvas
                     inkCanvas.IsManipulationEnabled = true;
                 }
                 SyncWinRTInkPipelineWithLogicalTool();
+                UpdateRectangleSelectionInputLayerState();
 
                 // 根据模式确定是否为鼠标模式（无工具模式）
                 bool isMouseMode = newMode == InkCanvasEditingMode.None;

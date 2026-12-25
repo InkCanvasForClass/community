@@ -86,6 +86,8 @@ namespace InkCanvas.Calibration.Tests
                 InkGeometrySemanticTests.RunAll,
                 GpuInkRendererTests.RunAll, DialogInfrastructureTests.RunAll, AutoUpdateSelectionTests.RunAll };
             if (Array.IndexOf(args, "--gpu-ink-only") >= 0) tests = new Action[] { GpuInkRendererTests.RunAll };
+            if (Array.IndexOf(args, "--present-benchmark") >= 0)
+                tests = new Action[] { GpuInkRendererTests.RunPresentationBenchmark };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
@@ -331,6 +333,23 @@ namespace InkCanvas.Calibration.Tests
                     host.Show();
                 }
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                window.Topmost = toolbar.Topmost = true;
+                Call(toolbar, "SetFloatingBarShadow", true, 12d);
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Call(toolbar, "EnsureAboveOwner");
+                var toolbarWindow = (Ink_Canvas.Windows.FloatingToolbarWindow)toolbar;
+                IntPtr toolbarHandle = new System.Windows.Interop.WindowInteropHelper(toolbarWindow).Handle;
+                IntPtr shadowHandle = toolbarWindow.FloatingBarShadowHandle;
+                Check(toolbarHandle != IntPtr.Zero && shadowHandle != IntPtr.Zero,
+                    "Floating toolbar shadow window was not created for Z-order regression");
+                Check(GetWindow(shadowHandle, 3) == toolbarHandle,
+                    "Floating toolbar shadow ended above the toolbar after owner activation");
+                IntPtr shadowPredecessor = GetWindow(shadowHandle, 3);
+                Check((bool)Call(toolbarWindow, "VerifyZOrderAboveOwner")
+                      && GetWindow(shadowHandle, 3) == shadowPredecessor,
+                    "Floating toolbar watchdog kept reordering its own shadow window");
+                window.Topmost = toolbar.Topmost = false;
+
                 double screenWidth = (double)Call(window, "GetFloatingBarScreenWidth", true);
                 double anchor = screenWidth - 60;
                 Call(window, "PlaceFloatingBarAfterHeadToggle", anchor, true, true);
@@ -2530,6 +2549,9 @@ namespace InkCanvas.Calibration.Tests
 
         [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
         private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint command);
 
         private static void HandyWindowChromeKeepsNativeAnimationStyles()
         {

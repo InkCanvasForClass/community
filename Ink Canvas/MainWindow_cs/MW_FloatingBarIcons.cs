@@ -7228,6 +7228,7 @@ namespace Ink_Canvas
             ApplyInputRoutingForCurrentTool("tool-mode");
 
             SyncWinRTInkPipelineWithLogicalTool();
+            UpdateRectangleSelectionInputLayerState();
 
             // 工具栏可能刚经历过重建/显隐/延迟刷新：最后统一以当前工具再落一次图标高光与指示条。
             SetFloatingBarHighlightPosition(_currentToolMode);

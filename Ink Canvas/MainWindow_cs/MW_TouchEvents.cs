@@ -1396,6 +1396,7 @@ namespace Ink_Canvas
                     RealtimeInkFrameScheduler.Cancel(staleVisual);
                 RemoveVisualCanvas(stylusId);
                 StrokeVisualList.Remove(stylusId);
+                SyncDirectCompositionLiveStrokes();
                 VisualCanvasList.Remove(stylusId);
                 TouchDownPointsList.Remove(stylusId);
                 CleanupRealtimeBrushTipState(stylusId);
@@ -1525,6 +1526,7 @@ namespace Ink_Canvas
                     else
                         RemoveVisualCanvas(stylusId);
                     StrokeVisualList.Remove(stylusId);
+                    SyncDirectCompositionLiveStrokes();
                     VisualCanvasList.Remove(stylusId);
                     TouchDownPointsList.Remove(stylusId);
                     CleanupRealtimeBrushTipState(stylusId);
@@ -1632,6 +1634,7 @@ namespace Ink_Canvas
                         InkLiveRender.ClearStroke(strokeVisual);
                 }
                 StrokeVisualList.Remove(e.StylusDevice.Id);
+                SyncDirectCompositionLiveStrokes();
                 VisualCanvasList.Remove(e.StylusDevice.Id);
                 TouchDownPointsList.Remove(e.StylusDevice.Id);
                 CleanupRealtimeBrushTipState(e.StylusDevice.Id);
@@ -1650,6 +1653,7 @@ namespace Ink_Canvas
                         InkLiveRender.ClearStroke(pendingStrokeVisual);
                     }
                     StrokeVisualList.Clear();
+                    SyncDirectCompositionLiveStrokes();
                     VisualCanvasList.Clear();
                     TouchDownPointsList.Clear();
                 }
@@ -1781,6 +1785,7 @@ namespace Ink_Canvas
                 || (Settings?.Canvas?.PointerBrushTipMode == 1 && Settings?.Canvas?.PenPressureWidthMode == 2);
 
             var strokeVisual = new StrokeVisual(drawingAttributes);
+            strokeVisual.Redrawn += OnStrokeVisualRedrawn;
             StrokeVisualList[id] = strokeVisual;
             var visualCanvas = new VisualCanvas();
             strokeVisual.SetVisualCanvas(visualCanvas);
@@ -1823,7 +1828,8 @@ namespace Ink_Canvas
                 strokeVisual.ClearPrediction();
                 bool isTranslucent = strokeVisual.Stroke?.DrawingAttributes.IsHighlighter == true
                     || (strokeVisual.Stroke?.DrawingAttributes.Color.A ?? 255) < 255;
-                if (InkLiveRender.Enabled) InkLiveRender.ClearStrokeDeferred(strokeVisual, isTranslucent);
+                if (InkLiveRender.Enabled && !_dcompLiveInkWpfSuppressed)
+                    InkLiveRender.ClearStrokeDeferred(strokeVisual, isTranslucent);
                 else InkLiveRender.ClearStroke(strokeVisual);
             }
         }
@@ -1848,7 +1854,8 @@ namespace Ink_Canvas
             if (strokeVisual != null)
             {
                 strokeVisual.ClearPrediction();
-                if (InkLiveRender.Enabled) InkLiveRender.ClearStrokeDeferred(strokeVisual, isTranslucent);
+                if (InkLiveRender.Enabled && !_dcompLiveInkWpfSuppressed)
+                    InkLiveRender.ClearStrokeDeferred(strokeVisual, isTranslucent);
                 else InkLiveRender.ClearStroke(strokeVisual);
             }
         }
@@ -1861,7 +1868,7 @@ namespace Ink_Canvas
         private void RemoveVisualCanvasDeferredForCommit(VisualCanvas canvas, bool isTranslucent)
         {
             if (canvas == null) return;
-            if (isTranslucent || !IsGpuInkActive)
+            if (isTranslucent || !IsGpuInkActive || _dcompLiveInkWpfSuppressed)
             {
                 RemoveVisualCanvas(canvas);
                 return;
@@ -3006,6 +3013,7 @@ namespace Ink_Canvas
                 else
                     RemoveVisualCanvas(touchId);
                 StrokeVisualList.Remove(touchId);
+                SyncDirectCompositionLiveStrokes();
                 VisualCanvasList.Remove(touchId);
                 TouchDownPointsList.Remove(touchId);
                 CleanupRealtimeBrushTipState(touchId);

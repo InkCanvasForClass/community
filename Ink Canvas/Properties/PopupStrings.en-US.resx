@@ -50,4 +50,19 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="SelectionOptions_Title" xml:space="preserve">
+    <value>Selection</value>
+  </data>
+  <data name="SelectionOptions_SelectAll" xml:space="preserve">
+    <value>Select all ink</value>
+  </data>
+  <data name="SelectionOptions_ModeLabel" xml:space="preserve">
+    <value>Selection mode</value>
+  </data>
+  <data name="SelectionOptions_Lasso" xml:space="preserve">
+    <value>Lasso</value>
+  </data>
+  <data name="SelectionOptions_Rectangle" xml:space="preserve">
+    <value>Rectangle select</value>
+  </data>
 </root>

@@ -2407,6 +2407,7 @@ namespace Ink_Canvas
                     else
                         RemoveVisualCanvas(MouseRealtimeStrokeId);
                     StrokeVisualList.Remove(MouseRealtimeStrokeId);
+                    SyncDirectCompositionLiveStrokes();
                     VisualCanvasList.Remove(MouseRealtimeStrokeId);
                     TouchDownPointsList.Remove(MouseRealtimeStrokeId);
                     CleanupRealtimeBrushTipState(MouseRealtimeStrokeId);

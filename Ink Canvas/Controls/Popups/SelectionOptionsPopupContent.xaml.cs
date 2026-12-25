@@ -6,6 +6,8 @@ namespace Ink_Canvas.Controls
     {
         public Button CloseButtonControl => Shell?.CloseButtonControl;
         public Button SelectAllButton => SelectAllStrokesButton;
+        public RadioButton LassoModeButton => LassoSelectionModeButton;
+        public RadioButton RectangleModeButton => RectangleSelectionModeButton;
         public SettingsSwitch TwoFingerZoomToggle => ToggleSwitchSelectionTwoFingerZoom;
         public SettingsSwitch TwoFingerRotationToggle => ToggleSwitchSelectionTwoFingerRotation;
 

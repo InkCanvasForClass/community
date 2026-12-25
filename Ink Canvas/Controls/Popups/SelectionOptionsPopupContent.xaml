@@ -7,8 +7,51 @@
              xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
              mc:Ignorable="d"
              d:DesignWidth="230" d:DesignHeight="200">
+    <UserControl.Resources>
+        <Style x:Key="SelectionModeSegmentStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource FloatingBarForegroundBrush}" />
+            <Setter Property="Background" Value="{DynamicResource FloatingBarPopupInnerBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource FloatingBarPopupInnerBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="SegmentBorder"
+                                Margin="2"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SegmentBorder" Property="Opacity" Value="0.88" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="SegmentBorder"
+                                        Property="Background"
+                                        Value="{DynamicResource FloatingBarAccentBrush}" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="SegmentBorder" Property="Opacity" Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
     <Grid>
-        <controls:PopupShellContent x:Name="Shell" Title="选择设置" d:Visibility="Collapsed" />
+        <controls:PopupShellContent x:Name="Shell"
+                                    Title="{x:Static props:PopupStrings.SelectionOptions_Title}"
+                                    d:Visibility="Collapsed" />
         <ContentControl x:Name="InnerContentHost" Visibility="Collapsed" d:Visibility="Visible">
             <StackPanel Margin="10" Width="210">
                 <Button x:Name="SelectAllStrokesButton"
@@ -17,7 +60,7 @@
                         HorizontalContentAlignment="Center"
                         VerticalContentAlignment="Center"
                         Margin="0,0,0,10"
-                        Content="全选墨迹"
+                        Content="{x:Static props:PopupStrings.SelectionOptions_SelectAll}"
                         Foreground="{DynamicResource FloatingBarForegroundBrush}"
                         Background="{DynamicResource FloatingBarPopupInnerBackgroundBrush}"
                         BorderBrush="{DynamicResource FloatingBarPopupInnerBorderBrush}"
@@ -45,6 +88,26 @@
                         </ControlTemplate>
                     </Button.Template>
                 </Button>
+                <TextBlock Text="{x:Static props:PopupStrings.SelectionOptions_ModeLabel}"
+                           Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                           Margin="0,0,0,4" />
+                <Border CornerRadius="6"
+                        Background="{DynamicResource FloatingBarPopupInnerBackgroundBrush}"
+                        BorderBrush="{DynamicResource FloatingBarPopupInnerBorderBrush}"
+                        BorderThickness="1"
+                        Margin="0,0,0,10">
+                    <UniformGrid Columns="2">
+                        <RadioButton x:Name="LassoSelectionModeButton"
+                                     GroupName="SelectionInputMode"
+                                     Style="{StaticResource SelectionModeSegmentStyle}"
+                                     IsChecked="True"
+                                     Content="{x:Static props:PopupStrings.SelectionOptions_Lasso}" />
+                        <RadioButton x:Name="RectangleSelectionModeButton"
+                                     GroupName="SelectionInputMode"
+                                     Style="{StaticResource SelectionModeSegmentStyle}"
+                                     Content="{x:Static props:PopupStrings.SelectionOptions_Rectangle}" />
+                    </UniformGrid>
+                </Border>
                 <Grid Margin="0,2,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

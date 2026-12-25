@@ -1697,8 +1697,18 @@ namespace InkCanvas.Calibration.Tests
             Check(stroke.StylusPoints[0].X < 200, "Positive horizontal wheel must move content left");
             Call(window, "EndBoardTouchpadGesture");
             Set(window, "_currentMode", 0);
-            Check(!(bool)Call(window, "HandleBoardTouchpadWheel", 120, false, true, new Point()),
-                "Desktop annotation wheel route was intercepted");
+            Set(window, "_currentToolMode", "pen");
+            var desktopBefore = stroke.StylusPoints[0].ToPoint();
+            var desktopCenter = new Point(300, 200);
+            Check((bool)Call(window, "HandleBoardTouchpadWheel",
+                      120, false, true, desktopCenter),
+                "Desktop floating-toolbar annotation did not consume Ctrl+wheel");
+            Call(window, "EndBoardTouchpadGesture");
+            var desktopExpected = Matrix.Identity;
+            desktopExpected.ScaleAt(1.1, 1.1, desktopCenter.X, desktopCenter.Y);
+            Near(stroke.StylusPoints[0].ToPoint(),
+                desktopExpected.Transform(desktopBefore),
+                "Desktop floating-toolbar Ctrl+wheel did not zoom around the pointer");
         }
 
         private static void WheelModifiersMapNavigation()
