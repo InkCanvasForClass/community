@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
@@ -191,8 +192,10 @@ namespace Ink_Canvas
         /// 用**搬同一个元素实例**而不是重新声明 XAML：x:Name 字段、XAML 事件绑定、动画代码
         /// 全部保持原对象引用，业务逻辑不需要改。两个窗口客户区逐像素重合，Alignment/Margin
         /// 坐标也不需要换算。
-        /// 留在主窗口的是与画布坐标/命中强耦合的控件（选择框、橡皮反馈、边缘提示 Popup、
-        /// 白板侧栏等），它们只在主窗口不穿透的批注/白板态出现。
+        /// 半透明的白板/展台工具栏与选择工具栏也搬到这里：DComp 墨迹直接附着在主窗口上，
+        /// 这些控件必须在独立分层窗口中用逐像素 alpha 盖在墨迹上方，不能靠主窗口矩形挖洞。
+        /// 留在主窗口的只有图片选择叠加层和回放工具条；选择/橡皮反馈层也
+        /// 一并搬到分层窗口，保证白板 HWND 翻转链上方仍能正常显示。
         /// </remarks>
         internal void AdoptPassThroughChromeElements()
         {
@@ -208,6 +211,22 @@ namespace Ink_Canvas
             AdoptChromeElement(DynamicNotification);
             AdoptChromeElement(PPTEnhancedPreviewLoadingOverlay);
             AdoptChromeElement(QuickDrawFloatingButton);
+
+            // 这些控件会显示在墨迹上方，并带有半透明/投影。放在主窗口里只能靠
+            // DComp 瓦片矩形挖洞，既会切断画布，也会增加 DWM 合成层数；迁到
+            // 分层窗口后按逐像素 alpha 合成，DComp 保持整张单瓦片即可。
+            AdoptChromeElement(ViewboxBlackboardLeftSide, _screenChromeWindow.BoardToolbarOverlayContentHost);
+            AdoptChromeElement(ViewboxBlackboardCenterSide, _screenChromeWindow.BoardToolbarOverlayContentHost);
+            AdoptChromeElement(ViewboxBlackboardRightSide, _screenChromeWindow.BoardToolbarOverlayContentHost);
+            AdoptChromeElement(RectangleSelectionInputLayer, _screenChromeWindow.SelectionChromeHost);
+            AdoptChromeElement(SelectedInkHighlightLayer, _screenChromeWindow.SelectionChromeHost);
+            AdoptChromeElement(StrokeErasePreviewLayer, _screenChromeWindow.SelectionChromeHost);
+            AdoptChromeElement(EraserOverlayCanvas, _screenChromeWindow.SelectionChromeHost);
+            AdoptChromeElement(BorderStrokeSelectionControl, _screenChromeWindow.SelectionChromeHost);
+            AdoptChromeElement(BorderStrokeSelectionPropertiesFlyout, _screenChromeWindow.SelectionChromeHost);
+            AdoptChromeElement(BorderImageSelectionControl, _screenChromeWindow.SelectionChromeHost);
+            AdoptChromeElement(BorderPdfPageSidebar, _screenChromeWindow.SelectionChromeHost);
+            BindAdoptedChromeOverlayState();
 
             ClickThroughShadowHost shadowHost = _screenChromeWindow.ShadowHost;
             if (shadowHost == null) return;
@@ -250,9 +269,60 @@ namespace Ink_Canvas
             host.Dispose();
         }
 
-        private void AdoptChromeElement(UIElement element)
+        private void BindAdoptedChromeOverlayState()
+        {
+            if (_screenChromeWindow == null) return;
+
+            if (BlackboardUIGridForInkReplay != null)
+            {
+                BindingOperations.SetBinding(
+                    _screenChromeWindow.BoardToolbarOverlayHost,
+                    UIElement.VisibilityProperty,
+                    new Binding(nameof(UIElement.Visibility))
+                    {
+                        Source = BlackboardUIGridForInkReplay,
+                        Mode = BindingMode.OneWay
+                    });
+                BindingOperations.SetBinding(
+                    _screenChromeWindow.BoardToolbarOverlayHost,
+                    UIElement.IsHitTestVisibleProperty,
+                    new Binding(nameof(UIElement.IsHitTestVisible))
+                    {
+                        Source = BlackboardUIGridForInkReplay,
+                        Mode = BindingMode.OneWay
+                    });
+            }
+
+            if (GridBackgroundCoverHolder != null)
+            {
+                BindingOperations.SetBinding(
+                    _screenChromeWindow.BoardToolbarOverlayContentHost,
+                    UIElement.VisibilityProperty,
+                    new Binding(nameof(UIElement.Visibility))
+                    {
+                        Source = GridBackgroundCoverHolder,
+                        Mode = BindingMode.OneWay
+                    });
+            }
+
+            if (inkCanvas != null)
+            {
+                BindingOperations.SetBinding(
+                    _screenChromeWindow.SelectionChromeHost,
+                    UIElement.VisibilityProperty,
+                    new Binding(nameof(UIElement.Visibility))
+                    {
+                        Source = inkCanvas,
+                        Mode = BindingMode.OneWay
+                    });
+            }
+        }
+
+        private void AdoptChromeElement(UIElement element, Panel target = null)
         {
             if (element == null) return;
+            Panel destination = target ?? _screenChromeWindow?.RootGrid;
+            if (destination == null) return;
 
             try
             {
@@ -269,7 +339,7 @@ namespace Ink_Canvas
                     return;
                 }
 
-                _screenChromeWindow.RootGrid.Children.Add(element);
+                destination.Children.Add(element);
             }
             catch (Exception ex)
             {

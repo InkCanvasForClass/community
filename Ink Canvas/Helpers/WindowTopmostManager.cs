@@ -21,6 +21,7 @@ namespace Ink_Canvas.Helpers
         /// <summary>自己维护层级、不参与自动置顶管理的窗口（如浮动工具栏窗口）。</summary>
         private static readonly HashSet<Window> ExcludedWindows = new HashSet<Window>();
         private static readonly HashSet<IntPtr> ExcludedHandles = new HashSet<IntPtr>();
+        private static readonly HashSet<IntPtr> MainWindowOverlayHandles = new HashSet<IntPtr>();
         private static readonly Dictionary<Window, IntPtr> ExcludedWindowHandles = new Dictionary<Window, IntPtr>();
         private static readonly object SyncRoot = new object();
         private static ZOrderWatcher _zOrderWatcher;
@@ -91,6 +92,7 @@ namespace Ink_Canvas.Helpers
                     }
                     ExcludedWindows.Clear();
                     ExcludedHandles.Clear();
+                    MainWindowOverlayHandles.Clear();
                     ExcludedWindowHandles.Clear();
 
                     ManagedWindows.Clear();
@@ -241,6 +243,52 @@ namespace Ink_Canvas.Helpers
                         UnregisterWindowCore(managed.Window);
                     }
                     ApplyZOrderCore();
+                }
+            });
+        }
+
+        public static void UnexcludeWindow(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return;
+
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    ExcludedHandles.Remove(handle);
+                }
+            });
+        }
+
+        /// <summary>
+        /// 注册主窗口上方的原生覆盖层（如白板 GPU 交换链）。
+        /// 它必须始终高于主窗口，但不能被当成普通 Popup 最后提升，否则会盖住菜单。
+        /// </summary>
+        public static void RegisterMainWindowOverlay(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return;
+
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    MainWindowOverlayHandles.Add(handle);
+                    ExcludedHandles.Add(handle);
+                    ApplyZOrderCore();
+                }
+            });
+        }
+
+        public static void UnregisterMainWindowOverlay(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return;
+
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    MainWindowOverlayHandles.Remove(handle);
+                    ExcludedHandles.Remove(handle);
                 }
             });
         }
@@ -564,10 +612,15 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
-                // 2) 子窗口按 ZOrder 升序设为 TOPMOST（后打开的 ZOrder 更大，排在 TOPMOST 队列更高位）
+                // 2) 白板等主窗口覆盖层紧随主窗口，保持在画布背景之上、子窗口/Popup 之下
+                bool raisedMainOverlays = RaiseMainWindowOverlays(topmost: true);
+
+                // 3) 子窗口按 ZOrder 升序设为 TOPMOST（后打开的 ZOrder 更大，排在 TOPMOST 队列更高位）
                 foreach (var childWindow in childWindows)
                 {
-                    if (!childWindow.AppliedTopmost || !IsTopmostApplied(childWindow.Handle))
+                    if (raisedMainOverlays
+                        || !childWindow.AppliedTopmost
+                        || !IsTopmostApplied(childWindow.Handle))
                     {
                         childWindow.Window.Topmost = true;
                         NativeWindowHelper.SetTopmost(childWindow.Handle);
@@ -575,7 +628,7 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
-                // 3) 最后提升 Popup 窗口（如 ComboBox 下拉），确保它们在所有窗口之上
+                // 4) 最后提升 Popup 窗口（如 ComboBox 下拉），确保它们在所有窗口之上
                 BoostPopupWindowsAboveChildren();
             }
             else
@@ -591,7 +644,54 @@ namespace Ink_Canvas.Helpers
                 }
 
                 ReleaseManagedChildTopmostCore();
+                RaiseMainWindowOverlays(topmost: false);
             }
+        }
+
+        private static bool RaiseMainWindowOverlays(bool topmost)
+        {
+            bool raised = false;
+            foreach (IntPtr handle in MainWindowOverlayHandles)
+            {
+                if (!NativeWindowHelper.IsWindowReady(handle))
+                    continue;
+
+                IntPtr owner = PInvoke.GetWindow(new HWND(handle), GET_WINDOW_CMD.GW_OWNER);
+                bool overlayTopmost = owner != IntPtr.Zero
+                    ? IsTopmostApplied(owner)
+                    : topmost;
+                if (owner != IntPtr.Zero
+                    && IsTopmostApplied(handle) == overlayTopmost
+                    && IsWindowAbove(handle, owner))
+                {
+                    continue;
+                }
+
+                PInvoke.SetWindowPos(
+                    new HWND(handle),
+                    new HWND(overlayTopmost ? NativeWindowHelper.HWND_TOPMOST : IntPtr.Zero),
+                    0, 0, 0, 0,
+                    SET_WINDOW_POS_FLAGS.SWP_NOMOVE |
+                    SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
+                    SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
+                    SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+                raised = true;
+            }
+            return raised;
+        }
+
+        private static bool IsWindowAbove(IntPtr upper, IntPtr lower)
+        {
+            IntPtr current = lower;
+            for (int i = 0; i < 4096; i++)
+            {
+                current = PInvoke.GetWindow(new HWND(current), GET_WINDOW_CMD.GW_HWNDPREV);
+                if (current == IntPtr.Zero)
+                    return false;
+                if (current == upper)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -690,6 +790,14 @@ namespace Ink_Canvas.Helpers
             {
                 DetachWindowEvents(managedWindow.Window);
                 ManagedWindows.Remove(managedWindow);
+            }
+
+            foreach (IntPtr handle in MainWindowOverlayHandles
+                         .Where(h => h == IntPtr.Zero || !PInvoke.IsWindow(new HWND(h)))
+                         .ToList())
+            {
+                MainWindowOverlayHandles.Remove(handle);
+                ExcludedHandles.Remove(handle);
             }
         }
 

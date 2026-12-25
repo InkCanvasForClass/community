@@ -9,7 +9,7 @@
              IsHitTestVisible="True">
     <Canvas x:Name="OverlayRoot" Background="Transparent" IsHitTestVisible="True" ClipToBounds="False">
         <Rectangle x:Name="MoveSurface"
-                   Fill="Transparent"
+                   Fill="#01000000"
                    Cursor="SizeAll"
                    IsHitTestVisible="True" />
         <Rectangle x:Name="FrameBorder"
@@ -27,7 +27,7 @@
 
         <Grid x:Name="RotationHandle"
               Width="28" Height="28"
-              Background="Transparent"
+              Background="#01000000"
               Cursor="Hand">
             <Ellipse Width="14" Height="14"
                      Fill="#22D3A9"
@@ -63,7 +63,7 @@
 
         <Grid x:Name="TopHandle"
               Width="24" Height="18"
-              Background="Transparent"
+              Background="#01000000"
               Cursor="SizeNS">
             <Rectangle Width="18" Height="7"
                        RadiusX="3.5" RadiusY="3.5"
@@ -74,7 +74,7 @@
         </Grid>
         <Grid x:Name="BottomHandle"
               Width="24" Height="18"
-              Background="Transparent"
+              Background="#01000000"
               Cursor="SizeNS">
             <Rectangle Width="18" Height="7"
                        RadiusX="3.5" RadiusY="3.5"
@@ -85,7 +85,7 @@
         </Grid>
         <Grid x:Name="LeftHandle"
               Width="18" Height="24"
-              Background="Transparent"
+              Background="#01000000"
               Cursor="SizeWE">
             <Rectangle Width="7" Height="18"
                        RadiusX="3.5" RadiusY="3.5"
@@ -96,7 +96,7 @@
         </Grid>
         <Grid x:Name="RightHandle"
               Width="18" Height="24"
-              Background="Transparent"
+              Background="#01000000"
               Cursor="SizeWE">
             <Rectangle Width="7" Height="18"
                        RadiusX="3.5" RadiusY="3.5"

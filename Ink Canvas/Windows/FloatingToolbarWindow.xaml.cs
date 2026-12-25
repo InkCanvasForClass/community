@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,6 +12,7 @@ using System.Windows.Media;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
+using Ink_Canvas.Helpers;
 
 namespace Ink_Canvas.Windows
 {
@@ -50,6 +52,8 @@ namespace Ink_Canvas.Windows
         private bool _pointerMovePending;
         private Point _pendingPointerOwner;
         private Point? _pendingPointerScreen;
+        private readonly TouchDragMotionFilter _touchDragMotionFilter = new TouchDragMotionFilter();
+        private bool _touchDragMotionFilterReady;
 
         /// <summary>Z 序丢失日志的节流，避免巡检每 400ms 刷一条。</summary>
         private const long ZOrderWarningIntervalMs = 5000;
@@ -807,27 +811,10 @@ namespace Ink_Canvas.Windows
         /// <summary>检查工具栏是否在主窗口及其透明覆盖层上方；不在就修好并记一条日志。</summary>
         private static bool IsAboveOwnerAndOverlays(HWND toolbar, HWND owner)
         {
-            // 工具栏必须在主窗口之上。
-            if (!IsWindowAbove(toolbar, owner)) return false;
-
-            // 主窗口的透明覆盖层（湿墨层）也必须在工具栏之下，否则批注时就把它盖住了。
-            var current = owner;
-            for (int i = 0; i < 256; i++)
-            {
-                var above = PInvoke.GetWindow(current, GET_WINDOW_CMD.GW_HWNDPREV);
-                if (above == IntPtr.Zero) break;
-
-                if (PInvoke.GetWindow(above, GET_WINDOW_CMD.GW_OWNER) == owner
-                    && IsTransparentOverlay(above)
-                    && IsWindowAbove(above, toolbar))
-                {
-                    return false;
-                }
-
-                current = above;
-            }
-
-            return true;
+            // 工具栏只负责自己相对主窗口的层级；各 chrome/popup 阴影由各自宿主
+            // 排到对应控件下方。把所有透明层都当成“压住工具栏”会让多个
+            // SetWindowPos 看门狗互相重排，表现为工具栏周期闪烁。
+            return IsWindowAbove(toolbar, owner);
         }
 
         /// <summary>upper 是否在 lower 之上：从 lower 沿 Z 序向上（GW_HWNDPREV）能找到 upper 就算。</summary>
@@ -979,6 +966,7 @@ namespace Ink_Canvas.Windows
             _touchDragStarted = false;
             _activeTouchId = e.TouchDevice.Id;
             _headPointerDownOwner = _owner.ToOwnerPoint(e);
+            ResetTouchDragMotionFilter(e);
             _suppressPromotedMouseUntil = Environment.TickCount64 + 500;
 
             Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.MotionTrace(
@@ -994,16 +982,44 @@ namespace Ink_Canvas.Windows
             if (!_touchDragSession || e.TouchDevice.Id != _activeTouchId) return;
             e.Handled = true;
 
-            Point currentOwner = _owner.ToOwnerPoint(e);
+            Point rawOwner = _owner.ToOwnerPoint(e);
+            Point? rawScreen = _owner.ToScreenPixels(e);
+            long now = Stopwatch.GetTimestamp();
+            Point? filteredScreen = rawScreen;
+            if (rawScreen.HasValue)
+            {
+                if (!_touchDragMotionFilterReady)
+                {
+                    _touchDragMotionFilter.Reset(rawScreen.Value, now);
+                    _touchDragMotionFilterReady = true;
+                }
+                else
+                {
+                    filteredScreen = _touchDragMotionFilter.Filter(rawScreen.Value, now);
+                }
+            }
+            Point currentOwner = rawOwner;
+            if (filteredScreen.HasValue
+                && _owner.TryToOwnerPointFromScreenPixels(filteredScreen.Value, out var mappedOwner))
+            {
+                currentOwner = mappedOwner;
+            }
             if (!_touchDragStarted)
             {
-                if (!ExceedsHeadDragThreshold(_headPointerDownOwner, currentOwner)) return;
+                if (!ExceedsHeadDragThreshold(_headPointerDownOwner, rawOwner)) return;
 
                 _touchDragStarted = true;
-                _owner.HandleFloatingBarHeadMouseDown(currentOwner, _owner.ToScreenPixels(e));
+                if (rawScreen.HasValue)
+                {
+                    _touchDragMotionFilter.Reset(rawScreen.Value, now);
+                    _touchDragMotionFilterReady = true;
+                    filteredScreen = rawScreen;
+                    currentOwner = rawOwner;
+                }
+                _owner.HandleFloatingBarHeadMouseDown(currentOwner, filteredScreen);
             }
 
-            QueueHeadPointerMove(currentOwner, _owner.ToScreenPixels(e));
+            QueueHeadPointerMove(currentOwner, filteredScreen);
         }
 
         private void RootGrid_TouchUp(object sender, TouchEventArgs e)
@@ -1020,6 +1036,7 @@ namespace Ink_Canvas.Windows
 
             _touchDragStarted = false;
             _activeTouchId = -1;
+            _touchDragMotionFilterReady = false;
             _suppressPromotedMouseUntil = Environment.TickCount64 + 500;
             RootGrid.ReleaseTouchCapture(e.TouchDevice);
             e.Handled = true;
@@ -1032,8 +1049,23 @@ namespace Ink_Canvas.Windows
             _touchDragSession = false;
             _touchDragStarted = false;
             _activeTouchId = -1;
+            _touchDragMotionFilterReady = false;
             ClearPendingHeadPointerMove();
             _owner.CancelFloatingBarHeadDrag();
+        }
+
+        private void ResetTouchDragMotionFilter(TouchEventArgs e)
+        {
+            Point? screen = _owner.ToScreenPixels(e);
+            if (screen.HasValue)
+            {
+                _touchDragMotionFilter.Reset(screen.Value);
+                _touchDragMotionFilterReady = true;
+            }
+            else
+            {
+                _touchDragMotionFilterReady = false;
+            }
         }
 
         private void QueueHeadPointerMove(Point ownerPoint, Point? screenPoint)

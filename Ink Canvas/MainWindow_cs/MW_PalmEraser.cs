@@ -553,6 +553,7 @@ namespace Ink_Canvas
             if (VisualCanvasList.TryGetValue(id, out var canvas))
                 RemoveVisualCanvas(canvas);
             StrokeVisualList.Remove(id);
+            SyncDirectCompositionLiveStrokes();
             VisualCanvasList.Remove(id);
             TouchDownPointsList.Remove(id);
             _activeRealtimeTouchStrokeIds.Remove(id);

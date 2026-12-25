@@ -9,7 +9,7 @@ cbuffer InkDrawConstants : register(b0)
 {
     float screenWidth;
     float screenHeight;
-    uint mode;          // 0=RoundCapsule, 1=RectNibSweep, 2=ClearCoverageRect, 3=ResolveCoverageToL2, 4=ClearL2Rect, 5=BatchedSceneSegment
+    uint mode;          // 0=RoundCapsule, 1=RectNibSweep, 2=ClearCoverageRect, 3=ResolveCoverageToL2, 4=ClearL2Rect, 5=BatchedSceneSegment, 6=TransformL2Preview, 7=TransformSelectionBitmap, 8=DrawWorldTile
     uint bufferOffset;
 
     float4 color;          // straight RGBA
@@ -37,10 +37,14 @@ struct SceneSeg
 Buffer<float4> InkData : register(t0);
 Texture2D<float> CoverageTex : register(t1);
 Buffer<uint4> SceneSegs : register(t2);
+Texture2D<float4> PreviewTex : register(t3);
+SamplerState PreviewSampler : register(s0);
 #else
 StructuredBuffer<InkPoint> InkData : register(t0);
 Texture2D<float> CoverageTex : register(t1);
 StructuredBuffer<SceneSeg> SceneSegs : register(t2);
+Texture2D<float4> PreviewTex : register(t3);
+SamplerState PreviewSampler : register(s0);
 #endif
 
 InkPoint LoadInkPoint(uint index)
@@ -76,6 +80,7 @@ struct PS_INPUT
 {
     float4 pos : SV_POSITION;
     float2 pixPos : TEXCOORD0;
+    float2 uv : TEXCOORD3;
     nointerpolation float4 inkColor : TEXCOORD1;
 
     nointerpolation float2 p1 : VAL_START;

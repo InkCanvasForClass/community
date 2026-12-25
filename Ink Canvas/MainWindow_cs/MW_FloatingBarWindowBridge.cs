@@ -236,12 +236,6 @@ namespace Ink_Canvas
 
         private void SyncFloatingBarTopmost()
         {
-            if (_floatingToolbarWindow != null)
-            {
-                _floatingToolbarWindow.Topmost = Topmost;
-                _floatingToolbarWindow.EnsureAboveOwner();
-            }
-
             if (_screenChromeWindow != null)
             {
                 _screenChromeWindow.Topmost = Topmost;
@@ -258,6 +252,12 @@ namespace Ink_Canvas
             {
                 _rightSidePanelChromeWindow.Topmost = Topmost;
                 _rightSidePanelChromeWindow.EnsureAboveOwner();
+            }
+
+            if (_floatingToolbarWindow != null)
+            {
+                _floatingToolbarWindow.Topmost = Topmost;
+                _floatingToolbarWindow.EnsureAboveOwner();
             }
         }
 
@@ -294,10 +294,10 @@ namespace Ink_Canvas
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 _floatingBarZOrderAssertPending = false;
-                _floatingToolbarWindow?.EnsureAboveOwner();
                 _screenChromeWindow?.EnsureAboveOwner();
                 _leftSidePanelChromeWindow?.EnsureAboveOwner();
                 _rightSidePanelChromeWindow?.EnsureAboveOwner();
+                _floatingToolbarWindow?.EnsureAboveOwner();
             }), DispatcherPriority.Input);
         }
 
@@ -438,6 +438,24 @@ namespace Ink_Canvas
             catch
             {
                 return local;
+            }
+        }
+
+        internal bool TryToOwnerPointFromScreenPixels(Point screenPixel, out Point ownerPoint)
+        {
+            ownerPoint = default;
+            try
+            {
+                var ownerOrigin = PointToScreen(new Point(0, 0));
+                var dpi = VisualTreeHelper.GetDpi(this);
+                ownerPoint = new Point(
+                    (screenPixel.X - ownerOrigin.X) / dpi.DpiScaleX,
+                    (screenPixel.Y - ownerOrigin.Y) / dpi.DpiScaleY);
+                return double.IsFinite(ownerPoint.X) && double.IsFinite(ownerPoint.Y);
+            }
+            catch
+            {
+                return false;
             }
         }
 

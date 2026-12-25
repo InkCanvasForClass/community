@@ -58,9 +58,10 @@ PS_INPUT main(uint id : SV_VertexID)
 
     output.mode = mode;
     output.batched = 0;
+    output.uv = templatePos;
 
-    // Modes 2, 3, 4: single screen-space quad covering rectBounds.
-    if (mode == 2 || mode == 3 || mode == 4)
+    // Modes 2, 3, 4, 6, 7: single screen-space quad covering rectBounds.
+    if (mode == 2 || mode == 3 || mode == 4 || mode == 6 || mode == 7)
     {
         float2 worldPos = lerp(rectBounds.xy, rectBounds.zw, templatePos);
         output.pos = float4(
@@ -70,6 +71,24 @@ PS_INPUT main(uint id : SV_VertexID)
         output.pixPos = worldPos;
         output.p1 = rectBounds.xy;
         output.p2 = rectBounds.zw;
+        if (mode == 7)
+            output.inkColor = color;
+        return output;
+    }
+
+    // Mode 8: one world-space tile quad transformed by the current model-to-screen matrix.
+    if (mode == 8)
+    {
+        float2 worldPos = lerp(rectBounds.xy, rectBounds.zw, templatePos);
+        float2 screenPos = float2(
+            worldPos.x * viewTransform.x + worldPos.y * viewTransform2.x + viewTransform.z,
+            worldPos.x * viewTransform2.y + worldPos.y * viewTransform.y + viewTransform.w);
+        output.pos = float4(
+            (screenPos.x / screenWidth) * 2.0 - 1.0,
+            -((screenPos.y / screenHeight) * 2.0 - 1.0),
+            0.0, 1.0);
+        output.pixPos = screenPos;
+        output.uv = templatePos;
         return output;
     }
 

@@ -243,6 +243,7 @@ namespace Ink_Canvas
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
             StrokeVisualList.Remove(strokeId);
+            SyncDirectCompositionLiveStrokes();
             VisualCanvasList.Remove(strokeId);
             TouchDownPointsList.Remove(strokeId);
             CleanupRealtimeBrushTipState(strokeId);
@@ -699,7 +700,8 @@ namespace Ink_Canvas
             if (toolbarHandle == IntPtr.Zero) return false;
 
             IntPtr hit = RawWindowFromPoint(new RawPOINT { X = screenX, Y = screenY });
-            if (hit == IntPtr.Zero || _d3dMultiMouseCursorOverlay?.ContainsOverlayHandle(hit) == true)
+            if (hit == IntPtr.Zero
+                || _d3dMultiMouseCursorOverlay?.ContainsOverlayHandle(hit) == true)
                 return false;
 
             IntPtr top = RawGetAncestor(hit, GA_ROOT);

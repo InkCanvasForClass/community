@@ -266,6 +266,33 @@
                        ClipToBounds="False" 
                        Background="Transparent" />
 
+            <!-- 矩形框选输入层：仅在矩形选择模式下参与命中，避免 WPF 原生套索
+                 状态机介入；绘制内容只有一个矩形，不承载任何墨迹笔画。 -->
+            <Canvas x:Name="RectangleSelectionInputLayer"
+                    Panel.ZIndex="700"
+                    Background="#01000000"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    MouseLeftButtonDown="RectangleSelectionInputLayer_MouseDown"
+                    MouseMove="RectangleSelectionInputLayer_MouseMove"
+                    MouseLeftButtonUp="RectangleSelectionInputLayer_MouseUp"
+                    LostMouseCapture="RectangleSelectionInputLayer_LostMouseCapture"
+                    PreviewTouchDown="RectangleSelectionInputLayer_TouchDown"
+                    PreviewTouchMove="RectangleSelectionInputLayer_TouchMove"
+                    PreviewTouchUp="RectangleSelectionInputLayer_TouchUp"
+                    LostTouchCapture="RectangleSelectionInputLayer_LostTouchCapture"
+                    StylusDown="RectangleSelectionInputLayer_StylusDown"
+                    StylusMove="RectangleSelectionInputLayer_StylusMove"
+                    StylusUp="RectangleSelectionInputLayer_StylusUp"
+                    LostStylusCapture="RectangleSelectionInputLayer_LostStylusCapture">
+                <Rectangle x:Name="RectangleSelectionMarquee"
+                           Visibility="Collapsed"
+                           IsHitTestVisible="False"
+                           Fill="#162563EB"
+                           Stroke="#FF2563EB"
+                           StrokeThickness="1.5" />
+            </Canvas>
+
             <!-- 实时墨迹覆盖层：自绘笔画放在 InkCanvas 之上的独立层，
                  不再作为 inkCanvas 的子元素参与它的布局/渲染路径。 -->
             <Grid x:Name="RealtimeInkLayer" Panel.ZIndex="900" IsHitTestVisible="False" />
@@ -287,7 +314,6 @@
             <helpers:VisualCanvas x:Name="StrokeErasePreviewLayer" Panel.ZIndex="802"
                                   IsHitTestVisible="False" Visibility="Collapsed"
                                   Opacity="0.42" />
-
             <Canvas x:Name="EraserOverlayCanvas" d:Visibility="Collapsed"
                     Background="Transparent"
                     IsHitTestVisible="False"

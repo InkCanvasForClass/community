@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -59,6 +60,12 @@ namespace InkCanvas.Calibration.Tests
                     IndependentSceneSwitches, GestureMenuPoliciesAgreeAcrossInputStacks,
                     GpuPenModeHonorsGestureMenuWithoutRebuildingScene,
                     GpuZoomSettlesCrispSurfaceAndKeepsPreviewWarm,
+                    GpuContinuousZoomDefersBitmapRefresh,
+                    GpuContinuousWheelZoomDefersBitmapRefresh,
+                    DcompBitmapGenerationsRefreshAfterScaleSettle,
+                    GpuDcompZoomInUnloadsOldTileLevel,
+                    GpuLongZoomRebasesPreviewBitmap,
+                    GpuPurePanKeepsBitmapWithoutVectorRefresh,
                     GpuSmallSceneKeepsExactVectorPreview,
                     AnnotationGestureToMultiTouchWritingSettlesDryInk,
                     GpuUndoThenMultiTouchWritingUsesUndoSurface,
@@ -82,6 +89,7 @@ namespace InkCanvas.Calibration.Tests
                     EditingModeChangeDoesNotInvalidateUnchangedCommittedInk,
                     LineErasePreviewsUntilRelease,
                     AbortRawContactsAllowsNextStroke,
+                    RawInputUiTouchDoesNotCreateCanvasContact,
                     StaleRawGestureFlagDoesNotSwallowFirstStroke,
                     StaleRawPalmFlagDoesNotSwallowFirstStroke,
                     ExternalGestureHistoryCommitsOnce,
@@ -97,10 +105,13 @@ namespace InkCanvas.Calibration.Tests
                     RawInputPenAndTouchTrackersStayIsolated,
                     RawInputRepeatedStrokesReleaseTransientState,
                     MouseCursorDefaultsAndCustomOverride,
+                    TouchDragMotionFilterAttenuatesTouchJitter,
                     SelectedInkHighlightAndTwoFingerGesturePolicies,
+                    SelectionSupportsLassoAndRectangleModes,
                     SelectionBoxObbRotationUniformCornersEdgeStretchAndDeviceHandles,
                     SelectionTwoFingerZoomFollowedBySingleFingerMoveDoesNotSnapBack,
                     RawInputGestureResumesAfterSingleFingerLift,
+                    RawInputTwoFingerPanStaysTranslationOnly,
                     RawInputPenStylusUpSkipsBothHandlersAndClearsState,
                     PenWetToDryHandoffStabilityRules,
                     InkeysBrushTipAndDeviceWidthModes,
@@ -122,6 +133,9 @@ namespace InkCanvas.Calibration.Tests
                     LineErasePreviewRemainsVisibleAcrossGestures,
                     LineEraseRecoversPreviewWhenOverlayWasDisabled,
                     WhiteboardExitAfterLassoPreservesDesktopAnnotationRoutingAndVisibility,
+                    CursorModeSelectionClearRefreshesHitThrough,
+                    BoardChromeIsHostedInOverlayWindowWithoutDCompExclusion,
+                    WhiteboardUsesMainWindowDCompAndNativeLasso,
                     VideoBoothExitAfterLassoAndEraserRestoresCleanWhiteboardAndDesktopState,
                     EnteringWhiteboardAfterBoothDesktopExitRestoresBoardToolbar })
                 {
@@ -415,9 +429,21 @@ namespace InkCanvas.Calibration.Tests
                             "Multi-touch writing tab incorrectly started a canvas gesture preview");
                         Check(Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Count == 2,
                             "Multi-touch writing tab did not keep two independent GPU writing strokes");
+                        if (host.UsingDirectComposition)
+                        {
+                            Check(Field<bool>(host, "_dcompLiveOverlayActive")
+                                  && Field<bool>(fixture.Window, "_dcompLiveInkWpfSuppressed"),
+                                "Multi-touch writing did not hand wet ink to the DComp live overlay");
+                        }
                         fixture.End();
                         Check(fixture.Canvas.Strokes.Count == 3,
                             "Multi-touch writing tab did not commit both strokes on the GPU path");
+                        if (host.UsingDirectComposition)
+                        {
+                            Check(!Field<bool>(host, "_dcompLiveOverlayActive")
+                                  && !Field<bool>(fixture.Window, "_dcompLiveInkWpfSuppressed"),
+                                "DComp live wet ink did not release after both strokes committed");
+                        }
                     }
                     finally
                     {
@@ -461,67 +487,134 @@ namespace InkCanvas.Calibration.Tests
                     fixture.Begin(new Point(300, 220), new Point(500, 220));
                     fixture.MovePair(new Point(280, 220), new Point(520, 220));
                     host.FlushPendingIfNotBatched();
-                    Check(host.HasPreviewTransform
-                          && (Field<bool>(host, "_showingWorldPreview")
-                              || Field<bool>(host, "_showingViewportPreview")),
-                        "Zoom gesture did not use a cached visual preview");
+                    bool dcomp = host.UsingDirectComposition;
+                    if (dcomp)
+                    {
+                        Check(host.HasPreviewTransform
+                              && Field<bool>(host, "_dcompTexturePreviewActive")
+                              && !Field<bool>(host, "_dcompVisualPreviewActive")
+                              && host.Engine.DirectCompositionVisualTransform == System.Numerics.Matrix3x2.Identity
+                              && host.VisualTransform == null,
+                            "DComp zoom gesture did not use app-GPU texture resampling");
+                    }
+                    else
+                    {
+                        Check(host.HasPreviewTransform
+                              && (Field<bool>(host, "_showingWorldPreview")
+                                  || Field<bool>(host, "_showingViewportPreview")),
+                            "Zoom gesture did not use a cached visual preview");
+                    }
                     Check(host.Engine.SceneCacheBuildCount == sceneBuildsBefore,
                         "Zoom gesture frames rebuilt the exact GPU scene");
 
                     fixture.End();
                     Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(160, 136),
                         "Zoom gesture did not commit scaled stroke coordinates");
-                    Check(Field<bool>(host, "_heldWorldPreview")
-                          && (Field<bool>(host, "_showingWorldPreview")
-                              || Field<bool>(host, "_showingViewportPreview")),
-                        "Zoom release should briefly hold the warm preview to avoid a frame hitch");
+                    if (dcomp)
+                    {
+                        Check(!Field<bool>(host, "_dcompTexturePreviewActive")
+                              && Field<bool>(host, "_heldDcompTexturePreview")
+                              && !Field<bool>(host, "_dcompVisualPreviewActive")
+                              && host.VisualTransform == null,
+                            "DComp zoom release must hold the preview bitmap until the vector refresh completes");
+                    }
+                    else
+                    {
+                        Check(Field<bool>(host, "_heldWorldPreview")
+                              && (Field<bool>(host, "_showingWorldPreview")
+                                  || Field<bool>(host, "_showingViewportPreview")),
+                            "Zoom release should briefly hold the warm preview to avoid a frame hitch");
+                    }
 
-                    PumpFor(TimeSpan.FromMilliseconds(720));
+                    PumpFor(TimeSpan.FromMilliseconds(320));
+                    Check(dcomp
+                            ? Field<bool>(host, "_heldDcompTexturePreview")
+                            : Field<bool>(host, "_heldWorldPreview"),
+                        "Gesture preview did not remain held for the 650 ms settlement window");
+                    PumpFor(TimeSpan.FromMilliseconds(400));
                     Check(!Field<bool>(host, "_heldWorldPreview")
+                          && !Field<bool>(host, "_heldDcompTexturePreview")
                           && !Field<bool>(host, "_showingWorldPreview")
                           && !Field<bool>(host, "_showingViewportPreview"),
                         "Idle settlement left dry ink on the upscaled preview bitmap");
-                    var firstViewportBitmap =
-                        Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap");
-                    Check(firstViewportBitmap != null
-                          && !Field<bool>(host, "_worldPreviewValid")
-                          && Field<Matrix>(host, "_worldPreviewBaseMatrix").IsIdentity,
-                        "Idle settlement retained a stale whole-scene bitmap instead of the current viewport snapshot");
+                    System.Windows.Media.Imaging.BitmapSource firstViewportBitmap = null;
+                    if (!dcomp)
+                    {
+                        firstViewportBitmap =
+                            Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap");
+                        Check(firstViewportBitmap != null
+                              && !Field<bool>(host, "_worldPreviewValid")
+                              && Field<Matrix>(host, "_worldPreviewBaseMatrix").IsIdentity,
+                            "Idle settlement retained a stale whole-scene bitmap instead of the current viewport snapshot");
+                    }
+                    else
+                    {
+                        Check(!Field<bool>(host, "_worldPreviewValid")
+                              && Field<Matrix>(host, "_worldPreviewBaseMatrix").IsIdentity,
+                            "DComp settlement retained a stale WPF world preview generation");
+                    }
                     Check(host.VisualTransform == null,
                         "Exact dry-ink surface remained transformed after settlement");
                     Check(host.Engine.SceneCacheBuildCount > sceneBuildsBefore,
                         "Idle settlement did not render the exact full-resolution surface");
-                    Check(host.LastSettleKeptHeldPreview,
-                        "Idle settlement cleared the held preview before swapping in the exact surface");
+                    if (!dcomp)
+                    {
+                        Check(host.LastSettleKeptHeldPreview,
+                            "Idle settlement cleared the held preview before swapping in the exact surface");
+                    }
 
                     long buildsAfterSettle = host.Engine.SceneCacheBuildCount;
                     fixture.Begin(new Point(300, 220), new Point(500, 220));
                     fixture.MovePair(new Point(290, 225), new Point(530, 225));
                     host.FlushPendingIfNotBatched();
-                    Check(host.HasPreviewTransform
-                          && (Field<bool>(host, "_showingWorldPreview")
-                              || Field<bool>(host, "_showingViewportPreview"))
-                          && host.Engine.SceneCacheBuildCount == buildsAfterSettle,
-                        "The next gesture did not reuse the warm preview without rebuilding the scene: " +
-                        $"transform={host.HasPreviewTransform} " +
-                        $"showingWorld={Field<bool>(host, "_showingWorldPreview")} " +
-                        $"showingViewport={Field<bool>(host, "_showingViewportPreview")} " +
-                        $"valid={Field<bool>(host, "_worldPreviewValid")} " +
-                        $"builds={host.Engine.SceneCacheBuildCount}/{buildsAfterSettle} " +
-                        $"full={Field<bool>(host, "_fullRedrawNeeded")} " +
-                        $"dirty={Field<HashSet<Stroke>>(host, "_dirtyStrokes").Count} " +
-                        $"owns={Field<bool>(fixture.Window, "_canvasGestureOwnsTouchInput")} " +
-                        $"contacts={Field<Dictionary<int, TouchDevice>>(fixture.Window, "_canvasGestureContacts").Count} " +
-                        $"dec={Field<System.Collections.ICollection>(fixture.Window, "dec").Count} " +
-                        $"mode={fixture.Canvas.EditingMode} " +
-                        $"can={Call(fixture.Window, "CanUseCanvasTwoFingerGesture")}");
+                    if (dcomp)
+                    {
+                        Check(host.HasPreviewTransform
+                              && Field<bool>(host, "_dcompTexturePreviewActive")
+                              && !Field<bool>(host, "_dcompVisualPreviewActive")
+                              && host.Engine.SceneCacheBuildCount == buildsAfterSettle,
+                            "The next DComp gesture did not reuse the exact scene without rebuilding it: " +
+                            $"transform={host.HasPreviewTransform} " +
+                            $"dcompTexture={Field<bool>(host, "_dcompTexturePreviewActive")} " +
+                            $"builds={host.Engine.SceneCacheBuildCount}/{buildsAfterSettle}");
+                    }
+                    else
+                    {
+                        Check(host.HasPreviewTransform
+                              && (Field<bool>(host, "_showingWorldPreview")
+                                  || Field<bool>(host, "_showingViewportPreview"))
+                              && host.Engine.SceneCacheBuildCount == buildsAfterSettle,
+                            "The next gesture did not reuse the warm preview without rebuilding the scene: " +
+                            $"transform={host.HasPreviewTransform} " +
+                            $"showingWorld={Field<bool>(host, "_showingWorldPreview")} " +
+                            $"showingViewport={Field<bool>(host, "_showingViewportPreview")} " +
+                            $"valid={Field<bool>(host, "_worldPreviewValid")} " +
+                            $"builds={host.Engine.SceneCacheBuildCount}/{buildsAfterSettle} " +
+                            $"full={Field<bool>(host, "_fullRedrawNeeded")} " +
+                            $"dirty={Field<HashSet<Stroke>>(host, "_dirtyStrokes").Count} " +
+                            $"owns={Field<bool>(fixture.Window, "_canvasGestureOwnsTouchInput")} " +
+                            $"contacts={Field<Dictionary<int, TouchDevice>>(fixture.Window, "_canvasGestureContacts").Count} " +
+                            $"dec={Field<System.Collections.ICollection>(fixture.Window, "dec").Count} " +
+                            $"mode={fixture.Canvas.EditingMode} " +
+                            $"can={Call(fixture.Window, "CanUseCanvasTwoFingerGesture")}");
+                    }
                     fixture.End();
                     PumpFor(TimeSpan.FromMilliseconds(720));
-                    var refreshedViewportBitmap =
-                        Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap");
-                    Check(refreshedViewportBitmap != null
-                          && !ReferenceEquals(firstViewportBitmap, refreshedViewportBitmap),
-                        "Settlement reused the previous zoom generation's viewport bitmap");
+                    if (dcomp)
+                    {
+                        Check(!Field<bool>(host, "_dcompTexturePreviewActive")
+                              && !Field<bool>(host, "_dcompVisualPreviewActive")
+                              && host.VisualTransform == null,
+                            "Second DComp zoom did not settle onto the exact composition frame");
+                    }
+                    else
+                    {
+                        var refreshedViewportBitmap =
+                            Field<System.Windows.Media.Imaging.BitmapSource>(host, "_viewportPreviewBitmap");
+                        Check(refreshedViewportBitmap != null
+                              && !ReferenceEquals(firstViewportBitmap, refreshedViewportBitmap),
+                            "Settlement reused the previous zoom generation's viewport bitmap");
+                    }
                 }
                 finally
                 {
@@ -531,6 +624,718 @@ namespace InkCanvas.Calibration.Tests
             finally
             {
                 GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
+        private static void GpuContinuousZoomDefersBitmapRefresh()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Gesture.IsEnableMultiTouchModeBoard = false;
+                settings.Gesture.IsEnableTwoFingerTranslateBoard = false;
+                settings.Gesture.IsEnableTwoFingerZoomBoard = true;
+                settings.Gesture.IsEnableTwoFingerRotationBoard = false;
+                using var fixture = new Fixture(settings);
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for continuous zoom test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+
+                    fixture.Begin(new Point(300, 220), new Point(500, 220));
+                    fixture.MovePair(new Point(280, 220), new Point(520, 220));
+                    host.FlushPendingIfNotBatched();
+                    Check(host.UsingDirectComposition
+                          && Field<bool>(host, "_dcompTexturePreviewActive"),
+                        "Dense continuous zoom did not start on GPU bitmap preview");
+                    long buildsBeforeSettlement = host.Engine.SceneCacheBuildCount;
+                    fixture.End();
+                    Check(Field<bool>(host, "_heldDcompTexturePreview"),
+                        "First zoom did not enter deferred bitmap settlement");
+                    PumpFor(TimeSpan.FromMilliseconds(100));
+                    Check(Field<bool>(host, "_heldDcompTexturePreview"),
+                        "First zoom left the bitmap hold window before a follow-up gesture");
+
+                    long presentsBeforeSecond = host.Engine.DirectCompositionPresentCount;
+                    fixture.Begin(new Point(300, 220), new Point(500, 220));
+                    fixture.MovePair(new Point(310, 220), new Point(530, 220));
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && Field<bool>(host, "_dcompTexturePreviewResumedFromHeld")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement,
+                        "Continuous zoom move did not resume the held bitmap: " +
+                        $"texture={Field<bool>(host, "_dcompTexturePreviewActive")} " +
+                        $"held={Field<bool>(host, "_heldDcompTexturePreview")} " +
+                        $"resumed={Field<bool>(host, "_dcompTexturePreviewResumedFromHeld")} " +
+                        $"builds={host.Engine.SceneCacheBuildCount}/{buildsBeforeSettlement} " +
+                        $"deferred={Field<bool>(fixture.Window, "_canvasGestureDeferredActive")} " +
+                        $"owns={Field<bool>(fixture.Window, "_canvasGestureOwnsTouchInput")} " +
+                        $"canvasContacts={Field<Dictionary<int, TouchDevice>>(fixture.Window, "_canvasGestureContacts").Count} " +
+                        $"history={Field<Dictionary<Stroke, StylusPointCollection>>(fixture.Window, "_canvasGestureStrokePoints") != null} " +
+                        $"gpu={host.IsActive} mode={Field<int>(fixture.Window, "_currentMode")} " +
+                        $"hasPreview={host.HasPreviewTransform}");
+                    host.FlushPendingIfNotBatched();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && !Field<bool>(host, "_heldDcompTexturePreview")
+                          && Field<bool>(host, "_dcompTexturePreviewResumedFromHeld")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement
+                          && (host.Engine.DirectCompositionPresentCount > presentsBeforeSecond
+                              || host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped > 0),
+                        "A second zoom inside the 650 ms window rebuilt vectors instead of reusing the bitmap: " +
+                        $"texture={Field<bool>(host, "_dcompTexturePreviewActive")} " +
+                        $"held={Field<bool>(host, "_heldDcompTexturePreview")} " +
+                        $"resumed={Field<bool>(host, "_dcompTexturePreviewResumedFromHeld")} " +
+                        $"builds={host.Engine.SceneCacheBuildCount}/{buildsBeforeSettlement} " +
+                        $"presents={presentsBeforeSecond}->{host.Engine.DirectCompositionPresentCount}");
+
+                    fixture.End();
+                    Check(Field<bool>(host, "_heldDcompTexturePreview"),
+                        "Continuous zoom did not restart the deferred settlement window");
+                    PumpFor(TimeSpan.FromMilliseconds(320));
+                    Check(Field<bool>(host, "_heldDcompTexturePreview"),
+                        "Continuous zoom refreshed the bitmap before the 650 ms idle deadline");
+                    PumpFor(TimeSpan.FromMilliseconds(400));
+                    Check(!Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.SceneCacheBuildCount > buildsBeforeSettlement,
+                        "Idle settlement did not recalculate a fresh bitmap from the current vector model");
+                }
+                finally
+                {
+                    host?.Dispose();
+                    host = null;
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void GpuContinuousWheelZoomDefersBitmapRefresh()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                using var fixture = new Fixture(TranslationSettings());
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
+                Set(fixture.Window, "_currentMode", 1);
+                Set(fixture.Window, "_currentToolMode", "roaming");
+
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for continuous wheel zoom test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    Check(host.UsingDirectComposition && host.Engine.HasSceneCache,
+                        "Continuous wheel zoom test did not start on the DComp exact scene");
+                    long buildsBeforeSettlement = host.Engine.SceneCacheBuildCount;
+                    var center = new Point(400, 225);
+
+                    Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel",
+                              120, false, true, center),
+                        "Ctrl+wheel was not consumed by the canvas zoom path");
+                    host.FlushPendingIfNotBatched();
+                    Check(host.HasPreviewTransform
+                          && Field<bool>(host, "_dcompTexturePreviewActive")
+                          && !Field<bool>(host, "_dcompVisualPreviewActive")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement,
+                        "First Ctrl+wheel did not use the DComp bitmap preview without rebuilding vectors");
+
+                    long presentsBeforeSecond = host.Engine.DirectCompositionPresentCount;
+                    Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel",
+                              120, false, true, center),
+                        "Second Ctrl+wheel was not consumed");
+                    host.FlushPendingIfNotBatched();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement
+                          && (host.Engine.DirectCompositionPresentCount > presentsBeforeSecond
+                              || host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped > 0),
+                        "Continuous Ctrl+wheel rebuilt vectors instead of resampling the same bitmap");
+
+                    PumpFor(TimeSpan.FromMilliseconds(320));
+                    Check(!Field<bool>(host, "_dcompTexturePreviewActive")
+                          && Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement,
+                        "Wheel burst did not enter the 650 ms held-bitmap window");
+
+                    long presentsBeforeResume = host.Engine.DirectCompositionPresentCount;
+                    Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel",
+                              120, false, true, center),
+                        "Ctrl+wheel did not resume after the previous burst");
+                    host.FlushPendingIfNotBatched();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && Field<bool>(host, "_dcompTexturePreviewResumedFromHeld")
+                          && !Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement
+                          && (host.Engine.DirectCompositionPresentCount > presentsBeforeResume
+                              || host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped > 0),
+                        "A later Ctrl+wheel inside the hold window rebuilt vectors instead of resuming the bitmap");
+
+                    PumpFor(TimeSpan.FromMilliseconds(320));
+                    Check(!Field<bool>(host, "_dcompTexturePreviewActive")
+                          && Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement,
+                        "Resumed Ctrl+wheel did not restart the deferred settlement window");
+
+                    PumpFor(TimeSpan.FromMilliseconds(700));
+                    Check(!Field<bool>(host, "_heldDcompTexturePreview")
+                          && !Field<bool>(host, "_dcompTexturePreviewActive")
+                          && host.VisualTransform == null
+                          && host.Engine.SceneCacheBuildCount > buildsBeforeSettlement,
+                        "Idle wheel settlement did not rebuild the exact surface from the current vector model");
+                }
+                finally
+                {
+                    host?.Dispose();
+                    host = null;
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void DcompBitmapGenerationsRefreshAfterScaleSettle()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                using var fixture = new Fixture(TranslationSettings());
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
+                fixture.Canvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(-180, 100, 0.5f),
+                        new StylusPoint(-100, 100, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Blue,
+                        Width = 16,
+                        Height = 16,
+                        IgnorePressure = true
+                    }));
+
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for bitmap generation test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    long generation0 = host.Engine.ExactFullRenderGeneration;
+                    long sceneBuilds = host.Engine.SceneCacheBuildCount;
+                    long worldBuilds = host.Engine.DirectCompositionWorldPreviewBuildCount;
+
+                    var zoomIn = Matrix.Identity;
+                    zoomIn.ScaleAt(1.2, 1.2, 400, 225);
+                    host.SetPreviewTransform(zoomIn);
+                    host.FlushNow();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && !Field<bool>(host, "_dcompTexturePreviewUsesWorld")
+                          && host.Engine.ExactFullRenderGeneration == generation0,
+                        "Zoom-in did not keep sampling the current viewport bitmap");
+                    Check(host.Engine.SceneCacheBuildCount == sceneBuilds
+                          && host.Engine.PreviewSceneSegmentCount == 0
+                          && host.Engine.DirectCompositionWorldPreviewBuildCount == worldBuilds,
+                        "Zoom-in built preview vectors instead of reusing the cached bitmap");
+
+                    host.BeginBatchUpdate();
+                    foreach (Stroke stroke in new List<Stroke>(fixture.Canvas.Strokes))
+                        stroke.Transform(zoomIn, false);
+                    host.ClearPreviewTransform();
+                    host.EndBatchUpdate(flushImmediately: true);
+                    Check(Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.ExactFullRenderGeneration == generation0,
+                        "Zoom completion refreshed vectors before the deferred bitmap window");
+                    PumpFor(TimeSpan.FromMilliseconds(800));
+                    long generation1 = host.Engine.ExactFullRenderGeneration;
+                    Check(!Field<bool>(host, "_heldDcompTexturePreview")
+                          && generation1 > generation0,
+                        "Idle settlement did not generate the next crisp viewport bitmap");
+
+                    var slightShrink = Matrix.Identity;
+                    slightShrink.ScaleAt(0.99, 0.99, 400, 225);
+                    host.SetPreviewTransform(slightShrink);
+                    host.FlushNow();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && !Field<bool>(host, "_dcompTexturePreviewUsesWorld")
+                          && host.Engine.ExactFullRenderGeneration == generation1,
+                        "The new viewport bitmap was not the starting source for zoom-out");
+
+                    long buildsBeforeWorld = host.Engine.SceneCacheBuildCount;
+                    byte[] viewportBeforeWorld = host.ReadBackPixels();
+                    var shrink = Matrix.Identity;
+                    shrink.ScaleAt(0.5, 0.5, 400, 225);
+                    host.SetPreviewTransform(shrink);
+                    host.FlushNow();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && !Field<bool>(host, "_dcompTexturePreviewUsesWorld")
+                          && host.Engine.ExactFullRenderGeneration == generation1
+                          && host.Engine.DirectCompositionPendingTileCount > 0,
+                        "Large zoom-out did not schedule exterior tiles from the active bitmap generation");
+                    PumpFor(TimeSpan.FromMilliseconds(260));
+                    Check(host.Engine.SceneCacheBuildCount == buildsBeforeWorld
+                          && host.Engine.PreviewSceneSegmentCount == 0
+                          && host.Engine.DirectCompositionTileBuildCount > 0
+                          && host.Engine.DirectCompositionResidentTileCount > 0
+                          && !host.Engine.HasDirectCompositionWorldPreview,
+                        "Zoom-out did not stay on cached LOD0 plus exterior GPU tiles");
+                    byte[] viewportAfterWorld = host.ReadBackPixels();
+                    Check(viewportBeforeWorld != null
+                          && viewportAfterWorld != null
+                          && viewportBeforeWorld.AsSpan().SequenceEqual(viewportAfterWorld),
+                        "Zoom-out tile loading overwrote the current viewport bitmap generation");
+
+                    host.BeginBatchUpdate();
+                    foreach (Stroke stroke in new List<Stroke>(fixture.Canvas.Strokes))
+                        stroke.Transform(shrink, false);
+                    host.ClearPreviewTransform();
+                    host.EndBatchUpdate(flushImmediately: true);
+                    Check(Field<bool>(host, "_heldDcompTexturePreview")
+                          && !Field<bool>(host, "_heldDcompPreviewUsesWorld")
+                          && Field<bool>(host, "_heldDcompPreviewNeedsSettlement")
+                          && host.Engine.ExactFullRenderGeneration == generation1,
+                        "Zoom-out did not hold its bitmap until the idle refresh delay");
+                    PumpFor(TimeSpan.FromMilliseconds(800));
+                    Check(!Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.ExactFullRenderGeneration > generation1
+                          && !host.Engine.HasDirectCompositionWorldPreview,
+                        "Zoom-out settlement did not generate and install the next viewport bitmap");
+                }
+                finally
+                {
+                    host?.Dispose();
+                    host = null;
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void GpuDcompZoomInUnloadsOldTileLevel()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                using var fixture = new Fixture(TranslationSettings());
+                fixture.Window.Width = 1600;
+                fixture.Window.Height = 900;
+                fixture.Canvas.Width = 1600;
+                fixture.Canvas.Height = 900;
+                fixture.Window.UpdateLayout();
+                PumpFor(TimeSpan.FromMilliseconds(20));
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
+                fixture.Canvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(-200, 100),
+                        new StylusPoint(1800, 100)
+                    },
+                    new DrawingAttributes { Width = 8, Height = 8 }));
+                fixture.Canvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(-200, 500),
+                        new StylusPoint(1800, 500)
+                    },
+                    new DrawingAttributes { Width = 8, Height = 8 }));
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for tile unload test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    var center = new Point(400, 225);
+                    Matrix Zoom(double scale)
+                    {
+                        var matrix = Matrix.Identity;
+                        matrix.ScaleAt(scale, scale, center.X, center.Y);
+                        return matrix;
+                    }
+
+                    long generation = host.Engine.ExactFullRenderGeneration;
+                    long sceneBuilds = host.Engine.SceneCacheBuildCount;
+                    host.SetPreviewTransform(Zoom(0.5));
+                    host.FlushNow();
+                    Check(host.Engine.DirectCompositionCoveredTileSkipCount > 0
+                          && host.Engine.DirectCompositionPendingTileCount > 0,
+                        "Zoom-out did not skip the viewport bitmap interior while scheduling only exposed tiles");
+                    for (int attempt = 0;
+                         attempt < 200
+                         && host.Engine.DirectCompositionPendingTileCount > 0;
+                         attempt++)
+                        PumpFor(TimeSpan.FromMilliseconds(40));
+                    var shrinkMetrics =
+                        host.Engine.LastDirectCompositionPreviewMetrics;
+                    long tileBuildsAfterShrink = host.Engine.DirectCompositionTileBuildCount;
+                    long tileUnloadsAfterShrink = host.Engine.DirectCompositionTileUnloadCount;
+                    Check(tileBuildsAfterShrink > 0
+                          && host.Engine.DirectCompositionResidentTileCount > 0
+                          && host.Engine.DirectCompositionPendingTileCount == 0
+                          && host.Engine.DirectCompositionTilePlanCount
+                              == host.Engine.DirectCompositionResidentTileCount
+                          && host.Engine.SceneCacheBuildCount == sceneBuilds
+                          && host.Engine.ExactFullRenderGeneration == generation
+                          && host.Engine.PreviewSceneSegmentCount == 0
+                          && shrinkMetrics.Frame > 0
+                          && shrinkMetrics.LoadedTiles > 0
+                          && shrinkMetrics.RequestedTiles > 0
+                          && shrinkMetrics.PrepareMs >= shrinkMetrics.LoadMs
+                          && shrinkMetrics.LoadMs >= shrinkMetrics.PlanMs,
+                        "Zoom-out did not load only the exposed GPU tiles from cached vectors");
+                    string zoomSummary =
+                        host.FormatZoomDiagSessionSummary("gesture-probe");
+                    Check(zoomSummary.Contains("frames=", StringComparison.Ordinal)
+                          && zoomSummary.Contains("loaded=", StringComparison.Ordinal)
+                          && zoomSummary.Contains("prepareMs=", StringComparison.Ordinal)
+                          && zoomSummary.Contains("planMs=", StringComparison.Ordinal)
+                          && zoomSummary.Contains("maxPresentMs=", StringComparison.Ordinal),
+                        "Zoom diagnostics summary omitted per-stage performance fields");
+
+                    var shrinkKeys = new HashSet<(int Level, int X, int Y)>(
+                        host.Engine.GetDirectCompositionResidentTileKeys());
+                    int residentsAfterFirstShrink =
+                        host.Engine.DirectCompositionResidentTileCount;
+
+                    // Continue shrinking across another raster level. The screen now
+                    // contains every world cell that was already visible, so all old
+                    // tiles must stay resident; only the new outer cells are allowed to
+                    // load.
+                    host.SetPreviewTransform(Zoom(0.3));
+                    host.FlushNow();
+                    for (int attempt = 0;
+                         attempt < 200
+                         && host.Engine.DirectCompositionPendingTileCount > 0;
+                         attempt++)
+                        PumpFor(TimeSpan.FromMilliseconds(40));
+                    var deeperShrinkKeys = new HashSet<(int Level, int X, int Y)>(
+                        host.Engine.GetDirectCompositionResidentTileKeys());
+                    long tileBuildsAfterDeeperShrink =
+                        host.Engine.DirectCompositionTileBuildCount;
+                    Check(host.Engine.DirectCompositionPendingTileCount == 0
+                          && shrinkKeys.IsSubsetOf(deeperShrinkKeys)
+                          && host.Engine.DirectCompositionResidentTileCount
+                              >= residentsAfterFirstShrink
+                          && host.Engine.DirectCompositionTileUnloadCount
+                              == tileUnloadsAfterShrink
+                          && tileBuildsAfterDeeperShrink - tileBuildsAfterShrink
+                              <= deeperShrinkKeys.Count - shrinkKeys.Count,
+                        "Continuing zoom-out rebuilt or discarded already-visible tiles");
+
+                    int residentsAfterDeeperShrink =
+                        host.Engine.DirectCompositionResidentTileCount;
+                    long tileBuildsBeforeZoomIn = tileBuildsAfterDeeperShrink;
+
+                    // Zooming in must evict exactly the cells that leave the screen.
+                    // Cells that remain visible stay resident and are never rebuilt.
+                    Matrix rotatedZoomIn = Zoom(0.75);
+                    rotatedZoomIn.RotateAt(12, center.X, center.Y);
+                    host.SetPreviewTransform(rotatedZoomIn);
+                    host.FlushNow();
+                    PumpFor(TimeSpan.FromMilliseconds(120));
+                    var partialZoomInKeys = new HashSet<(int Level, int X, int Y)>(
+                        host.Engine.GetDirectCompositionResidentTileKeys());
+                    Check(host.Engine.DirectCompositionResidentTileCount
+                              < residentsAfterDeeperShrink
+                          && host.Engine.DirectCompositionResidentTileCount > 0
+                          && host.Engine.DirectCompositionTileUnloadCount
+                              > tileUnloadsAfterShrink
+                          && host.Engine.DirectCompositionTileBuildCount
+                              == tileBuildsBeforeZoomIn
+                          && !partialZoomInKeys.SetEquals(deeperShrinkKeys),
+                        "Partial zoom-in did not unload only the tiles that overflowed the screen");
+
+                    long unloadsBeforeZoomIn = host.Engine.DirectCompositionTileUnloadCount;
+                    host.SetPreviewTransform(Zoom(2.0));
+                    host.FlushNow();
+                    var zoomInMetrics =
+                        host.Engine.LastDirectCompositionPreviewMetrics;
+                    Check(host.Engine.DirectCompositionTileUnloadCount > unloadsBeforeZoomIn
+                          && host.Engine.DirectCompositionResidentTileCount == 0
+                          && host.Engine.DirectCompositionPendingTileCount == 0
+                          && host.Engine.DirectCompositionCoveredTileSkipCount > 0
+                          && host.Engine.DirectCompositionTileBuildCount == tileBuildsBeforeZoomIn
+                          && host.Engine.DirectCompositionTilePlanCount == 0
+                          && zoomInMetrics.UnloadedTiles > 0
+                          && zoomInMetrics.ResidentAfter == 0
+                          && zoomInMetrics.PrepareMs >= zoomInMetrics.UnloadMs,
+                        "Zoom-in did not unload all overflow tiles and keep using the covered viewport bitmap");
+                    PumpFor(TimeSpan.FromMilliseconds(240));
+                    Check(host.Engine.DirectCompositionResidentTileCount == 0
+                          && host.Engine.DirectCompositionTileBuildCount == tileBuildsBeforeZoomIn
+                          && host.Engine.SceneCacheBuildCount == sceneBuilds
+                          && host.Engine.ExactFullRenderGeneration == generation,
+                        "Covered zoom-in region reloaded tiles or vectors unnecessarily");
+                }
+                finally
+                {
+                    host?.Dispose();
+                    host = null;
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void GpuLongZoomRebasesPreviewBitmap()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                using var fixture = new Fixture(TranslationSettings());
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for long zoom raster test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    var center = new Point(400, 225);
+                    Matrix Zoom(double scale)
+                    {
+                        var matrix = Matrix.Identity;
+                        matrix.ScaleAt(scale, scale, center.X, center.Y);
+                        return matrix;
+                    }
+
+                    host.SetPreviewTransform(Zoom(1.1));
+                    host.FlushNow();
+                    Check(host.UsingDirectComposition
+                          && Field<bool>(host, "_dcompTexturePreviewActive")
+                          && !Field<bool>(host, "_dcompTexturePreviewUsesWorld")
+                          && Field<Matrix>(host, "_dcompTexturePreviewBaseMatrix").IsIdentity,
+                        "Long zoom did not start from the full-resolution viewport bitmap");
+                    long buildsBeforeContinuous = host.Engine.SceneCacheBuildCount;
+
+                    host.SetPreviewTransform(Zoom(1.4));
+                    host.FlushNow();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && !Field<bool>(host, "_dcompTexturePreviewUsesWorld")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeContinuous,
+                        "Continuous zoom rebuilt the vector scene instead of reusing the bitmap");
+
+                    host.BeginBatchUpdate();
+                    fixture.Ink.Transform(Zoom(1.4), false);
+                    host.ClearPreviewTransform();
+                    host.EndBatchUpdate(flushImmediately: true);
+                    Check(Field<bool>(host, "_heldDcompTexturePreview"),
+                        "Zoom completion did not enter the held-bitmap window");
+
+                    long buildsBeforeRefresh = host.Engine.SceneCacheBuildCount;
+                    long presentsBeforeRefresh = host.Engine.DirectCompositionPresentCount;
+                    host.SetPreviewTransform(Zoom(1.1));
+                    host.FlushNow();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && Field<bool>(host, "_dcompTexturePreviewResumedFromHeld")
+                          && !Field<bool>(host, "_dcompTexturePreviewUsesWorld")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeRefresh
+                          && (host.Engine.DirectCompositionPresentCount > presentsBeforeRefresh
+                              || host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped > 0),
+                        "Quick follow-up zoom rebuilt vectors instead of reusing the held bitmap until idle");
+
+                    long generationBeforeSettle = host.Engine.ExactFullRenderGeneration;
+                    host.BeginBatchUpdate();
+                    fixture.Ink.Transform(Zoom(1.1), false);
+                    host.ClearPreviewTransform();
+                    host.EndBatchUpdate(flushImmediately: true);
+                    Check(Field<bool>(host, "_heldDcompTexturePreview"),
+                        "Rapid zoom chain did not restart the deferred bitmap refresh window");
+                    PumpFor(TimeSpan.FromMilliseconds(800));
+                    Check(!Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.ExactFullRenderGeneration > generationBeforeSettle,
+                        "Idle settlement did not replace the reused bitmap with the next viewport generation");
+
+                    int boundedWidth = host.Engine.PixelWidth;
+                    int boundedHeight = host.Engine.PixelHeight;
+                    host.SetPreviewTransform(Zoom(64));
+                    host.FlushNow();
+                    byte[] boundedPixels = host.ReadBackPixels();
+                    Check(host.Engine.PixelWidth == boundedWidth
+                          && host.Engine.PixelHeight == boundedHeight
+                          && boundedPixels != null
+                          && boundedPixels.Length == boundedWidth * boundedHeight * 4,
+                        "Large zoom multiplied bitmap dimensions instead of keeping the viewport pixel budget");
+                }
+                finally
+                {
+                    host?.Dispose();
+                    host = null;
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void GpuPurePanKeepsBitmapWithoutVectorRefresh()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                using var fixture = new Fixture(TranslationSettings());
+                for (int i = 0; i < 5000; i++)
+                {
+                    fixture.Ink.StylusPoints.Add(new StylusPoint(
+                        200 + i % 200,
+                        150 + i % 100));
+                }
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for pan bitmap reuse test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    var pan = Matrix.Identity;
+                    pan.Translate(40, -20);
+                    host.SetPreviewTransform(pan);
+                    host.FlushNow();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive"),
+                        "Dense pan did not start on the DComp bitmap preview");
+
+                    host.BeginBatchUpdate();
+                    fixture.Ink.Transform(pan, false);
+                    host.ClearPreviewTransform();
+                    host.EndBatchUpdate(flushImmediately: true);
+                    Check(Field<bool>(host, "_heldDcompTexturePreview")
+                          && !Field<bool>(host, "_heldDcompPreviewNeedsSettlement"),
+                        "Pure pan did not keep a persistent translation-only bitmap");
+                    long buildsBeforeIdle = host.Engine.SceneCacheBuildCount;
+                    PumpFor(TimeSpan.FromMilliseconds(800));
+                    Check(Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeIdle,
+                        "Pure pan rasterized vectors again after the idle timeout");
+
+                    var secondPan = Matrix.Identity;
+                    secondPan.Translate(12, 7);
+                    host.SetPreviewTransform(secondPan);
+                    host.FlushNow();
+                    Check(Field<bool>(host, "_dcompTexturePreviewActive")
+                          && Field<bool>(host, "_dcompTexturePreviewResumedFromHeld")
+                          && host.Engine.SceneCacheBuildCount == buildsBeforeIdle,
+                        "Subsequent pan did not continue from the persisted bitmap");
+                    host.BeginBatchUpdate();
+                    fixture.Ink.Transform(secondPan, false);
+                    host.ClearPreviewTransform();
+                    host.EndBatchUpdate(flushImmediately: true);
+                    Check(!Field<bool>(host, "_heldDcompPreviewNeedsSettlement"),
+                        "Second pure pan incorrectly requested vector settlement");
+
+                    var rotation = Matrix.Identity;
+                    rotation.RotateAt(5, 400, 225);
+                    host.SetPreviewTransform(rotation);
+                    host.FlushNow();
+                    host.BeginBatchUpdate();
+                    fixture.Ink.Transform(rotation, false);
+                    host.ClearPreviewTransform();
+                    host.EndBatchUpdate(flushImmediately: true);
+                    Check(Field<bool>(host, "_heldDcompTexturePreview")
+                          && Field<bool>(host, "_heldDcompPreviewNeedsSettlement"),
+                        "Rotation did not request deferred bitmap recalculation");
+                    long buildsBeforeRotationSettle = host.Engine.SceneCacheBuildCount;
+                    PumpFor(TimeSpan.FromMilliseconds(800));
+                    Check(!Field<bool>(host, "_heldDcompTexturePreview")
+                          && host.Engine.SceneCacheBuildCount > buildsBeforeRotationSettle,
+                        "Rotation settlement did not replace the resampled bitmap from vectors");
+                }
+                finally
+                {
+                    host?.Dispose();
+                    host = null;
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
             }
         }
 
@@ -622,14 +1427,27 @@ namespace InkCanvas.Calibration.Tests
                     fixture.End();
                     Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(160, 136),
                         "Annotation two-finger zoom did not commit");
-                    Check(Field<bool>(host, "_heldWorldPreview")
-                          && (Field<bool>(host, "_showingWorldPreview")
-                              || Field<bool>(host, "_showingViewportPreview")),
-                        "Annotation zoom should hold its preview until the next input mode starts");
+                    bool dcomp = host.UsingDirectComposition;
+                    if (dcomp)
+                    {
+                        Check(!Field<bool>(host, "_dcompTexturePreviewActive")
+                              && Field<bool>(host, "_heldDcompTexturePreview")
+                              && !Field<bool>(host, "_dcompVisualPreviewActive")
+                              && host.VisualTransform == null,
+                            "Annotation DComp zoom must briefly hold the preview bitmap");
+                    }
+                    else
+                    {
+                        Check(Field<bool>(host, "_heldWorldPreview")
+                              && (Field<bool>(host, "_showingWorldPreview")
+                                  || Field<bool>(host, "_showingViewportPreview")),
+                            "Annotation zoom should hold its preview until the next input mode starts");
+                    }
 
                     settings.Gesture.IsEnableMultiTouchMode = true;
                     Call(fixture.Window, "ApplyMultiTouchModeRuntime", true);
                     Check(!Field<bool>(host, "_heldWorldPreview")
+                          && !Field<bool>(host, "_heldDcompTexturePreview")
                           && !Field<bool>(host, "_showingWorldPreview")
                           && !Field<bool>(host, "_showingViewportPreview")
                           && host.VisualTransform == null,
@@ -2185,6 +3003,34 @@ namespace InkCanvas.Calibration.Tests
                 "Aborting raw contacts swallowed the next stroke");
         }
 
+        private static void RawInputUiTouchDoesNotCreateCanvasContact()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.ContinuousCanvasInput = false;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+
+            var evType = typeof(TouchSuite.RawInput.ContactTracker.ContactEvent);
+            var kindType = typeof(TouchSuite.RawInput.ContactTracker.Kind);
+            object Contact(int id, string kind, float x, float y) => Activator.CreateInstance(evType, new object[]
+            {
+                id, Enum.Parse(kindType, kind), x, y, 4f, 4f, 0.5f, 4, 4
+            });
+            var downMethod = typeof(MainWindow).GetMethod("HandleRawContactDown", Members);
+
+            // 触摸落在画布外（工具栏/弹出层）时只应抑制本次书写，不能把 UI 触点放进 raw 会话；
+            // 否则主窗口失活时的 AbortAllActiveTouchInputs 会连带取消正在进行的工具栏点击。
+            downMethod.Invoke(fixture.Window, new[] { Contact(37, "Down", -40, -40), 0L });
+            var contacts = Field<System.Collections.IDictionary>(fixture.Window, "_rawContacts");
+            Check(contacts.Count == 0,
+                $"UI-suppressed touch polluted raw canvas contacts (count={contacts.Count})");
+            Check(!Field<bool>(fixture.Window, "_rawStackHasWriting"),
+                "UI-suppressed touch switched the raw canvas into writing mode");
+        }
+
         private static void LineErasePreviewsUntilRelease()
         {
             using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
@@ -3231,10 +4077,12 @@ namespace InkCanvas.Calibration.Tests
 
             var popupContent = new SelectionOptionsPopupContent();
             Check(popupContent.SelectAllButton != null
+                  && popupContent.LassoModeButton != null
+                  && popupContent.RectangleModeButton != null
                   && popupContent.TwoFingerZoomToggle != null
                   && popupContent.TwoFingerRotationToggle != null
                   && popupContent.FindName("ToggleSwitchSelectionTwoFingerTranslate") == null,
-                "SelectionOptionsPopupContent must remove the two-finger move toggle and keep select-all, zoom, and rotation");
+                "SelectionOptionsPopupContent must expose lasso/rectangle modes and keep select-all, zoom, and rotation");
 
             // Rotation enabled: 90 deg rotation rotates horizontal stroke into vertical
             settings.Gesture.IsEnableTwoFingerRotationOnSelection = true;
@@ -3247,6 +4095,79 @@ namespace InkCanvas.Calibration.Tests
             fixture.Window.ClearAllSelection();
             Check(highlightLayer.Visibility == Visibility.Collapsed,
                 "Clearing selection must hide SelectedInkHighlightLayer");
+        }
+
+        private static void SelectionSupportsLassoAndRectangleModes()
+        {
+            var settings = TranslationSettings();
+            settings.Gesture.UseRectangleSelection = true;
+            using var fixture = new Fixture(
+                settings, InkCanvasEditingMode.Select, "select");
+            var root = (Grid)fixture.Window.Content;
+            var inputLayer = new System.Windows.Controls.Canvas
+            {
+                Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0))
+            };
+            var marquee = new System.Windows.Shapes.Rectangle
+            {
+                Visibility = Visibility.Collapsed
+            };
+            inputLayer.Children.Add(marquee);
+            root.Children.Add(inputLayer);
+            Set(fixture.Window, "RectangleSelectionInputLayer", inputLayer);
+            Set(fixture.Window, "RectangleSelectionMarquee", marquee);
+            var overlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "ImageSelectionOverlay", overlay);
+
+            Call(fixture.Window, "UpdateRectangleSelectionInputLayerState");
+            Check(inputLayer.Visibility == Visibility.Visible
+                  && inputLayer.IsHitTestVisible,
+                "Rectangle selection mode did not enable its dedicated input layer");
+
+            var outsideStroke = new Stroke(
+                new StylusPointCollection
+                {
+                    new StylusPoint(420, 140),
+                    new StylusPoint(520, 140)
+                },
+                new DrawingAttributes
+                {
+                    Color = Colors.Blue,
+                    Width = 6,
+                    Height = 6,
+                    IgnorePressure = true
+                });
+            fixture.Canvas.Strokes.Add(outsideStroke);
+            System.Windows.Controls.InkCanvas.SetLeft(fixture.Image, 170);
+            System.Windows.Controls.InkCanvas.SetTop(fixture.Image, 130);
+            fixture.Canvas.UpdateLayout();
+
+            Call(fixture.Window, "CompleteRectangleSelection",
+                new Rect(120, 100, 220, 140));
+            StrokeCollection selected = fixture.Canvas.GetSelectedStrokes();
+            Rect imageBounds = (Rect)Call(
+                fixture.Window, "GetUIElementBounds", fixture.Image);
+            Check(selected.Contains(fixture.Ink)
+                  && !selected.Contains(outsideStroke),
+                "Rectangle selection did not select exactly the fully enclosed ink strokes");
+            Check(Field<HashSet<FrameworkElement>>(
+                      fixture.Window, "_selectedElements").Contains(fixture.Image),
+                "Rectangle selection omitted an enclosed media element: " +
+                $"bounds={imageBounds} visibility={fixture.Image.Visibility} " +
+                $"actual={fixture.Image.ActualWidth}x{fixture.Image.ActualHeight}");
+            Check(overlay.Visibility == Visibility.Visible,
+                "Rectangle selection did not expose the shared selection frame");
+
+            settings.Gesture.UseRectangleSelection = false;
+            Call(fixture.Window, "UpdateRectangleSelectionInputLayerState");
+            Check(inputLayer.Visibility == Visibility.Collapsed
+                  && !inputLayer.IsHitTestVisible,
+                "Lasso mode did not release the rectangle selection input layer");
+
+            var popup = new SelectionOptionsPopupContent();
+            Check(popup.LassoModeButton != null
+                  && popup.RectangleModeButton != null,
+                "Selection menu does not expose both lasso and rectangle modes");
         }
 
         private static void SelectionBoxObbRotationUniformCornersEdgeStretchAndDeviceHandles()
@@ -3464,6 +4385,123 @@ namespace InkCanvas.Calibration.Tests
                 new ContactTracker.ContactEvent(1, ContactTracker.Kind.Up, 100, 100, 4f, 4f, 0.5f, 4, 4));
             Call(fixture.Window, "HandleRawContactUp",
                 new ContactTracker.ContactEvent(3, ContactTracker.Kind.Up, 220, 100, 4f, 4f, 0.5f, 4, 4));
+        }
+
+        private static void RawInputTwoFingerPanStaysTranslationOnly()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.ContinuousCanvasInput = true;
+            settings.Gesture.IsEnableTwoFingerTranslate = true;
+            settings.Gesture.IsEnableTwoFingerZoom = true;
+            settings.Gesture.IsEnableTwoFingerRotation = true;
+            settings.Gesture.IsEnableTwoFingerTranslateBoard = true;
+            settings.Gesture.IsEnableTwoFingerZoomBoard = true;
+            settings.Gesture.IsEnableTwoFingerRotationBoard = true;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            Set(fixture.Window, "_currentMode", 0);
+            Set(fixture.Window, "_currentToolMode", "pen");
+
+            Call(fixture.Window, "HandleRawContactDown",
+                RawContactEvent(401, "Down", 100, 200), 0L);
+            Call(fixture.Window, "HandleRawContactDown",
+                RawContactEvent(402, "Down", 300, 200), 0L);
+            Check(Field<bool>(fixture.Window, "_rawGestureActive"),
+                "Two raw contacts did not enter the gesture path");
+
+            // Establish the baseline while both contacts are still at their down positions.
+            Call(fixture.Window, "HandleRawContactMove",
+                RawContactEvent(401, "Move", 100, 200), 0L);
+            Call(fixture.Window, "HandleRawContactMove",
+                RawContactEvent(402, "Move", 300, 200), 0L);
+
+            // Both fingers move along the same vector, but the second touch controller reports
+            // one frame later. Per-contact deltas must not turn that transient span change into
+            // rotation or zoom while the gesture is only panning.
+            static Matrix ExpectedFrame(Point a, Point b, Point nextA, Point nextB)
+            {
+                var previousCenter = new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+                var currentCenter = new Point((nextA.X + nextB.X) / 2, (nextA.Y + nextB.Y) / 2);
+                double previousLength = (b - a).Length;
+                double currentLength = (nextB - nextA).Length;
+                double scale = currentLength / previousLength;
+                double angle = Math.Atan2(nextB.Y - nextA.Y, nextB.X - nextA.X)
+                               - Math.Atan2(b.Y - a.Y, b.X - a.X);
+                var expected = Matrix.Identity;
+                expected.Translate(currentCenter.X - previousCenter.X,
+                    currentCenter.Y - previousCenter.Y);
+                expected.RotateAt(angle * 180.0 / Math.PI, currentCenter.X, currentCenter.Y);
+                expected.ScaleAt(scale, scale, currentCenter.X, currentCenter.Y);
+                return expected;
+            }
+
+            var originalPoint = fixture.Ink.StylusPoints[0].ToPoint();
+            var firstMove = new Point(130, 160);
+            Call(fixture.Window, "HandleRawContactMove",
+                RawContactEvent(401, "Move", (float)firstMove.X, (float)firstMove.Y), 0L);
+            var expectedFirst = ExpectedFrame(new Point(100, 200), new Point(300, 200),
+                firstMove, new Point(300, 200));
+            var actualFirst = Field<Matrix>(fixture.Window, "_canvasGestureDeferredMatrix")
+                .Transform(originalPoint);
+            Near(actualFirst, expectedFirst.Transform(originalPoint),
+                "One-contact raw update used the wrong rotation/zoom pivot");
+
+            Call(fixture.Window, "HandleRawContactMove",
+                RawContactEvent(402, "Move", 330, 160), 0L);
+            var translated = Field<Matrix>(fixture.Window, "_canvasGestureDeferredMatrix")
+                .Transform(originalPoint);
+            Near(translated, new Point(originalPoint.X + 30, originalPoint.Y - 40),
+                "Catching up the second raw contact did not cancel the transient transform");
+
+            Call(fixture.Window, "HandleRawContactUp",
+                RawContactEvent(401, "Up", 130, 160));
+            Call(fixture.Window, "HandleRawContactUp",
+                RawContactEvent(402, "Up", 330, 160));
+            Pump();
+            Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(230, 110),
+                "Asynchronous two-finger pan introduced rotation or zoom drift");
+            Check(Math.Abs(fixture.Ink.StylusPoints[1].X - 270) < 0.05
+                  && Math.Abs(fixture.Ink.StylusPoints[1].Y - 130) < 0.05,
+                "Asynchronous two-finger pan distorted the second ink point");
+        }
+
+        private static void TouchDragMotionFilterAttenuatesTouchJitter()
+        {
+            var filter = new TouchDragMotionFilter();
+            long frequency = Stopwatch.Frequency;
+            long origin = frequency;
+            filter.Reset(new Point(100, 100), origin);
+
+            double min = double.MaxValue;
+            double max = double.MinValue;
+            for (int i = 1; i <= 16; i++)
+            {
+                double rawY = i % 2 == 0 ? 103 : 98;
+                var filtered = filter.Filter(
+                    new Point(100 + i * 2, rawY),
+                    origin + (long)(i * frequency / 120.0));
+                if (i >= 3)
+                {
+                    min = Math.Min(min, filtered.Y);
+                    max = Math.Max(max, filtered.Y);
+                }
+            }
+            Check(max - min < 2.25,
+                $"Touch drag filter preserved high-frequency jitter: range={max - min:F2}px");
+
+            filter.Reset(new Point(100, 100), origin);
+            var rawEnd = new Point();
+            var smoothEnd = new Point();
+            for (int i = 1; i <= 8; i++)
+            {
+                rawEnd = new Point(100 + i * 20, 100 + i * 10);
+                smoothEnd = filter.Filter(rawEnd, origin + (long)(i * frequency / 120.0));
+            }
+            Check((rawEnd - smoothEnd).Length < 15,
+                $"Touch drag filter added excessive latency: raw={rawEnd}, filtered={smoothEnd}");
         }
 
         private static void RawInputPenStylusUpSkipsBothHandlersAndClearsState()
@@ -3929,6 +4967,167 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void CursorModeSelectionClearRefreshesHitThrough()
+        {
+            var settings = new Settings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Select, "select");
+            InitializeToolbarState(fixture);
+            Set(fixture.Window, "_currentMode", 0);
+            Set(fixture.Window, "_currentToolMode", "cursor");
+            Set(fixture.Window, "_presentationElementSelection", false);
+            Set(fixture.Window, "_isVideoPresenterSpecialMode", false);
+            fixture.Canvas.Select(new StrokeCollection { fixture.Ink });
+            var cursorOverContent = typeof(PerformanceTransparentWin)
+                .GetField("_cursorOverContent", Members);
+            Check(cursorOverContent != null, "PerformanceTransparentWin._cursorOverContent was not found");
+            cursorOverContent.SetValue(fixture.Window, true);
+
+            fixture.Window.ClearAllSelection();
+
+            var hitThroughProp = typeof(MainWindow).GetProperty("IsTransparentHitThrough", Members);
+            Check((bool)hitThroughProp.GetValue(fixture.Window),
+                "Clearing selection in cursor mode did not restore hit-through");
+            Check(!(bool)cursorOverContent.GetValue(fixture.Window),
+                "Clearing selection left the stale cursor-over-content hit-test state active");
+        }
+
+        private static void BoardChromeIsHostedInOverlayWindowWithoutDCompExclusion()
+        {
+            var settings = new Settings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            InitializeToolbarState(fixture);
+
+            var boardRoot = new Grid { Visibility = Visibility.Visible, IsHitTestVisible = true };
+            var boardContainer = new Grid();
+            var leftView = new Viewbox();
+            var centerView = new Viewbox();
+            var rightView = new Viewbox();
+            boardContainer.Children.Add(leftView);
+            boardContainer.Children.Add(centerView);
+            boardContainer.Children.Add(rightView);
+            boardRoot.Children.Add(boardContainer);
+
+            var selectionRoot = new Grid();
+            var strokeToolbar = new Border();
+            var strokeFlyout = new Border();
+            var imageToolbar = new Border();
+            var pdfSidebar = new Border();
+            selectionRoot.Children.Add(strokeToolbar);
+            selectionRoot.Children.Add(strokeFlyout);
+            selectionRoot.Children.Add(imageToolbar);
+            selectionRoot.Children.Add(pdfSidebar);
+
+            var hostRoot = (Grid)fixture.Window.Content;
+            hostRoot.Children.Add(boardRoot);
+            hostRoot.Children.Add(selectionRoot);
+            Set(fixture.Window, "BlackboardUIGridForInkReplay", boardRoot);
+            Set(fixture.Window, "GridBackgroundCoverHolder", new Grid { Visibility = Visibility.Visible });
+            Set(fixture.Window, "ViewboxBlackboardLeftSide", leftView);
+            Set(fixture.Window, "ViewboxBlackboardCenterSide", centerView);
+            Set(fixture.Window, "ViewboxBlackboardRightSide", rightView);
+            Set(fixture.Window, "BorderStrokeSelectionControl", strokeToolbar);
+            Set(fixture.Window, "BorderStrokeSelectionPropertiesFlyout", strokeFlyout);
+            Set(fixture.Window, "BorderImageSelectionControl", imageToolbar);
+            Set(fixture.Window, "BorderPdfPageSidebar", pdfSidebar);
+
+            var chrome = new Ink_Canvas.Windows.ScreenChromeWindow(fixture.Window);
+            Set(fixture.Window, "_screenChromeWindow", chrome);
+            fixture.Window.AdoptPassThroughChromeElements();
+            Pump();
+
+            Check(ReferenceEquals(Window.GetWindow(leftView), chrome)
+                  && ReferenceEquals(Window.GetWindow(centerView), chrome)
+                  && ReferenceEquals(Window.GetWindow(rightView), chrome),
+                "Whiteboard/booth toolbars were not moved into the layered chrome window");
+            Check(chrome.BoardToolbarOverlayContentHost.Children.Contains(leftView)
+                  && chrome.BoardToolbarOverlayContentHost.Children.Contains(centerView)
+                  && chrome.BoardToolbarOverlayContentHost.Children.Contains(rightView),
+                "Board toolbars did not land in the board overlay content layer");
+            Check(chrome.SelectionChromeHost.Children.Contains(strokeToolbar)
+                  && chrome.SelectionChromeHost.Children.Contains(strokeFlyout)
+                  && chrome.SelectionChromeHost.Children.Contains(imageToolbar)
+                  && chrome.SelectionChromeHost.Children.Contains(pdfSidebar),
+                "Selection toolbars were not moved into the layered chrome window");
+            Check(chrome.BoardToolbarOverlayHost.Visibility == Visibility.Visible
+                  && chrome.BoardToolbarOverlayHost.IsHitTestVisible,
+                "Board overlay layer did not inherit the main board chrome visibility state");
+
+            boardRoot.IsHitTestVisible = false;
+            fixture.Window.UpdateLayout();
+            Pump();
+            Check(!chrome.BoardToolbarOverlayHost.IsHitTestVisible,
+                "Board overlay layer did not follow main board chrome hit-test suppression");
+            boardRoot.IsHitTestVisible = true;
+            fixture.Window.UpdateLayout();
+            Pump();
+            Check(chrome.BoardToolbarOverlayHost.IsHitTestVisible,
+                "Board overlay layer did not restore hit-testing after gesture completion");
+        }
+
+        private static void WhiteboardUsesMainWindowDCompAndNativeLasso()
+        {
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                using var fixture = new Fixture(
+                    new Settings(), InkCanvasEditingMode.Select, "select");
+                var highlight = new VisualCanvas { Visibility = Visibility.Collapsed };
+                var root = (Grid)fixture.Window.Content;
+                root.Children.Add(highlight);
+                Set(fixture.Window, "SelectedInkHighlightLayer", highlight);
+
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "Whiteboard could not attach the GPU host");
+                Set(fixture.Window, "_gpuInkHost", host);
+                host.FlushNow();
+                Pump();
+                fixture.Canvas.IsManipulationEnabled = false;
+
+                IntPtr mainHwnd = new System.Windows.Interop.WindowInteropHelper(
+                    fixture.Window).Handle;
+                Check(host.UsingDirectComposition
+                      && host.Engine.DirectCompositionTargetHandle == mainHwnd,
+                    "Whiteboard did not use DirectComposition directly on the main HWND");
+
+                int strokeCount = fixture.Canvas.Strokes.Count;
+                var presenter = Field<System.Windows.Controls.InkPresenter>(
+                    fixture.Canvas, "_inkPresenter");
+                var renderer = Field<object>(presenter, "_renderer");
+                var incrementalVisuals = Field<ContainerVisual>(
+                    renderer, "_incrementalRenderingVisuals");
+                int visualCountBefore = incrementalVisuals.Children.Count;
+                var lassoVisual = new DrawingVisual();
+                using (DrawingContext dc = lassoVisual.RenderOpen())
+                {
+                    dc.DrawEllipse(Brushes.Orange, new Pen(Brushes.White, 0.5),
+                        new Point(160, 140), 2.5, 2.5);
+                }
+                presenter.AttachVisuals(lassoVisual, new DrawingAttributes());
+                Check(incrementalVisuals.Children.Count > visualCountBefore,
+                    "WPF lasso incremental visual was blocked on the whiteboard DComp path");
+                presenter.DetachVisuals(lassoVisual);
+                Check(incrementalVisuals.Children.Count == visualCountBefore
+                      && fixture.Canvas.Strokes.Count == strokeCount
+                      && fixture.Canvas.EditingMode == InkCanvasEditingMode.Select,
+                    "Whiteboard lasso visual attachment polluted ink or editing state");
+
+                fixture.Canvas.Select(new StrokeCollection { fixture.Ink });
+                Call(fixture.Window, "UpdateSelectedInkHighlight");
+                Check(highlight.Visibility == Visibility.Collapsed,
+                    "GPU whiteboard selection still redrew a WPF ink highlight layer");
+            }
+            finally
+            {
+                host?.Dispose();
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
         private static void VideoBoothExitAfterLassoAndEraserRestoresCleanWhiteboardAndDesktopState()
         {
             var settings = new Settings();
@@ -4325,6 +5524,13 @@ namespace InkCanvas.Calibration.Tests
             timer.Start();
             Dispatcher.PushFrame(frame);
         }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(
+            IntPtr hwnd,
+            uint message,
+            IntPtr wParam,
+            IntPtr lParam);
 
         private sealed class Contact : TouchDevice
         {

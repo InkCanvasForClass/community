@@ -99,7 +99,7 @@ namespace Ink_Canvas.Ink.Gpu
             ? (Points == null || Points.Length < 2 || Opacity <= 0f)
             : (DipBounds.IsEmpty || Opacity <= 0f);
 
-        public static GpuStrokeCacheEntry Build(Stroke stroke)
+        public static GpuStrokeCacheEntry Build(Stroke stroke, bool realtimeRawPoints = false)
         {
             var entry = new GpuStrokeCacheEntry();
             if (stroke == null)
@@ -132,7 +132,9 @@ namespace Ink_Canvas.Ink.Gpu
                 return entry;
             }
 
-            StylusPointCollection pts = da.FitToCurve ? stroke.GetBezierStylusPoints() : stroke.StylusPoints;
+            StylusPointCollection pts = !realtimeRawPoints && da.FitToCurve
+                ? stroke.GetBezierStylusPoints()
+                : stroke.StylusPoints;
             if (pts == null || pts.Count == 0)
             {
                 entry.DipBounds = Rect.Empty;

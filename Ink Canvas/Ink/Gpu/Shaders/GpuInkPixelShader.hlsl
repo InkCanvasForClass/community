@@ -119,6 +119,37 @@ float4 main(PS_INPUT input) : SV_TARGET
         return float4(0.0, 0.0, 0.0, 0.0);
     }
 
+    // Mode 6: GPU resample the exact L2 ink surface through the inverse gesture
+    // transform into the composition back buffer. DWM then composites a flat
+    // 1:1 surface instead of transforming a 4K layer every frame.
+    if (input.mode == 6)
+    {
+        float2 dst = input.pixPos;
+        float2 src = float2(
+            dst.x * viewTransform.x + dst.y * viewTransform2.x + viewTransform.z,
+            dst.x * viewTransform2.y + dst.y * viewTransform.y + viewTransform.w);
+        float2 uv = src / float2(screenWidth, screenHeight);
+        return PreviewTex.Sample(PreviewSampler, uv);
+    }
+
+    // Mode 8: composite one cached world tile into the DComp preview frame.
+    if (input.mode == 8)
+    {
+        return PreviewTex.Sample(PreviewSampler, input.uv);
+    }
+
+    // Mode 7: Resample one selection-preview bitmap through the inverse bitmap
+    // matrix. color.xy carries the source texture dimensions.
+    if (input.mode == 7)
+    {
+        float2 dst = input.pixPos;
+        float2 src = float2(
+            dst.x * viewTransform.x + dst.y * viewTransform2.x + viewTransform.z,
+            dst.x * viewTransform2.y + dst.y * viewTransform.y + viewTransform.w);
+        float2 uv = src / input.inkColor.xy;
+        return PreviewTex.Sample(PreviewSampler, uv);
+    }
+
     // Mode 3: ResolveCoverageToL2 (premultiplied source-over).
     if (input.mode == 3)
     {

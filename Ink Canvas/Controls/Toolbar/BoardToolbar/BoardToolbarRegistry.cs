@@ -2,6 +2,7 @@ using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
+using Ink_Canvas.Windows;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Newtonsoft.Json;
 using System;
@@ -1299,11 +1300,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 // 注册到 PopupManagerHelper，宿主点击画布/切换面板时统一收起。
                 btn.Loaded += (s, e) =>
                 {
-                    var window = Window.GetWindow(btn);
-                    if (window is MainWindow mw)
-                    {
-                        mw.GetPopupManager()?.RegisterPopup(popup);
-                    }
+                    ResolveHostMainWindow(btn)?.GetPopupManager()?.RegisterPopup(popup);
                 };
 
                 void SetPopupOpen(bool isOpen)
@@ -1312,11 +1309,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
                     if (isOpen)
                     {
-                        var window = Window.GetWindow(btn);
-                        if (window is MainWindow mw)
-                        {
-                            mw.CloseAllPopups();
-                        }
+                        ResolveHostMainWindow(btn)?.CloseAllPopups();
                         AnimationsHelper.ShowPopupWithSlideAndFade(popup);
                         popup.Dispatcher.BeginInvoke(new Action(() =>
                         {
@@ -1390,6 +1383,16 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 foreach (var descendant in FindVisualChildren<T>(child))
                     yield return descendant;
             }
+        }
+
+        private static MainWindow ResolveHostMainWindow(FrameworkElement view)
+        {
+            Window window = view != null ? Window.GetWindow(view) : null;
+            if (window is MainWindow mainWindow) return mainWindow;
+            if (window is ScreenChromeWindow chromeWindow) return chromeWindow.OwnerWindow;
+            if (window is FloatingToolbarWindow floatingWindow && floatingWindow.Owner is MainWindow owner)
+                return owner;
+            return Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault();
         }
 
         public void ApplyPosition(FrameworkElement view, ButtonPosition position)

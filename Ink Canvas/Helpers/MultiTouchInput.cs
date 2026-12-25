@@ -67,6 +67,8 @@ namespace Ink_Canvas.Helpers
     {
         private int _lastCommittedPointCount = 0;
         private int _lastRenderedPointCount = -1;
+        private bool _suppressVisualRendering;
+        private bool _suppressedVisualCleared;
         private VisualCanvas _visualCanvas;
         private DrawingVisual _predictionVisual;
         private readonly List<Point> _predictionPoints = new List<Point>();
@@ -82,6 +84,8 @@ namespace Ink_Canvas.Helpers
         private DispatcherOperation _dispatcherProbeOperation;
         private long _dispatcherProbeStartedAt;
         private double _dispatcherProbeDelayMs;
+
+        internal event Action<StrokeVisual> Redrawn;
 
         /// <summary>
         ///     创建显示笔迹的类
@@ -110,6 +114,30 @@ namespace Ink_Canvas.Helpers
         /// 设置或获取显示的笔迹
         /// </summary>
         public Stroke Stroke { set; get; }
+
+        /// <summary>
+        /// When the DirectComposition live overlay owns wet ink, the WPF visual
+        /// layer is skipped and only point collection remains on the UI thread.
+        /// </summary>
+        public bool SuppressVisualRendering
+        {
+            get => _suppressVisualRendering;
+            set
+            {
+                if (_suppressVisualRendering == value)
+                    return;
+                _suppressVisualRendering = value;
+                if (value && _visualCanvas != null && !_suppressedVisualCleared)
+                {
+                    InkLiveRender.ClearStroke(this);
+                    _visualCanvas.Clear();
+                    _predictionVisual = null;
+                    _predictionPoints.Clear();
+                    _predictionDirty = false;
+                    _suppressedVisualCleared = true;
+                }
+            }
+        }
 
         internal int PointCount => Stroke?.StylusPoints.Count ?? 0;
         internal int ActivePointCount => Math.Max(0, PointCount - _lastCommittedPointCount);
@@ -329,6 +357,29 @@ namespace Ink_Canvas.Helpers
             var currentPointCount = Stroke.StylusPoints.Count;
             if (currentPointCount == 0) return;
 
+            if (!_suppressVisualRendering && _suppressedVisualCleared)
+            {
+                _suppressedVisualCleared = false;
+                RebuildAll();
+                return;
+            }
+            if (_suppressVisualRendering)
+            {
+                if (!_suppressedVisualCleared)
+                {
+                    InkLiveRender.ClearStroke(this);
+                    _visualCanvas.Clear();
+                    _predictionVisual = null;
+                    _predictionPoints.Clear();
+                    _predictionDirty = false;
+                    _suppressedVisualCleared = true;
+                }
+                _lastRenderedPointCount = currentPointCount;
+                _lastCommittedPointCount = currentPointCount;
+                Redrawn?.Invoke(this);
+                return;
+            }
+
             if (forceRedraw || currentPointCount < _lastRenderedPointCount)
             {
                 RebuildAll();
@@ -359,6 +410,7 @@ namespace Ink_Canvas.Helpers
                 _lastRenderedPointCount = currentPointCount;
                 _lastCommittedPointCount = currentPointCount;
                 if (_predictionDirty) RenderPredictionVisual();
+                Redrawn?.Invoke(this);
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             finally
@@ -393,6 +445,18 @@ namespace Ink_Canvas.Helpers
                 InkLiveRender.ClearStroke(this);
                 return;
             }
+            if (_suppressVisualRendering)
+            {
+                InkLiveRender.ClearStroke(this);
+                _predictionVisual = null;
+                _predictionPoints.Clear();
+                _predictionDirty = false;
+                _suppressedVisualCleared = true;
+                _lastRenderedPointCount = count;
+                _lastCommittedPointCount = count;
+                Redrawn?.Invoke(this);
+                return;
+            }
 
             if (InkLiveRender.Enabled && InkLiveRender.IsReady)
             {
@@ -414,11 +478,13 @@ namespace Ink_Canvas.Helpers
 
             _lastRenderedPointCount = count;
             _lastCommittedPointCount = count;
+            _suppressedVisualCleared = false;
             if (_predictionPoints.Count > 0)
             {
                 _predictionDirty = true;
                 RenderPredictionVisual();
             }
+            Redrawn?.Invoke(this);
         }
 
         public void SetPredictionPoints(IReadOnlyList<Point> points)

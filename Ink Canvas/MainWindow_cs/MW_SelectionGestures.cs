@@ -1606,6 +1606,16 @@ namespace Ink_Canvas
 
                 // 5. 再次抑制原生选择修饰器
                 SuppressNativeInkCanvasSelectionAdorners();
+
+                // 鼠标工具下选择框刚被收起时，光标感知穿透缓存仍保留着旧选择栏矩形。
+                // 若此时物理光标恰好停在旧工具栏位置，主窗口会保持非穿透，触屏点桌面也会被吞掉。
+                if (currentMode == 0 && !_isVideoPresenterSpecialMode
+                    && !IsExternalAnnotationActive && !_presentationElementSelection
+                    && string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
+                {
+                    InvalidateChromeHitTestCache();
+                    ApplyCursorInputRouting();
+                }
             }
             catch (Exception ex)
             {
@@ -1804,6 +1814,12 @@ namespace Ink_Canvas
         private DrawingVisual _selectedInkHighlightVisual;
         private Matrix _selectedInkHighlightMatrix = Matrix.Identity;
         private Matrix _selectedInkHighlightBaselineMatrix = Matrix.Identity;
+        private bool _rectangleSelectionActive;
+        private bool _rectangleSelectionMouseActive;
+        private int _rectangleSelectionTouchId = -1;
+        private int _rectangleSelectionStylusId = -1;
+        private Point _rectangleSelectionStartPoint;
+        private Point _rectangleSelectionCurrentPoint;
         private bool _selectionOptionsPopupEventsAttached;
         private bool _isSyncingSelectionOptionsToggles;
         private readonly List<KeyValuePair<int, Point>> _selectionCanvasTouchContacts = new();
@@ -1828,6 +1844,13 @@ namespace Ink_Canvas
         private void UpdateSelectedInkHighlight()
         {
             if (SelectedInkHighlightLayer == null || inkCanvas == null) return;
+            if (_gpuInkHost?.IsActive == true)
+            {
+                // GPU 墨迹层已经负责选中笔画的真实呈现；WPF 再按笔画重画一层
+                // 高光会在每次选择变化时触发整页软件光栅化。
+                ClearSelectedInkHighlight();
+                return;
+            }
             var selectedStrokes = inkCanvas.GetSelectedStrokes();
             if (selectedStrokes == null || selectedStrokes.Count == 0)
             {
@@ -1880,6 +1903,329 @@ namespace Ink_Canvas
             }
         }
 
+        private bool CanUseRectangleSelectionInput()
+            => Settings?.Gesture?.UseRectangleSelection == true
+               && !_isVideoPresenterSpecialMode
+               && !IsBoardRoamingMode
+               && inkCanvas?.EditingMode == InkCanvasEditingMode.Select
+               && RectangleSelectionInputLayer != null
+               && RectangleSelectionMarquee != null;
+
+        private void UpdateRectangleSelectionInputLayerState()
+        {
+            if (RectangleSelectionInputLayer == null) return;
+            bool active = CanUseRectangleSelectionInput();
+            if (!active && _rectangleSelectionActive)
+                EndRectangleSelection(commit: false);
+            RectangleSelectionInputLayer.Visibility =
+                active ? Visibility.Visible : Visibility.Collapsed;
+            RectangleSelectionInputLayer.IsHitTestVisible = active;
+            RectangleSelectionInputLayer.Cursor = active ? Cursors.Cross : Cursors.Arrow;
+            if (!active && RectangleSelectionMarquee != null)
+                RectangleSelectionMarquee.Visibility = Visibility.Collapsed;
+        }
+
+        private Point RectangleSelectionPointToCanvas(Point layerPoint)
+        {
+            if (inkCanvas == null || RectangleSelectionInputLayer == null)
+                return layerPoint;
+            try
+            {
+                Point screenPoint = RectangleSelectionInputLayer.PointToScreen(layerPoint);
+                return inkCanvas.PointFromScreen(screenPoint);
+            }
+            catch
+            {
+                return layerPoint;
+            }
+        }
+
+        private bool BeginRectangleSelection(Point canvasPoint)
+        {
+            if (!CanUseRectangleSelectionInput()
+                || !double.IsFinite(canvasPoint.X)
+                || !double.IsFinite(canvasPoint.Y))
+                return false;
+
+            ClearAllSelection();
+            _rectangleSelectionActive = true;
+            _rectangleSelectionStartPoint = canvasPoint;
+            _rectangleSelectionCurrentPoint = canvasPoint;
+            UpdateRectangleSelectionMarquee();
+            return true;
+        }
+
+        private void UpdateRectangleSelection(Point canvasPoint)
+        {
+            if (!_rectangleSelectionActive
+                || !double.IsFinite(canvasPoint.X)
+                || !double.IsFinite(canvasPoint.Y))
+                return;
+            _rectangleSelectionCurrentPoint = canvasPoint;
+            UpdateRectangleSelectionMarquee();
+        }
+
+        private Rect GetRectangleSelectionRect()
+        {
+            double left = Math.Min(
+                _rectangleSelectionStartPoint.X, _rectangleSelectionCurrentPoint.X);
+            double top = Math.Min(
+                _rectangleSelectionStartPoint.Y, _rectangleSelectionCurrentPoint.Y);
+            double right = Math.Max(
+                _rectangleSelectionStartPoint.X, _rectangleSelectionCurrentPoint.X);
+            double bottom = Math.Max(
+                _rectangleSelectionStartPoint.Y, _rectangleSelectionCurrentPoint.Y);
+            return new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+        }
+
+        private void UpdateRectangleSelectionMarquee()
+        {
+            if (RectangleSelectionMarquee == null) return;
+            Rect rect = GetRectangleSelectionRect();
+            if (rect.Width < 1 || rect.Height < 1)
+            {
+                RectangleSelectionMarquee.Visibility = Visibility.Collapsed;
+                return;
+            }
+            System.Windows.Controls.Canvas.SetLeft(
+                RectangleSelectionMarquee, rect.Left);
+            System.Windows.Controls.Canvas.SetTop(
+                RectangleSelectionMarquee, rect.Top);
+            RectangleSelectionMarquee.Width = rect.Width;
+            RectangleSelectionMarquee.Height = rect.Height;
+            RectangleSelectionMarquee.Visibility = Visibility.Visible;
+        }
+
+        private void EndRectangleSelection(bool commit)
+        {
+            if (!_rectangleSelectionActive)
+                return;
+            Rect selectionRect = GetRectangleSelectionRect();
+            _rectangleSelectionActive = false;
+            _rectangleSelectionMouseActive = false;
+            _rectangleSelectionTouchId = -1;
+            _rectangleSelectionStylusId = -1;
+            if (RectangleSelectionMarquee != null)
+                RectangleSelectionMarquee.Visibility = Visibility.Collapsed;
+            try { RectangleSelectionInputLayer?.ReleaseMouseCapture(); } catch { }
+            try { RectangleSelectionInputLayer?.ReleaseAllTouchCaptures(); } catch { }
+            try { RectangleSelectionInputLayer?.ReleaseStylusCapture(); } catch { }
+            if (commit && selectionRect.Width >= 4 && selectionRect.Height >= 4)
+                CompleteRectangleSelection(selectionRect);
+        }
+
+        private void CompleteRectangleSelection(Rect selectionRect)
+        {
+            if (inkCanvas == null || selectionRect.IsEmpty
+                || selectionRect.Width <= 0 || selectionRect.Height <= 0)
+                return;
+
+            var selectedStrokes = new StrokeCollection();
+            foreach (Stroke stroke in inkCanvas.Strokes)
+            {
+                Rect bounds = GetRectangleSelectionStrokeBounds(stroke);
+                if (!bounds.IsEmpty && selectionRect.Contains(bounds))
+                    selectedStrokes.Add(stroke);
+            }
+
+            var selectedElements = new List<FrameworkElement>();
+            foreach (UIElement child in inkCanvas.Children)
+            {
+                if (child is not FrameworkElement element
+                    || element.Visibility != Visibility.Visible)
+                    continue;
+                if (!IsBitmapLikeCanvasElement(element)
+                    && !IsSecAgentEditableSceneElement(element)
+                    && !IsSecAgentEditableSceneGroup(element))
+                    continue;
+                Rect bounds = IsSecAgentEditableSceneElement(element)
+                    || IsSecAgentEditableSceneGroup(element)
+                    ? GetSceneElementBounds(element)
+                    : GetUIElementBounds(element);
+                if (!bounds.IsEmpty && selectionRect.Contains(bounds))
+                    selectedElements.Add(element);
+            }
+
+            InkCanvasEditingMode previousMode = inkCanvas.EditingMode;
+            isProgramChangeStrokeSelection = true;
+            try
+            {
+                inkCanvas.Select(selectedStrokes);
+            }
+            finally
+            {
+                isProgramChangeStrokeSelection = false;
+                if (inkCanvas.EditingMode != previousMode)
+                    inkCanvas.EditingMode = previousMode;
+            }
+
+            _selectedElements.Clear();
+            foreach (FrameworkElement element in selectedElements)
+                _selectedElements.Add(element);
+            currentSelectedElement = selectedStrokes.Count == 0
+                && _selectedElements.Count == 1
+                ? _selectedElements.First()
+                : null;
+
+            if (selectedStrokes.Count == 0 && _selectedElements.Count == 0)
+            {
+                ClearAllSelection();
+                return;
+            }
+
+            ResetOrientedSelectionBox();
+            UpdateSelectedInkHighlight();
+            UpdateCompositeSelectionOverlay();
+        }
+
+        private static Rect GetRectangleSelectionStrokeBounds(Stroke stroke)
+        {
+            if (stroke?.StylusPoints == null || stroke.StylusPoints.Count == 0)
+                return Rect.Empty;
+            double minX = double.PositiveInfinity;
+            double minY = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity;
+            double maxY = double.NegativeInfinity;
+            foreach (StylusPoint point in stroke.StylusPoints)
+            {
+                minX = Math.Min(minX, point.X);
+                minY = Math.Min(minY, point.Y);
+                maxX = Math.Max(maxX, point.X);
+                maxY = Math.Max(maxY, point.Y);
+            }
+            DrawingAttributes attributes = stroke.DrawingAttributes;
+            double padding = Math.Max(
+                attributes?.Width ?? 0, attributes?.Height ?? 0) * 0.5 + 1.0;
+            return new Rect(
+                minX - padding,
+                minY - padding,
+                maxX - minX + padding * 2,
+                maxY - minY + padding * 2);
+        }
+
+        private void RectangleSelectionInputLayer_MouseDown(
+            object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left || e.StylusDevice != null)
+                return;
+            Point point = RectangleSelectionPointToCanvas(e.GetPosition(RectangleSelectionInputLayer));
+            if (!BeginRectangleSelection(point))
+                return;
+            _rectangleSelectionMouseActive = true;
+            RectangleSelectionInputLayer.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void RectangleSelectionInputLayer_MouseMove(
+            object sender, MouseEventArgs e)
+        {
+            if (!_rectangleSelectionMouseActive) return;
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndRectangleSelection(commit: false);
+                return;
+            }
+            UpdateRectangleSelection(RectangleSelectionPointToCanvas(
+                e.GetPosition(RectangleSelectionInputLayer)));
+            e.Handled = true;
+        }
+
+        private void RectangleSelectionInputLayer_MouseUp(
+            object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left || !_rectangleSelectionMouseActive)
+                return;
+            UpdateRectangleSelection(RectangleSelectionPointToCanvas(
+                e.GetPosition(RectangleSelectionInputLayer)));
+            e.Handled = true;
+            EndRectangleSelection(commit: true);
+        }
+
+        private void RectangleSelectionInputLayer_LostMouseCapture(
+            object sender, MouseEventArgs e)
+        {
+            if (_rectangleSelectionMouseActive)
+                EndRectangleSelection(commit: false);
+        }
+
+        private void RectangleSelectionInputLayer_TouchDown(
+            object sender, TouchEventArgs e)
+        {
+            if (_rectangleSelectionTouchId >= 0) return;
+            Point point = RectangleSelectionPointToCanvas(
+                e.GetTouchPoint(RectangleSelectionInputLayer).Position);
+            if (!BeginRectangleSelection(point)) return;
+            _rectangleSelectionTouchId = e.TouchDevice.Id;
+            RectangleSelectionInputLayer.CaptureTouch(e.TouchDevice);
+            e.Handled = true;
+        }
+
+        private void RectangleSelectionInputLayer_TouchMove(
+            object sender, TouchEventArgs e)
+        {
+            if (_rectangleSelectionTouchId != e.TouchDevice.Id) return;
+            UpdateRectangleSelection(RectangleSelectionPointToCanvas(
+                e.GetTouchPoint(RectangleSelectionInputLayer).Position));
+            e.Handled = true;
+        }
+
+        private void RectangleSelectionInputLayer_TouchUp(
+            object sender, TouchEventArgs e)
+        {
+            if (_rectangleSelectionTouchId != e.TouchDevice.Id) return;
+            UpdateRectangleSelection(RectangleSelectionPointToCanvas(
+                e.GetTouchPoint(RectangleSelectionInputLayer).Position));
+            e.Handled = true;
+            EndRectangleSelection(commit: true);
+        }
+
+        private void RectangleSelectionInputLayer_LostTouchCapture(
+            object sender, TouchEventArgs e)
+        {
+            if (_rectangleSelectionTouchId == e.TouchDevice.Id)
+                EndRectangleSelection(commit: false);
+        }
+
+        private void RectangleSelectionInputLayer_StylusDown(
+            object sender, StylusDownEventArgs e)
+        {
+            if (_rectangleSelectionStylusId >= 0
+                || IsTouchStylusDevice(e.StylusDevice))
+                return;
+            Point point = RectangleSelectionPointToCanvas(
+                e.GetPosition(RectangleSelectionInputLayer));
+            if (!BeginRectangleSelection(point)) return;
+            _rectangleSelectionStylusId = e.StylusDevice.Id;
+            RectangleSelectionInputLayer.CaptureStylus();
+            e.Handled = true;
+        }
+
+        private void RectangleSelectionInputLayer_StylusMove(
+            object sender, StylusEventArgs e)
+        {
+            if (_rectangleSelectionStylusId != e.StylusDevice.Id) return;
+            UpdateRectangleSelection(RectangleSelectionPointToCanvas(
+                e.GetPosition(RectangleSelectionInputLayer)));
+            e.Handled = true;
+        }
+
+        private void RectangleSelectionInputLayer_StylusUp(
+            object sender, StylusEventArgs e)
+        {
+            if (_rectangleSelectionStylusId != e.StylusDevice.Id) return;
+            UpdateRectangleSelection(RectangleSelectionPointToCanvas(
+                e.GetPosition(RectangleSelectionInputLayer)));
+            e.Handled = true;
+            EndRectangleSelection(commit: true);
+        }
+
+        private void RectangleSelectionInputLayer_LostStylusCapture(
+            object sender, StylusEventArgs e)
+        {
+            if (_rectangleSelectionStylusId == e.StylusDevice.Id)
+                EndRectangleSelection(commit: false);
+        }
+
         private void UpdateSelectionOptionsPopupPlacementTarget()
         {
             if (SelectionOptionsPopup == null) return;
@@ -1928,6 +2274,11 @@ namespace Ink_Canvas
             _isSyncingSelectionOptionsToggles = true;
             try
             {
+                bool rectangleMode = Settings?.Gesture?.UseRectangleSelection ?? false;
+                if (SelectionOptionsPopupContent.LassoModeButton != null)
+                    SelectionOptionsPopupContent.LassoModeButton.IsChecked = !rectangleMode;
+                if (SelectionOptionsPopupContent.RectangleModeButton != null)
+                    SelectionOptionsPopupContent.RectangleModeButton.IsChecked = rectangleMode;
                 if (SelectionOptionsPopupContent.TwoFingerZoomToggle != null)
                     SelectionOptionsPopupContent.TwoFingerZoomToggle.IsOn =
                         Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true;
@@ -1939,6 +2290,7 @@ namespace Ink_Canvas
             {
                 _isSyncingSelectionOptionsToggles = false;
             }
+            UpdateRectangleSelectionInputLayerState();
         }
 
         private void AttachSelectionOptionsPopupEvents()
@@ -1958,12 +2310,29 @@ namespace Ink_Canvas
                     AnimationsHelper.HidePopupWithSlideAndFade(SelectionOptionsPopup);
                 };
             }
+            if (SelectionOptionsPopupContent.LassoModeButton != null)
+                SelectionOptionsPopupContent.LassoModeButton.Click +=
+                    SelectionOptionsMode_Click;
+            if (SelectionOptionsPopupContent.RectangleModeButton != null)
+                SelectionOptionsPopupContent.RectangleModeButton.Click +=
+                    SelectionOptionsMode_Click;
             if (SelectionOptionsPopupContent.TwoFingerZoomToggle != null)
                 SelectionOptionsPopupContent.TwoFingerZoomToggle.Toggled += SelectionTwoFingerZoom_Toggled;
             if (SelectionOptionsPopupContent.TwoFingerRotationToggle != null)
                 SelectionOptionsPopupContent.TwoFingerRotationToggle.Toggled += SelectionTwoFingerRotation_Toggled;
 
             _selectionOptionsPopupEventsAttached = true;
+        }
+
+        private void SelectionOptionsMode_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isSyncingSelectionOptionsToggles || Settings?.Gesture == null)
+                return;
+            Settings.Gesture.UseRectangleSelection = ReferenceEquals(
+                sender, SelectionOptionsPopupContent?.RectangleModeButton);
+            UpdateRectangleSelectionInputLayerState();
+            SaveSettingsToFile();
+            AnimationsHelper.HidePopupWithSlideAndFade(SelectionOptionsPopup);
         }
 
         private void SelectionTwoFingerZoom_Toggled(object sender, RoutedEventArgs e)

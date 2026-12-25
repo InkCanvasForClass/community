@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using Windows.Win32;
@@ -26,6 +27,10 @@ namespace Ink_Canvas.Windows
         private readonly ClickThroughShadowHost _shadowHost;
 
         internal ClickThroughShadowHost ShadowHost => _shadowHost;
+        internal Grid SelectionChromeHost => SelectionChromeLayer;
+        internal Grid BoardToolbarOverlayHost => BoardToolbarOverlayLayer;
+        internal Grid BoardToolbarOverlayContentHost => BoardToolbarOverlayContentLayer;
+        internal MainWindow OwnerWindow => _owner;
 
         internal ScreenChromeWindow(MainWindow owner) : base(preferChromeRendering: false)
         {
