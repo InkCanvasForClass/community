@@ -12,8 +12,8 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     public static class NameRosterManager
     {
-        public static string NamesFilePath => App.RootPath + "Names.txt";
-        public static string ReplaceFilePath => App.RootPath + "Replace.txt";
+        public static string NamesFilePath => Path.Combine(App.RootPath, "Names.txt");
+        public static string ReplaceFilePath => Path.Combine(App.RootPath, "Replace.txt");
 
         /// <summary>
         /// 当前选中的方案，若未配置或找不到则返回 null。

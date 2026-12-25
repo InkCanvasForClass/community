@@ -1204,7 +1204,7 @@ namespace Ink_Canvas
         {
             try
             {
-                string namesFilePath = App.RootPath + "Names.txt";
+                string namesFilePath = Path.Combine(App.RootPath, "Names.txt");
                 if (File.Exists(namesFilePath))
                 {
                     string content = File.ReadAllText(namesFilePath);

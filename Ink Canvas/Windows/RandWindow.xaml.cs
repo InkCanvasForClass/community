@@ -330,14 +330,14 @@ namespace Ink_Canvas
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
             Names = new List<string>();
-            if (File.Exists(App.RootPath + "Names.txt"))
+            if (File.Exists(Path.Combine(App.RootPath, "Names.txt")))
             {
-                string[] fileNames = File.ReadAllLines(App.RootPath + "Names.txt");
+                string[] fileNames = File.ReadAllLines(Path.Combine(App.RootPath, "Names.txt"));
                 string[] replaces = new string[0];
 
-                if (File.Exists(App.RootPath + "Replace.txt"))
+                if (File.Exists(Path.Combine(App.RootPath, "Replace.txt")))
                 {
-                    replaces = File.ReadAllLines(App.RootPath + "Replace.txt");
+                    replaces = File.ReadAllLines(Path.Combine(App.RootPath, "Replace.txt"));
                 }
 
                 //Fix emtpy lines

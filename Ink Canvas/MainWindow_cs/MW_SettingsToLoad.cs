@@ -49,11 +49,12 @@ namespace Ink_Canvas
         {
             try
             {
-                if (File.Exists(App.RootPath + settingsFileName))
+                string settingsFilePath = System.IO.Path.Combine(App.RootPath, settingsFileName);
+                if (File.Exists(settingsFilePath))
                 {
                     try
                     {
-                        string text = App.CachedSettingsJson ?? File.ReadAllText(App.RootPath + settingsFileName);
+                        string text = App.CachedSettingsJson ?? File.ReadAllText(settingsFilePath);
                         Settings = JsonConvert.DeserializeObject<Settings>(text);
 
                         if (Settings != null)
@@ -69,7 +70,7 @@ namespace Ink_Canvas
                             if (AutoBackupManager.TryRestoreFromBackup())
                             {
                                 // 重新尝试加载
-                                text = File.ReadAllText(App.RootPath + settingsFileName);
+                                text = File.ReadAllText(settingsFilePath);
                                 Settings = JsonConvert.DeserializeObject<Settings>(text);
                                 if (Settings != null)
                                 {
@@ -95,7 +96,7 @@ namespace Ink_Canvas
                         {
                             try
                             {
-                                string text = File.ReadAllText(App.RootPath + settingsFileName);
+                                string text = File.ReadAllText(settingsFilePath);
                                 Settings = JsonConvert.DeserializeObject<Settings>(text);
                                 if (Settings != null)
                                 {
@@ -124,7 +125,7 @@ namespace Ink_Canvas
                     {
                         try
                         {
-                            string text = File.ReadAllText(App.RootPath + settingsFileName);
+                            string text = File.ReadAllText(settingsFilePath);
                             Settings = JsonConvert.DeserializeObject<Settings>(text);
                             if (Settings != null)
                             {

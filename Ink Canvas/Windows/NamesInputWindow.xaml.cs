@@ -24,9 +24,9 @@ namespace Ink_Canvas
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            if (File.Exists(App.RootPath + "Names.txt"))
+            if (File.Exists(Path.Combine(App.RootPath, "Names.txt")))
             {
-                TextBoxNames.Text = File.ReadAllText(App.RootPath + "Names.txt");
+                TextBoxNames.Text = File.ReadAllText(Path.Combine(App.RootPath, "Names.txt"));
                 originText = TextBoxNames.Text;
             }
         }
@@ -38,7 +38,7 @@ namespace Ink_Canvas
                 var result = MessageBox.Show(Properties.RandomStrings.Random_NamesInput_SaveConfirm, Properties.RandomStrings.Random_NamesInput_Title, MessageBoxButton.YesNo);
                 if (result == MessageBoxResult.Yes)
                 {
-                    var path = App.RootPath + "Names.txt";
+                    var path = Path.Combine(App.RootPath, "Names.txt");
                     ProcessProtectionManager.WithWriteAccess(path, () =>
                     {
                         File.WriteAllText(path, TextBoxNames.Text);

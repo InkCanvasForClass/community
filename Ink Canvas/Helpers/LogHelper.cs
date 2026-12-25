@@ -129,7 +129,7 @@ namespace Ink_Canvas.Helpers
                 }
                 else
                 {
-                    file = App.RootPath + LogFile;
+                    file = Path.Combine(App.RootPath, LogFile);
                 }
 
                 if (!Directory.Exists(App.RootPath))
