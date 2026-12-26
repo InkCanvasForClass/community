@@ -13,6 +13,7 @@ namespace InkCanvas.Launcher
     {
         private const string RuntimeDirectoryName = "runtime";
         private const string RuntimeInstallZipArg = "--runtime-install-zip=";
+        private const string RuntimeInstallDirArg = "--runtime-install-dir=";
         private const string RuntimeRootArg = "--runtime-root=";
         private const string RuntimeErrorFileArg = "--runtime-error-file=";
         private const long MaxRuntimeArchiveBytes = 512L * 1024 * 1024;
@@ -22,7 +23,8 @@ namespace InkCanvas.Launcher
         {
             exitCode = 0;
             string zipPath = GetArgumentValue(args, RuntimeInstallZipArg);
-            if (string.IsNullOrWhiteSpace(zipPath))
+            string sourceDirectory = GetArgumentValue(args, RuntimeInstallDirArg);
+            if (string.IsNullOrWhiteSpace(zipPath) && string.IsNullOrWhiteSpace(sourceDirectory))
                 return false;
 
             string runtimeRoot = GetArgumentValue(args, RuntimeRootArg);
@@ -31,7 +33,10 @@ namespace InkCanvas.Launcher
             {
                 if (string.IsNullOrWhiteSpace(runtimeRoot))
                     throw new InvalidOperationException("runtime 安装缺少目标目录");
-                InstallRuntimeZip(zipPath, runtimeRoot);
+                if (!string.IsNullOrWhiteSpace(zipPath))
+                    InstallRuntimeZip(zipPath, runtimeRoot);
+                else
+                    InstallRuntimeDirectory(sourceDirectory, runtimeRoot);
                 exitCode = 0;
             }
             catch (Exception ex)
@@ -106,13 +111,39 @@ namespace InkCanvas.Launcher
             if (TryFindGlobalRuntime(out _))
                 return;
 
+            // 4. 本机没有任何可用 runtime 时，从微软官方服务器自动下载。
+            RuntimeDownloadResult downloadedRuntime = null;
+            try
+            {
+                downloadedRuntime = DownloadRuntimeWithProgress(rid, GetArchitectureToken());
+                InstallRuntimeDirectoryWithFallback(
+                    downloadedRuntime.StagingDirectory,
+                    runtimeRoot,
+                    installRoot);
+                privateRuntimeRoot = runtimeRoot;
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                errors.Add("自动下载 runtime 已取消");
+            }
+            catch (Exception ex)
+            {
+                errors.Add("自动下载 runtime 失败: " + ex.Message);
+            }
+            finally
+            {
+                if (downloadedRuntime != null)
+                    TryDeleteDirectory(downloadedRuntime.TempRoot);
+            }
+
             if (errors.Count > 0)
                 throw new InvalidDataException(
-                    "runtime zip 安装失败，且本机未找到可用的 .NET 10 Runtime/SDK：\r\n" +
+                    "runtime 安装失败，且本机未找到可用的 .NET 10 Runtime/SDK：\r\n" +
                     string.Join("\r\n", errors));
 
             throw new FileNotFoundException(
-                "未找到 .NET 10 运行时。请把对应架构的 runtime 文件夹放到 runtime\\win-<架构>，或把 runtime zip 放到软件目录/拖到启动器上，也可以安装本机 .NET 10 Desktop Runtime。");
+                "未找到 .NET 10 运行时，自动下载也未成功。请把对应架构的 runtime 文件夹放到 runtime\\win-<架构>，或把 runtime zip 放到软件目录/拖到启动器上，也可以安装本机 .NET 10 Desktop Runtime。");
         }
 
         private static void ApplyRuntimeEnvironment(ProcessStartInfo startInfo, string privateRuntimeRoot)
@@ -248,6 +279,21 @@ namespace InkCanvas.Launcher
             }
         }
 
+        private static void InstallRuntimeDirectoryWithFallback(
+            string sourceDirectory,
+            string runtimeRoot,
+            string installRoot)
+        {
+            try
+            {
+                InstallRuntimeDirectory(sourceDirectory, runtimeRoot);
+            }
+            catch (Exception ex) when (IsAccessDenied(ex))
+            {
+                InstallRuntimeDirectoryElevated(sourceDirectory, runtimeRoot, installRoot);
+            }
+        }
+
         private static bool IsAccessDenied(Exception ex)
         {
             for (Exception current = ex; current != null; current = current.InnerException)
@@ -299,6 +345,48 @@ namespace InkCanvas.Launcher
             }
         }
 
+        private static void InstallRuntimeDirectoryElevated(
+            string sourceDirectory,
+            string runtimeRoot,
+            string installRoot)
+        {
+            string errorFile = Path.Combine(Path.GetTempPath(),
+                $"ICC.RuntimeInstall.{Guid.NewGuid():N}.err");
+            try
+            {
+                string exePath = Environment.ProcessPath;
+                if (string.IsNullOrWhiteSpace(exePath))
+                    exePath = Process.GetCurrentProcess().MainModule.FileName;
+                var startInfo = new ProcessStartInfo(exePath)
+                {
+                    Arguments = $"{RuntimeInstallDirArg}\"{sourceDirectory}\" {RuntimeRootArg}\"{runtimeRoot}\" {RuntimeErrorFileArg}\"{errorFile}\"",
+                    WorkingDirectory = installRoot,
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                using Process process = Process.Start(startInfo)
+                    ?? throw new InvalidOperationException("无法启动管理员 runtime 安装进程");
+                if (!process.WaitForExit(300000))
+                    throw new TimeoutException("等待管理员安装 runtime 超时");
+                if (process.ExitCode != 0)
+                {
+                    string detail = File.Exists(errorFile)
+                        ? File.ReadAllText(errorFile, Encoding.UTF8).Trim()
+                        : $"exit={process.ExitCode}";
+                    throw new InvalidOperationException("管理员安装 runtime 失败：" + detail);
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                throw new InvalidOperationException("需要管理员权限才能把 runtime 写入软件目录，已取消 UAC 授权。", ex);
+            }
+            finally
+            {
+                TryDeleteFile(errorFile);
+            }
+        }
+
         private static void InstallRuntimeZip(string zipPath, string runtimeRoot)
         {
             if (!File.Exists(zipPath))
@@ -322,6 +410,49 @@ namespace InkCanvas.Launcher
                     staging, "shared", "Microsoft.NETCore.App", versionName, "coreclr.dll");
                 if (!MatchesCurrentArchitecture(coreclrPath))
                     throw new InvalidDataException($"runtime zip 架构与启动器不匹配（需要 {GetRuntimeRid()}）。");
+
+                if (!Directory.Exists(normalizedRuntimeRoot))
+                {
+                    Directory.Move(staging, normalizedRuntimeRoot);
+                    moved = true;
+                }
+                else
+                {
+                    MergeRuntimeDirectory(staging, normalizedRuntimeRoot);
+                }
+
+                if (!TryFindInstalledRuntime(normalizedRuntimeRoot, out _))
+                    throw new InvalidDataException("runtime 安装后校验失败。");
+            }
+            finally
+            {
+                if (!moved)
+                    TryDeleteDirectory(staging);
+            }
+        }
+
+        private static void InstallRuntimeDirectory(string sourceDirectory, string runtimeRoot)
+        {
+            if (!Directory.Exists(sourceDirectory))
+                throw new DirectoryNotFoundException("runtime 源目录不存在: " + sourceDirectory);
+
+            string normalizedRuntimeRoot = NormalizeDirectory(runtimeRoot);
+            string runtimeParent = Path.GetDirectoryName(normalizedRuntimeRoot)
+                ?? throw new InvalidOperationException("runtime 目录无效");
+            Directory.CreateDirectory(runtimeParent);
+            string staging = Path.Combine(runtimeParent, ".staging-" + Guid.NewGuid().ToString("N"));
+            bool moved = false;
+            try
+            {
+                CopyDirectory(sourceDirectory, staging);
+                if (!TryFindInstalledRuntime(staging, out Version version))
+                    throw new InvalidDataException("runtime 目录缺少 .NET 10 Runtime 的 host/fxr、Microsoft.NETCore.App 或 Microsoft.WindowsDesktop.App。");
+
+                string versionName = version.ToString(3);
+                string coreclrPath = Path.Combine(
+                    staging, "shared", "Microsoft.NETCore.App", versionName, "coreclr.dll");
+                if (!MatchesCurrentArchitecture(coreclrPath))
+                    throw new InvalidDataException($"runtime 架构与启动器不匹配（需要 {GetRuntimeRid()}）。");
 
                 if (!Directory.Exists(normalizedRuntimeRoot))
                 {
@@ -441,6 +572,25 @@ namespace InkCanvas.Launcher
                 if (!string.IsNullOrWhiteSpace(parent))
                     Directory.CreateDirectory(parent);
                 File.Move(sourceFile, target, overwrite: true);
+            }
+        }
+
+        private static void CopyDirectory(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(source, directory);
+                Directory.CreateDirectory(Path.Combine(destination, relative));
+            }
+            foreach (string sourceFile in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(source, sourceFile);
+                string target = Path.Combine(destination, relative);
+                string parent = Path.GetDirectoryName(target);
+                if (!string.IsNullOrWhiteSpace(parent))
+                    Directory.CreateDirectory(parent);
+                File.Copy(sourceFile, target, overwrite: true);
             }
         }
 
