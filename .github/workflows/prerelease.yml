@@ -464,8 +464,6 @@ jobs:
 
           $archiveName = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.zip"
           $packageManifestName = $archiveName -replace '\.zip$', '.package.json'
-          $portableArchiveName = "InkCanvasForClass.CE.$version$suffix-portable$env:PACKAGE_RUNTIME_SUFFIX.zip"
-          $portablePackageManifestName = $portableArchiveName -replace '\.zip$', '.package.json'
 
           # Direct installation payload: launcher + app-<version> + data.
           if (Test-Path -LiteralPath "release") { Remove-Item -LiteralPath "release" -Recurse -Force }
@@ -488,26 +486,8 @@ jobs:
             --entry-point "app-$version/InkCanvasForClass.exe" `
             --launcher "InkCanvasForClass.exe"
 
-          # Portable direct archive uses the requested final layout with no bootstrap shell.
-          dotnet run --project "tools/InkCanvas.Pack/InkCanvas.Pack.csproj" `
-            --configuration Release `
-            --no-restore `
-            -- `
-            --source "release" `
-            --archive $portableArchiveName `
-            --manifest $portablePackageManifestName `
-            --version $version `
-            --branch "net10" `
-            --architecture $architecture `
-            --runtime $runtime `
-            --archive-layout "direct" `
-            --entry-point "app-$version/InkCanvasForClass.exe" `
-            --launcher "InkCanvasForClass.exe"
-
           echo "archive_name=$archiveName" >> $env:GITHUB_OUTPUT
           echo "manifest_name=$packageManifestName" >> $env:GITHUB_OUTPUT
-          echo "portable_archive_name=$portableArchiveName" >> $env:GITHUB_OUTPUT
-          echo "portable_manifest_name=$portablePackageManifestName" >> $env:GITHUB_OUTPUT
 
       - name: Prepare Inno Setup script
         if: steps.check-exe.outputs.build_success == 'true'
@@ -603,14 +583,10 @@ jobs:
           $zipFile = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.zip"
           $setupFile = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.Setup.exe"
           $manifestFile = $zipFile -replace '\.zip$', '.package.json'
-          $portableZipFile = "InkCanvasForClass.CE.$version$suffix-portable$env:PACKAGE_RUNTIME_SUFFIX.zip"
-          $portableManifestFile = $portableZipFile -replace '\.zip$', '.package.json'
 
           echo "zip_file=$zipFile" >> $env:GITHUB_OUTPUT
           echo "setup_file=$setupFile" >> $env:GITHUB_OUTPUT
           echo "manifest_file=$manifestFile" >> $env:GITHUB_OUTPUT
-          echo "portable_zip_file=$portableZipFile" >> $env:GITHUB_OUTPUT
-          echo "portable_manifest_file=$portableManifestFile" >> $env:GITHUB_OUTPUT
         id: get_file_names
 
       - name: Upload Build Artifacts
@@ -622,8 +598,6 @@ jobs:
             ${{ steps.get_file_names.outputs.zip_file }}
             ${{ steps.get_file_names.outputs.setup_file }}
             ${{ steps.get_file_names.outputs.manifest_file }}
-            ${{ steps.get_file_names.outputs.portable_zip_file }}
-            ${{ steps.get_file_names.outputs.portable_manifest_file }}
 
       - name: Create Build Summary
         if: always()
@@ -810,14 +784,14 @@ jobs:
 
           # 安装包说明
           packageGuide=$'\n## 安装包说明\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-net10.Setup.exe`：x64，**直装结构**，根目录为启动器 + `app-'"$version"'` + `data`；框架依赖\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-arm64-net10.Setup.exe`：ARM64，直装结构；框架依赖\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-net10.Setup.exe`：x86，直装结构；框架依赖\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-net10.Setup.exe`：x64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-net10.zip` / `InkCanvasForClass.CE.'"$version"'-arm64-net10.Setup.exe`：ARM64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-net10.zip` / `InkCanvasForClass.CE.'"$version"'-net10.Setup.exe`：x86；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-runtime-net10.zip`：x64 私有 .NET 10 Desktop Runtime。放到软件目录（与 `InkCanvasForClass.exe` 同级）后启动，启动器会自动解压安装到 `runtime\win-x64`。\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-runtime-net10.zip`：ARM64 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-arm64`。\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-runtime-net10.zip`：x86 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-x86`。\n'
           packageGuide+=$'- 机器已安装 .NET 10 Desktop Runtime 时可以直接运行框架依赖包；未安装时请下载对应架构的 runtime zip 放到软件目录，或把 zip 拖到根目录 `InkCanvasForClass.exe` 上安装。\n'
-          packageGuide+=$'- 不带 `portable` 的既有 ZIP 是旧更新器兼容包，仅在压缩包内部使用 `_icc_bootstrap` 运输壳；首次启动后会迁移为 `app-<版本>` + `data` 并删除运输壳。\n'
+          packageGuide+=$'- ZIP 内部使用 `_icc_bootstrap` 运输壳，首次启动后会迁移为 `app-<版本>` + `data` 并删除运输壳。\n'
           packageGuide+=$'- 整个版本只提供一个 `InkCanvasForClass.CE.'"$version"'.manifest.json`：内部按分支、架构、运行时列出所有压缩包的文件 SHA-256 与 Range 信息，用于增量更新。\n'
 
           # 构建文件信息表格
@@ -934,7 +908,6 @@ jobs:
           ## .NET 10 安装包
 
           - `InkCanvasForClass.CE.*-net10.zip` / `*.Setup.exe`：框架依赖安装包，支持 x64、x86 与 ARM64。
-          - `InkCanvasForClass.CE.*-portable-net10.zip`：直装布局便携包。
           - `InkCanvasForClass.CE.*-runtime-net10.zip`：对应架构的私有 .NET 10 Desktop Runtime。
           - `InkCanvasForClass.CE.*.manifest.json`：整个版本共用一个统一清单，包含所有架构与压缩包的文件 SHA-256 和 Range 信息。
 
@@ -979,9 +952,6 @@ jobs:
             "InkCanvasForClass.CE.${TAG}-net10.Setup.exe"
             "InkCanvasForClass.CE.${TAG}-arm64-net10.zip"
             "InkCanvasForClass.CE.${TAG}-arm64-net10.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-x64-portable-net10.zip"
-            "InkCanvasForClass.CE.${TAG}-portable-net10.zip"
-            "InkCanvasForClass.CE.${TAG}-arm64-portable-net10.zip"
             "InkCanvasForClass.CE.${TAG}.manifest.json"
             "InkCanvasForClass.CE.${TAG}-x64-runtime-net10.zip"
             "InkCanvasForClass.CE.${TAG}-x86-runtime-net10.zip"
@@ -1132,9 +1102,8 @@ jobs:
           VERSION="${{ needs.prepare.outputs.version }}"
           ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-arm64-net10.zip InkCanvasForClass.CE.$VERSION-net10.zip"
           MANIFEST_FILES="InkCanvasForClass.CE.$VERSION.manifest.json"
-          PORTABLE_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.zip InkCanvasForClass.CE.$VERSION-arm64-portable-net10.zip InkCanvasForClass.CE.$VERSION-portable-net10.zip"
           RUNTIME_FILES="InkCanvasForClass.CE.$VERSION-x64-runtime-net10.zip InkCanvasForClass.CE.$VERSION-arm64-runtime-net10.zip InkCanvasForClass.CE.$VERSION-x86-runtime-net10.zip"
-          PACKAGE_FILES="$ZIP_FILES $MANIFEST_FILES $PORTABLE_FILES $RUNTIME_FILES"
+          PACKAGE_FILES="$ZIP_FILES $MANIFEST_FILES $RUNTIME_FILES"
 
           if [ "$IS_PRERELEASE" == "true" ]; then
             mkdir -p Beta
