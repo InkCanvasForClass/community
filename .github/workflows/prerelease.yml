@@ -612,8 +612,13 @@ jobs:
 
           fileTable+=$'\n*文件大小信息由GitHub Actions自动生成*\n'
 
+          signingPolicy=$'\n## Code signing policy\n'
+          signingPolicy+=$'Free code signing provided by SignPath.io, certificate by SignPath Foundation.\n\n'
+          signingPolicy+=$'- [Code signing policy](https://github.com/InkCanvasForClass/community/blob/net10/CODE_SIGNING.md)\n'
+          signingPolicy+=$'- [Privacy Policy](https://github.com/InkCanvasForClass/community/blob/net10/PRIVACY.md)\n'
+
           # 将表格附加到原始changelog
-          enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}"
+          enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
 
           # 输出增强版changelog内容
           {
