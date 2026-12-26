@@ -97,8 +97,18 @@ namespace InkCanvas.Calibration.Tests
                 "The standard 39-stroke cuboid fixture was not recognized");
             Require(result.Segments.Count == 12,
                 "The standard cuboid fixture must produce exactly twelve semantic edges");
+            int[] missingSourceIndices = Enumerable.Range(0, strokes.Count)
+                .Where(index => !result.StrokesToRemove.Contains(strokes[index]))
+                .ToArray();
+            Console.WriteLine("Standard cuboid fixture: replaced=" + result.StrokesToRemove.Count +
+                "; missingSourceIndices=[" + string.Join(",", missingSourceIndices) + "]; " +
+                "hiddenEdges=" + result.Segments.Count(segment =>
+                    segment.Visibility == InkGeometryEdgeVisibility.Hidden) + "; " +
+                "visibleEdges=" + result.Segments.Count(segment =>
+                    segment.Visibility == InkGeometryEdgeVisibility.Visible));
             Require(result.StrokesToRemove.Count == 38,
-                "Only the 38 strokes belonging to the twelve cuboid edges may be replaced");
+                "Only the 38 cuboid strokes may be replaced; actual=" + result.StrokesToRemove.Count +
+                "; missingSourceIndices=[" + string.Join(",", missingSourceIndices) + "]");
             Require(!result.StrokesToRemove.Contains(strokes[15]),
                 "The isolated one-pixel tail must remain untouched as drawing noise");
 
