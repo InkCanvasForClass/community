@@ -3,8 +3,9 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
-    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
-    <Platforms>x86;x64;ARM64</Platforms>
+    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'AnyCPU' And '$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <PlatformTarget Condition="'$(Platform)' == 'AnyCPU'">AnyCPU</PlatformTarget>
+    <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- 声明支持的全部 RID：CI include_runtime 分支用 dotnet publish -r win-x64/win-x86
          （带 no-restore）时，RID 会以全局属性传给 ProjectReference 的 MagHost。
@@ -35,7 +36,10 @@
   <PropertyGroup Condition="'$(Platform)' == 'ARM64'">
     <PlatformTarget>ARM64</PlatformTarget>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Platform)' != 'x86' And '$(Platform)' != 'ARM64'">
+  <PropertyGroup Condition="'$(Platform)' == 'AnyCPU'">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)' != 'AnyCPU' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64'">
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
 
