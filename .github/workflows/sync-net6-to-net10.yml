@@ -6,6 +6,7 @@ name: Sync net6 to net10
 # 策略：
 #   0. 提交信息（标题或正文）里带 net6-only 标记的提交只属于 net6，不同步到 net10。
 #      支持 [net6-only]、net6-only、net6 only、.NET 6 only、net6_only、net6only、
+#      only-net6，以及「仅 net6」「仅限 net6」「仅适用于 net6」「net6 专用」等写法。
 #   1. 提交信息里写 `resync: <sha1> <sha2> ...`（也接受 re-sync / sync-commits / 重新同步）时，
 #      只重新同步这几个提交，忽略 net6-only 标记。用于修正历史后单独补同步
 #   2. 其余情况按提交顺序 cherry-pick `origin/net10..origin/net6` 区间内所有非 net6-only 提交
