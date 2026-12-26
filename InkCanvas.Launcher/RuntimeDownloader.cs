@@ -498,7 +498,8 @@ namespace InkCanvas.Launcher
             {
                 AutomaticDecompression = DecompressionMethods.None,
                 AllowAutoRedirect = true,
-                ConnectTimeout = TimeSpan.FromSeconds(20)
+                ConnectTimeout = TimeSpan.FromSeconds(20),
+                UseProxy = false
             };
             var client = new HttpClient(handler)
             {
