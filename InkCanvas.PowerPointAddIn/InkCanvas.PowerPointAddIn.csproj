@@ -21,6 +21,8 @@
     <ProjectTypeGuids>{BAA0C2D2-18E2-41B9-852F-F413020CAA33};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
     <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
+    <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
+    <PlatformTarget Condition=" '$(Platform)' == 'AnyCPU' ">AnyCPU</PlatformTarget>
     <ProjectGuid>{9284D2EE-4942-4AA4-A344-DDD5D3AACF26}</ProjectGuid>
     <OutputType>Library</OutputType>
     <NoStandardLibraries>false</NoStandardLibraries>
