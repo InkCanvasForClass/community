@@ -178,6 +178,11 @@
     <ProjectReference Include="..\InkCanvas.PluginSdk\InkCanvas.PluginSdk.csproj" />
     <ProjectReference Include="..\InkCanvas.Controls\InkCanvas.Controls.csproj" />
     <ProjectReference Include="..\InkCanvas.PPTAgent.Contracts\InkCanvas.PPTAgent.Contracts.csproj" />
+    <ProjectReference Include="..\InkCanvas.RawInputHelper\InkCanvas.RawInputHelper.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <Private>false</Private>
+      <GlobalPropertiesToRemove>_IsPublishing;RuntimeIdentifier;SelfContained;PublishAot</GlobalPropertiesToRemove>
+    </ProjectReference>
     <ProjectReference Include="..\InkCanvas.IACoreHelper\InkCanvas.IACoreHelper.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <Private>false</Private>
@@ -192,6 +197,11 @@
     <_InkCanvasVstoOutputDirectory>$(MSBuildProjectDirectory)\..\InkCanvas.PowerPointAddIn\bin\$(Configuration)\$(Platform)\framework-dependent\net472</_InkCanvasVstoOutputDirectory>
     <_InkCanvasIACoreOutputDirectory>$(MSBuildProjectDirectory)\..\InkCanvas.IACoreHelper\bin\$(Configuration)\x86\framework-dependent\net472</_InkCanvasIACoreOutputDirectory>
     <_InkCanvasMagHostOutputDirectory>$(MSBuildProjectDirectory)\..\InkCanvas.LiquidGlassMagHost\$(InkCanvasBuildOutputDirectory)</_InkCanvasMagHostOutputDirectory>
+    <_InkCanvasRawInputHelperOutputDirectory>$(MSBuildProjectDirectory)\..\InkCanvas.RawInputHelper\bin\$(Configuration)\$(Platform)\framework-dependent\net10</_InkCanvasRawInputHelperOutputDirectory>
+    <_InkCanvasRawInputHelperRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_InkCanvasRawInputHelperRid>
+    <_InkCanvasRawInputHelperRid Condition="'$(RuntimeIdentifier)' == '' And '$(Platform)' == 'x86'">win-x86</_InkCanvasRawInputHelperRid>
+    <_InkCanvasRawInputHelperRid Condition="'$(RuntimeIdentifier)' == '' And '$(Platform)' == 'ARM64'">win-arm64</_InkCanvasRawInputHelperRid>
+    <_InkCanvasRawInputHelperRid Condition="'$(RuntimeIdentifier)' == '' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64'">win-x64</_InkCanvasRawInputHelperRid>
   </PropertyGroup>
   <Target Name="CopyVstoAgent" AfterTargets="Build">
     <MakeDir Directories="$(OutputPath)ppt-agent" />
@@ -615,6 +625,21 @@
       <IACoreHelperFiles Include="$(_InkCanvasIACoreOutputDirectory)\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(IACoreHelperFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(IACoreHelperFiles)' != ''" />
+  </Target>
+
+  <!-- InkCanvas.RawInputHelper：独立 RawInput helper 进程。
+       开发构建复制普通 C# 输出；发布时由 PublishRawInputHelper 生成 NativeAOT 单文件 exe。 -->
+  <Target Name="CopyRawInputHelper" AfterTargets="Build">
+    <ItemGroup>
+      <RawInputHelperFiles Include="$(_InkCanvasRawInputHelperOutputDirectory)\InkCanvas.RawInputHelper.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RawInputHelperFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(RawInputHelperFiles)' != ''" />
+  </Target>
+
+  <Target Name="PublishRawInputHelper" AfterTargets="Publish">
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\InkCanvas.RawInputHelper\InkCanvas.RawInputHelper.csproj&quot; --configuration $(Configuration) --runtime $(_InkCanvasRawInputHelperRid) --self-contained true --output &quot;$(PublishDir).&quot; -p:Platform=$(Platform) -p:PublishAot=true -p:StripSymbols=true -p:DebugType=None -p:DebugSymbols=false" />
+    <Delete Files="$(PublishDir)InkCanvas.RawInputHelper.dll;$(PublishDir)InkCanvas.RawInputHelper.deps.json;$(PublishDir)InkCanvas.RawInputHelper.runtimeconfig.json;$(PublishDir)InkCanvas.RawInputHelper.runtimeconfig.dev.json;$(PublishDir)InkCanvas.RawInputHelper.pdb" />
+    <Error Condition="!Exists('$(PublishDir)InkCanvas.RawInputHelper.exe')" Text="RawInput helper was not published to $(PublishDir)" />
   </Target>
 
   <!-- InkCanvas.LiquidGlassMagHost：独立放大镜抓屏辅助进程。

@@ -6,9 +6,10 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
+using Ink_Canvas.Helpers;
 using TouchSuite.RawInput;
 
-namespace Ink_Canvas.Helpers
+namespace InkCanvas.RawInputHelper
 {
     internal static class RawInputHelperHost
     {

@@ -6,12 +6,24 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
+    <_RawInputHelperTestPlatform>$(Platform)</_RawInputHelperTestPlatform>
+    <_RawInputHelperTestPlatform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</_RawInputHelperTestPlatform>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Ink Canvas\InkCanvasForClass.csproj" />
+    <ProjectReference Include="..\..\InkCanvas.RawInputHelper\InkCanvas.RawInputHelper.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <Private>false</Private>
+    </ProjectReference>
     <PackageReference Include="TouchSuite.RawInput" Version="0.1.1" />
   </ItemGroup>
   <ItemGroup>
     <None Update="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="CopyRawInputHelperForTests" AfterTargets="Build">
+    <ItemGroup>
+      <RawInputHelperTestFiles Include="..\..\InkCanvas.RawInputHelper\bin\$(Configuration)\$(_RawInputHelperTestPlatform)\framework-dependent\net10\InkCanvas.RawInputHelper.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RawInputHelperTestFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(RawInputHelperTestFiles)' != ''" />
+  </Target>
 </Project>

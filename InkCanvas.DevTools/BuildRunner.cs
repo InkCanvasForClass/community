@@ -62,12 +62,14 @@ namespace InkCanvas.DevTools
         private const string MainProjectDirectory = "Ink Canvas";
         private const string LauncherProjectDirectory = "InkCanvas.Launcher";
         private const string LauncherExecutableName = "InkCanvasForClass.exe";
+        private const string RawInputHelperExecutableName = "InkCanvas.RawInputHelper.exe";
 
         public string RepositoryRoot { get; }
 
         public static IReadOnlyList<ProjectDefinition> Projects { get; } = new[]
         {
             new ProjectDefinition("InkCanvasForClass（主程序）", MainProjectDirectory, true, LauncherExecutableName),
+            new ProjectDefinition("InkCanvas.RawInputHelper（RawInput 辅助进程）", "InkCanvas.RawInputHelper", true, RawInputHelperExecutableName),
             new ProjectDefinition("InkCanvas.Controls（DLL）", "InkCanvas.Controls", false, null),
             new ProjectDefinition("InkCanvas.PluginSdk（DLL）", "InkCanvas.PluginSdk", false, null),
             new ProjectDefinition("InkCanvas.PptAgent.Contracts（DLL）", "InkCanvas.PPTAgent.Contracts", false, null),
@@ -469,7 +471,8 @@ namespace InkCanvas.DevTools
             {
                 string outputDir = GetOutputDirectory(project, mode, architecture, runtime);
                 return File.Exists(Path.Combine(outputDir, "InkCanvas.LiquidGlassMagHost.exe")) &&
-                       File.Exists(Path.Combine(outputDir, "InkCanvas.IACoreHelper.exe"));
+                       File.Exists(Path.Combine(outputDir, "InkCanvas.IACoreHelper.exe")) &&
+                       File.Exists(Path.Combine(outputDir, RawInputHelperExecutableName));
             }
             catch
             {

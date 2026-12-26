@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="Platform">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <Platforms>x86;x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
+    <AssemblyName>InkCanvas.RawInputHelper</AssemblyName>
+    <RootNamespace>InkCanvas.RawInputHelper</RootNamespace>
+    <ApplicationIcon>..\Ink Canvas\Resources\icc.ico</ApplicationIcon>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>12</LangVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- 普通构建作为框架依赖进程供主项目引用；发布时命令行显式覆盖为自包含 NativeAOT。 -->
+    <SelfContained>false</SelfContained>
+    <PublishAot Condition="'$(SelfContained)' == 'true'">true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <StripSymbols Condition="'$(Configuration)' == 'Release'">true</StripSymbols>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+  </PropertyGroup>
+
+  <Import Project="..\build\InkCanvas.OutputLayout.props" />
+
+  <PropertyGroup Condition="'$(Platform)' == 'x86'">
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)' == 'ARM64'">
+    <PlatformTarget>ARM64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)' != 'x86' And '$(Platform)' != 'ARM64'">
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="TouchSuite.RawInput" Version="0.1.1" />
+    <Compile Include="..\Ink Canvas\Helpers\RawInputDeviceUsage.cs" Link="RawInputDeviceUsage.cs" />
+    <Compile Include="..\Ink Canvas\Helpers\Windows7CompatibilityBootstrap.cs" Link="Windows7CompatibilityBootstrap.cs" />
+  </ItemGroup>
+
+</Project>

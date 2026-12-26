@@ -14,12 +14,13 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     internal sealed class RawInputHelperClient : IDisposable
     {
+        private const string HelperFileName = "InkCanvas.RawInputHelper.exe";
         private const string HelperSwitch = "--rawinput-helper";
         private const string SharedMemoryArg = "--rawinput-shm=";
         private const string WakeEventArg = "--rawinput-wake=";
         private const string StopEventArg = "--rawinput-stop=";
         private const string ParentPidArg = "--rawinput-parent=";
-        private const string ParentWindowArg = RawInputHelperHost.ParentWindowArg;
+        private const string ParentWindowArg = "--rawinput-hwnd=";
 
         private readonly Dispatcher _dispatcher;
         private readonly Action _dataAvailable;
@@ -86,9 +87,13 @@ namespace Ink_Canvas.Helpers
                 _stopEvent = new EventWaitHandle(
                     false, EventResetMode.AutoReset, _stopEventName);
 
-                string exePath = Environment.ProcessPath;
-                if (string.IsNullOrWhiteSpace(exePath))
-                    exePath = Process.GetCurrentProcess().MainModule.FileName;
+                string exePath = Path.Combine(AppContext.BaseDirectory, HelperFileName);
+                if (!File.Exists(exePath))
+                {
+                    detail = $"RawInput helper 不存在：{exePath}";
+                    Dispose();
+                    return false;
+                }
 
                 string arguments =
                     $"{HelperSwitch} "

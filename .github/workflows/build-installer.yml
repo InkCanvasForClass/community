@@ -281,17 +281,23 @@ jobs:
           PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
         run: |
           $appExe = Join-Path $env:PACKAGE_DIR "app-$env:VERSION/InkCanvasForClass.exe"
+          $helperExe = Join-Path $env:PACKAGE_DIR "app-$env:VERSION/InkCanvas.RawInputHelper.exe"
           $launcherExe = Join-Path $env:PACKAGE_DIR "InkCanvasForClass.exe"
           if (-not (Test-Path -LiteralPath $appExe)) {
             throw "Published application is missing: $appExe"
+          }
+          if (-not (Test-Path -LiteralPath $helperExe)) {
+            throw "Published RawInput helper is missing: $helperExe"
           }
           if (-not (Test-Path -LiteralPath $launcherExe)) {
             throw "Published launcher is missing: $launcherExe"
           }
 
           $file = Get-Item -LiteralPath $appExe
+          $helper = Get-Item -LiteralPath $helperExe
           $launcher = Get-Item -LiteralPath $launcherExe
           Write-Host "Published executable: $($file.FullName) ($($file.Length) bytes)"
+          Write-Host "Published RawInput helper: $($helper.FullName) ($($helper.Length) bytes)"
           Write-Host "Published launcher: $($launcher.FullName) ($($launcher.Length) bytes)"
 
       - name: Stage installer payload
@@ -313,6 +319,7 @@ jobs:
           $requiredFiles = @(
             "release/InkCanvasForClass.exe",
             "release/app-$env:VERSION/InkCanvasForClass.exe",
+            "release/app-$env:VERSION/InkCanvas.RawInputHelper.exe",
             "release/app-$env:VERSION/ppt-agent/InkCanvas.PowerPointAddIn.dll",
             "release/data/Update/package-version.txt"
           )

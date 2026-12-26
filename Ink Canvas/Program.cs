@@ -16,16 +16,8 @@ namespace Ink_Canvas
             if (VersionedUpdateManager.TryHandleLayoutUpdateCommand(args, out int layoutUpdateExitCode))
                 return layoutUpdateExitCode;
 
-            // RawInput helper runs headless. Dispatch it before constructing WPF Application
-            // so the helper process neither loads presentation assemblies nor creates a dispatcher.
-            if (RawInputHelperHost.IsHelperCommand(args))
-                return RunHelper(args);
             return RunApplication();
         }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static int RunHelper(string[] args)
-            => RawInputHelperHost.Run(args);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static int RunApplication()

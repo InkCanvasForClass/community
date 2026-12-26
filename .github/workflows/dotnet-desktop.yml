@@ -179,8 +179,9 @@ jobs:
         shell: pwsh
         run: |
           $exePath = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\framework-dependent\net10\InkCanvasForClass.exe"
+          $helperPath = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\framework-dependent\net10\InkCanvas.RawInputHelper.exe"
 
-          if (Test-Path $exePath) {
+          if ((Test-Path $exePath) -and (Test-Path $helperPath)) {
             echo "build_success=true" >> $env:GITHUB_OUTPUT
           } else {
             echo "build_success=false" >> $env:GITHUB_OUTPUT

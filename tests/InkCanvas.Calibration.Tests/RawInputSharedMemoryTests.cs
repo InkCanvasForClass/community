@@ -106,9 +106,9 @@ namespace InkCanvas.Calibration.Tests
                 return;
 
             string exe = Path.Combine(
-                AppContext.BaseDirectory, "InkCanvasForClass.exe");
+                AppContext.BaseDirectory, "InkCanvas.RawInputHelper.exe");
             if (!File.Exists(exe))
-                throw new InvalidOperationException("RawInput helper exe is missing");
+                throw new InvalidOperationException("RawInput helper exe is missing: " + exe);
 
             string suffix = $"{Environment.ProcessId}.{Guid.NewGuid():N}";
             string sharedMemoryName = $"Local\\ICC.RawInput.HelperTest.{suffix}";
