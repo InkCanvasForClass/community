@@ -1402,15 +1402,13 @@ namespace Ink_Canvas.Windows.SettingsViews
                 case "BoardToolbarPage":
                 case "BoardAppearancePage":
                 case "BoardMenuPage":
-                case "PowerPointPage":
-                case "InkRecognitionPage":
                 case "PerformancePage":
                 case "ClockPage":
-                case "WhiteboardTipsPage":
                     return 1;
 
-                // 其余页面为低频预加载层。Notification / Plugin / About 等构造较重的页面
-                // 也留在这一层，避免与高频导航竞争首屏输入和布局。
+                // 低频或后续 XAML/Binding 初始化较重的页面放到最后一层。
+                // InkRecognition / PowerPoint 的构造成本较高，WhiteboardTips 的构造较轻，
+                // 但其后续 DataBind/模板 work 会占用 Dispatcher，因此不在常用页阶段集中预热。
                 default:
                     return 2;
             }
