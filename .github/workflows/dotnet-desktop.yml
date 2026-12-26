@@ -199,20 +199,43 @@ jobs:
             exit 1
           }
 
-      - name: Check if exe file is generated
+      - name: Validate runnable output
         id: check-exe
         shell: pwsh
         run: |
-          $exePath = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\framework-dependent\net10\InkCanvasForClass.exe"
-          $helperPath = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\framework-dependent\net10\InkCanvas.RawInputHelper.exe"
+          $outputDir = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\framework-dependent\net10"
+          $helperPath = Join-Path $outputDir "InkCanvas.RawInputHelper.exe"
 
-          if ((Test-Path $exePath) -and (Test-Path $helperPath)) {
-            echo "build_success=true" >> $env:GITHUB_OUTPUT
-          } else {
-            echo "build_success=false" >> $env:GITHUB_OUTPUT
+          if ("${{ matrix.architecture }}" -eq "AnyCPU") {
+            # AnyCPU is managed MSIL and intentionally has no architecture-bound apphost EXE.
+            # Launch it with the installed .NET host; keep the native helper beside the app.
+            $requiredFiles = @(
+              (Join-Path $outputDir "InkCanvasForClass.dll"),
+              (Join-Path $outputDir "InkCanvasForClass.deps.json"),
+              (Join-Path $outputDir "InkCanvasForClass.runtimeconfig.json"),
+              $helperPath
+            )
+            $missingFiles = @($requiredFiles | Where-Object { -not (Test-Path $_) })
+            if ($missingFiles.Count -gt 0) {
+              throw "AnyCPU output is incomplete. Missing: $($missingFiles -join ', ')"
+            }
 
-            throw "Expected executable was not generated: $exePath"
+            @(
+              "@echo off"
+              'dotnet "%~dp0InkCanvasForClass.dll" %*'
+            ) | Set-Content -Path (Join-Path $outputDir "Start-InkCanvasForClass.cmd") -Encoding Ascii
           }
+          else {
+            $exePath = Join-Path $outputDir "InkCanvasForClass.exe"
+            if (-not (Test-Path $exePath)) {
+              throw "Expected architecture-specific apphost was not generated: $exePath"
+            }
+            if (-not (Test-Path $helperPath)) {
+              throw "RawInput helper was not copied to application output: $helperPath"
+            }
+          }
+
+          echo "build_success=true" >> $env:GITHUB_OUTPUT
 
       - name: Create Package (if build succeeded)
         id: create-archive
