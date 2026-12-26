@@ -156,9 +156,14 @@
     <PackageReference Include="OSVersionExt" Version="4.1.0" />
     <!-- PDFsharp 6.1.x 是最后一个以 net6.0 为目标框架的版本；用于插件「背景 + 墨迹」导出 PDF -->
     <PackageReference Include="PDFsharp" Version="6.2.4" />
-    <!-- 照片校正：OpenCvSharp4（OpenCV 4.13 封装，.NET 10 原生、MIT 免费），用于纸张角点检测 + 透视矫正 -->
-    <PackageReference Include="OpenCvSharp4.Windows" Version="4.13.0.20260627" />
+    <!-- 照片校正：OpenCvSharp4（OpenCV 4.13 封装，Apache-2.0），用于纸张角点检测 + 透视矫正。
+         原生库按平台由 CopyOpenCvNativeRuntime 选择：x64 官方、ARM64 官方、x86 Sdcb 第三方。 -->
+    <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
     <PackageReference Include="OpenCvSharp4.Extensions" Version="4.13.0.20260627" />
+    <PackageReference Include="OpenCvSharp4.WpfExtensions" Version="4.13.0.20260627" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="OpenCvSharp4.runtime.win-arm64" Version="4.13.0.20260627" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="Sdcb.OpenCvSharp4.mini.runtime.win-x86" Version="4.13.0.45" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
 
     <PackageReference Include="WebDav.Client" Version="2.9.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
@@ -206,6 +211,12 @@
     <_InkCanvasRawInputHelperRid Condition="'$(RuntimeIdentifier)' == '' And '$(Platform)' == 'x86'">win-x86</_InkCanvasRawInputHelperRid>
     <_InkCanvasRawInputHelperRid Condition="'$(RuntimeIdentifier)' == '' And '$(Platform)' == 'ARM64'">win-arm64</_InkCanvasRawInputHelperRid>
     <_InkCanvasRawInputHelperRid Condition="'$(RuntimeIdentifier)' == '' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64'">win-x64</_InkCanvasRawInputHelperRid>
+    <_InkCanvasOpenCvRuntimeKind Condition="'$(RuntimeIdentifier)' == 'win-arm64' Or '$(Platform)' == 'ARM64'">arm64</_InkCanvasOpenCvRuntimeKind>
+    <_InkCanvasOpenCvRuntimeKind Condition="'$(RuntimeIdentifier)' == 'win-x86' Or '$(Platform)' == 'x86'">x86</_InkCanvasOpenCvRuntimeKind>
+    <_InkCanvasOpenCvRuntimeKind Condition="'$(_InkCanvasOpenCvRuntimeKind)' == ''">x64</_InkCanvasOpenCvRuntimeKind>
+    <_InkCanvasOpenCvRuntimeDirectory Condition="'$(_InkCanvasOpenCvRuntimeKind)' == 'arm64'">$(PkgOpenCvSharp4_runtime_win-arm64)\runtimes\win-arm64\native</_InkCanvasOpenCvRuntimeDirectory>
+    <_InkCanvasOpenCvRuntimeDirectory Condition="'$(_InkCanvasOpenCvRuntimeKind)' == 'x86'">$(PkgSdcb_OpenCvSharp4_mini_runtime_win-x86)\runtimes\win-x86\native</_InkCanvasOpenCvRuntimeDirectory>
+    <_InkCanvasOpenCvRuntimeDirectory Condition="'$(_InkCanvasOpenCvRuntimeKind)' == 'x64'">$(PkgOpenCvSharp4_runtime_win)\runtimes\win-x64\native</_InkCanvasOpenCvRuntimeDirectory>
   </PropertyGroup>
   <Target Name="CopyVstoAgent" AfterTargets="Build">
     <MakeDir Directories="$(OutputPath)ppt-agent" />
@@ -644,6 +655,24 @@
     <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\InkCanvas.RawInputHelper\InkCanvas.RawInputHelper.csproj&quot; --configuration $(Configuration) --runtime $(_InkCanvasRawInputHelperRid) --self-contained true --output &quot;$(PublishDir).&quot; -p:Platform=$(Platform) -p:PublishAot=true -p:StripSymbols=true -p:DebugType=None -p:DebugSymbols=false" />
     <Delete Files="$(PublishDir)InkCanvas.RawInputHelper.dll;$(PublishDir)InkCanvas.RawInputHelper.deps.json;$(PublishDir)InkCanvas.RawInputHelper.runtimeconfig.json;$(PublishDir)InkCanvas.RawInputHelper.runtimeconfig.dev.json;$(PublishDir)InkCanvas.RawInputHelper.pdb" />
     <Error Condition="!Exists('$(PublishDir)InkCanvas.RawInputHelper.exe')" Text="RawInput helper was not published to $(PublishDir)" />
+  </Target>
+
+  <Target Name="CopyOpenCvNativeRuntime" AfterTargets="Build">
+    <Error Condition="'$(_InkCanvasOpenCvRuntimeDirectory)' == '' Or !Exists('$(_InkCanvasOpenCvRuntimeDirectory)\OpenCvSharpExtern.dll')"
+           Text="OpenCV native runtime is missing for platform $(Platform) / RID $(RuntimeIdentifier): $(_InkCanvasOpenCvRuntimeDirectory)" />
+    <ItemGroup>
+      <OpenCvNativeRuntimeFiles Include="$(_InkCanvasOpenCvRuntimeDirectory)\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(OpenCvNativeRuntimeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyOpenCvNativeRuntimeToPublishDirectory" AfterTargets="Publish">
+    <Error Condition="'$(_InkCanvasOpenCvRuntimeDirectory)' == '' Or !Exists('$(_InkCanvasOpenCvRuntimeDirectory)\OpenCvSharpExtern.dll')"
+           Text="OpenCV native runtime is missing for platform $(Platform) / RID $(RuntimeIdentifier): $(_InkCanvasOpenCvRuntimeDirectory)" />
+    <ItemGroup>
+      <OpenCvNativePublishFiles Include="$(_InkCanvasOpenCvRuntimeDirectory)\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(OpenCvNativePublishFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
 
   <!-- InkCanvas.LiquidGlassMagHost：独立放大镜抓屏辅助进程。
