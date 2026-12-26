@@ -51,11 +51,19 @@ namespace InkCanvas.Calibration.Tests
                     "net10 CNB incremental package ignores the legacy self-contained option");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X86, UpdatePackageRuntime.FrameworkDependent);
-                AssertEqual("InkCanvasForClass.CE.1.8.1.5-net10.zip",
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x86-net10.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 framework-dependent file name");
+                AssertEqual(
+                    "https://example.test/InkCanvasForClass.CE.1.8.1.5-x86-net10.zip",
+                    AutoUpdateHelper.AppendUpdatePackageSuffixBeforeZipExtension(
+                        "https://example.test/InkCanvasForClass.CE.1.8.1.5.zip"),
+                    "net10 x86 mirror URL");
+                AssertEqual("DownloadV1.8.1.5_x86Status.txt",
+                    Path.GetFileName(AutoUpdateHelper.GetUpdateDownloadStatusFilePath("1.8.1.5")),
+                    "x86 download status file uses the explicit x86 token");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X86, UpdatePackageRuntime.SelfContained);
-                AssertEqual("InkCanvasForClass.CE.1.8.1.5-net10.zip",
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x86-net10.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 normalizes to framework-dependent package");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.Arm64, UpdatePackageRuntime.FrameworkDependent);
@@ -314,6 +322,49 @@ namespace InkCanvas.Calibration.Tests
                 "https://cnb.cool/InkCanvasForClass/community/-/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6.manifest.json",
                 cnbCandidates[0].ManifestUrl,
                 "cnb incremental manifest URL");
+
+            var mappingGroup = new AutoUpdateHelper.UpdateLineGroup
+            {
+                GroupName = "GitHub主线",
+                DownloadUrlFormat =
+                    "https://github.com/InkCanvasForClass/community/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                SupportsIncrementalDownload = true
+            };
+            var mappedPackage = new VersionedUpdateManifest
+            {
+                SchemaVersion = 1,
+                Version = "1.8.1.6",
+                Branch = "net10",
+                Architecture = "arm64",
+                Runtime = "framework-dependent",
+                PackageName = "arbitrary-renamed-arm64-package.zip",
+                PackageSha256 = new string('a', 64),
+                EntryPoint = "app-1.8.1.6/InkCanvasForClass.exe",
+                Launcher = "InkCanvasForClass.exe"
+            };
+            AssertEqual(
+                "https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6.manifest.json",
+                AutoUpdateHelper.BuildUnifiedManifestUrlFromGroup(mappingGroup, "1.8.1.6"),
+                "manifest URL is derived from the release directory instead of the ZIP file name");
+            AssertEqual(
+                "https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/arbitrary-renamed-arm64-package.zip",
+                AutoUpdateHelper.BuildPackageUrlForGroup(
+                    mappingGroup,
+                    "1.8.1.6",
+                    mappedPackage.PackageName),
+                "package URL uses the mapped asset name");
+            var mappedCandidates = AutoUpdateHelper.BuildIncrementalDownloadCandidates(
+                "1.8.1.6",
+                new[] { mappingGroup },
+                mappedPackage);
+            AssertEqual(
+                "https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/arbitrary-renamed-arm64-package.zip",
+                mappedCandidates[0].PackageUrl,
+                "mapped incremental candidate keeps the arbitrary package name");
+            AssertEqual(
+                "https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6.manifest.json",
+                mappedCandidates[0].ManifestUrl,
+                "mapped incremental candidate keeps the unified manifest URL");
 
             var primary = new AutoUpdateHelper.UpdateLineGroup
             {

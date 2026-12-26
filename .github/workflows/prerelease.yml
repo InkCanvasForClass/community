@@ -267,7 +267,7 @@ jobs:
             platform: x86
             rid: win-x86
             mode: fd
-            suffix: ""
+            suffix: -x86
             single_file: "false"
           - architecture: arm64
             platform: ARM64
@@ -786,7 +786,7 @@ jobs:
           packageGuide=$'\n## 安装包说明\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-net10.Setup.exe`：x64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-net10.zip` / `InkCanvasForClass.CE.'"$version"'-arm64-net10.Setup.exe`：ARM64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-net10.zip` / `InkCanvasForClass.CE.'"$version"'-net10.Setup.exe`：x86；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x86-net10.Setup.exe`：x86；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-runtime-net10.zip`：x64 私有 .NET 10 Desktop Runtime。放到软件目录（与 `InkCanvasForClass.exe` 同级）后启动，启动器会自动解压安装到 `runtime\win-x64`。\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-runtime-net10.zip`：ARM64 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-arm64`。\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-runtime-net10.zip`：x86 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-x86`。\n'
@@ -860,8 +860,8 @@ jobs:
           for required in \
             "InkCanvasForClass.CE.${TAG}-x64.zip" \
             "InkCanvasForClass.CE.${TAG}-x64.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}.zip" \
-            "InkCanvasForClass.CE.${TAG}.Setup.exe" \
+            "InkCanvasForClass.CE.${TAG}-x86.zip" \
+            "InkCanvasForClass.CE.${TAG}-x86.Setup.exe" \
             "InkCanvasForClass.CE.${TAG}-arm64.zip" \
             "InkCanvasForClass.CE.${TAG}-arm64.Setup.exe" \
             "InkCanvasForClass.CE.${TAG}-x64-selfcontained.zip" \
@@ -948,8 +948,8 @@ jobs:
             "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.Setup.exe"
             "InkCanvasForClass.CE.${TAG}-x64-net10.zip"
             "InkCanvasForClass.CE.${TAG}-x64-net10.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-net10.zip"
-            "InkCanvasForClass.CE.${TAG}-net10.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-x86-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-x86-net10.Setup.exe"
             "InkCanvasForClass.CE.${TAG}-arm64-net10.zip"
             "InkCanvasForClass.CE.${TAG}-arm64-net10.Setup.exe"
             "InkCanvasForClass.CE.${TAG}.manifest.json"
@@ -1100,7 +1100,7 @@ jobs:
           cd "$REPO_DIR"
           IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
           VERSION="${{ needs.prepare.outputs.version }}"
-          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-arm64-net10.zip InkCanvasForClass.CE.$VERSION-net10.zip"
+          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-arm64-net10.zip InkCanvasForClass.CE.$VERSION-x86-net10.zip"
           MANIFEST_FILES="InkCanvasForClass.CE.$VERSION.manifest.json"
           RUNTIME_FILES="InkCanvasForClass.CE.$VERSION-x64-runtime-net10.zip InkCanvasForClass.CE.$VERSION-arm64-runtime-net10.zip InkCanvasForClass.CE.$VERSION-x86-runtime-net10.zip"
           PACKAGE_FILES="$ZIP_FILES $MANIFEST_FILES $RUNTIME_FILES"

@@ -182,6 +182,49 @@ namespace Ink_Canvas.Helpers
                 out sha256);
         }
 
+        internal static void RememberExpectedPackageHash(string version, string sha256)
+        {
+            version = VersionedUpdateManifest.NormalizeVersion(version);
+            if (!AppPaths.IsSafeVersionName(version) ||
+                !VersionedUpdateManifest.IsSha256(sha256))
+            {
+                return;
+            }
+            ExpectedPackageHashes[version] = sha256.ToLowerInvariant();
+        }
+
+        internal static async Task<VersionedUpdateManifest> TryFetchReleasePackageAsync(
+            string version,
+            string manifestUrl,
+            CancellationToken cancellationToken)
+        {
+            version = VersionedUpdateManifest.NormalizeVersion(version);
+            if (!AppPaths.IsSafeVersionName(version) || !IsHttpUrl(manifestUrl))
+                return null;
+
+            using var handler = new HttpClientHandler
+            {
+                AutomaticDecompression = DecompressionMethods.None,
+                AllowAutoRedirect = true
+            };
+            using var client = new HttpClient(handler)
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("InkCanvasForClass-IncrementalUpdater/1.0");
+            return await FetchManifestAsync(
+                client,
+                manifestUrl,
+                version,
+                AutoUpdateHelper.GetUpdateBranch(),
+                AutoUpdateHelper.GetUpdateArchitectureToken(),
+                AutoUpdateHelper.IsSelfContainedUpdatePackageSelected()
+                    ? "self-contained"
+                    : "framework-dependent",
+                null,
+                cancellationToken).ConfigureAwait(false);
+        }
+
         internal static bool IsPreparedInstall(string version)
         {
             try
@@ -990,6 +1033,10 @@ namespace Ink_Canvas.Helpers
                 string cacheDirectory = AppPaths.GetUpdateCacheDirectory(rootPath);
                 if (!Directory.Exists(cacheDirectory)) return;
                 foreach (string file in Directory.GetFiles(cacheDirectory, "DownloadV*Status.txt"))
+                {
+                    try { File.Delete(file); } catch { }
+                }
+                foreach (string file in Directory.GetFiles(cacheDirectory, "DownloadV*PackageName.txt"))
                 {
                     try { File.Delete(file); } catch { }
                 }

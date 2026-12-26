@@ -1,5 +1,6 @@
 using Ink_Canvas;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -9,7 +10,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -29,6 +32,7 @@ namespace InkCanvas.Calibration.Tests
             LayoutUpdateCommandSwitchesStateAndLauncher();
             ManifestUrlDerivesFromPackageAsset();
             UnifiedManifestSelectsMatchingPackage();
+            UnifiedManifestFetchesMatchingPackage();
         }
 
         private static void ResolveRootPathHandlesExplicitAndVersionedLayouts()
@@ -541,6 +545,74 @@ namespace InkCanvas.Calibration.Tests
                     "framework-dependent",
                     arm64.PackageName)?.PackageName,
                 "unified manifest round-trips through JSON");
+        }
+
+        private static void UnifiedManifestFetchesMatchingPackage()
+        {
+            var previousSettings = SettingsManager.Settings;
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            try
+            {
+                var settings = new Settings();
+                settings.Startup.UpdatePackageDotNetVersion = UpdatePackageDotNetVersion.Net10;
+                settings.Startup.UpdatePackageArchitecture = UpdatePackageArchitecture.X64;
+                settings.Startup.UpdatePackageRuntime = UpdatePackageRuntime.FrameworkDependent;
+                SettingsManager.Settings = settings;
+
+                var package = CreateValidManifest("9.9.9.9");
+                package.Branch = "net10";
+                package.Architecture = "x64";
+                package.Runtime = "framework-dependent";
+                package.PackageName = "renamed-x64-package.zip";
+                var release = new VersionedReleaseManifest
+                {
+                    SchemaVersion = 2,
+                    Version = "9.9.9.9",
+                    Packages = new List<VersionedUpdateManifest> { package }
+                };
+                string json = JsonConvert.SerializeObject(release);
+
+                listener.Start();
+                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                Task serverTask = Task.Run(() =>
+                {
+                    using TcpClient client = listener.AcceptTcpClient();
+                    using NetworkStream stream = client.GetStream();
+                    var requestBuffer = new byte[4096];
+                    int read;
+                    var request = new MemoryStream();
+                    while ((read = stream.Read(requestBuffer, 0, requestBuffer.Length)) > 0)
+                    {
+                        request.Write(requestBuffer, 0, read);
+                        string text = Encoding.ASCII.GetString(request.ToArray());
+                        if (text.Contains("\r\n\r\n")) break;
+                    }
+
+                    byte[] body = Encoding.UTF8.GetBytes(json);
+                    byte[] headers = Encoding.ASCII.GetBytes(
+                        "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: application/json\r\n" +
+                        $"Content-Length: {body.Length}\r\n" +
+                        "Connection: close\r\n\r\n");
+                    stream.Write(headers, 0, headers.Length);
+                    stream.Write(body, 0, body.Length);
+                });
+
+                VersionedUpdateManifest fetched = VersionedUpdateManager.TryFetchReleasePackageAsync(
+                    "9.9.9.9",
+                    $"http://127.0.0.1:{port}/InkCanvasForClass.CE.9.9.9.9.manifest.json",
+                    CancellationToken.None).GetAwaiter().GetResult();
+                AssertEqual(
+                    "renamed-x64-package.zip",
+                    fetched?.PackageName,
+                    "unified manifest HTTP fetch resolves the mapped package");
+                serverTask.GetAwaiter().GetResult();
+            }
+            finally
+            {
+                listener.Stop();
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void LayoutUpdateCommandSwitchesStateAndLauncher()

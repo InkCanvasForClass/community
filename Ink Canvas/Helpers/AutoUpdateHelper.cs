@@ -14,6 +14,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -290,7 +291,9 @@ namespace Ink_Canvas.Helpers
                     ? "-x64"
                     : architecture == UpdatePackageArchitecture.Arm64
                         ? "-arm64"
-                        : "");
+                        : architecture == UpdatePackageArchitecture.X86
+                            ? "-x86"
+                            : "-x64");
             return includeRuntimeSuffix ? suffix + GetUpdatePackageRuntimeSuffix() : suffix;
         }
 
@@ -348,16 +351,71 @@ namespace Ink_Canvas.Helpers
         {
             var v = NormalizeVersionForUpdate(version);
             UpdatePackageArchitecture architecture = GetUpdatePackageArchitecture();
-            string arch = architecture == UpdatePackageArchitecture.X86
-                ? ""
-                : "_" + GetUpdateArchitectureToken(architecture);
+            string arch = "_" + GetUpdateArchitectureToken(architecture);
             string runtime = IsSelfContainedUpdatePackageSelected() ? "_selfcontained" : "";
             string name = $"DownloadV{v}{arch}{runtime}Status.txt";
             return Path.Combine(UpdateCachePath, name);
         }
 
+        internal static bool IsSafeUpdatePackageFileName(string packageName)
+        {
+            if (string.IsNullOrWhiteSpace(packageName)) return false;
+            if (!packageName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return false;
+            if (packageName.IndexOf('/') >= 0 || packageName.IndexOf('\\') >= 0) return false;
+            if (packageName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+            return string.Equals(Path.GetFileName(packageName), packageName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string GetPersistedPackageNameFilePath(string version)
+        {
+            var v = NormalizeVersionForUpdate(version);
+            string arch = GetUpdateArchitectureToken();
+            string runtime = IsSelfContainedUpdatePackageSelected() ? "_selfcontained" : "";
+            string name = $"DownloadV{v}_{arch}{runtime}PackageName.txt";
+            return Path.Combine(UpdateCachePath, name);
+        }
+
+        private static void SavePersistedPackageName(string version, string packageName)
+        {
+            if (!IsSafeUpdatePackageFileName(packageName)) return;
+            Directory.CreateDirectory(UpdateCachePath);
+            File.WriteAllText(GetPersistedPackageNameFilePath(version), packageName, new UTF8Encoding(false));
+        }
+
+        private static bool TryReadPersistedPackageName(string version, out string packageName)
+        {
+            packageName = null;
+            try
+            {
+                string path = GetPersistedPackageNameFilePath(version);
+                if (!File.Exists(path)) return false;
+                string configured = File.ReadAllText(path, Encoding.UTF8).Trim();
+                if (!IsSafeUpdatePackageFileName(configured)) return false;
+                packageName = configured;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void DeletePersistedPackageName(string version)
+        {
+            try
+            {
+                string path = GetPersistedPackageNameFilePath(version);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch
+            {
+            }
+        }
+
         public static string GetLocalUpdateZipFilePath(string version)
         {
+            if (TryReadPersistedPackageName(version, out string mappedPackageName))
+                return Path.Combine(UpdateCachePath, mappedPackageName);
             return Path.Combine(UpdateCachePath, GetUpdateZipFileName(version));
         }
 
@@ -384,6 +442,20 @@ namespace Ink_Canvas.Helpers
                 string name = a["name"]?.ToString();
                 return !string.IsNullOrEmpty(name) &&
                        Regex.IsMatch(name, @"-net10\.zip$", RegexOptions.IgnoreCase);
+            });
+        }
+
+        private static bool HasUnifiedManifestAsset(JToken assets)
+        {
+            if (assets == null || !assets.Any()) return false;
+            return assets.Any(a =>
+            {
+                string name = a["name"]?.ToString();
+                return !string.IsNullOrEmpty(name) &&
+                       Regex.IsMatch(
+                           name,
+                           @"^InkCanvasForClass\.CE\..+\.manifest\.json$",
+                           RegexOptions.IgnoreCase);
             });
         }
 
@@ -1228,7 +1300,11 @@ namespace Ink_Canvas.Helpers
 
                         string version = release["tag_name"]?.ToString();
                         string downloadUrl = PickBrowserDownloadUrlFromRelease(release);
-                        if (string.IsNullOrWhiteSpace(version) || string.IsNullOrWhiteSpace(downloadUrl)) continue;
+                        if (string.IsNullOrWhiteSpace(version) ||
+                            (string.IsNullOrWhiteSpace(downloadUrl) && !HasUnifiedManifestAsset(release["assets"])))
+                        {
+                            continue;
+                        }
 
                         Version parsedVersion;
                         if (!Version.TryParse(version.TrimStart('v', 'V'), out parsedVersion)) continue;
@@ -1725,9 +1801,105 @@ namespace Ink_Canvas.Helpers
                    $"InkCanvasForClass.CE.{normalizedVersion}.manifest.json";
         }
 
+        private static string FormatVersionUrl(string template, string version)
+        {
+            if (string.IsNullOrWhiteSpace(template)) return null;
+            return template.Contains("{0}") ? string.Format(template, version) : template;
+        }
+
+        internal static string BuildUnifiedManifestUrlFromGroup(UpdateLineGroup group, string version)
+        {
+            if (group == null || string.IsNullOrWhiteSpace(group.DownloadUrlFormat) ||
+                string.IsNullOrWhiteSpace(version))
+            {
+                return null;
+            }
+
+            string formatted = FormatVersionUrl(group.DownloadUrlFormat, version);
+            int queryIndex = formatted.IndexOf('?');
+            string pathPart = queryIndex >= 0 ? formatted.Substring(0, queryIndex) : formatted;
+            if (pathPart.IndexOf("/releases/download/", StringComparison.OrdinalIgnoreCase) < 0)
+                return null;
+            int slashIndex = pathPart.LastIndexOf('/');
+            if (slashIndex < 0) return null;
+            return pathPart.Substring(0, slashIndex + 1) +
+                   $"InkCanvasForClass.CE.{NormalizeVersionForUpdate(version)}.manifest.json";
+        }
+
+        internal static string BuildPackageUrlForGroup(
+            UpdateLineGroup group,
+            string version,
+            string mappedPackageName)
+        {
+            if (group == null || string.IsNullOrWhiteSpace(group.DownloadUrlFormat)) return null;
+            string formatted = FormatVersionUrl(group.DownloadUrlFormat, version);
+            if (string.IsNullOrWhiteSpace(formatted)) return null;
+
+            int queryIndex = formatted.IndexOf('?');
+            string pathPart = queryIndex >= 0 ? formatted.Substring(0, queryIndex) : formatted;
+            string queryString = queryIndex >= 0 ? formatted.Substring(queryIndex) : string.Empty;
+            bool canReplaceFileName = !group.IsDirectDownloadUrl ||
+                                      pathPart.IndexOf("/releases/download/", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (canReplaceFileName && IsSafeUpdatePackageFileName(mappedPackageName) &&
+                pathPart.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                int slashIndex = pathPart.LastIndexOf('/');
+                if (slashIndex >= 0)
+                    return pathPart.Substring(0, slashIndex + 1) + mappedPackageName + queryString;
+            }
+
+            return group.IsDirectDownloadUrl
+                ? formatted
+                : AppendUpdatePackageSuffixBeforeZipExtension(formatted);
+        }
+
+        private static async Task<VersionedUpdateManifest> ResolveUpdatePackageMappingAsync(
+            string version,
+            IEnumerable<UpdateLineGroup> groups,
+            CancellationToken cancellationToken)
+        {
+            if (groups == null) return null;
+            var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (UpdateLineGroup group in groups)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string manifestUrl = BuildUnifiedManifestUrlFromGroup(group, version);
+                if (string.IsNullOrWhiteSpace(manifestUrl) || !tried.Add(manifestUrl))
+                    continue;
+
+                try
+                {
+                    VersionedUpdateManifest package =
+                        await VersionedUpdateManager.TryFetchReleasePackageAsync(
+                            version,
+                            manifestUrl,
+                            cancellationToken).ConfigureAwait(false);
+                    if (package != null && IsSafeUpdatePackageFileName(package.PackageName))
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdate | 已从统一映射表解析更新包: {package.PackageName}（{manifestUrl}）");
+                        return package;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 读取统一映射表失败（{group.GroupName}）: {ex.Message}",
+                        LogHelper.LogType.Warning);
+                }
+            }
+
+            return null;
+        }
+
         internal static List<UpdateDownloadCandidate> BuildIncrementalDownloadCandidates(
             string version,
-            IEnumerable<UpdateLineGroup> groups)
+            IEnumerable<UpdateLineGroup> groups,
+            VersionedUpdateManifest mappedPackage = null)
         {
             var candidates = new List<UpdateDownloadCandidate>();
             if (groups == null) return candidates;
@@ -1737,14 +1909,16 @@ namespace Ink_Canvas.Helpers
             {
                 if (group == null || string.IsNullOrWhiteSpace(group.DownloadUrlFormat)) continue;
                 if (!group.SupportsIncrementalDownload) continue;
-                string packageUrl = group.DownloadUrlFormat.Contains("{0}")
-                    ? string.Format(group.DownloadUrlFormat, version)
-                    : group.DownloadUrlFormat;
-                if (!group.IsDirectDownloadUrl)
-                    packageUrl = AppendUpdatePackageSuffixBeforeZipExtension(packageUrl);
+                string packageUrl = BuildPackageUrlForGroup(
+                    group,
+                    version,
+                    mappedPackage?.PackageName);
+                if (string.IsNullOrWhiteSpace(packageUrl)) continue;
 
                 string legacyManifestUrl = BuildManifestUrlFromPackageUrl(packageUrl);
-                string manifestUrl = BuildUnifiedManifestUrlFromPackageUrl(packageUrl, version) ?? legacyManifestUrl;
+                string manifestUrl = BuildUnifiedManifestUrlFromGroup(group, version) ??
+                                     BuildUnifiedManifestUrlFromPackageUrl(packageUrl, version) ??
+                                     legacyManifestUrl;
                 AddCandidate(
                     candidates,
                     seen,
@@ -1758,7 +1932,9 @@ namespace Ink_Canvas.Helpers
                 if (!group.IsDirectDownloadUrl && !string.IsNullOrWhiteSpace(manifestUrl))
                     continue;
 
-                string packageName = Path.GetFileName(GetUpdateZipFileName(version));
+                string packageName = IsSafeUpdatePackageFileName(mappedPackage?.PackageName)
+                    ? mappedPackage.PackageName
+                    : Path.GetFileName(GetUpdateZipFileName(version));
                 string legacyManifestName = packageName.Replace(".zip", ".manifest.json");
                 string unifiedManifestName =
                     $"InkCanvasForClass.CE.{NormalizeVersionForUpdate(version)}.manifest.json";
@@ -1880,9 +2056,31 @@ namespace Ink_Canvas.Helpers
                     LogHelper.WriteLogToFile("AutoUpdate | 状态文件存在但 zip 缺失，重新下载", LogHelper.LogType.Warning);
                 }
 
+                DeletePersistedPackageName(version);
+                VersionedUpdateManifest mappedPackage = null;
+                try
+                {
+                    mappedPackage = await ResolveUpdatePackageMappingAsync(version, groups, session.Token);
+                    if (mappedPackage != null)
+                    {
+                        SavePersistedPackageName(version, mappedPackage.PackageName);
+                        VersionedUpdateManager.RememberExpectedPackageHash(version, mappedPackage.PackageSha256);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 解析统一映射表时出错，将回退旧命名规则: {ex.Message}",
+                        LogHelper.LogType.Warning);
+                }
+
                 if (GetUpdateBranch() == "net10")
                 {
-                    var incrementalCandidates = BuildIncrementalDownloadCandidates(version, groups);
+                    var incrementalCandidates = BuildIncrementalDownloadCandidates(version, groups, mappedPackage);
                     if (incrementalCandidates.Count > 0 &&
                         await VersionedUpdateManager.TryDownloadIncrementalUpdateAsync(
                             version,
@@ -1922,17 +2120,11 @@ namespace Ink_Canvas.Helpers
                         break;
                     }
 
-                    string url = group.DownloadUrlFormat != null && group.DownloadUrlFormat.Contains("{0}")
-                        ? string.Format(group.DownloadUrlFormat, version)
-                        : group.DownloadUrlFormat;
+                    string url = BuildPackageUrlForGroup(group, version, mappedPackage?.PackageName);
                     if (string.IsNullOrWhiteSpace(url))
                     {
                         LogHelper.WriteLogToFile($"AutoUpdate | 线路组 {group.GroupName} 缺少下载地址，跳过", LogHelper.LogType.Warning);
                         continue;
-                    }
-                    if (!group.IsDirectDownloadUrl)
-                    {
-                        url = AppendUpdatePackageSuffixBeforeZipExtension(url);
                     }
                     // 智教联盟需要先获取真实下载地址
                     if (group.GroupName == "智教联盟")
@@ -3460,8 +3652,11 @@ namespace Ink_Canvas.Helpers
                         string version = item["tag_name"]?.ToString();
                         string releaseNotes = item["body"]?.ToString();
                         string downloadUrl = PickBrowserDownloadUrlFromRelease(item);
-                        if (!string.IsNullOrEmpty(version) && !string.IsNullOrEmpty(downloadUrl))
+                        if (!string.IsNullOrEmpty(version) &&
+                            (!string.IsNullOrEmpty(downloadUrl) || HasUnifiedManifestAsset(item["assets"])))
+                        {
                             result.Add((version, downloadUrl, releaseNotes));
+                        }
                     }
                 }
             }
