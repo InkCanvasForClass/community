@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -178,6 +179,7 @@ namespace InkCanvas.DevTools
             RunButton.IsEnabled = canRun;
             BuildAndRunButton.IsEnabled = canRun;
             KillButton.IsEnabled = canRun;
+            OpenFolderButton.IsEnabled = !_isBuilding && project != null;
             CleanButton.IsEnabled = !_isBuilding;
             ModeComboBox.IsEnabled = !_isBuilding;
             ArchitectureComboBox.IsEnabled = !_isBuilding;
@@ -349,6 +351,38 @@ namespace InkCanvas.DevTools
             AppendOutput("========== 杀进程 ==========\n");
             KillAndReport(project);
             AppendOutput("\n");
+        }
+
+        private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
+        {
+            ProjectDefinition project = GetSelectedProject();
+            if (project == null) return;
+
+            string directory = _runner.GetOutputDirectory(
+                project,
+                GetSelectedMode(),
+                GetSelectedArchitecture(),
+                GetSelectedRuntime(),
+                GetSelectedOutputLayout());
+            if (!Directory.Exists(directory))
+            {
+                AppendOutput($"[提示] 输出目录尚不存在：{directory}\n\n");
+                return;
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = directory,
+                    UseShellExecute = true
+                });
+                AppendOutput($"[打开] {directory}\n\n");
+            }
+            catch (Exception ex)
+            {
+                AppendOutput($"[失败] 无法打开输出目录：{ex.Message}\n\n");
+            }
         }
 
         private async void CleanButton_Click(object sender, RoutedEventArgs e)

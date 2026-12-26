@@ -119,6 +119,13 @@
                     Margin="0,0,8,0"
                     Click="KillButton_Click" />
 
+            <Button x:Name="OpenFolderButton"
+                    Content="打开文件夹"
+                    Width="100"
+                    Margin="0,0,8,0"
+                    ToolTip="打开当前配置对应的输出目录"
+                    Click="OpenFolderButton_Click" />
+
             <Button x:Name="CleanButton"
                     Content="删除 bin/obj"
                     Width="110"
