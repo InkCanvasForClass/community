@@ -295,6 +295,9 @@ jobs:
       - name: Restore Package
         run: dotnet restore "Ink Canvas.sln" --locked-mode
 
+      - name: Restore application for selected architecture
+        run: dotnet restore "Ink Canvas/InkCanvasForClass.csproj" --locked-mode -p:Platform=${{ matrix.platform }} -p:Configuration=Release
+
       - name: Publish app (Release)
         env:
           DLASS_TELEMETRY_TOKEN: ${{ secrets.DLASS_TELEMETRY_TOKEN }}
