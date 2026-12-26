@@ -744,8 +744,13 @@ jobs:
 
           fileTable+=$'\n*文件大小信息由GitHub Actions自动生成*\n'
 
+          signingPolicy=$'\n## Code signing policy\n'
+          signingPolicy+=$'Free code signing provided by SignPath.io, certificate by SignPath Foundation.\n\n'
+          signingPolicy+=$'- [Code signing policy](https://github.com/InkCanvasForClass/community/blob/net10/CODE_SIGNING.md)\n'
+          signingPolicy+=$'- [Privacy Policy](https://github.com/InkCanvasForClass/community/blob/net10/PRIVACY.md)\n'
+
           # 将表格附加到原始changelog
-          enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}"
+          enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
 
           # 输出增强版changelog内容
           {
@@ -839,6 +844,13 @@ jobs:
           - `InkCanvasForClass.CE.*-portable-net10.zip`：直装布局便携包。
           - `InkCanvasForClass.CE.*-runtime-net10.zip`：对应架构的私有 .NET 10 Desktop Runtime。
           - 每个更新 ZIP 同时提供同名 `.manifest.json`，用于按 SHA-256 增量更新。
+
+          ## Code signing policy
+
+          Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+          - [Code signing policy](https://github.com/InkCanvasForClass/community/blob/net10/CODE_SIGNING.md)
+          - [Privacy Policy](https://github.com/InkCanvasForClass/community/blob/net10/PRIVACY.md)
           EOF
             } > release-body.md
           fi

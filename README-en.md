@@ -31,6 +31,20 @@ By using this version of InkCanvasForClass, you agree to assume all potential is
 
 **Smart Education Alliance InkCanvasForClass Community Edition Section:** [forum.smart-teach.cn/t/icc-ce](https://forum.smart-teach.cn/t/icc-ce). This is where we post version update logs. You are also welcome to ask questions or share your experience here, provided you comply with the forum management rules and the section's terms of service.
 
+## Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+Release executables and installers are built from this repository's source code by GitHub Actions on GitHub-hosted runners and submitted for code signing through SignPath Foundation. Only project-owned executables, helper programs, assemblies, and installers built from this repository are signed; third-party components remain the property of their respective upstream projects.
+
+- Authors and committers: [InkCanvasForClass organization members and repository maintainers](https://github.com/orgs/InkCanvasForClass/people)
+- Reviewers: Project maintainers review proposed changes from non-committers
+- Signing approvers: [InkCanvasForClass organization owners](https://github.com/orgs/InkCanvasForClass/people?query=role%3Aowner)
+- Privacy policy: [PRIVACY.md](PRIVACY.md) / [Chinese privacy policy](Ink%20Canvas/privacy.txt)
+- Detailed code signing policy: [CODE_SIGNING.md](CODE_SIGNING.md)
+
+All project team members with access to the repository or SignPath must enable multi-factor authentication on both GitHub and SignPath. Every release signing request requires manual approval by an approver in SignPath.
+
 ## ⚠️ Important Notice
 
 Before using and distributing this software, please make sure you understand the relevant open-source licenses. This software is modified based on <https://github.com/InkCanvasForClass/icc-20240610-stable>, which in turn is modified based on <https://github.com/ChangSakura/Ink-Canvas>. Meanwhile, ICA is based on <https://github.com/WXRIW/Ink-Canvas> with additional features including, but not limited to, hiding to the sidebar, alongside modified UI and software interaction logic. For feedback regarding ink writing functionality or features unique to ICA, it is recommended to check <https://github.com/WXRIW/Ink-Canvas/issues> first. **Please bring your brain along before using.**

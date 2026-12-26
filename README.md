@@ -33,6 +33,20 @@
 
 **官网地址：** [iccce.ink](https://iccce.ink) 
 
+## Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+本项目发布的可执行文件和安装程序由 GitHub Actions 在本仓库的 GitHub-hosted runner 上从源码构建，并通过 SignPath Foundation 申请代码签名。仅签名由本项目构建的程序、辅助程序、自研程序集和安装程序；第三方组件仍归其各自上游项目所有。
+
+- 作者与提交者：[InkCanvasForClass 组织成员与仓库维护者](https://github.com/orgs/InkCanvasForClass/people)
+- 审查者：项目维护者负责审查非提交者提交的变更
+- 签名批准者：[InkCanvasForClass 组织所有者](https://github.com/orgs/InkCanvasForClass/people?query=role%3Aowner)
+- 隐私政策：[PRIVACY.md](PRIVACY.md) / [中文隐私政策](Ink%20Canvas/privacy.txt)
+- 详细代码签名政策：[CODE_SIGNING.md](CODE_SIGNING.md)
+
+所有拥有本仓库或 SignPath 访问权限的项目成员必须在 GitHub 和 SignPath 账户启用多因素认证（MFA）。每次发布签名请求都需要维护者在 SignPath 中手动批准。
+
 ## ⚠️ 使用须知
 
 在使用和分发本软件前，请务必了解相关开源协议。本软件基于 <https://github.com/InkCanvasForClass/icc-20240610-stable> 修改而来，而 icc-20240610-stable 基于 <https://github.com/ChangSakura/Ink-Canvas> 修改，ICA 则基于 <https://github.com/WXRIW/Ink-Canvas> 修改，增加了包括但不限于隐藏到侧边栏等功能，更改了相关UI和软件操作逻辑。对于墨迹书写功能以及 ICA 独有功能的相关问题反馈，建议优先查阅 <https://github.com/WXRIW/Ink-Canvas/issues> 。**使用前建议戴上大脑使用。**
