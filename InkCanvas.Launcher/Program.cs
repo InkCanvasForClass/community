@@ -62,6 +62,8 @@ namespace InkCanvas.Launcher
         {
             string installRoot = NormalizeDirectory(AppContext.BaseDirectory);
             string dataRoot = Path.Combine(installRoot, DataDirectoryName);
+            if (TryHandleElevatedRuntimeInstall(args, out int runtimeInstallExitCode))
+                return runtimeInstallExitCode;
             try
             {
                 bool updateMode = HasSwitch(args, "--update-mode");
@@ -92,18 +94,26 @@ namespace InkCanvas.Launcher
                 if (!updateMode)
                     TryDeleteFile(Path.Combine(dataRoot, UpdateDirectoryName, "package-version.txt"));
 
+                EnsureRuntimeAvailable(
+                    installRoot,
+                    entryPoint,
+                    args,
+                    out string privateRuntimeRoot,
+                    out string[] forwardedArgs);
+
                 var startInfo = new ProcessStartInfo(entryPoint)
                 {
                     WorkingDirectory = installRoot,
                     UseShellExecute = false,
                     CreateNoWindow = false
                 };
+                ApplyRuntimeEnvironment(startInfo, privateRuntimeRoot);
 
                 if (!HasPrefix(args, DataRootPrefix))
                     startInfo.ArgumentList.Add(DataRootPrefix + dataRoot);
                 if (!HasPrefix(args, InstallRootPrefix))
                     startInfo.ArgumentList.Add(InstallRootPrefix + installRoot);
-                foreach (string arg in args)
+                foreach (string arg in forwardedArgs)
                     startInfo.ArgumentList.Add(arg);
 
                 Process.Start(startInfo);

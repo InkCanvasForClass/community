@@ -241,21 +241,6 @@ jobs:
             suffix: ""
             self_contained: "false"
             single_file: "false"
-          # 带运行时（自包含多 DLL，根目录仍由独立启动器进入）
-          - architecture: x64
-            platform: x64
-            rid: win-x64
-            mode: sc
-            suffix: -x64-selfcontained
-            self_contained: "true"
-            single_file: "false"
-          - architecture: x86
-            platform: x86
-            rid: win-x86
-            mode: sc
-            suffix: -x86-selfcontained
-            self_contained: "true"
-            single_file: "false"
 
     steps:
       - name: Checkout code
@@ -633,8 +618,54 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  build-runtime:
+    needs: prepare
+    if: success()
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x64
+          - architecture: x86
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build private .NET runtime zip
+        id: runtime
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $arch = "${{ matrix.architecture }}"
+          $zip = "InkCanvasForClass.CE.$version-$arch-runtime-net10.zip"
+          & ./build/stage-dotnet-runtime.ps1 `
+            -Architecture $arch `
+            -OutputZip $zip
+          if (-not (Test-Path -LiteralPath $zip)) {
+            throw "Runtime archive was not generated: $zip"
+          }
+          $file = Get-Item -LiteralPath $zip
+          Write-Host "Runtime archive: $($file.FullName) ($($file.Length) bytes)"
+          "runtime_zip=$zip" >> $env:GITHUB_OUTPUT
+
+      - name: Upload runtime artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-files-${{ needs.prepare.outputs.version }}-${{ matrix.architecture }}-runtime
+          path: ${{ steps.runtime.outputs.runtime_zip }}
+          if-no-files-found: error
+          retention-days: 14
+
   sign:
-    needs: [prepare, build]
+    needs: [prepare, build, build-runtime]
     if: success()
     runs-on: ubuntu-latest
     permissions:
@@ -666,16 +697,8 @@ jobs:
             build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-portable-net10.zip
             build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-portable-net10.manifest.json
             build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained-net10.manifest.json
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained-portable-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained-portable-net10.manifest.json
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained-net10.manifest.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained-portable-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained-portable-net10.manifest.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained-net10.Setup.exe
+            build-files-${{ needs.prepare.outputs.version }}-x64-runtime/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-runtime-net10.zip
+            build-files-${{ needs.prepare.outputs.version }}-x86-runtime/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-runtime-net10.zip
           release-signing-artifacts: true
           upload-signing-artifacts: true
         env:
@@ -688,11 +711,11 @@ jobs:
           path: |
             build-files-${{ needs.prepare.outputs.version }}-x64-fd/*.sigstore.json
             build-files-${{ needs.prepare.outputs.version }}-x86-fd/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/*.sigstore.json
+            build-files-${{ needs.prepare.outputs.version }}-x64-runtime/*.sigstore.json
+            build-files-${{ needs.prepare.outputs.version }}-x86-runtime/*.sigstore.json
 
   release:
-    needs: [prepare, build, sign]
+    needs: [prepare, build, build-runtime, sign]
     if: success()
     runs-on: ubuntu-slim
     permissions:
@@ -737,9 +760,10 @@ jobs:
           # 安装包说明
           packageGuide=$'\n## 安装包说明\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-net10.Setup.exe`：x64，**直装结构**，根目录为启动器 + `app-'"$version"'` + `data`；框架依赖\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-selfcontained-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-selfcontained-net10.Setup.exe`：x64，直装结构，**带运行时的多 DLL 本体**\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-net10.Setup.exe`：x86，直装结构；框架依赖\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-selfcontained-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x86-selfcontained-net10.Setup.exe`：x86，直装结构，**带运行时的多 DLL 本体**\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-runtime-net10.zip`：x64 私有 .NET 10 Desktop Runtime。放到软件目录（与 `InkCanvasForClass.exe` 同级）后启动，启动器会自动解压安装到 `runtime\win-x64`。\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-runtime-net10.zip`：x86 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-x86`。\n'
+          packageGuide+=$'- 机器已安装 .NET 10 Desktop Runtime 时可以直接运行框架依赖包；未安装时请下载对应架构的 runtime zip 放到软件目录，或把 zip 拖到根目录 `InkCanvasForClass.exe` 上安装。\n'
           packageGuide+=$'- 不带 `portable` 的既有 ZIP 是旧更新器兼容包，仅在压缩包内部使用 `_icc_bootstrap` 运输壳；首次启动后会迁移为 `app-<版本>` + `data` 并删除运输壳。\n'
           packageGuide+=$'- 每个 ZIP 同时提供同名 `.manifest.json`：用于按 SHA-256 对比并只下载变化的 DLL/文件。\n'
 
@@ -921,11 +945,12 @@ jobs:
           cd "$REPO_DIR"
           IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
           VERSION="${{ needs.prepare.outputs.version }}"
-          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-net10.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained-net10.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained-net10.zip"
-          MANIFEST_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.manifest.json InkCanvasForClass.CE.$VERSION-net10.manifest.json InkCanvasForClass.CE.$VERSION-x64-selfcontained-net10.manifest.json InkCanvasForClass.CE.$VERSION-x86-selfcontained-net10.manifest.json"
-          PORTABLE_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.zip InkCanvasForClass.CE.$VERSION-portable-net10.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained-portable-net10.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained-portable-net10.zip"
-          PORTABLE_MANIFEST_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.manifest.json InkCanvasForClass.CE.$VERSION-portable-net10.manifest.json InkCanvasForClass.CE.$VERSION-x64-selfcontained-portable-net10.manifest.json InkCanvasForClass.CE.$VERSION-x86-selfcontained-portable-net10.manifest.json"
-          PACKAGE_FILES="$ZIP_FILES $MANIFEST_FILES $PORTABLE_FILES $PORTABLE_MANIFEST_FILES"
+          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-net10.zip"
+          MANIFEST_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.manifest.json InkCanvasForClass.CE.$VERSION-net10.manifest.json"
+          PORTABLE_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.zip InkCanvasForClass.CE.$VERSION-portable-net10.zip"
+          PORTABLE_MANIFEST_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.manifest.json InkCanvasForClass.CE.$VERSION-portable-net10.manifest.json"
+          RUNTIME_FILES="InkCanvasForClass.CE.$VERSION-x64-runtime-net10.zip InkCanvasForClass.CE.$VERSION-x86-runtime-net10.zip"
+          PACKAGE_FILES="$ZIP_FILES $MANIFEST_FILES $PORTABLE_FILES $PORTABLE_MANIFEST_FILES $RUNTIME_FILES"
 
           if [ "$IS_PRERELEASE" == "true" ]; then
             mkdir -p Beta
