@@ -103,11 +103,6 @@ namespace InkCanvas.DevTools
             };
         }
 
-        public static string GetRuntimeDirectoryName(RuntimeSelection runtime)
-        {
-            return "framework-dependent";
-        }
-
         public bool SupportsLauncherLayout(ProjectDefinition project)
         {
             return project != null &&
@@ -147,7 +142,6 @@ namespace InkCanvas.DevTools
                 "bin",
                 bucket,
                 GetPlatformName(architecture),
-                GetRuntimeDirectoryName(runtime),
                 GetTargetFrameworkDirectory(project));
         }
 
@@ -283,7 +277,8 @@ namespace InkCanvas.DevTools
 
             try
             {
-                PrepareDirectory(layoutRoot, GetWorkingDirectory(project));
+                // 仅清理即将重建的版本目录；data、runtime 与其他 app-* 版本均由用户保留。
+                PrepareDirectory(appDirectory, GetWorkingDirectory(project));
                 Directory.CreateDirectory(layoutRoot);
 
                 var appArgs = new List<string>

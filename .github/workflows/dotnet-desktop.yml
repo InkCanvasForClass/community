@@ -95,10 +95,10 @@ jobs:
             /p:SignManifests=true `
             /p:ManifestCertificateThumbprint=$env:SIGN_THUMBPRINT `
             /verbosity:minimal -maxcpucount
-          $pptAgentDir = "Ink Canvas\bin\Debug\x86\framework-dependent\net10\ppt-agent"
+          $pptAgentDir = "Ink Canvas\bin\Debug\x86\net10\ppt-agent"
           New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
-          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\x86\framework-dependent\net472\*" $pptAgentDir -Recurse -Force
-          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\x86\framework-dependent\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
+          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\x86\net472\*" $pptAgentDir -Recurse -Force
+          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\x86\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
           Get-ChildItem $pptAgentDir | Select-Object Name
           if (-not (Test-Path "$pptAgentDir\Microsoft.Office.Tools.Common.v4.0.Utilities.dll")) {
             Write-Error "缺少 VSTO 依赖 DLL，artifact 不完整"
@@ -108,7 +108,7 @@ jobs:
       - name: Check VSTO build result (x86)
         if: matrix.architecture == 'x86'
         run: |
-          if (Test-Path "InkCanvas.PowerPointAddIn\bin\Debug\x86\framework-dependent\net472\InkCanvas.PowerPointAddIn.dll") {
+          if (Test-Path "InkCanvas.PowerPointAddIn\bin\Debug\x86\net472\InkCanvas.PowerPointAddIn.dll") {
             Write-Host "VSTO DLL OK"
           } else {
             Write-Error "VSTO DLL not found"
@@ -125,10 +125,10 @@ jobs:
             /p:SignManifests=true `
             /p:ManifestCertificateThumbprint=$env:SIGN_THUMBPRINT `
             /verbosity:minimal -maxcpucount
-          $pptAgentDir = "Ink Canvas\bin\Debug\x64\framework-dependent\net10\ppt-agent"
+          $pptAgentDir = "Ink Canvas\bin\Debug\x64\net10\ppt-agent"
           New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
-          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\x64\framework-dependent\net472\*" $pptAgentDir -Recurse -Force
-          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\x64\framework-dependent\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
+          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\x64\net472\*" $pptAgentDir -Recurse -Force
+          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\x64\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
           Get-ChildItem $pptAgentDir | Select-Object Name
           if (-not (Test-Path "$pptAgentDir\Microsoft.Office.Tools.Common.v4.0.Utilities.dll")) {
             Write-Error "缺少 VSTO 依赖 DLL，artifact 不完整"
@@ -138,7 +138,7 @@ jobs:
       - name: Check VSTO build result (x64)
         if: matrix.architecture == 'x64'
         run: |
-          if (Test-Path "InkCanvas.PowerPointAddIn\bin\Debug\x64\framework-dependent\net472\InkCanvas.PowerPointAddIn.dll") {
+          if (Test-Path "InkCanvas.PowerPointAddIn\bin\Debug\x64\net472\InkCanvas.PowerPointAddIn.dll") {
             Write-Host "VSTO DLL OK"
           } else {
             Write-Error "VSTO DLL not found"
@@ -156,17 +156,17 @@ jobs:
             /p:SignManifests=true `
             /p:ManifestCertificateThumbprint=$env:SIGN_THUMBPRINT `
             /verbosity:minimal -maxcpucount
-          $pptAgentDir = "Ink Canvas\bin\Debug\AnyCPU\framework-dependent\net10\ppt-agent"
+          $pptAgentDir = "Ink Canvas\bin\Debug\AnyCPU\net10\ppt-agent"
           New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
-          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\AnyCPU\framework-dependent\net472\*" $pptAgentDir -Recurse -Force
-          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\AnyCPU\framework-dependent\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
+          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\AnyCPU\net472\*" $pptAgentDir -Recurse -Force
+          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\AnyCPU\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
           if (-not (Test-Path "$pptAgentDir\Microsoft.Office.Tools.Common.v4.0.Utilities.dll")) { throw "缺少 AnyCPU VSTO 依赖 DLL，artifact 不完整" }
 
       - name: Check VSTO build result (AnyCPU)
         if: matrix.architecture == 'AnyCPU'
         shell: pwsh
         run: |
-          $vstoDll = "InkCanvas.PowerPointAddIn\bin\Debug\AnyCPU\framework-dependent\net472\InkCanvas.PowerPointAddIn.dll"
+          $vstoDll = "InkCanvas.PowerPointAddIn\bin\Debug\AnyCPU\net472\InkCanvas.PowerPointAddIn.dll"
           if (-not (Test-Path $vstoDll)) { throw "AnyCPU VSTO DLL not found: $vstoDll" }
       # VSTO 加载项为 MSIL；每次仍按当前架构配置进入对应输出目录。
       - name: Build VSTO Add-in (ARM64)
@@ -179,10 +179,10 @@ jobs:
             /p:SignManifests=true `
             /p:ManifestCertificateThumbprint=$env:SIGN_THUMBPRINT `
             /verbosity:minimal -maxcpucount
-          $pptAgentDir = "Ink Canvas\bin\Debug\ARM64\framework-dependent\net10\ppt-agent"
+          $pptAgentDir = "Ink Canvas\bin\Debug\ARM64\net10\ppt-agent"
           New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
-          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\ARM64\framework-dependent\net472\*" $pptAgentDir -Recurse -Force
-          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\ARM64\framework-dependent\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
+          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\ARM64\net472\*" $pptAgentDir -Recurse -Force
+          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\ARM64\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
           Get-ChildItem $pptAgentDir | Select-Object Name
           if (-not (Test-Path "$pptAgentDir\Microsoft.Office.Tools.Common.v4.0.Utilities.dll")) {
             Write-Error "缺少 VSTO 依赖 DLL，artifact 不完整"
@@ -192,7 +192,7 @@ jobs:
       - name: Check VSTO build result (ARM64)
         if: matrix.architecture == 'ARM64'
         run: |
-          if (Test-Path "InkCanvas.PowerPointAddIn\bin\Debug\ARM64\framework-dependent\net472\InkCanvas.PowerPointAddIn.dll") {
+          if (Test-Path "InkCanvas.PowerPointAddIn\bin\Debug\ARM64\net472\InkCanvas.PowerPointAddIn.dll") {
             Write-Host "VSTO DLL OK"
           } else {
             Write-Error "VSTO DLL not found"
@@ -203,7 +203,7 @@ jobs:
         id: check-exe
         shell: pwsh
         run: |
-          $outputDir = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\framework-dependent\net10"
+          $outputDir = "Ink Canvas\bin\Debug\${{ matrix.architecture }}\net10"
           $helperPath = Join-Path $outputDir "InkCanvas.RawInputHelper.exe"
 
           if ("${{ matrix.architecture }}" -eq "AnyCPU") {
@@ -253,7 +253,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: InkCanvasForClass.CE.debug.${{ matrix.architecture }}
-          path: "Ink Canvas/bin/Debug/${{ matrix.architecture }}/framework-dependent/net10/*"
+          path: "Ink Canvas/bin/Debug/${{ matrix.architecture }}/net10/*"
 
       - name: Create Summary
         if: always()

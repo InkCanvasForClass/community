@@ -244,13 +244,13 @@ jobs:
           }
 
           $pptAgentDir = Join-Path $env:APP_PUBLISH_DIR "ppt-agent"
-          $contractsPath = "InkCanvas.PPTAgent.Contracts/bin/Release/$env:PLATFORM/framework-dependent/netstandard2.0/InkCanvas.PPTAgent.Contracts.dll"
+          $contractsPath = "InkCanvas.PPTAgent.Contracts/bin/Release/$env:PLATFORM/netstandard2.0/InkCanvas.PPTAgent.Contracts.dll"
           if (-not (Test-Path -LiteralPath $contractsPath)) {
             throw "Missing PPT agent contracts: $contractsPath"
           }
 
           New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
-          Copy-Item "InkCanvas.PowerPointAddIn/bin/Release/$env:PLATFORM/framework-dependent/net472/*" $pptAgentDir -Recurse -Force
+          Copy-Item "InkCanvas.PowerPointAddIn/bin/Release/$env:PLATFORM/net472/*" $pptAgentDir -Recurse -Force
           Copy-Item $contractsPath $pptAgentDir -Force
 
           $requiredDll = Join-Path $pptAgentDir "Microsoft.Office.Tools.Common.v4.0.Utilities.dll"

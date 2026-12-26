@@ -409,8 +409,8 @@ jobs:
           $appDir = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}/package/app-$version"
           $pptAgentDir = "$appDir\ppt-agent"
           New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
-          Copy-Item "InkCanvas.PowerPointAddIn\bin\Release\${{ matrix.platform }}\framework-dependent\net472\*" $pptAgentDir -Recurse -Force
-          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Release\${{ matrix.platform }}\framework-dependent\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
+          Copy-Item "InkCanvas.PowerPointAddIn\bin\Release\${{ matrix.platform }}\net472\*" $pptAgentDir -Recurse -Force
+          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Release\${{ matrix.platform }}\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
           Get-ChildItem $pptAgentDir | Select-Object Name
           if (-not (Test-Path "$pptAgentDir\Microsoft.Office.Tools.Common.v4.0.Utilities.dll")) {
             Write-Error "缺少 VSTO 依赖 DLL，artifact 不完整"
@@ -419,7 +419,7 @@ jobs:
 
       - name: Check VSTO DLL exists
         run: |
-          $dllPath = "InkCanvas.PowerPointAddIn\bin\Release\${{ matrix.platform }}\framework-dependent\net472\InkCanvas.PowerPointAddIn.dll"
+          $dllPath = "InkCanvas.PowerPointAddIn\bin\Release\${{ matrix.platform }}\net472\InkCanvas.PowerPointAddIn.dll"
           if (Test-Path $dllPath) {
             Write-Host "VSTO DLL OK"
           } else {

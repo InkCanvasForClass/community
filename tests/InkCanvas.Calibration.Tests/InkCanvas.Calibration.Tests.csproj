@@ -22,7 +22,7 @@
   </ItemGroup>
   <Target Name="CopyRawInputHelperForTests" AfterTargets="Build">
     <ItemGroup>
-      <RawInputHelperTestFiles Include="..\..\InkCanvas.RawInputHelper\bin\$(Configuration)\$(_RawInputHelperTestPlatform)\framework-dependent\net10\InkCanvas.RawInputHelper.*" />
+      <RawInputHelperTestFiles Include="..\..\InkCanvas.RawInputHelper\bin\$(Configuration)\$(_RawInputHelperTestPlatform)\net10\InkCanvas.RawInputHelper.*" />
     </ItemGroup>
     <Copy SourceFiles="@(RawInputHelperTestFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(RawInputHelperTestFiles)' != ''" />
   </Target>

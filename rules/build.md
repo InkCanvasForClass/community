@@ -104,10 +104,10 @@ dotnet run --project $project -c Debug -p:Platform=x64 -- --correction-only hand
 **统一输出布局**：
 
 ```text
-bin\<Debug|Release|Publish>\<x64|x86|ARM64>\<framework-dependent|self-contained>\<net6|net10>\
+bin\<Debug|Release|Publish>\<x64|x86|ARM64>\<net6|net10>\
 ```
 
-公共属性定义在 `build/InkCanvas.OutputLayout.props`。`Publish` 模式的输出固定位于 `bin\Publish\...`，Debug / Release 构建位于对应配置目录。Helper 的 Copy target 也按这套布局取源文件，不再保留无架构回退目录。
+公共属性定义在 `build/InkCanvas.OutputLayout.props`。框架依赖构建不再附带 `framework-dependent` 目录层；显式自包含（`SelfContained=true`）时输出到 `bin\<...>\<平台>\self-contained\<net6|net10>\`。`Publish` 模式的输出固定位于 `bin\Publish\...`，Debug / Release 构建位于对应配置目录。Helper 的 Copy target 也按这套布局取源文件，不再保留无架构回退目录。
 
 ## 编译前检查
 
