@@ -609,6 +609,11 @@ namespace Ink_Canvas
         {
             RebuildToolbar();
             RebuildBoardToolbar();
+            MainToolsPopupContent?.ApplyMenuLayout();
+            BoardToolsPopupContent?.ApplyMenuLayout();
+            _leftSidePanelChromeWindow?.RefreshQuickDrawReplacement();
+            _rightSidePanelChromeWindow?.RefreshQuickDrawReplacement();
+            QuickDrawFloatingButton?.RefreshReplacement();
         }
 
         /// <summary>

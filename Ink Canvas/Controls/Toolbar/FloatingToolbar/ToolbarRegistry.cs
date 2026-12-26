@@ -543,11 +543,19 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         {
             if (itemInfo == null || string.IsNullOrEmpty(itemInfo.Id)) return false;
             if (_pluginItems.Any(item => string.Equals(item.Id, itemInfo.Id, StringComparison.OrdinalIgnoreCase))) return false;
+            if (HasReplacementConflict(itemInfo)) return false;
+            if (HasBuiltinReplacements(itemInfo) && itemInfo.ViewFactory == null)
+            {
+                LogHelper.WriteLogToFile(
+                    $"ToolbarRegistry: 替换组件 [{itemInfo.Id}] 未提供 ViewFactory",
+                    LogHelper.LogType.Warning);
+                return false;
+            }
 
             _pluginItems.Add(itemInfo);
             LogHelper.WriteLogToFile($"ToolbarRegistry: 插件注册工具栏项 [{itemInfo.Id}] (autoAddToActiveConfig={autoAddToActiveConfig})", LogHelper.LogType.Info);
 
-            if (autoAddToActiveConfig)
+            if (autoAddToActiveConfig && !HasBuiltinReplacements(itemInfo))
             {
                 EnsurePluginItemInActiveConfig(itemInfo.Id);
             }
@@ -557,6 +565,63 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 _items.Add(new PluginToolbarItemWrapper(itemInfo));
             }
             return true;
+        }
+
+        private static bool HasBuiltinReplacements(PluginToolbarItemInfo itemInfo)
+            => itemInfo?.ReplacesBuiltinItemIds?.Any(id => !string.IsNullOrWhiteSpace(id)) == true;
+
+        private static bool HasReplacementConflict(PluginToolbarItemInfo itemInfo)
+        {
+            var requestedIds = new HashSet<string>(
+                itemInfo.ReplacesBuiltinItemIds?.Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+            if (requestedIds.Count == 0) return false;
+
+            foreach (var registeredItem in _pluginItems)
+            {
+                if (registeredItem.ReplacesBuiltinItemIds?.Any(requestedIds.Contains) == true)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"ToolbarRegistry: 插件项 [{itemInfo.Id}] 与 [{registeredItem.Id}] 声明替换了同一个内置项",
+                        LogHelper.LogType.Warning);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static ToolbarLayoutSettings ApplyPluginReplacements(ToolbarLayoutSettings layout)
+        {
+            if (layout?.Components == null || !_pluginItems.Any(HasBuiltinReplacements)) return layout;
+
+            var result = new ToolbarLayoutSettings
+            {
+                Components = layout.Components.Select(CloneAndReplaceEntry).ToList()
+            };
+            return result;
+        }
+
+        private static ToolbarComponentEntry CloneAndReplaceEntry(ToolbarComponentEntry entry)
+        {
+            if (entry == null) return null;
+
+            return new ToolbarComponentEntry
+            {
+                Id = ResolveReplacementId(entry.Id),
+                InstanceId = entry.InstanceId,
+                HidingRule = entry.HidingRule,
+                ShowSeparateBorder = entry.ShowSeparateBorder,
+                PreventHideOnDragClick = entry.PreventHideOnDragClick,
+                Settings = entry.Settings == null ? null : new Dictionary<string, object>(entry.Settings),
+                Children = entry.Children?.Select(CloneAndReplaceEntry).ToList(),
+                HidingRuleset = entry.HidingRuleset?.Clone()
+            };
+        }
+
+        private static string ResolveReplacementId(string itemId)
+        {
+            return FindPluginReplacement(itemId)?.Id ?? itemId;
         }
 
         private static void EnsurePluginItemInActiveConfig(string itemId)
@@ -595,6 +660,38 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         }
 
         public static IReadOnlyList<PluginToolbarItemInfo> GetPluginItems() => _pluginItems.AsReadOnly();
+
+        internal static FrameworkElement CreatePluginReplacementView(string builtinItemId, PluginToolbarReplacementSurface surface)
+        {
+            var pluginItem = FindPluginReplacement(builtinItemId);
+            if (pluginItem == null) return null;
+
+            try
+            {
+                var adaptedView = pluginItem.ReplacementViewFactory?.Invoke(surface);
+                if (adaptedView != null || surface != PluginToolbarReplacementSurface.ToolsMenu)
+                    return adaptedView;
+
+                var view = new PluginToolbarItemWrapper(pluginItem).BuildView(null);
+                if (view != null)
+                    pluginItem.ApplyOrientation?.Invoke(view, Orientation.Horizontal);
+                return view;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"ToolbarRegistry: 构建替换组件 [{pluginItem.Id}] 失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+                return null;
+            }
+        }
+
+        internal static string GetPluginReplacementItemId(string builtinItemId)
+            => FindPluginReplacement(builtinItemId)?.Id;
+
+        private static PluginToolbarItemInfo FindPluginReplacement(string builtinItemId)
+            => _pluginItems.FirstOrDefault(item => item.ReplacesBuiltinItemIds?.Any(id =>
+                string.Equals(id, builtinItemId, StringComparison.OrdinalIgnoreCase)) == true);
 
         /// <summary>
         /// 注销插件注册的工具栏组件，断开对插件程序集中委托（ViewFactory 等）的引用。
@@ -1432,6 +1529,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             {
                 layout = CreateDefaultLayout();
             }
+            layout = ApplyPluginReplacements(layout);
 
             var discovered = Discover();
             var itemMap = discovered.ToDictionary(i => i.Id, i => i);

@@ -9,6 +9,8 @@ using System.Windows.Media;
 using Ink_Canvas;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Plugins;
+using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using InkCanvasPPTAgent.Contracts;
 using static InkCanvas.FloatingBar.Tests.Frames;
 
@@ -28,8 +30,51 @@ namespace InkCanvas.FloatingBar.Tests
         private bool Vertical => _window.StackPanelFloatingBarRoot.Orientation == Orientation.Vertical;
         private double ScreenCenter => Span(Viewport) / 2;
 
+        private static Task PluginReplacementCase()
+        {
+            var item = new PluginToolbarItemInfo
+            {
+                Id = "test.draw", DisplayName = "Draw", ViewFactory = () => new Button(),
+                ReplacesBuiltinItemIds = { "builtin.randomDraw", "builtin.singleDraw" },
+                ReplacementViewFactory = surface => surface == PluginToolbarReplacementSurface.ToolsMenu
+                    ? new Button { Content = "menu" } : null
+            };
+            var board = new PluginToolbarItemInfo
+            {
+                Id = "test.board", DisplayName = "Board", Surface = PluginToolbarSurface.Whiteboard,
+                ViewFactory = () => new Button(), ReplacesBuiltinItemIds = { "board.randomDraw" }
+            };
+            try
+            {
+                if (!ToolbarRegistry.RegisterPluginItem(item) || !BoardToolbarRegistry.RegisterPluginItem(board))
+                    throw new InvalidOperationException("Cannot register toolbar replacements");
+                if (ToolbarRegistry.GetPluginReplacementItemId("builtin.singleDraw") != item.Id ||
+                    ToolbarRegistry.GetPluginReplacementItemId("builtin.randomDraw") != item.Id ||
+                    BoardToolbarRegistry.GetPluginReplacementItemId("board.randomDraw") != board.Id)
+                    throw new InvalidOperationException("Incorrect replacement mapping");
+                if (ToolbarRegistry.RegisterPluginItem(new PluginToolbarItemInfo
+                    { Id = "test.duplicate", ViewFactory = () => new Button(), ReplacesBuiltinItemIds = { "builtin.SINGLEDRAW" } }))
+                    throw new InvalidOperationException("Accepted duplicate replacement");
+                if (ToolbarRegistry.CreatePluginReplacementView("builtin.randomDraw", PluginToolbarReplacementSurface.ToolsMenu)
+                    is not Button { Content: "menu" } || ToolbarRegistry.CreatePluginReplacementView("builtin.randomDraw",
+                        PluginToolbarReplacementSurface.CollapsedQuickPanel) != null)
+                    throw new InvalidOperationException("Incorrect replacement factory fallback");
+            }
+            finally
+            {
+                ToolbarRegistry.UnregisterPluginItem(item.Id);
+                ToolbarRegistry.UnregisterPluginItem("test.duplicate");
+                BoardToolbarRegistry.UnregisterPluginItem(board.Id);
+            }
+            if (ToolbarRegistry.GetPluginReplacementItemId("builtin.singleDraw") != null ||
+                BoardToolbarRegistry.GetPluginReplacementItemId("board.randomDraw") != null)
+                throw new InvalidOperationException("Replacement survived plugin unload");
+            return Task.CompletedTask;
+        }
+
         private async Task ComponentCases()
         {
+            await Case("plugin toolbar replacement registration and cleanup", PluginReplacementCase);
             foreach (var position in new[] { ToolbarPosition.Right, ToolbarPosition.Top })
             {
                 await Case($"{position}: head collapse and capsule re-entry stay centered", () => HeadToggle(position));

@@ -7,6 +7,9 @@ namespace Ink_Canvas.Controls
 {
     public partial class FloatingBarToolsPopupContent : ToolsPopupContent
     {
+        protected override Ink_Canvas.Plugins.PluginToolbarSurface ToolbarSurface
+            => Ink_Canvas.Plugins.PluginToolbarSurface.Floating;
+
         public override ToolMenuButton TimerBtn => TimerToolBtn;
         public override ToolMenuButton RandomDrawBtn => RandomDrawToolBtn;
         public override ToolMenuButton SingleDrawBtn => SingleDrawToolBtn;
@@ -66,6 +69,7 @@ namespace Ink_Canvas.Controls
             MenuPanel.Children.Clear();
 
             // Build rows of 3
+            var renderedPluginReplacementIds = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < items.Count; i += 3)
             {
                 var row = new SpacingStackPanel
@@ -75,13 +79,23 @@ namespace Ink_Canvas.Controls
                 };
                 for (int j = 0; j < 3 && i + j < items.Count; j++)
                 {
-                    if (buttonMap.TryGetValue(items[i + j], out var btn))
+                    var itemId = items[i + j];
+                    if (buttonMap.TryGetValue(itemId, out var btn))
                     {
-                        btn.Visibility = Visibility.Visible;
-                        row.Children.Add(btn);
+                        if (TryCreatePluginReplacementView(itemId, renderedPluginReplacementIds, out var replacementView))
+                        {
+                            if (replacementView != null)
+                                row.Children.Add(replacementView);
+                        }
+                        else
+                        {
+                            btn.Visibility = Visibility.Visible;
+                            row.Children.Add(btn);
+                        }
                     }
                 }
-                MenuPanel.Children.Add(row);
+                if (row.Children.Count > 0)
+                    MenuPanel.Children.Add(row);
             }
         }
     }

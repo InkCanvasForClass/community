@@ -16,7 +16,9 @@ dotnet add package InkCanvas.PluginSdk
 <PackageReference Include="InkCanvas.PluginSdk" Version="1.7.19.9" />
 ```
 
-> 最低运行时要求：.NET 6 + Windows 10 1903+（`net6.0-windows10.0.19041.0`）。
+> 最低运行时要求：.NET 10 + Windows 10 2004+（`net10.0-windows10.0.19041.0`）。
+
+插件工具栏项可通过 `PluginToolbarItemInfo.ReplacesBuiltinItemIds` 占用指定内置组件的布局位置和对应“更多功能”菜单项。可选的 `ReplacementViewFactory` 会按“更多功能”菜单、收纳快捷面板或独立快抽悬浮按钮创建适配的 WPF 控件。独立快抽悬浮按钮的 ID 为 `builtin.quickDrawFloatingButton`。插件停用或卸载后恢复原内置组件。完整示例与内置组件 ID 见仓库的 `rules/plugin_sdk.md`。
 
 ## 目标用户
 

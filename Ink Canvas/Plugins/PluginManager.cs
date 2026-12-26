@@ -1994,11 +1994,8 @@ namespace Ink_Canvas.Plugins
             {
                 if (Application.Current?.MainWindow is MainWindow mainWindow)
                 {
-                    mainWindow.Dispatcher.InvokeAsync(() =>
-                    {
-                        mainWindow.RebuildToolbar();
-                        mainWindow.RebuildBoardToolbar();
-                    }, System.Windows.Threading.DispatcherPriority.Loaded);
+                    mainWindow.Dispatcher.InvokeAsync(mainWindow.RebuildPluginToolbars,
+                        System.Windows.Threading.DispatcherPriority.Loaded);
                 }
             }
             catch (Exception ex)
@@ -2131,8 +2128,6 @@ namespace Ink_Canvas.Plugins
         private void FlushPendingToolbarRebuild()
         {
             if (!_boardToolbarRebuildPending && !_floatingToolbarRebuildPending) return;
-            bool rebuildBoard = _boardToolbarRebuildPending;
-            bool rebuildFloating = _floatingToolbarRebuildPending;
             _boardToolbarRebuildPending = false;
             _floatingToolbarRebuildPending = false;
 
@@ -2140,16 +2135,8 @@ namespace Ink_Canvas.Plugins
             {
                 if (Application.Current?.MainWindow is MainWindow mw)
                 {
-                    if (rebuildBoard)
-                    {
-                        mw.Dispatcher.BeginInvoke(new Action(mw.RebuildBoardToolbar),
-                            System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                    }
-                    if (rebuildFloating)
-                    {
-                        mw.Dispatcher.BeginInvoke(new Action(mw.RebuildToolbar),
-                            System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                    }
+                    mw.Dispatcher.BeginInvoke(new Action(mw.RebuildPluginToolbars),
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
             }
             catch (Exception ex)
@@ -2226,7 +2213,7 @@ namespace Ink_Canvas.Plugins
                 }
                 else if (Application.Current?.MainWindow is MainWindow mw)
                 {
-                    mw.Dispatcher.BeginInvoke(new Action(mw.RebuildBoardToolbar),
+                    mw.Dispatcher.BeginInvoke(new Action(mw.RebuildPluginToolbars),
                         System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
             }
@@ -2242,7 +2229,7 @@ namespace Ink_Canvas.Plugins
                 }
                 else if (Application.Current?.MainWindow is MainWindow mw)
                 {
-                    mw.Dispatcher.BeginInvoke(new Action(mw.RebuildToolbar),
+                    mw.Dispatcher.BeginInvoke(new Action(mw.RebuildPluginToolbars),
                         System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
             }
