@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        architecture: [x86, x64, ARM64]
+        architecture: [AnyCPU, x86, x64, ARM64]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
