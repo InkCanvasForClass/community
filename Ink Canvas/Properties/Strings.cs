@@ -1334,6 +1334,8 @@ namespace Ink_Canvas.Properties
             dict["PauseAutoUpdate_Title"] = ("UpdateStrings", "PauseAutoUpdate_Title");
             dict["PauseAutoUpdate_SelectDuration"] = ("UpdateStrings", "PauseAutoUpdate_SelectDuration");
             dict["PauseAutoUpdate_Days"] = ("UpdateStrings", "PauseAutoUpdate_Days");
+            dict["PauseAutoUpdate_NoPause"] = ("UpdateStrings", "PauseAutoUpdate_NoPause");
+            dict["PauseAutoUpdate_Never"] = ("UpdateStrings", "PauseAutoUpdate_Never");
             dict["FixVersion_ConfirmBody"] = ("UpdateStrings", "FixVersion_ConfirmBody");
             dict["FixVersion_ConfirmTitle"] = ("UpdateStrings", "FixVersion_ConfirmTitle");
             dict["FixVersion_InProgress"] = ("UpdateStrings", "FixVersion_InProgress");

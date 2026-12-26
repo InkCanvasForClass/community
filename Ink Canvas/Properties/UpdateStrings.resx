@@ -246,6 +246,12 @@
   <data name="PauseAutoUpdate_Days" xml:space="preserve">
     <value>{0} 天</value>
   </data>
+  <data name="PauseAutoUpdate_NoPause" xml:space="preserve">
+    <value>不暂停（继续自动更新）</value>
+  </data>
+  <data name="PauseAutoUpdate_Never" xml:space="preserve">
+    <value>永不自动更新（关闭自动检查更新）</value>
+  </data>
   <data name="FixVersion_ConfirmBody" xml:space="preserve">
     <value>此操作将下载当前选择通道的最新版本并安装，软件将自动关闭并更新。
 

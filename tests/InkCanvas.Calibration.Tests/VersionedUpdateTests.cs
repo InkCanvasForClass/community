@@ -28,6 +28,7 @@ namespace InkCanvas.Calibration.Tests
             BuildPlanOnlyDownloadsChangedFiles();
             ArchiveRangeExtractionMatchesZipEntry();
             StageVersionOnlyRequestsChangedArchiveEntries();
+            StageVersionReusesAnAlreadyInstalledTargetWithoutDownload();
             PreparedInstallAndStateFilesRoundTrip();
             RetainedOldVersionsSettingIsClamped();
             InstalledVersionsListAndCleanupRespectRetentionAndProtection();
@@ -450,6 +451,81 @@ namespace InkCanvas.Calibration.Tests
                     stableData.SequenceEqual(File.ReadAllBytes(Path.Combine(root, $"app-{version}", "Stable.dll"))),
                     "unchanged DLL reused locally");
                 AssertEqual(true, VersionedUpdateManager.IsPreparedInstall(version), "staged version is ready to install");
+            }
+            finally
+            {
+                App.RootPath = previousRoot;
+                App.InstallRootPath = previousInstallRoot;
+            }
+        }
+
+        private static void StageVersionReusesAnAlreadyInstalledTargetWithoutDownload()
+        {
+            string root = CreateCaseDirectory("stage-existing");
+            string dataRoot = Path.Combine(root, "data");
+            string previousRoot = App.RootPath;
+            string previousInstallRoot = App.InstallRootPath;
+            try
+            {
+                App.InstallRootPath = root;
+                App.RootPath = dataRoot;
+                const string version = "1.8.1.6";
+                string currentRuntime = Path.Combine(root, "app-1.8.1.5");
+                Directory.CreateDirectory(currentRuntime);
+                string launcherPath = AppPaths.GetLauncherPath(root);
+                string targetEntryPoint = AppPaths.GetVersionedEntryPoint(root, version);
+                string targetLibraryPath = Path.Combine(
+                    AppPaths.GetVersionedAppDirectory(root, version),
+                    "Lib.dll");
+                WriteTestFile(launcherPath, "launcher-same");
+                WriteTestFile(targetEntryPoint, "entry-same");
+                WriteTestFile(targetLibraryPath, "library-same");
+
+                var manifest = new VersionedUpdateManifest
+                {
+                    SchemaVersion = 1,
+                    Version = version,
+                    Branch = "net10",
+                    Architecture = "x64",
+                    Runtime = "framework-dependent",
+                    PackageName = $"InkCanvasForClass.CE.{version}-x64-net10.zip",
+                    PackageSha256 = ComputeSha256(Array.Empty<byte>()),
+                    EntryPoint = $"app-{version}/InkCanvasForClass.exe",
+                    Launcher = "InkCanvasForClass.exe"
+                };
+                manifest.Files.Add(CreateFile(
+                    "InkCanvasForClass.exe",
+                    "InkCanvasForClass.exe",
+                    launcherPath));
+                manifest.Files.Add(CreateFile(
+                    $"app-{version}/InkCanvasForClass.exe",
+                    $"app-{version}/InkCanvasForClass.exe",
+                    targetEntryPoint));
+                manifest.Files.Add(CreateFile(
+                    $"app-{version}/Lib.dll",
+                    $"app-{version}/Lib.dll",
+                    targetLibraryPath));
+
+                var handler = new FailingHttpHandler();
+                using var client = new HttpClient(handler);
+                bool staged = VersionedUpdateManager.StageVersionAsync(
+                    root,
+                    dataRoot,
+                    version,
+                    manifest,
+                    client,
+                    "https://example.test/full-package.zip",
+                    null,
+                    CancellationToken.None,
+                    currentRuntime).GetAwaiter().GetResult();
+
+                AssertEqual(true, staged, "existing installed target should stage without network");
+                AssertEqual(0, handler.RequestCount,
+                    "already installed target with matching hashes must not download any file");
+                AssertEqual("library-same", File.ReadAllText(targetLibraryPath),
+                    "existing target file should remain intact");
+                AssertEqual(true, VersionedUpdateManager.IsPreparedInstall(version),
+                    "already installed target should be prepared for local activation");
             }
             finally
             {
@@ -1142,6 +1218,19 @@ namespace InkCanvas.Calibration.Tests
                 };
                 response.Content.Headers.ContentRange = new ContentRangeHeaderValue(start, end, _data.Length);
                 return Task.FromResult(response);
+            }
+        }
+
+        private sealed class FailingHttpHandler : HttpMessageHandler
+        {
+            public int RequestCount { get; private set; }
+
+            protected override Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request,
+                CancellationToken cancellationToken)
+            {
+                RequestCount++;
+                throw new InvalidOperationException("No network request expected when target is already installed");
             }
         }
 

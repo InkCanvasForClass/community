@@ -176,6 +176,10 @@ namespace Ink_Canvas.Properties
 
         public static string PauseAutoUpdate_Days => ResourceManager.GetString(nameof(PauseAutoUpdate_Days), _resourceCulture);
 
+        public static string PauseAutoUpdate_NoPause => ResourceManager.GetString(nameof(PauseAutoUpdate_NoPause), _resourceCulture);
+
+        public static string PauseAutoUpdate_Never => ResourceManager.GetString(nameof(PauseAutoUpdate_Never), _resourceCulture);
+
         public static string FixVersion_ConfirmBody => ResourceManager.GetString(nameof(FixVersion_ConfirmBody), _resourceCulture);
 
         public static string FixVersion_ConfirmTitle => ResourceManager.GetString(nameof(FixVersion_ConfirmTitle), _resourceCulture);

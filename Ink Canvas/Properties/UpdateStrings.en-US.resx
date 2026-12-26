@@ -246,6 +246,12 @@
   <data name="PauseAutoUpdate_Days" xml:space="preserve">
     <value>{0} days</value>
   </data>
+  <data name="PauseAutoUpdate_NoPause" xml:space="preserve">
+    <value>Do not pause (keep automatic updates)</value>
+  </data>
+  <data name="PauseAutoUpdate_Never" xml:space="preserve">
+    <value>Never auto-update (turn off automatic update checks)</value>
+  </data>
   <data name="FixVersion_ConfirmBody" xml:space="preserve">
     <value>This will download and install the latest version from the current channel. The app will close and update automatically.
 

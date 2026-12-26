@@ -551,18 +551,6 @@ namespace Ink_Canvas.Helpers
                     },
                     new UpdateLineGroup
                     {
-                        GroupName = "智教联盟",
-                        DownloadUrlFormat = "https://get.smart-teach.cn/d/Ningbo-S3/shared/jiangling/community/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "inkeys",
-                        DownloadUrlFormat = "https://iccce.inkeys.top/Release/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
                         GroupName = "cnb",
                         VersionUrl = "https://cnb.cool/InkCanvasForClass/community/-/releases",
                         DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
@@ -615,18 +603,6 @@ namespace Ink_Canvas.Helpers
                     },
                     new UpdateLineGroup
                     {
-                        GroupName = "智教联盟",
-                        DownloadUrlFormat = "https://get.smart-teach.cn/d/Ningbo-S3/shared/jiangling/community-beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "inkeys",
-                        DownloadUrlFormat = "https://iccce.inkeys.top/Beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
                         GroupName = "cnb",
                         VersionUrl = "https://cnb.cool/InkCanvasForClass/community-beta/-/releases",
                         DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community-beta/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
@@ -676,18 +652,6 @@ namespace Ink_Canvas.Helpers
                         DownloadUrlFormat = "https://github.com/InkCanvasForClass/community-beta/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
                         LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md",
                         SupportsIncrementalDownload = true
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "智教联盟",
-                        DownloadUrlFormat = "https://get.smart-teach.cn/d/Ningbo-S3/shared/jiangling/community-beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
-                    },
-                    new UpdateLineGroup
-                    {
-                        GroupName = "inkeys",
-                        DownloadUrlFormat = "https://iccce.inkeys.top/Beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
                     new UpdateLineGroup
                     {
@@ -866,37 +830,12 @@ namespace Ink_Canvas.Helpers
 
         private static string GetLineGroupTestUrl(UpdateLineGroup group)
         {
-            if (!string.IsNullOrWhiteSpace(group.VersionUrl))
-            {
-                return group.VersionUrl;
-            }
-
-            if (group.GroupName == "智教联盟" || group.GroupName == "inkeys" || group.GroupName == "cnb")
-            {
-                try
-                {
-                    if (!string.IsNullOrEmpty(group.DownloadUrlFormat))
-                    {
-                        var testUrl = group.DownloadUrlFormat.Replace("{0}", "test");
-                        return AppendUpdatePackageSuffixBeforeZipExtension(testUrl);
-                    }
-                }
-                catch
-                {
-                    return null;
-                }
-            }
-
-            return group.VersionUrl;
+            return group?.VersionUrl;
         }
 
         private static async Task<(UpdateLineGroup group, long delay)> MeasureLineGroupDelayAsync(UpdateLineGroup group, string testUrl)
         {
-            var usesDownloadProbe = string.IsNullOrWhiteSpace(group.VersionUrl) &&
-                (group.GroupName == "智教联盟" || group.GroupName == "inkeys" || group.GroupName == "cnb");
-            var delay = usesDownloadProbe
-                ? await GetDownloadUrlDelay(testUrl)
-                : await GetUrlDelay(testUrl);
+            var delay = await GetUrlDelay(testUrl);
             return (group, delay);
         }
 
@@ -1000,52 +939,6 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private static async Task<long> GetDownloadUrlDelay(string url)
-        {
-            try
-            {
-                var osVersion = Environment.OSVersion;
-                bool isWindows7 = osVersion.Version.Major == 6 && osVersion.Version.Minor == 1;
-
-                if (isWindows7)
-                {
-                    using (var handler = new HttpClientHandler())
-                    {
-                        handler.ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
-                            // 只放行"已构建链但系统报 RemoteCertificateChainErrors（含过期/未吊销检查受限）"；
-                            // 链不信任、主机名不匹配、UntrustedRoot 等严格错误继续走系统校验，
-                            // 避免 MITM 在客户端网络内任意注入"更新包"。
-                            sslPolicyErrors == System.Net.Security.SslPolicyErrors.None
-                            || sslPolicyErrors == System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors;
-
-                        using (var client = new HttpClient(handler))
-                        {
-                            client.Timeout = TimeSpan.FromSeconds(5);
-                            var sw = Stopwatch.StartNew();
-                            var resp = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, url));
-                            sw.Stop();
-                            return sw.ElapsedMilliseconds;
-                        }
-                    }
-                }
-                else
-                {
-                    using (var client = new HttpClient())
-                    {
-                        client.Timeout = TimeSpan.FromSeconds(5);
-                        var sw = Stopwatch.StartNew();
-                        var resp = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, url));
-                        sw.Stop();
-                        return sw.ElapsedMilliseconds;
-                    }
-                }
-            }
-            catch
-            {
-                return -1;
-            }
-        }
-
         internal static string ExtractHighestVersionFromCnbPageHtml(string html)
         {
             if (string.IsNullOrEmpty(html)) return null;
@@ -1093,6 +986,8 @@ namespace Ink_Canvas.Helpers
         // 获取远程版本号
         private static async Task<string> GetRemoteVersion(string fileUrl)
         {
+            if (string.IsNullOrWhiteSpace(fileUrl)) return null;
+
             // 检测是否为Windows 7
             var osVersion = Environment.OSVersion;
             bool isWindows7 = osVersion.Version.Major == 6 && osVersion.Version.Minor == 1;
@@ -1741,43 +1636,6 @@ namespace Ink_Canvas.Helpers
             return await DownloadSetupFileWithFallback(version, new List<UpdateLineGroup> { group });
         }
 
-        // 获取智教联盟真实下载地址
-        private static async Task<string> GetZhijiaoRealDownloadUrl(string url)
-        {
-            try
-            {
-                using (var handler = new HttpClientHandler { AllowAutoRedirect = false })
-                using (var client = new HttpClient(handler))
-                {
-                    client.Timeout = RequestTimeout;
-                    var resp = await client.GetAsync(url);
-                    // 优先取Location头
-                    if (resp.StatusCode == HttpStatusCode.Found || resp.StatusCode == HttpStatusCode.Redirect || resp.StatusCode == HttpStatusCode.MovedPermanently)
-                    {
-                        if (resp.Headers.Location != null)
-                        {
-                            var realUrl = resp.Headers.Location.ToString();
-                            if (realUrl.Contains(" ")) realUrl = realUrl.Replace(" ", "%20");
-                            return realUrl;
-                        }
-                    }
-                    // 有些服务器直接返回真实地址在内容里
-                    var content = await resp.Content.ReadAsStringAsync();
-                    if (Uri.IsWellFormedUriString(content.Trim(), UriKind.Absolute))
-                    {
-                        var realUrl = content.Trim();
-                        if (realUrl.Contains(" ")) realUrl = realUrl.Replace(" ", "%20");
-                        return realUrl;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"AutoUpdate | 获取智教联盟真实下载地址失败: {ex.Message}", LogHelper.LogType.Error);
-            }
-            return null;
-        }
-
         internal static string BuildManifestUrlFromPackageUrl(string packageUrl)
         {
             if (string.IsNullOrWhiteSpace(packageUrl)) return null;
@@ -2125,25 +1983,6 @@ namespace Ink_Canvas.Helpers
                     {
                         LogHelper.WriteLogToFile($"AutoUpdate | 线路组 {group.GroupName} 缺少下载地址，跳过", LogHelper.LogType.Warning);
                         continue;
-                    }
-                    // 智教联盟需要先获取真实下载地址
-                    if (group.GroupName == "智教联盟")
-                    {
-                        LogHelper.WriteLogToFile($"AutoUpdate | 获取智教联盟真实下载地址: {url}");
-                        var realUrl = await GetZhijiaoRealDownloadUrl(url);
-                        if (string.IsNullOrEmpty(realUrl))
-                        {
-                            LogHelper.WriteLogToFile("AutoUpdate | 智教联盟真实下载地址获取失败，跳过", LogHelper.LogType.Warning);
-                            progressCallback?.Invoke(0, "智教联盟真实下载地址获取失败，跳过");
-                            continue;
-                        }
-                        url = realUrl;
-                        LogHelper.WriteLogToFile($"AutoUpdate | 智教联盟真实下载地址: {url}");
-                    }
-                    // inkeys线路组直接使用下载地址，无需特殊处理
-                    else if (group.GroupName == "inkeys")
-                    {
-                        LogHelper.WriteLogToFile($"AutoUpdate | 使用inkeys线路组下载地址: {url}");
                     }
                     LogHelper.WriteLogToFile($"AutoUpdate | 尝试从线路组 {group.GroupName} 下载: {url}");
 

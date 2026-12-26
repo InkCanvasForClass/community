@@ -233,11 +233,17 @@ namespace InkCanvas.Calibration.Tests
                 Check(groups.All(group =>
                     !ContainsHost(group.VersionUrl, "bgithub.xyz") &&
                     !ContainsHost(group.VersionUrl, "kkgithub.com") &&
+                    !ContainsHost(group.VersionUrl, "smart-teach.cn") &&
+                    !ContainsHost(group.VersionUrl, "iccce.inkeys.top") &&
                     !ContainsHost(group.DownloadUrlFormat, "bgithub.xyz") &&
                     !ContainsHost(group.DownloadUrlFormat, "kkgithub.com") &&
+                    !ContainsHost(group.DownloadUrlFormat, "smart-teach.cn") &&
+                    !ContainsHost(group.DownloadUrlFormat, "iccce.inkeys.top") &&
                     !ContainsHost(group.LogUrl, "bgithub.xyz") &&
-                    !ContainsHost(group.LogUrl, "kkgithub.com")),
-                    $"{channel} channel still references a dead GitHub accelerator");
+                    !ContainsHost(group.LogUrl, "kkgithub.com") &&
+                    !ContainsHost(group.LogUrl, "smart-teach.cn") &&
+                    !ContainsHost(group.LogUrl, "iccce.inkeys.top")),
+                    $"{channel} channel still references a dead download source");
 
                 foreach (string name in new[]
                          {
@@ -247,13 +253,8 @@ namespace InkCanvas.Calibration.Tests
                     var group = groups.Single(g => g.GroupName == name);
                     Check(group.SupportsIncrementalDownload,
                         $"{channel}/{name} should opt into Range incremental downloads");
-                }
-
-                foreach (string name in new[] { "智教联盟", "inkeys" })
-                {
-                    var group = groups.Single(g => g.GroupName == name);
-                    Check(!group.SupportsIncrementalDownload,
-                        $"{channel}/{name} must stay out of the incremental phase");
+                    Check(!string.IsNullOrWhiteSpace(group.VersionUrl),
+                        $"{channel}/{name} should provide its own version probe URL");
                 }
 
                 var cnbGroup = groups.Single(g => g.GroupName == "cnb");
@@ -282,8 +283,8 @@ namespace InkCanvas.Calibration.Tests
             {
                 new AutoUpdateHelper.UpdateLineGroup
                 {
-                    GroupName = "智教联盟",
-                    DownloadUrlFormat = "https://get.smart-teach.cn/InkCanvasForClass.CE.{0}.zip"
+                    GroupName = "普通整包镜像",
+                    DownloadUrlFormat = "https://example.test/InkCanvasForClass.CE.{0}.zip"
                 },
                 new AutoUpdateHelper.UpdateLineGroup
                 {

@@ -19,6 +19,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 {
     public partial class UpdatePage : SettingsPageBase
     {
+        private const int RollbackCancelled = -1;
+        private const int RollbackNeverAutoUpdate = -2;
+
         private enum UpdateUiState
         {
             Idle,
@@ -1135,12 +1138,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (isRollback)
             {
                 int days = await AskPauseDaysAsync();
-                if (days < 0)
+                if (days == RollbackCancelled)
                 {
                     LogHelper.WriteLogToFile("InstalledVersion | 用户取消了本地版本回退");
                     return;
                 }
-                ApplyRollbackPauseDays(days);
+                ApplyAutoUpdatePolicyAfterRollback(days);
             }
             else
             {
@@ -1180,20 +1183,33 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             Application.Current.Shutdown();
         }
 
-        private static void ApplyRollbackPauseDays(int days)
+        private void ApplyAutoUpdatePolicyAfterRollback(int days)
         {
-            if (days == 0)
+            Startup startup = SettingsManager.Settings.Startup;
+            if (days == RollbackNeverAutoUpdate)
             {
-                SettingsManager.Settings.Startup.AutoUpdatePauseUntilDate = "";
+                startup.IsAutoUpdate = false;
+                startup.IsAutoUpdateWithSilence = false;
+                startup.AutoUpdatePauseUntilDate = "";
+                LogHelper.WriteLogToFile("InstalledVersion | 用户选择永不自动更新，已关闭自动检查更新");
+            }
+            else if (days == 0)
+            {
+                startup.AutoUpdatePauseUntilDate = "";
             }
             else
             {
                 DateTime pauseUntilDate = DateTime.Now.AddDays(days);
-                SettingsManager.Settings.Startup.AutoUpdatePauseUntilDate = pauseUntilDate.ToString("yyyy-MM-dd");
+                startup.AutoUpdatePauseUntilDate = pauseUntilDate.ToString("yyyy-MM-dd");
                 LogHelper.WriteLogToFile(
                     $"InstalledVersion | 本地回退后暂停自动更新 {days} 天，截止日期: {pauseUntilDate:yyyy-MM-dd}");
             }
             SettingsManager.SaveSettingsToFile();
+
+            if (CardAutoUpdate != null)
+                CardAutoUpdate.IsOn = startup.IsAutoUpdate;
+            if (CardSilentUpdate != null)
+                CardSilentUpdate.IsOn = startup.IsAutoUpdateWithSilence;
         }
 
         private async void CleanupOldVersionsButton_Click(object sender, RoutedEventArgs e)
@@ -1393,23 +1409,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (_selectedHistoricalItem == null) return;
 
             int days = await AskPauseDaysAsync();
-            if (days < 0)
+            if (days == RollbackCancelled)
             {
                 LogHelper.WriteLogToFile("HistoryRollback | 用户取消了回滚操作");
                 return;
             }
 
-            if (days == 0)
-            {
-                MainWindow.Settings.Startup.AutoUpdatePauseUntilDate = "";
-            }
-            else
-            {
-                DateTime pauseUntilDate = DateTime.Now.AddDays(days);
-                MainWindow.Settings.Startup.AutoUpdatePauseUntilDate = pauseUntilDate.ToString("yyyy-MM-dd");
-                LogHelper.WriteLogToFile($"HistoryRollback | 用户选择暂停自动更新 {days} 天，截止日期: {pauseUntilDate:yyyy-MM-dd}");
-            }
-            MainWindow.SaveSettingsToFile();
+            ApplyAutoUpdatePolicyAfterRollback(days);
 
             LogHelper.WriteLogToFile($"HistoryRollback | 用户确认回滚，目标版本: {_selectedHistoricalItem.Version}");
             RollbackButton.IsEnabled = false;
@@ -1479,10 +1485,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Height = 36,
                 HorizontalAlignment = HorizontalAlignment.Left
             };
-            for (int i = 0; i <= 7; i++)
+            daysComboBox.Items.Add(new ComboBoxItem
+            {
+                Content = UpdateStrings.PauseAutoUpdate_NoPause,
+                Tag = 0
+            });
+            for (int i = 1; i <= 7; i++)
             {
                 daysComboBox.Items.Add(new ComboBoxItem { Content = string.Format(UpdateStrings.PauseAutoUpdate_Days, i), Tag = i });
             }
+            daysComboBox.Items.Add(new ComboBoxItem
+            {
+                Content = UpdateStrings.PauseAutoUpdate_Never,
+                Tag = RollbackNeverAutoUpdate
+            });
             daysComboBox.SelectedIndex = 0;
 
             panel.Children.Add(textBlock);
@@ -1490,7 +1506,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             dialog.Content = panel;
 
             var result = await dialog.ShowAsync();
-            if (result != ContentDialogResult.Primary) return -1;
+            if (result != ContentDialogResult.Primary) return RollbackCancelled;
 
             if (daysComboBox.SelectedItem is ComboBoxItem cbi && cbi.Tag is int days)
                 return days;
