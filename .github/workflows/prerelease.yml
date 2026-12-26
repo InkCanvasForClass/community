@@ -555,54 +555,8 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  sign:
-    needs: [prepare, build]
-    if: success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - name: Download Build Artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: build-files-${{ needs.prepare.outputs.version }}-*
-          merge-multiple: false
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-
-      - name: Sign release artifacts with sigstore-python
-        uses: sigstore/gh-action-sigstore-python@v3.3.0
-        with:
-          inputs: |
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64.zip
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained.zip
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained.Setup.exe
-          release-signing-artifacts: true
-          upload-signing-artifacts: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Signed Artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: signed-files-${{ needs.prepare.outputs.version }}
-          path: |
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/*.sigstore.json
-
   release:
-    needs: [prepare, build, sign]
+    needs: [prepare, build]
     if: success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
     runs-on: ubuntu-slim
     permissions:
@@ -616,12 +570,6 @@ jobs:
         with:
           pattern: build-files-${{ needs.prepare.outputs.version }}-*
           merge-multiple: true
-
-      - name: Download Signed Artifacts (if exists)
-        uses: actions/download-artifact@v8
-        with:
-          name: signed-files-${{ needs.prepare.outputs.version }}
-        continue-on-error: true
 
       - name: Create enhanced changelog with file table
         id: enhanced_changelog
@@ -662,12 +610,6 @@ jobs:
             fileTable+=$'| '"$(basename "$f")"$' | '"$fileSize"$' bytes |\n'
           done
 
-          for f in build-files-"$version"-*/*.sigstore.json; do
-            [ -f "$f" ] || continue
-            fileSize=$(wc -c < "$f")
-            fileTable+=$'| '"$(basename "$f")"$' | '"$fileSize"$' bytes |\n'
-          done
-
           fileTable+=$'\n*文件大小信息由GitHub Actions自动生成*\n'
 
           # 将表格附加到原始changelog
@@ -701,7 +643,6 @@ jobs:
           files: |
             InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*.zip
             InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-*/*.sigstore.json
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
