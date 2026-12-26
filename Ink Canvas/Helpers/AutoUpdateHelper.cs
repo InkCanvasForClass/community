@@ -1138,6 +1138,7 @@ namespace Ink_Canvas.Helpers
                 using (var client = new HttpClient())
                 {
                     client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
+                    client.Timeout = RequestTimeout;
                     LogHelper.WriteLogToFile("AutoUpdate | 使用GitHub API调用");
                     var response = await client.GetStringAsync(apiUrl);
                     var releases = JArray.Parse(response);
@@ -1178,6 +1179,7 @@ namespace Ink_Canvas.Helpers
                 using (var client = new HttpClient())
                 {
                     client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
+                    client.Timeout = RequestTimeout;
                     LogHelper.WriteLogToFile($"AutoUpdate | 使用GitHub API调用: {apiUrl}");
                     var response = await client.GetStringAsync(apiUrl);
                     var releases = JArray.Parse(response);
@@ -2076,6 +2078,7 @@ namespace Ink_Canvas.Helpers
                 using (var client = new HttpClient())
                 {
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+                    client.Timeout = RequestTimeout;
                     var req = new HttpRequestMessage(HttpMethod.Head, fileUrl);
                     req.Headers.Range = new RangeHeaderValue(0, 0);
                     var resp = await client.SendAsync(req);
@@ -2518,6 +2521,7 @@ namespace Ink_Canvas.Helpers
             {
                 using (var client = new HttpClient())
                 {
+                    client.Timeout = RequestTimeout;
                     var req = new HttpRequestMessage(HttpMethod.Head, fileUrl);
                     var resp = await client.SendAsync(req);
                     if (resp.IsSuccessStatusCode && resp.Content.Headers.ContentLength.HasValue)
@@ -3483,6 +3487,7 @@ namespace Ink_Canvas.Helpers
                 using (var client = new HttpClient())
                 {
                     client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
+                    client.Timeout = RequestTimeout;
                     LogHelper.WriteLogToFile("AutoUpdate | 使用GitHub API调用");
                     var response = await client.GetStringAsync(apiUrl);
                     var arr = JArray.Parse(response);
