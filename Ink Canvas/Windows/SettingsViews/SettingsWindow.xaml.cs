@@ -1392,6 +1392,12 @@ namespace Ink_Canvas.Windows.SettingsViews
                     if (type == typeof(PluginSettingsPage))
                         continue;
 
+                    // These two pages have the most expensive synchronous constructors in the
+                    // measured settings-page set. Keep them lazy so background preloading cannot
+                    // monopolize the UI dispatcher; NavigateToPage creates and caches them on first use.
+                    if (type == typeof(UpdatePage) || type == typeof(AutomationWorkflowPage))
+                        continue;
+
                     try
                     {
                         if (!_pages.ContainsKey(tag))
