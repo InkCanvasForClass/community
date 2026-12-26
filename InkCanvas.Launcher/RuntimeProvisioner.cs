@@ -1,0 +1,478 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace InkCanvas.Launcher
+{
+    internal static partial class Program
+    {
+        private const string RuntimeDirectoryName = "runtime";
+        private const string RuntimeInstallZipArg = "--runtime-install-zip=";
+        private const string RuntimeRootArg = "--runtime-root=";
+        private const string RuntimeErrorFileArg = "--runtime-error-file=";
+        private const long MaxRuntimeArchiveBytes = 512L * 1024 * 1024;
+        private const int MaxRuntimeArchiveEntries = 20000;
+
+        private static bool TryHandleElevatedRuntimeInstall(string[] args, out int exitCode)
+        {
+            exitCode = 0;
+            string zipPath = GetArgumentValue(args, RuntimeInstallZipArg);
+            if (string.IsNullOrWhiteSpace(zipPath))
+                return false;
+
+            string runtimeRoot = GetArgumentValue(args, RuntimeRootArg);
+            string errorFile = GetArgumentValue(args, RuntimeErrorFileArg);
+            try
+            {
+                if (string.IsNullOrWhiteSpace(runtimeRoot))
+                    throw new InvalidOperationException("runtime 安装缺少目标目录");
+                InstallRuntimeZip(zipPath, runtimeRoot);
+                exitCode = 0;
+            }
+            catch (Exception ex)
+            {
+                exitCode = 1;
+                if (!string.IsNullOrWhiteSpace(errorFile))
+                {
+                    try { File.WriteAllText(errorFile, ex.ToString(), Encoding.UTF8); }
+                    catch { }
+                }
+            }
+            return true;
+        }
+
+        private static void EnsureRuntimeAvailable(
+            string installRoot,
+            string entryPoint,
+            string[] args,
+            out string privateRuntimeRoot,
+            out string[] forwardedArgs)
+        {
+            privateRuntimeRoot = null;
+            var explicitZips = new List<string>();
+            var forwarded = new List<string>();
+            foreach (string arg in args ?? Array.Empty<string>())
+            {
+                if (!string.IsNullOrWhiteSpace(arg)
+                    && !arg.StartsWith("--", StringComparison.Ordinal)
+                    && arg.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                    && File.Exists(arg))
+                {
+                    explicitZips.Add(Path.GetFullPath(arg));
+                }
+                else
+                {
+                    forwarded.Add(arg);
+                }
+            }
+            forwardedArgs = forwarded.ToArray();
+
+            if (IsSelfContainedApp(entryPoint))
+            {
+                if (explicitZips.Count > 0)
+                    throw new InvalidOperationException("当前应用是自包含版本，不需要安装 runtime zip。");
+                return;
+            }
+
+            string rid = GetRuntimeRid();
+            string runtimeRoot = Path.Combine(installRoot, RuntimeDirectoryName, rid);
+            if (TryFindInstalledRuntime(runtimeRoot, out _))
+            {
+                privateRuntimeRoot = runtimeRoot;
+                if (explicitZips.Count > 0)
+                    InstallRuntimeZipWithFallback(explicitZips[0], runtimeRoot, installRoot);
+                return;
+            }
+
+            var errors = new List<string>();
+            if (explicitZips.Count > 0)
+            {
+                foreach (string zipPath in explicitZips)
+                {
+                    try
+                    {
+                        InstallRuntimeZipWithFallback(zipPath, runtimeRoot, installRoot);
+                        privateRuntimeRoot = runtimeRoot;
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add($"{Path.GetFileName(zipPath)}: {ex.Message}");
+                    }
+                }
+                throw new InvalidDataException("runtime zip 安装失败：\r\n" + string.Join("\r\n", errors));
+            }
+
+            List<string> candidates = FindRuntimeZipCandidates(installRoot, rid);
+            foreach (string zipPath in candidates)
+            {
+                try
+                {
+                    InstallRuntimeZipWithFallback(zipPath, runtimeRoot, installRoot);
+                    privateRuntimeRoot = runtimeRoot;
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{Path.GetFileName(zipPath)}: {ex.Message}");
+                }
+            }
+
+            if (candidates.Count > 0)
+                throw new InvalidDataException("软件目录中的 runtime zip 无法安装：\r\n" + string.Join("\r\n", errors));
+
+            if (TryFindGlobalRuntime(out _))
+                return;
+
+            throw new FileNotFoundException(
+                "未找到 .NET 10 运行时。请下载对应架构的 runtime zip 放到软件目录（与 InkCanvasForClass.exe 同级）后重新启动，或把 runtime zip 拖到启动器上。");
+        }
+
+        private static void ApplyRuntimeEnvironment(ProcessStartInfo startInfo, string privateRuntimeRoot)
+        {
+            if (string.IsNullOrWhiteSpace(privateRuntimeRoot))
+                return;
+
+            startInfo.Environment["DOTNET_ROOT"] = privateRuntimeRoot;
+            string architectureVariable = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X86 => "DOTNET_ROOT_X86",
+                Architecture.Arm64 => "DOTNET_ROOT_ARM64",
+                _ => "DOTNET_ROOT_X64"
+            };
+            startInfo.Environment[architectureVariable] = privateRuntimeRoot;
+            startInfo.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";
+        }
+
+        private static bool IsSelfContainedApp(string entryPoint)
+        {
+            string appDirectory = Path.GetDirectoryName(entryPoint);
+            return !string.IsNullOrWhiteSpace(appDirectory)
+                && File.Exists(Path.Combine(appDirectory, "coreclr.dll"))
+                && File.Exists(Path.Combine(appDirectory, "hostfxr.dll"));
+        }
+
+        private static string GetRuntimeRid()
+        {
+            return RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X86 => "win-x86",
+                Architecture.Arm64 => "win-arm64",
+                Architecture.X64 => "win-x64",
+                _ => throw new PlatformNotSupportedException("不支持的运行时架构")
+            };
+        }
+
+        private static string GetArchitectureToken()
+        {
+            return RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X86 => "x86",
+                Architecture.Arm64 => "arm64",
+                _ => "x64"
+            };
+        }
+
+        private static bool TryFindInstalledRuntime(string runtimeRoot, out Version bestVersion)
+        {
+            bestVersion = null;
+            try
+            {
+                string netCoreRoot = Path.Combine(runtimeRoot, "shared", "Microsoft.NETCore.App");
+                string desktopRoot = Path.Combine(runtimeRoot, "shared", "Microsoft.WindowsDesktop.App");
+                string fxrRoot = Path.Combine(runtimeRoot, "host", "fxr");
+                if (!Directory.Exists(netCoreRoot) || !Directory.Exists(desktopRoot) || !Directory.Exists(fxrRoot))
+                    return false;
+
+                foreach (string directory in Directory.EnumerateDirectories(netCoreRoot))
+                {
+                    string versionName = Path.GetFileName(directory);
+                    if (!Version.TryParse(versionName, out Version version) || version.Major != 10)
+                        continue;
+                    if (!File.Exists(Path.Combine(directory, "coreclr.dll")))
+                        continue;
+                    if (!File.Exists(Path.Combine(desktopRoot, versionName, "PresentationFramework.dll")))
+                        continue;
+                    if (!File.Exists(Path.Combine(fxrRoot, versionName, "hostfxr.dll")))
+                        continue;
+                    if (bestVersion == null || version > bestVersion)
+                        bestVersion = version;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+            return bestVersion != null;
+        }
+
+        private static bool TryFindGlobalRuntime(out Version version)
+        {
+            version = null;
+            var roots = new List<string>();
+            string dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+            if (!string.IsNullOrWhiteSpace(dotnetRoot))
+                roots.Add(dotnetRoot);
+            string architectureVariable = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X86 => "DOTNET_ROOT_X86",
+                Architecture.Arm64 => "DOTNET_ROOT_ARM64",
+                _ => "DOTNET_ROOT_X64"
+            };
+            string architectureRoot = Environment.GetEnvironmentVariable(architectureVariable);
+            if (!string.IsNullOrWhiteSpace(architectureRoot))
+                roots.Add(architectureRoot);
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            if (!string.IsNullOrWhiteSpace(programFiles))
+                roots.Add(Path.Combine(programFiles, "dotnet"));
+            foreach (string root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (TryFindInstalledRuntime(root, out version))
+                    return true;
+            }
+            return false;
+        }
+
+        private static List<string> FindRuntimeZipCandidates(string installRoot, string rid)
+        {
+            if (!Directory.Exists(installRoot))
+                return new List<string>();
+            string arch = GetArchitectureToken();
+            return Directory.EnumerateFiles(installRoot, "*.zip", SearchOption.TopDirectoryOnly)
+                .Where(path => Path.GetFileName(path).IndexOf("runtime", StringComparison.OrdinalIgnoreCase) >= 0)
+                .OrderByDescending(path =>
+                {
+                    string name = Path.GetFileName(path);
+                    return name.IndexOf(rid, StringComparison.OrdinalIgnoreCase) >= 0
+                        || name.IndexOf(arch, StringComparison.OrdinalIgnoreCase) >= 0;
+                })
+                .ThenBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static void InstallRuntimeZipWithFallback(string zipPath, string runtimeRoot, string installRoot)
+        {
+            try
+            {
+                InstallRuntimeZip(zipPath, runtimeRoot);
+            }
+            catch (Exception ex) when (IsAccessDenied(ex))
+            {
+                InstallRuntimeZipElevated(zipPath, runtimeRoot, installRoot);
+            }
+        }
+
+        private static bool IsAccessDenied(Exception ex)
+        {
+            for (Exception current = ex; current != null; current = current.InnerException)
+            {
+                if (current is UnauthorizedAccessException)
+                    return true;
+                if ((current.HResult & 0xFFFF) == 5)
+                    return true;
+            }
+            return false;
+        }
+
+        private static void InstallRuntimeZipElevated(string zipPath, string runtimeRoot, string installRoot)
+        {
+            string errorFile = Path.Combine(Path.GetTempPath(),
+                $"ICC.RuntimeInstall.{Guid.NewGuid():N}.err");
+            try
+            {
+                string exePath = Environment.ProcessPath;
+                if (string.IsNullOrWhiteSpace(exePath))
+                    exePath = Process.GetCurrentProcess().MainModule.FileName;
+                var startInfo = new ProcessStartInfo(exePath)
+                {
+                    Arguments = $"{RuntimeInstallZipArg}\"{zipPath}\" {RuntimeRootArg}\"{runtimeRoot}\" {RuntimeErrorFileArg}\"{errorFile}\"",
+                    WorkingDirectory = installRoot,
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                using Process process = Process.Start(startInfo)
+                    ?? throw new InvalidOperationException("无法启动管理员 runtime 安装进程");
+                if (!process.WaitForExit(300000))
+                    throw new TimeoutException("等待管理员安装 runtime 超时");
+                if (process.ExitCode != 0)
+                {
+                    string detail = File.Exists(errorFile)
+                        ? File.ReadAllText(errorFile, Encoding.UTF8).Trim()
+                        : $"exit={process.ExitCode}";
+                    throw new InvalidOperationException("管理员安装 runtime 失败：" + detail);
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                throw new InvalidOperationException("需要管理员权限才能把 runtime 写入软件目录，已取消 UAC 授权。", ex);
+            }
+            finally
+            {
+                TryDeleteFile(errorFile);
+            }
+        }
+
+        private static void InstallRuntimeZip(string zipPath, string runtimeRoot)
+        {
+            if (!File.Exists(zipPath))
+                throw new FileNotFoundException("runtime zip 不存在", zipPath);
+
+            string normalizedRuntimeRoot = NormalizeDirectory(runtimeRoot);
+            string runtimeParent = Path.GetDirectoryName(normalizedRuntimeRoot)
+                ?? throw new InvalidOperationException("runtime 目录无效");
+            Directory.CreateDirectory(runtimeParent);
+            string staging = Path.Combine(runtimeParent, ".staging-" + Guid.NewGuid().ToString("N"));
+            bool moved = false;
+            try
+            {
+                Directory.CreateDirectory(staging);
+                ExtractRuntimeZip(zipPath, staging);
+                if (!TryFindInstalledRuntime(staging, out Version version))
+                    throw new InvalidDataException("ZIP 中缺少 .NET 10 Runtime 的 host/fxr、Microsoft.NETCore.App 或 Microsoft.WindowsDesktop.App。");
+
+                string versionName = version.ToString(3);
+                string coreclrPath = Path.Combine(
+                    staging, "shared", "Microsoft.NETCore.App", versionName, "coreclr.dll");
+                if (!MatchesCurrentArchitecture(coreclrPath))
+                    throw new InvalidDataException($"runtime zip 架构与启动器不匹配（需要 {GetRuntimeRid()}）。");
+
+                if (!Directory.Exists(normalizedRuntimeRoot))
+                {
+                    Directory.Move(staging, normalizedRuntimeRoot);
+                    moved = true;
+                }
+                else
+                {
+                    MergeRuntimeDirectory(staging, normalizedRuntimeRoot);
+                }
+
+                if (!TryFindInstalledRuntime(normalizedRuntimeRoot, out _))
+                    throw new InvalidDataException("runtime 安装后校验失败。");
+            }
+            finally
+            {
+                if (!moved)
+                    TryDeleteDirectory(staging);
+            }
+        }
+
+        private static void ExtractRuntimeZip(string zipPath, string destinationRoot)
+        {
+            using var stream = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            if (archive.Entries.Count > MaxRuntimeArchiveEntries)
+                throw new InvalidDataException("runtime zip 条目数量异常");
+
+            long totalBytes = 0;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string normalizedName = entry.FullName.Replace('\\', '/');
+                if (string.IsNullOrEmpty(normalizedName))
+                    continue;
+
+                int unixMode = (entry.ExternalAttributes >> 16) & 0xFFFF;
+                if ((unixMode & 0xF000) == 0xA000)
+                    throw new InvalidDataException("runtime zip 不允许包含符号链接");
+
+                string destination = ResolveSafeArchivePath(destinationRoot, normalizedName);
+                if (normalizedName.EndsWith("/", StringComparison.Ordinal))
+                {
+                    Directory.CreateDirectory(destination);
+                    continue;
+                }
+
+                totalBytes = checked(totalBytes + entry.Length);
+                if (totalBytes > MaxRuntimeArchiveBytes)
+                    throw new InvalidDataException("runtime zip 解压后体积过大");
+
+                string parent = Path.GetDirectoryName(destination);
+                if (!string.IsNullOrWhiteSpace(parent))
+                    Directory.CreateDirectory(parent);
+                entry.ExtractToFile(destination, overwrite: true);
+            }
+        }
+
+        private static string ResolveSafeArchivePath(string destinationRoot, string normalizedName)
+        {
+            string trimmed = normalizedName.TrimEnd('/');
+            if (string.IsNullOrWhiteSpace(trimmed)
+                || trimmed.StartsWith("/", StringComparison.Ordinal)
+                || trimmed.Contains(':'))
+                throw new InvalidDataException("runtime zip 包含非法路径");
+
+            string[] segments = trimmed.Split('/');
+            foreach (string segment in segments)
+            {
+                if (string.IsNullOrEmpty(segment) || segment == "." || segment == "..")
+                    throw new InvalidDataException("runtime zip 包含非法路径");
+            }
+
+            string candidate = Path.GetFullPath(
+                Path.Combine(destinationRoot, Path.Combine(segments)));
+            if (!IsWithin(destinationRoot, candidate))
+                throw new InvalidDataException("runtime zip 条目越出目标目录");
+            return candidate;
+        }
+
+        private static bool MatchesCurrentArchitecture(string pePath)
+        {
+            try
+            {
+                using var stream = new FileStream(pePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var reader = new BinaryReader(stream, Encoding.ASCII, leaveOpen: true);
+                if (stream.Length < 64 || reader.ReadUInt16() != 0x5A4D)
+                    return false;
+                stream.Position = 0x3C;
+                int peOffset = reader.ReadInt32();
+                if (peOffset <= 0 || peOffset + 6 > stream.Length)
+                    return false;
+                stream.Position = peOffset;
+                if (reader.ReadUInt32() != 0x00004550)
+                    return false;
+                ushort machine = reader.ReadUInt16();
+                ushort expected = RuntimeInformation.ProcessArchitecture switch
+                {
+                    Architecture.X86 => 0x014C,
+                    Architecture.Arm64 => 0xAA64,
+                    _ => 0x8664
+                };
+                return machine == expected;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void MergeRuntimeDirectory(string source, string destination)
+        {
+            foreach (string sourceFile in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(source, sourceFile);
+                string target = Path.Combine(destination, relative);
+                string parent = Path.GetDirectoryName(target);
+                if (!string.IsNullOrWhiteSpace(parent))
+                    Directory.CreateDirectory(parent);
+                File.Move(sourceFile, target, overwrite: true);
+            }
+        }
+
+        private static string GetArgumentValue(string[] args, string prefix)
+        {
+            if (args == null)
+                return null;
+            foreach (string arg in args)
+            {
+                if (arg != null && arg.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return arg.Substring(prefix.Length).Trim().Trim('"');
+            }
+            return null;
+        }
+    }
+}

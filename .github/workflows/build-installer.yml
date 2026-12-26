@@ -90,7 +90,8 @@ jobs:
           }
 
           $isSelfContained = $runtime -eq "self-contained"
-          $rid = if ($isSelfContained) { "win-$architecture" } else { "" }
+          # Runtime is shipped as a separate zip and installed privately by the launcher.
+          $rid = ""
           $mode = if ($isSelfContained) { "sc" } else { "fd" }
           $suffix = if ($isSelfContained) {
             "-$architecture-selfcontained"
@@ -113,7 +114,8 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "rid=$rid" >> $env:GITHUB_OUTPUT
           "mode=$mode" >> $env:GITHUB_OUTPUT
-          "self_contained=$($isSelfContained.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "self_contained=false" >> $env:GITHUB_OUTPUT
+          "include_runtime_zip=$($isSelfContained.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "single_file=false" >> $env:GITHUB_OUTPUT
           "setup_base_name=$setupBaseName" >> $env:GITHUB_OUTPUT
           "setup_name=$setupName" >> $env:GITHUB_OUTPUT
@@ -160,6 +162,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
+
+      - name: Stage private .NET runtime zip
+        if: steps.vars.outputs.include_runtime_zip == 'true'
+        shell: pwsh
+        env:
+          ARCHITECTURE: ${{ steps.vars.outputs.architecture }}
+          VERSION: ${{ steps.vars.outputs.version }}
+          PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
+        run: |
+          $runtimeZip = Join-Path $env:PACKAGE_DIR "InkCanvasForClass.CE.$env:VERSION-$env:ARCHITECTURE-runtime-net10.zip"
+          & ./build/stage-dotnet-runtime.ps1 `
+            -Architecture $env:ARCHITECTURE `
+            -OutputZip $runtimeZip
+          if (-not (Test-Path -LiteralPath $runtimeZip)) {
+            throw "Runtime archive was not generated: $runtimeZip"
+          }
+          $file = Get-Item -LiteralPath $runtimeZip
+          Write-Host "Bundled runtime archive: $($file.FullName) ($($file.Length) bytes)"
 
       - name: Publish root launcher
         shell: pwsh
@@ -278,6 +298,8 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.vars.outputs.version }}
+          ARCHITECTURE: ${{ steps.vars.outputs.architecture }}
+          INCLUDE_RUNTIME_ZIP: ${{ steps.vars.outputs.include_runtime_zip }}
           PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
         run: |
           $appExe = Join-Path $env:PACKAGE_DIR "app-$env:VERSION/InkCanvasForClass.exe"
@@ -292,6 +314,10 @@ jobs:
           if (-not (Test-Path -LiteralPath $launcherExe)) {
             throw "Published launcher is missing: $launcherExe"
           }
+          $runtimeZip = Join-Path $env:PACKAGE_DIR "InkCanvasForClass.CE.$env:VERSION-$env:ARCHITECTURE-runtime-net10.zip"
+          if ($env:INCLUDE_RUNTIME_ZIP -eq "true" -and -not (Test-Path -LiteralPath $runtimeZip)) {
+            throw "Bundled runtime archive is missing: $runtimeZip"
+          }
 
           $file = Get-Item -LiteralPath $appExe
           $helper = Get-Item -LiteralPath $helperExe
@@ -299,6 +325,10 @@ jobs:
           Write-Host "Published executable: $($file.FullName) ($($file.Length) bytes)"
           Write-Host "Published RawInput helper: $($helper.FullName) ($($helper.Length) bytes)"
           Write-Host "Published launcher: $($launcher.FullName) ($($launcher.Length) bytes)"
+          if ($env:INCLUDE_RUNTIME_ZIP -eq "true") {
+            $runtime = Get-Item -LiteralPath $runtimeZip
+            Write-Host "Bundled runtime archive: $($runtime.FullName) ($($runtime.Length) bytes)"
+          }
 
       - name: Stage installer payload
         shell: pwsh
