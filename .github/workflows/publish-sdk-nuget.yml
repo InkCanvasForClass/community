@@ -1,6 +1,6 @@
 name: Publish SDK to NuGet
 
-# 将 InkCanvas.PluginSdk / InkCanvas.Controls 打包并发布到 nuget.org。
+# 将 InkCanvas.PluginSdk / InkCanvas.Controls / TouchSuite.RawInput 打包并发布到 nuget.org。
 #
 # 触发方式：
 #   - push tag `sdk-v<version>`（如 sdk-v1.7.19.9）：以 tag 内版本号强制发包（等价于 -p:NBGV_OverrideVersion）。
@@ -18,7 +18,21 @@ on:
         default: 'net10'
         type: string
       version:
-        description: 'NuGet 包版本号（如 1.7.19.9）。留空则使用 NBGV 依据 git 状态计算的版本。'
+        description: 'InkCanvas NuGet 包版本号（如 1.7.19.9）。留空则使用 NBGV 依据 git 状态计算的版本。'
+        required: false
+        default: ''
+        type: string
+      target:
+        description: '发布目标'
+        required: true
+        default: 'sdk'
+        type: choice
+        options:
+          - sdk
+          - rawinput
+          - all
+      rawinput_version:
+        description: 'TouchSuite.RawInput 版本号（如 0.1.0）。留空则读取其 csproj 的 Version。'
         required: false
         default: ''
         type: string
@@ -46,6 +60,7 @@ jobs:
         with:
           # tag 触发时（push）ref 留空，自动检出被推送的 tag；手动触发时默认检出 net10。
           ref: ${{ github.event_name == 'push' && '' || github.event.inputs.branch || 'net10' }}
+          submodules: recursive
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v5.2.0
@@ -54,6 +69,10 @@ jobs:
 
       - name: Resolve package version
         shell: pwsh
+        env:
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_RAWINPUT_VERSION: ${{ inputs.rawinput_version }}
         run: |
           $version = ""
           if ($env:GITHUB_EVENT_NAME -eq "push") {
@@ -69,7 +88,19 @@ jobs:
             Write-Host "Publishing with NBGV-computed version."
           }
 
+          $target = if ($env:GITHUB_EVENT_NAME -eq "push") { "sdk" } elseif ($env:INPUT_TARGET) { $env:INPUT_TARGET } else { "sdk" }
+          "PUBLISH_TARGET=$target" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Publish target: $target"
+
+          if ($env:INPUT_RAWINPUT_VERSION) {
+            "RAWINPUT_VERSION=$($env:INPUT_RAWINPUT_VERSION.Trim())" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            Write-Host "TouchSuite.RawInput version: $($env:INPUT_RAWINPUT_VERSION.Trim())"
+          } else {
+            Write-Host "TouchSuite.RawInput version will be read from its csproj."
+          }
+
       - name: Pack InkCanvas.PluginSdk
+        if: ${{ github.event_name == 'push' || inputs.target != 'rawinput' }}
         shell: pwsh
         run: |
           $args = @("pack", "InkCanvas.PluginSdk/InkCanvas.PluginSdk.csproj", "-c", "Release", "-o", "dist")
@@ -78,12 +109,51 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Pack InkCanvas.Controls
+        if: ${{ github.event_name == 'push' || inputs.target != 'rawinput' }}
         shell: pwsh
         run: |
           $args = @("pack", "InkCanvas.Controls/InkCanvas.Controls.csproj", "-c", "Release", "-o", "dist")
           if ($env:SDK_VERSION) { $args += "-p:NBGV_OverrideVersion=$env:SDK_VERSION" }
           dotnet @args
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Pack TouchSuite.RawInput
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.target == 'rawinput' || inputs.target == 'all') }}
+        shell: pwsh
+        run: |
+          $args = @("pack", "touchsuite/src/TouchSuite.RawInput/TouchSuite.RawInput.csproj", "-c", "Release", "-o", "dist")
+          if ($env:RAWINPUT_VERSION) {
+            $args += "-p:Version=$env:RAWINPUT_VERSION"
+            $args += "-p:PackageVersion=$env:RAWINPUT_VERSION"
+          }
+          dotnet @args
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Validate NuGet packages
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem "dist" -Filter "*.nupkg" -File | Where-Object { $_.Name -notlike "*.snupkg" })
+          if ($packages.Count -eq 0) { throw "No NuGet packages found in dist" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($package in $packages) {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($package.FullName)
+            try {
+              $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
+              if ($package.Name -like "TouchSuite.RawInput.*") {
+                foreach ($tfm in @("net462", "net6.0-windows7.0", "net10.0-windows7.0")) {
+                  if ($names -notcontains "lib/$tfm/TouchSuite.RawInput.dll") {
+                    throw "$($package.Name) is missing lib/$tfm/TouchSuite.RawInput.dll"
+                  }
+                }
+                if ($names -notcontains "README.md") {
+                  throw "$($package.Name) is missing README.md"
+                }
+              }
+            } finally {
+              $zip.Dispose()
+            }
+            Write-Host "Validated $($package.Name)"
+          }
 
       # 使用 OIDC 向 nuget.org 换取约 1 小时有效的临时 API Key。
       - name: NuGet login (Trusted Publishing)
@@ -110,6 +180,7 @@ jobs:
           }
 
       - name: Push to GitHub Packages
+        if: ${{ github.event_name == 'push' || inputs.target != 'rawinput' }}
         # 同步推一份到 GitHub Packages NuGet 源，让仓库侧栏 Packages 区块亮起。
         # 默认私有；首次发布后到仓库 Packages 页 → Make public。
         # GitHub Packages NuGet 源 URL 只用 OWNER（组织或用户），不带仓库名；包归属由 nuspec 的 RepositoryUrl 决定。
