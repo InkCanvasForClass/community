@@ -3,7 +3,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
-    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'AnyCPU' And '$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <PlatformTarget Condition="'$(Platform)' == 'AnyCPU'">AnyCPU</PlatformTarget>
     <RootNamespace>InkCanvas.DevTools</RootNamespace>
     <AssemblyName>InkCanvas.DevTools</AssemblyName>
     <UseWPF>true</UseWPF>
@@ -12,7 +13,7 @@
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Configurations>Debug;Release</Configurations>
-    <Platforms>x86;x64;ARM64</Platforms>
+    <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
   </PropertyGroup>
   <Import Project="..\build\InkCanvas.OutputLayout.props" />
   <PropertyGroup Condition="'$(Platform)' == 'x86'">

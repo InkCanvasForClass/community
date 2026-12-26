@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="Platform">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
-    <Platforms>x86;x64;ARM64</Platforms>
+    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'AnyCPU' And '$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <PlatformTarget Condition="'$(Platform)' == 'AnyCPU'">AnyCPU</PlatformTarget>
+    <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>InkCanvasPPTAgent.Contracts</RootNamespace>
