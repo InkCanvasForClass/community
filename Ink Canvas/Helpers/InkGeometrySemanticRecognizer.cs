@@ -440,10 +440,11 @@ namespace Ink_Canvas.Helpers
                     // source set with one semantic edge would erase those gaps (and
                     // could turn a hidden edge into a solid one). WPF Stroke is
                     // indivisible, so conservatively keep the original component.
-                    if (HasSeparatedDashFragments(edge.SourceStrokes))
-                        return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
-
                     var visibility = edgeVisibility[edge];
+                    if (HasSeparatedDashFragments(edge.SourceStrokes) &&
+                        (visibility.Visibility != InkGeometryEdgeVisibility.Hidden ||
+                         visibility.LineStyle != InkGeometryLineStyle.Dashed))
+                        return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
                     segments.Add(new InkGeometryLineSegment(
                         graph.Vertices[edge.Start].Position,
                         graph.Vertices[edge.End].Position,
@@ -2520,49 +2521,69 @@ namespace Ink_Canvas.Helpers
             if (fragments.Length < 2)
                 return false;
 
-            var reference = fragments.OrderByDescending(fragment => fragment.Length).First();
-            double dx = (reference.End.X - reference.Start.X) / reference.Length;
-            double dy = (reference.End.Y - reference.Start.Y) / reference.Length;
+            // A dash near a multi-edge hidden corner can be assigned to the adjacent
+            // semantic edge by endpoint projection. Do not let that single outlier
+            // suppress the drawing evidence from the dominant collinear fragment set.
+            // Find the largest line-consistent subset rather than anchoring to the
+            // first (possibly misattributed) fragment.
             const double maximumAngularDeviation = 0.3490658503988659; // 20 degrees
-            var intervals = new List<Tuple<double, double>>();
+            var bestIntervals = new List<Tuple<double, double>>();
+            double bestReferenceLength = 0;
 
-            foreach (var fragment in fragments)
+            foreach (var reference in fragments)
             {
-                double dot = Math.Abs(
-                    (fragment.End.X - fragment.Start.X) * dx +
-                    (fragment.End.Y - fragment.Start.Y) * dy) / fragment.Length;
-                double angle = Math.Acos(Math.Max(-1, Math.Min(1, dot)));
-                double perpendicularStart = Math.Abs(
-                    (fragment.Start.X - reference.Start.X) * dy -
-                    (fragment.Start.Y - reference.Start.Y) * dx);
-                double perpendicularEnd = Math.Abs(
-                    (fragment.End.X - reference.Start.X) * dy -
-                    (fragment.End.Y - reference.Start.Y) * dx);
-                if (angle > maximumAngularDeviation ||
-                    perpendicularStart > Math.Max(8.0, reference.Length * 0.12) ||
-                    perpendicularEnd > Math.Max(8.0, reference.Length * 0.12))
-                    return false;
+                double dx = (reference.End.X - reference.Start.X) / reference.Length;
+                double dy = (reference.End.Y - reference.Start.Y) / reference.Length;
+                double maximumPerpendicularDeviation = Math.Max(8.0, reference.Length * 0.12);
+                var candidateIntervals = new List<Tuple<double, double>>();
 
-                double startProjection =
-                    (fragment.Start.X - reference.Start.X) * dx +
-                    (fragment.Start.Y - reference.Start.Y) * dy;
-                double endProjection =
-                    (fragment.End.X - reference.Start.X) * dx +
-                    (fragment.End.Y - reference.Start.Y) * dy;
-                intervals.Add(Tuple.Create(
-                    Math.Min(startProjection, endProjection),
-                    Math.Max(startProjection, endProjection)));
+                foreach (var fragment in fragments)
+                {
+                    double dot = Math.Abs(
+                        (fragment.End.X - fragment.Start.X) * dx +
+                        (fragment.End.Y - fragment.Start.Y) * dy) / fragment.Length;
+                    double angle = Math.Acos(Math.Max(-1, Math.Min(1, dot)));
+                    double perpendicularStart = Math.Abs(
+                        (fragment.Start.X - reference.Start.X) * dy -
+                        (fragment.Start.Y - reference.Start.Y) * dx);
+                    double perpendicularEnd = Math.Abs(
+                        (fragment.End.X - reference.Start.X) * dy -
+                        (fragment.End.Y - reference.Start.Y) * dx);
+                    if (angle > maximumAngularDeviation ||
+                        perpendicularStart > maximumPerpendicularDeviation ||
+                        perpendicularEnd > maximumPerpendicularDeviation)
+                        continue;
+
+                    double startProjection =
+                        (fragment.Start.X - reference.Start.X) * dx +
+                        (fragment.Start.Y - reference.Start.Y) * dy;
+                    double endProjection =
+                        (fragment.End.X - reference.Start.X) * dx +
+                        (fragment.End.Y - reference.Start.Y) * dy;
+                    candidateIntervals.Add(Tuple.Create(
+                        Math.Min(startProjection, endProjection),
+                        Math.Max(startProjection, endProjection)));
+                }
+
+                if (candidateIntervals.Count > bestIntervals.Count)
+                {
+                    bestIntervals = candidateIntervals;
+                    bestReferenceLength = reference.Length;
+                }
             }
 
-            intervals.Sort((first, second) => first.Item1.CompareTo(second.Item1));
-            double maximumGap = Math.Max(28.0, reference.Length * 0.35);
-            double currentEnd = intervals[0].Item2;
-            for (int i = 1; i < intervals.Count; i++)
+            if (bestIntervals.Count < 2)
+                return false;
+
+            bestIntervals.Sort((first, second) => first.Item1.CompareTo(second.Item1));
+            double maximumGap = Math.Max(28.0, bestReferenceLength * 0.35);
+            double currentEnd = bestIntervals[0].Item2;
+            for (int i = 1; i < bestIntervals.Count; i++)
             {
-                double gap = intervals[i].Item1 - currentEnd;
+                double gap = bestIntervals[i].Item1 - currentEnd;
                 if (gap >= 2.0 && gap <= maximumGap)
                     return true;
-                currentEnd = Math.Max(currentEnd, intervals[i].Item2);
+                currentEnd = Math.Max(currentEnd, bestIntervals[i].Item2);
             }
 
             return false;
