@@ -16,6 +16,7 @@ namespace Ink_Canvas.Helpers
         private const double MinimumEndpointSnapTolerance = 14.0;
         private const double MaximumEndpointSnapTolerance = 28.0;
         private const double MinimumEdgeLength = 12.0;
+        private const double MinimumDashFragmentLength = 4.0;
         private const double MinimumSimplificationTolerance = 8.0;
         private const double MaximumSimplificationTolerance = 16.0;
         private const int MaximumSimplifiedPointCount = 256;
@@ -301,15 +302,25 @@ namespace Ink_Canvas.Helpers
                 graph, activeStroke, windowSize,
                 enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
                 requireWholeComponentMatch: false);
-            if (primaryAttempt.Result.IsSuccess)
+
+            // The primary graph can recognize a solid while losing short endpoint
+            // fragments from the source set (for example, the first/last dash at a
+            // hidden corner). Only pay for the stricter branch-aware interpretation
+            // when the primary success does not account for every extracted source.
+            int extractedSourceCount = rawSegments
+                .SelectMany(segment => segment.SourceStrokes)
+                .Distinct()
+                .Count();
+            int primarySourceCount = primaryAttempt.Result.StrokesToRemove?.Count ?? 0;
+            if (primaryAttempt.Result.IsSuccess &&
+                primarySourceCount >= extractedSourceCount)
                 return primaryAttempt;
 
             // A projected T-junction can be a false 2D connection: two short,
             // nearly collinear fragments may belong to one solid edge while a
             // separate edge endpoint happens to land near their pen-lift seam.
-            // Explore that interpretation only as a fallback. The fallback graph
-            // is not allowed to discard any edge or source Stroke and must match
-            // one complete supported solid topology.
+            // The branch-aware graph is stricter: it must match the entire connected
+            // component, without dropping any edge or source Stroke.
             var branchAwareMerge = MergeCollinearPenLiftFragments(
                 rawSegments, endpointSnapTolerance, allowJunctionSeamMerge: true);
             var branchAwareGraph = BuildHandDrawnGeometryGraph(
@@ -318,7 +329,10 @@ namespace Ink_Canvas.Helpers
                 branchAwareGraph, activeStroke, windowSize,
                 enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
                 requireWholeComponentMatch: true);
-            if (branchAwareAttempt.Result.IsSuccess)
+
+            int branchAwareSourceCount = branchAwareAttempt.Result.StrokesToRemove?.Count ?? 0;
+            if (branchAwareAttempt.Result.IsSuccess &&
+                (!primaryAttempt.Result.IsSuccess || branchAwareSourceCount > primarySourceCount))
                 return branchAwareAttempt;
 
             return primaryAttempt;
@@ -443,10 +457,11 @@ namespace Ink_Canvas.Helpers
                     // source set with one semantic edge would erase those gaps (and
                     // could turn a hidden edge into a solid one). WPF Stroke is
                     // indivisible, so conservatively keep the original component.
-                    if (HasSeparatedDashFragments(edge.SourceStrokes))
-                        return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
-
                     var visibility = edgeVisibility[edge];
+                    if (HasSeparatedDashFragments(edge.SourceStrokes) &&
+                        (visibility.Visibility != InkGeometryEdgeVisibility.Hidden ||
+                         visibility.LineStyle != InkGeometryLineStyle.Dashed))
+                        return new RecognitionAttempt(InkGeometryRecognitionResult.Empty, false);
                     segments.Add(new InkGeometryLineSegment(
                         graph.Vertices[edge.Start].Position,
                         graph.Vertices[edge.End].Position,
@@ -548,7 +563,11 @@ namespace Ink_Canvas.Helpers
                 int endIndex = anchorIndices[i];
                 var start = simplified[startIndex];
                 var end = simplified[endIndex];
-                if (Distance(start, end) < MinimumEdgeLength)
+                double segmentLength = Distance(start, end);
+                bool isShortTwoPointFragment =
+                    stroke.StylusPoints.Count == 2 &&
+                    segmentLength >= MinimumDashFragmentLength;
+                if (segmentLength < MinimumEdgeLength && !isShortTwoPointFragment)
                     return false;
 
                 bool startIsCorner = semanticCorners.Contains(startIndex);
@@ -2515,54 +2534,74 @@ namespace Ink_Canvas.Helpers
                     Point end = stroke.StylusPoints[stroke.StylusPoints.Count - 1].ToPoint();
                     return new { Start = start, End = end, Length = Distance(start, end) };
                 })
-                .Where(fragment => fragment.Length >= MinimumEdgeLength * 0.5)
+                .Where(fragment => fragment.Length >= MinimumDashFragmentLength)
                 .ToArray();
             if (fragments.Length < 2)
                 return false;
 
-            var reference = fragments.OrderByDescending(fragment => fragment.Length).First();
-            double dx = (reference.End.X - reference.Start.X) / reference.Length;
-            double dy = (reference.End.Y - reference.Start.Y) / reference.Length;
+            // A dash near a multi-edge hidden corner can be assigned to the adjacent
+            // semantic edge by endpoint projection. Do not let that single outlier
+            // suppress the drawing evidence from the dominant collinear fragment set.
+            // Find the largest line-consistent subset rather than anchoring to the
+            // first (possibly misattributed) fragment.
             const double maximumAngularDeviation = 0.3490658503988659; // 20 degrees
-            var intervals = new List<Tuple<double, double>>();
+            var bestIntervals = new List<Tuple<double, double>>();
+            double bestReferenceLength = 0;
 
-            foreach (var fragment in fragments)
+            foreach (var reference in fragments)
             {
-                double dot = Math.Abs(
-                    (fragment.End.X - fragment.Start.X) * dx +
-                    (fragment.End.Y - fragment.Start.Y) * dy) / fragment.Length;
-                double angle = Math.Acos(Math.Max(-1, Math.Min(1, dot)));
-                double perpendicularStart = Math.Abs(
-                    (fragment.Start.X - reference.Start.X) * dy -
-                    (fragment.Start.Y - reference.Start.Y) * dx);
-                double perpendicularEnd = Math.Abs(
-                    (fragment.End.X - reference.Start.X) * dy -
-                    (fragment.End.Y - reference.Start.Y) * dx);
-                if (angle > maximumAngularDeviation ||
-                    perpendicularStart > Math.Max(8.0, reference.Length * 0.12) ||
-                    perpendicularEnd > Math.Max(8.0, reference.Length * 0.12))
-                    return false;
+                double dx = (reference.End.X - reference.Start.X) / reference.Length;
+                double dy = (reference.End.Y - reference.Start.Y) / reference.Length;
+                double maximumPerpendicularDeviation = Math.Max(8.0, reference.Length * 0.12);
+                var candidateIntervals = new List<Tuple<double, double>>();
 
-                double startProjection =
-                    (fragment.Start.X - reference.Start.X) * dx +
-                    (fragment.Start.Y - reference.Start.Y) * dy;
-                double endProjection =
-                    (fragment.End.X - reference.Start.X) * dx +
-                    (fragment.End.Y - reference.Start.Y) * dy;
-                intervals.Add(Tuple.Create(
-                    Math.Min(startProjection, endProjection),
-                    Math.Max(startProjection, endProjection)));
+                foreach (var fragment in fragments)
+                {
+                    double dot = Math.Abs(
+                        (fragment.End.X - fragment.Start.X) * dx +
+                        (fragment.End.Y - fragment.Start.Y) * dy) / fragment.Length;
+                    double angle = Math.Acos(Math.Max(-1, Math.Min(1, dot)));
+                    double perpendicularStart = Math.Abs(
+                        (fragment.Start.X - reference.Start.X) * dy -
+                        (fragment.Start.Y - reference.Start.Y) * dx);
+                    double perpendicularEnd = Math.Abs(
+                        (fragment.End.X - reference.Start.X) * dy -
+                        (fragment.End.Y - reference.Start.Y) * dx);
+                    if (angle > maximumAngularDeviation ||
+                        perpendicularStart > maximumPerpendicularDeviation ||
+                        perpendicularEnd > maximumPerpendicularDeviation)
+                        continue;
+
+                    double startProjection =
+                        (fragment.Start.X - reference.Start.X) * dx +
+                        (fragment.Start.Y - reference.Start.Y) * dy;
+                    double endProjection =
+                        (fragment.End.X - reference.Start.X) * dx +
+                        (fragment.End.Y - reference.Start.Y) * dy;
+                    candidateIntervals.Add(Tuple.Create(
+                        Math.Min(startProjection, endProjection),
+                        Math.Max(startProjection, endProjection)));
+                }
+
+                if (candidateIntervals.Count > bestIntervals.Count)
+                {
+                    bestIntervals = candidateIntervals;
+                    bestReferenceLength = reference.Length;
+                }
             }
 
-            intervals.Sort((first, second) => first.Item1.CompareTo(second.Item1));
-            double maximumGap = Math.Max(28.0, reference.Length * 0.35);
-            double currentEnd = intervals[0].Item2;
-            for (int i = 1; i < intervals.Count; i++)
+            if (bestIntervals.Count < 2)
+                return false;
+
+            bestIntervals.Sort((first, second) => first.Item1.CompareTo(second.Item1));
+            double maximumGap = Math.Max(28.0, bestReferenceLength * 0.35);
+            double currentEnd = bestIntervals[0].Item2;
+            for (int i = 1; i < bestIntervals.Count; i++)
             {
-                double gap = intervals[i].Item1 - currentEnd;
+                double gap = bestIntervals[i].Item1 - currentEnd;
                 if (gap >= 2.0 && gap <= maximumGap)
                     return true;
-                currentEnd = Math.Max(currentEnd, intervals[i].Item2);
+                currentEnd = Math.Max(currentEnd, bestIntervals[i].Item2);
             }
 
             return false;
