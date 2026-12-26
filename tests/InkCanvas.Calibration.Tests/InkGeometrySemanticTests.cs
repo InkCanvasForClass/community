@@ -106,6 +106,11 @@ namespace InkCanvas.Calibration.Tests
                     segment.Visibility == InkGeometryEdgeVisibility.Hidden) + "; " +
                 "visibleEdges=" + result.Segments.Count(segment =>
                     segment.Visibility == InkGeometryEdgeVisibility.Visible));
+            if (missingSourceIndices.Length > 1)
+            {
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(
+                    strokes, strokes[strokes.Count - 1]));
+            }
             Require(result.StrokesToRemove.Count == 38,
                 "Only the 38 cuboid strokes may be replaced; actual=" + result.StrokesToRemove.Count +
                 "; missingSourceIndices=[" + string.Join(",", missingSourceIndices) + "]");
