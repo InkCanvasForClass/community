@@ -47,6 +47,7 @@ jobs:
       version: ${{ steps.get_tag.outputs.version }}
       is_prerelease: ${{ steps.release_type.outputs.is_prerelease }}
       is_draft: ${{ steps.release_type.outputs.is_draft }}
+      append_to_existing: ${{ steps.release_type.outputs.append_to_existing }}
       changelog: ${{ steps.read_changelog.outputs.changelog }}
 
     steps:
@@ -176,34 +177,43 @@ jobs:
               if ($build -eq 0) {
                 echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
                 echo "is_draft=false" >> $env:GITHUB_OUTPUT
+                echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
                 echo "This is a release"
               } else {
                 echo "is_prerelease=true" >> $env:GITHUB_OUTPUT
                 echo "is_draft=false" >> $env:GITHUB_OUTPUT
+                echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
                 echo "This is a pre-release (beta)"
               }
             } else {
               echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
               echo "is_draft=false" >> $env:GITHUB_OUTPUT
+              echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
               echo "This is a release (invalid version format)"
             }
           } else {
             $overrideVersion = "$env:RELEASE_VERSION_OVERRIDE".Trim()
             if ($overrideVersion) {
               $releaseJson = & gh release view $overrideVersion --repo "$env:GITHUB_REPOSITORY" --json isPrerelease,isDraft 2>$null
-              if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($releaseJson -join ""))) {
-                Write-Error "Existing release $overrideVersion was not found. Publish the .NET 6 release first, then append .NET 10 to the same version."
-                exit 1
+              if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($releaseJson -join ""))) {
+                $release = ($releaseJson -join "`n") | ConvertFrom-Json
+                echo "append_to_existing=true" >> $env:GITHUB_OUTPUT
+                echo "is_prerelease=$($release.isPrerelease.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+                echo "is_draft=$($release.isDraft.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+                echo "Appending .NET 10 artifacts to existing release $overrideVersion (prerelease=$($release.isPrerelease), draft=$($release.isDraft))"
+              } else {
+                echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
+                echo "is_prerelease=${{ github.event.inputs.prerelease }}" >> $env:GITHUB_OUTPUT
+                echo "is_draft=${{ github.event.inputs.draft }}" >> $env:GITHUB_OUTPUT
+                echo "Creating a new .NET 10 release for $overrideVersion"
               }
-              $release = ($releaseJson -join "`n") | ConvertFrom-Json
-              echo "is_prerelease=$($release.isPrerelease.ToString().ToLower())" >> $env:GITHUB_OUTPUT
-              echo "is_draft=$($release.isDraft.ToString().ToLower())" >> $env:GITHUB_OUTPUT
-              echo "Appending .NET 10 artifacts to existing release $overrideVersion (prerelease=$($release.isPrerelease), draft=$($release.isDraft))"
             } else {
+              echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
               echo "is_prerelease=${{ github.event.inputs.prerelease }}" >> $env:GITHUB_OUTPUT
               echo "is_draft=${{ github.event.inputs.draft }}" >> $env:GITHUB_OUTPUT
             }
           }
+          exit 0
 
       # ========== 使用 git-cliff 生成变更日志 ==========
       - name: Generate changelog with git-cliff (for pushed tag)
@@ -776,7 +786,7 @@ jobs:
           echo "Pre-release: ${{ needs.prepare.outputs.is_prerelease }}"
 
       - name: Create GitHub Release
-        if: github.event_name != 'workflow_dispatch' || github.event.inputs.release_version == ''
+        if: needs.prepare.outputs.append_to_existing != 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.tag_name }}
@@ -794,7 +804,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify existing release contains .NET 6 artifacts
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -821,7 +831,7 @@ jobs:
           done
 
       - name: Upload artifacts to existing GitHub Release
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -834,7 +844,7 @@ jobs:
             --clobber
 
       - name: Update existing release metadata for both runtimes
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -871,7 +881,7 @@ jobs:
             --notes-file release-body.md
 
       - name: Verify combined release assets
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -961,7 +971,7 @@ jobs:
             ${SHA:+-f sha="$SHA"}
 
       - name: Create GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community' && (github.event_name != 'workflow_dispatch' || github.event.inputs.release_version == '')
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.append_to_existing != 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.tag_name }}
@@ -980,7 +990,7 @@ jobs:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
 
       - name: Upload artifacts to existing GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community' && github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
         run: |
@@ -992,7 +1002,7 @@ jobs:
             --clobber
 
       - name: Update beta release metadata for both runtimes
-        if: github.repository == 'InkCanvasForClass/community' && github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
         run: |
