@@ -70,6 +70,8 @@ namespace Ink_Canvas.Properties
 
         public static string Update_PackageArch_X86 => ResourceManager.GetString(nameof(Update_PackageArch_X86), _resourceCulture);
 
+        public static string Update_PackageArch_Arm64 => ResourceManager.GetString(nameof(Update_PackageArch_Arm64), _resourceCulture);
+
         public static string Update_PackageRuntime_Auto => ResourceManager.GetString(nameof(Update_PackageRuntime_Auto), _resourceCulture);
 
         public static string Update_PackageRuntime_FrameworkDependent => ResourceManager.GetString(nameof(Update_PackageRuntime_FrameworkDependent), _resourceCulture);

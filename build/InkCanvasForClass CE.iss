@@ -69,16 +69,20 @@ var
 
 function GetDotNet6DownloadUrl: String;
 begin
-  if '{#MyAppRuntimeArch}' = 'x64' then
+  if CompareText('{#MyAppRuntimeArch}', 'x64') = 0 then
     Result := 'https://aka.ms/dotnet/6.0/windowsdesktop-runtime-win-x64.exe'
+  else if CompareText('{#MyAppRuntimeArch}', 'arm64') = 0 then
+    Result := 'https://aka.ms/dotnet/6.0/windowsdesktop-runtime-win-arm64.exe'
   else
     Result := 'https://aka.ms/dotnet/6.0/windowsdesktop-runtime-win-x86.exe';
 end;
 
 function GetDotNet6InstallerName: String;
 begin
-  if '{#MyAppRuntimeArch}' = 'x64' then
+  if CompareText('{#MyAppRuntimeArch}', 'x64') = 0 then
     Result := 'windowsdesktop-runtime-6.0-win-x64.exe'
+  else if CompareText('{#MyAppRuntimeArch}', 'arm64') = 0 then
+    Result := 'windowsdesktop-runtime-6.0-win-arm64.exe'
   else
     Result := 'windowsdesktop-runtime-6.0-win-x86.exe';
 end;
