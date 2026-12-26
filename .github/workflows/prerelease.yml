@@ -784,15 +784,22 @@ jobs:
 
           # 安装包说明
           packageGuide=$'\n## 安装包说明\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-net10.Setup.exe`：x64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-net10.zip` / `InkCanvasForClass.CE.'"$version"'-arm64-net10.Setup.exe`：ARM64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x86-net10.Setup.exe`：x86；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-runtime-net10.zip`：x64 私有 .NET 10 Desktop Runtime。放到软件目录（与 `InkCanvasForClass.exe` 同级）后启动，启动器会自动解压安装到 `runtime\win-x64`。\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-runtime-net10.zip`：ARM64 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-arm64`。\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-runtime-net10.zip`：x86 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-x86`。\n'
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64-net10.zip` / `InkCanvasForClass.CE.%s-x64-net10.Setup.exe`：x64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-arm64-net10.zip` / `InkCanvasForClass.CE.%s-arm64-net10.Setup.exe`：ARM64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x86-net10.zip` / `InkCanvasForClass.CE.%s-x86-net10.Setup.exe`：x86；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64-runtime-net10.zip`：x64 私有 .NET 10 Desktop Runtime。放到软件目录（与 `InkCanvasForClass.exe` 同级）后启动，启动器会自动解压安装到 `runtime\win-x64`。\n' "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-arm64-runtime-net10.zip`：ARM64 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-arm64`。\n' "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x86-runtime-net10.zip`：x86 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-x86`。\n' "$version"
+          packageGuide+="$packageGuideLine"
           packageGuide+=$'- 机器已安装 .NET 10 Desktop Runtime 时可以直接运行框架依赖包；未安装时请下载对应架构的 runtime zip 放到软件目录，或把 zip 拖到根目录 `InkCanvasForClass.exe` 上安装。\n'
           packageGuide+=$'- ZIP 内部使用 `_icc_bootstrap` 运输壳，首次启动后会迁移为 `app-<版本>` + `data` 并删除运输壳。\n'
-          packageGuide+=$'- 整个版本只提供一个 `InkCanvasForClass.CE.'"$version"'.manifest.json`：内部按分支、架构、运行时列出所有压缩包的文件 SHA-256 与 Range 信息，用于增量更新。\n'
+          printf -v packageGuideLine -- '- 整个版本只提供一个 `InkCanvasForClass.CE.%s.manifest.json`：内部按分支、架构、运行时列出所有压缩包的文件 SHA-256 与 Range 信息，用于增量更新。\n' "$version"
+          packageGuide+="$packageGuideLine"
 
           # 构建文件信息表格
           fileTable=$'\n## 文件信息 (File Information)\n'
@@ -809,8 +816,10 @@ jobs:
 
           signingPolicy=$'\n## Code signing policy\n'
           signingPolicy+=$'Free code signing provided by SignPath.io, certificate by SignPath Foundation.\n\n'
-          signingPolicy+=$'- [Code signing policy](https://github.com/'"$GITHUB_REPOSITORY"'/blob/net10/CODE_SIGNING.md)\n'
-          signingPolicy+=$'- [Privacy Policy](https://github.com/'"$GITHUB_REPOSITORY"'/blob/net10/PRIVACY.md)\n'
+          printf -v signingPolicyLine -- '- [Code signing policy](https://github.com/%s/blob/net10/CODE_SIGNING.md)\n' "$GITHUB_REPOSITORY"
+          signingPolicy+="$signingPolicyLine"
+          printf -v signingPolicyLine -- '- [Privacy Policy](https://github.com/%s/blob/net10/PRIVACY.md)\n' "$GITHUB_REPOSITORY"
+          signingPolicy+="$signingPolicyLine"
 
           # 将表格附加到原始changelog
           enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
@@ -910,14 +919,18 @@ jobs:
           - `InkCanvasForClass.CE.*-net10.zip` / `*.Setup.exe`：框架依赖安装包，支持 x64、x86 与 ARM64。
           - `InkCanvasForClass.CE.*-runtime-net10.zip`：对应架构的私有 .NET 10 Desktop Runtime。
           - `InkCanvasForClass.CE.*.manifest.json`：整个版本共用一个统一清单，包含所有架构与压缩包的文件 SHA-256 和 Range 信息。
+          EOF
+              if ! grep -Fq '## Code signing policy' <<< "$CURRENT_BODY"; then
+                cat <<'EOF'
 
           ## Code signing policy
 
           Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
-          - [Code signing policy](https://github.com/InkCanvasForClass/community/blob/net10/CODE_SIGNING.md)
-          - [Privacy Policy](https://github.com/InkCanvasForClass/community/blob/net10/PRIVACY.md)
           EOF
+                printf -- '- [Code signing policy](https://github.com/%s/blob/net10/CODE_SIGNING.md)\n' "$GITHUB_REPOSITORY"
+                printf -- '- [Privacy Policy](https://github.com/%s/blob/net10/PRIVACY.md)\n' "$GITHUB_REPOSITORY"
+              fi
             } > release-body.md
           fi
           gh release edit "$TAG" \
