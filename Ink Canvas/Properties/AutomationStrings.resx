@@ -306,4 +306,10 @@
   <data name="FileAssoc_ExitedFoldMode" xml:space="preserve">
     <value>已退出收纳模式并恢复浮动栏</value>
   </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPpt" xml:space="preserve">
+    <value>PPT 放映期间暂停其他应用的自动收纳</value>
+  </data>
+  <data name="Automation_IgnoreBackgroundAutoFoldDuringPptHint" xml:space="preserve">
+    <value>ICC 识别到 PPT 放映后，暂停展台、白板等其他应用触发的自动收纳，切到这些应用时也不收纳。手动收纳和「播放 PPT 时自动收纳」仍然有效，退出放映后恢复应用自动收纳。</value>
+  </data>
 </root>

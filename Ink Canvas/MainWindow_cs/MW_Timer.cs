@@ -1,5 +1,6 @@
 ﻿using Ink_Canvas.Helpers;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -92,6 +93,8 @@ namespace Ink_Canvas
         /// 统一的主窗口定时器
         /// </summary>
         private Timer _unifiedMainWindowTimer;
+        private readonly object _autoFoldDiagnosticLock = new();
+        private string _lastAutoFoldDiagnostic;
         /// <summary>
         /// 可用的最新版本号
         /// </summary>
@@ -1257,6 +1260,72 @@ namespace Ink_Canvas
             return false;
         }
 
+        private static string FormatAutoFoldWindow(WindowInfo window)
+            => window == null ? "none" : $"{window.ProcessName}/pid={window.ProcessId}/hwnd=0x{window.Handle.ToInt64():X}";
+
+        private string GetEnabledAutoFoldSettings()
+        {
+            var automation = Settings.Automation;
+            var enabled = new List<string>();
+            if (automation.IsAutoFoldInEasiNote) enabled.Add("EasiNote");
+            if (automation.IsAutoFoldInEasiCamera) enabled.Add("EasiCamera");
+            if (automation.IsAutoFoldInEasiNote3) enabled.Add("EasiNote3");
+            if (automation.IsAutoFoldInEasiNote3C) enabled.Add("EasiNote3C");
+            if (automation.IsAutoFoldInEasiNote5C) enabled.Add("EasiNote5C");
+            if (automation.IsAutoFoldInSeewoPincoTeacher) enabled.Add("SeewoPincoTeacher");
+            if (automation.IsAutoFoldInHiteTouchPro) enabled.Add("HiteTouchPro");
+            if (automation.IsAutoFoldInHiteLightBoard) enabled.Add("HiteLightBoard");
+            if (automation.IsAutoFoldInHiteCamera) enabled.Add("HiteCamera");
+            if (automation.IsAutoFoldInWxBoardMain) enabled.Add("WxBoardMain");
+            if (automation.IsAutoFoldInOldZyBoard) enabled.Add("OldZyBoard");
+            if (automation.IsAutoFoldInPPTSlideShow) enabled.Add("PPTSlideShow");
+            if (automation.IsAutoFoldInMSWhiteboard) enabled.Add("MSWhiteboard");
+            if (automation.IsAutoFoldInAdmoxWhiteboard) enabled.Add("AdmoxWhiteboard");
+            if (automation.IsAutoFoldInAdmoxBooth) enabled.Add("AdmoxBooth");
+            if (automation.IsAutoFoldInQPoint) enabled.Add("QPoint");
+            if (automation.IsAutoFoldInYiYunVisualPresenter) enabled.Add("YiYunVisualPresenter");
+            if (automation.IsAutoFoldInMaxHubWhiteboard) enabled.Add("MaxHubWhiteboard");
+            return string.Join("|", enabled);
+        }
+
+        private void LogAutoFoldDecision(string decision, string source, bool hasFullScreen, bool shouldAutoFold)
+        {
+            try
+            {
+                string state = Dispatcher.Invoke(() =>
+                    $"manager={_pptManager?.GetType().Name ?? "none"},phase={PptLifecyclePhase},pptUi={IsInPPTPresentationMode},pptBeginning={(PptLifecyclePhase == PptPresentationPhase.Starting)}," +
+                    $"pptManager={_pptManager?.IsInSlideShow == true},pptEnd={(PptLifecyclePhase == PptPresentationPhase.Ending)}," +
+                    $"externalPresentation={IsExternalPresentationActive},mode={currentMode}," +
+                    $"folded={isFloatingBarFolded},changing={isFloatingBarChangingHideMode}," +
+                    $"manualFold={foldFloatingBarByUser},manualUnfold={unfoldFloatingBarByUser}," +
+                    $"hold={_holdFoldAgainstAutoUnfold},pptAutoFold={Settings.Automation.IsAutoFoldInPPTSlideShow}," +
+                    $"ignoreAppsDuringPpt={Settings.Automation.IgnoreBackgroundAutoFoldDuringPpt}");
+
+                var windows = _windowOverviewModel?.Windows ?? new List<WindowInfo>();
+                var foregroundHandle = ForegroundWindowInfo.GetForegroundWindowHandle();
+                var foreground = windows.FirstOrDefault(window => window.Handle == foregroundHandle);
+                string windowState =
+                    $"foregroundHwnd=0x{foregroundHandle.ToInt64():X},foregroundProcess={ForegroundWindowInfo.ProcessName()},foreground={FormatAutoFoldWindow(foreground)}," +
+                    $"autoFoldSettings=[{GetEnabledAutoFoldSettings()}]," +
+                    $"fullScreenDetected={hasFullScreen},previewDetected={shouldAutoFold}," +
+                    $"fullScreenWindows=[{string.Join(";", windows.Where(window => window.IsFullScreen)
+                        .Take(8).Select(FormatAutoFoldWindow))}]";
+                string diagnostic = $"[AutoFold] decision={decision} source={source ?? "none"},{state},{windowState}";
+
+                lock (_autoFoldDiagnosticLock)
+                {
+                    if (diagnostic == _lastAutoFoldDiagnostic) return;
+                    _lastAutoFoldDiagnostic = diagnostic;
+                }
+
+                LogHelper.WriteLogToFile(diagnostic, LogHelper.LogType.Trace);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"[AutoFold] 记录收纳判定失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+        }
+
         /// <summary>
         /// 自动收纳定时器事件处理方法
         /// </summary>
@@ -1273,75 +1342,103 @@ namespace Ink_Canvas
         private void timerCheckAutoFold_Elapsed(object sender, ElapsedEventArgs e)
         {
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-            if (isFloatingBarChangingHideMode) return;
+            if (isFloatingBarChangingHideMode)
+            {
+                LogAutoFoldDecision("skip-transition", "fold-transition-running", false, false);
+                return;
+            }
             try
             {
                 bool hasFullScreen = HasFullScreenWindowOfAutoFoldApps();
                 bool shouldAutoFold = CheckShouldAutoFoldByWindowPreview();
+                string decision = null;
+                string source = null;
 
-                Thickness currentMargin = new Thickness();
-                try
+                bool skipAutoUnfold = Dispatcher.Invoke(() =>
                 {
-                    if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-                    Dispatcher.Invoke(() => { currentMargin = FloatingBarTargetMargin; });
-                }
-                catch (Exception)
-                {
-                    return;
-                }
+                    if (isFloatingBarChangingHideMode)
+                    {
+                        decision = "skip-transition";
+                        source = "fold-transition-running";
+                        LogAutoFoldDecision(decision, source, hasFullScreen, shouldAutoFold);
+                        return true;
+                    }
 
-                if (hasFullScreen)
-                {
-                    if (!isFloatingBarFolded)
+                    // Recheck on the UI thread so queued window snapshots cannot override slide-show policy.
+                    if (Settings.Automation.IgnoreBackgroundAutoFoldDuringPpt &&
+                        !IsExternalPresentationActive &&
+                        (IsPptPlacementScene || _pptManager?.IsInSlideShow == true))
                     {
-                        _ = FoldFloatingBarByCode();
+                        decision = "skip-ppt";
+                        source = "ppt-protection-enabled";
+                        LogAutoFoldDecision(decision, source, hasFullScreen, shouldAutoFold);
+                        return true;
                     }
-                    else if (currentMargin.Left > -50 && !isFloatingBarChangingHideMode)
-                    {
-                        _ = FoldFloatingBarByCode();
-                    }
-                    return;
-                }
 
-                if (shouldAutoFold)
-                {
-                    if (!unfoldFloatingBarByUser && !isFloatingBarFolded)
+                    if (hasFullScreen)
                     {
-                        _ = FoldFloatingBarByCode();
+                        source = "fullscreen-window";
+                        if (!isFloatingBarFolded || FloatingBarTargetMargin.Left > -50)
+                        {
+                            decision = "fold-fullscreen";
+                            LogAutoFoldDecision(decision, source, hasFullScreen, shouldAutoFold);
+                            _ = FoldFloatingBarByCode();
+                        }
+                        else LogAutoFoldDecision("hold-folded-fullscreen", source, hasFullScreen, shouldAutoFold);
+                        return true;
                     }
-                    return;
-                }
+
+                    if (shouldAutoFold)
+                    {
+                        source = "foreground-window-preview";
+                        if (!unfoldFloatingBarByUser && !isFloatingBarFolded)
+                        {
+                            decision = "fold-preview";
+                            LogAutoFoldDecision(decision, source, hasFullScreen, shouldAutoFold);
+                            _ = FoldFloatingBarByCode();
+                        }
+                        else LogAutoFoldDecision("hold-current-preview", source, hasFullScreen, shouldAutoFold);
+                        return true;
+                    }
+
+                    decision = "check-auto-unfold";
+                    source = "no-app-fold-match";
+                    return false;
+                });
+                if (skipAutoUnfold) return;
 
                 if (!WinTabWindowsChecker.IsWindowExisted("幻灯片放映", false))
                 {
-                    // 当前台为对应软件窗口时，应保持收纳而不是展开
                     if (IsForegroundAutoFoldApp())
                     {
+                        LogAutoFoldDecision("hold-folded", "foreground-auto-fold-app", hasFullScreen, shouldAutoFold);
                         return;
                     }
 
-                    // 当存在对应软件的全屏窗口时，也应保持收纳
                     if (HasAnyFullScreenAutoFoldApp())
                     {
+                        LogAutoFoldDecision("hold-folded", "fullscreen-auto-fold-app", hasFullScreen, shouldAutoFold);
                         return;
                     }
 
                     if (isFloatingBarFolded && !foldFloatingBarByUser && !_holdFoldAgainstAutoUnfold)
                     {
-                        // 检查是否启用了软件退出后保持收纳模式
                         if (Settings.Automation.KeepFoldAfterSoftwareExit)
                         {
                             unfoldFloatingBarByUser = false;
+                            LogAutoFoldDecision("hold-folded", "keep-after-software-exit", hasFullScreen, shouldAutoFold);
                         }
                         else
                         {
-                            // schedule unfold if dispatcher still running
                             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                             _ = UnFoldFloatingBarByCode();
                             unfoldFloatingBarByUser = false;
+                            LogAutoFoldDecision("unfold", "auto-fold-app-exited", hasFullScreen, shouldAutoFold);
                         }
                     }
+                    else LogAutoFoldDecision(decision, source, hasFullScreen, shouldAutoFold);
                 }
+                else LogAutoFoldDecision("hold-current", "legacy-ppt-window-title", hasFullScreen, shouldAutoFold);
             }
             catch (Exception ex)
             {
