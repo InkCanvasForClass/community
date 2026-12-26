@@ -395,9 +395,10 @@ namespace Ink_Canvas.Helpers
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
-                        VersionUrl = "https://cnb.cool/InkCanvasForClass/downloads/-/tree/main/Release",
-                        DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Release/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
+                        VersionUrl = "https://cnb.cool/InkCanvasForClass/community/-/releases",
+                        DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                        LogUrl = "https://cnb.cool/InkCanvasForClass/community/-/git/raw/{stable}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
@@ -458,9 +459,10 @@ namespace Ink_Canvas.Helpers
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
-                        VersionUrl = "https://cnb.cool/InkCanvasForClass/downloads/-/tree/main/Beta",
-                        DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        VersionUrl = "https://cnb.cool/InkCanvasForClass/community-beta/-/releases",
+                        DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community-beta/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                        LogUrl = "https://cnb.cool/InkCanvasForClass/community-beta/-/git/raw/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
@@ -521,9 +523,10 @@ namespace Ink_Canvas.Helpers
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
-                        VersionUrl = "https://cnb.cool/InkCanvasForClass/downloads/-/tree/main/Beta",
-                        DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Beta/InkCanvasForClass.CE.{0}.zip",
-                        LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
+                        VersionUrl = "https://cnb.cool/InkCanvasForClass/community-beta/-/releases",
+                        DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community-beta/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                        LogUrl = "https://cnb.cool/InkCanvasForClass/community-beta/-/git/raw/{beta}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
                     },
                     new UpdateLineGroup
                     {
@@ -854,7 +857,7 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        internal static string ExtractHighestVersionFromCnbDirectoryHtml(string html)
+        internal static string ExtractHighestVersionFromCnbPageHtml(string html)
         {
             if (string.IsNullOrEmpty(html)) return null;
 
@@ -881,7 +884,7 @@ namespace Ink_Canvas.Helpers
             if (Uri.TryCreate(fileUrl, UriKind.Absolute, out Uri uri) &&
                 string.Equals(uri.Host, "cnb.cool", StringComparison.OrdinalIgnoreCase))
             {
-                return ExtractHighestVersionFromCnbDirectoryHtml(content);
+                return ExtractHighestVersionFromCnbPageHtml(content);
             }
 
             int startPos = content.IndexOf("<table");

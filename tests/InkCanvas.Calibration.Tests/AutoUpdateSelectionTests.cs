@@ -135,7 +135,7 @@ namespace InkCanvas.Calibration.Tests
 
                 foreach (string name in new[]
                          {
-                             "GitHub主线", "gh-proxy", "hk.gh-proxy", "cdn.gh-proxy", "edgeone.gh-proxy"
+                             "GitHub主线", "cnb", "gh-proxy", "hk.gh-proxy", "cdn.gh-proxy", "edgeone.gh-proxy"
                          })
                 {
                     var group = groups.Single(g => g.GroupName == name);
@@ -143,7 +143,7 @@ namespace InkCanvas.Calibration.Tests
                         $"{channel}/{name} should opt into Range incremental downloads");
                 }
 
-                foreach (string name in new[] { "智教联盟", "inkeys", "cnb" })
+                foreach (string name in new[] { "智教联盟", "inkeys" })
                 {
                     var group = groups.Single(g => g.GroupName == name);
                     Check(!group.SupportsIncrementalDownload,
@@ -151,29 +151,33 @@ namespace InkCanvas.Calibration.Tests
                 }
 
                 var cnbGroup = groups.Single(g => g.GroupName == "cnb");
-                string expectedCnbDirectory = channel == UpdateChannel.Release ? "Release" : "Beta";
+                string cnbRepo = channel == UpdateChannel.Release ? "community" : "community-beta";
                 AssertEqual(
-                    $"https://cnb.cool/InkCanvasForClass/downloads/-/tree/main/{expectedCnbDirectory}",
+                    $"https://cnb.cool/InkCanvasForClass/{cnbRepo}/-/releases",
                     cnbGroup.VersionUrl,
-                    $"{channel}/cnb should participate in version detection through the mirrored downloads repo");
+                    $"{channel}/cnb should participate in version detection through the mirrored release page");
+                AssertEqual(
+                    $"https://cnb.cool/InkCanvasForClass/{cnbRepo}/-/releases/download/{{0}}/InkCanvasForClass.CE.{{0}}.zip",
+                    cnbGroup.DownloadUrlFormat,
+                    $"{channel}/cnb should download from the mirrored GitHub release");
             }
 
             AssertEqual(
                 "1.8.1.5",
-                AutoUpdateHelper.ExtractHighestVersionFromCnbDirectoryHtml(
+                AutoUpdateHelper.ExtractHighestVersionFromCnbPageHtml(
                     "<html>" +
                     "<a>InkCanvasForClass.CE.1.7.18.9.zip</a>" +
                     "<a>InkCanvasForClass.CE.1.8.1.5-x64-net10.zip</a>" +
                     "<a>InkCanvasForClass.CE.1.8.1.4.zip</a>" +
                     "</html>"),
-                "cnb directory parsing should select the highest package version");
+                "cnb release parsing should select the highest package version");
 
             var groupsInLatencyOrder = new List<AutoUpdateHelper.UpdateLineGroup>
             {
                 new AutoUpdateHelper.UpdateLineGroup
                 {
-                    GroupName = "cnb",
-                    DownloadUrlFormat = "https://cnb.cool/Release/InkCanvasForClass.CE.{0}.zip"
+                    GroupName = "智教联盟",
+                    DownloadUrlFormat = "https://get.smart-teach.cn/InkCanvasForClass.CE.{0}.zip"
                 },
                 new AutoUpdateHelper.UpdateLineGroup
                 {
@@ -193,6 +197,25 @@ namespace InkCanvas.Calibration.Tests
                 "https://gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-x64-net10.manifest.json",
                 candidates[0].ManifestUrl,
                 "incremental manifest URL");
+
+            var cnbCandidates = AutoUpdateHelper.BuildIncrementalDownloadCandidates("1.8.1.6", new[]
+            {
+                new AutoUpdateHelper.UpdateLineGroup
+                {
+                    GroupName = "cnb",
+                    DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                    SupportsIncrementalDownload = true
+                }
+            });
+            AssertEqual(1, cnbCandidates.Count, "cnb release assets should produce an incremental candidate");
+            AssertEqual(
+                "https://cnb.cool/InkCanvasForClass/community/-/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-x64-net10.zip",
+                cnbCandidates[0].PackageUrl,
+                "cnb incremental package URL");
+            AssertEqual(
+                "https://cnb.cool/InkCanvasForClass/community/-/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-x64-net10.manifest.json",
+                cnbCandidates[0].ManifestUrl,
+                "cnb incremental manifest URL");
 
             var primary = new AutoUpdateHelper.UpdateLineGroup
             {
