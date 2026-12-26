@@ -1375,14 +1375,62 @@ namespace Ink_Canvas.Windows.SettingsViews
 
         #endregion
 
+        /// <summary>
+        /// 返回内置设置页的预加载层级。层级表示预期使用频率，而不是页面构造成本：
+        /// 高频页优先进入缓存；普通页随后分批加载；低频/重型页面放到最后。
+        /// </summary>
+        private static int GetPreloadTier(string pageTag)
+        {
+            switch (pageTag)
+            {
+                // 高频页面：设置窗口打开后最常被访问，优先预热。
+                case "HotkeyPage":
+                case "ToolbarPage":
+                case "AppearancePage":
+                case "CanvasPage":
+                case "StartupPage":
+                case "WindowPage":
+                    return 0;
+
+                // 常用功能页：完成高频页面后再预热。
+                case "PrivacyPage":
+                case "SecurityPage":
+                case "SidebarPage":
+                case "ToolbarAppearancePage":
+                case "FloatingBarThemePage":
+                case "ToolbarMenuPage":
+                case "BoardToolbarPage":
+                case "BoardAppearancePage":
+                case "BoardMenuPage":
+                case "PowerPointPage":
+                case "InkRecognitionPage":
+                case "PerformancePage":
+                case "ClockPage":
+                case "WhiteboardTipsPage":
+                    return 1;
+
+                // 其余页面为低频预加载层。Notification / Plugin / About 等构造较重的页面
+                // 也留在这一层，避免与高频导航竞争首屏输入和布局。
+                default:
+                    return 2;
+            }
+        }
+
         private async System.Threading.Tasks.Task PreloadAllPagesAsync()
         {
             await System.Threading.Tasks.Task.Delay(1000);
 
             try
             {
-                var tags = _pageTypes.Keys.ToList();
-                int count = 0;
+                var tags = _pageTypes.Keys
+                    .Select((tag, index) => new { Tag = tag, Index = index, Tier = GetPreloadTier(tag) })
+                    .OrderBy(item => item.Tier)
+                    .ThenBy(item => item.Index)
+                    .Select(item => item.Tag)
+                    .ToList();
+
+                int currentTier = -1;
+                int tierPageCount = 0;
                 foreach (var tag in tags)
                 {
                     if (_pages.ContainsKey(tag))
@@ -1393,10 +1441,24 @@ namespace Ink_Canvas.Windows.SettingsViews
                         continue;
 
                     // These two pages have the most expensive synchronous constructors in the
-                    // measured settings-page set. Keep them lazy so background preloading cannot
-                    // monopolize the UI dispatcher; NavigateToPage creates and caches them on first use.
+                    // measured settings-page set. Keep them lazy so the first explicit navigation
+                    // creates and caches them without adding work to background preloading.
                     if (type == typeof(UpdatePage) || type == typeof(AutomationWorkflowPage))
                         continue;
+
+                    var tier = GetPreloadTier(tag);
+                    if (tier != currentTier)
+                    {
+                        if (currentTier >= 0)
+                        {
+                            // Leave a larger breathing gap before entering the low-frequency tier.
+                            await System.Threading.Tasks.Task.Delay(tier == 2 ? 120 : 60);
+                        }
+
+                        currentTier = tier;
+                        tierPageCount = 0;
+                        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    }
 
                     try
                     {
@@ -1411,14 +1473,17 @@ namespace Ink_Canvas.Windows.SettingsViews
                         System.Diagnostics.Debug.WriteLine(string.Format(NavStrings.Nav_PreloadPageFailed, tag, ex.Message));
                     }
 
-                    // 每加载一页后让出 UI 线程，保持设置窗口响应。
-                    if (++count % 3 == 0)
+                    // 每页构造后都让出 UI 线程。低频层进一步降低批次密度，避免长尾页面
+                    // 连续占用 Dispatcher；高频层则优先完成，但仍不连续同步构造多个页面。
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    tierPageCount++;
+                    if (tier == 1 && tierPageCount % 3 == 0)
                     {
                         await System.Threading.Tasks.Task.Delay(50);
                     }
-                    else
+                    else if (tier == 2 && tierPageCount % 2 == 0)
                     {
-                        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                        await System.Threading.Tasks.Task.Delay(100);
                     }
                 }
             }
