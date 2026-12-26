@@ -6,7 +6,8 @@
     <AssemblyName>InkCanvasForClass</AssemblyName>
     <StartupObject>Ink_Canvas.Program</StartupObject>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
-    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <Platform Condition="'$(Platform)' == '' Or ('$(Platform)' != 'AnyCPU' And '$(Platform)' != 'x64' And '$(Platform)' != 'x86' And '$(Platform)' != 'ARM64')">x64</Platform>
+    <PlatformTarget Condition="'$(Platform)' == 'AnyCPU'">AnyCPU</PlatformTarget>
     <PublishSingleFile>false</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <DefineConstants Condition="'$(SelfContained)' == 'true'">$(DefineConstants);SELF_CONTAINED_BUILD</DefineConstants>
@@ -34,7 +35,7 @@
     <EmbeddedOnlyCultures>en-US;zh-ME</EmbeddedOnlyCultures>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Configurations>Debug;Release</Configurations>
-    <Platforms>x86;x64;ARM64</Platforms>
+    <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
     <LangVersion>12</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CA1416;NU1701;MSB3270;CS8012;NETSDK1138;CS9269</NoWarn>
