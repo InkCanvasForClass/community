@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -51,6 +52,7 @@ namespace Ink_Canvas.Helpers
 
             string installRoot = AppPaths.NormalizeDirectory(App.InstallRootPath);
             string dataRoot = AppPaths.NormalizeDirectory(App.RootPath);
+            string branch = AutoUpdateHelper.GetUpdateBranch();
             string architecture = AutoUpdateHelper.GetUpdateArchitectureToken();
             string runtime = AutoUpdateHelper.IsSelfContainedUpdatePackageSelected()
                 ? "self-contained"
@@ -71,29 +73,53 @@ namespace Ink_Canvas.Helpers
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (candidate == null) continue;
-                if (!IsHttpUrl(candidate.ManifestUrl) || !IsHttpUrl(candidate.PackageUrl))
+                List<string> candidateManifestUrls = GetCandidateManifestUrls(candidate);
+                if (!IsHttpUrl(candidate.PackageUrl) || candidateManifestUrls.Count == 0)
                     continue;
 
-                progressCallback?.Invoke(0, $"正在读取更新清单（{candidate.GroupName}）");
-                LogHelper.WriteLogToFile($"IncrementalUpdate | 尝试增量清单: {candidate.ManifestUrl}");
-
-                try
+                string expectedPackageName = GetExpectedPackageName(candidate.PackageUrl);
+                foreach (string manifestUrl in candidateManifestUrls)
                 {
-                    VersionedUpdateManifest manifest = await FetchManifestAsync(
-                        client,
-                        candidate.ManifestUrl,
-                        cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progressCallback?.Invoke(0, $"正在读取更新清单（{candidate.GroupName}）");
+                    LogHelper.WriteLogToFile($"IncrementalUpdate | 尝试增量清单: {manifestUrl}");
+
+                    VersionedUpdateManifest manifest;
+                    try
+                    {
+                        manifest = await FetchManifestAsync(
+                            client,
+                            manifestUrl,
+                            version,
+                            branch,
+                            architecture,
+                            runtime,
+                            expectedPackageName,
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"IncrementalUpdate | 读取更新清单失败（{candidate.GroupName}）: {ex.Message}",
+                            LogHelper.LogType.Warning);
+                        continue;
+                    }
+
                     if (manifest == null)
                     {
                         LogHelper.WriteLogToFile(
-                            $"IncrementalUpdate | {candidate.GroupName} 未提供更新清单，回退整包",
+                            $"IncrementalUpdate | {candidate.GroupName} 未提供匹配的更新清单: {manifestUrl}",
                             LogHelper.LogType.Info);
                         continue;
                     }
 
                     if (!manifest.TryValidate(
                             version,
-                            "net10",
+                            branch,
                             architecture,
                             runtime,
                             out string validationError))
@@ -106,38 +132,43 @@ namespace Ink_Canvas.Helpers
 
                     ExpectedPackageHashes[version] = manifest.PackageSha256.ToLowerInvariant();
 
-                    bool staged = await StageVersionAsync(
-                        installRoot,
-                        dataRoot,
-                        version,
-                        manifest,
-                        client,
-                        candidate.PackageUrl,
-                        progressCallback,
-                        cancellationToken).ConfigureAwait(false);
-                    if (!staged)
-                        continue;
+                    try
+                    {
+                        bool staged = await StageVersionAsync(
+                            installRoot,
+                            dataRoot,
+                            version,
+                            manifest,
+                            client,
+                            candidate.PackageUrl,
+                            progressCallback,
+                            cancellationToken).ConfigureAwait(false);
+                        if (!staged)
+                            break;
 
-                    progressCallback?.Invoke(100, "增量更新已准备完成");
-                    LogHelper.WriteLogToFile(
-                        $"IncrementalUpdate | 已从 {candidate.GroupName} 准备版本 {version}，无需下载未变化文件");
-                    return true;
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (RangeNotSupportedException)
-                {
-                    LogHelper.WriteLogToFile(
-                        $"IncrementalUpdate | {candidate.GroupName} 不支持 ZIP Range 下载，尝试下一条线路或整包",
-                        LogHelper.LogType.Warning);
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLogToFile(
-                        $"IncrementalUpdate | {candidate.GroupName} 增量准备失败: {ex.Message}",
-                        LogHelper.LogType.Warning);
+                        progressCallback?.Invoke(100, "增量更新已准备完成");
+                        LogHelper.WriteLogToFile(
+                            $"IncrementalUpdate | 已从 {candidate.GroupName} 准备版本 {version}，无需下载未变化文件");
+                        return true;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (RangeNotSupportedException)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"IncrementalUpdate | {candidate.GroupName} 不支持 ZIP Range 下载，尝试下一条线路或整包",
+                            LogHelper.LogType.Warning);
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"IncrementalUpdate | {candidate.GroupName} 增量准备失败: {ex.Message}",
+                            LogHelper.LogType.Warning);
+                        break;
+                    }
                 }
             }
 
@@ -479,6 +510,11 @@ namespace Ink_Canvas.Helpers
         private static async Task<VersionedUpdateManifest> FetchManifestAsync(
             HttpClient client,
             string manifestUrl,
+            string expectedVersion,
+            string expectedBranch,
+            string expectedArchitecture,
+            string expectedRuntime,
+            string expectedPackageName,
             CancellationToken cancellationToken)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -521,7 +557,70 @@ namespace Ink_Canvas.Helpers
             }
 
             string json = Encoding.UTF8.GetString(memory.ToArray());
+            JObject root;
+            try
+            {
+                root = JObject.Parse(json);
+            }
+            catch (JsonException)
+            {
+                return JsonConvert.DeserializeObject<VersionedUpdateManifest>(json);
+            }
+
+            int schemaVersion = root.Value<int?>("schemaVersion") ?? 0;
+            if (schemaVersion == 2)
+            {
+                VersionedReleaseManifest release =
+                    root.ToObject<VersionedReleaseManifest>();
+                if (release == null || release.SchemaVersion != 2 ||
+                    !string.Equals(
+                        VersionedUpdateManifest.NormalizeVersion(release.Version),
+                        VersionedUpdateManifest.NormalizeVersion(expectedVersion),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+                return release.SelectPackage(
+                    expectedVersion,
+                    expectedBranch,
+                    expectedArchitecture,
+                    expectedRuntime,
+                    expectedPackageName);
+            }
+
             return JsonConvert.DeserializeObject<VersionedUpdateManifest>(json);
+        }
+
+        private static List<string> GetCandidateManifestUrls(UpdateDownloadCandidate candidate)
+        {
+            var urls = new List<string>();
+            if (candidate != null && IsHttpUrl(candidate.ManifestUrl))
+                urls.Add(candidate.ManifestUrl);
+            string legacyManifestUrl = AutoUpdateHelper.BuildManifestUrlFromPackageUrl(candidate?.PackageUrl);
+            if (IsHttpUrl(legacyManifestUrl) &&
+                !urls.Any(existing => string.Equals(existing, legacyManifestUrl, StringComparison.OrdinalIgnoreCase)))
+            {
+                urls.Add(legacyManifestUrl);
+            }
+            return urls;
+        }
+
+        private static string GetExpectedPackageName(string packageUrl)
+        {
+            if (string.IsNullOrWhiteSpace(packageUrl)) return null;
+            int queryIndex = packageUrl.IndexOf('?');
+            string pathPart = queryIndex >= 0 ? packageUrl.Substring(0, queryIndex) : packageUrl;
+            int slashIndex = pathPart.LastIndexOf('/');
+            if (slashIndex < 0 || slashIndex + 1 >= pathPart.Length) return null;
+            string fileName = pathPart.Substring(slashIndex + 1);
+            try
+            {
+                fileName = Uri.UnescapeDataString(fileName);
+            }
+            catch
+            {
+            }
+            return fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? fileName : null;
         }
 
         internal static async Task DownloadArchiveEntryAsync(

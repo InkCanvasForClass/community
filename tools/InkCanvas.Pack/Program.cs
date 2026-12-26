@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace InkCanvas.Pack
 {
@@ -23,6 +24,12 @@ namespace InkCanvas.Pack
         {
             try
             {
+                if (args.Length > 0 &&
+                    string.Equals(args[0], "merge-manifests", StringComparison.OrdinalIgnoreCase))
+                {
+                    return MergeManifests(args.Skip(1).ToArray());
+                }
+
                 var options = ParseOptions(args);
                 string source = Path.GetFullPath(RequireOption(options, "source"));
                 string version = NormalizeVersion(RequireOption(options, "version"));
@@ -115,6 +122,145 @@ namespace InkCanvas.Pack
                 Console.Error.WriteLine(ex.ToString());
                 return 1;
             }
+        }
+
+        private static int MergeManifests(string[] args)
+        {
+            try
+            {
+                var options = ParseOptions(args);
+                string sourceDirectory = Path.GetFullPath(RequireOption(options, "source"));
+                string outputPath = Path.GetFullPath(RequireOption(options, "output"));
+                string version = NormalizeVersion(RequireOption(options, "version"));
+                if (!Directory.Exists(sourceDirectory))
+                    throw new DirectoryNotFoundException($"Manifest source directory not found: {sourceDirectory}");
+
+                var packages = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+                foreach (string manifestPath in Directory
+                             .GetFiles(sourceDirectory, "*.json", SearchOption.AllDirectories)
+                             .OrderBy(path => NormalizeRelative(Path.GetRelativePath(sourceDirectory, path)), StringComparer.OrdinalIgnoreCase))
+                {
+                    JsonNode parsed;
+                    try
+                    {
+                        parsed = JsonNode.Parse(File.ReadAllText(manifestPath, Encoding.UTF8));
+                    }
+                    catch (JsonException ex)
+                    {
+                        throw new InvalidDataException($"Invalid manifest JSON: {manifestPath}", ex);
+                    }
+
+                    if (parsed is not JsonObject root)
+                        throw new InvalidDataException($"Manifest root must be an object: {manifestPath}");
+
+                    int schemaVersion = root["schemaVersion"]?.GetValue<int>() ?? 0;
+                    if (schemaVersion == 1)
+                    {
+                        AddManifestPackage(root, version, packages);
+                    }
+                    else if (schemaVersion == 2)
+                    {
+                        if (root["packages"] is not JsonArray existingPackages)
+                            throw new InvalidDataException($"Unified manifest has no packages array: {manifestPath}");
+                        foreach (JsonNode packageNode in existingPackages)
+                        {
+                            if (packageNode is not JsonObject package)
+                                throw new InvalidDataException($"Unified manifest contains a non-object package: {manifestPath}");
+                            AddManifestPackage(package, version, packages);
+                        }
+                    }
+                    else
+                    {
+                        throw new InvalidDataException($"Unsupported manifest schemaVersion {schemaVersion}: {manifestPath}");
+                    }
+                }
+
+                if (packages.Count == 0)
+                    throw new InvalidDataException($"No package manifests found in: {sourceDirectory}");
+
+                var orderedPackages = packages.Values
+                    .OrderBy(package => package["branch"]?.GetValue<string>() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(package => ArchitectureSortRank(package["architecture"]?.GetValue<string>()))
+                    .ThenBy(package => package["runtime"]?.GetValue<string>() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(package => package["packageName"]?.GetValue<string>() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var packagesArray = new JsonArray();
+                foreach (JsonObject package in orderedPackages)
+                {
+                    packagesArray.Add(JsonNode.Parse(package.ToJsonString()));
+                }
+
+                var unifiedManifest = new JsonObject
+                {
+                    ["schemaVersion"] = 2,
+                    ["version"] = version,
+                    ["packages"] = packagesArray
+                };
+
+                Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? ".");
+                string json = unifiedManifest.ToJsonString(new JsonSerializerOptions
+                {
+                    WriteIndented = true
+                });
+                File.WriteAllText(outputPath, json + Environment.NewLine, new UTF8Encoding(false));
+                Console.WriteLine($"Merged {orderedPackages.Count} packages into unified manifest: {outputPath}");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.ToString());
+                return 1;
+            }
+        }
+
+        private static void AddManifestPackage(
+            JsonObject package,
+            string expectedVersion,
+            Dictionary<string, JsonObject> packages)
+        {
+            string packageVersion = package["version"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(packageVersion) &&
+                !string.Equals(NormalizeVersion(packageVersion), expectedVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException(
+                    $"Package manifest version {packageVersion} does not match unified version {expectedVersion}");
+            }
+
+            string branch = package["branch"]?.GetValue<string>()?.Trim();
+            string architecture = package["architecture"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+            string runtime = package["runtime"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+            string packageName = package["packageName"]?.GetValue<string>()?.Trim();
+            if (string.IsNullOrWhiteSpace(branch) ||
+                string.IsNullOrWhiteSpace(architecture) ||
+                string.IsNullOrWhiteSpace(runtime) ||
+                string.IsNullOrWhiteSpace(packageName))
+            {
+                throw new InvalidDataException("Package manifest is missing branch/architecture/runtime/packageName");
+            }
+
+            if (package["files"] is not JsonArray files || files.Count == 0)
+                throw new InvalidDataException($"Package manifest has no files: {packageName}");
+
+            var normalizedPackage = (JsonObject)JsonNode.Parse(package.ToJsonString());
+            normalizedPackage["schemaVersion"] = 1;
+            normalizedPackage["version"] = expectedVersion;
+            normalizedPackage["branch"] = branch;
+            normalizedPackage["architecture"] = architecture;
+            normalizedPackage["runtime"] = runtime;
+            normalizedPackage["packageName"] = packageName;
+            string key = $"{branch}\n{architecture}\n{runtime}\n{packageName}";
+            packages[key] = normalizedPackage;
+        }
+
+        private static int ArchitectureSortRank(string architecture)
+        {
+            return (architecture ?? string.Empty).ToLowerInvariant() switch
+            {
+                "x64" => 0,
+                "x86" => 1,
+                "arm64" => 2,
+                _ => 99
+            };
         }
 
         private static string PrepareSource(string source, string version)

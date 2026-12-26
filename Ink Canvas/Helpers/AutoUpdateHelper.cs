@@ -1712,6 +1712,19 @@ namespace Ink_Canvas.Helpers
             return pathPart.Substring(0, pathPart.Length - zipExtension.Length) + ".manifest.json";
         }
 
+        internal static string BuildUnifiedManifestUrlFromPackageUrl(string packageUrl, string version)
+        {
+            if (string.IsNullOrWhiteSpace(packageUrl) || string.IsNullOrWhiteSpace(version)) return null;
+            int queryIndex = packageUrl.IndexOf('?');
+            string pathPart = queryIndex >= 0 ? packageUrl.Substring(0, queryIndex) : packageUrl;
+            if (!pathPart.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return null;
+            int slashIndex = pathPart.LastIndexOf('/');
+            if (slashIndex < 0) return null;
+            string normalizedVersion = NormalizeVersionForUpdate(version);
+            return pathPart.Substring(0, slashIndex + 1) +
+                   $"InkCanvasForClass.CE.{normalizedVersion}.manifest.json";
+        }
+
         internal static List<UpdateDownloadCandidate> BuildIncrementalDownloadCandidates(
             string version,
             IEnumerable<UpdateLineGroup> groups)
@@ -1730,7 +1743,8 @@ namespace Ink_Canvas.Helpers
                 if (!group.IsDirectDownloadUrl)
                     packageUrl = AppendUpdatePackageSuffixBeforeZipExtension(packageUrl);
 
-                string manifestUrl = BuildManifestUrlFromPackageUrl(packageUrl);
+                string legacyManifestUrl = BuildManifestUrlFromPackageUrl(packageUrl);
+                string manifestUrl = BuildUnifiedManifestUrlFromPackageUrl(packageUrl, version) ?? legacyManifestUrl;
                 AddCandidate(
                     candidates,
                     seen,
@@ -1745,16 +1759,23 @@ namespace Ink_Canvas.Helpers
                     continue;
 
                 string packageName = Path.GetFileName(GetUpdateZipFileName(version));
-                string manifestName = packageName.Replace(".zip", ".manifest.json");
+                string legacyManifestName = packageName.Replace(".zip", ".manifest.json");
+                string unifiedManifestName =
+                    $"InkCanvasForClass.CE.{NormalizeVersionForUpdate(version)}.manifest.json";
                 string releaseRepository = GetGithubReleaseRepository(GetUpdateChannelForManifest());
-                string releasePath = $"https://github.com/{releaseRepository}/releases/download/{version}/{manifestName}";
+                string releasePath = $"https://github.com/{releaseRepository}/releases/download/{version}/{unifiedManifestName}";
+                string legacyReleasePath = $"https://github.com/{releaseRepository}/releases/download/{version}/{legacyManifestName}";
                 string releasePackagePath = $"https://github.com/{releaseRepository}/releases/download/{version}/{packageName}";
                 string[] manifestFallbacks =
                 {
                     releasePath,
+                    legacyReleasePath,
                     "https://edgeone.gh-proxy.org/" + releasePath,
+                    "https://edgeone.gh-proxy.org/" + legacyReleasePath,
                     "https://hk.gh-proxy.org/" + releasePath,
-                    "https://gh-proxy.org/" + releasePath
+                    "https://hk.gh-proxy.org/" + legacyReleasePath,
+                    "https://gh-proxy.org/" + releasePath,
+                    "https://gh-proxy.org/" + legacyReleasePath
                 };
                 foreach (string fallbackManifest in manifestFallbacks)
                 {
@@ -1783,7 +1804,7 @@ namespace Ink_Canvas.Helpers
                         seen,
                         (group.GroupName ?? "未知线路") + " (Release package)",
                         fallbackPackage,
-                        prefix + manifestName);
+                        prefix + unifiedManifestName);
                 }
             }
 

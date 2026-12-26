@@ -1,5 +1,6 @@
 using Ink_Canvas;
 using Ink_Canvas.Helpers;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -27,6 +28,7 @@ namespace InkCanvas.Calibration.Tests
             PreparedInstallAndStateFilesRoundTrip();
             LayoutUpdateCommandSwitchesStateAndLauncher();
             ManifestUrlDerivesFromPackageAsset();
+            UnifiedManifestSelectsMatchingPackage();
         }
 
         private static void ResolveRootPathHandlesExplicitAndVersionedLayouts()
@@ -456,9 +458,89 @@ namespace InkCanvas.Calibration.Tests
                     "https://example.test/InkCanvasForClass.CE.1.8.1.6-x64-net10.zip?download=1"),
                 "manifest asset URL");
             AssertEqual(
+                "https://example.test/InkCanvasForClass.CE.1.8.1.6.manifest.json",
+                AutoUpdateHelper.BuildUnifiedManifestUrlFromPackageUrl(
+                    "https://example.test/InkCanvasForClass.CE.1.8.1.6-x64-net10.zip?download=1",
+                    "v1.8.1.6"),
+                "unified manifest asset URL");
+            AssertEqual(
                 null,
                 AutoUpdateHelper.BuildManifestUrlFromPackageUrl("https://example.test/download/123"),
                 "non-zip URL has no manifest candidate");
+        }
+
+        private static void UnifiedManifestSelectsMatchingPackage()
+        {
+            var x64 = CreateValidManifest("1.8.1.6");
+            x64.Architecture = "x64";
+            x64.Runtime = "framework-dependent";
+            x64.PackageName = "InkCanvasForClass.CE.1.8.1.6-x64-net10.zip";
+
+            var x64Portable = CreateValidManifest("1.8.1.6");
+            x64Portable.Architecture = "x64";
+            x64Portable.Runtime = "framework-dependent";
+            x64Portable.PackageName = "InkCanvasForClass.CE.1.8.1.6-x64-portable-net10.zip";
+
+            var arm64 = CreateValidManifest("1.8.1.6");
+            arm64.Architecture = "arm64";
+            arm64.Runtime = "framework-dependent";
+            arm64.PackageName = "InkCanvasForClass.CE.1.8.1.6-arm64-net10.zip";
+
+            var release = new VersionedReleaseManifest
+            {
+                SchemaVersion = 2,
+                Version = "1.8.1.6",
+                Packages = new List<VersionedUpdateManifest> { x64Portable, x64, arm64 }
+            };
+
+            AssertEqual(
+                x64.PackageName,
+                release.SelectPackage(
+                    "1.8.1.6",
+                    "net10",
+                    "x64",
+                    "framework-dependent",
+                    x64.PackageName)?.PackageName,
+                "unified manifest selects the exact package name");
+            AssertEqual(
+                x64Portable.PackageName,
+                release.SelectPackage(
+                    "1.8.1.6",
+                    "net10",
+                    "x64",
+                    "framework-dependent",
+                    x64Portable.PackageName)?.PackageName,
+                "unified manifest can select the portable package by name");
+            AssertEqual(
+                x64.PackageName,
+                release.SelectPackage(
+                    "1.8.1.6",
+                    "net10",
+                    "x64",
+                    "framework-dependent",
+                    null)?.PackageName,
+                "unified manifest fallback prefers the normal update package");
+            AssertEqual(
+                null,
+                release.SelectPackage(
+                    "1.8.1.6",
+                    "net10",
+                    "x64",
+                    "framework-dependent",
+                    "missing-package.zip"),
+                "unified manifest does not guess when the exact package name is absent");
+
+            string json = JsonConvert.SerializeObject(release);
+            var roundTrip = JsonConvert.DeserializeObject<VersionedReleaseManifest>(json);
+            AssertEqual(
+                arm64.PackageName,
+                roundTrip.SelectPackage(
+                    "1.8.1.6",
+                    "net10",
+                    "arm64",
+                    "framework-dependent",
+                    arm64.PackageName)?.PackageName,
+                "unified manifest round-trips through JSON");
         }
 
         private static void LayoutUpdateCommandSwitchesStateAndLauncher()

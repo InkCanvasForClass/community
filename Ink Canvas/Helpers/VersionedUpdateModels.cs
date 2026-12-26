@@ -165,6 +165,66 @@ namespace Ink_Canvas.Helpers
         }
     }
 
+    internal sealed class VersionedReleaseManifest
+    {
+        [JsonProperty("schemaVersion")]
+        public int SchemaVersion { get; set; }
+
+        [JsonProperty("version")]
+        public string Version { get; set; }
+
+        [JsonProperty("packages")]
+        public List<VersionedUpdateManifest> Packages { get; set; } = new List<VersionedUpdateManifest>();
+
+        internal VersionedUpdateManifest SelectPackage(
+            string expectedVersion,
+            string expectedBranch,
+            string expectedArchitecture,
+            string expectedRuntime,
+            string expectedPackageName)
+        {
+            if (Packages == null || Packages.Count == 0)
+                return null;
+
+            VersionedUpdateManifest fallback = null;
+            bool fallbackIsPortable = false;
+            foreach (VersionedUpdateManifest package in Packages)
+            {
+                if (package == null) continue;
+                if (string.IsNullOrWhiteSpace(package.Version))
+                    package.Version = Version;
+                if (!package.TryValidate(
+                        expectedVersion,
+                        expectedBranch,
+                        expectedArchitecture,
+                        expectedRuntime,
+                        out _))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(expectedPackageName) &&
+                    string.Equals(package.PackageName, expectedPackageName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return package;
+                }
+
+                if (!string.IsNullOrWhiteSpace(expectedPackageName))
+                    continue;
+
+                bool isPortable = package.PackageName != null &&
+                                  package.PackageName.IndexOf("-portable-", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (fallback == null || (fallbackIsPortable && !isPortable))
+                {
+                    fallback = package;
+                    fallbackIsPortable = isPortable;
+                }
+            }
+
+            return fallback;
+        }
+    }
+
     internal sealed class VersionedUpdateFile
     {
         [JsonProperty("path")]

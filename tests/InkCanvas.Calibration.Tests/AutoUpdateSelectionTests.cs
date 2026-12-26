@@ -292,7 +292,7 @@ namespace InkCanvas.Calibration.Tests
                 candidates[0].PackageUrl,
                 "incremental package URL");
             AssertEqual(
-                "https://gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-x64-net10.manifest.json",
+                "https://gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6.manifest.json",
                 candidates[0].ManifestUrl,
                 "incremental manifest URL");
 
@@ -311,7 +311,7 @@ namespace InkCanvas.Calibration.Tests
                 cnbCandidates[0].PackageUrl,
                 "cnb incremental package URL");
             AssertEqual(
-                "https://cnb.cool/InkCanvasForClass/community/-/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-x64-net10.manifest.json",
+                "https://cnb.cool/InkCanvasForClass/community/-/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6.manifest.json",
                 cnbCandidates[0].ManifestUrl,
                 "cnb incremental manifest URL");
 
