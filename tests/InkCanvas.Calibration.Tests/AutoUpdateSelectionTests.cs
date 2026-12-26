@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using Ink_Canvas;
 using Ink_Canvas.Helpers;
@@ -15,6 +17,17 @@ namespace InkCanvas.Calibration.Tests
             var previousSettings = SettingsManager.Settings;
             try
             {
+                Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual("net10",
+                    AutoUpdateHelper.ResolveUpdateBranch(true, UpdatePackageDotNetVersion.Net6),
+                    ".NET 10 builds must not downgrade to .NET 6 even with a stale setting");
+                AssertEqual("net6",
+                    AutoUpdateHelper.ResolveUpdateBranch(false, UpdatePackageDotNetVersion.Auto),
+                    ".NET 6 builds default to the .NET 6 update branch");
+                AssertEqual("net10",
+                    AutoUpdateHelper.ResolveUpdateBranch(false, UpdatePackageDotNetVersion.Net10),
+                    ".NET 6 builds may still opt into the .NET 10 runtime-repair path");
+                PackageRuntimeValidationRejectsMismatchedFramework();
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
                 IncrementalSourcesAndDeadMirrorsAreConfiguredCorrectly();
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
@@ -58,10 +71,13 @@ namespace InkCanvas.Calibration.Tests
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 normalizes to framework-dependent package");
 
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
-                AssertEqual(true, AutoUpdateHelper.IsSelfContainedUpdatePackageSelected(),
-                    "net6 update target still supports self-contained packages");
-                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-selfcontained.zip",
-                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net6 file name stays compatible");
+                AssertEqual("net10", AutoUpdateHelper.GetUpdateBranch(),
+                    "a .NET 10 build must ignore stale .NET 6 update settings");
+                AssertEqual(false, AutoUpdateHelper.IsSelfContainedUpdatePackageSelected(),
+                    "a .NET 10 build must keep its framework-dependent update package");
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"),
+                    "a stale .NET 6 setting must not change the selected package name");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
                 AssertEqual(null, AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(
@@ -93,9 +109,9 @@ namespace InkCanvas.Calibration.Tests
                     "net10 selects its framework-dependent asset in a combined release");
 
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
-                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-selfcontained.zip",
+                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
                     AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(combined),
-                    "net6 selects the compatible asset in a combined release");
+                    "a .NET 10 build must continue selecting its package with a stale .NET 6 setting");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
                 var fallback = CreateRelease("1.8.1.5", "ICC CE 1.8.1.5 (.NET 10)",
@@ -117,14 +133,14 @@ namespace InkCanvas.Calibration.Tests
                     "smart update accepts explicit .NET 10 metadata before URL resolution");
 
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
-                AssertEqual(true, AutoUpdateHelper.IsUpdatePayloadCompatibleWithSelectedBranch(
+                AssertEqual(false, AutoUpdateHelper.IsUpdatePayloadCompatibleWithSelectedBranch(
                     "https://example.test/InkCanvasForClass.CE.1.8.1.4-x64.zip",
                     "ICC CE 1.8.1.4 (.NET 6)", null),
-                    "net6 accepts an unmarked download URL");
-                AssertEqual(false, AutoUpdateHelper.IsUpdatePayloadCompatibleWithSelectedBranch(
+                    "a .NET 10 build must reject a .NET 6 Smart Update result even when settings are stale");
+                AssertEqual(true, AutoUpdateHelper.IsUpdatePayloadCompatibleWithSelectedBranch(
                     "https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
                     "ICC CE 1.8.1.5 (.NET 6)", null),
-                    "net6 must reject a -net10 download URL");
+                    "an explicit -net10 asset is authoritative when a release title is mislabeled");
 
                 AssertEqual(true, AutoUpdateHelper.IsRuntimeRepairRequiredFor(false, "net10"),
                     "net6 build with net10 selected requires automatic runtime repair");
@@ -248,6 +264,59 @@ namespace InkCanvas.Calibration.Tests
             var ordered = AutoUpdateHelper.BuildDownloadGroupOrder(primary, groupsInLatencyOrder);
             Check(ReferenceEquals(primary, ordered[0]), "primary line must remain first for incremental and full downloads");
             Check(ordered.Count == 3, "full fallback order should retain all other available groups");
+        }
+
+        private static void PackageRuntimeValidationRejectsMismatchedFramework()
+        {
+            string directory = Path.Combine(
+                Path.GetTempPath(),
+                "icc-update-framework-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string net6Package = CreateRuntimeConfigPackage(
+                    Path.Combine(directory, "net6.zip"),
+                    "net6.0");
+                string net10Package = CreateRuntimeConfigPackage(
+                    Path.Combine(directory, "net10.zip"),
+                    "net10.0");
+
+                Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+                Check(!AutoUpdateHelper.IsUpdatePackageCompatibleWithSelectedBranch(
+                    net6Package, out string net6Error),
+                    ".NET 10 updater must reject a ZIP containing a .NET 6 runtimeconfig");
+                Check(net6Error != null && net6Error.Contains("net6"),
+                    "rejected .NET 6 package should report its actual target framework");
+                Check(AutoUpdateHelper.IsUpdatePackageCompatibleWithSelectedBranch(
+                    net10Package, out string net10Error),
+                    "NET10 package runtimeconfig should pass validation: " + net10Error);
+
+                // A stale explicit Net6 preference cannot change the target of a NET10 binary.
+                Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
+                Check(!AutoUpdateHelper.IsUpdatePackageCompatibleWithSelectedBranch(
+                    net6Package, out _),
+                    "NET10 updater must reject a .NET 6 package even with a stale Net6 setting");
+            }
+            finally
+            {
+                try { Directory.Delete(directory, true); } catch { }
+            }
+        }
+
+        private static string CreateRuntimeConfigPackage(string path, string targetFramework)
+        {
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                var entry = archive.CreateEntry("InkCanvasForClass.runtimeconfig.json");
+                using (var writer = new StreamWriter(entry.Open()))
+                {
+                    writer.Write(
+                        "{\"runtimeOptions\":{\"tfm\":\"" + targetFramework +
+                        "\",\"framework\":{\"name\":\"Microsoft.NETCore.App\",\"version\":\"10.0.0\"}}}");
+                }
+            }
+
+            return path;
         }
 
         private static bool ContainsHost(string url, string host)
