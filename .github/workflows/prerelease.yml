@@ -660,12 +660,18 @@ jobs:
 
           # 安装包说明
           packageGuide=$'\n## 安装包说明\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64.zip` / `InkCanvasForClass.CE.'"$version"'-x64.Setup.exe`：x64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-selfcontained.zip` / `InkCanvasForClass.CE.'"$version"'-x64-selfcontained.Setup.exe`：x64，**带运行时**，解压即用\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86.zip` / `InkCanvasForClass.CE.'"$version"'-x86.Setup.exe`：x86，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-selfcontained.zip` / `InkCanvasForClass.CE.'"$version"'-x86-selfcontained.Setup.exe`：x86，**带运行时**，解压即用\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64.zip` / `InkCanvasForClass.CE.'"$version"'-arm64.Setup.exe`：ARM64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-selfcontained.zip` / `InkCanvasForClass.CE.'"$version"'-arm64-selfcontained.Setup.exe`：ARM64，**带运行时**，解压即用\n'
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64.zip` / `InkCanvasForClass.CE.%s-x64.Setup.exe`：x64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64-selfcontained.zip` / `InkCanvasForClass.CE.%s-x64-selfcontained.Setup.exe`：x64，**带运行时**，解压即用\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x86.zip` / `InkCanvasForClass.CE.%s-x86.Setup.exe`：x86，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x86-selfcontained.zip` / `InkCanvasForClass.CE.%s-x86-selfcontained.Setup.exe`：x86，**带运行时**，解压即用\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-arm64.zip` / `InkCanvasForClass.CE.%s-arm64.Setup.exe`：ARM64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-arm64-selfcontained.zip` / `InkCanvasForClass.CE.%s-arm64-selfcontained.Setup.exe`：ARM64，**带运行时**，解压即用\n' "$version" "$version"
+          packageGuide+="$packageGuideLine"
 
           # 构建文件信息表格
           fileTable=$'\n## 文件信息 (File Information)\n'
@@ -688,8 +694,10 @@ jobs:
 
           signingPolicy=$'\n## Code signing policy\n'
           signingPolicy+=$'Free code signing provided by SignPath.io, certificate by SignPath Foundation.\n\n'
-          signingPolicy+=$'- [Code signing policy](https://github.com/'"$GITHUB_REPOSITORY"'/blob/net6/CODE_SIGNING.md)\n'
-          signingPolicy+=$'- [Privacy Policy](https://github.com/'"$GITHUB_REPOSITORY"'/blob/net6/PRIVACY.md)\n'
+          printf -v signingPolicyLine -- '- [Code signing policy](https://github.com/%s/blob/net6/CODE_SIGNING.md)\n' "$GITHUB_REPOSITORY"
+          signingPolicy+="$signingPolicyLine"
+          printf -v signingPolicyLine -- '- [Privacy Policy](https://github.com/%s/blob/net6/PRIVACY.md)\n' "$GITHUB_REPOSITORY"
+          signingPolicy+="$signingPolicyLine"
 
           # 将表格附加到原始changelog
           enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
