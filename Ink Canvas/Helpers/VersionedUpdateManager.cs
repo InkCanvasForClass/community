@@ -51,7 +51,7 @@ namespace Ink_Canvas.Helpers
 
             string installRoot = AppPaths.NormalizeDirectory(App.InstallRootPath);
             string dataRoot = AppPaths.NormalizeDirectory(App.RootPath);
-            string architecture = AutoUpdateHelper.IsX64UpdatePackageSelected() ? "x64" : "x86";
+            string architecture = AutoUpdateHelper.GetUpdateArchitectureToken();
             string runtime = AutoUpdateHelper.IsSelfContainedUpdatePackageSelected()
                 ? "self-contained"
                 : "framework-dependent";

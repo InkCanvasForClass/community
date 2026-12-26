@@ -87,6 +87,9 @@
   <data name="Update_PackageArch_X86" xml:space="preserve">
     <value>32-bit (x86)</value>
   </data>
+  <data name="Update_PackageArch_Arm64" xml:space="preserve">
+    <value>ARM64 (arm64)</value>
+  </data>
   <data name="Update_PackageRuntime_Auto" xml:space="preserve">
     <value>Follow current version</value>
   </data>

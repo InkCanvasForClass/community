@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -59,9 +60,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void UpdateCurrentBuildInfo()
         {
-            string arch = Environment.Is64BitProcess
-                ? UpdateStrings.Update_PackageArch_X64
-                : UpdateStrings.Update_PackageArch_X86;
+            string arch = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? UpdateStrings.Update_PackageArch_Arm64
+                : Environment.Is64BitProcess
+                    ? UpdateStrings.Update_PackageArch_X64
+                    : UpdateStrings.Update_PackageArch_X86;
             string dotnet = Environment.Version.Major >= 10
                 ? UpdateStrings.Update_PackageDotNet_Net10
                 : UpdateStrings.Update_PackageDotNet_Net6;
@@ -169,6 +172,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     {
                         string wantTag = settings.Startup.UpdatePackageArchitecture == UpdatePackageArchitecture.X64 ? "X64"
                             : settings.Startup.UpdatePackageArchitecture == UpdatePackageArchitecture.X86 ? "X86"
+                            : settings.Startup.UpdatePackageArchitecture == UpdatePackageArchitecture.Arm64 ? "Arm64"
                             : "Auto";
                         foreach (var item in UpdatePackageArchitectureSelector.Items)
                         {
@@ -351,11 +355,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (_isChangingUpdatePackageArchInternally) return;
             if (!(UpdatePackageArchitectureSelector.SelectedItem is ComboBoxItem cbi) || cbi.Tag == null) return;
 
-            var newArch = string.Equals(cbi.Tag.ToString(), "X64", StringComparison.OrdinalIgnoreCase)
-                ? UpdatePackageArchitecture.X64
-                : string.Equals(cbi.Tag.ToString(), "X86", StringComparison.OrdinalIgnoreCase)
-                    ? UpdatePackageArchitecture.X86
-                    : UpdatePackageArchitecture.Auto;
+            var newArch = Enum.TryParse(cbi.Tag.ToString(), true, out UpdatePackageArchitecture parsedArchitecture)
+                ? parsedArchitecture
+                : UpdatePackageArchitecture.Auto;
 
             if (SettingsManager.Settings.Startup.UpdatePackageArchitecture == newArch)
                 return;

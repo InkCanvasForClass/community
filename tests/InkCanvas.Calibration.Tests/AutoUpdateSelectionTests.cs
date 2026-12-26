@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Ink_Canvas;
 using Ink_Canvas.Helpers;
@@ -57,11 +58,47 @@ namespace InkCanvas.Calibration.Tests
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-net10.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 normalizes to framework-dependent package");
 
+                Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.Arm64, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual("arm64", AutoUpdateHelper.GetUpdateArchitectureToken(), "arm64 architecture token");
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-arm64-net10.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 arm64 framework-dependent file name");
+                AssertEqual(
+                    "https://example.test/InkCanvasForClass.CE.1.8.1.5-arm64-net10.zip",
+                    AutoUpdateHelper.AppendUpdatePackageSuffixBeforeZipExtension(
+                        "https://example.test/InkCanvasForClass.CE.1.8.1.5.zip"),
+                    "net10 arm64 mirror URL");
+                AssertEqual("DownloadV1.8.1.5_arm64Status.txt",
+                    Path.GetFileName(AutoUpdateHelper.GetUpdateDownloadStatusFilePath("1.8.1.5")),
+                    "arm64 download status file must not collide with x86");
+
+                Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.Arm64, UpdatePackageRuntime.SelfContained);
+                AssertEqual(false, AutoUpdateHelper.IsSelfContainedUpdatePackageSelected(),
+                    "net10 arm64 ignores the legacy self-contained update option");
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-arm64-net10.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 arm64 normalizes to framework-dependent package");
+                var net10Arm64CnbCandidates = AutoUpdateHelper.BuildIncrementalDownloadCandidates("1.8.1.6", new[]
+                {
+                    new AutoUpdateHelper.UpdateLineGroup
+                    {
+                        GroupName = "cnb",
+                        DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                        SupportsIncrementalDownload = true
+                    }
+                });
+                AssertEqual(
+                    "https://cnb.cool/InkCanvasForClass/community/-/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-arm64-net10.zip",
+                    net10Arm64CnbCandidates[0].PackageUrl,
+                    "net10 arm64 CNB incremental package");
+
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
                 AssertEqual(true, AutoUpdateHelper.IsSelfContainedUpdatePackageSelected(),
                     "net6 update target still supports self-contained packages");
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-selfcontained.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net6 file name stays compatible");
+
+                Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.Arm64, UpdatePackageRuntime.SelfContained);
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-arm64-selfcontained.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net6 arm64 self-contained file name");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
                 AssertEqual(null, AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(
@@ -87,10 +124,16 @@ namespace InkCanvas.Calibration.Tests
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
                 var combined = CreateRelease("1.8.1.5", "ICC CE 1.8.1.5 (.NET 6 / .NET 10)",
-                    "1.8.1.5-x64.zip", "1.8.1.5-x64-selfcontained.zip", "1.8.1.5-x64-net10.zip");
+                    "1.8.1.5-x64.zip", "1.8.1.5-x64-selfcontained.zip",
+                    "1.8.1.5-x64-net10.zip", "1.8.1.5-arm64-net10.zip");
                 AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
                     AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(combined),
                     "net10 selects its framework-dependent asset in a combined release");
+
+                Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.Arm64, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-arm64-net10.zip",
+                    AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(combined),
+                    "net10 arm64 selects its framework-dependent asset in a combined release");
 
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
                 AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-selfcontained.zip",
@@ -134,10 +177,43 @@ namespace InkCanvas.Calibration.Tests
                     "net10 build with net10 selected does not require repair");
                 AssertEqual(false, AutoUpdateHelper.IsRuntimeRepairRequiredFor(true, "net6"),
                     "net10 build is not automatically downgraded");
+                RepositoryOverrideRoutesOnlyToFork();
             }
             finally
             {
                 SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void RepositoryOverrideRoutesOnlyToFork()
+        {
+            const string variable = AutoUpdateHelper.UpdateRepositoryOverrideEnvironmentVariable;
+            string previous = Environment.GetEnvironmentVariable(variable);
+            try
+            {
+                Environment.SetEnvironmentVariable(variable, "PrefacedCorg/community");
+                Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.Arm64, UpdatePackageRuntime.FrameworkDependent);
+
+                var groups = AutoUpdateHelper.GetChannelLineGroupsForCurrentBranch(UpdateChannel.Release);
+                AssertEqual(1, groups.Count, "test repository override should use only the fork GitHub line");
+                Check(groups[0].VersionUrl.StartsWith(
+                    "https://github.com/PrefacedCorg/community/raw/refs/heads/net10/",
+                    StringComparison.OrdinalIgnoreCase),
+                    "test repository version URL should target the fork");
+                AssertEqual(
+                    "https://api.github.com/repos/PrefacedCorg/community/releases",
+                    AutoUpdateHelper.GetGithubReleasesApiUrl(UpdateChannel.Release),
+                    "test repository GitHub API URL");
+
+                var candidates = AutoUpdateHelper.BuildIncrementalDownloadCandidates("1.8.1.6", groups);
+                AssertEqual(
+                    "https://github.com/PrefacedCorg/community/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-arm64-net10.zip",
+                    candidates[0].PackageUrl,
+                    "test repository incremental package URL should keep the selected arm64 architecture");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(variable, previous);
             }
         }
 

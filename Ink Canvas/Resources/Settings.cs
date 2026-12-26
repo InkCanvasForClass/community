@@ -1026,7 +1026,7 @@ namespace Ink_Canvas
         Beta
     }
 
-    /// <summary>自动更新要下载的安装包架构。默认跟随当前软件进程架构；64 位包对应发布物 ZIP 文件名在 .zip 前增加 -x64。</summary>
+    /// <summary>自动更新要下载的安装包架构。默认跟随当前软件进程架构；x64 与 ARM64 包在 .zip 前分别增加 -x64 / -arm64。</summary>
     public enum UpdatePackageArchitecture
     {
         /// <summary>32 位包，例如 InkCanvasForClass.CE.1.7.0.0.zip</summary>
@@ -1034,7 +1034,9 @@ namespace Ink_Canvas
         /// <summary>64 位包，例如 InkCanvasForClass.CE.1.7.0.0-x64.zip</summary>
         X64 = 1,
         /// <summary>跟随当前软件架构</summary>
-        Auto = 2
+        Auto = 2,
+        /// <summary>ARM64 包，例如 InkCanvasForClass.CE.1.7.0.0-arm64.zip</summary>
+        Arm64 = 3
     }
 
     /// <summary>自动更新要下载的安装包运行时形态。默认跟随当前安装包：自包含包默认带运行时，框架依赖包默认不带。</summary>

@@ -13,6 +13,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,7 @@ namespace Ink_Canvas.Helpers
     {
         // 定义超时时间为10秒
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+        internal const string UpdateRepositoryOverrideEnvironmentVariable = "ICC_UPDATE_REPOSITORY";
         private static string UpdateCachePath => AppPaths.GetUpdateCacheDirectory(App.RootPath);
         private static string UpdateStagingPath => AppPaths.GetUpdateStagingDirectory(App.RootPath);
         private static string statusFilePath;
@@ -63,6 +65,49 @@ namespace Ink_Canvas.Helpers
         }
 
         public static DownloadFailureReason LastDownloadFailure { get; private set; } = DownloadFailureReason.None;
+
+        internal static bool TryGetUpdateRepositoryOverride(out string repository)
+        {
+            repository = null;
+            string configured;
+            try
+            {
+                configured = Environment.GetEnvironmentVariable(UpdateRepositoryOverrideEnvironmentVariable);
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(configured))
+                return false;
+
+            string trimmed = configured.Trim().Trim('/');
+            string[] parts = trimmed.Split('/');
+            if (parts.Length != 2 ||
+                !Regex.IsMatch(parts[0], @"^[A-Za-z0-9_.-]+$") ||
+                !Regex.IsMatch(parts[1], @"^[A-Za-z0-9_.-]+$"))
+            {
+                return false;
+            }
+
+            repository = parts[0] + "/" + parts[1];
+            return true;
+        }
+
+        internal static string GetGithubReleaseRepository(UpdateChannel channel)
+        {
+            if (TryGetUpdateRepositoryOverride(out string repository))
+                return repository;
+            return channel == UpdateChannel.Release
+                ? "InkCanvasForClass/community"
+                : "InkCanvasForClass/community-beta";
+        }
+
+        internal static string GetGithubReleasesApiUrl(UpdateChannel channel)
+        {
+            return $"https://api.github.com/repos/{GetGithubReleaseRepository(channel)}/releases";
+        }
 
         private static void SetDownloadFailure(DownloadFailureReason reason)
         {
@@ -107,18 +152,53 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        public static bool IsX64UpdatePackageSelected()
+        public static UpdatePackageArchitecture GetUpdatePackageArchitecture()
         {
+            UpdatePackageArchitecture configured = UpdatePackageArchitecture.Auto;
             try
             {
-                var configured = MainWindow.Settings?.Startup?.UpdatePackageArchitecture ?? UpdatePackageArchitecture.Auto;
-                if (configured == UpdatePackageArchitecture.X64) return true;
-                if (configured == UpdatePackageArchitecture.X86) return false;
+                configured = MainWindow.Settings?.Startup?.UpdatePackageArchitecture ?? UpdatePackageArchitecture.Auto;
             }
             catch
             {
             }
-            return Environment.Is64BitProcess;
+
+            if (configured == UpdatePackageArchitecture.X86 ||
+                configured == UpdatePackageArchitecture.X64 ||
+                configured == UpdatePackageArchitecture.Arm64)
+            {
+                return configured;
+            }
+
+            return RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X86 => UpdatePackageArchitecture.X86,
+                Architecture.Arm64 => UpdatePackageArchitecture.Arm64,
+                _ => UpdatePackageArchitecture.X64
+            };
+        }
+
+        public static bool IsX64UpdatePackageSelected()
+        {
+            return GetUpdatePackageArchitecture() == UpdatePackageArchitecture.X64;
+        }
+
+        internal static string GetUpdateArchitectureToken(UpdatePackageArchitecture architecture)
+        {
+            switch (architecture)
+            {
+                case UpdatePackageArchitecture.X86:
+                    return "x86";
+                case UpdatePackageArchitecture.Arm64:
+                    return "arm64";
+                default:
+                    return "x64";
+            }
+        }
+
+        public static string GetUpdateArchitectureToken()
+        {
+            return GetUpdateArchitectureToken(GetUpdatePackageArchitecture());
         }
 
         public static bool IsSelfContainedUpdatePackageSelected()
@@ -195,18 +275,33 @@ namespace Ink_Canvas.Helpers
             return GetUpdateBranch() == "net10" ? "-net10" : "";
         }
 
-        private static string GetUpdatePackageSuffix(bool isX64, bool isSelfContained, bool includeRuntimeSuffix = true)
+        private static string GetUpdatePackageSuffix(
+            UpdatePackageArchitecture architecture,
+            bool isSelfContained,
+            bool includeRuntimeSuffix = true)
         {
             string suffix = isSelfContained
-                ? (isX64 ? "-x64-selfcontained" : "-x86-selfcontained")
-                : (isX64 ? "-x64" : "");
+                ? (architecture == UpdatePackageArchitecture.X86
+                    ? "-x86-selfcontained"
+                    : architecture == UpdatePackageArchitecture.Arm64
+                        ? "-arm64-selfcontained"
+                        : "-x64-selfcontained")
+                : (architecture == UpdatePackageArchitecture.X64
+                    ? "-x64"
+                    : architecture == UpdatePackageArchitecture.Arm64
+                        ? "-arm64"
+                        : "");
             return includeRuntimeSuffix ? suffix + GetUpdatePackageRuntimeSuffix() : suffix;
         }
 
-        private static string BuildUpdateZipFileName(string version, bool isX64, bool isSelfContained, bool includeRuntimeSuffix)
+        private static string BuildUpdateZipFileName(
+            string version,
+            UpdatePackageArchitecture architecture,
+            bool isSelfContained,
+            bool includeRuntimeSuffix)
         {
             var v = NormalizeVersionForUpdate(version);
-            return $"InkCanvasForClass.CE.{v}{GetUpdatePackageSuffix(isX64, isSelfContained, includeRuntimeSuffix)}.zip";
+            return $"InkCanvasForClass.CE.{v}{GetUpdatePackageSuffix(architecture, isSelfContained, includeRuntimeSuffix)}.zip";
         }
 
         // 线路组模板里用 {stable}/{beta} 占位，按当前选择的 .NET 版本替换成实际分支
@@ -226,9 +321,9 @@ namespace Ink_Canvas.Helpers
         {
             if (string.IsNullOrEmpty(url)) return url;
 
-            bool isX64 = IsX64UpdatePackageSelected();
+            UpdatePackageArchitecture architecture = GetUpdatePackageArchitecture();
             bool isSelfContained = IsSelfContainedUpdatePackageSelected();
-            string suffix = GetUpdatePackageSuffix(isX64, isSelfContained);
+            string suffix = GetUpdatePackageSuffix(architecture, isSelfContained);
             if (suffix.Length == 0) return url;
 
             int query = url.IndexOf('?');
@@ -244,15 +339,18 @@ namespace Ink_Canvas.Helpers
 
         public static string GetUpdateZipFileName(string version)
         {
-            bool isX64 = IsX64UpdatePackageSelected();
+            UpdatePackageArchitecture architecture = GetUpdatePackageArchitecture();
             bool isSelfContained = IsSelfContainedUpdatePackageSelected();
-            return BuildUpdateZipFileName(version, isX64, isSelfContained, true);
+            return BuildUpdateZipFileName(version, architecture, isSelfContained, true);
         }
 
         public static string GetUpdateDownloadStatusFilePath(string version)
         {
             var v = NormalizeVersionForUpdate(version);
-            string arch = IsX64UpdatePackageSelected() ? "_x64" : "";
+            UpdatePackageArchitecture architecture = GetUpdatePackageArchitecture();
+            string arch = architecture == UpdatePackageArchitecture.X86
+                ? ""
+                : "_" + GetUpdateArchitectureToken(architecture);
             string runtime = IsSelfContainedUpdatePackageSelected() ? "_selfcontained" : "";
             string name = $"DownloadV{v}{arch}{runtime}Status.txt";
             return Path.Combine(UpdateCachePath, name);
@@ -309,16 +407,16 @@ namespace Ink_Canvas.Helpers
         {
             if (assets == null || !assets.Any()) return null;
 
-            bool isX64 = IsX64UpdatePackageSelected();
+            UpdatePackageArchitecture architecture = GetUpdatePackageArchitecture();
             bool isSelfContained = IsSelfContainedUpdatePackageSelected();
             bool isNet10 = GetUpdateBranch() == "net10";
-            string expectedName = BuildUpdateZipFileName(version, isX64, isSelfContained, true);
+            string expectedName = BuildUpdateZipFileName(version, architecture, isSelfContained, true);
             string branchFallbackName = isSelfContained
-                ? BuildUpdateZipFileName(version, isX64, false, true)
+                ? BuildUpdateZipFileName(version, architecture, false, true)
                 : null;
-            string legacyExpectedName = BuildUpdateZipFileName(version, isX64, isSelfContained, false);
+            string legacyExpectedName = BuildUpdateZipFileName(version, architecture, isSelfContained, false);
             string legacyFallbackName = isSelfContained
-                ? BuildUpdateZipFileName(version, isX64, false, false)
+                ? BuildUpdateZipFileName(version, architecture, false, false)
                 : null;
 
             string fallbackUrl = null;
@@ -735,8 +833,25 @@ namespace Ink_Canvas.Helpers
             = new Dictionary<string, (List<UpdateLineGroup>, DateTime)>();
         private static readonly TimeSpan _orderedGroupsCacheTtl = TimeSpan.FromMinutes(15);
 
-        private static List<UpdateLineGroup> GetChannelLineGroupsForCurrentBranch(UpdateChannel channel)
+        internal static List<UpdateLineGroup> GetChannelLineGroupsForCurrentBranch(UpdateChannel channel)
         {
+            if (TryGetUpdateRepositoryOverride(out string repository))
+            {
+                string branch = GetUpdateBranch();
+                string repositoryUrl = $"https://github.com/{repository}";
+                return new List<UpdateLineGroup>
+                {
+                    new UpdateLineGroup
+                    {
+                        GroupName = "GitHub主线（测试仓库）",
+                        VersionUrl = $"{repositoryUrl}/raw/refs/heads/{branch}/AutomaticUpdateVersionControl.txt",
+                        DownloadUrlFormat = $"{repositoryUrl}/releases/download/{{0}}/InkCanvasForClass.CE.{{0}}.zip",
+                        LogUrl = $"{repositoryUrl}/raw/refs/heads/{branch}/UpdateLog.md",
+                        SupportsIncrementalDownload = true
+                    }
+                };
+            }
+
             return ChannelLineGroups[channel].Select(g => new UpdateLineGroup
             {
                 GroupName = g.GroupName,
@@ -776,7 +891,10 @@ namespace Ink_Canvas.Helpers
 
         private static string GetOrderedGroupsCacheKey(UpdateChannel channel)
         {
-            return $"{channel}:{GetUpdateBranch()}";
+            string repository = TryGetUpdateRepositoryOverride(out string configuredRepository)
+                ? configuredRepository
+                : "upstream";
+            return $"{channel}:{GetUpdateBranch()}:{repository}";
         }
 
         private static List<UpdateLineGroup> TryGetCachedOrderedGroups(UpdateChannel channel)
@@ -1049,9 +1167,7 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                string apiUrl = (channel == UpdateChannel.Beta || channel == UpdateChannel.Preview)
-                    ? "https://api.github.com/repos/InkCanvasForClass/community-beta/releases"
-                    : "https://api.github.com/repos/InkCanvasForClass/community/releases";
+                string apiUrl = GetGithubReleasesApiUrl(channel);
                 using (var client = new HttpClient())
                 {
                     client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
@@ -1091,8 +1207,7 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
-                string repo = channel == UpdateChannel.Release ? "community" : "community-beta";
-                string apiUrl = $"https://api.github.com/repos/InkCanvasForClass/{repo}/releases?per_page=30";
+                string apiUrl = GetGithubReleasesApiUrl(channel) + "?per_page=30";
                 using (var client = new HttpClient())
                 {
                     client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
@@ -1286,7 +1401,15 @@ namespace Ink_Canvas.Helpers
         private static async Task<(bool handled, string remoteVersion, UpdateLineGroup lineGroup, string releaseNotes, DateTime? releaseTime)> CheckSmartUpdate(UpdateChannel channel, bool alwaysGetRemote, bool isVersionFix)
         {
             string localVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-            string arch = IsX64UpdatePackageSelected() ? "x64" : "x86";
+            if (TryGetUpdateRepositoryOverride(out _))
+            {
+                LogHelper.WriteLogToFile(
+                    "AutoUpdate | 已配置测试更新仓库，跳过智慧更新 API 并只使用 GitHub 测试仓库",
+                    LogHelper.LogType.Info);
+                return (false, null, null, null, null);
+            }
+
+            string arch = GetUpdateArchitectureToken();
             string checkUrl = "https://dev-api.dy.ci/api/distribute/check/ICC-CE/" +
                               $"?token={Uri.EscapeDataString(NotificationSettings.BuiltInSoftwareToken)}" +
                               $"&version={Uri.EscapeDataString(localVersion)}" +
@@ -1623,11 +1746,9 @@ namespace Ink_Canvas.Helpers
 
                 string packageName = Path.GetFileName(GetUpdateZipFileName(version));
                 string manifestName = packageName.Replace(".zip", ".manifest.json");
-                string repo = GetUpdateChannelForManifest() == UpdateChannel.Release
-                    ? "community"
-                    : "community-beta";
-                string releasePath = $"https://github.com/InkCanvasForClass/{repo}/releases/download/{version}/{manifestName}";
-                string releasePackagePath = $"https://github.com/InkCanvasForClass/{repo}/releases/download/{version}/{packageName}";
+                string releaseRepository = GetGithubReleaseRepository(GetUpdateChannelForManifest());
+                string releasePath = $"https://github.com/{releaseRepository}/releases/download/{version}/{manifestName}";
+                string releasePackagePath = $"https://github.com/{releaseRepository}/releases/download/{version}/{packageName}";
                 string[] manifestFallbacks =
                 {
                     releasePath,
@@ -3306,9 +3427,7 @@ namespace Ink_Canvas.Helpers
             var result = new List<(string, string, string)>();
             try
             {
-                string apiUrl = (channel == UpdateChannel.Beta || channel == UpdateChannel.Preview)
-                    ? "https://api.github.com/repos/InkCanvasForClass/community-beta/releases"
-                    : "https://api.github.com/repos/InkCanvasForClass/community/releases";
+                string apiUrl = GetGithubReleasesApiUrl(channel);
                 using (var client = new HttpClient())
                 {
                     client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
@@ -3350,7 +3469,7 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile("AutoUpdate | 开始测试Windows 7 TLS连接...");
 
                 // 测试GitHub连接
-                var testUrl = $"https://github.com/InkCanvasForClass/community/raw/refs/heads/{GetUpdateBranch()}/AutomaticUpdateVersionControl.txt";
+                string testUrl = $"https://github.com/{GetGithubReleaseRepository(UpdateChannel.Release)}/raw/refs/heads/{GetUpdateBranch()}/AutomaticUpdateVersionControl.txt";
 
                 using (var handler = new HttpClientHandler())
                 {

@@ -69,9 +69,9 @@ var
 
 function GetDotNet10DownloadUrl: String;
 begin
-  if '{#MyAppRuntimeArch}' = 'x64' then
+  if CompareText('{#MyAppRuntimeArch}', 'x64') = 0 then
     Result := 'https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe'
-  else if '{#MyAppRuntimeArch}' = 'ARM64' then
+  else if CompareText('{#MyAppRuntimeArch}', 'arm64') = 0 then
     Result := 'https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-arm64.exe'
   else
     Result := 'https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x86.exe';
@@ -79,9 +79,9 @@ end;
 
 function GetDotNet10InstallerName: String;
 begin
-  if '{#MyAppRuntimeArch}' = 'x64' then
+  if CompareText('{#MyAppRuntimeArch}', 'x64') = 0 then
     Result := 'windowsdesktop-runtime-10.0-win-x64.exe'
-  else if '{#MyAppRuntimeArch}' = 'ARM64' then
+  else if CompareText('{#MyAppRuntimeArch}', 'arm64') = 0 then
     Result := 'windowsdesktop-runtime-10.0-win-arm64.exe'
   else
     Result := 'windowsdesktop-runtime-10.0-win-x86.exe';

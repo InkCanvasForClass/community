@@ -264,6 +264,7 @@
                             <ComboBoxItem Content="{x:Static props:UpdateStrings.Update_PackageArch_Auto}" Tag="Auto" />
                             <ComboBoxItem Content="{x:Static props:UpdateStrings.Update_PackageArch_X86}" Tag="X86" />
                             <ComboBoxItem Content="{x:Static props:UpdateStrings.Update_PackageArch_X64}" Tag="X64" />
+                            <ComboBoxItem Content="{x:Static props:UpdateStrings.Update_PackageArch_Arm64}" Tag="Arm64" />
                         </ComboBox>
                     </handy:SettingsCard>
 

@@ -151,6 +151,15 @@ namespace InkCanvas.Calibration.Tests
                 manifest.TryValidate("1.8.1.6", "net10", "x64", "self-contained", out _),
                 "valid manifest");
 
+            var arm64Manifest = CreateValidManifest("1.8.1.6");
+            arm64Manifest.Architecture = "arm64";
+            arm64Manifest.Runtime = "framework-dependent";
+            arm64Manifest.PackageName = "InkCanvasForClass.CE.1.8.1.6-arm64-net10.zip";
+            AssertEqual(
+                true,
+                arm64Manifest.TryValidate("1.8.1.6", "net10", "arm64", "framework-dependent", out _),
+                "valid arm64 manifest");
+
             var wrongBranch = CreateValidManifest("1.8.1.6");
             wrongBranch.Branch = "net6";
             AssertEqual(

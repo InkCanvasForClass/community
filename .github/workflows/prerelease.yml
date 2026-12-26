@@ -190,7 +190,7 @@ jobs:
           } else {
             $overrideVersion = "$env:RELEASE_VERSION_OVERRIDE".Trim()
             if ($overrideVersion) {
-              $releaseJson = & gh release view $overrideVersion --repo InkCanvasForClass/community --json isPrerelease,isDraft 2>$null
+              $releaseJson = & gh release view $overrideVersion --repo "$env:GITHUB_REPOSITORY" --json isPrerelease,isDraft 2>$null
               if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($releaseJson -join ""))) {
                 Write-Error "Existing release $overrideVersion was not found. Publish the .NET 6 release first, then append .NET 10 to the same version."
                 exit 1
@@ -258,6 +258,12 @@ jobs:
             rid: ""
             mode: fd
             suffix: ""
+            single_file: "false"
+          - architecture: arm64
+            platform: ARM64
+            rid: ""
+            mode: fd
+            suffix: -arm64
             single_file: "false"
 
     steps:
@@ -646,6 +652,7 @@ jobs:
         include:
           - architecture: x64
           - architecture: x86
+          - architecture: arm64
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -722,8 +729,10 @@ jobs:
           # 安装包说明
           packageGuide=$'\n## 安装包说明\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-net10.Setup.exe`：x64，**直装结构**，根目录为启动器 + `app-'"$version"'` + `data`；框架依赖\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-arm64-net10.Setup.exe`：ARM64，直装结构；框架依赖\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-portable-net10.zip` / `InkCanvasForClass.CE.'"$version"'-net10.Setup.exe`：x86，直装结构；框架依赖\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-runtime-net10.zip`：x64 私有 .NET 10 Desktop Runtime。放到软件目录（与 `InkCanvasForClass.exe` 同级）后启动，启动器会自动解压安装到 `runtime\win-x64`。\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-runtime-net10.zip`：ARM64 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-arm64`。\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-runtime-net10.zip`：x86 私有 .NET 10 Desktop Runtime。放到软件目录后，启动器会自动解压安装到 `runtime\win-x86`。\n'
           packageGuide+=$'- 机器已安装 .NET 10 Desktop Runtime 时可以直接运行框架依赖包；未安装时请下载对应架构的 runtime zip 放到软件目录，或把 zip 拖到根目录 `InkCanvasForClass.exe` 上安装。\n'
           packageGuide+=$'- 不带 `portable` 的既有 ZIP 是旧更新器兼容包，仅在压缩包内部使用 `_icc_bootstrap` 运输壳；首次启动后会迁移为 `app-<版本>` + `data` 并删除运输壳。\n'
@@ -744,8 +753,8 @@ jobs:
 
           signingPolicy=$'\n## Code signing policy\n'
           signingPolicy+=$'Free code signing provided by SignPath.io, certificate by SignPath Foundation.\n\n'
-          signingPolicy+=$'- [Code signing policy](https://github.com/InkCanvasForClass/community/blob/net10/CODE_SIGNING.md)\n'
-          signingPolicy+=$'- [Privacy Policy](https://github.com/InkCanvasForClass/community/blob/net10/PRIVACY.md)\n'
+          signingPolicy+=$'- [Code signing policy](https://github.com/'"$GITHUB_REPOSITORY"'/blob/net10/CODE_SIGNING.md)\n'
+          signingPolicy+=$'- [Privacy Policy](https://github.com/'"$GITHUB_REPOSITORY"'/blob/net10/PRIVACY.md)\n'
 
           # 将表格附加到原始changelog
           enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
@@ -791,16 +800,20 @@ jobs:
         run: |
           set -euo pipefail
           TAG='${{ needs.prepare.outputs.tag_name }}'
-          ASSETS=$(gh release view "$TAG" --repo InkCanvasForClass/community --json assets --jq '.assets[].name')
+          ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           for required in \
             "InkCanvasForClass.CE.${TAG}-x64.zip" \
             "InkCanvasForClass.CE.${TAG}-x64.Setup.exe" \
             "InkCanvasForClass.CE.${TAG}.zip" \
             "InkCanvasForClass.CE.${TAG}.Setup.exe" \
+            "InkCanvasForClass.CE.${TAG}-arm64.zip" \
+            "InkCanvasForClass.CE.${TAG}-arm64.Setup.exe" \
             "InkCanvasForClass.CE.${TAG}-x64-selfcontained.zip" \
             "InkCanvasForClass.CE.${TAG}-x64-selfcontained.Setup.exe" \
             "InkCanvasForClass.CE.${TAG}-x86-selfcontained.zip" \
-            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.Setup.exe"; do
+            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.Setup.exe" \
+            "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.zip" \
+            "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.Setup.exe"; do
             if ! grep -Fxq "$required" <<< "$ASSETS"; then
               echo "::error::Existing release $TAG is missing .NET 6 asset: $required. Publish the .NET 6 artifacts first."
               exit 1
@@ -817,7 +830,7 @@ jobs:
             InkCanvasForClass.CE."${TAG}"*-net10.zip \
             InkCanvasForClass.CE."${TAG}"*-net10.manifest.json \
             InkCanvasForClass.CE."${TAG}"*-net10.Setup.exe \
-            --repo InkCanvasForClass/community \
+            --repo "$GITHUB_REPOSITORY" \
             --clobber
 
       - name: Update existing release metadata for both runtimes
@@ -827,7 +840,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG='${{ needs.prepare.outputs.tag_name }}'
-          CURRENT_BODY=$(gh release view "$TAG" --repo InkCanvasForClass/community --json body --jq '.body')
+          CURRENT_BODY=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')
           MARKER='<!-- icc-release-assets: .NET 6 + .NET 10 -->'
           if grep -Fq "$MARKER" <<< "$CURRENT_BODY"; then
             printf '%s' "$CURRENT_BODY" > release-body.md
@@ -838,7 +851,7 @@ jobs:
           <!-- icc-release-assets: .NET 6 + .NET 10 -->
           ## .NET 10 安装包
 
-          - `InkCanvasForClass.CE.*-net10.zip` / `*.Setup.exe`：框架依赖安装包，支持 x64 与 x86。
+          - `InkCanvasForClass.CE.*-net10.zip` / `*.Setup.exe`：框架依赖安装包，支持 x64、x86 与 ARM64。
           - `InkCanvasForClass.CE.*-portable-net10.zip`：直装布局便携包。
           - `InkCanvasForClass.CE.*-runtime-net10.zip`：对应架构的私有 .NET 10 Desktop Runtime。
           - 每个更新 ZIP 同时提供同名 `.manifest.json`，用于按 SHA-256 增量更新。
@@ -853,7 +866,7 @@ jobs:
             } > release-body.md
           fi
           gh release edit "$TAG" \
-            --repo InkCanvasForClass/community \
+            --repo "$GITHUB_REPOSITORY" \
             --title "ICC CE $TAG (.NET 6 / .NET 10)" \
             --notes-file release-body.md
 
@@ -864,28 +877,38 @@ jobs:
         run: |
           set -euo pipefail
           TAG='${{ needs.prepare.outputs.tag_name }}'
-          ASSETS=$(gh release view "$TAG" --repo InkCanvasForClass/community --json assets --jq '.assets[].name')
+          ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           required_assets=(
             "InkCanvasForClass.CE.${TAG}-x64.zip"
             "InkCanvasForClass.CE.${TAG}-x64.Setup.exe"
             "InkCanvasForClass.CE.${TAG}.zip"
             "InkCanvasForClass.CE.${TAG}.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-arm64.zip"
+            "InkCanvasForClass.CE.${TAG}-arm64.Setup.exe"
             "InkCanvasForClass.CE.${TAG}-x64-selfcontained.zip"
             "InkCanvasForClass.CE.${TAG}-x64-selfcontained.Setup.exe"
             "InkCanvasForClass.CE.${TAG}-x86-selfcontained.zip"
             "InkCanvasForClass.CE.${TAG}-x86-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.zip"
+            "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.Setup.exe"
             "InkCanvasForClass.CE.${TAG}-x64-net10.zip"
             "InkCanvasForClass.CE.${TAG}-x64-net10.manifest.json"
             "InkCanvasForClass.CE.${TAG}-x64-net10.Setup.exe"
             "InkCanvasForClass.CE.${TAG}-net10.zip"
             "InkCanvasForClass.CE.${TAG}-net10.manifest.json"
             "InkCanvasForClass.CE.${TAG}-net10.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-arm64-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-arm64-net10.manifest.json"
+            "InkCanvasForClass.CE.${TAG}-arm64-net10.Setup.exe"
             "InkCanvasForClass.CE.${TAG}-x64-portable-net10.zip"
             "InkCanvasForClass.CE.${TAG}-x64-portable-net10.manifest.json"
             "InkCanvasForClass.CE.${TAG}-portable-net10.zip"
             "InkCanvasForClass.CE.${TAG}-portable-net10.manifest.json"
+            "InkCanvasForClass.CE.${TAG}-arm64-portable-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-arm64-portable-net10.manifest.json"
             "InkCanvasForClass.CE.${TAG}-x64-runtime-net10.zip"
             "InkCanvasForClass.CE.${TAG}-x86-runtime-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-arm64-runtime-net10.zip"
           )
           missing=0
           for required in "${required_assets[@]}"; do
@@ -913,6 +936,7 @@ jobs:
           merge-multiple: true
 
       - name: Get beta token
+        if: github.repository == 'InkCanvasForClass/community'
         uses: octo-sts/action@main
         id: octo-sts-beta
         with:
@@ -920,6 +944,7 @@ jobs:
           identity: repo-sync
 
       - name: Update AutomaticUpdateVersionControl in beta repo
+        if: github.repository == 'InkCanvasForClass/community'
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
         run: |
@@ -936,7 +961,7 @@ jobs:
             ${SHA:+-f sha="$SHA"}
 
       - name: Create GitHub Release on beta repo
-        if: github.event_name != 'workflow_dispatch' || github.event.inputs.release_version == ''
+        if: github.repository == 'InkCanvasForClass/community' && (github.event_name != 'workflow_dispatch' || github.event.inputs.release_version == '')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.tag_name }}
@@ -955,7 +980,7 @@ jobs:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
 
       - name: Upload artifacts to existing GitHub Release on beta repo
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        if: github.repository == 'InkCanvasForClass/community' && github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
         run: |
@@ -967,7 +992,7 @@ jobs:
             --clobber
 
       - name: Update beta release metadata for both runtimes
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        if: github.repository == 'InkCanvasForClass/community' && github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
         run: |
@@ -988,17 +1013,18 @@ jobs:
         run: |
           CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
 
-          SHA=$(gh api "/repos/InkCanvasForClass/community/contents/AutomaticUpdateVersionControl.txt?ref=net10" --jq '.sha' 2>/dev/null || echo "")
+          SHA=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=net10" --jq '.sha' 2>/dev/null || echo "")
 
           gh api \
             --method PUT \
-            /repos/InkCanvasForClass/community/contents/AutomaticUpdateVersionControl.txt \
+            "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
             -f message="Update AutomaticUpdateVersionControl.txt" \
             -f content="$CONTENT" \
             -f branch="net10" \
             ${SHA:+-f sha="$SHA"}
 
       - name: Get download token
+        if: github.repository == 'InkCanvasForClass/community'
         uses: octo-sts/action@main
         id: octo-sts-downloads
         with:
@@ -1007,6 +1033,7 @@ jobs:
 
       # Optional downloads mirror sync runs after beta release; mirror failures must not block it.
       - name: Sync downloads repos(Universal)
+        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token != ''
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
@@ -1021,11 +1048,11 @@ jobs:
           cd "$REPO_DIR"
           IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
           VERSION="${{ needs.prepare.outputs.version }}"
-          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-net10.zip"
-          MANIFEST_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.manifest.json InkCanvasForClass.CE.$VERSION-net10.manifest.json"
-          PORTABLE_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.zip InkCanvasForClass.CE.$VERSION-portable-net10.zip"
-          PORTABLE_MANIFEST_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.manifest.json InkCanvasForClass.CE.$VERSION-portable-net10.manifest.json"
-          RUNTIME_FILES="InkCanvasForClass.CE.$VERSION-x64-runtime-net10.zip InkCanvasForClass.CE.$VERSION-x86-runtime-net10.zip"
+          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-arm64-net10.zip InkCanvasForClass.CE.$VERSION-net10.zip"
+          MANIFEST_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.manifest.json InkCanvasForClass.CE.$VERSION-arm64-net10.manifest.json InkCanvasForClass.CE.$VERSION-net10.manifest.json"
+          PORTABLE_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.zip InkCanvasForClass.CE.$VERSION-arm64-portable-net10.zip InkCanvasForClass.CE.$VERSION-portable-net10.zip"
+          PORTABLE_MANIFEST_FILES="InkCanvasForClass.CE.$VERSION-x64-portable-net10.manifest.json InkCanvasForClass.CE.$VERSION-arm64-portable-net10.manifest.json InkCanvasForClass.CE.$VERSION-portable-net10.manifest.json"
+          RUNTIME_FILES="InkCanvasForClass.CE.$VERSION-x64-runtime-net10.zip InkCanvasForClass.CE.$VERSION-arm64-runtime-net10.zip InkCanvasForClass.CE.$VERSION-x86-runtime-net10.zip"
           PACKAGE_FILES="$ZIP_FILES $MANIFEST_FILES $PORTABLE_FILES $PORTABLE_MANIFEST_FILES $RUNTIME_FILES"
 
           if [ "$IS_PRERELEASE" == "true" ]; then

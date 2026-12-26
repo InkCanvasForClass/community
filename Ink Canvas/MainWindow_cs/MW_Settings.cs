@@ -1540,9 +1540,9 @@ namespace Ink_Canvas
             if (!isLoaded) return;
             if (!(sender is RadioButton radioButton) || radioButton.Tag == null) return;
 
-            var newArch = string.Equals(radioButton.Tag.ToString(), "X64", StringComparison.OrdinalIgnoreCase)
-                ? UpdatePackageArchitecture.X64
-                : UpdatePackageArchitecture.X86;
+            if (!Enum.TryParse(radioButton.Tag.ToString(), true, out UpdatePackageArchitecture newArch) ||
+                newArch == UpdatePackageArchitecture.Auto)
+                return;
 
             if (Settings.Startup.UpdatePackageArchitecture == newArch)
                 return;

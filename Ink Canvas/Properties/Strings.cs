@@ -1280,6 +1280,7 @@ namespace Ink_Canvas.Properties
             dict["Update_Channel"] = ("UpdateStrings", "Update_Channel");
             dict["Update_PackageArch_X64"] = ("UpdateStrings", "Update_PackageArch_X64");
             dict["Update_PackageArch_X86"] = ("UpdateStrings", "Update_PackageArch_X86");
+            dict["Update_PackageArch_Arm64"] = ("UpdateStrings", "Update_PackageArch_Arm64");
             dict["Update_PackageArch_Auto"] = ("UpdateStrings", "Update_PackageArch_Auto");
             dict["Update_PackageRuntime_Auto"] = ("UpdateStrings", "Update_PackageRuntime_Auto");
             dict["Update_PackageRuntime_FrameworkDependent"] = ("UpdateStrings", "Update_PackageRuntime_FrameworkDependent");
