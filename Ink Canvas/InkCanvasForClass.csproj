@@ -170,9 +170,8 @@
     <PackageReference Include="DirectShowLib.Net" Version="3.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <!-- 共享触摸输入栈：RawInput 报文解析 + 稳定触点跟踪。
-         跨仓库直接引用源码，便于两边同步调试；稳定后可替换为 NuGet 包。 -->
-    <ProjectReference Include="..\touchsuite\src\TouchSuite.RawInput\TouchSuite.RawInput.csproj" />
+    <!-- 共享触摸输入栈：RawInput 报文解析 + 稳定触点跟踪，通过 NuGet 引用。 -->
+    <PackageReference Include="TouchSuite.RawInput" Version="0.1.1" />
     <ProjectReference Include="..\vendor\WPFMediaKit\Source\WPF MediaKit.csproj">
       <AdditionalProperties>Platform=$(Platform)</AdditionalProperties>
     </ProjectReference>

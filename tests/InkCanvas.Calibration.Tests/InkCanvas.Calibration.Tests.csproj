@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Ink Canvas\InkCanvasForClass.csproj" />
-    <ProjectReference Include="..\..\touchsuite\src\TouchSuite.RawInput\TouchSuite.RawInput.csproj" />
+    <PackageReference Include="TouchSuite.RawInput" Version="0.1.1" />
   </ItemGroup>
   <ItemGroup>
     <None Update="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />

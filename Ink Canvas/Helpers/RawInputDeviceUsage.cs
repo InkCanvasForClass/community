@@ -63,7 +63,7 @@ namespace Ink_Canvas.Helpers
 
         /// <summary>
         /// Packs touch and pen device counts into the single integer published by the
-        /// shared ring's ready header without changing the TouchSuite submodule ABI.
+        /// shared ring's ready header without changing the TouchSuite.RawInput ABI.
         /// </summary>
         public static int PackHelperDeviceCounts(int touchCount, int penCount)
         {
