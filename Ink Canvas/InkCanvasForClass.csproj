@@ -660,4 +660,9 @@
       <AssemblyInformationalVersion>$(AssemblyVersion).$(_ShortSha7)</AssemblyInformationalVersion>
     </PropertyGroup>
   </Target>
+  <Target Name="ValidateAnyCpuPlatform" BeforeTargets="CoreCompile" Condition="'$(Platform)' == 'AnyCPU'">
+    <Error Condition="'$(PlatformTarget)' != 'AnyCPU'
+                   And '$(PlatformTarget)' != 'AnyCPU32BitPreferred'"
+           Text="AnyCPU configuration must compile with PlatformTarget=AnyCPU; actual PlatformTarget=$(PlatformTarget)." />
+  </Target>
 </Project>
