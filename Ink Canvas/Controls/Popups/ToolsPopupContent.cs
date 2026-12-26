@@ -1,9 +1,16 @@
+using Ink_Canvas.Controls.Toolbar.BoardToolbar;
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
+using Ink_Canvas.Plugins;
+using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Controls;
 
 namespace Ink_Canvas.Controls
 {
     public abstract class ToolsPopupContent : UserControl
     {
+        protected abstract PluginToolbarSurface ToolbarSurface { get; }
+
         public abstract ToolMenuButton TimerBtn { get; }
         public abstract ToolMenuButton RandomDrawBtn { get; }
         public abstract ToolMenuButton SingleDrawBtn { get; }
@@ -35,6 +42,52 @@ namespace Ink_Canvas.Controls
                 "settings" => SettingsBtn,
                 _ => null
             };
+        }
+
+        protected bool TryCreatePluginReplacementView(
+            string menuItemId,
+            HashSet<string> renderedPluginReplacementIds,
+            out FrameworkElement replacementView)
+        {
+            string builtinItemId = menuItemId switch
+            {
+                "randomDraw" => ToolbarSurface == PluginToolbarSurface.Floating
+                    ? "builtin.randomDraw"
+                    : "board.randomDraw",
+                "singleDraw" => ToolbarSurface == PluginToolbarSurface.Floating
+                    ? "builtin.singleDraw"
+                    : "board.singleDraw",
+                _ => null
+            };
+            if (builtinItemId == null)
+            {
+                replacementView = null;
+                return false;
+            }
+
+            var replacementId = ToolbarSurface == PluginToolbarSurface.Floating
+                ? ToolbarRegistry.GetPluginReplacementItemId(builtinItemId)
+                : BoardToolbarRegistry.GetPluginReplacementItemId(builtinItemId);
+            if (string.IsNullOrWhiteSpace(replacementId))
+            {
+                replacementView = null;
+                return false;
+            }
+
+            if (renderedPluginReplacementIds.Contains(replacementId))
+            {
+                replacementView = null;
+                return true;
+            }
+
+            replacementView = ToolbarSurface == PluginToolbarSurface.Floating
+                ? ToolbarRegistry.CreatePluginReplacementView(builtinItemId, PluginToolbarReplacementSurface.ToolsMenu)
+                : BoardToolbarRegistry.CreatePluginReplacementView(builtinItemId);
+            if (replacementView == null)
+                return false;
+
+            renderedPluginReplacementIds.Add(replacementId);
+            return true;
         }
     }
 }

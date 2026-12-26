@@ -45,8 +45,10 @@
                     <DropShadowEffect x:Name="QuickPanelShadow" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.3" Color="#000000" />
                 </Border.Effect>
                 <controls:SpacingStackPanel Orientation="Vertical" Margin="0,5">
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPersonMoneyIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_SingleDraw}" ButtonMouseUp="SingleDraw_MouseUp" />
-                    <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelPeopleMoneyIcon}" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" ButtonMouseUp="RandomDraw_MouseUp" />
+                    <ContentControl x:Name="SingleReplacementHost" Visibility="Collapsed" />
+                    <controls:QuickPanelButton x:Name="SingleDrawButton" IconSource="{DynamicResource QuickPanelPersonMoneyIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_SingleDraw}" ButtonMouseUp="SingleDraw_MouseUp" />
+                    <ContentControl x:Name="RandomReplacementHost" Visibility="Collapsed" />
+                    <controls:QuickPanelButton x:Name="RandomDrawButton" IconSource="{DynamicResource QuickPanelPeopleMoneyIcon}" Label="{x:Static props:FloatingBarStrings.Tools_RandomDraw}" ButtonMouseUp="RandomDraw_MouseUp" />
                     <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelTimerIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_Timer}" ButtonMouseUp="Timer_MouseUp" />
                     <controls:QuickPanelButton IconSource="{DynamicResource QuickPanelBlackboardIcon}" Label="{x:Static props:FloatingBarStrings.FloatingBar_Whiteboard}" ButtonMouseUp="Whiteboard_MouseUp" />
                     <controls:QuickPanelButton x:Name="BtnExitPPTFromSidebar" IconSource="{DynamicResource QuickPanelEndSlideshowIcon}" Label="{x:Static props:FloatingBarStrings.QuickPanel_ExitShow}" LabelFontSize="7" Visibility="Collapsed" ButtonMouseUp="ExitPpt_MouseUp" />

@@ -6,6 +6,7 @@
              mc:Ignorable="d"
              Width="65" Height="45">
     
+    <Grid>
     <Border x:Name="RootBorder"
             Background="{DynamicResource QuickDrawFloatingButtonBackground}"
             CornerRadius="8" 
@@ -74,5 +75,11 @@
             </Border>
         </Grid>
     </Border>
+    <ContentControl x:Name="ReplacementHost" Visibility="Collapsed"
+                    PreviewMouseLeftButtonDown="ReplacementHost_MouseDown"
+                    PreviewMouseMove="ReplacementHost_MouseMove"
+                    PreviewMouseLeftButtonUp="ReplacementHost_MouseUp"
+                    LostMouseCapture="ReplacementHost_LostMouseCapture" />
+    </Grid>
 </UserControl>
 
