@@ -142,14 +142,15 @@ namespace Ink_Canvas.Helpers
             {
             }
 
-            if (configured == UpdatePackageDotNetVersion.Net6) return "net6";
-            if (configured == UpdatePackageDotNetVersion.Net10) return "net10";
+            return ResolveUpdateBranch(IsRunningNet10Build(), configured);
+        }
 
-#if NET10_0_OR_GREATER
-            return "net10";
-#else
-            return "net6";
-#endif
+        internal static string ResolveUpdateBranch(
+            bool runningNet10Build,
+            UpdatePackageDotNetVersion configured)
+        {
+            if (runningNet10Build) return "net10";
+            return configured == UpdatePackageDotNetVersion.Net10 ? "net10" : "net6";
         }
 
         private static bool IsRunningNet10Build()
@@ -1206,6 +1207,88 @@ namespace Ink_Canvas.Helpers
                 : !notesTargetNet10 || notesTargetNet6;
         }
 
+        internal static bool IsUpdateRuntimeConfigCompatibleWithSelectedBranch(
+            string runtimeConfigJson,
+            out string error)
+        {
+            error = null;
+            try
+            {
+                var config = JObject.Parse(runtimeConfigJson ?? string.Empty);
+                string targetFramework = config["runtimeOptions"]?["tfm"]?.ToString();
+                Match match = Regex.Match(
+                    targetFramework ?? string.Empty,
+                    @"^net(?<major>\d+)(?:\.|$)",
+                    RegexOptions.IgnoreCase);
+                if (!match.Success)
+                {
+                    error = $"更新包 runtimeconfig 未声明可识别的目标框架: {targetFramework ?? "(missing)"}";
+                    return false;
+                }
+
+                string packageBranch = match.Groups["major"].Value == "6" ? "net6"
+                    : match.Groups["major"].Value == "10" ? "net10"
+                    : null;
+                if (packageBranch == null)
+                {
+                    error = $"更新包使用不支持的 .NET 目标框架: {targetFramework}";
+                    return false;
+                }
+
+                string expectedBranch = GetUpdateBranch();
+                if (!string.Equals(packageBranch, expectedBranch, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = $"更新包目标为 {packageBranch}，当前程序应使用 {expectedBranch}";
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = $"无法读取更新包 runtimeconfig: {ex.Message}";
+                return false;
+            }
+        }
+
+        internal static bool IsUpdatePackageCompatibleWithSelectedBranch(
+            string archivePath,
+            out string error)
+        {
+            error = null;
+            try
+            {
+                using (var archive = ZipFile.OpenRead(archivePath))
+                {
+                    var runtimeConfig = archive.Entries.FirstOrDefault(entry =>
+                    {
+                        string name = entry.FullName.Split('/').Last();
+                        return string.Equals(
+                            name,
+                            "InkCanvasForClass.runtimeconfig.json",
+                            StringComparison.OrdinalIgnoreCase);
+                    });
+                    if (runtimeConfig == null)
+                    {
+                        error = "更新包缺少 InkCanvasForClass.runtimeconfig.json，无法确认目标框架";
+                        return false;
+                    }
+
+                    using (var reader = new StreamReader(runtimeConfig.Open()))
+                    {
+                        return IsUpdateRuntimeConfigCompatibleWithSelectedBranch(
+                            reader.ReadToEnd(),
+                            out error);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = $"无法验证更新 ZIP 的目标框架: {ex.Message}";
+                return false;
+            }
+        }
+
         private static bool IsResolvedDownloadUrlCompatibleWithSelectedBranch(string downloadUrl)
         {
             bool urlTargetsNet10 = ContainsRuntimeMarker(downloadUrl, "net10", "10");
@@ -1548,9 +1631,18 @@ namespace Ink_Canvas.Helpers
                     var zipPath = GetLocalUpdateZipFilePath(version);
                     if (File.Exists(zipPath))
                     {
-                        LogHelper.WriteLogToFile("AutoUpdate | 安装包已下载");
-                        progressCallback?.Invoke(100, "已下载完成");
-                        return true;
+                        if (IsUpdatePackageCompatibleWithSelectedBranch(zipPath, out string cachedPackageError))
+                        {
+                            LogHelper.WriteLogToFile("AutoUpdate | 安装包已下载且目标框架匹配");
+                            progressCallback?.Invoke(100, "已下载完成");
+                            return true;
+                        }
+
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdate | 拒绝使用缓存的不兼容更新包: {cachedPackageError}",
+                            LogHelper.LogType.Error);
+                        try { File.Delete(zipPath); } catch { }
+                        SaveDownloadStatus(false);
                     }
                     // zip 不存在则回退下载，并清理状态文件以避免下次再误判。
                     try { File.Delete(statusFilePath); } catch { }
@@ -1631,6 +1723,17 @@ namespace Ink_Canvas.Helpers
 
                     if (downloadSuccess)
                     {
+                        if (!IsUpdatePackageCompatibleWithSelectedBranch(zipFilePath, out string packageError))
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"AutoUpdate | 拒绝安装目标框架不匹配的更新包: {packageError}",
+                                LogHelper.LogType.Error);
+                            try { File.Delete(zipFilePath); } catch { }
+                            SaveDownloadStatus(false);
+                            SetDownloadFailure(DownloadFailureReason.IntegrityCheckFailed);
+                            continue;
+                        }
+
                         // SHA256 完整性校验。
                         // 线路组配发了 Sha256UrlFormat 时 GET sha256 严格校验；
                         // 未配发但 RequireIntegrity=true（第三方私有镜像）则拒绝安装；
@@ -2324,6 +2427,15 @@ namespace Ink_Canvas.Helpers
                 if (!File.Exists(zipFilePath))
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | ZIP文件未找到: {zipFilePath}", LogHelper.LogType.Error);
+                    return;
+                }
+
+                if (!IsUpdatePackageCompatibleWithSelectedBranch(zipFilePath, out string packageError))
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 安装前再次拒绝目标框架不匹配的更新包: {packageError}",
+                        LogHelper.LogType.Error);
+                    SetDownloadFailure(DownloadFailureReason.IntegrityCheckFailed);
                     return;
                 }
 
