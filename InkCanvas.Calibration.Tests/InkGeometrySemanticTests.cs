@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Xml.Linq;
 using Ink_Canvas.Helpers;
 
 namespace InkCanvas.Calibration.Tests
@@ -23,6 +26,7 @@ namespace InkCanvas.Calibration.Tests
             var tests = new Action[]
             {
                 RecognizesCuboid,
+                RecognizesStandardCuboidFixture,
                 RecognizesImperfectlyDrawnCuboid,
                 RecognizesSquarePyramid,
                 RecognizesTriangularPrism,
@@ -72,6 +76,57 @@ namespace InkCanvas.Calibration.Tests
             Require(result.SolidType == InkSolidGeometryType.Cuboid, "Cuboid was classified as " + result.SolidType);
             Require(result.Segments.Count == 12, "Cuboid should produce 12 unique edges");
             Require(result.StrokesToRemove.Count == 12, "Cuboid should own all 12 source strokes");
+        }
+
+        private static void RecognizesStandardCuboidFixture()
+        {
+            var strokes = LoadStandardCuboidFixture();
+            Require(strokes.Count == 39, "The standard cuboid fixture must retain all 39 original strokes");
+
+            var result = InkGeometrySemanticRecognizer.Recognize(
+                strokes, strokes[strokes.Count - 1], 40);
+            if (!result.IsSuccess || result.SolidType != InkSolidGeometryType.Cuboid)
+            {
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(
+                    strokes, strokes[strokes.Count - 1]));
+            }
+            Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
+                "The standard 39-stroke cuboid fixture was not recognized");
+            Require(result.Segments.Count == 12,
+                "The standard cuboid fixture must produce exactly twelve semantic edges");
+            int[] missingSourceIndices = Enumerable.Range(0, strokes.Count)
+                .Where(index => !result.StrokesToRemove.Contains(strokes[index]))
+                .ToArray();
+            Console.WriteLine("Standard cuboid fixture: replaced=" + result.StrokesToRemove.Count +
+                "; missingSourceIndices=[" + string.Join(",", missingSourceIndices) + "]; " +
+                "hiddenEdges=" + result.Segments.Count(segment =>
+                    segment.Visibility == InkGeometryEdgeVisibility.Hidden) + "; " +
+                "visibleEdges=" + result.Segments.Count(segment =>
+                    segment.Visibility == InkGeometryEdgeVisibility.Visible));
+            if (missingSourceIndices.Length > 1)
+            {
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(
+                    strokes, strokes[strokes.Count - 1]));
+            }
+            Require(result.StrokesToRemove.Count == 38,
+                "Only the 38 cuboid strokes may be replaced; actual=" + result.StrokesToRemove.Count +
+                "; missingSourceIndices=[" + string.Join(",", missingSourceIndices) + "]");
+            Require(!result.StrokesToRemove.Contains(strokes[15]),
+                "The isolated one-pixel tail must remain untouched as drawing noise");
+
+            var hiddenEdges = result.Segments.Where(segment =>
+                segment.Visibility == InkGeometryEdgeVisibility.Hidden).ToArray();
+            Require(hiddenEdges.Length == 3,
+                "The three dashed rear edges must be classified as hidden");
+            Require(hiddenEdges.All(segment =>
+                segment.LineStyle == InkGeometryLineStyle.Dashed &&
+                !string.IsNullOrWhiteSpace(segment.OccludedByFaceId)),
+                "Every hidden edge must carry dashed style and its occluding face");
+
+            Require(result.Segments.Count(segment =>
+                segment.Visibility == InkGeometryEdgeVisibility.Visible &&
+                segment.LineStyle == InkGeometryLineStyle.Solid) == 9,
+                "The nine visible edges must remain continuous solid edges");
         }
 
         private static void RecognizesImperfectlyDrawnCuboid()
@@ -639,6 +694,94 @@ namespace InkCanvas.Calibration.Tests
             foreach (StylusPoint point in source.StylusPoints)
                 points.Add(new StylusPoint(point.X + offsetX, point.Y + offsetY, point.PressureFactor));
             return new Stroke(points);
+        }
+
+        private static StrokeCollection LoadStandardCuboidFixture()
+        {
+            string fixturePath = Path.Combine(
+                AppContext.BaseDirectory,
+                "TestData",
+                "HandDrawnGeometry",
+                "cuboid-standard-39-strokes.xml");
+            Require(File.Exists(fixturePath), "Standard cuboid fixture file was not copied to the test output: " + fixturePath);
+
+            XDocument document = XDocument.Load(fixturePath);
+            XElement root = document.Root;
+            Require(root != null && root.Name == "InkCanvasStrokes",
+                "Standard cuboid fixture has an invalid InkCanvas XML root");
+
+            var strokes = new StrokeCollection();
+            foreach (XElement strokeElement in root.Elements("Stroke"))
+            {
+                var attributes = new DrawingAttributes();
+                string serializedAttributes =
+                    (string)strokeElement.Attribute("DrawingAttributes") ?? string.Empty;
+                foreach (string entry in serializedAttributes.Split(
+                    new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int separator = entry.IndexOf('=');
+                    if (separator <= 0)
+                        continue;
+
+                    string key = entry.Substring(0, separator).Trim();
+                    string value = entry.Substring(separator + 1).Trim();
+                    switch (key)
+                    {
+                        case "Color":
+                            attributes.Color = (Color)ColorConverter.ConvertFromString(value);
+                            break;
+                        case "Width":
+                            attributes.Width = double.Parse(value, CultureInfo.InvariantCulture);
+                            break;
+                        case "Height":
+                            attributes.Height = double.Parse(value, CultureInfo.InvariantCulture);
+                            break;
+                        case "FitToCurve":
+                            attributes.FitToCurve = bool.Parse(value);
+                            break;
+                        case "IsHighlighter":
+                            attributes.IsHighlighter = bool.Parse(value);
+                            break;
+                        case "IgnorePressure":
+                            attributes.IgnorePressure = bool.Parse(value);
+                            break;
+                        case "StylusTip":
+                            if (Enum.TryParse(value, true, out StylusTip stylusTip))
+                                attributes.StylusTip = stylusTip;
+                            break;
+                    }
+                }
+
+                var stylusPoints = new StylusPointCollection();
+                XElement stylusPointsElement = strokeElement.Element("StylusPoints");
+                if (stylusPointsElement != null)
+                {
+                    foreach (XElement pointElement in stylusPointsElement.Elements("StylusPoint"))
+                    {
+                        double x = double.Parse(
+                            (string)pointElement.Attribute("X"), CultureInfo.InvariantCulture);
+                        double y = double.Parse(
+                            (string)pointElement.Attribute("Y"), CultureInfo.InvariantCulture);
+                        float pressure = float.Parse(
+                            (string)pointElement.Attribute("PressureFactor"), CultureInfo.InvariantCulture);
+                        stylusPoints.Add(new StylusPoint(x, y, pressure));
+                    }
+                }
+
+                if (stylusPoints.Count > 0)
+                {
+                    strokes.Add(new Stroke(stylusPoints)
+                    {
+                        DrawingAttributes = attributes
+                    });
+                }
+            }
+
+            int declaredStrokeCount = int.Parse(
+                (string)root.Attribute("StrokeCount") ?? "0", CultureInfo.InvariantCulture);
+            Require(strokes.Count == declaredStrokeCount,
+                "Fixture StrokeCount does not match the number of parsed strokes");
+            return strokes;
         }
 
         private static void Require(bool condition, string message)
