@@ -27,7 +27,7 @@ on:
         default: false
         type: boolean
       release_version:
-        description: "Exact version of an existing Release (append -net10 artifacts without editing body)"
+        description: "Exact version to publish; if a .NET 6 release exists, append .NET 10 artifacts to the same release"
         required: false
         default: ""
         type: string
@@ -46,6 +46,7 @@ jobs:
       tag_name: ${{ steps.get_tag.outputs.tag_name }}
       version: ${{ steps.get_tag.outputs.version }}
       is_prerelease: ${{ steps.release_type.outputs.is_prerelease }}
+      is_draft: ${{ steps.release_type.outputs.is_draft }}
       changelog: ${{ steps.read_changelog.outputs.changelog }}
 
     steps:
@@ -161,6 +162,9 @@ jobs:
 
       - name: Determine release type
         id: release_type
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION_OVERRIDE: ${{ github.event.inputs.release_version }}
         run: |
           if ("${{ github.event_name }}" -eq "push") {
             # 根据版本号最后一位确定是否为预发布版本
@@ -171,18 +175,34 @@ jobs:
               $build = [int]$versionParts[3]
               if ($build -eq 0) {
                 echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
+                echo "is_draft=false" >> $env:GITHUB_OUTPUT
                 echo "This is a release"
               } else {
                 echo "is_prerelease=true" >> $env:GITHUB_OUTPUT
+                echo "is_draft=false" >> $env:GITHUB_OUTPUT
                 echo "This is a pre-release (beta)"
               }
             } else {
               echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
+              echo "is_draft=false" >> $env:GITHUB_OUTPUT
               echo "This is a release (invalid version format)"
             }
           } else {
-            # workflow_dispatch 方式
-            echo "is_prerelease=${{ github.event.inputs.prerelease }}" >> $env:GITHUB_OUTPUT
+            $overrideVersion = "$env:RELEASE_VERSION_OVERRIDE".Trim()
+            if ($overrideVersion) {
+              $releaseJson = & gh release view $overrideVersion --repo InkCanvasForClass/community --json isPrerelease,isDraft 2>$null
+              if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($releaseJson -join ""))) {
+                Write-Error "Existing release $overrideVersion was not found. Publish the .NET 6 release first, then append .NET 10 to the same version."
+                exit 1
+              }
+              $release = ($releaseJson -join "`n") | ConvertFrom-Json
+              echo "is_prerelease=$($release.isPrerelease.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+              echo "is_draft=$($release.isDraft.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+              echo "Appending .NET 10 artifacts to existing release $overrideVersion (prerelease=$($release.isPrerelease), draft=$($release.isDraft))"
+            } else {
+              echo "is_prerelease=${{ github.event.inputs.prerelease }}" >> $env:GITHUB_OUTPUT
+              echo "is_draft=${{ github.event.inputs.draft }}" >> $env:GITHUB_OUTPUT
+            }
           }
 
       # ========== 使用 git-cliff 生成变更日志 ==========
@@ -813,7 +833,7 @@ jobs:
           name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 10)
           body: |
             ${{ steps.enhanced_changelog.outputs.enhanced_changelog }}
-          draft: ${{ github.event.inputs.draft || false }}
+          draft: ${{ needs.prepare.outputs.is_draft == 'true' }}
           prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
           files: |
             InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.zip
@@ -823,6 +843,29 @@ jobs:
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify existing release contains .NET 6 artifacts
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG='${{ needs.prepare.outputs.tag_name }}'
+          ASSETS=$(gh release view "$TAG" --repo InkCanvasForClass/community --json assets --jq '.assets[].name')
+          for required in \
+            "InkCanvasForClass.CE.${TAG}-x64.zip" \
+            "InkCanvasForClass.CE.${TAG}-x64.Setup.exe" \
+            "InkCanvasForClass.CE.${TAG}.zip" \
+            "InkCanvasForClass.CE.${TAG}.Setup.exe" \
+            "InkCanvasForClass.CE.${TAG}-x64-selfcontained.zip" \
+            "InkCanvasForClass.CE.${TAG}-x64-selfcontained.Setup.exe" \
+            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.zip" \
+            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.Setup.exe"; do
+            if ! grep -Fxq "$required" <<< "$ASSETS"; then
+              echo "::error::Existing release $TAG is missing .NET 6 asset: $required. Publish the .NET 6 artifacts first."
+              exit 1
+            fi
+          done
 
       - name: Upload artifacts to existing GitHub Release
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
@@ -838,9 +881,80 @@ jobs:
             --repo InkCanvasForClass/community \
             --clobber
 
+      - name: Update existing release metadata for both runtimes
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG='${{ needs.prepare.outputs.tag_name }}'
+          CURRENT_BODY=$(gh release view "$TAG" --repo InkCanvasForClass/community --json body --jq '.body')
+          MARKER='<!-- icc-release-assets: .NET 6 + .NET 10 -->'
+          if grep -Fq "$MARKER" <<< "$CURRENT_BODY"; then
+            printf '%s' "$CURRENT_BODY" > release-body.md
+          else
+            {
+              printf '%s\n\n' "$CURRENT_BODY"
+              cat <<'EOF'
+          <!-- icc-release-assets: .NET 6 + .NET 10 -->
+          ## .NET 10 安装包
+
+          - `InkCanvasForClass.CE.*-net10.zip` / `*.Setup.exe`：框架依赖安装包，支持 x64 与 x86。
+          - `InkCanvasForClass.CE.*-portable-net10.zip`：直装布局便携包。
+          - `InkCanvasForClass.CE.*-runtime-net10.zip`：对应架构的私有 .NET 10 Desktop Runtime。
+          - 每个更新 ZIP 同时提供同名 `.manifest.json`，用于按 SHA-256 增量更新。
+          EOF
+            } > release-body.md
+          fi
+          gh release edit "$TAG" \
+            --repo InkCanvasForClass/community \
+            --title "ICC CE $TAG (.NET 6 / .NET 10)" \
+            --notes-file release-body.md
+
+      - name: Verify combined release assets
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG='${{ needs.prepare.outputs.tag_name }}'
+          ASSETS=$(gh release view "$TAG" --repo InkCanvasForClass/community --json assets --jq '.assets[].name')
+          required_assets=(
+            "InkCanvasForClass.CE.${TAG}-x64.zip"
+            "InkCanvasForClass.CE.${TAG}-x64.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}.zip"
+            "InkCanvasForClass.CE.${TAG}.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-x64-selfcontained.zip"
+            "InkCanvasForClass.CE.${TAG}-x64-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.zip"
+            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-x64-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-x64-net10.manifest.json"
+            "InkCanvasForClass.CE.${TAG}-x64-net10.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-net10.manifest.json"
+            "InkCanvasForClass.CE.${TAG}-net10.Setup.exe"
+            "InkCanvasForClass.CE.${TAG}-x64-portable-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-x64-portable-net10.manifest.json"
+            "InkCanvasForClass.CE.${TAG}-portable-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-portable-net10.manifest.json"
+            "InkCanvasForClass.CE.${TAG}-x64-runtime-net10.zip"
+            "InkCanvasForClass.CE.${TAG}-x86-runtime-net10.zip"
+          )
+          missing=0
+          for required in "${required_assets[@]}"; do
+            if ! grep -Fxq "$required" <<< "$ASSETS"; then
+              echo "::error::Combined release $TAG is missing asset: $required"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
   post_release:
     needs: [prepare, release]
-    if: success() && github.event.inputs.draft != 'true'
+    if: success() && needs.prepare.outputs.is_draft != 'true'
     runs-on: ubuntu-slim
     permissions:
       id-token: write
@@ -887,6 +1001,7 @@ jobs:
           prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
           files: |
             InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.zip
+            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.manifest.json
           fail_on_unmatched_files: false
           repository: "InkCanvasForClass/community-beta"
           token: ${{ steps.octo-sts-beta.outputs.token }}
@@ -904,6 +1019,21 @@ jobs:
             InkCanvasForClass.CE."${TAG}"*-net10.manifest.json \
             --repo InkCanvasForClass/community-beta \
             --clobber
+
+      - name: Update beta release metadata for both runtimes
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+        env:
+          GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+        run: |
+          set -euo pipefail
+          TAG='${{ needs.prepare.outputs.tag_name }}'
+          ASSETS=$(gh release view "$TAG" --repo InkCanvasForClass/community-beta --json assets --jq '.assets[].name')
+          if grep -Fxq "InkCanvasForClass.CE.${TAG}-x64.zip" <<< "$ASSETS"; then
+            TITLE="ICC CE $TAG (.NET 6 / .NET 10)"
+          else
+            TITLE="ICC CE $TAG (.NET 10)"
+          fi
+          gh release edit "$TAG" --repo InkCanvasForClass/community-beta --title "$TITLE"
 
       - name: Update community repo AutomaticUpdateVersionControl
         if: ${{needs.prepare.outputs.is_prerelease == 'false'}}
