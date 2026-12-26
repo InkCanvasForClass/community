@@ -245,21 +245,21 @@ jobs:
           # 不带运行时（框架依赖）：沿用旧文件名，保证自动更新兼容
           - architecture: x64
             platform: x64
-            rid: ""
+            rid: win-x64
             mode: fd
             suffix: -x64
             self_contained: "false"
             single_file: "false"
           - architecture: x86
             platform: x86
-            rid: ""
+            rid: win-x86
             mode: fd
             suffix: -x86
             self_contained: "false"
             single_file: "false"
           - architecture: arm64
             platform: ARM64
-            rid: ""
+            rid: win-arm64
             mode: fd
             suffix: -arm64
             self_contained: "false"
