@@ -3,6 +3,8 @@ name: .NET Build & Package
 on:
   push:
     branches: [net10]
+  pull_request:
+    branches: [net10]
   workflow_dispatch:
 
 concurrency:
