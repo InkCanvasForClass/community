@@ -4,8 +4,8 @@ name: Sync net6 to net10
 # 如果编译失败（可能是 net6 新增的包不支持 net10），则自动升级 NuGet 包到最新稳定版并重试
 #
 # 策略：
-#   0. 提交信息（标题或正文）里带 net6-only 标记（如 "[net6-only] fix: ..." 或 "net6 only"）的提交
-#      只属于 net6，不同步到 net10
+#   0. 提交信息（标题或正文）里带 net6-only 标记的提交只属于 net6，不同步到 net10。
+#      支持 [net6-only]、net6-only、net6 only、.NET 6 only、net6_only、net6only、
 #   1. 提交信息里写 `resync: <sha1> <sha2> ...`（也接受 re-sync / sync-commits / 重新同步）时，
 #      只重新同步这几个提交，忽略 net6-only 标记。用于修正历史后单独补同步
 #   2. 其余情况按提交顺序 cherry-pick `origin/net10..origin/net6` 区间内所有非 net6-only 提交
@@ -400,7 +400,7 @@ jobs:
           }
           $resyncShas = @($resyncShas | Select-Object -Unique)
 
-          $skipPattern = '(?i)\[?net6[ -]only\]?'
+          $skipPattern = '(?i)(?<![A-Za-z0-9])(?:\[?\s*\.?net\s*6(?:\.0)?[\s_-]*only\s*\]?|only[\s_-]*\.?net\s*6(?:\.0)?|仅(?:限|适用于)?\s*\.?net\s*6(?:\.0)?|\.?net\s*6(?:\.0)?\s*(?:专用|独有|仅限))(?![A-Za-z0-9])'
           $toApply = @()
 
           if ($resyncShas.Count -gt 0) {
