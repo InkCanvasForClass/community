@@ -143,6 +143,29 @@ jobs:
             exit 1
           }
 
+      # AnyCPU 主程序使用 MSIL VSTO 加载项。
+      - name: Build VSTO Add-in (AnyCPU)
+        if: matrix.architecture == 'AnyCPU'
+        shell: pwsh
+        run: |
+          msbuild "InkCanvas.PowerPointAddIn/InkCanvas.PowerPointAddIn.csproj" `
+            /p:Configuration=Debug `
+            /p:Platform=AnyCPU `
+            /p:SignManifests=true `
+            /p:ManifestCertificateThumbprint=$env:SIGN_THUMBPRINT `
+            /verbosity:minimal -maxcpucount
+          $pptAgentDir = "Ink Canvas\bin\Debug\AnyCPU\framework-dependent\net10\ppt-agent"
+          New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
+          Copy-Item "InkCanvas.PowerPointAddIn\bin\Debug\AnyCPU\framework-dependent\net472\*" $pptAgentDir -Recurse -Force
+          Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Debug\AnyCPU\framework-dependent\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
+          if (-not (Test-Path "$pptAgentDir\Microsoft.Office.Tools.Common.v4.0.Utilities.dll")) { throw "缺少 AnyCPU VSTO 依赖 DLL，artifact 不完整" }
+
+      - name: Check VSTO build result (AnyCPU)
+        if: matrix.architecture == 'AnyCPU'
+        shell: pwsh
+        run: |
+          $vstoDll = "InkCanvas.PowerPointAddIn\bin\Debug\AnyCPU\framework-dependent\net472\InkCanvas.PowerPointAddIn.dll"
+          if (-not (Test-Path $vstoDll)) { throw "AnyCPU VSTO DLL not found: $vstoDll" }
       # VSTO 加载项为 MSIL；每次仍按当前架构配置进入对应输出目录。
       - name: Build VSTO Add-in (ARM64)
         if: matrix.architecture == 'ARM64'
@@ -185,9 +208,7 @@ jobs:
           } else {
             echo "build_success=false" >> $env:GITHUB_OUTPUT
 
-            if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-              exit 1
-            }
+            throw "Expected executable was not generated: $exePath"
           }
 
       - name: Create Package (if build succeeded)
