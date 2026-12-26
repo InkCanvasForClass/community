@@ -237,7 +237,7 @@ jobs:
             platform: x86
             rid: ""
             mode: fd
-            suffix: ""
+            suffix: -x86
             self_contained: "false"
             single_file: "false"
           - architecture: arm64
@@ -662,7 +662,7 @@ jobs:
           packageGuide=$'\n## 安装包说明\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64.zip` / `InkCanvasForClass.CE.'"$version"'-x64.Setup.exe`：x64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-selfcontained.zip` / `InkCanvasForClass.CE.'"$version"'-x64-selfcontained.Setup.exe`：x64，**带运行时**，解压即用\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'.zip` / `InkCanvasForClass.CE.'"$version"'.Setup.exe`：x86，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n'
+          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86.zip` / `InkCanvasForClass.CE.'"$version"'-x86.Setup.exe`：x86，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-selfcontained.zip` / `InkCanvasForClass.CE.'"$version"'-x86-selfcontained.Setup.exe`：x86，**带运行时**，解压即用\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64.zip` / `InkCanvasForClass.CE.'"$version"'-arm64.Setup.exe`：ARM64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n'
           packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-arm64-selfcontained.zip` / `InkCanvasForClass.CE.'"$version"'-arm64-selfcontained.Setup.exe`：ARM64，**带运行时**，解压即用\n'
@@ -832,7 +832,7 @@ jobs:
           cd "$REPO_DIR"
           IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
           VERSION="${{ needs.prepare.outputs.version }}"
-          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64.zip InkCanvasForClass.CE.$VERSION-arm64.zip InkCanvasForClass.CE.$VERSION.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained.zip InkCanvasForClass.CE.$VERSION-arm64-selfcontained.zip"
+          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64.zip InkCanvasForClass.CE.$VERSION-arm64.zip InkCanvasForClass.CE.$VERSION-x86.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained.zip InkCanvasForClass.CE.$VERSION-arm64-selfcontained.zip"
 
           if [ "$IS_PRERELEASE" == "true" ]; then
             mkdir -p Beta

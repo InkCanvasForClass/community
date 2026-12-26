@@ -282,7 +282,9 @@ namespace Ink_Canvas.Helpers
                     ? "-x64"
                     : architecture == UpdatePackageArchitecture.Arm64
                         ? "-arm64"
-                        : "");
+                        : architecture == UpdatePackageArchitecture.X86
+                            ? "-x86"
+                            : "-x64");
             return includeRuntimeSuffix ? suffix + GetUpdatePackageRuntimeSuffix() : suffix;
         }
 
@@ -340,9 +342,7 @@ namespace Ink_Canvas.Helpers
         {
             var v = NormalizeVersionForUpdate(version);
             UpdatePackageArchitecture architecture = GetUpdatePackageArchitecture();
-            string arch = architecture == UpdatePackageArchitecture.X86
-                ? ""
-                : "_" + GetUpdateArchitectureToken(architecture);
+            string arch = "_" + GetUpdateArchitectureToken(architecture);
             string runtime = IsSelfContainedUpdatePackageSelected() ? "_selfcontained" : "";
             string name = $"DownloadV{v}{arch}{runtime}Status.txt";
             return Path.Combine(updatesFolderPath, name);
