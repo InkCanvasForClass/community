@@ -85,6 +85,11 @@ namespace InkCanvas.Calibration.Tests
 
             var result = InkGeometrySemanticRecognizer.Recognize(
                 strokes, strokes[strokes.Count - 1], 40);
+            if (!result.IsSuccess || result.SolidType != InkSolidGeometryType.Cuboid)
+            {
+                Console.WriteLine(InkGeometrySemanticRecognizer.GetDiagnosticReport(
+                    strokes, strokes[strokes.Count - 1]));
+            }
             Require(result.IsSuccess && result.SolidType == InkSolidGeometryType.Cuboid,
                 "The standard 39-stroke cuboid fixture was not recognized");
             Require(result.Segments.Count == 12,
