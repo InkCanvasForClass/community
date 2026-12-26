@@ -862,25 +862,27 @@ namespace InkCanvas.Launcher
                     if (contentLength.HasValue && contentLength.Value != expectedSize)
                         throw new InvalidDataException("Runtime 下载文件大小与微软官方清单不一致");
 
-                    using Stream input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-                    using var output = new FileStream(
+                    long total = 0;
+                    using (Stream input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false))
+                    using (var output = new FileStream(
                         destinationPath,
                         FileMode.Create,
                         FileAccess.Write,
                         FileShare.None,
                         64 * 1024,
-                        useAsync: true);
-                    byte[] buffer = new byte[64 * 1024];
-                    long total = 0;
-                    int read;
-                    while ((read = await input.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
+                        useAsync: true))
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        await output.WriteAsync(buffer, 0, read, timeout.Token).ConfigureAwait(false);
-                        total += read;
-                        progress.AddCompleted((ulong)read);
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = await input.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            await output.WriteAsync(buffer, 0, read, timeout.Token).ConfigureAwait(false);
+                            total += read;
+                            progress.AddCompleted((ulong)read);
+                        }
+                        await output.FlushAsync(timeout.Token).ConfigureAwait(false);
                     }
-                    await output.FlushAsync(timeout.Token).ConfigureAwait(false);
                     if (total != expectedSize)
                         throw new InvalidDataException($"Runtime 下载文件大小不匹配: {total} != {expectedSize}");
 
