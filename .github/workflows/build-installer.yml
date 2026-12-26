@@ -77,6 +77,11 @@ jobs:
 
           # net10 is always framework-dependent; the launcher resolves runtime folder/zip/system runtime.
           $mode = "fd"
+          $rid = switch ($architecture) {
+            "x64" { "win-x64" }
+            "x86" { "win-x86" }
+            "arm64" { "win-arm64" }
+          }
           $suffix = if ($architecture -eq "x64") {
             "-x64"
           } elseif ($architecture -eq "arm64") {
@@ -93,6 +98,7 @@ jobs:
           "architecture=$architecture" >> $env:GITHUB_OUTPUT
           "platform=$platform" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
+          "rid=$rid" >> $env:GITHUB_OUTPUT
           "mode=$mode" >> $env:GITHUB_OUTPUT
           "single_file=false" >> $env:GITHUB_OUTPUT
           "setup_base_name=$setupBaseName" >> $env:GITHUB_OUTPUT
@@ -110,6 +116,7 @@ jobs:
         env:
           DLASS_TELEMETRY_TOKEN: ${{ secrets.DLASS_TELEMETRY_TOKEN }}
           PLATFORM: ${{ steps.vars.outputs.platform }}
+          RID: ${{ steps.vars.outputs.rid }}
           SINGLE_FILE: ${{ steps.vars.outputs.single_file }}
           VERSION: ${{ steps.vars.outputs.version }}
           PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
@@ -119,6 +126,7 @@ jobs:
             "Ink Canvas/InkCanvasForClass.csproj",
             "--configuration", "Release",
             "--no-restore",
+            "--runtime", $env:RID,
             "--self-contained", "false",
             "--output", $appPublishDir,
             "-p:Platform=$env:PLATFORM",
@@ -141,10 +149,13 @@ jobs:
         env:
           PLATFORM: ${{ steps.vars.outputs.platform }}
           LAUNCHER_RID: win-${{ steps.vars.outputs.architecture }}
-          RID: ${{ steps.vars.outputs.rid }}
           PACKAGE_DIR: artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/package
         run: |
           $launcherOut = "artifacts/publish/${{ steps.vars.outputs.architecture }}-${{ steps.vars.outputs.mode }}/launcher"
+          dotnet restore "InkCanvas.Launcher/InkCanvas.Launcher.csproj" `
+            --runtime $env:LAUNCHER_RID `
+            -p:Platform=$env:PLATFORM `
+            -p:PublishAot=true
           $launcherArgs = @(
             "InkCanvas.Launcher/InkCanvas.Launcher.csproj",
             "--configuration", "Release",

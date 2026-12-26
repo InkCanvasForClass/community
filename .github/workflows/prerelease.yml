@@ -259,19 +259,19 @@ jobs:
           # net10 固定框架依赖，运行时由启动器按文件夹 -> runtime zip -> 系统 Runtime/SDK 解析
           - architecture: x64
             platform: x64
-            rid: ""
+            rid: win-x64
             mode: fd
             suffix: -x64
             single_file: "false"
           - architecture: x86
             platform: x86
-            rid: ""
+            rid: win-x86
             mode: fd
             suffix: ""
             single_file: "false"
           - architecture: arm64
             platform: ARM64
-            rid: ""
+            rid: win-arm64
             mode: fd
             suffix: -arm64
             single_file: "false"
@@ -325,11 +325,16 @@ jobs:
         shell: pwsh
         run: |
           $launcherOut = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}/launcher"
+          $launcherRid = "win-${{ matrix.architecture }}"
+          dotnet restore "InkCanvas.Launcher/InkCanvas.Launcher.csproj" `
+            --runtime $launcherRid `
+            -p:Platform=${{ matrix.platform }} `
+            -p:PublishAot=true
           $launcherArgs = @(
             "InkCanvas.Launcher/InkCanvas.Launcher.csproj",
             "--configuration", "Release",
             "--no-restore",
-            "--runtime", "win-${{ matrix.architecture }}",
+            "--runtime", $launcherRid,
             "--self-contained", "true",
             "--output", $launcherOut,
             "-p:Platform=${{ matrix.platform }}",
