@@ -16,6 +16,7 @@ namespace InkCanvas.Launcher
         private const string RuntimeInstallDirArg = "--runtime-install-dir=";
         private const string RuntimeRootArg = "--runtime-root=";
         private const string RuntimeErrorFileArg = "--runtime-error-file=";
+        private const string IgnoreSystemRuntimeArg = "--ignore-system-runtime";
         private const long MaxRuntimeArchiveBytes = 512L * 1024 * 1024;
         private const int MaxRuntimeArchiveEntries = 20000;
 
@@ -58,10 +59,14 @@ namespace InkCanvas.Launcher
             out string[] forwardedArgs)
         {
             privateRuntimeRoot = null;
+            bool ignoreSystemRuntime = args != null && args.Any(arg =>
+                string.Equals(arg, IgnoreSystemRuntimeArg, StringComparison.OrdinalIgnoreCase));
             var explicitZips = new List<string>();
             var forwarded = new List<string>();
             foreach (string arg in args ?? Array.Empty<string>())
             {
+                if (string.Equals(arg, IgnoreSystemRuntimeArg, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (!string.IsNullOrWhiteSpace(arg)
                     && !arg.StartsWith("--", StringComparison.Ordinal)
                     && arg.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
@@ -108,7 +113,7 @@ namespace InkCanvas.Launcher
             }
 
             // 3. 最后回退到本机已安装的 .NET Runtime/SDK。
-            if (TryFindGlobalRuntime(out _))
+            if (!ignoreSystemRuntime && TryFindGlobalRuntime(out _))
                 return;
 
             // 4. 本机没有任何可用 runtime 时，从微软官方服务器自动下载。
