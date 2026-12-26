@@ -18,6 +18,9 @@
     <PublishAot Condition="'$(SelfContained)' == 'true'">true</PublishAot>
     <IsAotCompatible>true</IsAotCompatible>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- helper 只需要短暂保存单帧输入，不允许托管堆无限增长。 -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <StripSymbols Condition="'$(Configuration)' == 'Release'">true</StripSymbols>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
@@ -37,6 +40,8 @@
 
   <ItemGroup>
     <PackageReference Include="TouchSuite.RawInput" Version="0.1.1" />
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="67108864" />
     <Compile Include="..\Ink Canvas\Helpers\RawInputDeviceUsage.cs" Link="RawInputDeviceUsage.cs" />
     <Compile Include="..\Ink Canvas\Helpers\Windows7CompatibilityBootstrap.cs" Link="Windows7CompatibilityBootstrap.cs" />
   </ItemGroup>
