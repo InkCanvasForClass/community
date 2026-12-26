@@ -214,7 +214,7 @@
     <value>运行时</value>
   </data>
   <data name="UpdatePackageRuntimeHint" xml:space="preserve">
-    <value>选更新包带不带运行时，默认跟当前安装走</value>
+    <value>只有 .NET 6 更新包能选带不带运行时；.NET 10 固定用框架依赖包</value>
   </data>
   <data name="UpdatePackageDotNetVersion" xml:space="preserve">
     <value>.NET 版本</value>

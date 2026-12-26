@@ -96,7 +96,6 @@ namespace InkCanvas.Launcher
 
                 EnsureRuntimeAvailable(
                     installRoot,
-                    entryPoint,
                     args,
                     out string privateRuntimeRoot,
                     out string[] forwardedArgs);

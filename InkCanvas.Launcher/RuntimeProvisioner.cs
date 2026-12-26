@@ -48,7 +48,6 @@ namespace InkCanvas.Launcher
 
         private static void EnsureRuntimeAvailable(
             string installRoot,
-            string entryPoint,
             string[] args,
             out string privateRuntimeRoot,
             out string[] forwardedArgs)
@@ -72,65 +71,48 @@ namespace InkCanvas.Launcher
             }
             forwardedArgs = forwarded.ToArray();
 
-            if (IsSelfContainedApp(entryPoint))
-            {
-                if (explicitZips.Count > 0)
-                    throw new InvalidOperationException("当前应用是自包含版本，不需要安装 runtime zip。");
-                return;
-            }
-
             string rid = GetRuntimeRid();
             string runtimeRoot = Path.Combine(installRoot, RuntimeDirectoryName, rid);
+
+            // 1. 私有 runtime 文件夹优先级最高。
             if (TryFindInstalledRuntime(runtimeRoot, out _))
             {
                 privateRuntimeRoot = runtimeRoot;
-                if (explicitZips.Count > 0)
-                    InstallRuntimeZipWithFallback(explicitZips[0], runtimeRoot, installRoot);
                 return;
             }
 
             var errors = new List<string>();
-            if (explicitZips.Count > 0)
-            {
-                foreach (string zipPath in explicitZips)
-                {
-                    try
-                    {
-                        InstallRuntimeZipWithFallback(zipPath, runtimeRoot, installRoot);
-                        privateRuntimeRoot = runtimeRoot;
-                        return;
-                    }
-                    catch (Exception ex)
-                    {
-                        errors.Add($"{Path.GetFileName(zipPath)}: {ex.Message}");
-                    }
-                }
-                throw new InvalidDataException("runtime zip 安装失败：\r\n" + string.Join("\r\n", errors));
-            }
+            var attemptedZips = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            List<string> candidates = FindRuntimeZipCandidates(installRoot, rid);
-            foreach (string zipPath in candidates)
+            // 2. runtime zip：显式拖入的优先，其次才是软件目录中的 zip。
+            foreach (string zipPath in explicitZips.Concat(FindRuntimeZipCandidates(installRoot, rid)))
             {
+                string fullPath = Path.GetFullPath(zipPath);
+                if (!attemptedZips.Add(fullPath))
+                    continue;
                 try
                 {
-                    InstallRuntimeZipWithFallback(zipPath, runtimeRoot, installRoot);
+                    InstallRuntimeZipWithFallback(fullPath, runtimeRoot, installRoot);
                     privateRuntimeRoot = runtimeRoot;
                     return;
                 }
                 catch (Exception ex)
                 {
-                    errors.Add($"{Path.GetFileName(zipPath)}: {ex.Message}");
+                    errors.Add($"{Path.GetFileName(fullPath)}: {ex.Message}");
                 }
             }
 
-            if (candidates.Count > 0)
-                throw new InvalidDataException("软件目录中的 runtime zip 无法安装：\r\n" + string.Join("\r\n", errors));
-
+            // 3. 最后回退到本机已安装的 .NET Runtime/SDK。
             if (TryFindGlobalRuntime(out _))
                 return;
 
+            if (errors.Count > 0)
+                throw new InvalidDataException(
+                    "runtime zip 安装失败，且本机未找到可用的 .NET 10 Runtime/SDK：\r\n" +
+                    string.Join("\r\n", errors));
+
             throw new FileNotFoundException(
-                "未找到 .NET 10 运行时。请下载对应架构的 runtime zip 放到软件目录（与 InkCanvasForClass.exe 同级）后重新启动，或把 runtime zip 拖到启动器上。");
+                "未找到 .NET 10 运行时。请把对应架构的 runtime 文件夹放到 runtime\\win-<架构>，或把 runtime zip 放到软件目录/拖到启动器上，也可以安装本机 .NET 10 Desktop Runtime。");
         }
 
         private static void ApplyRuntimeEnvironment(ProcessStartInfo startInfo, string privateRuntimeRoot)
@@ -147,14 +129,6 @@ namespace InkCanvas.Launcher
             };
             startInfo.Environment[architectureVariable] = privateRuntimeRoot;
             startInfo.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";
-        }
-
-        private static bool IsSelfContainedApp(string entryPoint)
-        {
-            string appDirectory = Path.GetDirectoryName(entryPoint);
-            return !string.IsNullOrWhiteSpace(appDirectory)
-                && File.Exists(Path.Combine(appDirectory, "coreclr.dll"))
-                && File.Exists(Path.Combine(appDirectory, "hostfxr.dll"));
         }
 
         private static string GetRuntimeRid()
@@ -243,8 +217,15 @@ namespace InkCanvas.Launcher
             if (!Directory.Exists(installRoot))
                 return new List<string>();
             string arch = GetArchitectureToken();
-            return Directory.EnumerateFiles(installRoot, "*.zip", SearchOption.TopDirectoryOnly)
+            var searchRoots = new List<string> { installRoot };
+            string runtimeDirectory = Path.Combine(installRoot, RuntimeDirectoryName);
+            if (Directory.Exists(runtimeDirectory))
+                searchRoots.Add(runtimeDirectory);
+
+            return searchRoots
+                .SelectMany(root => Directory.EnumerateFiles(root, "*.zip", SearchOption.TopDirectoryOnly))
                 .Where(path => Path.GetFileName(path).IndexOf("runtime", StringComparison.OrdinalIgnoreCase) >= 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderByDescending(path =>
                 {
                     string name = Path.GetFileName(path);

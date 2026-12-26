@@ -246,20 +246,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 不带运行时（框架依赖）：沿用旧文件名，保证自动更新兼容
+          # net10 固定框架依赖，运行时由启动器按文件夹 -> runtime zip -> 系统 Runtime/SDK 解析
           - architecture: x64
             platform: x64
             rid: ""
             mode: fd
             suffix: -x64
-            self_contained: "false"
             single_file: "false"
           - architecture: x86
             platform: x86
             rid: ""
             mode: fd
             suffix: ""
-            self_contained: "false"
             single_file: "false"
 
     steps:
@@ -291,7 +289,7 @@ jobs:
             "Ink Canvas/InkCanvasForClass.csproj",
             "--configuration", "Release",
             "--no-restore",
-            "--self-contained", "${{ matrix.self_contained }}",
+            "--self-contained", "false",
             "--output", $publishDir,
             "-p:Platform=${{ matrix.platform }}",
             "-p:GitFlow=Github Action",
@@ -432,7 +430,7 @@ jobs:
           $version = "${{ needs.prepare.outputs.version }}"
           $suffix = "${{ matrix.suffix }}"
           $architecture = "${{ matrix.architecture }}"
-          $runtime = if ("${{ matrix.self_contained }}" -eq "true") { "self-contained" } else { "framework-dependent" }
+          $runtime = "framework-dependent"
 
           $archiveName = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.zip"
           $manifestName = $archiveName -replace '\.zip$', '.manifest.json'

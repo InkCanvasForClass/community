@@ -214,7 +214,7 @@
     <value>Runtime</value>
   </data>
   <data name="UpdatePackageRuntimeHint" xml:space="preserve">
-    <value>Choose whether the update package includes the .NET runtime. Defaults to the current installation.</value>
+    <value>Only .NET 6 update packages can choose whether to include the runtime; .NET 10 always uses a framework-dependent package.</value>
   </data>
   <data name="UpdatePackageDotNetVersion" xml:space="preserve">
     <value>.NET version</value>

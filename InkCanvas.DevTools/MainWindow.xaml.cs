@@ -31,7 +31,6 @@ namespace InkCanvas.DevTools
             SelectProject(settings.ProjectDirectory);
             SelectComboByTag(ModeComboBox, settings.Mode);
             SelectComboByTag(ArchitectureComboBox, settings.Architecture);
-            SelectComboByTag(RuntimeComboBox, settings.RuntimeMode);
             SelectComboByTag(OutputLayoutComboBox, settings.OutputLayout);
 
             AutoWrapCheckBox.IsChecked = settings.AutoWrap;
@@ -113,10 +112,7 @@ namespace InkCanvas.DevTools
 
         private RuntimeSelection GetSelectedRuntime()
         {
-            string runtime = GetSelectedTag(RuntimeComboBox, nameof(RuntimeSelection.FrameworkDependent));
-            return Enum.TryParse(runtime, true, out RuntimeSelection parsed)
-                ? parsed
-                : RuntimeSelection.FrameworkDependent;
+            return RuntimeSelection.FrameworkDependent;
         }
 
         private OutputLayout GetSelectedOutputLayout()
@@ -134,11 +130,9 @@ namespace InkCanvas.DevTools
             ProjectDefinition project = GetSelectedProject();
             BuildMode mode = GetSelectedMode();
             BuildArchitecture architecture = GetSelectedArchitecture();
-            RuntimeSelection runtime = GetSelectedRuntime();
             OutputLayout layout = GetSelectedOutputLayout();
             string layoutName = layout == OutputLayout.LauncherLayout ? "带启动器目录布局" : "普通构建目录";
-            string runtimeName = runtime == RuntimeSelection.SelfContained ? "带运行时" : "不带运行时";
-            return $"{mode} / {BuildRunner.GetPlatformName(architecture)} / {runtimeName} / {layoutName}"
+            return $"{mode} / {BuildRunner.GetPlatformName(architecture)} / 框架依赖 / {layoutName}"
                    + (project == null ? "" : $" / 目标框架 {_runner.GetTargetFrameworkDirectory(project)}");
         }
 
@@ -183,7 +177,6 @@ namespace InkCanvas.DevTools
             CleanButton.IsEnabled = !_isBuilding;
             ModeComboBox.IsEnabled = !_isBuilding;
             ArchitectureComboBox.IsEnabled = !_isBuilding;
-            RuntimeComboBox.IsEnabled = !_isBuilding;
             OutputLayoutComboBox.IsEnabled = canUseLauncherLayout;
             ProjectComboBox.IsEnabled = !_isBuilding;
         }

@@ -65,11 +65,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             string dotnet = Environment.Version.Major >= 10
                 ? UpdateStrings.Update_PackageDotNet_Net10
                 : UpdateStrings.Update_PackageDotNet_Net6;
-#if SELF_CONTAINED_BUILD
-            string runtime = UpdateStrings.Update_PackageRuntime_SelfContained;
-#else
             string runtime = UpdateStrings.Update_PackageRuntime_FrameworkDependent;
-#endif
             CurrentBuildInfoText.Text = $"{arch} · {dotnet} · {runtime}";
         }
 
@@ -218,7 +214,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Debug.WriteLine($"加载更新设置时出错: {ex.Message}");
             }
 
+            UpdateRuntimeSelectorVisibility();
             _isLoaded = true;
+        }
+
+        private void UpdateRuntimeSelectorVisibility()
+        {
+            bool usesNet6Packages = string.Equals(AutoUpdateHelper.GetUpdateBranch(), "net6", StringComparison.OrdinalIgnoreCase);
+            CardUpdatePackageRuntime.Visibility = usesNet6Packages ? Visibility.Visible : Visibility.Collapsed;
         }
 
         #endregion
@@ -338,6 +341,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsManager.Settings.Startup.UpdatePackageDotNetVersion = newVersion;
             SettingsManager.SaveSettingsToFile();
             AutoUpdateHelper.InvalidateOrderedGroupsCache();
+            UpdateRuntimeSelectorVisibility();
             LogHelper.WriteLogToFile($"Settings | Update package dotnet version: {newVersion}");
         }
 

@@ -26,18 +26,40 @@ namespace InkCanvas.Calibration.Tests
                     "net10 x64 mirror URL");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
-                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-selfcontained-net10.zip",
-                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x64 self-contained file name");
+                AssertEqual(false, AutoUpdateHelper.IsSelfContainedUpdatePackageSelected(),
+                    "net10 must ignore the legacy self-contained update option");
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x64 normalizes to framework-dependent package");
+                AssertEqual(
+                    "https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
+                    AutoUpdateHelper.AppendUpdatePackageSuffixBeforeZipExtension(
+                        "https://example.test/InkCanvasForClass.CE.1.8.1.5.zip"),
+                    "net10 mirror URL ignores the legacy self-contained option");
+                var net10CnbCandidates = AutoUpdateHelper.BuildIncrementalDownloadCandidates("1.8.1.6", new[]
+                {
+                    new AutoUpdateHelper.UpdateLineGroup
+                    {
+                        GroupName = "cnb",
+                        DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                        SupportsIncrementalDownload = true
+                    }
+                });
+                AssertEqual(
+                    "https://cnb.cool/InkCanvasForClass/community/-/releases/download/1.8.1.6/InkCanvasForClass.CE.1.8.1.6-x64-net10.zip",
+                    net10CnbCandidates[0].PackageUrl,
+                    "net10 CNB incremental package ignores the legacy self-contained option");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X86, UpdatePackageRuntime.FrameworkDependent);
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-net10.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 framework-dependent file name");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X86, UpdatePackageRuntime.SelfContained);
-                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x86-selfcontained-net10.zip",
-                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 self-contained file name");
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-net10.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 normalizes to framework-dependent package");
 
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
+                AssertEqual(true, AutoUpdateHelper.IsSelfContainedUpdatePackageSelected(),
+                    "net6 update target still supports self-contained packages");
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-selfcontained.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net6 file name stays compatible");
 
@@ -64,11 +86,11 @@ namespace InkCanvas.Calibration.Tests
                     "legacy .NET 10 unmarked assets remain compatible");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
-                var combined = CreateRelease("1.8.1.5", "ICC CE 1.8.1.5 (.NET 10)",
-                    "1.8.1.5-x64-selfcontained.zip", "1.8.1.5-x64-selfcontained-net10.zip");
-                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-selfcontained-net10.zip",
+                var combined = CreateRelease("1.8.1.5", "ICC CE 1.8.1.5 (.NET 6 / .NET 10)",
+                    "1.8.1.5-x64.zip", "1.8.1.5-x64-selfcontained.zip", "1.8.1.5-x64-net10.zip");
+                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
                     AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(combined),
-                    "net10 selects the marked asset in a combined release");
+                    "net10 selects its framework-dependent asset in a combined release");
 
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
                 AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-selfcontained.zip",
@@ -80,7 +102,7 @@ namespace InkCanvas.Calibration.Tests
                     "1.8.1.5-x64.zip", "1.8.1.5-x64-net10.zip");
                 AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
                     AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(fallback),
-                    "self-contained fallback stays on the same runtime branch");
+                    "net10 self-contained option falls back to the framework-dependent branch package");
 
                 AssertEqual(false, AutoUpdateHelper.IsUpdatePayloadCompatibleWithSelectedBranch(
                     "https://example.test/InkCanvasForClass.CE.1.8.1.4-x64.zip",

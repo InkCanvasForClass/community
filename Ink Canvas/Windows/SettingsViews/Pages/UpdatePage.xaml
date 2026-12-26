@@ -267,7 +267,8 @@
                         </ComboBox>
                     </handy:SettingsCard>
 
-                    <handy:SettingsCard Header="{x:Static props:StartupStrings.UpdatePackageRuntime}"
+                    <handy:SettingsCard x:Name="CardUpdatePackageRuntime"
+                                     Header="{x:Static props:StartupStrings.UpdatePackageRuntime}"
                                      Description="{x:Static props:StartupStrings.UpdatePackageRuntimeHint}">
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.DeveloperTools}" />

@@ -62,18 +62,6 @@
                 <ComboBoxItem Content="ARM64" Tag="Arm64" />
             </ComboBox>
 
-            <TextBlock Text="运行时："
-                       VerticalAlignment="Center"
-                       Margin="0,0,8,0" />
-            <ComboBox x:Name="RuntimeComboBox"
-                      Width="220"
-                      VerticalAlignment="Center"
-                      Margin="0,0,20,0"
-                      SelectionChanged="BuildOption_SelectionChanged">
-                <ComboBoxItem Content="不带运行时（框架依赖）" Tag="FrameworkDependent" />
-                <ComboBoxItem Content="带运行时（自包含）" Tag="SelfContained" />
-            </ComboBox>
-
             <TextBlock Text="输出形态："
                        VerticalAlignment="Center"
                        Margin="0,0,8,0" />

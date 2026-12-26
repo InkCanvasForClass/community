@@ -123,6 +123,9 @@ namespace Ink_Canvas.Helpers
 
         public static bool IsSelfContainedUpdatePackageSelected()
         {
+            // net10 统一使用框架依赖包，运行时由启动器按 runtime 文件夹/runtime zip/系统运行时解析。
+            if (GetUpdateBranch() == "net10") return false;
+
             try
             {
                 var configured = MainWindow.Settings?.Startup?.UpdatePackageRuntime ?? UpdatePackageRuntime.Auto;
@@ -132,11 +135,7 @@ namespace Ink_Canvas.Helpers
             catch
             {
             }
-#if SELF_CONTAINED_BUILD
-            return true;
-#else
             return false;
-#endif
         }
 
         /// <summary>当前应使用的更新分支（net6 / net10）。</summary>

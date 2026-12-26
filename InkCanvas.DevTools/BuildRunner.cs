@@ -26,8 +26,7 @@ namespace InkCanvas.DevTools
 
     public enum RuntimeSelection
     {
-        FrameworkDependent,
-        SelfContained
+        FrameworkDependent
     }
 
     public enum OutputLayout
@@ -106,7 +105,7 @@ namespace InkCanvas.DevTools
 
         public static string GetRuntimeDirectoryName(RuntimeSelection runtime)
         {
-            return runtime == RuntimeSelection.SelfContained ? "self-contained" : "framework-dependent";
+            return "framework-dependent";
         }
 
         public bool SupportsLauncherLayout(ProjectDefinition project)
@@ -251,12 +250,7 @@ namespace InkCanvas.DevTools
 
             args.Add("-p:Platform=" + GetPlatformName(architecture));
             args.Add("--self-contained");
-            args.Add(runtime == RuntimeSelection.SelfContained ? "true" : "false");
-            if (runtime == RuntimeSelection.SelfContained)
-            {
-                args.Add("--runtime");
-                args.Add(GetRuntimeIdentifier(architecture));
-            }
+            args.Add("false");
 
             if (skipProjectReferences)
                 args.Add("-p:BuildProjectReferences=false");
@@ -297,14 +291,9 @@ namespace InkCanvas.DevTools
                     "publish",
                     "--configuration", configuration,
                     "-p:Platform=" + platform,
-                    "--self-contained", runtime == RuntimeSelection.SelfContained ? "true" : "false",
+                    "--self-contained", "false",
                     "--output", appDirectory
                 };
-                if (runtime == RuntimeSelection.SelfContained)
-                {
-                    appArgs.Add("--runtime");
-                    appArgs.Add(GetRuntimeIdentifier(architecture));
-                }
 
                 output?.Report($"> dotnet {FormatArguments(appArgs)}\n  输出：{layoutRoot}\n");
                 int exitCode = await RunProcessAsync("dotnet", appArgs, GetWorkingDirectory(project), output)
