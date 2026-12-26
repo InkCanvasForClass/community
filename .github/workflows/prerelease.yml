@@ -684,58 +684,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  sign:
-    needs: [prepare, build, build-runtime]
-    if: success()
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - name: Download Build Artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: build-files-${{ needs.prepare.outputs.version }}-*
-          merge-multiple: false
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-
-      - name: Sign release artifacts with sigstore-python
-        uses: sigstore/gh-action-sigstore-python@v3.3.0
-        with:
-          inputs: |
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-net10.manifest.json
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-portable-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-portable-net10.manifest.json
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-net10.manifest.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-portable-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-portable-net10.manifest.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x64-runtime/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-runtime-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-runtime/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-runtime-net10.zip
-          release-signing-artifacts: true
-          upload-signing-artifacts: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Signed Artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: signed-files-${{ needs.prepare.outputs.version }}
-          path: |
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x64-runtime/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-runtime/*.sigstore.json
-
   release:
-    needs: [prepare, build, build-runtime, sign]
+    needs: [prepare, build, build-runtime]
     if: success()
     runs-on: ubuntu-slim
     permissions:
@@ -749,12 +699,6 @@ jobs:
         with:
           pattern: build-files-${{ needs.prepare.outputs.version }}-*
           merge-multiple: true
-
-      - name: Download Signed Artifacts (if exists)
-        uses: actions/download-artifact@v8
-        with:
-          name: signed-files-${{ needs.prepare.outputs.version }}
-        continue-on-error: true
 
       - name: Create enhanced changelog with file table
         id: enhanced_changelog
@@ -798,12 +742,6 @@ jobs:
             fileTable+=$'| '"$(basename "$f")"$' | '"$fileSize"$' bytes |\n'
           done
 
-          for f in build-files-"$version"-*/*.sigstore.json; do
-            [ -f "$f" ] || continue
-            fileSize=$(wc -c < "$f")
-            fileTable+=$'| '"$(basename "$f")"$' | '"$fileSize"$' bytes |\n'
-          done
-
           fileTable+=$'\n*文件大小信息由GitHub Actions自动生成*\n'
 
           # 将表格附加到原始changelog
@@ -839,7 +777,6 @@ jobs:
             InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.zip
             InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.manifest.json
             InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-*/*.sigstore.json
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -877,7 +814,6 @@ jobs:
             InkCanvasForClass.CE."${TAG}"*-net10.zip \
             InkCanvasForClass.CE."${TAG}"*-net10.manifest.json \
             InkCanvasForClass.CE."${TAG}"*-net10.Setup.exe \
-            build-files-"${TAG}"-*/*.sigstore.json \
             --repo InkCanvasForClass/community \
             --clobber
 
