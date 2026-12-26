@@ -116,11 +116,12 @@ namespace InkCanvas.Launcher
             if (!ignoreSystemRuntime && TryFindGlobalRuntime(out _))
                 return;
 
-            // 4. 本机没有任何可用 runtime 时，从微软官方服务器自动下载。
+            // 4. 先下载官方 EXE 静默安装并复制到私有目录；失败时再回退到 ZIP + SDK Range。
             RuntimeDownloadResult downloadedRuntime = null;
+            bool installerCancelledByUser = false;
             try
             {
-                downloadedRuntime = DownloadRuntimeWithProgress(rid, GetArchitectureToken());
+                downloadedRuntime = InstallRuntimeWithOfficialInstaller(rid, GetArchitectureToken());
                 InstallRuntimeDirectoryWithFallback(
                     downloadedRuntime.StagingDirectory,
                     runtimeRoot,
@@ -131,15 +132,44 @@ namespace InkCanvas.Launcher
             catch (OperationCanceledException)
             {
                 errors.Add("自动下载 runtime 已取消");
+                installerCancelledByUser = true;
             }
             catch (Exception ex)
             {
-                errors.Add("自动下载 runtime 失败: " + ex.Message);
+                errors.Add("官方安装器方案失败，将回退到 ZIP 方案: " + ex.Message);
             }
             finally
             {
                 if (downloadedRuntime != null)
                     TryDeleteDirectory(downloadedRuntime.TempRoot);
+            }
+
+            if (!installerCancelledByUser)
+            {
+                downloadedRuntime = null;
+                try
+                {
+                    downloadedRuntime = DownloadRuntimeWithProgress(rid, GetArchitectureToken());
+                    InstallRuntimeDirectoryWithFallback(
+                        downloadedRuntime.StagingDirectory,
+                        runtimeRoot,
+                        installRoot);
+                    privateRuntimeRoot = runtimeRoot;
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    errors.Add("ZIP 自动下载 runtime 已取消");
+                }
+                catch (Exception ex)
+                {
+                    errors.Add("ZIP 自动下载 runtime 失败: " + ex.Message);
+                }
+                finally
+                {
+                    if (downloadedRuntime != null)
+                        TryDeleteDirectory(downloadedRuntime.TempRoot);
+                }
             }
 
             if (errors.Count > 0)
@@ -223,6 +253,12 @@ namespace InkCanvas.Launcher
 
         private static bool TryFindGlobalRuntime(out Version version)
         {
+            return TryFindGlobalRuntimeRoot(out _, out version);
+        }
+
+        private static bool TryFindGlobalRuntimeRoot(out string runtimeRoot, out Version version)
+        {
+            runtimeRoot = null;
             version = null;
             var roots = new List<string>();
             string dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
@@ -243,7 +279,10 @@ namespace InkCanvas.Launcher
             foreach (string root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (TryFindInstalledRuntime(root, out version))
+                {
+                    runtimeRoot = root;
                     return true;
+                }
             }
             return false;
         }

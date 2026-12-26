@@ -41,6 +41,40 @@ namespace InkCanvas.Launcher
                 ["arm64"] = "c0981b394dc9390499932ec693f663fa0862455f6d0c0ef4674e1d2343a5ba0910cd51a69cceb49777b30aad31ff841b79f25e8cf51643cc100ad6ad12dad67e"
             };
 
+        private static readonly IReadOnlyDictionary<string, RuntimeInstallerInfo> RuntimeInstallersByArch =
+            new Dictionary<string, RuntimeInstallerInfo>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["x64"] = new RuntimeInstallerInfo
+                {
+                    FileName = "windowsdesktop-runtime-10.0.16-win-x64.exe",
+                    Size = 60025416,
+                    Sha256 = "cb64d47d25e65b95d9a33acacabc8742bf432db2cc687e0642765566fc3a3fd3",
+                    DownloadMicrosoftUrl = "https://download.microsoft.com/download/91e2a7be-db21-4df0-be3e-56aa8b96af02/5fe82fec-2fb4-4a85-871a-859550d33f4c/windowsdesktop-runtime-10.0.16-win-x64.exe"
+                },
+                ["x86"] = new RuntimeInstallerInfo
+                {
+                    FileName = "windowsdesktop-runtime-10.0.16-win-x86.exe",
+                    Size = 55595352,
+                    Sha256 = "4c2f5f103cabe571433fd5dea6e8bea2bb7a9128580d4f379cd1cbe5c4e7c1a6",
+                    DownloadMicrosoftUrl = "https://download.microsoft.com/download/91e2a7be-db21-4df0-be3e-56aa8b96af02/d49dfee0-7254-46d2-b187-d2a3680c256e/windowsdesktop-runtime-10.0.16-win-x86.exe"
+                },
+                ["arm64"] = new RuntimeInstallerInfo
+                {
+                    FileName = "windowsdesktop-runtime-10.0.16-win-arm64.exe",
+                    Size = 54055224,
+                    Sha256 = "cae8e21887118a85a315b8138e5d98dbad261b8586c264a90ffd9a4a718d0b17",
+                    DownloadMicrosoftUrl = "https://download.microsoft.com/download/91e2a7be-db21-4df0-be3e-56aa8b96af02/9557d9f6-56e0-4b68-bc74-b448cba3f1f0/windowsdesktop-runtime-10.0.16-win-arm64.exe"
+                }
+            };
+
+        private sealed class RuntimeInstallerInfo
+        {
+            public string FileName { get; set; }
+            public long Size { get; set; }
+            public string Sha256 { get; set; }
+            public string DownloadMicrosoftUrl { get; set; }
+        }
+
         private sealed class RuntimeDownloadResult
         {
             public string TempRoot { get; set; }
@@ -241,6 +275,135 @@ namespace InkCanvas.Launcher
             }
         }
 
+        private static RuntimeDownloadResult InstallRuntimeWithOfficialInstaller(
+            string rid,
+            string architecture)
+        {
+            if (!RuntimeInstallersByArch.TryGetValue(architecture, out RuntimeInstallerInfo info))
+                throw new PlatformNotSupportedException("不支持的 runtime 安装器架构: " + architecture);
+
+            string tempRoot = Path.Combine(
+                Path.GetTempPath(),
+                RuntimeDownloadTempFolderName,
+                "runtime-installer-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            string installerPath = Path.Combine(tempRoot, info.FileName);
+            string stagingDirectory = Path.Combine(tempRoot, "runtime");
+            string[] urls =
+            {
+                info.DownloadMicrosoftUrl,
+                $"https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/{RuntimeDownloadVersion}/{info.FileName}"
+            };
+
+            try
+            {
+                RunWithSystemProgressDialog(
+                    "InkCanvasForClass - 下载 .NET 10 Runtime 安装器",
+                    async (progress, cancellationToken) =>
+                    {
+                        using HttpClient client = CreateRuntimeHttpClient();
+                        progress.SetTotal((ulong)info.Size);
+                        progress.AdvancePhase("正在下载官方 .NET 10 Runtime 安装器...", info.FileName);
+                        await DownloadRuntimeFileWithFallbackAsync(
+                            client,
+                            urls,
+                            installerPath,
+                            info.Size,
+                            info.Sha256,
+                            useSha512: false,
+                            progress,
+                            cancellationToken).ConfigureAwait(false);
+                        return true;
+                    });
+
+                RunRuntimeInstallerSilently(installerPath);
+                CopyInstalledRuntimeToStaging(stagingDirectory);
+                ValidateDownloadedRuntime(stagingDirectory);
+                return new RuntimeDownloadResult
+                {
+                    TempRoot = tempRoot,
+                    StagingDirectory = stagingDirectory
+                };
+            }
+            catch
+            {
+                TryDeleteDirectory(tempRoot);
+                throw;
+            }
+        }
+
+        private static void RunRuntimeInstallerSilently(string installerPath)
+        {
+            try
+            {
+                var startInfo = new ProcessStartInfo(installerPath)
+                {
+                    Arguments = "/install /quiet /norestart",
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                using Process process = Process.Start(startInfo)
+                    ?? throw new InvalidOperationException("无法启动 .NET Runtime 安装器");
+                if (!process.WaitForExit(600000))
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                    throw new TimeoutException("等待 .NET Runtime 安装器超时");
+                }
+
+                int exitCode = process.ExitCode;
+                if (exitCode != 0 && exitCode != 3010 && exitCode != 1641)
+                    throw new InvalidOperationException($"官方 Runtime 安装器失败（ExitCode={exitCode}）");
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                throw new InvalidOperationException("已取消 UAC 授权", ex);
+            }
+        }
+
+        private static void CopyInstalledRuntimeToStaging(string stagingDirectory)
+        {
+            if (!TryFindGlobalRuntimeRoot(out string globalRoot, out Version version) ||
+                version == null ||
+                version.Major != 10)
+            {
+                throw new InvalidOperationException("安装器执行完成，但未找到 .NET 10 Runtime");
+            }
+
+            string versionName = version.ToString(3);
+            string dotnetExe = Path.Combine(globalRoot, "dotnet.exe");
+            string fxrDirectory = Path.Combine(globalRoot, "host", "fxr", versionName);
+            string netCoreDirectory = Path.Combine(
+                globalRoot, "shared", "Microsoft.NETCore.App", versionName);
+            string windowsDesktopDirectory = Path.Combine(
+                globalRoot, "shared", "Microsoft.WindowsDesktop.App", versionName);
+            string licensePath = Path.Combine(globalRoot, "LICENSE.txt");
+            string noticesPath = Path.Combine(globalRoot, "ThirdPartyNotices.txt");
+            if (!File.Exists(dotnetExe) ||
+                !Directory.Exists(fxrDirectory) ||
+                !Directory.Exists(netCoreDirectory) ||
+                !Directory.Exists(windowsDesktopDirectory) ||
+                !File.Exists(licensePath) ||
+                !File.Exists(noticesPath))
+            {
+                throw new InvalidOperationException("系统安装目录中缺少完整的 .NET 10 Runtime 文件");
+            }
+
+            Directory.CreateDirectory(stagingDirectory);
+            File.Copy(dotnetExe, Path.Combine(stagingDirectory, "dotnet.exe"), overwrite: true);
+            File.Copy(licensePath, Path.Combine(stagingDirectory, "LICENSE.txt"), overwrite: true);
+            File.Copy(noticesPath, Path.Combine(stagingDirectory, "ThirdPartyNotices.txt"), overwrite: true);
+            CopyDirectory(
+                fxrDirectory,
+                Path.Combine(stagingDirectory, "host", "fxr", versionName));
+            CopyDirectory(
+                netCoreDirectory,
+                Path.Combine(stagingDirectory, "shared", "Microsoft.NETCore.App", versionName));
+            CopyDirectory(
+                windowsDesktopDirectory,
+                Path.Combine(stagingDirectory, "shared", "Microsoft.WindowsDesktop.App", versionName));
+        }
+
         private static RuntimeDownloadResult DownloadRuntimeWithProgress(string rid, string architecture)
         {
             if (string.IsNullOrWhiteSpace(rid) || string.IsNullOrWhiteSpace(architecture))
@@ -384,6 +547,7 @@ namespace InkCanvas.Launcher
                 desktopRuntimeZipPath,
                 desktopIndex.ArchiveSize,
                 DesktopRuntimeZipSha512ByArch[architecture],
+                useSha512: true,
                 progress,
                 cancellationToken).ConfigureAwait(false);
 
@@ -675,7 +839,8 @@ namespace InkCanvas.Launcher
             string[] urls,
             string destinationPath,
             long expectedSize,
-            string expectedSha512,
+            string expectedHash,
+            bool useSha512,
             RuntimeProgressState progress,
             CancellationToken cancellationToken)
         {
@@ -695,7 +860,7 @@ namespace InkCanvas.Launcher
                     response.EnsureSuccessStatusCode();
                     long? contentLength = response.Content.Headers.ContentLength;
                     if (contentLength.HasValue && contentLength.Value != expectedSize)
-                        throw new InvalidDataException("runtime ZIP 大小与官方目录不一致");
+                        throw new InvalidDataException("Runtime 下载文件大小与微软官方清单不一致");
 
                     using Stream input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
                     using var output = new FileStream(
@@ -717,11 +882,14 @@ namespace InkCanvas.Launcher
                     }
                     await output.FlushAsync(timeout.Token).ConfigureAwait(false);
                     if (total != expectedSize)
-                        throw new InvalidDataException($"runtime ZIP 大小不匹配: {total} != {expectedSize}");
+                        throw new InvalidDataException($"Runtime 下载文件大小不匹配: {total} != {expectedSize}");
 
-                    string hash = await ComputeSha512HexAsync(destinationPath, cancellationToken).ConfigureAwait(false);
-                    if (!string.Equals(hash, expectedSha512, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Desktop Runtime ZIP 的 SHA-512 与微软官方清单不一致");
+                    string hash = await ComputeFileHashHexAsync(
+                        destinationPath,
+                        useSha512,
+                        cancellationToken).ConfigureAwait(false);
+                    if (!string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Runtime 下载文件的哈希与微软官方清单不一致");
                     return;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -957,8 +1125,9 @@ namespace InkCanvas.Launcher
             public long TotalLength { get; }
         }
 
-        private static async Task<string> ComputeSha512HexAsync(
+        private static async Task<string> ComputeFileHashHexAsync(
             string path,
+            bool useSha512,
             CancellationToken cancellationToken)
         {
             using var stream = new FileStream(
@@ -968,8 +1137,10 @@ namespace InkCanvas.Launcher
                 FileShare.Read,
                 64 * 1024,
                 useAsync: true);
-            using SHA512 sha = SHA512.Create();
-            byte[] hash = await sha.ComputeHashAsync(stream, cancellationToken).ConfigureAwait(false);
+            using HashAlgorithm algorithm = useSha512
+                ? (HashAlgorithm)SHA512.Create()
+                : SHA256.Create();
+            byte[] hash = await algorithm.ComputeHashAsync(stream, cancellationToken).ConfigureAwait(false);
             return Convert.ToHexString(hash).ToLowerInvariant();
         }
 
