@@ -53,8 +53,24 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         public UpdatePage()
         {
             InitializeComponent();
+#if NET10_0_OR_GREATER
+            DisableUnsupportedUpdatePackageDotNetSelection();
+#endif
             UpdateCurrentBuildInfo();
             Loaded += UpdatePage_Loaded;
+        }
+
+        private void DisableUnsupportedUpdatePackageDotNetSelection()
+        {
+            foreach (var item in UpdatePackageDotNetVersionSelector.Items)
+            {
+                if (item is ComboBoxItem cbi &&
+                    string.Equals(cbi.Tag?.ToString(), "Net6", StringComparison.OrdinalIgnoreCase))
+                {
+                    cbi.IsEnabled = false;
+                    break;
+                }
+            }
         }
 
         private void UpdateCurrentBuildInfo()
@@ -122,6 +138,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             try
             {
                 var settings = SettingsManager.Settings;
+#if NET10_0_OR_GREATER
+                if (settings?.Startup != null &&
+                    settings.Startup.UpdatePackageDotNetVersion == UpdatePackageDotNetVersion.Net6)
+                {
+                    settings.Startup.UpdatePackageDotNetVersion = UpdatePackageDotNetVersion.Auto;
+                    SettingsManager.SaveSettingsToFile();
+                    LogHelper.WriteLogToFile(
+                        "Settings | Reset unsupported .NET 6 update target to Auto in the .NET 10 build");
+                }
+#endif
                 if (settings.Startup != null)
                 {
                     CardAutoUpdate.IsOn = settings.Startup.IsAutoUpdate;
