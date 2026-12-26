@@ -69,8 +69,8 @@
                       Width="190"
                       VerticalAlignment="Center"
                       SelectionChanged="BuildOption_SelectionChanged">
-                <ComboBoxItem Content="普通构建目录" Tag="Standard" />
                 <ComboBoxItem Content="带启动器目录布局" Tag="LauncherLayout" />
+                <ComboBoxItem Content="普通构建目录" Tag="Standard" />
             </ComboBox>
         </StackPanel>
 

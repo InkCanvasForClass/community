@@ -121,8 +121,8 @@ namespace InkCanvas.DevTools
             if (project == null || !_runner.SupportsLauncherLayout(project))
                 return OutputLayout.Standard;
 
-            string layout = GetSelectedTag(OutputLayoutComboBox, nameof(OutputLayout.Standard));
-            return Enum.TryParse(layout, true, out OutputLayout parsed) ? parsed : OutputLayout.Standard;
+            string layout = GetSelectedTag(OutputLayoutComboBox, nameof(OutputLayout.LauncherLayout));
+            return Enum.TryParse(layout, true, out OutputLayout parsed) ? parsed : OutputLayout.LauncherLayout;
         }
 
         private string DescribeBuildOptions()
@@ -164,10 +164,16 @@ namespace InkCanvas.DevTools
         {
             ProjectDefinition project = GetSelectedProject();
             bool canRun = !_isBuilding && (project?.IsExecutable ?? false);
-            bool canUseLauncherLayout = !_isBuilding && project != null && _runner.SupportsLauncherLayout(project);
+            bool supportsLauncherLayout = project != null && _runner.SupportsLauncherLayout(project);
 
-            if (!canUseLauncherLayout && OutputLayoutComboBox.SelectedIndex != 0)
-                OutputLayoutComboBox.SelectedIndex = 0;
+            if (!supportsLauncherLayout &&
+                !string.Equals(
+                    GetSelectedTag(OutputLayoutComboBox, null),
+                    nameof(OutputLayout.Standard),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                SelectComboByTag(OutputLayoutComboBox, nameof(OutputLayout.Standard));
+            }
 
             BuildButton.IsEnabled = !_isBuilding;
             RunButton.IsEnabled = canRun;
@@ -177,7 +183,7 @@ namespace InkCanvas.DevTools
             CleanButton.IsEnabled = !_isBuilding;
             ModeComboBox.IsEnabled = !_isBuilding;
             ArchitectureComboBox.IsEnabled = !_isBuilding;
-            OutputLayoutComboBox.IsEnabled = canUseLauncherLayout;
+            OutputLayoutComboBox.IsEnabled = !_isBuilding && supportsLauncherLayout;
             ProjectComboBox.IsEnabled = !_isBuilding;
         }
 
@@ -198,6 +204,7 @@ namespace InkCanvas.DevTools
                 Architecture = GetSelectedArchitecture().ToString(),
                 RuntimeMode = GetSelectedRuntime().ToString(),
                 OutputLayout = GetSelectedOutputLayout().ToString(),
+                LauncherLayoutDefaultMigrated = true,
                 AutoWrap = AutoWrapCheckBox.IsChecked == true
             });
         }

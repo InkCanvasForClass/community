@@ -11,7 +11,8 @@ namespace InkCanvas.DevTools
         public string Mode { get; set; } = nameof(BuildMode.Debug);
         public string Architecture { get; set; } = "x64";
         public string RuntimeMode { get; set; } = nameof(RuntimeSelection.FrameworkDependent);
-        public string OutputLayout { get; set; } = "Standard";
+        public string OutputLayout { get; set; } = "LauncherLayout";
+        public bool LauncherLayoutDefaultMigrated { get; set; }
         public bool AutoWrap { get; set; }
     }
 
@@ -32,13 +33,31 @@ namespace InkCanvas.DevTools
         {
             try
             {
-                if (!File.Exists(SettingsPath)) return new DevToolsSettings();
+                if (!File.Exists(SettingsPath))
+                {
+                    return new DevToolsSettings
+                    {
+                        LauncherLayoutDefaultMigrated = true
+                    };
+                }
                 string json = File.ReadAllText(SettingsPath, Encoding.UTF8);
-                return JsonSerializer.Deserialize<DevToolsSettings>(json, JsonOptions) ?? new DevToolsSettings();
+                DevToolsSettings settings =
+                    JsonSerializer.Deserialize<DevToolsSettings>(json, JsonOptions) ?? new DevToolsSettings();
+                if (!settings.LauncherLayoutDefaultMigrated)
+                {
+                    // Older DevTools builds auto-reset the selection to Standard while building.
+                    // Apply the new LauncherLayout default once, then respect later user choices.
+                    settings.OutputLayout = "LauncherLayout";
+                    settings.LauncherLayoutDefaultMigrated = true;
+                }
+                return settings;
             }
             catch
             {
-                return new DevToolsSettings();
+                return new DevToolsSettings
+                {
+                    LauncherLayoutDefaultMigrated = true
+                };
             }
         }
 
