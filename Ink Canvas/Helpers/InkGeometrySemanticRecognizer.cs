@@ -16,6 +16,7 @@ namespace Ink_Canvas.Helpers
         private const double MinimumEndpointSnapTolerance = 14.0;
         private const double MaximumEndpointSnapTolerance = 28.0;
         private const double MinimumEdgeLength = 12.0;
+        private const double MinimumDashFragmentLength = 4.0;
         private const double MinimumSimplificationTolerance = 8.0;
         private const double MaximumSimplificationTolerance = 16.0;
         private const int MaximumSimplifiedPointCount = 256;
@@ -543,7 +544,11 @@ namespace Ink_Canvas.Helpers
                 int endIndex = anchorIndices[i];
                 var start = simplified[startIndex];
                 var end = simplified[endIndex];
-                if (Distance(start, end) < MinimumEdgeLength)
+                double segmentLength = Distance(start, end);
+                bool isShortTwoPointFragment =
+                    stroke.StylusPoints.Count == 2 &&
+                    segmentLength >= MinimumDashFragmentLength;
+                if (segmentLength < MinimumEdgeLength && !isShortTwoPointFragment)
                     return false;
 
                 bool startIsCorner = semanticCorners.Contains(startIndex);
@@ -2510,7 +2515,7 @@ namespace Ink_Canvas.Helpers
                     Point end = stroke.StylusPoints[stroke.StylusPoints.Count - 1].ToPoint();
                     return new { Start = start, End = end, Length = Distance(start, end) };
                 })
-                .Where(fragment => fragment.Length >= MinimumEdgeLength * 0.5)
+                .Where(fragment => fragment.Length >= MinimumDashFragmentLength)
                 .ToArray();
             if (fragments.Length < 2)
                 return false;
