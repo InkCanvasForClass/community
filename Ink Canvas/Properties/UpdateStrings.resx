@@ -292,4 +292,101 @@
   <data name="Channel_TelemetryRequiredTitle" xml:space="preserve">
     <value>需要开启匿名使用数据上传</value>
   </data>
+  <data name="Tab_InstalledVersions" xml:space="preserve">
+    <value>本地版本</value>
+  </data>
+  <data name="Section_InstalledVersions" xml:space="preserve">
+    <value>已安装版本</value>
+  </data>
+  <data name="Installed_CurrentVersion" xml:space="preserve">
+    <value>当前运行版本</value>
+  </data>
+  <data name="Installed_CurrentVersionDesc" xml:space="preserve">
+    <value>软件当前实际正在使用的版本目录</value>
+  </data>
+  <data name="Installed_SelectVersion" xml:space="preserve">
+    <value>选择本地版本</value>
+  </data>
+  <data name="Installed_SelectVersionDesc" xml:space="preserve">
+    <value>直接切换到已安装的本地版本，无需重新下载文件</value>
+  </data>
+  <data name="Installed_Empty" xml:space="preserve">
+    <value>没有检测到可切换的本地版本。</value>
+  </data>
+  <data name="Installed_VersionEntry" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="Installed_VersionCurrent" xml:space="preserve">
+    <value>{0} · {1} · 当前</value>
+  </data>
+  <data name="Installed_VersionPending" xml:space="preserve">
+    <value>{0} · {1} · 等待切换</value>
+  </data>
+  <data name="Installed_BtnSwitch" xml:space="preserve">
+    <value>切换</value>
+  </data>
+  <data name="Installed_SwitchConfirmTitle" xml:space="preserve">
+    <value>切换本地版本</value>
+  </data>
+  <data name="Installed_SwitchConfirmBody" xml:space="preserve">
+    <value>将重启软件并切换到版本 {0}。文件已在本机，无需下载。</value>
+  </data>
+  <data name="Installed_SwitchFailedTitle" xml:space="preserve">
+    <value>无法切换版本</value>
+  </data>
+  <data name="Installed_SwitchFailedBody" xml:space="preserve">
+    <value>切换失败：{0}</value>
+  </data>
+  <data name="Installed_SwitchInProgress" xml:space="preserve">
+    <value>正在准备切换到版本 {0}...</value>
+  </data>
+  <data name="Section_VersionCleanup" xml:space="preserve">
+    <value>旧版本清理</value>
+  </data>
+  <data name="Installed_RetainCount" xml:space="preserve">
+    <value>保留旧版本数量</value>
+  </data>
+  <data name="Installed_RetainCountDesc" xml:space="preserve">
+    <value>当前版本始终保留；每次启动或更新后，只自动保留最近这么多个旧版本。</value>
+  </data>
+  <data name="Installed_RetainCountOption" xml:space="preserve">
+    <value>{0} 个</value>
+  </data>
+  <data name="Installed_CleanupTitle" xml:space="preserve">
+    <value>手动清理旧版本</value>
+  </data>
+  <data name="Installed_CleanupDesc" xml:space="preserve">
+    <value>删除超出保留数量的旧版本目录，不会修改当前版本、data、插件或 runtime。</value>
+  </data>
+  <data name="Installed_CleanupNoCandidates" xml:space="preserve">
+    <value>没有可清理的旧版本</value>
+  </data>
+  <data name="Installed_CleanupSummary" xml:space="preserve">
+    <value>可清理 {0} 个 · 释放 {1}</value>
+  </data>
+  <data name="Installed_CleanupConfirmTitle" xml:space="preserve">
+    <value>清理旧版本</value>
+  </data>
+  <data name="Installed_CleanupConfirmBody" xml:space="preserve">
+    <value>将删除以下 {0} 个旧版本并预计释放 {1}：
+
+{2}
+
+当前版本和按设置保留的旧版本不会被删除。</value>
+  </data>
+  <data name="Installed_CleanupInProgress" xml:space="preserve">
+    <value>正在清理旧版本...</value>
+  </data>
+  <data name="Installed_CleanupResult" xml:space="preserve">
+    <value>已清理 {0} 个旧版本，释放 {1}。</value>
+  </data>
+  <data name="Installed_CleanupPartialResult" xml:space="preserve">
+    <value>已清理 {0} 个旧版本，释放 {1}；另有 {2} 个无法删除（可能仍在使用）。</value>
+  </data>
+  <data name="Installed_CleanupFailedTitle" xml:space="preserve">
+    <value>清理失败</value>
+  </data>
+  <data name="Installed_CleanupFailedBody" xml:space="preserve">
+    <value>清理旧版本时出错：{0}</value>
+  </data>
 </root>

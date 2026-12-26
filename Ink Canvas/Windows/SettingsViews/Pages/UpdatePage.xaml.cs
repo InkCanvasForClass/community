@@ -36,11 +36,33 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             public string ReleaseNotes { get; set; }
         }
 
+        private sealed class InstalledVersionItem
+        {
+            public string Version { get; set; }
+            public string DirectoryPath { get; set; }
+            public string DisplayText { get; set; }
+            public long SizeBytes { get; set; }
+            public bool IsActive { get; set; }
+            public bool IsCurrentProcess { get; set; }
+            public bool IsPendingTarget { get; set; }
+        }
+
+        private sealed class InstalledVersionSnapshot
+        {
+            public IReadOnlyList<InstalledAppVersion> Versions { get; set; }
+            public InstalledVersionCleanupPlan CleanupPlan { get; set; }
+        }
+
         private bool _isLoaded;
         private bool _isChangingUpdateChannelInternally;
         private bool _isChangingUpdatePackageArchInternally;
         private bool _isChangingUpdatePackageRuntimeInternally;
         private bool _isChangingUpdatePackageDotNetVersionInternally;
+        private bool _isChangingRetainedVersionsInternally;
+        private bool _isLoadingInstalledVersions;
+        private bool _isSwitchingLocalVersion;
+        private bool _isCleaningOldVersions;
+        private int _cleanupCandidateCount;
 
         private UpdateUiState _state = UpdateUiState.Idle;
         private string _remoteVersion;
@@ -50,10 +72,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private List<VersionItem> _versionList = new List<VersionItem>();
         private VersionItem _selectedHistoricalItem;
         private bool _isHistoryLoaded;
+        private List<InstalledVersionItem> _installedVersionList = new List<InstalledVersionItem>();
+        private InstalledVersionItem _selectedInstalledVersion;
 
         public UpdatePage()
         {
             InitializeComponent();
+            InitializeRetainedVersionsComboBox();
+            UpdateInstalledCurrentVersionText();
             UpdateCurrentBuildInfo();
             Loaded += UpdatePage_Loaded;
         }
@@ -211,6 +237,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     {
                         _isChangingUpdatePackageRuntimeInternally = false;
                     }
+
+                    SelectRetainedVersionsValue(settings.Startup.MaxRetainedOldVersions);
                 }
             }
             catch (Exception ex)
@@ -218,6 +246,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Debug.WriteLine($"加载更新设置时出错: {ex.Message}");
             }
 
+            UpdateInstalledCurrentVersionText();
             UpdateRuntimeSelectorVisibility();
             _isLoaded = true;
         }
@@ -868,6 +897,427 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         #endregion
 
+        #region 本地版本管理与清理
+
+        private void InitializeRetainedVersionsComboBox()
+        {
+            for (int count = 0; count <= InstalledVersionManager.MaxRetainedOldVersions; count++)
+            {
+                RetainedOldVersionsComboBox.Items.Add(new ComboBoxItem
+                {
+                    Content = string.Format(UpdateStrings.Installed_RetainCountOption, count),
+                    Tag = count
+                });
+            }
+            SelectRetainedVersionsValue(InstalledVersionManager.DefaultRetainedOldVersions);
+        }
+
+        private void SelectRetainedVersionsValue(int count)
+        {
+            int clamped = Math.Max(0, Math.Min(InstalledVersionManager.MaxRetainedOldVersions, count));
+            _isChangingRetainedVersionsInternally = true;
+            try
+            {
+                foreach (object item in RetainedOldVersionsComboBox.Items)
+                {
+                    if (item is ComboBoxItem comboItem &&
+                        comboItem.Tag is int itemCount &&
+                        itemCount == clamped)
+                    {
+                        RetainedOldVersionsComboBox.SelectedItem = comboItem;
+                        return;
+                    }
+                }
+            }
+            finally
+            {
+                _isChangingRetainedVersionsInternally = false;
+            }
+        }
+
+        private void UpdateInstalledCurrentVersionText()
+        {
+            string version = InstalledVersionManager.GetCurrentRuntimeVersion(App.InstallRootPath);
+            if (string.IsNullOrWhiteSpace(version) && !string.IsNullOrWhiteSpace(App.AppVersion))
+            {
+                int suffixIndex = App.AppVersion.IndexOf(' ');
+                version = suffixIndex > 0
+                    ? App.AppVersion.Substring(0, suffixIndex)
+                    : App.AppVersion;
+            }
+            InstalledCurrentVersionText.Text = string.IsNullOrWhiteSpace(version)
+                ? UpdateStrings.Version_Unknown
+                : version;
+        }
+
+        private async System.Threading.Tasks.Task LoadInstalledVersionsAsync()
+        {
+            if (_isLoadingInstalledVersions) return;
+            _isLoadingInstalledVersions = true;
+            UpdateActionButtonsState();
+
+            try
+            {
+                string installRoot = App.InstallRootPath;
+                string dataRoot = App.RootPath;
+                string runtimeDirectory = AppContext.BaseDirectory;
+                int keepOldVersions = SettingsManager.Settings?.Startup?.MaxRetainedOldVersions
+                    ?? InstalledVersionManager.DefaultRetainedOldVersions;
+
+                InstalledVersionSnapshot snapshot =
+                    await System.Threading.Tasks.Task.Run(() =>
+                    {
+                        IReadOnlyList<InstalledAppVersion> versions = InstalledVersionManager.ListInstalledVersions(
+                            installRoot,
+                            dataRoot,
+                            runtimeDirectory);
+                        InstalledVersionCleanupPlan cleanupPlan = InstalledVersionManager.PlanCleanupOldVersions(
+                            installRoot,
+                            dataRoot,
+                            keepOldVersions,
+                            runtimeDirectory);
+                        return new InstalledVersionSnapshot
+                        {
+                            Versions = versions,
+                            CleanupPlan = cleanupPlan
+                        };
+                    });
+
+                string previousSelectedVersion = _selectedInstalledVersion?.Version;
+                _installedVersionList = snapshot.Versions
+                    .Select(version => new InstalledVersionItem
+                    {
+                        Version = version.Version,
+                        DirectoryPath = version.DirectoryPath,
+                        SizeBytes = version.SizeBytes,
+                        IsActive = version.IsActive,
+                        IsCurrentProcess = version.IsCurrentProcess,
+                        IsPendingTarget = version.IsPendingTarget,
+                        DisplayText = BuildInstalledVersionDisplayText(version)
+                    })
+                    .ToList();
+
+                InstalledVersionComboBox.ItemsSource = _installedVersionList;
+                InstalledVersionsEmptyText.Visibility = _installedVersionList.Count == 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+
+                if (_installedVersionList.Count > 0)
+                {
+                    InstalledVersionItem selection = !string.IsNullOrWhiteSpace(previousSelectedVersion)
+                        ? _installedVersionList.FirstOrDefault(
+                            version => string.Equals(
+                                version.Version,
+                                previousSelectedVersion,
+                                StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    selection ??= _installedVersionList.FirstOrDefault(version => version.IsActive);
+                    selection ??= _installedVersionList[0];
+                    InstalledVersionComboBox.SelectedItem = selection;
+                    _selectedInstalledVersion = selection;
+                }
+                else
+                {
+                    _selectedInstalledVersion = null;
+                    InstalledVersionComboBox.SelectedItem = null;
+                }
+
+                UpdateCleanupSummary(snapshot.CleanupPlan);
+                UpdateInstalledCurrentVersionText();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"InstalledVersion | 加载本地版本列表失败: {ex.Message}",
+                    LogHelper.LogType.Warning);
+                _installedVersionList = new List<InstalledVersionItem>();
+                _selectedInstalledVersion = null;
+                InstalledVersionComboBox.ItemsSource = null;
+                InstalledVersionsEmptyText.Visibility = Visibility.Visible;
+                UpdateCleanupSummary(null);
+            }
+            finally
+            {
+                _isLoadingInstalledVersions = false;
+                UpdateActionButtonsState();
+            }
+        }
+
+        private static string BuildInstalledVersionDisplayText(InstalledAppVersion version)
+        {
+            string size = FormatByteSize(version.SizeBytes);
+            if (version.IsActive || version.IsCurrentProcess)
+            {
+                return string.Format(
+                    UpdateStrings.Installed_VersionCurrent,
+                    version.Version,
+                    size);
+            }
+            if (version.IsPendingTarget)
+            {
+                return string.Format(
+                    UpdateStrings.Installed_VersionPending,
+                    version.Version,
+                    size);
+            }
+            return string.Format(
+                UpdateStrings.Installed_VersionEntry,
+                version.Version,
+                size);
+        }
+
+        private void UpdateCleanupSummary(InstalledVersionCleanupPlan cleanupPlan)
+        {
+            _cleanupCandidateCount = cleanupPlan?.VersionsToDelete?.Count ?? 0;
+            if (_cleanupCandidateCount == 0)
+            {
+                CleanupSummaryText.Text = UpdateStrings.Installed_CleanupNoCandidates;
+            }
+            else
+            {
+                CleanupSummaryText.Text = string.Format(
+                    UpdateStrings.Installed_CleanupSummary,
+                    _cleanupCandidateCount,
+                    FormatByteSize(cleanupPlan.ReclaimableBytes));
+            }
+            UpdateActionButtonsState();
+        }
+
+        private void UpdateActionButtonsState()
+        {
+            bool busy = _isLoadingInstalledVersions || _isSwitchingLocalVersion || _isCleaningOldVersions;
+            InstalledVersionComboBox.IsEnabled = !busy && _installedVersionList.Count > 0;
+            RetainedOldVersionsComboBox.IsEnabled = !busy;
+            SwitchInstalledVersionButton.IsEnabled = !busy &&
+                _selectedInstalledVersion != null &&
+                !_selectedInstalledVersion.IsActive &&
+                !_selectedInstalledVersion.IsCurrentProcess;
+            CleanupOldVersionsButton.IsEnabled = !busy && _cleanupCandidateCount > 0;
+        }
+
+        private void InstalledVersionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            _selectedInstalledVersion = InstalledVersionComboBox.SelectedItem as InstalledVersionItem;
+            UpdateActionButtonsState();
+        }
+
+        private async void RetainedOldVersionsComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            if (_isChangingRetainedVersionsInternally) return;
+            if (!(RetainedOldVersionsComboBox.SelectedItem is ComboBoxItem comboItem) ||
+                !(comboItem.Tag is int keepCount))
+            {
+                return;
+            }
+
+            if (SettingsManager.Settings.Startup.MaxRetainedOldVersions == keepCount)
+                return;
+
+            SettingsManager.Settings.Startup.MaxRetainedOldVersions = keepCount;
+            SettingsManager.SaveSettingsToFile();
+            LogHelper.WriteLogToFile($"InstalledVersion | 保留旧版本数量改为 {keepCount}");
+            await LoadInstalledVersionsAsync();
+        }
+
+        private async void SwitchInstalledVersionButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isSwitchingLocalVersion || _selectedInstalledVersion == null) return;
+
+            InstalledVersionItem target = _selectedInstalledVersion;
+            if (target.IsActive || target.IsCurrentProcess) return;
+
+            string currentVersion = InstalledVersionManager.GetCurrentRuntimeVersion(App.InstallRootPath);
+            bool isRollback = !string.IsNullOrWhiteSpace(currentVersion) &&
+                InstalledVersionManager.ParseVersionForSorting(target.Version) <
+                InstalledVersionManager.ParseVersionForSorting(currentVersion);
+
+            if (isRollback)
+            {
+                int days = await AskPauseDaysAsync();
+                if (days < 0)
+                {
+                    LogHelper.WriteLogToFile("InstalledVersion | 用户取消了本地版本回退");
+                    return;
+                }
+                ApplyRollbackPauseDays(days);
+            }
+            else
+            {
+                MessageBoxResult result = MessageBoxHelper.Show(
+                    this,
+                    string.Format(UpdateStrings.Installed_SwitchConfirmBody, target.Version),
+                    UpdateStrings.Installed_SwitchConfirmTitle,
+                    MessageBoxButton.OKCancel,
+                    MessageBoxImage.Question);
+                if (result != MessageBoxResult.OK) return;
+            }
+
+            _isSwitchingLocalVersion = true;
+            UpdateActionButtonsState();
+            LocalVersionStatusText.Text = string.Format(UpdateStrings.Installed_SwitchInProgress, target.Version);
+            LocalVersionStatusBorder.Visibility = Visibility.Visible;
+
+            App.IsUpdateInstalling = true;
+            bool launched = VersionedUpdateManager.TryLaunchInstalledVersion(target.Version, true, out string error);
+            if (!launched)
+            {
+                App.IsUpdateInstalling = false;
+                _isSwitchingLocalVersion = false;
+                LocalVersionStatusBorder.Visibility = Visibility.Collapsed;
+                UpdateActionButtonsState();
+                MessageBoxHelper.Show(
+                    this,
+                    string.Format(UpdateStrings.Installed_SwitchFailedBody, error ?? UpdateStrings.Version_Unknown),
+                    UpdateStrings.Installed_SwitchFailedTitle,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                return;
+            }
+
+            LogHelper.WriteLogToFile($"InstalledVersion | 用户确认切换到本地版本 {target.Version}");
+            App.IsAppExitByUser = true;
+            Application.Current.Shutdown();
+        }
+
+        private static void ApplyRollbackPauseDays(int days)
+        {
+            if (days == 0)
+            {
+                SettingsManager.Settings.Startup.AutoUpdatePauseUntilDate = "";
+            }
+            else
+            {
+                DateTime pauseUntilDate = DateTime.Now.AddDays(days);
+                SettingsManager.Settings.Startup.AutoUpdatePauseUntilDate = pauseUntilDate.ToString("yyyy-MM-dd");
+                LogHelper.WriteLogToFile(
+                    $"InstalledVersion | 本地回退后暂停自动更新 {days} 天，截止日期: {pauseUntilDate:yyyy-MM-dd}");
+            }
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private async void CleanupOldVersionsButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isCleaningOldVersions) return;
+
+            string installRoot = App.InstallRootPath;
+            string dataRoot = App.RootPath;
+            string runtimeDirectory = AppContext.BaseDirectory;
+            int keepOldVersions = SettingsManager.Settings?.Startup?.MaxRetainedOldVersions
+                ?? InstalledVersionManager.DefaultRetainedOldVersions;
+
+            InstalledVersionCleanupPlan cleanupPlan;
+            try
+            {
+                cleanupPlan = await System.Threading.Tasks.Task.Run(
+                    () => InstalledVersionManager.PlanCleanupOldVersions(
+                        installRoot,
+                        dataRoot,
+                        keepOldVersions,
+                        runtimeDirectory));
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"InstalledVersion | 计算旧版本清理计划失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+                MessageBoxHelper.Show(
+                    this,
+                    string.Format(UpdateStrings.Installed_CleanupFailedBody, ex.Message),
+                    UpdateStrings.Installed_CleanupFailedTitle,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                return;
+            }
+
+            if (cleanupPlan.VersionsToDelete.Count == 0)
+            {
+                UpdateCleanupSummary(cleanupPlan);
+                LocalVersionStatusText.Text = UpdateStrings.Installed_CleanupNoCandidates;
+                LocalVersionStatusBorder.Visibility = Visibility.Visible;
+                return;
+            }
+
+            string versionList = string.Join(
+                Environment.NewLine,
+                cleanupPlan.VersionsToDelete.Select(version => "app-" + version.Version));
+            MessageBoxResult confirm = MessageBoxHelper.Show(
+                this,
+                string.Format(
+                    UpdateStrings.Installed_CleanupConfirmBody,
+                    cleanupPlan.VersionsToDelete.Count,
+                    FormatByteSize(cleanupPlan.ReclaimableBytes),
+                    versionList),
+                UpdateStrings.Installed_CleanupConfirmTitle,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            _isCleaningOldVersions = true;
+            UpdateActionButtonsState();
+            LocalVersionStatusText.Text = UpdateStrings.Installed_CleanupInProgress;
+            LocalVersionStatusBorder.Visibility = Visibility.Visible;
+
+            try
+            {
+                InstalledVersionCleanupResult result = await System.Threading.Tasks.Task.Run(
+                    () => InstalledVersionManager.CleanupOldVersions(
+                        installRoot,
+                        dataRoot,
+                        keepOldVersions,
+                        runtimeDirectory));
+
+                LocalVersionStatusText.Text = result.HasFailures
+                    ? string.Format(
+                        UpdateStrings.Installed_CleanupPartialResult,
+                        result.DeletedVersions.Count,
+                        FormatByteSize(result.FreedBytes),
+                        result.FailedVersions.Count)
+                    : string.Format(
+                        UpdateStrings.Installed_CleanupResult,
+                        result.DeletedVersions.Count,
+                        FormatByteSize(result.FreedBytes));
+
+                LogHelper.WriteLogToFile(
+                    $"InstalledVersion | 手动清理完成: deleted={result.DeletedVersions.Count}, freed={result.FreedBytes}, failed={result.FailedVersions.Count}");
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"InstalledVersion | 手动清理旧版本失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+                LocalVersionStatusBorder.Visibility = Visibility.Collapsed;
+                MessageBoxHelper.Show(
+                    this,
+                    string.Format(UpdateStrings.Installed_CleanupFailedBody, ex.Message),
+                    UpdateStrings.Installed_CleanupFailedTitle,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            finally
+            {
+                _isCleaningOldVersions = false;
+            }
+
+            await LoadInstalledVersionsAsync();
+        }
+
+        private static string FormatByteSize(long bytes)
+        {
+            if (bytes < 1024) return $"{Math.Max(0, bytes)} B";
+            double value = bytes;
+            string[] units = { "KB", "MB", "GB", "TB" };
+            int unitIndex = 0;
+            while (value >= 1024 && unitIndex < units.Length - 1)
+            {
+                value /= 1024;
+                unitIndex++;
+            }
+            return $"{value:0.##} {units[unitIndex]}";
+        }
+
+        #endregion
+
         #region 历史版本回滚
 
         private async void UpdateTabControl_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -876,6 +1326,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (UpdateTabControl.SelectedItem == HistoryTabItem && !_isHistoryLoaded)
             {
                 await LoadHistoryAsync();
+            }
+            else if (UpdateTabControl.SelectedItem == InstalledVersionsTabItem)
+            {
+                await LoadInstalledVersionsAsync();
             }
         }
 

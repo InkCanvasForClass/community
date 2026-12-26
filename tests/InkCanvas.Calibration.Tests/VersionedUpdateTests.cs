@@ -29,6 +29,10 @@ namespace InkCanvas.Calibration.Tests
             ArchiveRangeExtractionMatchesZipEntry();
             StageVersionOnlyRequestsChangedArchiveEntries();
             PreparedInstallAndStateFilesRoundTrip();
+            RetainedOldVersionsSettingIsClamped();
+            InstalledVersionsListAndCleanupRespectRetentionAndProtection();
+            InstalledVersionCleanupKeepZeroStillProtectsActiveAndPending();
+            InstalledVersionSwitchPreparesTransactionWithoutDownload();
             LayoutUpdateCommandSwitchesStateAndLauncher();
             ManifestUrlDerivesFromPackageAsset();
             UnifiedManifestSelectsMatchingPackage();
@@ -612,6 +616,270 @@ namespace InkCanvas.Calibration.Tests
             {
                 listener.Stop();
                 SettingsManager.Settings = previousSettings;
+            }
+        }
+
+        private static void RetainedOldVersionsSettingIsClamped()
+        {
+            var startup = new Startup();
+            AssertEqual(3, startup.MaxRetainedOldVersions, "default retained old version count");
+            startup.MaxRetainedOldVersions = -5;
+            AssertEqual(0, startup.MaxRetainedOldVersions, "negative retained old version count clamped");
+            startup.MaxRetainedOldVersions = 999;
+            AssertEqual(10, startup.MaxRetainedOldVersions, "large retained old version count clamped");
+            startup.MaxRetainedOldVersions = 7;
+            AssertEqual(7, startup.MaxRetainedOldVersions, "valid retained old version count kept");
+            AssertEqual(
+                3,
+                JsonConvert.DeserializeObject<Startup>("{}").MaxRetainedOldVersions,
+                "missing retained old version setting uses default");
+            AssertEqual(
+                6,
+                JsonConvert.DeserializeObject<Startup>("{\"maxRetainedOldVersions\":6}").MaxRetainedOldVersions,
+                "retained old version setting round-trips through JSON");
+        }
+
+        private static void InstalledVersionsListAndCleanupRespectRetentionAndProtection()
+        {
+            string root = CreateCaseDirectory("installed-cleanup");
+            string dataRoot = Path.Combine(root, "data");
+            string runtimeDirectory = Path.Combine(root, "app-1.8.1.10");
+
+            foreach (string version in new[]
+                     {
+                         "1.8.1.2", "1.8.1.3", "1.8.1.4",
+                         "1.8.1.10", "1.8.1.11", "1.8.1.12"
+                     })
+            {
+                WriteTestFile(
+                    AppPaths.GetVersionedEntryPoint(root, version),
+                    "payload-" + version + "-" + new string('x', 1024));
+            }
+
+            WriteTestFile(Path.Combine(root, "app-broken", "readme.txt"), "keep-broken");
+            WriteTestFile(Path.Combine(root, "not-an-app", "file.txt"), "keep-unrelated");
+            WriteTestFile(Path.Combine(root, "runtime", "x64", "hostfxr.dll"), "keep-runtime");
+            WriteTestFile(AppPaths.GetLauncherPath(root), "launcher");
+            WriteTestFile(Path.Combine(dataRoot, "Configs", "Settings.json"), "settings");
+
+            VersionedLayoutStore.WriteState(dataRoot, new VersionedInstallState
+            {
+                ActiveVersion = "1.8.1.11",
+                ActivePath = VersionedLayoutStore.NormalizeActiveRelativePath("1.8.1.11")
+            });
+            VersionedLayoutStore.WritePending(dataRoot, new VersionedPendingTransaction
+            {
+                TargetVersion = "1.8.1.2",
+                TargetPath = VersionedLayoutStore.NormalizeActiveRelativePath("1.8.1.2")
+            });
+
+            var installed = InstalledVersionManager.ListInstalledVersions(root, dataRoot, runtimeDirectory);
+            AssertEqual(
+                "1.8.1.12,1.8.1.11,1.8.1.10,1.8.1.4,1.8.1.3,1.8.1.2",
+                string.Join(",", installed.Select(version => version.Version)),
+                "installed versions sort numerically");
+            AssertEqual(
+                true,
+                installed.Single(version => version.Version == "1.8.1.10").IsCurrentProcess,
+                "current runtime version marked");
+            AssertEqual(
+                true,
+                installed.Single(version => version.Version == "1.8.1.10").IsActive,
+                "current runtime version is treated as active");
+            AssertEqual(
+                true,
+                installed.Single(version => version.Version == "1.8.1.2").IsPendingTarget,
+                "pending target marked");
+
+            var plan = InstalledVersionManager.PlanCleanupOldVersions(
+                root,
+                dataRoot,
+                1,
+                runtimeDirectory);
+            AssertEqual(
+                "1.8.1.4,1.8.1.3",
+                string.Join(",", plan.VersionsToDelete.Select(version => version.Version)),
+                "only numeric-oldest unprotected versions are planned for deletion");
+            AssertEqual(
+                "1.8.1.12,1.8.1.11,1.8.1.10,1.8.1.2",
+                string.Join(",", plan.VersionsToKeep.Select(version => version.Version)),
+                "active, state active, pending target and newest retained old version are kept");
+
+            var result = InstalledVersionManager.CleanupOldVersions(
+                root,
+                dataRoot,
+                1,
+                runtimeDirectory);
+            AssertEqual(2, result.DeletedVersions.Count, "cleanup deletes two outdated versions");
+            AssertEqual(0, result.FailedVersions.Count, "cleanup has no failures");
+            AssertEqual(plan.ReclaimableBytes, result.FreedBytes, "cleanup reports reclaimed bytes");
+
+            Check(!Directory.Exists(AppPaths.GetVersionedAppDirectory(root, "1.8.1.4")),
+                "oldest protected-range version should be removed");
+            Check(!Directory.Exists(AppPaths.GetVersionedAppDirectory(root, "1.8.1.3")),
+                "second outdated version should be removed");
+            Check(Directory.Exists(AppPaths.GetVersionedAppDirectory(root, "1.8.1.12")),
+                "newest retained old version should remain");
+            Check(Directory.Exists(AppPaths.GetVersionedAppDirectory(root, "1.8.1.11")),
+                "state active version should remain");
+            Check(Directory.Exists(AppPaths.GetVersionedAppDirectory(root, "1.8.1.10")),
+                "current runtime version should remain");
+            Check(Directory.Exists(AppPaths.GetVersionedAppDirectory(root, "1.8.1.2")),
+                "pending target should remain");
+            Check(Directory.Exists(Path.Combine(root, "app-broken")),
+                "broken app directory without entry point should not be deleted");
+            Check(Directory.Exists(Path.Combine(root, "not-an-app")),
+                "unrelated directory should not be deleted");
+            Check(File.Exists(Path.Combine(root, "runtime", "x64", "hostfxr.dll")),
+                "runtime directory should not be touched");
+            Check(File.Exists(Path.Combine(dataRoot, "Configs", "Settings.json")),
+                "persistent data should not be touched");
+            Check(File.Exists(AppPaths.GetLauncherPath(root)),
+                "root launcher should not be touched");
+        }
+
+        private static void InstalledVersionCleanupKeepZeroStillProtectsActiveAndPending()
+        {
+            string root = CreateCaseDirectory("installed-cleanup-zero");
+            string dataRoot = Path.Combine(root, "data");
+            foreach (string version in new[] { "1.8.1.2", "1.8.1.3", "1.8.1.4" })
+            {
+                WriteTestFile(
+                    AppPaths.GetVersionedEntryPoint(root, version),
+                    "payload-" + version);
+            }
+
+            VersionedLayoutStore.WriteState(dataRoot, new VersionedInstallState
+            {
+                ActiveVersion = "1.8.1.4",
+                ActivePath = VersionedLayoutStore.NormalizeActiveRelativePath("1.8.1.4")
+            });
+            VersionedLayoutStore.WritePending(dataRoot, new VersionedPendingTransaction
+            {
+                TargetVersion = "1.8.1.3",
+                TargetPath = VersionedLayoutStore.NormalizeActiveRelativePath("1.8.1.3")
+            });
+
+            var result = InstalledVersionManager.CleanupOldVersions(
+                root,
+                dataRoot,
+                0,
+                Path.Combine(root, "app-1.8.1.4"));
+            AssertEqual(
+                "1.8.1.2",
+                string.Join(",", result.DeletedVersions),
+                "keep-zero deletes only non-protected old version");
+            Check(Directory.Exists(AppPaths.GetVersionedAppDirectory(root, "1.8.1.4")),
+                "active version survives keep-zero cleanup");
+            Check(Directory.Exists(AppPaths.GetVersionedAppDirectory(root, "1.8.1.3")),
+                "pending target survives keep-zero cleanup");
+        }
+
+        private static void InstalledVersionSwitchPreparesTransactionWithoutDownload()
+        {
+            string root = Path.Combine(
+                App.InstallRootPath,
+                "iv-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(root);
+            string dataRoot = Path.Combine(root, "data");
+            string previousRoot = App.RootPath;
+            string previousInstallRoot = App.InstallRootPath;
+            try
+            {
+                App.InstallRootPath = root;
+                App.RootPath = dataRoot;
+
+                string currentRuntime = AppPaths.GetVersionedAppDirectory(root, "1.8.1.3");
+                string targetEntryPoint = AppPaths.GetVersionedEntryPoint(root, "1.8.1.2");
+                Directory.CreateDirectory(currentRuntime);
+                Directory.CreateDirectory(Path.GetDirectoryName(targetEntryPoint));
+                string harmlessExecutable = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.System),
+                    "where.exe");
+                File.Copy(harmlessExecutable, targetEntryPoint, overwrite: true);
+                WriteTestFile(AppPaths.GetLauncherPath(root), "launcher-unchanged");
+                VersionedLayoutStore.WriteState(dataRoot, new VersionedInstallState
+                {
+                    ActiveVersion = "1.8.1.4",
+                    ActivePath = VersionedLayoutStore.NormalizeActiveRelativePath("1.8.1.4")
+                });
+
+                AssertEqual(
+                    true,
+                    InstalledVersionManager.TryPrepareInstalledVersionSwitch(
+                        "1.8.1.2",
+                        out string prepareError,
+                        currentRuntime),
+                    "local version switch prepares transaction: " + prepareError);
+                VersionedPendingTransaction pending = VersionedLayoutStore.ReadPending(dataRoot);
+                AssertEqual("1.8.1.2", pending?.TargetVersion, "pending target version");
+                AssertEqual(
+                    VersionedLayoutStore.NormalizeActiveRelativePath("1.8.1.2"),
+                    pending?.TargetPath,
+                    "pending target path");
+                AssertEqual(null, pending?.LauncherCandidatePath, "local switch has no launcher download");
+                AssertEqual(null, pending?.LauncherSha256, "local switch has no launcher hash");
+
+                AssertEqual(
+                    false,
+                    InstalledVersionManager.TryPrepareInstalledVersionSwitch(
+                        "1.8.1.3",
+                        out string currentError,
+                        currentRuntime),
+                    "switching to currently running version is rejected");
+                Check(currentError.Contains("当前"), "current-version rejection should be descriptive");
+                AssertEqual(
+                    false,
+                    InstalledVersionManager.TryPrepareInstalledVersionSwitch(
+                        "1.8.1.99",
+                        out _,
+                        currentRuntime),
+                    "missing local version is rejected");
+                AssertEqual(
+                    false,
+                    InstalledVersionManager.TryPrepareInstalledVersionSwitch(
+                        "../1.8.1.2",
+                        out _,
+                        currentRuntime),
+                    "unsafe version name is rejected");
+                AssertEqual(
+                    "1.8.1.2",
+                    VersionedLayoutStore.ReadPending(dataRoot)?.TargetVersion,
+                    "rejected switch attempts do not overwrite pending transaction");
+
+                bool handled = VersionedUpdateManager.TryHandleLayoutUpdateCommand(
+                    new[]
+                    {
+                        "--layout-update-mode",
+                        $"--layout-root={root}",
+                        $"{AppPaths.DataRootArgumentPrefix}{dataRoot}",
+                        "--target-version=1.8.1.2",
+                        "--old-process-id=-1",
+                        "--is-silence=true"
+                    },
+                    out int exitCode);
+                AssertEqual(true, handled, "local switch layout command handled");
+                AssertEqual(0, exitCode, "local switch layout command exit code");
+                AssertEqual(
+                    "1.8.1.2",
+                    VersionedLayoutStore.ReadState(dataRoot)?.ActiveVersion,
+                    "local switch updates active version");
+                AssertEqual(
+                    "1.8.1.4",
+                    VersionedLayoutStore.ReadState(dataRoot)?.PreviousVersion,
+                    "local switch records previous version");
+                AssertEqual(null, VersionedLayoutStore.ReadPending(dataRoot),
+                    "local switch consumes pending transaction");
+                AssertEqual(
+                    "launcher-unchanged",
+                    File.ReadAllText(AppPaths.GetLauncherPath(root)),
+                    "local switch does not replace root launcher");
+                Thread.Sleep(500);
+            }
+            finally
+            {
+                App.RootPath = previousRoot;
+                App.InstallRootPath = previousInstallRoot;
             }
         }
 

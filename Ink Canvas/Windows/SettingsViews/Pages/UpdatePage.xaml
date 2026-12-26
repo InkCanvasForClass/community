@@ -297,6 +297,103 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- 本地版本 -->
+            <TabItem x:Name="InstalledVersionsTabItem" Header="{x:Static props:UpdateStrings.Tab_InstalledVersions}">
+                <ScrollViewer Margin="0,8,0,0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              PanningMode="VerticalFirst">
+                    <handy:SimpleStackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                                   Text="{x:Static props:UpdateStrings.Section_InstalledVersions}" />
+
+                        <handy:SettingsCard Header="{x:Static props:UpdateStrings.Installed_CurrentVersion}"
+                                            Description="{x:Static props:UpdateStrings.Installed_CurrentVersionDesc}"
+                                            Icon="{x:Static handy:SettingsIcons.Info}">
+                            <TextBlock x:Name="InstalledCurrentVersionText"
+                                       VerticalAlignment="Center"
+                                       FontWeight="SemiBold" />
+                        </handy:SettingsCard>
+
+                        <handy:SettingsCard Header="{x:Static props:UpdateStrings.Installed_SelectVersion}"
+                                            Description="{x:Static props:UpdateStrings.Installed_SelectVersionDesc}"
+                                            Icon="{x:Static handy:SettingsIcons.History}">
+                            <WrapPanel Orientation="Horizontal">
+                                <ComboBox x:Name="InstalledVersionComboBox"
+                                          MinWidth="240"
+                                          Margin="0,0,8,6"
+                                          DisplayMemberPath="DisplayText"
+                                          SelectionChanged="InstalledVersionComboBox_SelectionChanged" />
+                                <Button x:Name="SwitchInstalledVersionButton"
+                                        Margin="0,0,0,6"
+                                        IsEnabled="False"
+                                        Style="{DynamicResource AccentButtonStyle}"
+                                        Click="SwitchInstalledVersionButton_Click">
+                                    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="6">
+                                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Undo}" FontSize="14" />
+                                        <TextBlock Text="{x:Static props:UpdateStrings.Installed_BtnSwitch}" />
+                                    </handy:SimpleStackPanel>
+                                </Button>
+                            </WrapPanel>
+                        </handy:SettingsCard>
+
+                        <TextBlock x:Name="InstalledVersionsEmptyText"
+                                   Margin="4,6,0,0"
+                                   Opacity="0.72"
+                                   TextWrapping="Wrap"
+                                   Visibility="Collapsed"
+                                   Text="{x:Static props:UpdateStrings.Installed_Empty}" />
+
+                        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
+                                   Text="{x:Static props:UpdateStrings.Section_VersionCleanup}" />
+
+                        <handy:SettingsCard Header="{x:Static props:UpdateStrings.Installed_RetainCount}"
+                                            Description="{x:Static props:UpdateStrings.Installed_RetainCountDesc}"
+                                            Icon="{x:Static handy:SettingsIcons.SyncFolder}">
+                            <ComboBox x:Name="RetainedOldVersionsComboBox"
+                                      MinWidth="120"
+                                      SelectionChanged="RetainedOldVersionsComboBox_SelectionChanged" />
+                        </handy:SettingsCard>
+
+                        <handy:SettingsCard Header="{x:Static props:UpdateStrings.Installed_CleanupTitle}"
+                                            Description="{x:Static props:UpdateStrings.Installed_CleanupDesc}"
+                                            Icon="{x:Static handy:SettingsIcons.Delete}">
+                            <WrapPanel Orientation="Horizontal">
+                                <TextBlock x:Name="CleanupSummaryText"
+                                           MaxWidth="220"
+                                           Margin="0,0,10,6"
+                                           VerticalAlignment="Center"
+                                           FontSize="13"
+                                           Opacity="0.78"
+                                           TextWrapping="Wrap" />
+                                <Button x:Name="CleanupOldVersionsButton"
+                                        Margin="0,0,0,6"
+                                        IsEnabled="False"
+                                        Click="CleanupOldVersionsButton_Click">
+                                    <handy:SimpleStackPanel Orientation="Horizontal" Spacing="6">
+                                        <handy:Icon Glyph="{x:Static handy:SettingsIcons.Delete}" FontSize="14" />
+                                        <TextBlock Text="{x:Static props:UpdateStrings.Installed_CleanupTitle}" />
+                                    </handy:SimpleStackPanel>
+                                </Button>
+                            </WrapPanel>
+                        </handy:SettingsCard>
+
+                        <Border x:Name="LocalVersionStatusBorder"
+                                Margin="0,8,0,0"
+                                Visibility="Collapsed"
+                                Padding="12"
+                                CornerRadius="6"
+                                Background="{DynamicResource RegionBrush}"
+                                BorderBrush="{DynamicResource SettingsPageBorderBrush}"
+                                BorderThickness="1">
+                            <TextBlock x:Name="LocalVersionStatusText"
+                                       FontSize="13"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                    </handy:SimpleStackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- 历史版本 -->
             <TabItem x:Name="HistoryTabItem" Header="{x:Static props:UpdateStrings.Tab_HistoryVersions}">
                 <Grid Margin="0,8,0,0">

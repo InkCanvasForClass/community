@@ -309,6 +309,90 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        internal static bool TryLaunchInstalledVersion(string version, bool isSilence, out string error)
+        {
+            error = null;
+            string dataRoot = null;
+            VersionedPendingTransaction previousPending = null;
+            bool pendingWritten = false;
+            try
+            {
+                version = VersionedUpdateManifest.NormalizeVersion(version);
+                dataRoot = AppPaths.NormalizeDirectory(App.RootPath);
+                previousPending = VersionedLayoutStore.ReadPending(dataRoot);
+
+                if (!InstalledVersionManager.TryPrepareInstalledVersionSwitch(
+                        version,
+                        out error,
+                        AppContext.BaseDirectory))
+                {
+                    return false;
+                }
+                pendingWritten = true;
+
+                string installRoot = AppPaths.NormalizeDirectory(App.InstallRootPath);
+                string handoffExecutable = AppPaths.GetCurrentProcessPath();
+                if (string.IsNullOrWhiteSpace(handoffExecutable) || !File.Exists(handoffExecutable))
+                {
+                    error = "无法定位当前程序以启动版本切换进程";
+                    RestorePendingAfterFailedLaunch(dataRoot, previousPending);
+                    pendingWritten = false;
+                    return false;
+                }
+
+                // Use the currently running executable so switching to an older app-* directory
+                // never depends on that older build understanding the layout handoff arguments.
+                var startInfo = new ProcessStartInfo(handoffExecutable)
+                {
+                    WorkingDirectory = installRoot,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                startInfo.ArgumentList.Add("--layout-update-mode");
+                startInfo.ArgumentList.Add($"{AppPaths.DataRootArgumentPrefix}{dataRoot}");
+                startInfo.ArgumentList.Add($"{AppPaths.InstallRootArgumentPrefix}{installRoot}");
+                startInfo.ArgumentList.Add($"--layout-root={installRoot}");
+                startInfo.ArgumentList.Add($"--target-version={version}");
+                startInfo.ArgumentList.Add($"--old-process-id={Environment.ProcessId}");
+                startInfo.ArgumentList.Add($"--is-silence={isSilence.ToString().ToLowerInvariant()}");
+
+                using Process process = Process.Start(startInfo);
+                if (process == null)
+                {
+                    error = "无法启动版本切换进程";
+                    RestorePendingAfterFailedLaunch(dataRoot, previousPending);
+                    pendingWritten = false;
+                    return false;
+                }
+
+                for (int i = 0; i < 5; i++)
+                {
+                    if (process.HasExited)
+                    {
+                        error = $"版本切换进程提前退出（ExitCode={process.ExitCode}）";
+                        RestorePendingAfterFailedLaunch(dataRoot, previousPending);
+                        pendingWritten = false;
+                        return false;
+                    }
+                    Thread.Sleep(100);
+                }
+
+                LogHelper.WriteLogToFile(
+                    $"InstalledVersion | 已启动版本 {version} 的本地切换交接进程 PID={process.Id}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                if (pendingWritten)
+                    RestorePendingAfterFailedLaunch(dataRoot, previousPending);
+                LogHelper.WriteLogToFile(
+                    $"InstalledVersion | 启动本地版本切换失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+                return false;
+            }
+        }
+
         internal static bool TryHandleLayoutUpdateCommand(string[] args, out int exitCode)
         {
             exitCode = 0;
@@ -1040,6 +1124,23 @@ namespace Ink_Canvas.Helpers
                 {
                     try { File.Delete(file); } catch { }
                 }
+            }
+            catch
+            {
+            }
+        }
+
+        private static void RestorePendingAfterFailedLaunch(
+            string dataRoot,
+            VersionedPendingTransaction previousPending)
+        {
+            if (string.IsNullOrWhiteSpace(dataRoot)) return;
+            try
+            {
+                if (previousPending == null)
+                    VersionedLayoutStore.DeletePending(dataRoot);
+                else
+                    VersionedLayoutStore.WritePending(dataRoot, previousPending);
             }
             catch
             {

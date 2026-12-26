@@ -292,4 +292,101 @@
   <data name="Channel_TelemetryRequiredTitle" xml:space="preserve">
     <value>得开启匿名使用数据上传</value>
   </data>
+  <data name="Tab_InstalledVersions" xml:space="preserve">
+    <value>本地版本</value>
+  </data>
+  <data name="Section_InstalledVersions" xml:space="preserve">
+    <value>本地档案</value>
+  </data>
+  <data name="Installed_CurrentVersion" xml:space="preserve">
+    <value>当前正在跑的版本</value>
+  </data>
+  <data name="Installed_CurrentVersionDesc" xml:space="preserve">
+    <value>软件此刻真正在用的版本目录</value>
+  </data>
+  <data name="Installed_SelectVersion" xml:space="preserve">
+    <value>挑一个本地版本</value>
+  </data>
+  <data name="Installed_SelectVersionDesc" xml:space="preserve">
+    <value>直接切到本机已有的版本，不用重新下载，主打一个快</value>
+  </data>
+  <data name="Installed_Empty" xml:space="preserve">
+    <value>没翻到能切换的本地版本。</value>
+  </data>
+  <data name="Installed_VersionEntry" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="Installed_VersionCurrent" xml:space="preserve">
+    <value>{0} · {1} · 当前在跑</value>
+  </data>
+  <data name="Installed_VersionPending" xml:space="preserve">
+    <value>{0} · {1} · 等待切换</value>
+  </data>
+  <data name="Installed_BtnSwitch" xml:space="preserve">
+    <value>切过去</value>
+  </data>
+  <data name="Installed_SwitchConfirmTitle" xml:space="preserve">
+    <value>换到本地版本</value>
+  </data>
+  <data name="Installed_SwitchConfirmBody" xml:space="preserve">
+    <value>马上重启并切到版本 {0}。文件都在本机，不用下载，稳！</value>
+  </data>
+  <data name="Installed_SwitchFailedTitle" xml:space="preserve">
+    <value>切不过去</value>
+  </data>
+  <data name="Installed_SwitchFailedBody" xml:space="preserve">
+    <value>切换翻车了：{0}</value>
+  </data>
+  <data name="Installed_SwitchInProgress" xml:space="preserve">
+    <value>正在准备切到版本 {0}...</value>
+  </data>
+  <data name="Section_VersionCleanup" xml:space="preserve">
+    <value>旧版本大扫除</value>
+  </data>
+  <data name="Installed_RetainCount" xml:space="preserve">
+    <value>旧版本留几个</value>
+  </data>
+  <data name="Installed_RetainCountDesc" xml:space="preserve">
+    <value>当前版本永远留着；每次启动或更新后，自动多留这么多个最近的旧版本，其余清掉。</value>
+  </data>
+  <data name="Installed_RetainCountOption" xml:space="preserve">
+    <value>{0} 个</value>
+  </data>
+  <data name="Installed_CleanupTitle" xml:space="preserve">
+    <value>手动清旧版本</value>
+  </data>
+  <data name="Installed_CleanupDesc" xml:space="preserve">
+    <value>只删超出保留数量的旧版本目录，当前版本、data、插件和 runtime 都一根汗毛不碰。</value>
+  </data>
+  <data name="Installed_CleanupNoCandidates" xml:space="preserve">
+    <value>一个能清的旧版本都没有</value>
+  </data>
+  <data name="Installed_CleanupSummary" xml:space="preserve">
+    <value>能清 {0} 个 · 腾出 {1}</value>
+  </data>
+  <data name="Installed_CleanupConfirmTitle" xml:space="preserve">
+    <value>清旧版本</value>
+  </data>
+  <data name="Installed_CleanupConfirmBody" xml:space="preserve">
+    <value>将删掉下面 {0} 个旧版本，预计腾出 {1}：
+
+{2}
+
+当前版本和设置里保留的旧版本不会动。</value>
+  </data>
+  <data name="Installed_CleanupInProgress" xml:space="preserve">
+    <value>正在清旧版本...</value>
+  </data>
+  <data name="Installed_CleanupResult" xml:space="preserve">
+    <value>已清掉 {0} 个旧版本，腾出 {1}。</value>
+  </data>
+  <data name="Installed_CleanupPartialResult" xml:space="preserve">
+    <value>已清掉 {0} 个旧版本，腾出 {1}；还有 {2} 个删不掉（可能正在被占用）。</value>
+  </data>
+  <data name="Installed_CleanupFailedTitle" xml:space="preserve">
+    <value>清理翻车了</value>
+  </data>
+  <data name="Installed_CleanupFailedBody" xml:space="preserve">
+    <value>清理旧版本时出错了：{0}</value>
+  </data>
 </root>

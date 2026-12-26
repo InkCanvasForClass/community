@@ -1093,6 +1093,7 @@ namespace Ink_Canvas
         private bool _hasExplicitStartupMode;
         private bool _runAtStartup;
         private bool _hasExplicitRunAtStartup;
+        private int _maxRetainedOldVersions = InstalledVersionManager.DefaultRetainedOldVersions;
 
         [JsonProperty("isAutoUpdate")]
         public bool IsAutoUpdate { get; set; } = true;
@@ -1116,6 +1117,14 @@ namespace Ink_Canvas
         public string SkippedVersion { get; set; } = "";
         [JsonProperty("autoUpdatePauseUntilDate")]
         public string AutoUpdatePauseUntilDate { get; set; } = "";
+        [JsonProperty("maxRetainedOldVersions")]
+        public int MaxRetainedOldVersions
+        {
+            get => _maxRetainedOldVersions;
+            set => _maxRetainedOldVersions = Math.Max(
+                0,
+                Math.Min(InstalledVersionManager.MaxRetainedOldVersions, value));
+        }
         [JsonProperty("isEnableNibMode")]
         public bool IsEnableNibMode { get; set; }
         [JsonProperty("isFoldAtStartup")]

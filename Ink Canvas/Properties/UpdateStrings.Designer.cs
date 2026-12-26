@@ -203,5 +203,67 @@ namespace Ink_Canvas.Properties
         public static string Channel_TelemetryRequired => ResourceManager.GetString(nameof(Channel_TelemetryRequired), _resourceCulture);
 
         public static string Channel_TelemetryRequiredTitle => ResourceManager.GetString(nameof(Channel_TelemetryRequiredTitle), _resourceCulture);
+
+        public static string Tab_InstalledVersions => ResourceManager.GetString(nameof(Tab_InstalledVersions), _resourceCulture);
+
+        public static string Section_InstalledVersions => ResourceManager.GetString(nameof(Section_InstalledVersions), _resourceCulture);
+
+        public static string Installed_CurrentVersion => ResourceManager.GetString(nameof(Installed_CurrentVersion), _resourceCulture);
+
+        public static string Installed_CurrentVersionDesc => ResourceManager.GetString(nameof(Installed_CurrentVersionDesc), _resourceCulture);
+
+        public static string Installed_SelectVersion => ResourceManager.GetString(nameof(Installed_SelectVersion), _resourceCulture);
+
+        public static string Installed_SelectVersionDesc => ResourceManager.GetString(nameof(Installed_SelectVersionDesc), _resourceCulture);
+
+        public static string Installed_Empty => ResourceManager.GetString(nameof(Installed_Empty), _resourceCulture);
+
+        public static string Installed_VersionEntry => ResourceManager.GetString(nameof(Installed_VersionEntry), _resourceCulture);
+
+        public static string Installed_VersionCurrent => ResourceManager.GetString(nameof(Installed_VersionCurrent), _resourceCulture);
+
+        public static string Installed_VersionPending => ResourceManager.GetString(nameof(Installed_VersionPending), _resourceCulture);
+
+        public static string Installed_BtnSwitch => ResourceManager.GetString(nameof(Installed_BtnSwitch), _resourceCulture);
+
+        public static string Installed_SwitchConfirmTitle => ResourceManager.GetString(nameof(Installed_SwitchConfirmTitle), _resourceCulture);
+
+        public static string Installed_SwitchConfirmBody => ResourceManager.GetString(nameof(Installed_SwitchConfirmBody), _resourceCulture);
+
+        public static string Installed_SwitchFailedTitle => ResourceManager.GetString(nameof(Installed_SwitchFailedTitle), _resourceCulture);
+
+        public static string Installed_SwitchFailedBody => ResourceManager.GetString(nameof(Installed_SwitchFailedBody), _resourceCulture);
+
+        public static string Installed_SwitchInProgress => ResourceManager.GetString(nameof(Installed_SwitchInProgress), _resourceCulture);
+
+        public static string Section_VersionCleanup => ResourceManager.GetString(nameof(Section_VersionCleanup), _resourceCulture);
+
+        public static string Installed_RetainCount => ResourceManager.GetString(nameof(Installed_RetainCount), _resourceCulture);
+
+        public static string Installed_RetainCountDesc => ResourceManager.GetString(nameof(Installed_RetainCountDesc), _resourceCulture);
+
+        public static string Installed_RetainCountOption => ResourceManager.GetString(nameof(Installed_RetainCountOption), _resourceCulture);
+
+        public static string Installed_CleanupTitle => ResourceManager.GetString(nameof(Installed_CleanupTitle), _resourceCulture);
+
+        public static string Installed_CleanupDesc => ResourceManager.GetString(nameof(Installed_CleanupDesc), _resourceCulture);
+
+        public static string Installed_CleanupNoCandidates => ResourceManager.GetString(nameof(Installed_CleanupNoCandidates), _resourceCulture);
+
+        public static string Installed_CleanupSummary => ResourceManager.GetString(nameof(Installed_CleanupSummary), _resourceCulture);
+
+        public static string Installed_CleanupConfirmTitle => ResourceManager.GetString(nameof(Installed_CleanupConfirmTitle), _resourceCulture);
+
+        public static string Installed_CleanupConfirmBody => ResourceManager.GetString(nameof(Installed_CleanupConfirmBody), _resourceCulture);
+
+        public static string Installed_CleanupInProgress => ResourceManager.GetString(nameof(Installed_CleanupInProgress), _resourceCulture);
+
+        public static string Installed_CleanupResult => ResourceManager.GetString(nameof(Installed_CleanupResult), _resourceCulture);
+
+        public static string Installed_CleanupPartialResult => ResourceManager.GetString(nameof(Installed_CleanupPartialResult), _resourceCulture);
+
+        public static string Installed_CleanupFailedTitle => ResourceManager.GetString(nameof(Installed_CleanupFailedTitle), _resourceCulture);
+
+        public static string Installed_CleanupFailedBody => ResourceManager.GetString(nameof(Installed_CleanupFailedBody), _resourceCulture);
     }
 }

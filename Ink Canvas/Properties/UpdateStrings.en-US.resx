@@ -292,4 +292,101 @@ Enable anonymous usage data upload now?</value>
   <data name="Channel_TelemetryRequiredTitle" xml:space="preserve">
     <value>Anonymous data upload required</value>
   </data>
+  <data name="Tab_InstalledVersions" xml:space="preserve">
+    <value>Local versions</value>
+  </data>
+  <data name="Section_InstalledVersions" xml:space="preserve">
+    <value>Installed versions</value>
+  </data>
+  <data name="Installed_CurrentVersion" xml:space="preserve">
+    <value>Current running version</value>
+  </data>
+  <data name="Installed_CurrentVersionDesc" xml:space="preserve">
+    <value>The version directory currently used by the app</value>
+  </data>
+  <data name="Installed_SelectVersion" xml:space="preserve">
+    <value>Select an installed version</value>
+  </data>
+  <data name="Installed_SelectVersionDesc" xml:space="preserve">
+    <value>Switch directly to an installed local version without downloading files</value>
+  </data>
+  <data name="Installed_Empty" xml:space="preserve">
+    <value>No switchable local versions were found.</value>
+  </data>
+  <data name="Installed_VersionEntry" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="Installed_VersionCurrent" xml:space="preserve">
+    <value>{0} · {1} · current</value>
+  </data>
+  <data name="Installed_VersionPending" xml:space="preserve">
+    <value>{0} · {1} · pending</value>
+  </data>
+  <data name="Installed_BtnSwitch" xml:space="preserve">
+    <value>Switch</value>
+  </data>
+  <data name="Installed_SwitchConfirmTitle" xml:space="preserve">
+    <value>Switch local version</value>
+  </data>
+  <data name="Installed_SwitchConfirmBody" xml:space="preserve">
+    <value>The app will restart and switch to version {0}. The files are already on this computer, so no download is needed.</value>
+  </data>
+  <data name="Installed_SwitchFailedTitle" xml:space="preserve">
+    <value>Unable to switch versions</value>
+  </data>
+  <data name="Installed_SwitchFailedBody" xml:space="preserve">
+    <value>Switch failed: {0}</value>
+  </data>
+  <data name="Installed_SwitchInProgress" xml:space="preserve">
+    <value>Preparing to switch to version {0}...</value>
+  </data>
+  <data name="Section_VersionCleanup" xml:space="preserve">
+    <value>Old version cleanup</value>
+  </data>
+  <data name="Installed_RetainCount" xml:space="preserve">
+    <value>Retained old versions</value>
+  </data>
+  <data name="Installed_RetainCountDesc" xml:space="preserve">
+    <value>The active version is always kept. After each startup or update, only the newest configured number of old versions are retained automatically.</value>
+  </data>
+  <data name="Installed_RetainCountOption" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Installed_CleanupTitle" xml:space="preserve">
+    <value>Clean old versions manually</value>
+  </data>
+  <data name="Installed_CleanupDesc" xml:space="preserve">
+    <value>Deletes old version directories beyond the retention count. The active version, data, plug-ins, and runtime are left untouched.</value>
+  </data>
+  <data name="Installed_CleanupNoCandidates" xml:space="preserve">
+    <value>No old versions to clean</value>
+  </data>
+  <data name="Installed_CleanupSummary" xml:space="preserve">
+    <value>{0} removable · {1} reclaimable</value>
+  </data>
+  <data name="Installed_CleanupConfirmTitle" xml:space="preserve">
+    <value>Clean old versions</value>
+  </data>
+  <data name="Installed_CleanupConfirmBody" xml:space="preserve">
+    <value>This will delete the following {0} old versions and reclaim about {1}:
+
+{2}
+
+The active version and old versions retained by your setting will not be deleted.</value>
+  </data>
+  <data name="Installed_CleanupInProgress" xml:space="preserve">
+    <value>Cleaning old versions...</value>
+  </data>
+  <data name="Installed_CleanupResult" xml:space="preserve">
+    <value>Removed {0} old versions and freed {1}.</value>
+  </data>
+  <data name="Installed_CleanupPartialResult" xml:space="preserve">
+    <value>Removed {0} old versions and freed {1}; {2} could not be deleted (they may still be in use).</value>
+  </data>
+  <data name="Installed_CleanupFailedTitle" xml:space="preserve">
+    <value>Cleanup failed</value>
+  </data>
+  <data name="Installed_CleanupFailedBody" xml:space="preserve">
+    <value>Failed to clean old versions: {0}</value>
+  </data>
 </root>

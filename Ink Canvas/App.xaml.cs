@@ -2272,6 +2272,7 @@ namespace Ink_Canvas
             try
             {
                 await Task.Delay(IsFastestStartupMode ? 1200 : 400);
+                ScheduleOldVersionCleanup();
 
                 try
                 {
@@ -2397,6 +2398,54 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"启动阶段任务执行失败: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        private static void ScheduleOldVersionCleanup()
+        {
+            try
+            {
+                int keepOldVersions = SettingsManager.Settings?.Startup?.MaxRetainedOldVersions
+                    ?? InstalledVersionManager.DefaultRetainedOldVersions;
+                string installRoot = InstallRootPath;
+                string dataRoot = RootPath;
+                string runtimeDirectory = AppContext.BaseDirectory;
+
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        InstalledVersionCleanupResult result = InstalledVersionManager.CleanupOldVersions(
+                            installRoot,
+                            dataRoot,
+                            keepOldVersions,
+                            runtimeDirectory);
+                        if (result.DeletedVersions.Count > 0)
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"InstalledVersion | 启动自动清理 {result.DeletedVersions.Count} 个旧版本，释放 {result.FreedBytes} 字节: {string.Join(", ", result.DeletedVersions)}",
+                                LogHelper.LogType.Info);
+                        }
+                        if (result.FailedVersions.Count > 0)
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"InstalledVersion | 启动自动清理有 {result.FailedVersions.Count} 个旧版本未能删除: {string.Join(", ", result.FailedVersions)}",
+                                LogHelper.LogType.Warning);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"InstalledVersion | 启动自动清理旧版本失败: {ex.Message}",
+                            LogHelper.LogType.Warning);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"InstalledVersion | 安排启动自动清理失败: {ex.Message}",
+                    LogHelper.LogType.Warning);
             }
         }
 
