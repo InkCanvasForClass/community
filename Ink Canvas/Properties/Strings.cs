@@ -1446,6 +1446,7 @@ namespace Ink_Canvas.Properties
             dict["ToolbarCondition_Annotating"] = ("FloatingBarStrings", "ToolbarCondition_Annotating");
             dict["ToolbarCondition_PPTMode"] = ("FloatingBarStrings", "ToolbarCondition_PPTMode");
             dict["ToolbarCondition_Collapsed"] = ("FloatingBarStrings", "ToolbarCondition_Collapsed");
+            dict["ToolbarCondition_HasInk"] = ("FloatingBarStrings", "ToolbarCondition_HasInk");
             dict["Performance_Title"] = ("PerformanceStrings", "Title");
             dict["Performance_EnableMonitoring"] = ("PerformanceStrings", "EnableMonitoring");
             dict["Performance_EnableMonitoringHint"] = ("PerformanceStrings", "EnableMonitoringHint");

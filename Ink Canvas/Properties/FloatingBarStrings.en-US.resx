@@ -531,6 +531,9 @@
   <data name="ToolbarCondition_Collapsed" xml:space="preserve">
     <value>Toolbar collapsed</value>
   </data>
+  <data name="ToolbarCondition_HasInk" xml:space="preserve">
+    <value>Canvas has ink</value>
+  </data>
   <data name="FloatingBar_PenTipStyle" xml:space="preserve">
     <value>Pen Tip Style</value>
   </data>

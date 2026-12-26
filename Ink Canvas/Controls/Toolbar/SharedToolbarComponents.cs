@@ -498,9 +498,11 @@ namespace Ink_Canvas.Controls.Toolbar
         {
             get
             {
-                var ruleset = _definition.FloatingAnnotationOnly
-                    ? ToolbarRuleset.AnnotationOnly()
-                    : ToolbarRuleset.AlwaysShow();
+                var ruleset = _definition.Action == SharedToolbarAction.Clear
+                    ? ToolbarRuleset.HasInkOnly()
+                    : _definition.FloatingAnnotationOnly
+                        ? ToolbarRuleset.AnnotationOnly()
+                        : ToolbarRuleset.AlwaysShow();
                 return _definition.FloatingHideOnCollapsed ? ruleset.WithHideOnCollapsed() : ruleset;
             }
         }

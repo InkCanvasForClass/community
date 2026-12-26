@@ -17,35 +17,28 @@ namespace Ink_Canvas
 
         /// <summary>
         /// 展台模式下「视频展台」组件应显示的文案：
-        /// 未进入展台=视频展台；从白板工具栏的视频展台组件进入=返回白板；其余入口=最小化。
+        /// 未进入展台=视频展台；已进入展台=回到白板。
         /// </summary>
         public string GetVideoBoothToolbarLabel()
         {
             if (!IsVideoBoothActive)
                 return Strings.GetStringOrFallback("Board_VideoBooth", "视频展台");
 
-            return _boothOpenedFromWhiteboardToolbar
-                ? Strings.GetStringOrFallback("Booth_BackToWhiteboard", "返回白板")
-                : Strings.GetStringOrFallback("Booth_Minimize", "最小化");
+            return Strings.GetStringOrFallback("Booth_BackToWhiteboard", "回到白板");
         }
 
         /// <summary>
-        /// 视频展台组件的点击：未进入展台则按入口来源进入；已进入展台时，
-        /// 白板入口进入的返回白板（保留照片与墨迹），其他入口进入的最小化到任务栏占位窗口。
+        /// 视频展台组件的点击：未进入展台则进入；已进入展台时一律回到白板（保留照片与墨迹）。
         /// </summary>
         public void HandleVideoBoothToolbarClick(bool openedFromWhiteboardToolbar = true)
         {
             if (!IsVideoBoothActive)
             {
-                // 白板工具栏入口显示「返回白板」；浮动工具栏、URL 等非白板入口显示「最小化」。
                 ToggleVideoBoothCore(openedFromWhiteboardToolbar);
                 return;
             }
 
-            if (_boothOpenedFromWhiteboardToolbar)
-                ReturnVideoBoothToWhiteboard();
-            else
-                MinimizeVideoBooth();
+            ReturnVideoBoothToWhiteboard();
         }
 
         /// <summary>
@@ -111,13 +104,12 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 彻底退出展台：结束展台画面、释放摄像头资源、清空本次拍摄的照片与全部展台墨迹。
-        /// 白板工具栏进入的展台退出后仍留在白板；URL、插件等直接打开的展台退出后回到桌面。
+        /// 彻底退出展台：结束展台画面、释放摄像头资源、清空本次拍摄的照片与全部展台墨迹，并一并退出白板回到桌面。
+        /// （返回白板由左侧「回到白板」按钮独立负责。）
         /// </summary>
         public void ExitVideoBoothAndClear()
         {
-            // 白板工具栏入口只退出展台，白板保留；其余入口连白板一起退出，回到桌面。
-            ExitVideoBoothAndClear(exitWhiteboard: !_boothOpenedFromWhiteboardToolbar);
+            ExitVideoBoothAndClear(exitWhiteboard: true);
         }
 
         /// <param name="exitWhiteboard">退出展台后是否一并退出白板回到桌面；白板自身正在退出时传 false，避免重入。</param>

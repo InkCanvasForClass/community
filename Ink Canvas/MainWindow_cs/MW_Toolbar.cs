@@ -807,6 +807,7 @@ namespace Ink_Canvas
         }
 
         internal bool IsAnnotating => _currentToolMode != "cursor";
+        internal bool HasCanvasInk => inkCanvas?.Strokes?.Count > 0;
 
         /// <summary>
         /// 模式切换（进出白板/展台）期间临时关闭工具栏组件的显隐动画。
@@ -847,7 +848,8 @@ namespace Ink_Canvas
                 StackPanelFloatingBarRoot,
                 IsAnnotating,
                 isPPT,
-                FloatingBarHeadAtEnd);
+                FloatingBarHeadAtEnd,
+                HasCanvasInk);
             RefreshBoardToolbarRuleVisibility();
             RefreshFloatingBarHighlightPosition();
         }

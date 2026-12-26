@@ -1043,16 +1043,28 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                                                 "board.addNewPage", "board.tools"
                                             }, StringComparer.OrdinalIgnoreCase);
 
-            return legacyOriginal || legacyPreviousDefault || previousSharedDefault;
+            bool recentBrokenDefault = componentIdsInArea(layout, "left").SequenceEqual(new[]
+                                           {
+                                               "board.videoBooth", "board.exit"
+                                           }, StringComparer.OrdinalIgnoreCase)
+                                           && componentIdsInArea(layout, "center").SequenceEqual(new[]
+                                           {
+                                               "board.gesture", "board.backgroundColor",
+                                               "board.select", "board.pen", "board.roaming", "board.eraser",
+                                               "board.shape", "board.insertImage", "board.undo", "board.redo"
+                                           }, StringComparer.OrdinalIgnoreCase)
+                                           && componentIdsInArea(layout, "right").SequenceEqual(new[]
+                                           {
+                                               "board.previousPage", "board.pageInfo", "board.nextPage",
+                                               "board.addNewPage", "board.tools"
+                                           }, StringComparer.OrdinalIgnoreCase);
+
+            return legacyOriginal || legacyPreviousDefault || previousSharedDefault || recentBrokenDefault;
         }
 
         internal static bool IsLegacyVideoBoothDefaultLayout(BoardToolbarLayoutSettings layout)
         {
-            if (!componentIdsInArea(layout, "left").SequenceEqual(new[]
-                {
-                    "board.videoBooth", "board.exit"
-                }, StringComparer.OrdinalIgnoreCase)
-                || !componentIdsInArea(layout, "right").SequenceEqual(new[]
+            if (!componentIdsInArea(layout, "right").SequenceEqual(new[]
                 {
                     BoothExpandItemId, "board.previousPage", "board.pageInfo", "board.nextPage"
                 }, StringComparer.OrdinalIgnoreCase))
@@ -1060,12 +1072,32 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 return false;
             }
 
+            var leftIds = componentIdsInArea(layout, "left").ToArray();
             var centerIds = componentIdsInArea(layout, "center").ToArray();
             var boothOperations = new[]
             {
                 BoothCaptureItemId, BoothRotateItemId, BoothCorrectionItemId, BoothScanItemId,
                 BoothImportItemId, BoothExportItemId, BoothMenuItemId
             };
+
+            if (leftIds.SequenceEqual(new[]
+                {
+                    "board.previousPage", "board.pageInfo", "board.nextPage", "board.videoBooth"
+                }, StringComparer.OrdinalIgnoreCase))
+            {
+                return centerIds.SequenceEqual(
+                    VideoBoothAnnotationToolIds.Concat(boothOperations).Concat(new[] { "board.exit" }),
+                    StringComparer.OrdinalIgnoreCase);
+            }
+
+            if (!leftIds.SequenceEqual(new[]
+                {
+                    "board.videoBooth", "board.exit"
+                }, StringComparer.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
             return centerIds.SequenceEqual(boothOperations, StringComparer.OrdinalIgnoreCase)
                    || centerIds.SequenceEqual(new[] { "board.select", "board.roaming" }
                        .Concat(boothOperations), StringComparer.OrdinalIgnoreCase)
@@ -1082,7 +1114,9 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                        {
                            "board.select", "board.roaming", "board.pen", "board.eraser", "board.strokeEraser",
                            "board.shape", "board.undo", "board.redo", "board.clear"
-                       }.Concat(boothOperations), StringComparer.OrdinalIgnoreCase);
+                       }.Concat(boothOperations), StringComparer.OrdinalIgnoreCase)
+                   || centerIds.SequenceEqual(VideoBoothAnnotationToolIds.Concat(boothOperations),
+                       StringComparer.OrdinalIgnoreCase);
         }
 
         private static IEnumerable<string> componentIdsInArea(BoardToolbarLayoutSettings layout, string areaId)
@@ -1127,10 +1161,6 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
             RenderInBoothMode = boothMode;
 
-            // 展台模式下把「退出」挪到「视频展台」右边，避免退出按钮留在中间栏最右侧
-            if (boothMode)
-                ApplyBoothExitPlacement(layout);
-
             foreach (var area in layout.Areas)
             {
                 switch (area.Id.ToLower())
@@ -1172,70 +1202,6 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                     isFirst = false;
                 }
             }
-        }
-
-        /// <summary>
-        /// 展台模式下的退出组件重排：把 board.exit 紧贴 board.videoBooth 右侧，
-        /// 让展台里的「退出」始终挨着「视频展台 / 返回白板 / 最小化」。
-        /// 只改本次渲染用的内存布局对象，不写回配置文件。
-        /// </summary>
-        private static void ApplyBoothExitPlacement(BoardToolbarLayoutSettings layout)
-        {
-            if (layout?.Areas == null) return;
-
-            BoardToolbarComponentEntry exitEntry = null;
-            BoardToolbarGroupEntry exitGroup = null;
-            BoardToolbarGroupEntry boothGroup = null;
-
-            foreach (var area in layout.Areas)
-            {
-                if (area?.Groups == null) continue;
-                foreach (var group in area.Groups)
-                {
-                    if (group?.Components == null) continue;
-                    foreach (var component in group.Components)
-                    {
-                        if (component?.Id == null) continue;
-                        if (string.Equals(component.Id, "board.exit", StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (exitEntry == null)
-                            {
-                                exitEntry = component;
-                                exitGroup = group;
-                            }
-                        }
-                        else if (string.Equals(component.Id, "board.videoBooth", StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (boothGroup == null) boothGroup = group;
-                        }
-                    }
-                }
-            }
-
-            if (exitEntry == null || boothGroup?.Components == null) return;
-
-            int boothIndex = boothGroup.Components.FindIndex(
-                c => c != null && string.Equals(c.Id, "board.videoBooth", StringComparison.OrdinalIgnoreCase));
-            if (boothIndex < 0) return;
-
-            if (ReferenceEquals(exitGroup, boothGroup) && boothGroup.Components.IndexOf(exitEntry) == boothIndex + 1)
-                return;
-
-            if (exitGroup != null) exitGroup.Components.Remove(exitEntry);
-
-            // 原分组搬空后不再渲染空胶囊
-            if (exitGroup != null && !ReferenceEquals(exitGroup, boothGroup) && exitGroup.Components.Count == 0)
-            {
-                foreach (var area in layout.Areas)
-                {
-                    if (area?.Groups != null && area.Groups.Remove(exitGroup)) break;
-                }
-            }
-
-            boothIndex = boothGroup.Components.FindIndex(
-                c => c != null && string.Equals(c.Id, "board.videoBooth", StringComparison.OrdinalIgnoreCase));
-            if (boothIndex < 0) boothIndex = boothGroup.Components.Count - 1;
-            boothGroup.Components.Insert(Math.Min(boothIndex + 1, boothGroup.Components.Count), exitEntry);
         }
 
         public static void RebuildLeftToolbar(IBoardToolbarHost host, Panel container) { }

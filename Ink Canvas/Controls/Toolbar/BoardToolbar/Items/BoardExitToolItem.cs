@@ -14,7 +14,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
 
         protected override void OnClick(IBoardToolbarHost host, object sender, MouseButtonEventArgs e)
         {
-            // 展台模式下「退出展台」= 彻底退出展台、清空照片与墨迹；白板工具栏进入的留在白板，其他入口回到桌面。白板模式下仍为退出白板
+            // 展台模式下「退出」= 彻底退出展台并回到桌面（清空照片与墨迹）；白板模式下为退出白板回到桌面
             if (host.Window.IsVideoBoothActive)
                 host.Window.ExitVideoBoothAndClear();
             else
@@ -32,10 +32,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
         {
             if (view == null) return;
 
-            var isBooth = window != null && window.IsVideoBoothActive;
-            view.Label = Strings.GetStringOrFallback(
-                isBooth ? "Booth_ExitBooth" : "OldUI_Exit",
-                isBooth ? "退出展台" : "退出");
+            view.Label = Strings.GetStringOrFallback("OldUI_Exit", "退出");
         }
     }
 }

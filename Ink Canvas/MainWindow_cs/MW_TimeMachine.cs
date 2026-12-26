@@ -39,6 +39,7 @@ namespace Ink_Canvas
         /// 当前提交类型
         /// </summary>
         private CommitReason _currentCommitType = CommitReason.UserInput;
+        private bool _lastToolbarHasInkState;
 
         /// <summary>
         /// 是否为点橡皮擦模式
@@ -525,6 +526,13 @@ namespace Ink_Canvas
             // 程序性 CodeInput 变化（含插件自身经 ICanvasInkService 的插入/清除）也会触发，
             // 插件需避免在处理器内再次写入造成循环。
             RaisePluginEvent(PluginStrokesChanged, e?.Added, e?.Removed, nameof(PluginStrokesChanged));
+
+            bool currentHasInk = HasCanvasInk;
+            if (currentHasInk != _lastToolbarHasInkState)
+            {
+                _lastToolbarHasInkState = currentHasInk;
+                UpdateToolbarComponentVisibility();
+            }
 
             if (!isHidingSubPanelsWhenInking)
             {

@@ -16,6 +16,7 @@
             BorderBrush="Transparent">
         <Grid Margin="0,6,0,4">
             <Image x:Name="ButtonImage"
+                   HorizontalAlignment="Center"
                    VerticalAlignment="Top"
                    RenderOptions.BitmapScalingMode="HighQuality"
                    Height="20" Width="20">

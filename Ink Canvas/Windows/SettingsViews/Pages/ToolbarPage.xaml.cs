@@ -147,12 +147,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var mainWindow = Application.Current.Windows.OfType<MainWindow>().FirstOrDefault();
             bool isAnnotating = mainWindow?.IsAnnotating ?? false;
             bool isPPTMode = mainWindow?.IsInPPTPresentationMode ?? false;
+            bool hasInk = mainWindow?.HasCanvasInk ?? false;
 
             var context = new Dictionary<string, bool>
             {
                 ["isAnnotating"] = isAnnotating,
                 ["isPPTMode"] = isPPTMode,
-                ["isContentCollapsedByUser"] = ToolbarRegistry.IsContentCollapsedByUser
+                ["isContentCollapsedByUser"] = ToolbarRegistry.IsContentCollapsedByUser,
+                ["hasInk"] = hasInk
             };
 
             // 评估规则集并更新所有层级的状态

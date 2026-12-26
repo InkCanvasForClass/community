@@ -531,6 +531,9 @@
   <data name="ToolbarCondition_Collapsed" xml:space="preserve">
     <value>工具栏已折叠</value>
   </data>
+  <data name="ToolbarCondition_HasInk" xml:space="preserve">
+    <value>画布有墨迹</value>
+  </data>
   <data name="FloatingBar_PenTipStyle" xml:space="preserve">
     <value>笔锋</value>
   </data>

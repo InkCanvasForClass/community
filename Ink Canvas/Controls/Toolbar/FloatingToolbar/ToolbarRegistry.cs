@@ -324,7 +324,8 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         {
             new KeyValuePair<string, string>("isAnnotating", Strings.GetString("ToolbarCondition_Annotating") ?? "Annotation mode"),
             new KeyValuePair<string, string>("isPPTMode", Strings.GetString("ToolbarCondition_PPTMode") ?? "PPT mode"),
-            new KeyValuePair<string, string>("isContentCollapsedByUser", Strings.GetString("ToolbarCondition_Collapsed") ?? "Toolbar collapsed")
+            new KeyValuePair<string, string>("isContentCollapsedByUser", Strings.GetString("ToolbarCondition_Collapsed") ?? "Toolbar collapsed"),
+            new KeyValuePair<string, string>("hasInk", Strings.GetStringOrFallback("ToolbarCondition_HasInk", "画布有墨迹"))
         };
 
         private static bool _isContentCollapsedByUser = false;
@@ -877,17 +878,41 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 "builtin.select", "builtin.roaming", "builtin.eraser", "builtin.eraserByStrokes",
                 "builtin.shapeDraw", "builtin.undo", "builtin.redo"
             };
-            if (!layout.Components.Select(component => component?.Id)
+            if (layout.Components.Select(component => component?.Id)
                     .SequenceEqual(previousSharedTopLevel, StringComparer.OrdinalIgnoreCase))
+            {
+                var previousGroup = layout.Components.FirstOrDefault(component =>
+                    string.Equals(component?.Id, "builtin.group", StringComparison.OrdinalIgnoreCase));
+                if (previousGroup?.Children != null
+                    && previousGroup.Children.Select(component => component?.Id)
+                        .SequenceEqual(previousSharedChildren, StringComparer.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            var recentBrokenTopLevel = new[]
+            {
+                "builtin.cursor", "builtin.pen", "builtin.group", "builtin.quickColorPalette",
+                "builtin.inkFreeze", "builtin.separator", "builtin.whiteboard", "builtin.videoBooth",
+                "builtin.tools", "builtin.fold", "builtin.gesture", "builtin.exit"
+            };
+            var recentBrokenChildren = new[]
+            {
+                "builtin.select", "builtin.roaming", "builtin.clear", "builtin.eraser",
+                "builtin.shapeDraw", "builtin.undo", "builtin.redo"
+            };
+            if (!layout.Components.Select(component => component?.Id)
+                    .SequenceEqual(recentBrokenTopLevel, StringComparer.OrdinalIgnoreCase))
             {
                 return false;
             }
 
-            var previousGroup = layout.Components.FirstOrDefault(component =>
+            var recentBrokenGroup = layout.Components.FirstOrDefault(component =>
                 string.Equals(component?.Id, "builtin.group", StringComparison.OrdinalIgnoreCase));
-            return previousGroup?.Children != null
-                   && previousGroup.Children.Select(component => component?.Id)
-                       .SequenceEqual(previousSharedChildren, StringComparer.OrdinalIgnoreCase);
+            return recentBrokenGroup?.Children != null
+                   && recentBrokenGroup.Children.Select(component => component?.Id)
+                       .SequenceEqual(recentBrokenChildren, StringComparer.OrdinalIgnoreCase);
         }
 
         private static ToolbarLayoutSettings TryDeserializeConfig(string path, string name)
@@ -1595,7 +1620,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
         /// <summary>按当前模式同步组件显隐，交由 Inkeys 统一动画批次驱动。</summary>
         public static void UpdateVisibilityByMode(
-            Panel rootPanel, bool isAnnotating, bool isPPTMode, bool pinDragHandle = false)
+            Panel rootPanel, bool isAnnotating, bool isPPTMode, bool pinDragHandle = false, bool hasInk = false)
         {
             if (rootPanel == null) return;
 
@@ -1603,7 +1628,8 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             {
                 ["isAnnotating"] = isAnnotating,
                 ["isPPTMode"] = isPPTMode,
-                ["isContentCollapsedByUser"] = _isContentCollapsedByUser
+                ["isContentCollapsedByUser"] = _isContentCollapsedByUser,
+                ["hasInk"] = hasInk
             };
 
             bool skippingFirstSync = _skipAnimationOnNextSync;
@@ -1823,34 +1849,35 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 {
                     new ToolbarComponentEntry { Id = "builtin.cursor", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.pen", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
+                    new ToolbarComponentEntry { Id = "builtin.quickColorPalette", HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed() },
+                    new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
+                    new ToolbarComponentEntry
+                    {
+                        Id = "builtin.clear",
+                        HidingRuleset = ToolbarRuleset.HasInkOnly().WithHideOnCollapsed(),
+                        Settings = new Dictionary<string, object>
+                        {
+                            [ComponentSettingKeys.RedStyleIcon] = true,
+                            [ComponentSettingKeys.RedStyleText] = true
+                        }
+                    },
                     new ToolbarComponentEntry
                     {
                         Id = "builtin.group",
                         HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed(),
                         Children = new List<ToolbarComponentEntry>
                         {
+                            new ToolbarComponentEntry { Id = "builtin.eraser" },
                             new ToolbarComponentEntry { Id = "builtin.select" },
                             new ToolbarComponentEntry { Id = "builtin.roaming" },
-                            new ToolbarComponentEntry
-                            {
-                                Id = "builtin.clear",
-                                Settings = new Dictionary<string, object>
-                                {
-                                    [ComponentSettingKeys.RedStyleIcon] = true,
-                                    [ComponentSettingKeys.RedStyleText] = true
-                                }
-                            },
-                            new ToolbarComponentEntry { Id = "builtin.eraser" },
                             new ToolbarComponentEntry { Id = "builtin.shapeDraw" },
                             new ToolbarComponentEntry { Id = "builtin.undo" },
-                            new ToolbarComponentEntry { Id = "builtin.redo" }
+                            new ToolbarComponentEntry { Id = "builtin.redo" },
+                            new ToolbarComponentEntry { Id = "builtin.cursorWithDel" }
                         }
                     },
-                    new ToolbarComponentEntry { Id = "builtin.quickColorPalette", HidingRuleset = ToolbarRuleset.AnnotationOnly().WithHideOnCollapsed() },
-                    new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.separator", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.whiteboard", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
-                    new ToolbarComponentEntry { Id = "builtin.videoBooth", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.tools", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.fold", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() },
                     new ToolbarComponentEntry { Id = "builtin.gesture", HidingRuleset = ToolbarRuleset.AnnotationOnly(), ShowSeparateBorder = true },

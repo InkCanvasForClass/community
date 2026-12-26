@@ -134,6 +134,26 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             };
         }
 
+        public static ToolbarRuleset HasInkOnly()
+        {
+            return new ToolbarRuleset
+            {
+                Mode = ToolbarLogicalMode.Or,
+                IsReversed = false,
+                Groups = new List<ToolbarRuleGroup>
+                {
+                    new ToolbarRuleGroup
+                    {
+                        Mode = ToolbarLogicalMode.And,
+                        Rules = new List<ToolbarRule>
+                        {
+                            new ToolbarRule { ConditionId = "hasInk", IsReversed = true }
+                        }
+                    }
+                }
+            };
+        }
+
         public static ToolbarRuleset PPTOnly()
         {
             return new ToolbarRuleset

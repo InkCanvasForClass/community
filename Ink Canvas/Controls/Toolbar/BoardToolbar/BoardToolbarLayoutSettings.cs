@@ -94,11 +94,20 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                         {
                             new BoardToolbarGroupEntry
                             {
-                                Id = "workspace",
+                                Id = "page",
                                 Components = new List<BoardToolbarComponentEntry>
                                 {
-                                    new BoardToolbarComponentEntry { Id = "board.videoBooth" },
-                                    new BoardToolbarComponentEntry { Id = "board.exit" }
+                                    new BoardToolbarComponentEntry { Id = "board.previousPage" },
+                                    new BoardToolbarComponentEntry { Id = "board.pageInfo" },
+                                    new BoardToolbarComponentEntry { Id = "board.nextPage" }
+                                }
+                            },
+                            new BoardToolbarGroupEntry
+                            {
+                                Id = "videoBooth",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new BoardToolbarComponentEntry { Id = "board.videoBooth" }
                                 }
                             }
                         }
@@ -124,12 +133,22 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                                 {
                                     new BoardToolbarComponentEntry { Id = "board.select" },
                                     new BoardToolbarComponentEntry { Id = "board.pen" },
+                                    new BoardToolbarComponentEntry { Id = "board.inkFreeze" },
                                     new BoardToolbarComponentEntry { Id = "board.roaming" },
                                     new BoardToolbarComponentEntry { Id = "board.eraser" },
                                     new BoardToolbarComponentEntry { Id = "board.shape" },
                                     new BoardToolbarComponentEntry { Id = "board.insertImage" },
                                     new BoardToolbarComponentEntry { Id = "board.undo" },
                                     new BoardToolbarComponentEntry { Id = "board.redo" }
+                                }
+                            },
+                            new BoardToolbarGroupEntry
+                            {
+                                Id = "system",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new BoardToolbarComponentEntry { Id = "board.tools" },
+                                    new BoardToolbarComponentEntry { Id = "board.exit" }
                                 }
                             }
                         }
@@ -144,18 +163,10 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                                 Id = "page",
                                 Components = new List<BoardToolbarComponentEntry>
                                 {
+                                    new BoardToolbarComponentEntry { Id = "board.addNewPage" },
                                     new BoardToolbarComponentEntry { Id = "board.previousPage" },
                                     new BoardToolbarComponentEntry { Id = "board.pageInfo" },
-                                    new BoardToolbarComponentEntry { Id = "board.nextPage" },
-                                    new BoardToolbarComponentEntry { Id = "board.addNewPage" }
-                                }
-                            },
-                            new BoardToolbarGroupEntry
-                            {
-                                Id = "tools",
-                                Components = new List<BoardToolbarComponentEntry>
-                                {
-                                    new BoardToolbarComponentEntry { Id = "board.tools" }
+                                    new BoardToolbarComponentEntry { Id = "board.nextPage" }
                                 }
                             }
                         }
@@ -165,8 +176,8 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         }
 
         /// <summary>
-        /// 视频展台专用默认布局：左侧保留返回/退出展台，中间为书写工具与展台操作，
-        /// 右侧集中放相册展开与翻页按钮，不再在左侧重复翻页。
+        /// 视频展台专用默认布局：左侧保留页码组与独立的「回到白板」组，
+        /// 中间为书写工具、展台操作以及与白板对应位置的「工具 + 退出」，右侧为相册展开与翻页。
         /// </summary>
         public static BoardToolbarLayoutSettings CreateDefaultVideoBooth()
         {
@@ -181,11 +192,20 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                         {
                             new BoardToolbarGroupEntry
                             {
-                                Id = "workspace",
+                                Id = "page",
                                 Components = new List<BoardToolbarComponentEntry>
                                 {
-                                    new BoardToolbarComponentEntry { Id = "board.videoBooth" },
-                                    new BoardToolbarComponentEntry { Id = "board.exit" }
+                                    new BoardToolbarComponentEntry { Id = "board.previousPage" },
+                                    new BoardToolbarComponentEntry { Id = "board.pageInfo" },
+                                    new BoardToolbarComponentEntry { Id = "board.nextPage" }
+                                }
+                            },
+                            new BoardToolbarGroupEntry
+                            {
+                                Id = "videoBooth",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new BoardToolbarComponentEntry { Id = "board.videoBooth" }
                                 }
                             }
                         }
@@ -214,6 +234,15 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                                     new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothImportItemId },
                                     new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothExportItemId },
                                     new BoardToolbarComponentEntry { Id = BoardToolbarRegistry.BoothMenuItemId }
+                                }
+                            },
+                            new BoardToolbarGroupEntry
+                            {
+                                Id = "system",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new BoardToolbarComponentEntry { Id = "board.tools" },
+                                    new BoardToolbarComponentEntry { Id = "board.exit" }
                                 }
                             }
                         }

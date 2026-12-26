@@ -107,8 +107,8 @@ namespace Ink_Canvas.Helpers
                     if (group.Children.Count == 0) continue;
 
                     group.Transform = new ScaleTransform(scaleX, scaleY);
-                    var geometry = CenterVertically(group.GetOutlinedPathGeometry());
-                    var markup = geometry.ToString(CultureInfo.InvariantCulture);
+                    var geometry = CenterInViewport(group.GetOutlinedPathGeometry());
+                    var markup = EnsureViewportBounds(geometry?.ToString(CultureInfo.InvariantCulture));
                     if (!string.IsNullOrWhiteSpace(markup))
                         icons[id] = markup;
                 }
@@ -161,20 +161,36 @@ namespace Ink_Canvas.Helpers
             };
         }
 
-        private static PathGeometry CenterVertically(PathGeometry geometry)
+        private static PathGeometry CenterInViewport(PathGeometry geometry)
         {
             if (geometry == null) return null;
 
             var bounds = geometry.Bounds;
-            if (bounds.IsEmpty || bounds.Height <= 0) return geometry;
+            if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return geometry;
 
+            var deltaX = TargetSize / 2d - (bounds.Left + bounds.Width / 2d);
             var deltaY = TargetSize / 2d - (bounds.Top + bounds.Height / 2d);
-            if (Math.Abs(deltaY) < 0.001) return geometry;
+            if (Math.Abs(deltaX) < 0.001 && Math.Abs(deltaY) < 0.001) return geometry;
 
             var centered = new GeometryGroup { FillRule = geometry.FillRule };
             centered.Children.Add(geometry);
-            centered.Transform = new TranslateTransform(0, deltaY);
+            centered.Transform = new TranslateTransform(deltaX, deltaY);
             return centered.GetOutlinedPathGeometry();
+        }
+
+        private static string EnsureViewportBounds(string markup)
+        {
+            if (string.IsNullOrWhiteSpace(markup)) return markup;
+            var trimmed = markup.TrimStart();
+            if (trimmed.StartsWith("F0", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("F1", StringComparison.OrdinalIgnoreCase))
+            {
+                var fillRulePrefix = trimmed.Substring(0, 2);
+                var body = trimmed.Substring(2).TrimStart();
+                return $"{fillRulePrefix} M0,0z M24,24z {body}";
+            }
+
+            return $"F1 M0,0z M24,24z {trimmed}";
         }
 
         private static (double X, double Y, double Width, double Height) ParseViewBox(string value)

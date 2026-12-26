@@ -88,7 +88,7 @@
     <value>导出失败</value>
   </data>
   <data name="BackToWhiteboard" xml:space="preserve">
-    <value>返回白板</value>
+    <value>回到白板</value>
   </data>
   <data name="Minimize" xml:space="preserve">
     <value>最小化</value>

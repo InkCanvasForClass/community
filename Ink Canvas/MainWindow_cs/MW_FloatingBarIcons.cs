@@ -2957,7 +2957,8 @@ namespace Ink_Canvas
                 FloatingBarRootPanel,
                 IsAnnotating,
                 IsInPPTPresentationMode,
-                FloatingBarHeadAtEnd);
+                FloatingBarHeadAtEnd,
+                HasCanvasInk);
             RefreshFloatingBarHighlightPosition();
         }
 

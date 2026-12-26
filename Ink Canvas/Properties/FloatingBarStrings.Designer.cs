@@ -176,6 +176,8 @@ namespace Ink_Canvas.Properties
 
         public static string ToolbarCondition_Collapsed => ResourceManager.GetString(nameof(ToolbarCondition_Collapsed), _resourceCulture);
 
+        public static string ToolbarCondition_HasInk => ResourceManager.GetString(nameof(ToolbarCondition_HasInk), _resourceCulture);
+
         public static string ToolbarCondition_PPTMode => ResourceManager.GetString(nameof(ToolbarCondition_PPTMode), _resourceCulture);
 
         public static string ToolbarItem_Desc_Clear => ResourceManager.GetString(nameof(ToolbarItem_Desc_Clear), _resourceCulture);
