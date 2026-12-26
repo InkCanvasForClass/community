@@ -960,7 +960,9 @@ jobs:
                 git add "Beta/$f"
               fi
             done
-            git commit -m "Add $VERSION PreRelease"
+            printf '%s' "$VERSION" > Beta/AutomaticUpdateVersionControl.txt
+            git add "Beta/AutomaticUpdateVersionControl.txt"
+            COMMIT_MESSAGE="Add $VERSION PreRelease"
           else
             mkdir -p Release Beta
             for f in $PACKAGE_FILES; do
@@ -970,6 +972,15 @@ jobs:
                 git add "Release/$f" "Beta/$f"
               fi
             done
-            git commit -m "Add $VERSION Release"
+            printf '%s' "$VERSION" > Release/AutomaticUpdateVersionControl.txt
+            printf '%s' "$VERSION" > Beta/AutomaticUpdateVersionControl.txt
+            git add "Release/AutomaticUpdateVersionControl.txt" "Beta/AutomaticUpdateVersionControl.txt"
+            COMMIT_MESSAGE="Add $VERSION Release"
           fi
-          git push origin main
+
+          if git diff --cached --quiet; then
+            echo "Downloads mirror is already up to date for $VERSION."
+          else
+            git commit -m "$COMMIT_MESSAGE"
+            git push origin main
+          fi

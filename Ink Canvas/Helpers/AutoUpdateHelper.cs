@@ -395,6 +395,7 @@ namespace Ink_Canvas.Helpers
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
+                        VersionUrl = "https://cnb.cool/InkCanvasForClass/downloads/-/tree/main/Release",
                         DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Release/InkCanvasForClass.CE.{0}.zip",
                         LogUrl = "https://github.com/InkCanvasForClass/community/raw/refs/heads/{stable}/UpdateLog.md"
                     },
@@ -457,6 +458,7 @@ namespace Ink_Canvas.Helpers
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
+                        VersionUrl = "https://cnb.cool/InkCanvasForClass/downloads/-/tree/main/Beta",
                         DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Beta/InkCanvasForClass.CE.{0}.zip",
                         LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
@@ -519,6 +521,7 @@ namespace Ink_Canvas.Helpers
                     new UpdateLineGroup
                     {
                         GroupName = "cnb",
+                        VersionUrl = "https://cnb.cool/InkCanvasForClass/downloads/-/tree/main/Beta",
                         DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/downloads/-/git/raw/main/Beta/InkCanvasForClass.CE.{0}.zip",
                         LogUrl = "https://github.com/InkCanvasForClass/community-beta/raw/refs/heads/{beta}/UpdateLog.md"
                     },
@@ -691,6 +694,11 @@ namespace Ink_Canvas.Helpers
 
         private static string GetLineGroupTestUrl(UpdateLineGroup group)
         {
+            if (!string.IsNullOrWhiteSpace(group.VersionUrl))
+            {
+                return group.VersionUrl;
+            }
+
             if (group.GroupName == "智教联盟" || group.GroupName == "inkeys" || group.GroupName == "cnb")
             {
                 try
@@ -712,7 +720,9 @@ namespace Ink_Canvas.Helpers
 
         private static async Task<(UpdateLineGroup group, long delay)> MeasureLineGroupDelayAsync(UpdateLineGroup group, string testUrl)
         {
-            var delay = group.GroupName == "智教联盟" || group.GroupName == "inkeys" || group.GroupName == "cnb"
+            var usesDownloadProbe = string.IsNullOrWhiteSpace(group.VersionUrl) &&
+                (group.GroupName == "智教联盟" || group.GroupName == "inkeys" || group.GroupName == "cnb");
+            var delay = usesDownloadProbe
                 ? await GetDownloadUrlDelay(testUrl)
                 : await GetUrlDelay(testUrl);
             return (group, delay);
@@ -844,6 +854,50 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        internal static string ExtractHighestVersionFromCnbDirectoryHtml(string html)
+        {
+            if (string.IsNullOrEmpty(html)) return null;
+
+            Version highest = null;
+            string highestText = null;
+            foreach (Match match in Regex.Matches(
+                         html,
+                         @"InkCanvasForClass\.CE\.(\d+\.\d+\.\d+(?:\.\d+)?)",
+                         RegexOptions.IgnoreCase))
+            {
+                string candidate = match.Groups[1].Value;
+                if (!Version.TryParse(candidate, out Version parsed)) continue;
+                if (highest == null || parsed > highest)
+                {
+                    highest = parsed;
+                    highestText = candidate;
+                }
+            }
+            return highestText;
+        }
+
+        private static string ExtractVersionFromHtml(string content, string fileUrl)
+        {
+            if (Uri.TryCreate(fileUrl, UriKind.Absolute, out Uri uri) &&
+                string.Equals(uri.Host, "cnb.cool", StringComparison.OrdinalIgnoreCase))
+            {
+                return ExtractHighestVersionFromCnbDirectoryHtml(content);
+            }
+
+            int startPos = content.IndexOf("<table");
+            if (startPos > 0)
+            {
+                int endPos = content.IndexOf("</table>", startPos);
+                if (endPos > startPos)
+                {
+                    string tableContent = content.Substring(startPos, endPos - startPos);
+                    var match = Regex.Match(tableContent, @"(\d+\.\d+\.\d+(\.\d+)?)");
+                    if (match.Success) return match.Groups[1].Value;
+                }
+            }
+            return null;
+        }
+
         // 获取远程版本号
         private static async Task<string> GetRemoteVersion(string fileUrl)
         {
@@ -892,25 +946,16 @@ namespace Ink_Canvas.Helpers
                             if (content.Contains("<html") || content.Contains("<!DOCTYPE"))
                             {
                                 LogHelper.WriteLogToFile("AutoUpdate | 收到HTML内容而不是原始版本号 - 尝试提取版本");
-                                int startPos = content.IndexOf("<table");
-                                if (startPos > 0)
+                                string extractedVersion = ExtractVersionFromHtml(content, fileUrl);
+                                if (!string.IsNullOrEmpty(extractedVersion))
                                 {
-                                    int endPos = content.IndexOf("</table>", startPos);
-                                    if (endPos > startPos)
-                                    {
-                                        string tableContent = content.Substring(startPos, endPos - startPos);
-                                        var match = Regex.Match(tableContent, @"(\d+\.\d+\.\d+(\.\d+)?)");
-                                        if (match.Success)
-                                        {
-                                            content = match.Groups[1].Value;
-                                            LogHelper.WriteLogToFile($"AutoUpdate | 从HTML提取版本: {content}");
-                                        }
-                                        else
-                                        {
-                                            LogHelper.WriteLogToFile("AutoUpdate | 无法从HTML内容提取版本");
-                                            return null;
-                                        }
-                                    }
+                                    content = extractedVersion;
+                                    LogHelper.WriteLogToFile($"AutoUpdate | 从HTML提取版本: {content}");
+                                }
+                                else
+                                {
+                                    LogHelper.WriteLogToFile("AutoUpdate | 无法从HTML内容提取版本");
+                                    return null;
                                 }
                             }
 
@@ -964,25 +1009,16 @@ namespace Ink_Canvas.Helpers
                     if (content.Contains("<html") || content.Contains("<!DOCTYPE"))
                     {
                         LogHelper.WriteLogToFile("AutoUpdate | 收到HTML内容而不是原始版本号 - 尝试提取版本");
-                        int startPos = content.IndexOf("<table");
-                        if (startPos > 0)
+                        string extractedVersion = ExtractVersionFromHtml(content, fileUrl);
+                        if (!string.IsNullOrEmpty(extractedVersion))
                         {
-                            int endPos = content.IndexOf("</table>", startPos);
-                            if (endPos > startPos)
-                            {
-                                string tableContent = content.Substring(startPos, endPos - startPos);
-                                var match = Regex.Match(tableContent, @"(\d+\.\d+\.\d+(\.\d+)?)");
-                                if (match.Success)
-                                {
-                                    content = match.Groups[1].Value;
-                                    LogHelper.WriteLogToFile($"AutoUpdate | 从HTML提取版本: {content}");
-                                }
-                                else
-                                {
-                                    LogHelper.WriteLogToFile("AutoUpdate | 无法从HTML内容提取版本");
-                                    return null;
-                                }
-                            }
+                            content = extractedVersion;
+                            LogHelper.WriteLogToFile($"AutoUpdate | 从HTML提取版本: {content}");
+                        }
+                        else
+                        {
+                            LogHelper.WriteLogToFile("AutoUpdate | 无法从HTML内容提取版本");
+                            return null;
                         }
                     }
 

@@ -149,7 +149,24 @@ namespace InkCanvas.Calibration.Tests
                     Check(!group.SupportsIncrementalDownload,
                         $"{channel}/{name} must stay out of the incremental phase");
                 }
+
+                var cnbGroup = groups.Single(g => g.GroupName == "cnb");
+                string expectedCnbDirectory = channel == UpdateChannel.Release ? "Release" : "Beta";
+                AssertEqual(
+                    $"https://cnb.cool/InkCanvasForClass/downloads/-/tree/main/{expectedCnbDirectory}",
+                    cnbGroup.VersionUrl,
+                    $"{channel}/cnb should participate in version detection through the mirrored downloads repo");
             }
+
+            AssertEqual(
+                "1.8.1.5",
+                AutoUpdateHelper.ExtractHighestVersionFromCnbDirectoryHtml(
+                    "<html>" +
+                    "<a>InkCanvasForClass.CE.1.7.18.9.zip</a>" +
+                    "<a>InkCanvasForClass.CE.1.8.1.5-x64-net10.zip</a>" +
+                    "<a>InkCanvasForClass.CE.1.8.1.4.zip</a>" +
+                    "</html>"),
+                "cnb directory parsing should select the highest package version");
 
             var groupsInLatencyOrder = new List<AutoUpdateHelper.UpdateLineGroup>
             {
