@@ -302,15 +302,25 @@ namespace Ink_Canvas.Helpers
                 graph, activeStroke, windowSize,
                 enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
                 requireWholeComponentMatch: false);
-            if (primaryAttempt.Result.IsSuccess)
+
+            // The primary graph can recognize a solid while losing short endpoint
+            // fragments from the source set (for example, the first/last dash at a
+            // hidden corner). Only pay for the stricter branch-aware interpretation
+            // when the primary success does not account for every extracted source.
+            int extractedSourceCount = rawSegments
+                .SelectMany(segment => segment.SourceStrokes)
+                .Distinct()
+                .Count();
+            int primarySourceCount = primaryAttempt.Result.StrokesToRemove?.Count ?? 0;
+            if (primaryAttempt.Result.IsSuccess &&
+                primarySourceCount >= extractedSourceCount)
                 return primaryAttempt;
 
             // A projected T-junction can be a false 2D connection: two short,
             // nearly collinear fragments may belong to one solid edge while a
             // separate edge endpoint happens to land near their pen-lift seam.
-            // Explore that interpretation only as a fallback. The fallback graph
-            // is not allowed to discard any edge or source Stroke and must match
-            // one complete supported solid topology.
+            // The branch-aware graph is stricter: it must match the entire connected
+            // component, without dropping any edge or source Stroke.
             var branchAwareMerge = MergeCollinearPenLiftFragments(
                 rawSegments, endpointSnapTolerance, allowJunctionSeamMerge: true);
             var branchAwareGraph = BuildHandDrawnGeometryGraph(
@@ -319,7 +329,10 @@ namespace Ink_Canvas.Helpers
                 branchAwareGraph, activeStroke, windowSize,
                 enableCuboid, enableSquarePyramid, enableTriangularPrism, enableTetrahedron,
                 requireWholeComponentMatch: true);
-            if (branchAwareAttempt.Result.IsSuccess)
+
+            int branchAwareSourceCount = branchAwareAttempt.Result.StrokesToRemove?.Count ?? 0;
+            if (branchAwareAttempt.Result.IsSuccess &&
+                (!primaryAttempt.Result.IsSuccess || branchAwareSourceCount > primarySourceCount))
                 return branchAwareAttempt;
 
             return primaryAttempt;
