@@ -54,6 +54,7 @@ jobs:
       release_scope: ${{ steps.release_scope.outputs.release_scope }}
       is_prerelease: ${{ steps.release_type.outputs.is_prerelease }}
       changelog: ${{ steps.read_changelog.outputs.changelog }}
+      manual_changelog: ${{ steps.read_changelog.outputs.manual_changelog }}
 
     steps:
       - name: Checkout code
@@ -209,10 +210,29 @@ jobs:
       - name: Read changelog content
         id: read_changelog
         run: |
-          $changelogContent = Get-Content -Path CHANGELOG.md -Raw
+          $version = "${{ steps.get_tag.outputs.version }}"
+          $manualPath = "docs/release-notes/$version.md"
+          if (Test-Path -LiteralPath $manualPath) {
+            $changelogContent = (Get-Content -LiteralPath $manualPath -Raw).Trim()
+            $manualChangelog = "true"
+          } else {
+            $changelogLines = Get-Content -Path CHANGELOG.md
+            $releaseHeadings = @(0..($changelogLines.Count - 1) | Where-Object {
+              $changelogLines[$_] -match '^##\s+\['
+            })
+            if ($releaseHeadings.Count -gt 0) {
+              $start = $releaseHeadings[0]
+              $end = if ($releaseHeadings.Count -gt 1) { $releaseHeadings[1] - 1 } else { $changelogLines.Count - 1 }
+              $changelogContent = ($changelogLines[$start..$end] -join "`n").Trim()
+            } else {
+              $changelogContent = ($changelogLines -join "`n").Trim()
+            }
+            $manualChangelog = "false"
+          }
           echo "changelog<<EOF" >> $env:GITHUB_OUTPUT
           echo $changelogContent >> $env:GITHUB_OUTPUT
           echo "EOF" >> $env:GITHUB_OUTPUT
+          echo "manual_changelog=$manualChangelog" >> $env:GITHUB_OUTPUT
 
   build:
     needs: prepare
@@ -635,10 +655,19 @@ jobs:
           name: signed-files-${{ needs.prepare.outputs.version }}
         continue-on-error: true
 
+      - name: Add legacy x86 compatibility aliases
+        shell: bash
+        run: |
+          set -euo pipefail
+          version='${{ needs.prepare.outputs.version }}'
+          cp "InkCanvasForClass.CE.${version}-x86.zip" "InkCanvasForClass.CE.${version}.zip"
+          cp "InkCanvasForClass.CE.${version}-x86.Setup.exe" "InkCanvasForClass.CE.${version}.Setup.exe"
+
       - name: Create enhanced changelog with file table
         id: enhanced_changelog
         env:
           RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
+          USE_MANUAL_NOTES: ${{ needs.prepare.outputs.manual_changelog }}
         run: |
           version='${{ needs.prepare.outputs.version }}'
           channelMarker='<!-- icc-update-channel: stable -->'
@@ -704,6 +733,10 @@ jobs:
           # 将表格附加到原始changelog
           enhancedChangelog="${channelMarker}"$'\n'"${scopeMarker}"$'\n\n'"${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
 
+          if [ "$USE_MANUAL_NOTES" = "true" ]; then
+            enhancedChangelog="${channelMarker}"$'\n'"${scopeMarker}"$'\n\n'"${originalChangelog}"
+          fi
+
           # 输出增强版changelog内容
           {
             echo "enhanced_changelog<<EOF"
@@ -736,7 +769,29 @@ jobs:
           body_file="release-body.md"
           printf '%s\n' "$ENHANCED_CHANGELOG" > "$body_file"
           release_info="release-info.json"
-          if gh api "/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_info" 2>/dev/null; then
+          release_list="release-list.json"
+          gh api "/repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$release_list"
+          # GitHub exposes unpublished drafts with an "untagged-..." provisional
+          # tag, even when tag_name was supplied on creation. Match the version
+          # in the release title instead, and refuse ambiguous duplicates.
+          draft_candidates=$(jq --arg version "$VERSION" \
+            '[.[] | select(.draft == true and ((.name // "") | contains($version)))] | sort_by(.created_at)' \
+            "$release_list")
+          draft_count=$(jq 'length' <<< "$draft_candidates")
+          if [ "$draft_count" -gt 1 ]; then
+            echo "::error::Found $draft_count draft releases for $VERSION; delete the duplicates before publishing."
+            exit 1
+          fi
+          draft_id=$(jq -r '.[0].id // empty' <<< "$draft_candidates")
+          if [ -n "$draft_id" ]; then
+            jq '.[0]' <<< "$draft_candidates" > "$release_info"
+            release_id="$draft_id"
+            existing_scope=$(jq -r '.body // ""' "$release_info" | sed -n 's/.*icc-release-scope: \([a-z0-9-]*\).*/\1/p' | head -n 1)
+            if [ -n "$existing_scope" ] && [ "$existing_scope" != "$RELEASE_SCOPE" ]; then
+              echo "::error::Release $TAG was staged with scope '$existing_scope', but this run uses '$RELEASE_SCOPE'."
+              exit 1
+            fi
+          elif gh api "/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_info" 2>/dev/null; then
             release_id=$(jq -r '.id' "$release_info")
             existing_scope=$(jq -r '.body // ""' "$release_info" | sed -n 's/.*icc-release-scope: \([a-z0-9-]*\).*/\1/p' | head -n 1)
             if [ -n "$existing_scope" ] && [ "$existing_scope" != "$RELEASE_SCOPE" ]; then
@@ -775,12 +830,18 @@ jobs:
           required_net6=(
             "InkCanvasForClass.CE.${VERSION}-x64.zip"
             "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x86.zip"
+            "InkCanvasForClass.CE.${VERSION}-x86.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-arm64.zip"
+            "InkCanvasForClass.CE.${VERSION}-arm64.Setup.exe"
             "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip"
             "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe"
-            "InkCanvasForClass.CE.${VERSION}.zip"
-            "InkCanvasForClass.CE.${VERSION}.Setup.exe"
             "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip"
             "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.zip"
+            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}.zip"
+            "InkCanvasForClass.CE.${VERSION}.Setup.exe"
           )
           missing=0
           for required in "${required_net6[@]}"; do
@@ -795,11 +856,12 @@ jobs:
             required_net10=(
               "InkCanvasForClass.CE.${VERSION}-x64-net10.zip"
               "InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe"
-              "InkCanvasForClass.CE.${VERSION}-x86-net10.zip"
-              "InkCanvasForClass.CE.${VERSION}-x86-net10.Setup.exe"
-              "InkCanvasForClass.CE.${VERSION}-arm64-net10.zip"
-              "InkCanvasForClass.CE.${VERSION}-arm64-net10.Setup.exe"
-              "InkCanvasForClass.CE.${VERSION}.manifest.json"
+              "InkCanvasForClass.CE.${VERSION}-x64-selfcontained-net10.zip"
+              "InkCanvasForClass.CE.${VERSION}-x64-selfcontained-net10.Setup.exe"
+              "InkCanvasForClass.CE.${VERSION}-net10.zip"
+              "InkCanvasForClass.CE.${VERSION}-net10.Setup.exe"
+              "InkCanvasForClass.CE.${VERSION}-x86-selfcontained-net10.zip"
+              "InkCanvasForClass.CE.${VERSION}-x86-selfcontained-net10.Setup.exe"
             )
             for required in "${required_net10[@]}"; do
               if ! grep -Fxq "$required" <<< "$actual_assets"; then
@@ -848,13 +910,14 @@ jobs:
       - name: Get beta token
         if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
         uses: octo-sts/action@main
+        continue-on-error: true
         id: octo-sts-beta
         with:
           scope: InkCanvasForClass/community-beta
           identity: repo-sync
 
       - name: Update AutomaticUpdateVersionControl in beta repo
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both' && steps.octo-sts-beta.outputs.token != ''
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
         run: |
@@ -871,7 +934,7 @@ jobs:
           done
 
       - name: Create GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both' && steps.octo-sts-beta.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
           COMMUNITY_TOKEN: ${{ secrets.GITHUB_TOKEN }}

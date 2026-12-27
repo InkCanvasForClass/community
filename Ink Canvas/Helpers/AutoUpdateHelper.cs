@@ -98,9 +98,12 @@ namespace Ink_Canvas.Helpers
         {
             if (TryGetUpdateRepositoryOverride(out string repository))
                 return repository;
-            return channel == UpdateChannel.Release
-                ? "InkCanvasForClass/community"
-                : "InkCanvasForClass/community-beta";
+            // The net6 1.8.1.6 bridge reads future net6 releases from the new
+            // update repository. When it is repairing a net10 target it still
+            // needs the legacy community 1.8.1.6 package.
+            return GetUpdateBranch() == "net6"
+                ? "InkCanvasForClass/community-update"
+                : "InkCanvasForClass/community";
         }
 
         internal static string GetGithubReleasesApiUrl(UpdateChannel channel)
@@ -194,6 +197,10 @@ namespace Ink_Canvas.Helpers
 
         public static bool IsSelfContainedUpdatePackageSelected()
         {
+            // 1.8.1.7+ net6 releases only ship framework-dependent packages.
+            // The 1.8.1.6 bridge therefore always selects that package family.
+            if (GetUpdateBranch() == "net6") return false;
+
             try
             {
                 var configured = MainWindow.Settings?.Startup?.UpdatePackageRuntime ?? UpdatePackageRuntime.Auto;
@@ -252,6 +259,15 @@ namespace Ink_Canvas.Helpers
             return IsRuntimeRepairRequiredFor(IsRunningNet10Build(), GetUpdateBranch());
         }
 
+        internal static UpdateChannel GetEffectiveUpdateChannel(UpdateChannel channel)
+        {
+            // net6 only publishes stable updates. A net6 process targeting net10
+            // is only installing the 1.8.1.6 runtime repair bridge from community.
+            if (GetUpdateBranch() == "net6" || IsRuntimeRepairRequired())
+                return UpdateChannel.Release;
+            return channel;
+        }
+
         private static bool IsNet6UpdateBranchSelected()
         {
             return GetUpdateBranch() == "net6";
@@ -264,7 +280,7 @@ namespace Ink_Canvas.Helpers
 
         private static string GetUpdatePackageRuntimeSuffix()
         {
-            return GetUpdateBranch() == "net10" ? "-net10" : "";
+            return GetUpdateBranch() == "net10" ? "-net10" : "-net6";
         }
 
         private static string GetUpdatePackageSuffix(
@@ -272,6 +288,16 @@ namespace Ink_Canvas.Helpers
             bool isSelfContained,
             bool includeRuntimeSuffix = true)
         {
+            // The legacy 1.8.1.6 net10 x86 framework-dependent package was
+            // published as InkCanvasForClass.CE.<version>-net10.zip.
+            if (GetUpdateBranch() == "net10" &&
+                IsRuntimeRepairRequired() &&
+                architecture == UpdatePackageArchitecture.X86 &&
+                !isSelfContained)
+            {
+                return includeRuntimeSuffix ? "-net10" : "-x86";
+            }
+
             string suffix = isSelfContained
                 ? (architecture == UpdatePackageArchitecture.X86
                     ? "-x86-selfcontained"
@@ -393,6 +419,53 @@ namespace Ink_Canvas.Helpers
                 : hasNet10MarkedAsset || !titleTargetsNet10;
 
             return PickBrowserDownloadUrlFromAssets(assets, version, allowLegacyUnmarkedAssets);
+        }
+
+        internal static bool IsGithubReleaseEligibleForCurrentChannel(JToken release, UpdateChannel channel)
+        {
+            if (release == null) return false;
+            if (release["draft"]?.Value<bool>() == true) return false;
+
+            channel = GetEffectiveUpdateChannel(channel);
+            bool isPrerelease = release["prerelease"]?.Value<bool>() == true;
+            string body = release["body"]?.ToString();
+            bool hasChannelMarker = !string.IsNullOrWhiteSpace(body) &&
+                                    body.IndexOf("<!-- icc-update-channel:", StringComparison.OrdinalIgnoreCase) >= 0;
+            UpdateChannel? markedChannel = null;
+            if (hasChannelMarker)
+            {
+                Match match = Regex.Match(
+                    body,
+                    @"<!--\s*icc-update-channel:\s*(stable|beta|preview)\s*-->",
+                    RegexOptions.IgnoreCase);
+                if (!match.Success) return false;
+                switch (match.Groups[1].Value.ToLowerInvariant())
+                {
+                    case "stable":
+                        markedChannel = UpdateChannel.Release;
+                        break;
+                    case "beta":
+                        markedChannel = UpdateChannel.Beta;
+                        break;
+                    case "preview":
+                        markedChannel = UpdateChannel.Preview;
+                        break;
+                }
+                if (!markedChannel.HasValue || markedChannel.Value != channel) return false;
+            }
+
+            if (channel == UpdateChannel.Release)
+            {
+                if (isPrerelease) return false;
+            }
+            else
+            {
+                if (!hasChannelMarker || !isPrerelease) return false;
+            }
+
+            string version = release["tag_name"]?.ToString();
+            return !string.IsNullOrWhiteSpace(version) &&
+                   !string.IsNullOrWhiteSpace(PickBrowserDownloadUrlFromRelease(release));
         }
 
         internal static string PickBrowserDownloadUrlFromAssets(JToken assets, string version, bool allowLegacyUnmarkedAssets = false)
@@ -861,6 +934,10 @@ namespace Ink_Canvas.Helpers
                 };
             }
 
+            channel = GetEffectiveUpdateChannel(channel);
+            if (GetUpdateBranch() == "net6")
+                return BuildCommunityUpdateLineGroups("net6");
+
             return ChannelLineGroups[channel].Select(g => new UpdateLineGroup
             {
                 GroupName = g.GroupName,
@@ -869,6 +946,54 @@ namespace Ink_Canvas.Helpers
                 LogUrl = ApplyUpdateBranch(g.LogUrl),
                 IsDirectDownloadUrl = g.IsDirectDownloadUrl
             }).ToList();
+        }
+
+        private static List<UpdateLineGroup> BuildCommunityUpdateLineGroups(string branch)
+        {
+            const string repository = "InkCanvasForClass/community-update";
+            string github = $"https://github.com/{repository}";
+            string raw = $"https://raw.githubusercontent.com/{repository}";
+            string downloadPath = "releases/download/{0}/InkCanvasForClass.CE.{0}.zip";
+            string versionPath = $"{branch}/AutomaticUpdateVersionControl.txt";
+            string logPath = $"{branch}/UpdateLog.md";
+            return new List<UpdateLineGroup>
+            {
+                new UpdateLineGroup
+                {
+                    GroupName = "GitHub主线",
+                    VersionUrl = $"{github}/raw/refs/heads/{versionPath}",
+                    DownloadUrlFormat = $"{github}/{downloadPath}",
+                    LogUrl = $"{github}/raw/refs/heads/{logPath}"
+                },
+                new UpdateLineGroup
+                {
+                    GroupName = "gh-proxy",
+                    VersionUrl = $"https://gh-proxy.org/{raw}/refs/heads/{versionPath}",
+                    DownloadUrlFormat = $"https://gh-proxy.org/{github}/{downloadPath}",
+                    LogUrl = $"https://gh-proxy.org/{raw}/refs/heads/{logPath}"
+                },
+                new UpdateLineGroup
+                {
+                    GroupName = "hk.gh-proxy",
+                    VersionUrl = $"https://hk.gh-proxy.org/{raw}/refs/heads/{versionPath}",
+                    DownloadUrlFormat = $"https://hk.gh-proxy.org/{github}/{downloadPath}",
+                    LogUrl = $"https://hk.gh-proxy.org/{raw}/refs/heads/{logPath}"
+                },
+                new UpdateLineGroup
+                {
+                    GroupName = "cdn.gh-proxy",
+                    VersionUrl = $"https://cdn.gh-proxy.org/{raw}/refs/heads/{versionPath}",
+                    DownloadUrlFormat = $"https://cdn.gh-proxy.org/{github}/{downloadPath}",
+                    LogUrl = $"https://cdn.gh-proxy.org/{raw}/refs/heads/{logPath}"
+                },
+                new UpdateLineGroup
+                {
+                    GroupName = "edgeone.gh-proxy",
+                    VersionUrl = $"https://edgeone.gh-proxy.org/{raw}/refs/heads/{versionPath}",
+                    DownloadUrlFormat = $"https://edgeone.gh-proxy.org/{github}/{downloadPath}",
+                    LogUrl = $"https://edgeone.gh-proxy.org/{raw}/refs/heads/{logPath}"
+                }
+            };
         }
 
         private static string GetOrderedGroupsCacheKey(UpdateChannel channel)
@@ -1123,6 +1248,7 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                channel = GetEffectiveUpdateChannel(channel);
                 string apiUrl = GetGithubReleasesApiUrl(channel);
                 using (var client = new HttpClient())
                 {
@@ -1133,6 +1259,9 @@ namespace Ink_Canvas.Helpers
 
                     foreach (var release in releases)
                     {
+                        if (!IsGithubReleaseEligibleForCurrentChannel(release, channel))
+                            continue;
+
                         string version = release["tag_name"]?.ToString();
                         if (version == targetVersion || version == $"v{targetVersion}" || version == $"V{targetVersion}")
                         {
@@ -1163,6 +1292,7 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                channel = GetEffectiveUpdateChannel(channel);
                 string apiUrl = GetGithubReleasesApiUrl(channel) + "?per_page=30";
                 using (var client = new HttpClient())
                 {
@@ -1179,8 +1309,7 @@ namespace Ink_Canvas.Helpers
 
                     foreach (JToken release in releases)
                     {
-                        if (release["draft"]?.Value<bool>() == true) continue;
-                        if (channel != UpdateChannel.Beta && release["prerelease"]?.Value<bool>() == true) continue;
+                        if (!IsGithubReleaseEligibleForCurrentChannel(release, channel)) continue;
 
                         string version = release["tag_name"]?.ToString();
                         string downloadUrl = PickBrowserDownloadUrlFromRelease(release);
@@ -1466,22 +1595,6 @@ namespace Ink_Canvas.Helpers
                 {
                     LogHelper.WriteLogToFile(
                         "AutoUpdate | 检测到当前为 net6 构建但选择了 net10 更新分支，强制执行运行时修复");
-                }
-
-                if (!runtimeRepairRequired && MainWindow.Settings?.Startup?.IsSmartUpdate == true)
-                {
-                    try
-                    {
-                        var smart = await CheckSmartUpdate(channel, alwaysGetRemote, isVersionFix);
-                        if (smart.handled)
-                        {
-                            return (smart.remoteVersion, smart.lineGroup, smart.releaseNotes);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"AutoUpdate | 智慧更新 API 检查失败，回退到旧逻辑: {ex.Message}", LogHelper.LogType.Warning);
-                    }
                 }
 
                 LogHelper.WriteLogToFile("AutoUpdate | 优先通过GitHub Releases API检测...");
@@ -3300,6 +3413,7 @@ namespace Ink_Canvas.Helpers
             var result = new List<(string, string, string)>();
             try
             {
+                channel = GetEffectiveUpdateChannel(channel);
                 string apiUrl = GetGithubReleasesApiUrl(channel);
                 using (var client = new HttpClient())
                 {
@@ -3309,6 +3423,9 @@ namespace Ink_Canvas.Helpers
                     var arr = JArray.Parse(response);
                     foreach (var item in arr)
                     {
+                        if (!IsGithubReleaseEligibleForCurrentChannel(item, channel))
+                            continue;
+
                         string version = item["tag_name"]?.ToString();
                         string releaseNotes = item["body"]?.ToString();
                         string downloadUrl = PickBrowserDownloadUrlFromRelease(item);

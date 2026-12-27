@@ -29,15 +29,23 @@ namespace InkCanvas.Calibration.Tests
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X86, UpdatePackageRuntime.FrameworkDependent);
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-net10.zip",
-                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 framework-dependent file name");
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "legacy net10 x86 runtime-repair file name");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X86, UpdatePackageRuntime.SelfContained);
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-x86-selfcontained-net10.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 self-contained file name");
 
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
-                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-selfcontained.zip",
-                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net6 file name stays compatible");
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-net6.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net6 bridge always selects the framework-dependent package");
+
+                Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual("InkCanvasForClass.CE.1.8.1.7-x64-net6.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.7"), "net6 x64 file name carries runtime marker");
+
+                Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X86, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual("InkCanvasForClass.CE.1.8.1.7-x86-net6.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.7"), "net6 x86 file name carries runtime marker");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
                 AssertEqual(null, AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(
@@ -53,15 +61,65 @@ namespace InkCanvas.Calibration.Tests
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
                 var combined = CreateRelease("1.8.1.5", "ICC CE 1.8.1.5 (.NET 10)",
-                    "1.8.1.5-x64-selfcontained.zip", "1.8.1.5-x64-selfcontained-net10.zip");
+                    "1.8.1.5-x64-selfcontained.zip", "1.8.1.5-x64-selfcontained-net10.zip",
+                    "1.8.1.5-x64.zip", "1.8.1.5-x64-net6.zip");
                 AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-selfcontained-net10.zip",
                     AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(combined),
                     "net10 selects the marked asset in a combined release");
 
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
-                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-selfcontained.zip",
+                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.5-x64-net6.zip",
                     AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(combined),
-                    "net6 selects the compatible asset in a combined release");
+                    "net6 bridge selects the strict framework-dependent asset in a combined release");
+
+                var strictNet6Release = CreateRelease("1.8.1.7", "ICC CE 1.8.1.7 (.NET 6)",
+                    "1.8.1.7-x64-net6.zip");
+                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.7-x64-net6.zip",
+                    AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(strictNet6Release),
+                    "net6 bridge recognizes strict 1.8.1.7+ package names");
+
+                var stableMarker = "<!-- icc-update-channel: stable -->";
+                var previewMarker = "<!-- icc-update-channel: preview -->";
+                strictNet6Release["body"] = stableMarker;
+                strictNet6Release["prerelease"] = false;
+                AssertEqual(true,
+                    AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(strictNet6Release, UpdateChannel.Preview),
+                    "net6 ignores non-stable channel selections");
+                var markedPreview = CreateRelease("1.8.1.7-preview1", "ICC CE 1.8.1.7 (Preview / .NET 10)",
+                    "1.8.1.7-preview1-x64-net10.zip");
+                markedPreview["body"] = previewMarker;
+                markedPreview["prerelease"] = true;
+                AssertEqual(false,
+                    AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(markedPreview, UpdateChannel.Preview),
+                    "net6 must never accept a preview-only release");
+
+                Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual("InkCanvasForClass/community-update",
+                    AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Release),
+                    "net6 bridge reads future net6 releases from community-update");
+                AssertEqual(UpdateChannel.Release,
+                    AutoUpdateHelper.GetEffectiveUpdateChannel(UpdateChannel.Beta),
+                    "net6 normalizes any channel selection to stable");
+                var net6Groups = AutoUpdateHelper.GetChannelLineGroupsForCurrentBranch(UpdateChannel.Preview);
+                AssertEqual(true,
+                    net6Groups.All(group =>
+                        group.VersionUrl.Contains("InkCanvasForClass/community-update") &&
+                        group.VersionUrl.Contains("/net6/AutomaticUpdateVersionControl.txt")),
+                    "net6 bridge only reads community-update/net6");
+
+                Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual("InkCanvasForClass/community",
+                    AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Preview),
+                    "net6-to-net10 runtime repair reads 1.8.1.6 from the legacy community repository");
+                AssertEqual(UpdateChannel.Release,
+                    AutoUpdateHelper.GetEffectiveUpdateChannel(UpdateChannel.Preview),
+                    "runtime repair only uses the stable 1.8.1.6 bridge release");
+                var repairGroups = AutoUpdateHelper.GetChannelLineGroupsForCurrentBranch(UpdateChannel.Beta);
+                AssertEqual(true,
+                    repairGroups.Where(group => !string.IsNullOrEmpty(group.VersionUrl)).All(group =>
+                        group.VersionUrl.Contains("InkCanvasForClass/community/") &&
+                        group.VersionUrl.Contains("/net10/AutomaticUpdateVersionControl.txt")),
+                    "runtime repair reads the legacy community/net10 pointer");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
                 var fallback = CreateRelease("1.8.1.5", "ICC CE 1.8.1.5 (.NET 10)",
