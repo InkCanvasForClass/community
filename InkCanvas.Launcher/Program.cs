@@ -19,6 +19,8 @@ namespace InkCanvas.Launcher
         private const string LegacyAppDirectoryName = "app";
         private const string DataRootPrefix = "--data-root=";
         private const string InstallRootPrefix = "--install-root=";
+        private const string TargetPathPrefix = "--target-path=";
+        private const string UiaHelperSwitch = "--enable-uia-topmost-helper";
         private const string BootstrapRelativePath = "runtimes/_icc_bootstrap";
         private const uint MbIconError = 0x00000010;
 
@@ -67,10 +69,22 @@ namespace InkCanvas.Launcher
             try
             {
                 bool updateMode = HasSwitch(args, "--update-mode");
+                bool waitForChild = HasSwitch(args, UiaHelperSwitch);
                 string bootstrapRoot = Path.Combine(installRoot, BootstrapRelativePath);
                 string migratedVersion = null;
+                string effectiveInstallRoot = installRoot;
+                string effectiveDataRoot = dataRoot;
 
-                if (!updateMode)
+                if (updateMode)
+                {
+                    string targetPath = GetArgumentValue(args, TargetPathPrefix);
+                    if (!string.IsNullOrWhiteSpace(targetPath) && Directory.Exists(targetPath))
+                    {
+                        effectiveInstallRoot = NormalizeDirectory(targetPath);
+                        effectiveDataRoot = Path.Combine(effectiveInstallRoot, DataDirectoryName);
+                    }
+                }
+                else
                 {
                     Directory.CreateDirectory(dataRoot);
                     migratedVersion = MigrateOneTimeLayouts(installRoot, dataRoot, bootstrapRoot);
@@ -95,27 +109,33 @@ namespace InkCanvas.Launcher
                     TryDeleteFile(Path.Combine(dataRoot, UpdateDirectoryName, "package-version.txt"));
 
                 EnsureRuntimeAvailable(
-                    installRoot,
+                    effectiveInstallRoot,
                     args,
                     out string privateRuntimeRoot,
                     out string[] forwardedArgs);
 
                 var startInfo = new ProcessStartInfo(entryPoint)
                 {
-                    WorkingDirectory = installRoot,
+                    WorkingDirectory = effectiveInstallRoot,
                     UseShellExecute = false,
                     CreateNoWindow = false
                 };
                 ApplyRuntimeEnvironment(startInfo, privateRuntimeRoot);
 
                 if (!HasPrefix(args, DataRootPrefix))
-                    startInfo.ArgumentList.Add(DataRootPrefix + dataRoot);
+                    startInfo.ArgumentList.Add(DataRootPrefix + effectiveDataRoot);
                 if (!HasPrefix(args, InstallRootPrefix))
-                    startInfo.ArgumentList.Add(InstallRootPrefix + installRoot);
+                    startInfo.ArgumentList.Add(InstallRootPrefix + effectiveInstallRoot);
                 foreach (string arg in forwardedArgs)
                     startInfo.ArgumentList.Add(arg);
 
-                Process.Start(startInfo);
+                using Process child = Process.Start(startInfo)
+                    ?? throw new InvalidOperationException("无法启动主程序进程");
+                if (waitForChild)
+                {
+                    child.WaitForExit();
+                    return child.ExitCode;
+                }
                 return 0;
             }
             catch (Exception ex)
@@ -277,18 +297,32 @@ namespace InkCanvas.Launcher
             if (!File.Exists(sourceEntry)) return false;
 
             string targetDirectory = Path.Combine(installRoot, destinationDirectoryName);
+            string backupDirectory = null;
             if (Directory.Exists(targetDirectory))
             {
-                if (File.Exists(Path.Combine(targetDirectory, LauncherFileName)))
-                {
-                    TryDeleteDirectory(sourceDirectory);
-                    return true;
-                }
-                TryDeleteDirectory(targetDirectory);
+                backupDirectory = Path.Combine(
+                    installRoot,
+                    $".{destinationDirectoryName}.bak-{Guid.NewGuid():N}");
+                Directory.Move(targetDirectory, backupDirectory);
             }
 
-            Directory.Move(sourceDirectory, targetDirectory);
-            return true;
+            try
+            {
+                Directory.Move(sourceDirectory, targetDirectory);
+                if (!string.IsNullOrWhiteSpace(backupDirectory))
+                    TryDeleteDirectory(backupDirectory);
+                return true;
+            }
+            catch
+            {
+                if (!string.IsNullOrWhiteSpace(backupDirectory) &&
+                    Directory.Exists(backupDirectory) &&
+                    !Directory.Exists(targetDirectory))
+                {
+                    try { Directory.Move(backupDirectory, targetDirectory); } catch { }
+                }
+                throw;
+            }
         }
 
         private static void CleanupLegacyRootRuntimeFiles(

@@ -29,8 +29,8 @@ namespace InkCanvas.Launcher
 
         private static readonly string[] OfficialDotnetDownloadBases =
         {
-            "https://dotnetcli.azureedge.net/dotnet",
-            "https://builds.dotnet.microsoft.com/dotnet"
+            "https://builds.dotnet.microsoft.com/dotnet",
+            "https://dotnetcli.azureedge.net/dotnet"
         };
 
         private static readonly IReadOnlyDictionary<string, string> DesktopRuntimeZipSha512ByArch =
@@ -301,11 +301,9 @@ namespace InkCanvas.Launcher
                     "InkCanvasForClass - 下载 .NET 10 Runtime 安装器",
                     async (progress, cancellationToken) =>
                     {
-                        using HttpClient client = CreateRuntimeHttpClient();
                         progress.SetTotal((ulong)info.Size);
                         progress.AdvancePhase("正在下载官方 .NET 10 Runtime 安装器...", info.FileName);
                         await DownloadRuntimeFileWithFallbackAsync(
-                            client,
                             urls,
                             installerPath,
                             info.Size,
@@ -363,20 +361,20 @@ namespace InkCanvas.Launcher
 
         private static void CopyInstalledRuntimeToStaging(string stagingDirectory)
         {
-            if (!TryFindGlobalRuntimeRoot(out string globalRoot, out Version version) ||
-                version == null ||
-                version.Major != 10)
+            if (!TryFindGlobalRuntimeRoot(out string globalRoot, out InstalledRuntimeLayout layout) ||
+                layout == null ||
+                layout.DesktopVersion == null ||
+                layout.DesktopVersion.Major != 10)
             {
-                throw new InvalidOperationException("安装器执行完成，但未找到 .NET 10 Runtime");
+                throw new InvalidOperationException("安装器执行完成，但未找到对应架构的 .NET 10 Runtime");
             }
 
-            string versionName = version.ToString(3);
             string dotnetExe = Path.Combine(globalRoot, "dotnet.exe");
-            string fxrDirectory = Path.Combine(globalRoot, "host", "fxr", versionName);
+            string fxrDirectory = Path.Combine(globalRoot, "host", "fxr", layout.FxrVersionName);
             string netCoreDirectory = Path.Combine(
-                globalRoot, "shared", "Microsoft.NETCore.App", versionName);
+                globalRoot, "shared", "Microsoft.NETCore.App", layout.NetCoreVersionName);
             string windowsDesktopDirectory = Path.Combine(
-                globalRoot, "shared", "Microsoft.WindowsDesktop.App", versionName);
+                globalRoot, "shared", "Microsoft.WindowsDesktop.App", layout.DesktopVersionName);
             string licensePath = Path.Combine(globalRoot, "LICENSE.txt");
             string noticesPath = Path.Combine(globalRoot, "ThirdPartyNotices.txt");
             if (!File.Exists(dotnetExe) ||
@@ -395,13 +393,13 @@ namespace InkCanvas.Launcher
             File.Copy(noticesPath, Path.Combine(stagingDirectory, "ThirdPartyNotices.txt"), overwrite: true);
             CopyDirectory(
                 fxrDirectory,
-                Path.Combine(stagingDirectory, "host", "fxr", versionName));
+                Path.Combine(stagingDirectory, "host", "fxr", layout.FxrVersionName));
             CopyDirectory(
                 netCoreDirectory,
-                Path.Combine(stagingDirectory, "shared", "Microsoft.NETCore.App", versionName));
+                Path.Combine(stagingDirectory, "shared", "Microsoft.NETCore.App", layout.NetCoreVersionName));
             CopyDirectory(
                 windowsDesktopDirectory,
-                Path.Combine(stagingDirectory, "shared", "Microsoft.WindowsDesktop.App", versionName));
+                Path.Combine(stagingDirectory, "shared", "Microsoft.WindowsDesktop.App", layout.DesktopVersionName));
         }
 
         private static RuntimeDownloadResult DownloadRuntimeWithProgress(string rid, string architecture)
@@ -500,20 +498,36 @@ namespace InkCanvas.Launcher
                 .ToArray();
 
             Directory.CreateDirectory(stagingDirectory);
-            using HttpClient client = CreateRuntimeHttpClient();
-
+            bool useSystemProxy = false;
+            RemoteZipIndex desktopIndex;
+            RemoteZipIndex sdkIndex;
             progress.AdvancePhase("正在分析 .NET 10 Runtime...", "读取微软官方 ZIP 目录");
-            Task<RemoteZipIndex> desktopIndexTask = ReadRemoteZipIndexAsync(
-                client,
-                desktopRuntimeUrls,
-                cancellationToken);
-            Task<RemoteZipIndex> sdkIndexTask = ReadRemoteZipIndexAsync(
-                client,
-                sdkUrls,
-                cancellationToken);
-            RemoteZipIndex[] indexes = await Task.WhenAll(desktopIndexTask, sdkIndexTask).ConfigureAwait(false);
-            RemoteZipIndex desktopIndex = indexes[0];
-            RemoteZipIndex sdkIndex = indexes[1];
+            try
+            {
+                using HttpClient directClient = CreateRuntimeHttpClient(useProxy: false);
+                (desktopIndex, sdkIndex) = await ReadBothRemoteZipIndexesAsync(
+                    directClient,
+                    desktopRuntimeUrls,
+                    sdkUrls,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // 直连失败时回退系统代理，兼容必须经校园/企业代理访问外网的环境。
+                useSystemProxy = true;
+                using HttpClient proxyClient = CreateRuntimeHttpClient(useProxy: true);
+                (desktopIndex, sdkIndex) = await ReadBothRemoteZipIndexesAsync(
+                    proxyClient,
+                    desktopRuntimeUrls,
+                    sdkUrls,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            using HttpClient client = CreateRuntimeHttpClient(useProxy: useSystemProxy);
 
             var desktopEntryNames = new HashSet<string>(
                 desktopIndex.Entries.Select(e => NormalizeZipPath(e.Name)),
@@ -542,14 +556,14 @@ namespace InkCanvas.Launcher
             string desktopRuntimeZipPath = Path.Combine(tempRoot, desktopRuntimeName);
             progress.AdvancePhase("正在下载 .NET 10 Desktop Runtime...", desktopRuntimeName);
             await DownloadRuntimeFileWithFallbackAsync(
-                client,
                 desktopRuntimeUrls,
                 desktopRuntimeZipPath,
                 desktopIndex.ArchiveSize,
                 DesktopRuntimeZipSha512ByArch[architecture],
                 useSha512: true,
                 progress,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                preferSystemProxy: useSystemProxy).ConfigureAwait(false);
 
             progress.AdvancePhase("正在解压 Desktop Runtime...", desktopRuntimeName);
             ExtractRuntimeZip(desktopRuntimeZipPath, stagingDirectory);
@@ -614,21 +628,13 @@ namespace InkCanvas.Launcher
 
         private static void ValidateDownloadedRuntime(string stagingDirectory)
         {
-            if (!TryFindInstalledRuntime(stagingDirectory, out Version version) ||
-                version.Major != 10)
+            if (!TryFindInstalledRuntimeLayout(stagingDirectory, out InstalledRuntimeLayout layout) ||
+                layout == null ||
+                layout.DesktopVersion.Major != 10)
             {
-                throw new InvalidDataException("下载的 runtime 不完整，缺少 .NET 10 运行时组件");
+                throw new InvalidDataException("下载的 runtime 不完整，缺少 .NET 10 运行时组件或架构不匹配");
             }
 
-            string versionName = version.ToString(3);
-            string coreclrPath = Path.Combine(
-                stagingDirectory,
-                "shared",
-                "Microsoft.NETCore.App",
-                versionName,
-                "coreclr.dll");
-            if (!MatchesCurrentArchitecture(coreclrPath))
-                throw new InvalidDataException($"下载的 runtime 架构与启动器不匹配（需要 {GetRuntimeRid()}）");
             if (!File.Exists(Path.Combine(stagingDirectory, "dotnet.exe")))
                 throw new InvalidDataException("下载的 runtime 缺少 dotnet.exe");
             if (!File.Exists(Path.Combine(stagingDirectory, "LICENSE.txt")) ||
@@ -656,14 +662,14 @@ namespace InkCanvas.Launcher
             return (path ?? "").Replace('\\', '/').TrimStart('/');
         }
 
-        private static HttpClient CreateRuntimeHttpClient()
+        private static HttpClient CreateRuntimeHttpClient(bool useProxy = false)
         {
             var handler = new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.None,
                 AllowAutoRedirect = true,
                 ConnectTimeout = TimeSpan.FromSeconds(20),
-                UseProxy = false
+                UseProxy = useProxy
             };
             var client = new HttpClient(handler)
             {
@@ -671,6 +677,24 @@ namespace InkCanvas.Launcher
             };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("InkCanvasForClass-Launcher/1.0");
             return client;
+        }
+
+        private static async Task<(RemoteZipIndex Desktop, RemoteZipIndex Sdk)> ReadBothRemoteZipIndexesAsync(
+            HttpClient client,
+            string[] desktopRuntimeUrls,
+            string[] sdkUrls,
+            CancellationToken cancellationToken)
+        {
+            Task<RemoteZipIndex> desktopIndexTask = ReadRemoteZipIndexAsync(
+                client,
+                desktopRuntimeUrls,
+                cancellationToken);
+            Task<RemoteZipIndex> sdkIndexTask = ReadRemoteZipIndexAsync(
+                client,
+                sdkUrls,
+                cancellationToken);
+            RemoteZipIndex[] indexes = await Task.WhenAll(desktopIndexTask, sdkIndexTask).ConfigureAwait(false);
+            return (indexes[0], indexes[1]);
         }
 
         private static async Task<RemoteZipIndex> ReadRemoteZipIndexAsync(
@@ -835,73 +859,81 @@ namespace InkCanvas.Launcher
         }
 
         private static async Task DownloadRuntimeFileWithFallbackAsync(
-            HttpClient client,
             string[] urls,
             string destinationPath,
             long expectedSize,
             string expectedHash,
             bool useSha512,
             RuntimeProgressState progress,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool preferSystemProxy = false)
         {
+            bool[] proxyModes = preferSystemProxy
+                ? new[] { true, false }
+                : new[] { false, true };
             var errors = new List<string>();
-            foreach (string url in urls)
+            foreach (bool useProxy in proxyModes)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                TryDeleteFile(destinationPath);
-                try
+                using HttpClient client = CreateRuntimeHttpClient(useProxy);
+                foreach (string url in urls)
                 {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    timeout.CancelAfter(TimeSpan.FromMinutes(30));
-                    using HttpResponseMessage response = await client.GetAsync(
-                        url,
-                        HttpCompletionOption.ResponseHeadersRead,
-                        timeout.Token).ConfigureAwait(false);
-                    response.EnsureSuccessStatusCode();
-                    long? contentLength = response.Content.Headers.ContentLength;
-                    if (contentLength.HasValue && contentLength.Value != expectedSize)
-                        throw new InvalidDataException("Runtime 下载文件大小与微软官方清单不一致");
-
-                    long total = 0;
-                    using (Stream input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false))
-                    using (var output = new FileStream(
-                        destinationPath,
-                        FileMode.Create,
-                        FileAccess.Write,
-                        FileShare.None,
-                        64 * 1024,
-                        useAsync: true))
-                    {
-                        byte[] buffer = new byte[64 * 1024];
-                        int read;
-                        while ((read = await input.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            await output.WriteAsync(buffer, 0, read, timeout.Token).ConfigureAwait(false);
-                            total += read;
-                            progress.AddCompleted((ulong)read);
-                        }
-                        await output.FlushAsync(timeout.Token).ConfigureAwait(false);
-                    }
-                    if (total != expectedSize)
-                        throw new InvalidDataException($"Runtime 下载文件大小不匹配: {total} != {expectedSize}");
-
-                    string hash = await ComputeFileHashHexAsync(
-                        destinationPath,
-                        useSha512,
-                        cancellationToken).ConfigureAwait(false);
-                    if (!string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Runtime 下载文件的哈希与微软官方清单不一致");
-                    return;
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    errors.Add($"{url}: {ex.Message}");
+                    cancellationToken.ThrowIfCancellationRequested();
                     TryDeleteFile(destinationPath);
+                    try
+                    {
+                        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        timeout.CancelAfter(TimeSpan.FromMinutes(30));
+                        using HttpResponseMessage response = await client.GetAsync(
+                            url,
+                            HttpCompletionOption.ResponseHeadersRead,
+                            timeout.Token).ConfigureAwait(false);
+                        response.EnsureSuccessStatusCode();
+                        long? contentLength = response.Content.Headers.ContentLength;
+                        if (contentLength.HasValue && contentLength.Value != expectedSize)
+                            throw new InvalidDataException("Runtime 下载文件大小与微软官方清单不一致");
+
+                        long total = 0;
+                        using (Stream input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false))
+                        using (var output = new FileStream(
+                            destinationPath,
+                            FileMode.Create,
+                            FileAccess.Write,
+                            FileShare.None,
+                            64 * 1024,
+                            useAsync: true))
+                        {
+                            byte[] buffer = new byte[64 * 1024];
+                            int read;
+                            while ((read = await input.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                await output.WriteAsync(buffer, 0, read, timeout.Token).ConfigureAwait(false);
+                                total += read;
+                                progress.AddCompleted((ulong)read);
+                            }
+                            await output.FlushAsync(timeout.Token).ConfigureAwait(false);
+                        }
+                        if (total != expectedSize)
+                            throw new InvalidDataException($"Runtime 下载文件大小不匹配: {total} != {expectedSize}");
+
+                        string hash = await ComputeFileHashHexAsync(
+                            destinationPath,
+                            useSha512,
+                            cancellationToken).ConfigureAwait(false);
+                        if (!string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("Runtime 下载文件的哈希与微软官方清单不一致");
+                        return;
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        string modeLabel = useProxy ? "proxy" : "direct";
+                        errors.Add($"{url} ({modeLabel}): {ex.Message}");
+                        TryDeleteFile(destinationPath);
+                    }
                 }
             }
             throw new IOException("下载 Desktop Runtime 失败：\r\n" + string.Join("\r\n", errors));
@@ -949,6 +981,20 @@ namespace InkCanvas.Launcher
                     int localExtraLength = BitConverter.ToUInt16(localHeader, 28);
                     if (localMethod != entry.CompressionMethod)
                         throw new InvalidDataException("ZIP 本地压缩方式不一致: " + entry.Name);
+
+                    int fileNameOffset = 30;
+                    if (fileNameOffset + localNameLength <= localHeader.Length)
+                    {
+                        string localName = Encoding.UTF8.GetString(localHeader, fileNameOffset, localNameLength);
+                        if (!string.Equals(
+                                NormalizeZipPath(localName),
+                                NormalizeZipPath(entry.Name),
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidDataException("ZIP 本地文件名不一致: " + entry.Name);
+                        }
+                    }
+
                     if (localNameLength != entry.FileNameLength ||
                         localExtraLength != entry.ExtraLength)
                     {
@@ -962,20 +1008,10 @@ namespace InkCanvas.Launcher
                             dataStart,
                             dataEnd,
                             TimeSpan.FromMinutes(5),
-                            bytes => progress.AddCompleted((ulong)bytes),
+                            null,
                             cancellationToken).ConfigureAwait(false);
                         WriteZipEntryToFile(exactData.Data, entry, destinationPath);
                         return;
-                    }
-
-                    int fileNameOffset = 30;
-                    string localName = Encoding.UTF8.GetString(localHeader, fileNameOffset, localNameLength);
-                    if (!string.Equals(
-                            NormalizeZipPath(localName),
-                            NormalizeZipPath(entry.Name),
-                            StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidDataException("ZIP 本地文件名不一致: " + entry.Name);
                     }
 
                     int dataOffset = fileNameOffset + localNameLength + localExtraLength;

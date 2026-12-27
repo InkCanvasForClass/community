@@ -218,9 +218,30 @@ namespace InkCanvas.Launcher
             };
         }
 
+        private sealed class InstalledRuntimeLayout
+        {
+            public Version FxrVersion { get; set; }
+            public string FxrVersionName { get; set; }
+            public Version NetCoreVersion { get; set; }
+            public string NetCoreVersionName { get; set; }
+            public Version DesktopVersion { get; set; }
+            public string DesktopVersionName { get; set; }
+        }
+
         private static bool TryFindInstalledRuntime(string runtimeRoot, out Version bestVersion)
         {
+            if (TryFindInstalledRuntimeLayout(runtimeRoot, out InstalledRuntimeLayout layout))
+            {
+                bestVersion = layout.DesktopVersion;
+                return true;
+            }
             bestVersion = null;
+            return false;
+        }
+
+        private static bool TryFindInstalledRuntimeLayout(string runtimeRoot, out InstalledRuntimeLayout layout)
+        {
+            layout = null;
             try
             {
                 string netCoreRoot = Path.Combine(runtimeRoot, "shared", "Microsoft.NETCore.App");
@@ -229,37 +250,117 @@ namespace InkCanvas.Launcher
                 if (!Directory.Exists(netCoreRoot) || !Directory.Exists(desktopRoot) || !Directory.Exists(fxrRoot))
                     return false;
 
+                // hostfxr 向上兼容：只要存在 >= 10.0 的 hostfxr.dll（例如 10.0.17 或 11.0.1），即可承载 .NET 10 应用。
+                Version bestFxrVersion = null;
+                string bestFxrName = null;
+                foreach (string directory in Directory.EnumerateDirectories(fxrRoot))
+                {
+                    string name = Path.GetFileName(directory);
+                    if (!TryParseRuntimeVersion(name, out Version version) || version.Major < 10)
+                        continue;
+                    string hostfxrPath = Path.Combine(directory, "hostfxr.dll");
+                    if (!File.Exists(hostfxrPath) || !MatchesCurrentArchitecture(hostfxrPath))
+                        continue;
+                    if (bestFxrVersion == null || version > bestFxrVersion)
+                    {
+                        bestFxrVersion = version;
+                        bestFxrName = name;
+                    }
+                }
+                if (bestFxrVersion == null)
+                    return false;
+
+                var netCoreVersions = new List<(Version Version, string Name)>();
                 foreach (string directory in Directory.EnumerateDirectories(netCoreRoot))
                 {
-                    string versionName = Path.GetFileName(directory);
-                    if (!Version.TryParse(versionName, out Version version) || version.Major != 10)
+                    string name = Path.GetFileName(directory);
+                    if (!TryParseRuntimeVersion(name, out Version version) || version.Major != 10)
                         continue;
-                    if (!File.Exists(Path.Combine(directory, "coreclr.dll")))
+                    string coreclrPath = Path.Combine(directory, "coreclr.dll");
+                    if (!File.Exists(coreclrPath) || !MatchesCurrentArchitecture(coreclrPath))
                         continue;
-                    if (!File.Exists(Path.Combine(desktopRoot, versionName, "PresentationFramework.dll")))
-                        continue;
-                    if (!File.Exists(Path.Combine(fxrRoot, versionName, "hostfxr.dll")))
-                        continue;
-                    if (bestVersion == null || version > bestVersion)
-                        bestVersion = version;
+                    netCoreVersions.Add((version, name));
                 }
+                if (netCoreVersions.Count == 0)
+                    return false;
+
+                Version bestDesktopVersion = null;
+                string bestDesktopName = null;
+                Version matchedNetCoreVersion = null;
+                string matchedNetCoreName = null;
+                foreach (string directory in Directory.EnumerateDirectories(desktopRoot))
+                {
+                    string name = Path.GetFileName(directory);
+                    if (!TryParseRuntimeVersion(name, out Version desktopVersion) || desktopVersion.Major != 10)
+                        continue;
+                    if (!File.Exists(Path.Combine(directory, "PresentationFramework.dll")))
+                        continue;
+
+                    // 优先同版本号 Microsoft.NETCore.App，否则选择 >= desktopVersion 的最高 .NET 10 patch
+                    var exactNetCore = netCoreVersions
+                        .FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+                    var chosenNetCore = exactNetCore.Version != null
+                        ? exactNetCore
+                        : netCoreVersions
+                            .Where(item => item.Version >= desktopVersion)
+                            .OrderByDescending(item => item.Version)
+                            .FirstOrDefault();
+                    if (chosenNetCore.Version == null)
+                        continue;
+
+                    if (bestDesktopVersion == null || desktopVersion > bestDesktopVersion)
+                    {
+                        bestDesktopVersion = desktopVersion;
+                        bestDesktopName = name;
+                        matchedNetCoreVersion = chosenNetCore.Version;
+                        matchedNetCoreName = chosenNetCore.Name;
+                    }
+                }
+
+                if (bestDesktopVersion == null)
+                    return false;
+
+                layout = new InstalledRuntimeLayout
+                {
+                    FxrVersion = bestFxrVersion,
+                    FxrVersionName = bestFxrName,
+                    NetCoreVersion = matchedNetCoreVersion,
+                    NetCoreVersionName = matchedNetCoreName,
+                    DesktopVersion = bestDesktopVersion,
+                    DesktopVersionName = bestDesktopName
+                };
+                return true;
             }
             catch
             {
                 return false;
             }
-            return bestVersion != null;
+        }
+
+        private static bool TryParseRuntimeVersion(string name, out Version version)
+        {
+            version = null;
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            int dashIndex = name.IndexOf('-');
+            string core = dashIndex >= 0 ? name.Substring(0, dashIndex) : name;
+            return Version.TryParse(core, out version);
         }
 
         private static bool TryFindGlobalRuntime(out Version version)
         {
-            return TryFindGlobalRuntimeRoot(out _, out version);
+            if (TryFindGlobalRuntimeRoot(out _, out InstalledRuntimeLayout layout))
+            {
+                version = layout.DesktopVersion;
+                return true;
+            }
+            version = null;
+            return false;
         }
 
-        private static bool TryFindGlobalRuntimeRoot(out string runtimeRoot, out Version version)
+        private static bool TryFindGlobalRuntimeRoot(out string runtimeRoot, out InstalledRuntimeLayout layout)
         {
             runtimeRoot = null;
-            version = null;
+            layout = null;
             var roots = new List<string>();
             string dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
             if (!string.IsNullOrWhiteSpace(dotnetRoot))
@@ -275,10 +376,18 @@ namespace InkCanvas.Launcher
                 roots.Add(architectureRoot);
             string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             if (!string.IsNullOrWhiteSpace(programFiles))
+            {
+                // ARM64 Windows 上 x64 运行时安装在 Program Files\dotnet\x64，主 dotnet 目录是 ARM64
+                if (RuntimeInformation.OSArchitecture == Architecture.Arm64 &&
+                    RuntimeInformation.ProcessArchitecture == Architecture.X64)
+                {
+                    roots.Add(Path.Combine(programFiles, "dotnet", "x64"));
+                }
                 roots.Add(Path.Combine(programFiles, "dotnet"));
+            }
             foreach (string root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (TryFindInstalledRuntime(root, out version))
+                if (TryFindInstalledRuntimeLayout(root, out layout))
                 {
                     runtimeRoot = root;
                     return true;
@@ -446,14 +555,8 @@ namespace InkCanvas.Launcher
             {
                 Directory.CreateDirectory(staging);
                 ExtractRuntimeZip(zipPath, staging);
-                if (!TryFindInstalledRuntime(staging, out Version version))
-                    throw new InvalidDataException("ZIP 中缺少 .NET 10 Runtime 的 host/fxr、Microsoft.NETCore.App 或 Microsoft.WindowsDesktop.App。");
-
-                string versionName = version.ToString(3);
-                string coreclrPath = Path.Combine(
-                    staging, "shared", "Microsoft.NETCore.App", versionName, "coreclr.dll");
-                if (!MatchesCurrentArchitecture(coreclrPath))
-                    throw new InvalidDataException($"runtime zip 架构与启动器不匹配（需要 {GetRuntimeRid()}）。");
+                if (!TryFindInstalledRuntimeLayout(staging, out _))
+                    throw new InvalidDataException($"ZIP 中缺少匹配当前架构（{GetRuntimeRid()}）的 .NET 10 Runtime 组件（host/fxr、Microsoft.NETCore.App 或 Microsoft.WindowsDesktop.App）。");
 
                 if (!Directory.Exists(normalizedRuntimeRoot))
                 {
@@ -489,14 +592,8 @@ namespace InkCanvas.Launcher
             try
             {
                 CopyDirectory(sourceDirectory, staging);
-                if (!TryFindInstalledRuntime(staging, out Version version))
-                    throw new InvalidDataException("runtime 目录缺少 .NET 10 Runtime 的 host/fxr、Microsoft.NETCore.App 或 Microsoft.WindowsDesktop.App。");
-
-                string versionName = version.ToString(3);
-                string coreclrPath = Path.Combine(
-                    staging, "shared", "Microsoft.NETCore.App", versionName, "coreclr.dll");
-                if (!MatchesCurrentArchitecture(coreclrPath))
-                    throw new InvalidDataException($"runtime 架构与启动器不匹配（需要 {GetRuntimeRid()}）。");
+                if (!TryFindInstalledRuntimeLayout(staging, out _))
+                    throw new InvalidDataException($"runtime 目录缺少匹配当前架构（{GetRuntimeRid()}）的 .NET 10 Runtime 组件（host/fxr、Microsoft.NETCore.App 或 Microsoft.WindowsDesktop.App）。");
 
                 if (!Directory.Exists(normalizedRuntimeRoot))
                 {
